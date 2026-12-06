@@ -21,9 +21,6 @@ export interface IPOWithSources extends Omit<ScrapedIPO, 'openDate' | 'closeDate
   dataSources: DataSource[];
   rating?: number;
   listingGains?: number;
-  gmp?: number;
-  gmpPercentage?: number;
-  gmpUpdatedAt?: string;
   // W-116: MONEYCONTROL never provides a real open/close date (see
   // moneycontrol-scraper.ts) - ScrapedIPO's required openDate/closeDate would
   // force this merged-state type to demand a value no source of the union
@@ -95,11 +92,6 @@ export function mergeIPOData(
     if ('rating' in newData) {
       merged.rating = newData.rating;
       merged.listingGains = newData.listingGains;
-    }
-    if ('gmp' in newData) {
-      merged.gmp = newData.gmp;
-      merged.gmpPercentage = newData.gmpPercentage;
-      merged.gmpUpdatedAt = newData.gmpUpdatedAt;
     }
 
     return merged;
@@ -181,11 +173,6 @@ export function mergeIPOData(
   }
   if ('listingGains' in newData && newData.listingGains !== undefined) {
     merged.listingGains = newData.listingGains;
-  }
-  if ('gmp' in newData && newData.gmp !== undefined) {
-    merged.gmp = newData.gmp;
-    merged.gmpPercentage = newData.gmpPercentage;
-    merged.gmpUpdatedAt = newData.gmpUpdatedAt;
   }
 
   logger.debug(

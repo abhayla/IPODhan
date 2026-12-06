@@ -513,9 +513,9 @@ describe('DataConsolidationService', () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          fieldName: 'gmpPrice',
+          fieldName: 'status',
           source: 'NSE',
-          value: '5',
+          value: 'UPCOMING',
           confidence: 95,
           dataLineage: null,
           previousValue: null,
@@ -529,14 +529,14 @@ describe('DataConsolidationService', () => {
         const result = await service.consolidateIPOData({
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          incomingData: { gmpPrice: 8 }, // NSE revising its own number upward
+          incomingData: { status: 'OPEN' }, // NSE revising its own value
           source: 'NSE', // SAME source as existing
           confidence: 95,
           scrapedAt: new Date('2026-08-20T11:00:00Z'), // newer -> TIME_BASED_PRIORITY wins
         });
 
         expect(result.fieldResults[0].chosenSource).toBe('NSE');
-        expect(result.fieldResults[0].finalValue).toBe(8);
+        expect(result.fieldResults[0].finalValue).toBe('OPEN');
         expect(mockConflictsRepo.upsertConflict).not.toHaveBeenCalled();
         expect(mockConflictsRepo.logConflict).not.toHaveBeenCalled();
       });
@@ -545,9 +545,9 @@ describe('DataConsolidationService', () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          fieldName: 'gmpPrice',
+          fieldName: 'status',
           source: 'NSE',
-          value: '5',
+          value: 'UPCOMING',
           confidence: 95,
           dataLineage: null,
           previousValue: null,
@@ -562,7 +562,7 @@ describe('DataConsolidationService', () => {
         await service.consolidateIPOData({
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          incomingData: { gmpPrice: 9 },
+          incomingData: { status: 'OPEN' },
           source: 'BSE', // DIFFERENT source than existing (NSE)
           confidence: 90,
           scrapedAt: new Date('2026-08-20T11:00:00Z'),
@@ -577,9 +577,9 @@ describe('DataConsolidationService', () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          fieldName: 'gmpPrice',
+          fieldName: 'status',
           source: 'NSE',
-          value: '9',
+          value: 'OPEN',
           confidence: 95,
           dataLineage: null,
           previousValue: null,
@@ -594,7 +594,7 @@ describe('DataConsolidationService', () => {
         await service.consolidateIPOData({
           ipoId: 'test-ipo',
           tableName: 'ipos',
-          incomingData: { gmpPrice: 9 }, // BSE now agrees with NSE's 9
+          incomingData: { status: 'OPEN' }, // BSE now agrees with NSE's 9
           source: 'BSE',
           confidence: 90,
         });
@@ -605,7 +605,7 @@ describe('DataConsolidationService', () => {
           'test-ipo',
           'ipos',
           '',
-          'gmpPrice'
+          'status'
         );
         // Values are equivalent -> no new conflict is logged
         expect(mockConflictsRepo.upsertConflict).not.toHaveBeenCalled();
@@ -771,13 +771,13 @@ describe('DataConsolidationService', () => {
     });
 
     describe('Time-based priority', () => {
-      it('should prioritize newer subscription data over older', async () => {
+      it('should prioritize a newer time-based value (status) over an older one', async () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
-          tableName: 'subscriptions',
-          fieldName: 'gmpPrice',
+          tableName: 'ipos',
+          fieldName: 'status',
           source: 'NSE',
-          value: '2.5',
+          value: 'UPCOMING',
           confidence: 95,
           dataLineage: null,
           previousValue: null,
@@ -792,24 +792,24 @@ describe('DataConsolidationService', () => {
         // Newer data (15 minutes later)
         const result = await service.consolidateIPOData({
           ipoId: 'test-ipo',
-          tableName: 'subscriptions',
-          incomingData: { gmpPrice: 3.2 },
+          tableName: 'ipos',
+          incomingData: { status: 'OPEN' },
           source: 'NSE',
           confidence: 95,
           scrapedAt: new Date('2025-01-15T10:15:00Z'),
         });
 
         expect(result.fieldsUpdated).toBeGreaterThan(0);
-        // Newer subscription data should override older
+        // The newer time-based value overrides the older one
       });
 
       it('should NOT override newer data with older data', async () => {
         const existingFieldSources = [{
           ipoId: 'test-ipo',
-          tableName: 'subscriptions',
-          fieldName: 'gmpPrice',
+          tableName: 'ipos',
+          fieldName: 'status',
           source: 'NSE',
-          value: '3.2',
+          value: 'OPEN',
           confidence: 95,
           dataLineage: null,
           previousValue: null,
@@ -823,8 +823,8 @@ describe('DataConsolidationService', () => {
         // Older data (15 minutes earlier)
         const result = await service.consolidateIPOData({
           ipoId: 'test-ipo',
-          tableName: 'subscriptions',
-          incomingData: { gmpPrice: 2.5 },
+          tableName: 'ipos',
+          incomingData: { status: 'UPCOMING' },
           source: 'NSE',
           confidence: 95,
           scrapedAt: new Date('2025-01-15T10:00:00Z'),

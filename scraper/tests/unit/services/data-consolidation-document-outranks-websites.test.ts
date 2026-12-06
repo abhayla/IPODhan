@@ -203,12 +203,12 @@ describe('T-520: a website value arriving after a document value is REJECTED, no
   });
 
   it('leaves the fields no offer document contains untouched (websites still win)', () => {
-    // GMP and current status are NOT in any filing - the GMP feeds and the
-    // exchanges remain authoritative. #1186: the subscription, expected-listing
+    // Current status is NOT in any filing - the exchanges remain authoritative
+    // (the GMP entries were removed by OD-172). #1186: the subscription, expected-listing
     // and listing price/gain names that used to be listed here were snake_case
     // keys no consolidated write ever looks up (subscriptions, gmp_records and
     // listing_performance have their own writers) and were deleted from the matrix.
-    for (const field of ['gmpPrice', 'gmp_price', 'gmpPercentageHistorical', 'status']) {
+    for (const field of ['status']) {
       expect(getSourcePriority(field, 'DRHP')).toBe(-1);
     }
   });

@@ -36,7 +36,7 @@ describe('planStageReconciliation', () => {
       // OPEN IPO with financials present but subscription missing
       {
         id: '1', companyName: 'Alpha Ltd', status: 'OPEN', priceRangeMin: 100,
-        presence: { documents: true, financials: true, peers: true, objectives: true, anchor: true, subscription: false, demand: false, gmp: true },
+        presence: { documents: true, financials: true, peers: true, objectives: true, anchor: true, subscription: false, demand: false },
       },
       // UPCOMING (DRHP) missing financials
       {
@@ -48,7 +48,7 @@ describe('planStageReconciliation', () => {
     expect(plan[0].stage).toBe('OPEN');
     expect(plan[0].dueFetches).toContain('subscription');
     expect(plan[0].dueFetches).toContain('demand');
-    expect(plan[0].dueFetches).not.toContain('gmp'); // present
+    expect(plan[0].dueFetches).not.toContain('gmp'); // OD-172: GMP is never due
     expect(plan[0].dueFetches).not.toContain('listing'); // not due yet (OPEN)
     expect(plan[1].stage).toBe('UPCOMING');
     expect(plan[1].dueFetches).toContain('documents');
@@ -59,7 +59,7 @@ describe('planStageReconciliation', () => {
   it('a fully-populated LISTED IPO has zero due fetches', () => {
     const all: ReconcilerIpoRow['presence'] = {
       documents: true, financials: true, peers: true, objectives: true, anchor: true,
-      subscription: true, demand: true, gmp: true, allotment: true, listing: true,
+      subscription: true, demand: true, allotment: true, listing: true,
       // T-403 per-document kinds; a LISTED IPO whose PDFs are already purged
       // has nothing left to do at all.
       docDrhp: true, docRhp: true, docPriceBandAd: true, docCorrigendum: true,

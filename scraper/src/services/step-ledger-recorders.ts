@@ -64,7 +64,7 @@ const BOARD_STEP_BY_SOURCE: Record<string, string> = { BSE: 'B1', NSE: 'B2' };
 const AGGREGATOR_STEP_BY_SOURCE: Record<string, string> = {
   CHITTORGARH: 'F1',
   MONEYCONTROL: 'F2',
-  INVESTORGAIN_GMP: 'F3',
+  // OD-172: INVESTORGAIN_GMP (F3) is retired; no scrape attributed to it runs.
 };
 
 export interface DiscoveryStepInput {
@@ -801,10 +801,10 @@ export function planPersistSteps(
 // H — the live-number writes
 // ---------------------------------------------------------------------------
 
-/** H1 subscription, H2 GMP, H3 anchor, H4 demand, H5 post-listing price — one write, one row. */
+/** H1 subscription, H3 anchor, H4 demand, H5 post-listing price — one write, one row. (H2 GMP and F3 retired, OD-172.) */
 export function recordLiveStep(
   ipoId: string,
-  stepId: 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'F3' | 'J1',
+  stepId: 'H1' | 'H3' | 'H4' | 'H5' | 'J1',
   args: { status?: IpoStepStatus; source?: string | null; evidence?: unknown; error?: string | null } = {}
 ): Promise<number> {
   return writeSteps(ipoId, [

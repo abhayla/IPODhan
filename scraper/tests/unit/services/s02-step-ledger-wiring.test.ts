@@ -201,9 +201,10 @@ describe('HOOKS B/C/D — the live-number writers record H steps', () => {
   it('the subscription write records H1', () => {
     expect(dataPersister).toMatch(/createSnapshot\(subscriptionData\)[\s\S]{0,600}recordLiveStep\(ipoId, 'H1'/);
   });
-  it('the GMP write records H2 and F3', () => {
-    expect(dataPersister).toContain("recordLiveStep(ipoId, 'H2'");
-    expect(dataPersister).toContain("recordLiveStep(ipoId, 'F3'");
+  it('OD-172: there is no GMP write any more, so nothing records H2 or F3', () => {
+    expect(dataPersister).not.toContain("recordLiveStep(ipoId, 'H2'");
+    expect(dataPersister).not.toContain("recordLiveStep(ipoId, 'F3'");
+    expect(dataPersister).not.toMatch(/createGMPRecord|gmpRepository/i);
   });
   it('the demand-graph write records H4', () => {
     expect(dataPersister).toMatch(/db\.insert\(ipoDemandGraph\)[\s\S]{0,400}recordLiveStep\(ipoId, 'H4'/);
