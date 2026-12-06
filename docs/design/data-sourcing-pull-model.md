@@ -1363,7 +1363,7 @@ market-hours gate** (`scraper/src/index.ts:343` runs `live:GMP` only inside
 
 and the newest `gmp_records` row was **16:02 IST while it was 22:03** — six hours stale, and it stays
 that way until 10:00 the next morning. `timestamp` is our own fetch clock, not the source's
-(`investorgain-gmp-orchestrator-v2.ts:536` sets `timestamp: new Date()`), so this is our gap, not
+(the InvestorGain orchestrator, deleted by OD-172, set `timestamp: new Date()`), so this was our gap, not
 InvestorGain's. Over a Friday-to-Monday weekend the published figure reaches **about 65 hours old**.
 
 **APPROVED by the owner, 2026-09-08.** Split the live step. Subscription and demand graph stay
@@ -1577,7 +1577,7 @@ company's revenue, profit and net worth onto this IPO, and **every arithmetic ch
 those numbers are internally consistent for the company they actually belong to.
 
 **The second problem, unguarded (F-46).** List sources bind a row to our IPO by normalised company
-name (`investorgain-gmp-orchestrator-v2.ts:331-336`). The page-identity rule cannot help: the page
+name (the InvestorGain orchestrator did this until OD-172 deleted it; Chittorgarh still does). The page-identity rule cannot help: the page
 is correct, the binding is not. Measured on production, **24 distinct fields holding 4,825 values**
 come from the Chittorgarh listing page this way — `segment` 242, `offeringType` 241, `listingDate`
 238, `closeDate` 237, `openDate` 236, `isin` 228, `faceValue` 226, `issueSize` 221, `registrar` 219,
