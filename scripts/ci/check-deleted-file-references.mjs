@@ -165,6 +165,9 @@ const GENERIC_BASENAMES = new Set([
   // OD-172 deleted the web app's GMP repository; the shared package's GMP repository
   // survives (it serves the kept gmp_records table), so its own imports are not stale references.
   'gmp-repository',
+  // OD-172 deleted the shared package's unused rating-service and calculate-ratings copies; the
+  // web app's own files of the same basenames survive and are what these imports name.
+  'rating-service', 'calculate-ratings',
 ]);
 
 // Find every real reference (in a tracked, non-excluded file) to `deletedPath`.
