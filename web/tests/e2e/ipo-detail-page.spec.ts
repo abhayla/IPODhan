@@ -115,8 +115,6 @@ test.describe('IPO Detail Page', () => {
     await expect(page.locator('button:has-text("Financials")')).toBeVisible();
     await expect(page.locator('button:has-text("Subscription")')).toBeVisible();
     await expect(page.locator('button:has-text("Documents")')).toBeVisible();
-    // OD-172: the GMP tab is retired
-    await expect(page.locator('button:has-text("GMP")')).toHaveCount(0);
 
     // Default tab should be Overview
     await expect(page.locator('button:has-text("Overview")')).toHaveAttribute(

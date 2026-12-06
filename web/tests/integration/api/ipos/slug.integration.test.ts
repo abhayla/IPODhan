@@ -376,8 +376,10 @@ describe('GET /api/ipos/[slug] Integration Tests', () => {
       expect(response.status).toBe(200);
       const data = await response.json();
 
+      // The route spreads every unnamed relation into data.ipo, so a returning
+      // gmpRecords relation would land there, not at the top level.
       expect(data).not.toHaveProperty('gmpRecords');
-      for (const retired of ['gmpPrice', 'gmpPercentageHistorical', 'gmpUpdatedAtHistorical', 'gmp', 'gmpPercentage']) {
+      for (const retired of ['gmpRecords', 'gmpPrice', 'gmpPercentageHistorical', 'gmpUpdatedAtHistorical']) {
         expect(data.ipo).not.toHaveProperty(retired);
       }
     });

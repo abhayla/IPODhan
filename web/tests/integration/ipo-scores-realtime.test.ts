@@ -22,6 +22,7 @@ import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
 import { ipos, financialData, subscriptions, listingPerformance, ipoScores } from '@/lib/db';
 import { getRealtimeScoreKey } from '@/lib/cache/cache-keys';
 import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
+import { gmpRecords } from '@ipodhan/shared/db/schema';
 import { eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -80,12 +81,23 @@ beforeAll(async () => {
     niiSubscription: 15,
   });
 
+  // OD-172: the gmp_records table and its rows are kept, unread. A strongly positive GMP
+  // row is seeded on purpose so the score tests below fail if GMP is ever read again.
+  await db.insert(gmpRecords).values({
+    ipoId: testIPOId,
+    timestamp: new Date(),
+    gmp: 150,
+    gmpPercentage: 150,
+    source: 'test-od172-unread',
+  });
+
   console.log(`[Test Setup] Created test IPO: ${testIPOId}`);
 });
 
 afterAll(async () => {
   // Cleanup test data
   await db.delete(ipoScores).where(eq(ipoScores.ipoId, testIPOId));
+  await db.delete(gmpRecords).where(eq(gmpRecords.ipoId, testIPOId));
   await db.delete(subscriptions).where(eq(subscriptions.ipoId, testIPOId));
   await db.delete(financialData).where(eq(financialData.ipoId, testIPOId));
   await db.delete(ipos).where(eq(ipos.id, testIPOId));
@@ -154,8 +166,8 @@ describe('IPO Score Realtime Integration', () => {
         expect(score.breakdown.qibSubscription).toBeDefined();
       }
 
-      // OD-172: market performance is listing gains only, so an OPEN IPO scores 0 there,
-      // and no GMP input reaches the breakdown.
+      // OD-172: market performance is listing gains only, so an OPEN IPO scores 0 there
+      // even with the +150% GMP row seeded above, and no GMP input reaches the breakdown.
       expect(score.marketPerformance).toBe(0);
       expect(score.breakdown.listingGains).toBeUndefined();
       expect(Object.keys(score.breakdown).filter((key) => /gmp/i.test(key))).toEqual([]);

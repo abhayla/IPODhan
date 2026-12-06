@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 /**
  * Admin IPO Edit Workflow E2E Tests
- * Tests the 5 tabs: Basic Info, Financials, Subscriptions, Documents, Protection
+ * Tests the 6 tabs: Basic Info, Financials, Objectives, Subscriptions, Documents, Protection
  * (the GMP tab is retired, OD-172)
  */
 
@@ -49,14 +49,16 @@ test.describe('Admin IPO Edit - Navigation', () => {
     await editButton.click();
     await page.waitForURL('**/admin/edit/**');
 
-    // Check for all 5 tabs
-    await expect(page.getByRole('tab', { name: /basic info/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /financial/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /subscription/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /document/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /protection/i })).toBeVisible();
-    // OD-172: the GMP tab is retired
-    await expect(page.getByRole('tab', { name: /gmp/i })).toHaveCount(0);
+    // The editor's six tabs are plain buttons (no role="tab"), so they are found by role button.
+    await expect(page.getByRole('button', { name: 'Basic Info', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Financials', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Objectives', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Subscriptions', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Documents', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Protection', exact: true })).toBeVisible();
+    // OD-172: the GMP tab is retired. The six buttons above prove the tab bar rendered,
+    // so a zero count here is a real absence, not a selector that never matches.
+    await expect(page.getByRole('button', { name: /gmp/i })).toHaveCount(0);
   });
 
   test('should switch between tabs', async ({ page }) => {
@@ -72,21 +74,21 @@ test.describe('Admin IPO Edit - Navigation', () => {
     await page.waitForURL('**/admin/edit/**');
 
     // Click Financials tab
-    await page.getByRole('tab', { name: /financial/i }).click();
+    await page.getByRole('button', { name: 'Financials', exact: true }).click();
     await page.waitForTimeout(500);
 
     // Check financials content is visible
     await expect(page.getByText(/revenue|profit|eps/i).first()).toBeVisible();
 
     // Click Subscriptions tab
-    await page.getByRole('tab', { name: /subscription/i }).click();
+    await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
     await page.waitForTimeout(500);
 
     // Check subscriptions content
     await expect(page.getByText(/overall|retail|qib|nii/i).first()).toBeVisible();
 
     // Click back to Basic Info
-    await page.getByRole('tab', { name: /basic info/i }).click();
+    await page.getByRole('button', { name: 'Basic Info', exact: true }).click();
     await page.waitForTimeout(500);
 
     // Check basic info content
@@ -203,7 +205,7 @@ test.describe('Admin IPO Edit - Financials Tab', () => {
       await page.waitForURL('**/admin/edit/**');
 
       // Click Financials tab
-      await page.getByRole('tab', { name: /financial/i }).click();
+      await page.getByRole('button', { name: 'Financials', exact: true }).click();
       await page.waitForTimeout(500);
     }
   });
@@ -295,7 +297,7 @@ test.describe('Admin IPO Edit - Subscriptions Tab', () => {
       await page.waitForURL('**/admin/edit/**');
 
       // Click Subscriptions tab
-      await page.getByRole('tab', { name: /subscription/i }).click();
+      await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
       await page.waitForTimeout(500);
     }
   });
@@ -355,7 +357,7 @@ test.describe('Admin IPO Edit - Documents Tab', () => {
       await page.waitForURL('**/admin/edit/**');
 
       // Click Documents tab
-      await page.getByRole('tab', { name: /document/i }).click();
+      await page.getByRole('button', { name: 'Documents', exact: true }).click();
       await page.waitForTimeout(500);
     }
   });
@@ -418,7 +420,7 @@ test.describe('Admin IPO Edit - Protection Tab', () => {
       await page.waitForURL('**/admin/edit/**');
 
       // Click Protection tab
-      await page.getByRole('tab', { name: /protection/i }).click();
+      await page.getByRole('button', { name: 'Protection', exact: true }).click();
       await page.waitForTimeout(500);
     }
   });

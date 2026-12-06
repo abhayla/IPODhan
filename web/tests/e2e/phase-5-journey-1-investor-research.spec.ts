@@ -122,6 +122,7 @@ test.describe('Journey 1: Investor Research', () => {
       console.log('Step 5: Check no GMP is shown');
       await expect(page.locator('[data-testid="gmp-section"], [data-testid="gmp-value"], [data-testid="gmp-data"]')).toHaveCount(0);
       await expect(page.getByText(/grey market premium/i)).toHaveCount(0);
+      await expect(page.locator('#main-content').getByText(/\bGMP\b/)).toHaveCount(0);
 
       // ===== STEP 6: Check Apply Now / Affiliate Links =====
       console.log('Step 6: Check Apply Now button');

@@ -43,9 +43,14 @@ test.describe('IPO detail — every tab renders without a client-side crash', ()
     await page.goto(BASE + firstIpoHref!, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
 
-    // OD-172: the GMP tab is retired and grey market premium is shown nowhere on the page.
-    await expect(page.getByRole('tab', { name: /^GMP$/i })).toHaveCount(0);
-    await expect(page.getByText(/grey market premium/i)).toHaveCount(0);
+    // OD-172: no GMP section and no grey market premium. The page has no tabs any more; its
+    // sections are anchor links in the "Page sections" nav. A visible first link proves the
+    // nav rendered, so the zero counts below are real absences.
+    const sectionNav = page.getByRole('navigation', { name: 'Page sections' });
+    await expect(sectionNav.getByRole('link').first()).toBeVisible();
+    await expect(sectionNav.locator('a[href="#gmp"]')).toHaveCount(0);
+    await expect(sectionNav.getByRole('link', { name: /gmp|grey market/i })).toHaveCount(0);
+    await expect(page.locator('#main-content').getByText(/\bGMP\b|grey market premium/i)).toHaveCount(0);
 
     for (const tab of TABS) {
       const trigger = page.getByRole('tab', { name: new RegExp(`^${tab}$`, 'i') });

@@ -7,7 +7,7 @@
  * Story 7.7 Test Coverage:
  * - Returns 200 with rating (1-5 scale) and rationale
  * - Returns 404 when IPO slug not found
- * - Returns "Not yet rated" when insufficient data (<40% completeness)
+ * - Confidence never falls below 50: market and fundamentals are always scored (2 of 4 factors)
  * - Calculates rating correctly using the 4 factors (no GMP factor since OD-172)
  * - Returns confidence score (0-100)
  * - Returns detailed rationale breakdown
@@ -404,7 +404,9 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.confidence).toBeLessThan(80);
     });
 
-    it('should include message for low confidence rating', async () => {
+    it('scores the minimum-data IPO at 50% confidence, with no low-confidence message', async () => {
+      // Market and fundamentals are always scored, so 2 of 4 factors is the floor and
+      // the route's below-50 message cannot fire. Asserted outright, never behind an if.
       const request = createMockRequest(insufficientDataIPO.slug);
       const response = await GET(request, {
         params: Promise.resolve({ slug: insufficientDataIPO.slug }),
@@ -412,10 +414,8 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
 
       const data = await response.json();
 
-      if (data.confidence < 50) {
-        expect(data.message).toBeDefined();
-        expect(data.message).toContain('confidence');
-      }
+      expect(data.confidence).toBe(50);
+      expect(data.message).toBeUndefined();
     });
   });
 

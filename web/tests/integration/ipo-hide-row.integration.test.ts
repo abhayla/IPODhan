@@ -27,6 +27,7 @@ import {
   resolveIpoRow,
   IpoHiddenError,
 } from '@ipodhan/shared';
+import { FinancialDataRepository as SharedFinancialDataRepository } from '@ipodhan/shared/repositories';
 import { FieldProtectionService } from '@ipodhan/shared/admin/field-protection-checker';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { hideIpo, unhideIpo, IPO_HIDDEN_ACTION, IPO_UNHIDDEN_ACTION } from '@/lib/services/ipo-visibility-service';
@@ -65,6 +66,7 @@ describe.skipIf(!DATABASE_URL)('§9.2 item 23: hide a row (410, out of lists, st
     const ids = [HIDDEN_ID, NEIGHBOUR_ID];
     await db.execute(sql`DELETE FROM brlm_track_record WHERE source_ipo_id IN (${HIDDEN_ID}::uuid, ${NEIGHBOUR_ID}::uuid)`);
     await db.delete(schema.subscriptions).where(inArray(schema.subscriptions.ipoId, ids));
+    await db.delete(schema.financialData).where(inArray(schema.financialData.ipoId, ids));
     await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
     await db.delete(schema.ipoFieldPlan).where(inArray(schema.ipoFieldPlan.ipoId, ids));
     await db.delete(schema.auditLogs).where(inArray(schema.auditLogs.ipoId, ids));
@@ -220,6 +222,11 @@ describe.skipIf(!DATABASE_URL)('§9.2 item 23: hide a row (410, out of lists, st
         WHERE NOT g.tgisinternal AND f.prosrc ILIKE '%hidden_at%'`
     );
     expect(triggers.rows).toEqual([]);
+    // A write through a shared, hide-aware repository still lands on a visible row.
+    const financialRepo = new SharedFinancialDataRepository(db as never, noRedis);
+    await financialRepo.upsert({ ipoId: NEIGHBOUR_ID } as never);
+    const financial = await db.select({ id: schema.financialData.id }).from(schema.financialData).where(eq(schema.financialData.ipoId, NEIGHBOUR_ID));
+    expect(financial).toHaveLength(1);
     await pool.query('INSERT INTO subscriptions (ipo_id, timestamp) VALUES ($1, now())', [NEIGHBOUR_ID]);
     await pool.query(
       `INSERT INTO brlm_track_record (brlm_name, as_of_date, source_ipo_id) VALUES ('Item23 Probe BRLM', '2026-01-01', $1)`,
