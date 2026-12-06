@@ -81,9 +81,9 @@ describe('alternative-sources-integration', () => {
       expect(mergedIPO.rating).toBe(4.5);
       expect(mergedIPO.listingGains).toBe(15.5);
 
-      // GMP data from Chittorgarh
-      expect(mergedIPO.gmp).toBe(50);
-      expect(mergedIPO.gmpPercentage).toBe(19.23);
+      // OD-172: GMP from Chittorgarh is never merged
+      expect(mergedIPO.gmp).toBeUndefined();
+      expect(mergedIPO.gmpPercentage).toBeUndefined();
 
       // All sources tracked
       expect(mergedIPO.dataSources).toContain('NSE');
@@ -200,7 +200,7 @@ describe('alternative-sources-integration', () => {
       expect(merged[0].rating).toBe(5.0);
     });
 
-    it('should preserve GMP data from Chittorgarh regardless of priority', () => {
+    it('drops GMP from Chittorgarh while keeping the rest of the merge (OD-172)', () => {
       const nseIPO: ScrapedIPO = {
         companyName: 'XYZ Corporation',
         issueSize: 800000000,
@@ -241,10 +241,10 @@ describe('alternative-sources-integration', () => {
       // NSE core data preserved
       expect(merged[0].companyName).toBe('XYZ Corporation');
 
-      // GMP data from Chittorgarh added
-      expect(merged[0].gmp).toBe(30);
-      expect(merged[0].gmpPercentage).toBe(18.75);
-      expect(merged[0].gmpUpdatedAt).toBe('2025-11-09T12:00:00Z');
+      // OD-172: GMP is not carried into the merged record
+      expect(merged[0].gmp).toBeUndefined();
+      expect(merged[0].gmpPercentage).toBeUndefined();
+      expect(merged[0].gmpUpdatedAt).toBeUndefined();
     });
 
     it('should supplement missing fields from lower priority sources', () => {
@@ -461,9 +461,9 @@ describe('alternative-sources-integration', () => {
       expect(merged.priceRangeMin).toBe(200);
       expect(merged.status).toBe('OPEN');
 
-      // GMP data should be added
-      expect(merged.gmp).toBe(40);
-      expect(merged.gmpPercentage).toBe(19.05);
+      // OD-172: GMP is not added
+      expect(merged.gmp).toBeUndefined();
+      expect(merged.gmpPercentage).toBeUndefined();
     });
   });
 });
