@@ -17,7 +17,10 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 
 export const ROOTS = ['web/app', 'web/components', 'web/lib', 'web/hooks', 'web/middleware.ts'];
 export const EXEMPT_DIRS = ['web/lib/db/'];
-export const ALLOWED_FILES = new Set(['web/app/ipo-gmp/page.tsx']);
+// The explainer page, and the offline repair command that finds stored ratings still citing
+// GMP so they can be recomputed without it (calculate-ratings --gmp-repair). Neither serves a
+// figure; each is named here, never a whole directory.
+export const ALLOWED_FILES = new Set(['web/app/ipo-gmp/page.tsx', 'web/lib/scripts/calculate-ratings.ts']);
 const SKIP_DIRS = new Set(['node_modules', '.next', 'tests', '__tests__', '__mocks__']);
 const EXT = /\.(ts|tsx|mts|js|mjs|jsx)$/;
 const TEST_FILE = /\.(test|spec|stories)\.[a-z]+$/;

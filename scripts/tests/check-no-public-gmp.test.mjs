@@ -28,6 +28,15 @@ test('comments, the data layer, tests and the explainer page pass', () => {
   assert.deepEqual(findOffenders(Object.keys(files), read(files)), []);
 });
 
+test('only the named files are allowed: a sibling repair script is still refused', () => {
+  assert.ok(ALLOWED_FILES.has('web/lib/scripts/calculate-ratings.ts'));
+  const files = {
+    'web/lib/scripts/calculate-ratings.ts': 'const GMP_RATIONALE_PATTERN = /gmp/i;',
+    'web/lib/scripts/other.ts': 'const gmp = 1;',
+  };
+  assert.deepEqual(findOffenders(Object.keys(files), read(files)), ['web/lib/scripts/other.ts:1: const gmp = 1;']);
+});
+
 test('code after a closed block comment on the same line is still checked', () => {
   const files = { 'web/lib/c.ts': '/* note */ const gmp = 1;' };
   assert.equal(findOffenders(Object.keys(files), read(files)).length, 1);
