@@ -264,8 +264,14 @@ async function run() {
   // retired GMP route publishes a grey market premium. Names each surface that still does.
   {
     const slug = (open.json?.data || [])[0]?.slug;
+    // Read surfaces that serve stored LISTED rows (history, calendars, trackers) carry the
+    // retired ipos GMP columns if a read ever selects the full row again (review C1/C2).
     const surfaces = ['/', '/mainboard-ipo-listings', '/sme-ipo-listings', '/tools/compare',
-      '/api/ipos?limit=100', '/api/ipos/listings', ...(slug ? [`/ipos/${slug}`, `/api/ipos/${slug}`, `/api/ipos/${slug}/score`] : [])];
+      '/history', '/mainboard-ipo-calendar', '/sme-ipo-calendar',
+      '/mainboard-ipo-performance-tracker', '/sme-ipo-performance-tracker',
+      '/api/ipos?limit=100', '/api/ipos/listings', '/api/ipos/history', '/api/calendar',
+      '/api/calendar/mainboard', '/api/calendar/sme',
+      ...(slug ? [`/ipos/${slug}`, `/api/ipos/${slug}`, `/api/ipos/${slug}/score`, `/api/ipos/${slug}/rating`] : [])];
     const hits = [];
     for (const s of surfaces) {
       const { status, text } = await get(s);

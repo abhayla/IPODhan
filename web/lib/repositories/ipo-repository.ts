@@ -66,6 +66,7 @@ import type {
   HistoricalIPO,
   HistoricalIPOQueryParams,
 } from './types';
+import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
 
 // De-pollution (#6/#8): IPO surfaces show only genuine IPOs. The shared
 // REAL_IPO_OFFERING_TYPES predicate is the SSOT; cast once to the column's enum
@@ -284,6 +285,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               sql`EXISTS (
                 SELECT 1 FROM ipo_scores
                 WHERE ipo_scores.ipo_id = ${ipos.id}
+                AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
                 AND ipo_scores.total_score >= ${minScore}
                 AND ipo_scores.total_score <= ${maxScore}
               )`
@@ -316,7 +318,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               ipoScore: ipoScores,
             })
             .from(ipos)
-            .leftJoin(ipoScores, eq(ipos.id, ipoScores.ipoId))
+            .leftJoin(ipoScores, and(eq(ipos.id, ipoScores.ipoId), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
             .where(whereClause)
             .orderBy(...tiebreakOrder)
             .limit(limit)
@@ -463,7 +465,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(ipoScores)
-              .where(eq(ipoScores.ipoId, ipo.id))
+              .where(and(eq(ipoScores.ipoId, ipo.id), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
               .limit(1)
               .then((r) => r[0] || null),
             this.db

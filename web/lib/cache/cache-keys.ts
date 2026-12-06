@@ -186,6 +186,14 @@ export function getListingPerformanceKey(ipoId: string): string {
 }
 
 /**
+ * Realtime IPO score cache key. The algorithm version is part of the key, so a score
+ * cached by an older algorithm (realtime-v1.0 still used GMP, OD-172) is never read.
+ */
+export function getRealtimeScoreKey(ipoId: string, algorithmVersion: string): string {
+  return `ipo:score:realtime:${algorithmVersion}:${ipoId}`;
+}
+
+/**
  * Generate cache key for IPO score (Story 4.7)
  */
 export function getIPOScoreKey(ipoId: string): string {

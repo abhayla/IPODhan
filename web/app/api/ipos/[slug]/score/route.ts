@@ -22,6 +22,7 @@ import { eq, and } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
 
 export async function GET(
   request: NextRequest,
@@ -133,7 +134,7 @@ export async function GET(
           metadata: {
             executionTime: `${executionTime}ms`,
             timestamp: new Date().toISOString(),
-            algorithmVersion: 'realtime-v1.0',
+            algorithmVersion: SCORE_ALGORITHM_VERSION,
           },
         },
       },

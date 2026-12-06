@@ -69,7 +69,7 @@ export const PIPELINE_STEPS: readonly PipelineStepDefinition[] = [
   // F — Cross-verify
   { id: 'F1', group: 'F', label: 'Cross-verify against Chittorgarh' },
   { id: 'F2', group: 'F', label: 'Cross-verify against Moneycontrol' },
-  { id: 'F3', group: 'F', label: 'Cross-verify against InvestorGain' },
+  { id: 'F3', group: 'F', label: 'Cross-verify against InvestorGain (retired, OD-172)' },
   { id: 'F4', group: 'F', label: 'Compare static fields across tiers' },
   { id: 'F5', group: 'F', label: 'Write data_conflicts rows for mismatches' },
   { id: 'F6', group: 'F', label: 'Write field_sources confidence' },
@@ -83,7 +83,7 @@ export const PIPELINE_STEPS: readonly PipelineStepDefinition[] = [
 
   // H — Live numbers
   { id: 'H1', group: 'H', label: 'Subscription figures' },
-  { id: 'H2', group: 'H', label: 'GMP' },
+  { id: 'H2', group: 'H', label: 'Grey market figure (retired, OD-172: not collected or shown)' },
   { id: 'H3', group: 'H', label: 'Anchor allocation (T-1 anchor)' },
   { id: 'H4', group: 'H', label: 'Category demand graph' },
   { id: 'H5', group: 'H', label: 'Post-listing price (15-minute delayed, OD-29)' },

@@ -93,6 +93,7 @@ import {
   toJsonLdScript,
 } from '@/lib/seo/structured-data';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
+import { SCORE_ALGORITHM_VERSION, isCurrentScoreVersion } from '@/lib/services/score-algorithm-version';
 
 // ==================== CONSTANTS ====================
 
@@ -198,14 +199,14 @@ async function getScoreDisplayModel(
   db: ConstructorParameters<typeof IPOScoreRealtimeRepository>[0],
   redis: ConstructorParameters<typeof IPOScoreRealtimeRepository>[1]
 ): Promise<IPOScoreDisplayModel | null> {
-  if (storedScore) {
+  if (storedScore && isCurrentScoreVersion(storedScore.algorithmVersion)) {
     return adaptStoredScore(storedScore);
   }
 
   try {
     const scoreRepo = new IPOScoreRealtimeRepository(db, redis);
     const realtime = await scoreRepo.getOrCalculateScore(ipoId);
-    return adaptRealtimeScore(realtime, new Date(), 'realtime-v1.0');
+    return adaptRealtimeScore(realtime, new Date(), SCORE_ALGORITHM_VERSION);
   } catch (error) {
     console.error(`[IPOScoreSection] Failed to calculate realtime score for ${ipoId}:`, error);
     return null;
