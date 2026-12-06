@@ -45,7 +45,6 @@ export interface OracleFields {
   subscriptionQIB: number | null;
   subscriptionNII: number | null;
   subscriptionRetail: number | null;
-  gmp: number | null; // ₹
   listingPrice: number | null; // ₹ day-1 close/price
   listingGainPct: number | null; // %
   registrar: string | null;
@@ -69,7 +68,6 @@ export const EMPTY_FIELDS: OracleFields = {
   subscriptionQIB: null,
   subscriptionNII: null,
   subscriptionRetail: null,
-  gmp: null,
   listingPrice: null,
   listingGainPct: null,
   registrar: null,
@@ -286,8 +284,9 @@ export function extractOracleFields(html: string | null, source: string): Oracle
     out.registrar = regName && regName.length >= 3 && regName.length <= 120 && /[A-Za-z]/.test(regName) ? regName : null;
   }
 
-  // gmp + listingPrice/gain are NOT reliably on the detail page for either oracle
-  // (Chittorgarh GMP + listing live on separate report pages). Leave null here;
+  // listingPrice/gain are NOT reliably on the detail page for either oracle
+  // (Chittorgarh listing lives on a separate report page). Leave null here;
+  // (GMP is not cross-checked at all: OD-172 retired it.)
   // the cross-check fills listingPrice/gain from the Chittorgarh listing report.
   return out;
 }

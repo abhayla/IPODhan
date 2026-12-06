@@ -3,7 +3,8 @@
  * Wires the real clients, the DB and the narrow writes into `runPostListingPriceJob`.
  *
  * Lock (round 2, Tier A MAJOR 2): §2.1's lock table puts "the post-listing price fetch" in the
- * `live` class with the live-figures job and the grey-market fetch, TTL 4 minutes, skip-if-held.
+ * `live` class with the live-figures job, TTL 4 minutes, skip-if-held (the grey-market fetch that
+ * shared that class was retired by OD-172).
  * So this job takes the SAME resource the live-figures job takes, `scraper:live`, with the same
  * 4-minute TTL. It does not collide with the live wakes on the cron minutes (prod price
  * :14/:29/:44/:59 and 15:30 vs live :05/:35; staging price :12/:27/:42/:57 and 15:30 vs live
