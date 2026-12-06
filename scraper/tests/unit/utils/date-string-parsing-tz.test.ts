@@ -13,26 +13,32 @@ import { join } from 'node:path';
  * file on a worker thread, and assigning process.env.TZ off the main thread
  * does not reset V8's date cache. The assertion only ever passed because the
  * dev machine's ambient zone already IS Asia/Kolkata; GitHub's runners are UTC,
- * so CI went red (run 32934980618, backfill-gmp-historical-callsite-tz.test.ts:68).
+ * so CI went red (run 32934980618).
  *
  * The property under test genuinely needs a non-UTC process timezone (under
  * TZ=UTC the buggy `new Date(cells[0]).toISOString()` shape produces the SAME
  * output as the correct parser, so a UTC-only test cannot catch the
  * regression). The only reliable way to set a process timezone is at SPAWN
  * time — so this driver runs the real assertions
- * (tests/tz-cases/backfill-gmp-historical-callsite.tzcase.test.ts, deliberately
+ * (tests/tz-cases/date-string-parsing.tzcase.test.ts, deliberately
  * outside the tests/unit include glob) in a child vitest process, once per
  * timezone, with TZ in the child's env.
  *
- * Net effect: green in any CI timezone, and still RED if the call site is
- * reverted to the local-TZ shape — because the Asia/Kolkata child proves the
+ * Net effect: green in any CI timezone, and still RED if the parser is
+ * rewritten to the local-TZ shape — because the Asia/Kolkata child proves the
  * drift is real (witness assertion) before asserting the parser defeats it.
+ *
+ * OD-172: the case originally exercised the Chittorgarh GMP-history backfill's
+ * date cell. That backfill is retired with GMP collection (SEBI PR No.
+ * 76/2026), so the case now exercises the shared date-only parsers it called
+ * (`utils/date-string-parsing.ts`), which NSE and BSE parsing still use. The
+ * `test:tzcase` script name is kept because pr-gate.yml runs it.
  */
 
 const require = createRequire(import.meta.url);
 const VITEST_BIN = require.resolve('vitest/vitest.mjs');
 const SCRAPER_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', '..');
-const CASE_FILE = 'tests/tz-cases/backfill-gmp-historical-callsite.tzcase.test.ts';
+const CASE_FILE = 'tests/tz-cases/date-string-parsing.tzcase.test.ts';
 
 function runCaseUnder(tz: string) {
   return spawnSync(
@@ -56,7 +62,7 @@ function runCaseUnder(tz: string) {
   );
 }
 
-describe('scrapeChittorgarhGMPHistory call site is TZ-invariant (T-327F item B)', () => {
+describe('date-only source parsing is TZ-invariant (T-327F item B)', () => {
   // Each case spawns a full vitest run; two of them comfortably exceed the
   // 20s suite default.
   it(

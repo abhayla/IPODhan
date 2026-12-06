@@ -31,12 +31,16 @@ import type { ScraperSource } from './field-priority-matrix.js';
  * decision (nightly `j_dead_source_retire_by`). Same retirement shape as
  * item 16's Moneycontrol: removed from the allow-list, not special-cased, so
  * it fails the same unrecognised-value path as any other bad string.
+ *
+ * OD-172 (2026-12-06, SEBI PR No. 76/2026): `gmp` (INVESTORGAIN_GMP, the
+ * grey-market premium source) retired the same way. IPODhan publishes no GMP,
+ * so nothing schedules or runs a GMP fetch and nothing writes `gmp_records`;
+ * the label stays in `ScraperSource` for the historical rows it attributes.
  */
 export const CLI_SOURCE_ALIASES: Readonly<Record<string, ScraperSource>> = Object.freeze({
   nse: 'NSE',
   bse: 'BSE',
   chittorgarh: 'CHITTORGARH',
-  gmp: 'INVESTORGAIN_GMP',
 });
 
 /** The `--source=` values `index.ts` accepts. `all` runs every runner above. */
