@@ -48,7 +48,6 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/services/metrics-service.ts': 'operational metrics counts, not a reader list',
   'web/lib/services/audit-log-service.ts': 'admin audit log',
   'web/lib/scripts/calculate-ratings.ts': 'batch script, not a reader surface',
-  'web/lib/scrapers/sources/gmp-api-scraper.ts': 'scraper write path',
   'web/lib/scrapers/sources/historical-ipo-scraper.ts': 'scraper write path',
   'web/lib/scrapers/sources/prospectus-scraper.ts': 'scraper write path',
   'packages/shared/src/services/admin-field-write.ts': 'the admin field writer; admins edit hidden rows too',
@@ -179,9 +178,15 @@ describe('§9.2 item 23: every public ipos query applies the visibility predicat
     walk(path.join(WEB_ROOT, 'app', 'api'), routes);
     const idRoutes = routes.filter((f) => /[\\/]\[(ipoId|id)\][\\/]/.test(f) && /route\.ts$/.test(f));
     expect(idRoutes.map(rel)).toEqual(
-      expect.arrayContaining(['web/app/api/gmp/history/[ipoId]/route.ts', 'web/app/api/subscription/history/[ipoId]/route.ts'])
+      expect.arrayContaining(['web/app/api/subscription/history/[ipoId]/route.ts'])
     );
-    const unchecked = idRoutes.filter((f) => !/isPublicIpoId/.test(readFileSync(f, 'utf8'))).map(rel);
+    // A retired route (OD-172) answers 410 for every id and reads nothing, so it has no row to hide.
+    const unchecked = idRoutes
+      .filter((f) => {
+        const src = readFileSync(f, 'utf8');
+        return !/isPublicIpoId/.test(src) && !/return retiredRoute\(\);/.test(src);
+      })
+      .map(rel);
     expect(unchecked).toEqual([]);
   });
 });

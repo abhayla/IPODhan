@@ -67,21 +67,6 @@ export async function invalidateSubscriptionCache(slug: string): Promise<void> {
 }
 
 /**
- * Invalidate GMP (Grey Market Premium) data cache
- * Use when: GMP data is updated manually or via scraper
- */
-export async function invalidateGMPCache(slug: string): Promise<void> {
-  try {
-    logger.info({ slug }, 'Invalidating GMP cache');
-    await safeDel(`ipo:gmp:${slug}`);
-    logger.info({ slug }, 'GMP cache invalidated successfully');
-  } catch (error) {
-    logger.error({ error, slug }, 'Failed to invalidate GMP cache');
-    throw error;
-  }
-}
-
-/**
  * Invalidate all caches (nuclear option)
  * Use sparingly: Only for major schema changes or cache corruption
  */

@@ -149,7 +149,7 @@ describe('Home Page (Story 9.3)', () => {
       render(page);
 
       expect(
-        screen.getByText(/India's IPO tracker — live subscription, GMP & allotment/i)
+        screen.getByText(/India's IPO tracker — live subscription & allotment/i)
       ).toBeInTheDocument();
       expect(screen.getByText(/Latest IPO updates/i)).toBeInTheDocument();
       expect(screen.getByText(/Browse IPOs/i)).toBeInTheDocument();
@@ -324,7 +324,7 @@ describe('Home Page (Story 9.3)', () => {
 
         // Rest of the page still renders
         expect(
-          screen.getByText(/India's IPO tracker — live subscription, GMP & allotment/i)
+          screen.getByText(/India's IPO tracker — live subscription & allotment/i)
         ).toBeInTheDocument();
         expect(screen.getByText(/Latest IPO updates/i)).toBeInTheDocument();
         expect(screen.getByRole('navigation', { name: /tools/i })).toBeInTheDocument();

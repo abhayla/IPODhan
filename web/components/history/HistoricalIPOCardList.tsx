@@ -32,7 +32,7 @@ const formatDate = (date: Date | string) => {
 };
 
 const formatSubscription = (value: number) => {
-  return `${value.toFixed(2)}x`; // 2-dp, consistent with KeyMetricsCards/IPOScoreSection
+  return `${value.toFixed(2)}x`; // 2-dp, consistent with IPOScoreSection
 };
 
 export function HistoricalIPOCardList({ ipos }: HistoricalIPOCardListProps) {

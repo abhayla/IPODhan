@@ -9,7 +9,6 @@ import { trackShare } from '@/lib/analytics/gtag';
 
 interface KeyMetrics {
   subscription?: number | null;
-  gmp?: number | null;
   issueSize?: number | null;
 }
 
@@ -43,7 +42,6 @@ export function ShareButtons({ companyName, rating, url, keyMetrics }: ShareButt
     companyName,
     rating,
     keyMetrics?.subscription,
-    keyMetrics?.gmp,
     keyMetrics?.issueSize
   );
 

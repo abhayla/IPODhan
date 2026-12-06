@@ -4,7 +4,7 @@ import React, { useState, useCallback } from 'react';
 import { IPOCardEnhanced } from './IPOCardEnhanced';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { IPO, ListingPerformance, IPOScore, GMPRecord, Subscription, FinancialData } from '@/lib/db/types';
+import type { IPO, ListingPerformance, IPOScore, Subscription, FinancialData } from '@/lib/db/types';
 
 /**
  * MultiSelectCard Component - Phase 5: Personalization Engine
@@ -41,7 +41,6 @@ export interface MultiSelectCardProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
     ipoScore?: IPOScore | null;
-    gmpRecords?: GMPRecord[];
     subscriptions?: Subscription[];
     financialData?: FinancialData | null;
   };

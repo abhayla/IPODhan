@@ -8,7 +8,6 @@ import type {
   IPO,
   FinancialData,
   Subscription,
-  GMPRecord,
   Document
 } from '@/lib/db/types';
 
@@ -45,7 +44,6 @@ export default function AdminEditIPOPage() {
   const [isLoadingProtections, setIsLoadingProtections] = useState(false);
   const [financialData, setFinancialData] = useState<FinancialData | null>(null);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [gmpRecords, setGmpRecords] = useState<GMPRecord[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
 
   useEffect(() => {
@@ -63,9 +61,6 @@ export default function AdminEditIPOPage() {
     }
     if (ipo && activeTab === 'subscriptions') {
       fetchSubscriptionData();
-    }
-    if (ipo && activeTab === 'gmp') {
-      fetchGMPData();
     }
     if (ipo && activeTab === 'documents') {
       fetchDocuments();
@@ -122,17 +117,6 @@ export default function AdminEditIPOPage() {
       if (data.subscriptions && data.subscriptions.length > 0) setSubscriptions(data.subscriptions);
     } catch (error) {
       console.error('Failed to fetch subscription data:', error);
-    }
-  };
-
-  const fetchGMPData = async () => {
-    if (!ipo) return;
-    try {
-      const response = await fetch(`/api/ipos/${slug}`);
-      const data = await response.json();
-      if (data.gmpRecords && data.gmpRecords.length > 0) setGmpRecords(data.gmpRecords);
-    } catch (error) {
-      console.error('Failed to fetch GMP data:', error);
     }
   };
 
@@ -233,7 +217,6 @@ export default function AdminEditIPOPage() {
               { key: 'financials', label: 'Financials' },
               { key: 'objectives', label: 'Objectives' },
               { key: 'subscriptions', label: 'Subscriptions' },
-              { key: 'gmp', label: 'GMP' },
               { key: 'documents', label: 'Documents' },
               { key: 'protection', label: 'Protection' },
             ].map((tab) => (
@@ -335,52 +318,6 @@ export default function AdminEditIPOPage() {
               ) : (
                 <div className="text-center py-8 text-gray-400">
                   <p className="text-sm">No subscription data available.</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* GMP Tab (read-only) */}
-          {activeTab === 'gmp' && (
-            <div className="bg-gray-900 p-6 rounded-lg border border-gray-700">
-              <h3 className="text-lg font-semibold text-white mb-4">Grey Market Premium (GMP)</h3>
-              {gmpRecords && gmpRecords.length > 0 ? (
-                <div className="space-y-4">
-                  {gmpRecords.slice(0, 10).map((gmp) => (
-                    <div key={gmp.id} className="p-4 bg-gray-800 rounded-lg border border-gray-700">
-                      <div className="flex justify-between items-start mb-3">
-                        <h4 className="text-sm font-semibold text-white">₹{gmp.gmp} Premium</h4>
-                        <span className="text-xs text-gray-400">{new Date(gmp.timestamp).toLocaleString()}</span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        {gmp.expectedListingPrice && (
-                          <div>
-                            <div className="text-xs text-gray-400">Expected Listing Price</div>
-                            <div className="text-sm font-medium text-white">₹{gmp.expectedListingPrice}</div>
-                          </div>
-                        )}
-                        {gmp.source && (
-                          <div>
-                            <div className="text-xs text-gray-400">Source</div>
-                            <div className="text-sm font-medium text-white">{gmp.source}</div>
-                          </div>
-                        )}
-                        {gmp.saudaDetails && (
-                          <div className="col-span-2">
-                            <div className="text-xs text-gray-400">Sauda Details</div>
-                            <div className="text-sm font-medium text-white">{gmp.saudaDetails}</div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  {gmpRecords.length > 10 && (
-                    <p className="text-xs text-gray-400 text-center">Showing latest 10 of {gmpRecords.length} records</p>
-                  )}
-                </div>
-              ) : (
-                <div className="text-center py-8 text-gray-400">
-                  <p className="text-sm">No GMP data available.</p>
                 </div>
               )}
             </div>

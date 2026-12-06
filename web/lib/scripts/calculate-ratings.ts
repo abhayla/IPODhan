@@ -18,10 +18,10 @@ import { db, closePool } from '../db/index';
 import { getRedisClient, closeRedisClient } from '../cache/redis-client';
 import { IPORepository } from '../repositories/ipo-repository';
 import { SubscriptionRepository } from '../repositories/subscription-repository';
-import { GMPRepository } from '../repositories/gmp-repository';
 import { FinancialDataRepository } from '../repositories/financial-data-repository';
 import { calculateIPORating } from '../services/rating-service';
 import { logger } from '../logger';
+import type { IPO } from '../db/types';
 import * as schema from '@ipodhan/shared/db/schema';
 import { eq, inArray } from 'drizzle-orm';
 
@@ -104,11 +104,10 @@ function formatDuration(ms: number): string {
  * Calculate rating for a single IPO
  */
 async function calculateRatingForIPO(
-  ipo: typeof schema.ipos.$inferSelect,
+  ipo: IPO,
   repositories: {
     ipoRepo: IPORepository;
     subscriptionRepo: SubscriptionRepository;
-    gmpRepo: GMPRepository;
     financialRepo: FinancialDataRepository;
   }
 ): Promise<{ success: boolean; updated: boolean; reason?: string }> {
@@ -122,10 +121,9 @@ async function calculateRatingForIPO(
     }
 
     // Fetch all required data for rating calculation
-    const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+    const [latestSubscription, financialData, peerCompanies] =
       await Promise.all([
         repositories.subscriptionRepo.findLatest(ipo.id),
-        repositories.gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
         repositories.financialRepo.findByIPO(ipo.id),
         // Fetch peer companies from database
         db
@@ -136,7 +134,6 @@ async function calculateRatingForIPO(
 
     logVerbose(
       `  Data: Subscription=${latestSubscription ? 'Yes' : 'No'}, ` +
-        `GMP=${gmpRecords.length} records, ` +
         `Financials=${financialData ? 'Yes' : 'No'}, ` +
         `Peers=${peerCompanies.length}`
     );
@@ -145,14 +142,13 @@ async function calculateRatingForIPO(
     const result = calculateIPORating(
       ipo,
       latestSubscription,
-      gmpRecords,
       peerCompanies,
       financialData
     );
 
     logVerbose(
       `  Rating: ${result.rating !== null ? result.rating.toFixed(1) : 'N/A'} ` +
-        `(${result.availableFactors.length}/5 factors)`
+        `(${result.availableFactors.length}/4 factors)`
     );
     logVerbose(`  Rationale: ${result.rationale}`);
 
@@ -213,13 +209,12 @@ async function main() {
     const redis = getRedisClient();
     const ipoRepo = new IPORepository(db, redis);
     const subscriptionRepo = new SubscriptionRepository(db, redis);
-    const gmpRepo = new GMPRepository(db, redis);
     const financialRepo = new FinancialDataRepository(db, redis);
 
-    const repositories = { ipoRepo, subscriptionRepo, gmpRepo, financialRepo };
+    const repositories = { ipoRepo, subscriptionRepo, financialRepo };
 
     // Fetch IPOs to process
-    let iposToProcess: (typeof schema.ipos.$inferSelect)[];
+    let iposToProcess: IPO[];
 
     if (SCRIPT_CONFIG.targetSlug) {
       // Process specific IPO by slug

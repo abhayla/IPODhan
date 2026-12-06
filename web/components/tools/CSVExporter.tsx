@@ -4,7 +4,7 @@ import React, { useState, useCallback } from 'react';
 import { istDateIso } from '@/lib/utils/ist-date';
 import { Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import type { IPO, ListingPerformance, IPOScore, GMPRecord, Subscription, FinancialData } from '@/lib/db/types';
+import type { IPO, ListingPerformance, IPOScore, Subscription, FinancialData } from '@/lib/db/types';
 
 /**
  * CSVExporter Component - Phase 5: Personalization Engine
@@ -21,7 +21,7 @@ import type { IPO, ListingPerformance, IPOScore, GMPRecord, Subscription, Financ
  * - Browser download trigger
  *
  * CSV Format:
- * - Headers: Company Name, Status, Segment, Sector, Price Range, Open Date, Close Date, Score, Subscription, GMP
+ * - Headers: Company Name, Status, Segment, Sector, Price Range, Open Date, Close Date, Score, Subscription
  * - Data: Comma-separated values with proper escaping
  * - Excel-compatible (UTF-8 BOM)
  *
@@ -42,7 +42,6 @@ export interface CSVExporterProps {
     IPO & {
       listingPerformance?: ListingPerformance | null;
       ipoScore?: IPOScore | null;
-      gmpRecords?: GMPRecord[];
       subscriptions?: Subscription[];
       financialData?: FinancialData | null;
     }
@@ -83,7 +82,6 @@ export type CSVField =
   | 'listingDate'
   | 'score'
   | 'subscription'
-  | 'gmp'
   | 'lotSize'
   | 'issueSize'
   | 'listingGain';
@@ -98,7 +96,6 @@ const DEFAULT_FIELDS: CSVField[] = [
   'closeDate',
   'score',
   'subscription',
-  'gmp',
   'lotSize',
   'issueSize',
 ];
@@ -183,16 +180,6 @@ export function CSVExporter({
                 : latest.totalSubscription;
               return value.toFixed(2);
             }
-          }
-          return 'N/A';
-        },
-      },
-      gmp: {
-        header: 'GMP (₹)',
-        getValue: (ipo) => {
-          if (ipo.gmpRecords && ipo.gmpRecords.length > 0) {
-            const latest = ipo.gmpRecords[ipo.gmpRecords.length - 1];
-            return latest.gmp ? latest.gmp.toString() : 'N/A';
           }
           return 'N/A';
         },

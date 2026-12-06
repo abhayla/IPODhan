@@ -17,7 +17,6 @@ export const CacheTTL = {
   IPO_DETAIL: 900, // 15 minutes (Story 4.1 requirement)
   IPO_SCORE: 900, // 15 minutes (Story 4.7 requirement)
   SUBSCRIPTION_LATEST: 300, // 5 minutes
-  GMP_LATEST: 600, // 10 minutes
   HISTORICAL_DATA: 3600, // 1 hour
   HISTORICAL_IPOS: 86400, // 24 hours (Story 6.1 requirement)
   FINANCIAL_DATA: 1800, // 30 minutes
@@ -152,20 +151,6 @@ export function getSubscriptionHistoryKey(
 }
 
 /**
- * Generate cache key for latest GMP record
- */
-export function getLatestGMPKey(ipoId: string): string {
-  return `gmp:latest:${ipoId}`;
-}
-
-/**
- * Generate cache key for GMP history
- */
-export function getGMPHistoryKey(ipoId: string, days?: number): string {
-  return `gmp:history:${ipoId}:${days || 'all'}`;
-}
-
-/**
  * Generate cache key for financial data
  */
 export function getFinancialDataKey(ipoId: string): string {
@@ -248,16 +233,6 @@ export function getSubscriptionInvalidationKeys(ipoId: string): string[] {
   return [
     `subscription:latest:${ipoId}`,
     `subscription:history:${ipoId}:*`,
-  ];
-}
-
-/**
- * Get all cache key patterns for GMP invalidation
- */
-export function getGMPInvalidationKeys(ipoId: string): string[] {
-  return [
-    `gmp:latest:${ipoId}`,
-    `gmp:history:${ipoId}:*`,
   ];
 }
 

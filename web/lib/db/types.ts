@@ -3,7 +3,10 @@ import * as schema from '../../../packages/shared/src/db/schema';
 
 // ==================== IPO TYPES ====================
 
-export type IPO = InferSelectModel<typeof schema.ipos>;
+import type { RetiredIpoColumn } from './retired-ipo-columns';
+
+// The IPO row as the web serves it: the OD-172 retired columns never leave the data layer.
+export type IPO = Omit<InferSelectModel<typeof schema.ipos>, RetiredIpoColumn>;
 export type NewIPO = InferInsertModel<typeof schema.ipos>;
 
 // Default historical field values (Story 7.10, 4.7, 4.9) for test fixtures
@@ -14,9 +17,6 @@ export const DEFAULT_HISTORICAL_FIELDS = {
   subscriptionHni: null,
   subscriptionQib: null,
   subscriptionTotal: null,
-  gmpPrice: null,
-  gmpPercentageHistorical: null,
-  gmpUpdatedAtHistorical: null,
   listingPriceHistorical: null,
   listingGainPercentage: null,
   listingGainAmount: null,
@@ -162,7 +162,6 @@ export interface IPODetailResponse {
   ipoDetails: IpoDetails | null; // Story 4.11: Issue structure details
   documents: Document[];
   subscriptions: Subscription[];
-  gmpRecords: GMPRecord[];
   listingPerformance: ListingPerformance | null;
   peerCompanies: PeerCompany[];
   peers: IPOPeer[];

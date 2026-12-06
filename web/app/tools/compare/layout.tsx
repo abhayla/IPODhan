@@ -31,7 +31,7 @@ export default function CompareLayout({
             '@type': 'WebApplication',
             name: 'IPO Comparison Tool',
             description:
-              'Compare 2-3 Indian IPOs side-by-side with detailed metrics including subscription, GMP, financials, and ratings',
+              'Compare 2-3 Indian IPOs side-by-side with detailed metrics including subscription, financials, and ratings',
             applicationCategory: 'FinanceApplication',
             offers: {
               '@type': 'Offer',
@@ -41,7 +41,7 @@ export default function CompareLayout({
             featureList: [
               'Compare up to 3 IPOs simultaneously',
               'Subscription status comparison',
-              'GMP and financial metrics',
+              'Financial metrics',
               'Rating and analysis comparison',
               'Shareable comparison URLs',
             ],

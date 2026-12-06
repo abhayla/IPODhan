@@ -2,7 +2,8 @@
  * Rating Service
  *
  * Implements the IPO rating algorithm that calculates a 1-5 star rating
- * based on 5 factors: Subscription, Promoter Holding, Financials, GMP, and Peer P/E.
+ * based on 4 factors: Subscription, Promoter Holding, Financials and Peer P/E.
+ * Grey market premium is not an input (OD-172, SEBI PR No. 76/2026).
  *
  * @module rating-service
  */
@@ -10,7 +11,6 @@
 import type {
   IPO,
   Subscription,
-  GMPRecord,
   PeerCompany,
   FinancialData,
 } from '../db/types';
@@ -24,7 +24,6 @@ export interface RatingFactors {
   subscription: number | null;
   promoterHolding: number | null;
   financials: number | null;
-  gmp: number | null;
   peerPE: number | null;
 }
 
@@ -40,15 +39,17 @@ export interface RatingResult {
 // ==================== CONSTANTS ====================
 
 /**
- * Factor weights (must sum to 100%)
+ * Relative factor weights. The rating normalizes over the factors that are
+ * available, so these need not sum to 1.
  */
 const FACTOR_WEIGHTS = {
   subscription: 0.30,
   promoterHolding: 0.20,
   financials: 0.20,
-  gmp: 0.15,
   peerPE: 0.15,
 } as const;
+
+const FACTOR_COUNT = Object.keys(FACTOR_WEIGHTS).length;
 
 /**
  * Minimum number of factors required for a valid rating
@@ -190,41 +191,6 @@ function calculateFinancialsScore(
 }
 
 /**
- * Calculate GMP score (1-5 stars)
- * Based on average GMP percentage relative to issue price
- *
- * Scoring:
- * - <0% = 1 star
- * - 0-10% = 2 stars
- * - 10-25% = 3 stars
- * - 25-50% = 4 stars
- * - >50% = 5 stars
- */
-function calculateGMPScore(
-  gmpRecords: GMPRecord[],
-  issuePrice: number | null
-): number | null {
-  if (!gmpRecords || gmpRecords.length === 0 || !issuePrice || issuePrice === 0) {
-    return null;
-  }
-
-  // Use last 3 records for average
-  const recentRecords = gmpRecords.slice(0, 3);
-  const avgGMP =
-    recentRecords.reduce((sum, record) => sum + record.gmp, 0) /
-    recentRecords.length;
-
-  // Calculate GMP percentage
-  const gmpPercent = (avgGMP / issuePrice) * 100;
-
-  if (gmpPercent < 0) return 1;
-  if (gmpPercent < 10) return 2;
-  if (gmpPercent < 25) return 3;
-  if (gmpPercent < 50) return 4;
-  return 5;
-}
-
-/**
  * Calculate peer P/E comparison score (1-5 stars)
  * Based on IPO P/E relative to peer average
  *
@@ -280,8 +246,6 @@ function generateRatingRationale(
   rating: number,
   factors: RatingFactors,
   subscription: Subscription | null,
-  gmpRecords: GMPRecord[],
-  issuePrice: number | null,
   financialData: FinancialData | null
 ): string {
   const parts: string[] = [];
@@ -307,16 +271,6 @@ function generateRatingRationale(
         factors.subscription >= 4 ? 'excellent' : 'moderate'
       } subscription (${subMultiple}x)`
     );
-  }
-
-  // GMP details
-  if (factors.gmp !== null && gmpRecords.length > 0 && issuePrice) {
-    const avgGMP =
-      gmpRecords.slice(0, 3).reduce((sum, r) => sum + r.gmp, 0) /
-      Math.min(3, gmpRecords.length);
-    const gmpPercent = ((avgGMP / issuePrice) * 100).toFixed(0);
-    const gmpStatus = factors.gmp >= 3 ? 'positive' : 'negative';
-    parts.push(`${gmpStatus} GMP (₹${avgGMP.toFixed(0)}, +${gmpPercent}%)`);
   }
 
   // Financials details
@@ -359,8 +313,9 @@ function generateRatingRationale(
 
   // Missing factors note
   const availableCount = Object.values(factors).filter((f) => f !== null).length;
-  if (availableCount < 5) {
-    parts.push(`(${5 - availableCount} factor${5 - availableCount !== 1 ? 's' : ''} unavailable)`);
+  const missingCount = FACTOR_COUNT - availableCount;
+  if (missingCount > 0) {
+    parts.push(`(${missingCount} factor${missingCount !== 1 ? 's' : ''} unavailable)`);
   }
 
   // Join parts with proper punctuation
@@ -382,7 +337,6 @@ function generateRatingRationale(
  *
  * @param ipo - The IPO entity
  * @param subscription - Latest subscription data (or null if not available)
- * @param gmpRecords - Recent GMP records (or empty array)
  * @param peerCompanies - Peer companies for comparison (or empty array)
  * @param financialData - Financial data for the IPO (or null)
  * @returns Rating result with score and rationale, or null if insufficient data
@@ -390,19 +344,14 @@ function generateRatingRationale(
 export function calculateIPORating(
   ipo: IPO,
   subscription: Subscription | null,
-  gmpRecords: GMPRecord[],
   peerCompanies: PeerCompany[],
   financialData: FinancialData | null
 ): RatingResult {
-  // Determine issue price (use max of range if available)
-  const issuePrice = ipo.priceRangeMax || ipo.priceRangeMin || null;
-
   // Calculate individual factor scores
   const factors: RatingFactors = {
     subscription: calculateSubscriptionScore(subscription),
     promoterHolding: calculatePromoterHoldingScore(financialData),
     financials: calculateFinancialsScore(financialData),
-    gmp: calculateGMPScore(gmpRecords, issuePrice),
     peerPE: calculatePeerPEScore(financialData, peerCompanies),
   };
 
@@ -446,8 +395,6 @@ export function calculateIPORating(
     finalRating,
     factors,
     subscription,
-    gmpRecords,
-    issuePrice,
     financialData
   );
 

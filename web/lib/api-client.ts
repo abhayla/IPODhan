@@ -19,7 +19,6 @@ const SENTRY_ENABLED = false;
 import type {
   ipos,
   subscriptions,
-  gmpRecords,
   financialData,
   documents,
   listingPerformance,
@@ -34,7 +33,6 @@ import type {
  */
 export type IPO = typeof ipos.$inferSelect;
 export type Subscription = typeof subscriptions.$inferSelect;
-export type GMPRecord = typeof gmpRecords.$inferSelect;
 export type FinancialData = typeof financialData.$inferSelect;
 export type Document = typeof documents.$inferSelect;
 export type ListingPerformance = typeof listingPerformance.$inferSelect;
@@ -57,7 +55,6 @@ export interface IPOListResponse {
 export interface IPODetailResponse {
   ipo: IPO;
   subscription?: Subscription[];
-  gmp?: GMPRecord[];
   financials?: FinancialData;
   documents?: Document[];
   listingPerformance?: ListingPerformance;
@@ -66,12 +63,6 @@ export interface IPODetailResponse {
 export interface SubscriptionResponse {
   data: Subscription[];
   ipoSlug: string;
-}
-
-export interface GMPResponse {
-  data: GMPRecord[];
-  ipoSlug: string;
-  latestGMP?: number;
 }
 
 export interface SearchResponse {
@@ -115,10 +106,6 @@ export interface GetIPOsParams {
 
 export interface GetSubscriptionParams {
   latest?: boolean;
-}
-
-export interface GetGMPParams {
-  days?: number;
 }
 
 export interface SearchIPOsParams {
@@ -647,21 +634,6 @@ export async function getSubscription(
 }
 
 /**
- * Get GMP (Grey Market Premium) history for an IPO
- */
-export async function getGMP(
-  slug: string,
-  params: GetGMPParams = {},
-  signal?: AbortSignal
-): Promise<GMPResponse> {
-  const searchParams = new URLSearchParams();
-  if (params.days) searchParams.append('days', params.days.toString());
-
-  const endpoint = `/ipos/${slug}/gmp${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
-  return fetchWithRetry<GMPResponse>(endpoint, { method: 'GET' }, defaultConfig, signal);
-}
-
-/**
  * Search IPOs by company name
  */
 export async function searchIPOs(
@@ -732,7 +704,6 @@ export const apiClient = {
   getIPOs,
   getIPOBySlug,
   getSubscription,
-  getGMP,
   searchIPOs,
   getMarketHolidays,
   getRegistrars,

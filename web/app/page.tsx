@@ -46,24 +46,15 @@ export default async function Home() {
   const ipoListingSchema = generateIPOListingSchema(allIPOs);
 
   // Data-first "market pulse" strip (blind-review R24 #5) — honest counts from
-  // the same data the tables render; avg GMP only over IPOs that actually have it.
+  // the same data the tables render.
   const activeIPOs = [...mainboardIPOs, ...smeIPOs];
   const openNow = activeIPOs.filter((i) => i.status === "OPEN").length;
   const upcomingCount = upcomingMainboardIPOs.length + upcomingSMEIPOs.length;
-  const gmpPcts = activeIPOs
-    .map((i) => i.gmpPercent)
-    .filter((g): g is number => g !== null && g !== undefined && Number.isFinite(g));
-  const avgGmp = gmpPcts.length ? gmpPcts.reduce((a, b) => a + b, 0) / gmpPcts.length : null;
   const pulseCells: RibbonCell[] = [
     { label: "Open now", value: openNow },
     { label: "Upcoming", value: upcomingCount },
     { label: "Mainboard", value: mainboardIPOs.length },
     { label: "SME", value: smeIPOs.length },
-    {
-      label: "Avg GMP",
-      value: avgGmp !== null ? `${avgGmp >= 0 ? "+" : ""}${avgGmp.toFixed(1)}%` : "—",
-      tone: avgGmp === null ? "default" : avgGmp >= 0 ? "gain" : "loss",
-    },
     { label: "Tracked", value: activeIPOs.length + upcomingCount },
   ];
 
@@ -99,7 +90,7 @@ export default async function Home() {
           <div className="container mx-auto flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h1 className="text-lg font-bold tracking-tight text-foreground sm:text-xl">
-                India&apos;s IPO tracker — live subscription, GMP &amp; allotment
+                India&apos;s IPO tracker — live subscription &amp; allotment
               </h1>
               <p className="text-sm text-muted-foreground">
                 Real-time NSE &amp; BSE data on every mainboard and SME IPO.

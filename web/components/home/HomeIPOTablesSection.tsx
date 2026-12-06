@@ -69,8 +69,8 @@ export function HomeIPOTablesSection({
   const currentYear = new Date().getFullYear();
   return (
     <section className="w-full" aria-label={`IPO ${currentYear} Listings`}>
-      {/* Live tables stacked full-width — 6 data columns (incl. Subscription +
-          GMP, spec H2) need the room; a 2-col grid clipped GMP on SME. */}
+      {/* Live tables stacked full-width — the data columns (incl. Subscription,
+          spec H2) need the room. */}
       <div className="space-y-8">
         <IPOListTable
           title={`IPO ${currentYear} List (Mainboard)`}

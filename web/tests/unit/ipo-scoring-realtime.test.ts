@@ -5,7 +5,7 @@
  * - Financial strength calculation (revenue growth, profitability, ROE)
  * - Valuation assessment (P/E ratio, price-to-book)
  * - Subscription demand scoring (overall, QIB)
- * - Market performance evaluation (GMP, listing gains)
+ * - Market performance evaluation (listing gains only; no GMP since OD-172)
  * - Company fundamentals (issue size, age)
  * - Score aggregation and rating assignment
  * - Confidence calculation based on data completeness
@@ -15,7 +15,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
-import type { IPO, FinancialData, Subscription, GMPRecord, ListingPerformance, IpoFinancials } from '@/lib/db/types';
+import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 import { mockIPO } from '@/lib/db/types';
 
 // ==================== TEST DATA FIXTURES ====================
@@ -100,18 +100,6 @@ const mockSubscription: Subscription = {
   sharesOffered: 6000000,
 };
 
-const mockGMPRecord: GMPRecord = {
-  id: 'gmp-id',
-  ipoId: 'test-ipo-id',
-  timestamp: new Date(),
-  gmp: 48, // ₹48 GMP on ₹120 = 40% premium
-  expectedListingPrice: 168,
-  subjectRate: 45,
-  kostakRate: 50,
-  saudaDetails: 'Active trading',
-  source: 'Chittorgarh',
-};
-
 const mockListingPerformance: ListingPerformance = {
   id: 'listing-id',
   ipoId: 'test-ipo-id',
@@ -147,7 +135,6 @@ describe('IPOScoringService', () => {
         financial: mockFinancialData,
         enhancedFinancial: mockEnhancedFinancial,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -175,7 +162,6 @@ describe('IPOScoringService', () => {
         financial: weakerFinancial,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -193,7 +179,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -211,7 +196,6 @@ describe('IPOScoringService', () => {
         financial: mockFinancialData,
         enhancedFinancial: mockEnhancedFinancial,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -237,7 +221,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: fairValuation,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -261,7 +244,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: expensiveValuation,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -285,7 +267,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: heavySubscription,
-        latestGMP: null,
         listing: null,
       };
 
@@ -303,7 +284,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: mockSubscription, // 85x total, 45x QIB
-        latestGMP: null,
         listing: null,
       };
 
@@ -319,7 +299,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -329,75 +308,41 @@ describe('IPOScoringService', () => {
     });
   });
 
-  describe('Market Performance Evaluation', () => {
-    it('should award full points for strong GMP and listing gains', () => {
-      const data = {
+  describe('Market Performance Evaluation (listing gains only, OD-172)', () => {
+    const scoreFor = (listingGainPercent: number | null) =>
+      service['calculateMarketPerformance']({
         ipo: mockIPOData,
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: mockGMPRecord, // 40% GMP
-        listing: mockListingPerformance, // 37.5% listing gain
-      };
+        listing:
+          listingGainPercent === null ? null : { ...mockListingPerformance, listingGainPercent },
+      });
 
-      const result = service['calculateMarketPerformance'](data);
+    it('awards points by listing-gain band on a 0-2 scale', () => {
+      expect(scoreFor(55).score).toBe(2.0);
+      expect(scoreFor(37.5).score).toBe(1.6);
+      expect(scoreFor(15).score).toBe(1.0);
+      expect(scoreFor(5).score).toBe(0.4);
+    });
 
-      // GMP 40% (0.8) + Listing 37.5% (0.8) = 1.6
-      expect(result.score).toBeGreaterThan(1.4);
-      expect(result.score).toBeLessThanOrEqual(2.0);
-      expect(result.breakdown.gmpPremium).toBeCloseTo(40, 0);
+    it('records the listing gain and carries no GMP field in the breakdown', () => {
+      const result = scoreFor(37.5);
       expect(result.breakdown.listingGains).toBe(37.5);
+      expect(Object.keys(result.breakdown).filter((k) => /gmp/i.test(k))).toEqual([]);
     });
 
-    it('should award partial points for moderate market performance', () => {
-      const moderateGMP = {
-        ...mockGMPRecord,
-        gmp: 18, // 15% GMP
-      };
-
-      const moderateListing = {
-        ...mockListingPerformance,
-        listingGainPercent: 15, // 15% gain
-      };
-
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
-        latestSubscription: null,
-        latestGMP: moderateGMP,
-        listing: moderateListing,
-      };
-
-      const result = service['calculateMarketPerformance'](data);
-
-      // GMP 15% (0.5) + Listing 15% (0.5) = 1.0
-      expect(result.score).toBeCloseTo(1.0, 1);
+    it('scores 0 for a negative listing and for an IPO that has not listed', () => {
+      expect(scoreFor(-5).score).toBe(0);
+      expect(scoreFor(null).score).toBe(0);
     });
 
-    it('should return 0 for negative market performance', () => {
-      const negativeGMP = {
-        ...mockGMPRecord,
-        gmp: -10, // Negative GMP
-      };
-
-      const negativeListing = {
-        ...mockListingPerformance,
-        listingGainPercent: -5, // Negative listing
-      };
-
-      const data = {
-        ipo: mockIPOData,
-        financial: null,
-        enhancedFinancial: null,
-        latestSubscription: null,
-        latestGMP: negativeGMP,
-        listing: negativeListing,
-      };
-
-      const result = service['calculateMarketPerformance'](data);
-
-      expect(result.score).toBe(0);
+    it('never leaves the 0-2 component range', () => {
+      for (const gain of [-90, -1, 0, 0.1, 10, 10.1, 30, 30.1, 50, 50.1, 400]) {
+        const { score } = scoreFor(gain);
+        expect(score).toBeGreaterThanOrEqual(0);
+        expect(score).toBeLessThanOrEqual(2);
+      }
     });
   });
 
@@ -414,7 +359,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -436,7 +380,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 
@@ -468,7 +411,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       }).score;
 
@@ -523,10 +465,6 @@ describe('IPOScoringService', () => {
           totalSubscription: 120, // Exceptional subscription
           qibSubscription: 60,
         },
-        latestGMP: {
-          ...mockGMPRecord,
-          gmp: 72, // 60% GMP
-        },
         listing: {
           ...mockListingPerformance,
           listingGainPercent: 55, // 55% listing gain
@@ -570,10 +508,6 @@ describe('IPOScoringService', () => {
           totalSubscription: 3,  // Weak subscription
           qibSubscription: 2,
         },
-        latestGMP: {
-          ...mockGMPRecord,
-          gmp: -5,               // Negative GMP
-        },
         listing: {
           ...mockListingPerformance,
           listingGainPercent: -10, // Negative listing
@@ -595,7 +529,6 @@ describe('IPOScoringService', () => {
         financial: mockFinancialData,
         enhancedFinancial: mockEnhancedFinancial,
         latestSubscription: mockSubscription,
-        latestGMP: mockGMPRecord,
         listing: mockListingPerformance,
       };
 
@@ -610,7 +543,6 @@ describe('IPOScoringService', () => {
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: null,
         listing: null,
       };
 

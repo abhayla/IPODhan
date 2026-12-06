@@ -9,7 +9,6 @@ import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import type {
   ipos,
   subscriptions,
-  gmpRecords,
   financialData,
   ipoFinancials,
   ipoDetails,
@@ -35,9 +34,6 @@ export { DEFAULT_HISTORICAL_FIELDS, mockIPO };
 
 export type Subscription = InferSelectModel<typeof subscriptions>;
 export type SubscriptionInsert = InferInsertModel<typeof subscriptions>;
-
-export type GMPRecord = InferSelectModel<typeof gmpRecords>;
-export type GMPRecordInsert = InferInsertModel<typeof gmpRecords>;
 
 export type FinancialData = InferSelectModel<typeof financialData>;
 export type FinancialDataInsert = InferInsertModel<typeof financialData>;
@@ -90,7 +86,6 @@ export type IPOWithRelations = IPO & {
   ipoDetails?: IpoDetails | null;
   documents?: Document[];
   subscriptions?: Subscription[];
-  gmpRecords?: GMPRecord[];
   listingPerformance?: ListingPerformance | null;
   peerCompanies?: PeerCompany[];
   registrarRelation?: Registrar | null;
@@ -134,17 +129,6 @@ export interface IPOFilters {
  */
 export interface SubscriptionFilters {
   ipoId: string;
-  fromDate?: Date;
-  toDate?: Date;
-  limit?: number;
-}
-
-/**
- * Filters for GMP history queries
- */
-export interface GMPFilters {
-  ipoId: string;
-  days?: number;
   fromDate?: Date;
   toDate?: Date;
   limit?: number;
@@ -217,16 +201,6 @@ export interface ISubscriptionRepository {
   findByIPO(filters: SubscriptionFilters): Promise<Subscription[]>;
   findLatest(ipoId: string): Promise<Subscription | null>;
   createSnapshot(data: SubscriptionInsert): Promise<Subscription>;
-  deleteByIPO(ipoId: string): Promise<void>;
-}
-
-/**
- * GMP Repository Interface
- */
-export interface IGMPRepository {
-  findByIPO(filters: GMPFilters): Promise<GMPRecord[]>;
-  findLatest(ipoId: string): Promise<GMPRecord | null>;
-  create(data: GMPRecordInsert): Promise<GMPRecord>;
   deleteByIPO(ipoId: string): Promise<void>;
 }
 

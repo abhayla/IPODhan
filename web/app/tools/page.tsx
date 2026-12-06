@@ -27,7 +27,7 @@ const TOOLS = [
     href: '/tools/compare',
     name: 'Compare IPOs',
     description:
-      'Compare IPOs side by side on price band, lot size, subscription, GMP, financials and more.',
+      'Compare IPOs side by side on price band, lot size, subscription, financials and more.',
   },
 ];
 

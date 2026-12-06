@@ -44,7 +44,6 @@ import {
   FinancialPerformanceCharts,
   SubscriptionDashboard,
   DemandGraph,
-  GMPHistoryChart,
 } from '@/components/ipo/charts';
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
@@ -166,7 +165,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
 
     // Extract IPO data without relations for metadata
-    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, gmpRecords: ______, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
+    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
     const ipo = {
       ...ipoData,
@@ -284,7 +283,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
   // Transform to API response format (same as API route)
   // Extract IPO data without relations for the ipo field
-  const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, gmpRecords: ______, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
+  const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
   const data: IPODetailResponse = {
     ipo: {
@@ -296,7 +295,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ipoDetails: ipoWithRelations.ipoDetails ?? null,
     documents: ipoWithRelations.documents || [],
     subscriptions: ipoWithRelations.subscriptions || [],
-    gmpRecords: ipoWithRelations.gmpRecords || [],
     listingPerformance: ipoWithRelations.listingPerformance ?? null,
     peerCompanies: ipoWithRelations.peerCompanies || [],
     peers: [],
@@ -307,21 +305,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     },
   };
 
-  const { ipo, gmpRecords, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData, anchorInvestor, documents } = data;
+  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData, anchorInvestor, documents } = data;
 
-  // Calculate metrics for KeyMetricsCards
+  // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
-  const latestGMP = gmpRecords?.[0];
 
   const subscriptionValue = latestSubscription?.totalSubscription ?? null;
-  const gmpValue = latestGMP?.gmp ?? null;
-  // Guard against NaN/Infinity from a zero/absent price (C5/G19) — an absurd %
-  // must render as "no data", never a garbage number.
-  const gmpPercent = (() => {
-    if (!latestGMP || !ipo.priceRangeMax) return null;
-    const pct = (latestGMP.gmp / Number(ipo.priceRangeMax)) * 100;
-    return Number.isFinite(pct) ? pct : null;
-  })();
 
   // Determine subscription trend (simplified - in real app, compare with previous day)
   const subscriptionTrend: 'up' | 'down' | 'neutral' =
@@ -450,7 +439,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   );
   const hasScore = Boolean(scoreDisplay);
   const hasFinancials = Boolean(financialData);
-  const hasGmpHistory = (gmpRecords?.length ?? 0) > 0;
   const hasObjectives = (ipo.objectives?.length ?? 0) > 0;
   const hasPromoterHolding = Boolean(
     financialData?.promoterHoldingPreIssue && financialData?.promoterHoldingPostIssue
@@ -469,14 +457,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     !hasScore && 'IPODhan score',
     !hasFinancials && 'Financials & KPIs',
     !hasSubscriptions && 'Subscription',
-    !hasGmpHistory && 'GMP trend',
     !hasPromoterHolding && 'Promoter holding',
     !hasAnchor && 'Anchor investors',
     !hasPeers && 'Peer comparison',
     !hasDocuments && 'Documents',
   ].filter((s): s is string => Boolean(s));
 
-  // Fact ribbon cells (spec D2 order); GMP is the only colored cell
+  // Fact ribbon cells (spec D2 order)
   const fmtShortDate = (d: string | null) =>
     d
       ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
@@ -501,15 +488,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       value: formatIssueSizeCrores(ipo.issueSize).replace(' Crores', ' Cr'),
       mobileHidden: true,
     },
-    ...(gmpValue !== null
-      ? [
-          {
-            label: 'GMP',
-            value: `₹${gmpValue}${gmpPercent !== null ? ` (${gmpPercent >= 0 ? '+' : ''}${gmpPercent.toFixed(1)}%)` : ''}`,
-            tone: (gmpValue >= 0 ? 'gain' : 'loss') as 'gain' | 'loss',
-          },
-        ]
-      : []),
     ...(subscriptionValue !== null
       ? [{ label: 'Subscription', value: `${Number(subscriptionValue).toFixed(2)}x` }]
       : []),
@@ -526,7 +504,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     { id: 'details', label: 'Details' },
     hasCompanyOverview && { id: 'overview', label: 'Overview' },
     { id: 'subscription', label: 'Subscription' },
-    hasGmpHistory && { id: 'gmp', label: 'GMP' },
     hasFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
     { id: 'allotment', label: 'Allotment' },
@@ -706,18 +683,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 6. IPO Score Section */}
             {hasScore && <IPOScoreSection score={scoreDisplay} />}
-
-            {/* 7. GMP History Chart */}
-            {hasGmpHistory && (
-              <section id="gmp" className="scroll-mt-28">
-                <GMPHistoryChart
-                  gmpRecords={gmpRecords || []}
-                  companyName={ipo.companyName}
-                  priceRangeMax={ipo.priceRangeMax}
-                  defaultExpanded
-                />
-              </section>
-            )}
 
             {/* 9. Financial Performance Charts */}
             {(hasFinancials || financialStatementRows.length > 0) && (

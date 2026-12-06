@@ -6,17 +6,17 @@
  * 1. Financial Strength (3 points) - Revenue growth, Profitability, ROE
  * 2. Valuation (2 points) - P/E Ratio, Price-to-Book
  * 3. Subscription Demand (2 points) - Overall subscription, QIB subscription
- * 4. Market Performance (2 points) - GMP, Listing gains
+ * 4. Market Performance (2 points) - Listing gains (no grey market premium input, OD-172)
  * 5. Company Fundamentals (1 point) - Issue size, Company age
  *
  * @module ipo-scoring-realtime
  */
 
 import { getDb } from '@/lib/db';
-import { ipos, financialData, subscriptions, gmpRecords, listingPerformance, ipoFinancials } from '@/lib/db';
+import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
 import { eq, desc } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
-import type { IPO, FinancialData, Subscription, GMPRecord, ListingPerformance, IpoFinancials } from '@/lib/db/types';
+import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 
 // ==================== TYPES ====================
 
@@ -40,7 +40,6 @@ export interface ScoreComponents {
     priceToBook?: number;
     overallSubscription?: number;
     qibSubscription?: number;
-    gmpPremium?: number;
     listingGains?: number;
     issueSize?: number;
     companyAge?: number;
@@ -55,7 +54,6 @@ interface IPODataBundle {
   financial: FinancialData | null;
   enhancedFinancial: IpoFinancials | null;
   latestSubscription: Subscription | null;
-  latestGMP: GMPRecord | null;
   listing: ListingPerformance | null;
 }
 
@@ -185,11 +183,10 @@ export class IPOScoringService {
     }
 
     // Fetch related data in parallel
-    const [financial, enhancedFinancial, subscriptionsData, gmpData, listing] = await Promise.all([
+    const [financial, enhancedFinancial, subscriptionsData, listing] = await Promise.all([
       this.db.select().from(financialData).where(eq(financialData.ipoId, ipoId)).limit(1),
       this.db.select().from(ipoFinancials).where(eq(ipoFinancials.ipoId, ipoId)).limit(1),
       this.db.select().from(subscriptions).where(eq(subscriptions.ipoId, ipoId)).orderBy(desc(subscriptions.timestamp)).limit(1),
-      this.db.select().from(gmpRecords).where(eq(gmpRecords.ipoId, ipoId)).orderBy(desc(gmpRecords.timestamp)).limit(1),
       this.db.select().from(listingPerformance).where(eq(listingPerformance.ipoId, ipoId)).limit(1),
     ]);
 
@@ -198,7 +195,6 @@ export class IPOScoringService {
       financial: financial[0] || null,
       enhancedFinancial: enhancedFinancial[0] || null,
       latestSubscription: subscriptionsData[0] || null,
-      latestGMP: gmpData[0] || null,
       listing: listing[0] || null,
     };
   }
@@ -337,39 +333,24 @@ export class IPOScoringService {
   }
 
   /**
-   * Component 4: Market Performance (0-2 points)
-   * - GMP (1 point)
-   * - Listing gains (1 point)
+   * Component 4: Market Performance (0-2 points) - listing gains only.
+   * Grey market premium is not an input (OD-172), so an IPO that has not listed
+   * scores 0 here.
    */
   private calculateMarketPerformance(data: IPODataBundle): { score: number; breakdown: any } {
-    const { ipo, latestGMP, listing } = data;
+    const { listing } = data;
     let score = 0;
     const breakdown: any = {};
 
-    const issuePrice = ipo.priceRangeMax || ipo.priceRangeMin || null;
-
-    // 1. GMP (1 point)
-    if (latestGMP && issuePrice && issuePrice > 0) {
-      const gmpPercent = (latestGMP.gmp / issuePrice) * 100;
-      breakdown.gmpPremium = this.roundToDecimal(gmpPercent, 2);
-
-      if (gmpPercent > 50) score += 1.0;
-      else if (gmpPercent > 30) score += 0.8;
-      else if (gmpPercent > 10) score += 0.5;
-      else if (gmpPercent > 0) score += 0.2;
-      // else 0 (negative GMP)
-    }
-
-    // 2. Listing gains (1 point)
     if (listing) {
       const gains = this.toNumber(listing.listingGainPercent);
       if (gains !== null) {
         breakdown.listingGains = this.roundToDecimal(gains, 2);
 
-        if (gains > 50) score += 1.0;
-        else if (gains > 30) score += 0.8;
-        else if (gains > 10) score += 0.5;
-        else if (gains > 0) score += 0.2;
+        if (gains > 50) score += 2.0;
+        else if (gains > 30) score += 1.6;
+        else if (gains > 10) score += 1.0;
+        else if (gains > 0) score += 0.4;
         // else 0 (negative listing)
       }
     }
@@ -435,7 +416,6 @@ export class IPOScoringService {
       data.enhancedFinancial?.pbRatio,
       data.latestSubscription?.totalSubscription,
       data.latestSubscription?.qibSubscription,
-      data.latestGMP?.gmp,
       data.listing?.listingGainPercent,
       data.ipo.issueSize,
     ];

@@ -261,7 +261,6 @@ export function getAllTables(): Record<string, TableMetadata> {
   const tableNames = [
     'ipos',
     'subscriptions',
-    'gmpRecords',
     'financialData',
     'documents',
     'listingPerformance',

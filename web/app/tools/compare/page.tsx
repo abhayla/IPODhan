@@ -72,7 +72,7 @@ function CompareIPOsContent() {
   /**
    * Fetch available IPOs on mount. Only OPEN/UPCOMING/CLOSED are comparable
    * (the compare API rejects LISTED); the default seed prefers CLOSED, which
-   * carry real subscription/GMP data, so the demo isn't a wall of N/A (R25 #3).
+   * carry real subscription data, so the demo isn't a wall of N/A (R25 #3).
    */
   React.useEffect(() => {
     async function fetchAvailableIPOs() {
@@ -257,7 +257,7 @@ function CompareIPOsContent() {
             <h3 className="font-medium text-foreground mb-1">2. Review Comparison</h3>
             <p>
               The comparison table shows key metrics side-by-side, with best
-              values highlighted in green. Compare subscription status, GMP,
+              values highlighted in green. Compare subscription status,
               financial ratios, and ratings.
             </p>
           </div>
@@ -277,7 +277,6 @@ function CompareIPOsContent() {
             <li>Lower P/E ratio generally indicates better value</li>
             <li>Higher ROE suggests better profitability</li>
             <li>Strong subscription indicates high investor demand</li>
-            <li>Positive GMP may indicate listing gains potential</li>
             <li>Consider all metrics together, not in isolation</li>
           </ul>
         </div>

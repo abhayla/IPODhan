@@ -6,7 +6,6 @@
  * - IPOs table validations (6 fields)
  * - Financial data validations (10 fields)
  * - Subscriptions validations (5 fields)
- * - GMP records validations (3 fields)
  * - Cross-field validation logic
  * - Helper functions
  * - Main validateCustomField() and validateRecord() functions
@@ -421,73 +420,6 @@ describe('dynamic-validation-rules', () => {
   });
 
   // ========================================
-  // GMP Records Table Validations
-  // ========================================
-  describe('gmpRecords.gmpPrice', () => {
-    const validator = customValidationRules.gmpRecords.gmpPrice;
-
-    it('should accept valid GMP prices', () => {
-      expect(validator(0).valid).toBe(true);
-      expect(validator(50).valid).toBe(true);
-      expect(validator(500).valid).toBe(true);
-    });
-
-    it('should reject negative values', () => {
-      const result = validator(-50);
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('cannot be negative');
-    });
-
-    it('should warn for very high prices', () => {
-      const result = validator(15000);
-      expect(result.valid).toBe(true);
-      expect(result.warning).toContain('₹10,000');
-    });
-  });
-
-  describe('gmpRecords.gmpPercentage', () => {
-    const validator = customValidationRules.gmpRecords.gmpPercentage;
-
-    it('should accept valid GMP percentages', () => {
-      expect(validator(0).valid).toBe(true);
-      expect(validator(50).valid).toBe(true);
-      expect(validator(200).valid).toBe(true);
-      expect(validator(-50).valid).toBe(true);
-    });
-
-    it('should reject values < -100% (complete loss)', () => {
-      const result = validator(-150);
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('cannot be less than -100%');
-    });
-
-    it('should warn for extremely high percentages', () => {
-      const result = validator(1500);
-      expect(result.valid).toBe(true);
-      expect(result.warning).toContain('exceeds 1000%');
-    });
-  });
-
-  describe('gmpRecords.estimatedListingPrice', () => {
-    const validator = customValidationRules.gmpRecords.estimatedListingPrice;
-
-    it('should accept valid listing prices', () => {
-      expect(validator(100).valid).toBe(true);
-      expect(validator(500).valid).toBe(true);
-      expect(validator(1000).valid).toBe(true);
-    });
-
-    it('should reject zero and negative values', () => {
-      const result1 = validator(0);
-      expect(result1.valid).toBe(false);
-      expect(result1.error).toContain('greater than ₹0');
-
-      const result2 = validator(-100);
-      expect(result2.valid).toBe(false);
-    });
-  });
-
-  // ========================================
   // Main Function Tests
   // ========================================
   describe('validateCustomField()', () => {
@@ -631,16 +563,9 @@ describe('dynamic-validation-rules', () => {
       const result = validateRecord('subscriptions', record);
       expect(result.valid).toBe(true);
     });
+  });
 
-    it('should validate GMP record', () => {
-      const record = {
-        gmpPrice: 150,
-        gmpPercentage: 50,
-        estimatedListingPrice: 450,
-      };
-
-      const result = validateRecord('gmpRecords', record);
-      expect(result.valid).toBe(true);
-    });
+  it('has no grey market premium table (OD-172)', () => {
+    expect(Object.keys(customValidationRules)).not.toContain('gmpRecords');
   });
 });
