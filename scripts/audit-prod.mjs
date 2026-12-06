@@ -25,6 +25,7 @@ import {
   nextIpoSlugsPage,
 } from './lib/seo-surface-checks.mjs';
 import { bisectDefaultParameter, buildSample } from './lib/cache-poison-bisect.mjs';
+import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -245,24 +246,39 @@ async function run() {
   record('no OPEN IPO past its close date', staleOpen.length === 0,
     staleOpen.length ? `${staleOpen.length} stale (e.g. ${staleOpen[0].slug})` : 'none');
 
-  // 5b. OPEN IPOs expose live GMP + subscription on the list API (#89 / T-261).
-  // The data lives in gmp_records / subscriptions; the ipos.* current-value columns
-  // are never written, so this check catches a regression back to serving them raw.
+  // 5b. OPEN IPOs expose live subscription on the list API (#89 / T-261).
   {
     const openIpos = open.json?.data || [];
     if (openIpos.length === 0) {
-      record('OPEN IPOs expose live GMP + subscription', true, 'no open IPOs right now — nothing to check');
+      record('OPEN IPOs expose live subscription', true, 'no open IPOs right now — nothing to check');
     } else {
-      const withGmp = openIpos.filter(i => i.gmpPrice !== null && i.gmpPrice !== undefined);
       const withSub = openIpos.filter(i => i.subscriptionTotal !== null && i.subscriptionTotal !== undefined);
       const pct = n => Math.round((n / openIpos.length) * 100);
-      const missGmp = openIpos.filter(i => i.gmpPrice === null || i.gmpPrice === undefined).map(i => i.slug);
       const missSub = openIpos.filter(i => i.subscriptionTotal === null || i.subscriptionTotal === undefined).map(i => i.slug);
-      record('OPEN IPO GMP coverage >= 80%', pct(withGmp.length) >= 80,
-        `${withGmp.length}/${openIpos.length} (${pct(withGmp.length)}%)` + (missGmp.length ? ` — missing: ${missGmp.join(', ')}` : ''));
       record('OPEN IPO subscription coverage >= 80%', pct(withSub.length) >= 80,
         `${withSub.length}/${openIpos.length} (${pct(withSub.length)}%)` + (missSub.length ? ` — missing: ${missSub.join(', ')}` : ''));
     }
+  }
+
+  // 5c. no_public_gmp (OD-172, SEBI PR No. 76/2026, F-247): no page, API response or
+  // retired GMP route publishes a grey market premium. Names each surface that still does.
+  {
+    const slug = (open.json?.data || [])[0]?.slug;
+    const surfaces = ['/', '/mainboard-ipo-listings', '/sme-ipo-listings', '/tools/compare',
+      '/api/ipos?limit=100', '/api/ipos/listings', ...(slug ? [`/ipos/${slug}`, `/api/ipos/${slug}`, `/api/ipos/${slug}/score`] : [])];
+    const hits = [];
+    for (const s of surfaces) {
+      const { status, text } = await get(s);
+      if (status !== 200) { hits.push(`${s} HTTP ${status} (not scanned)`); continue; }
+      const m = noPublicGmpHit(text || '');
+      if (m) hits.push(`${s}: "${m}"`);
+    }
+    for (const gone of ['/api/gmp/history/1', `/api/ipos/${slug || 'x'}/gmp/latest`]) {
+      const { status } = await get(gone);
+      if (status !== 410) hits.push(`${gone} HTTP ${status} (want 410)`);
+    }
+    record('no_public_gmp: no GMP on pages, APIs or retired routes', hits.length === 0,
+      hits.length ? hits.join('; ') : `${surfaces.length} surfaces clean, retired routes 410`);
   }
 
   // 6. No seed/dummy company names visible (#5)
