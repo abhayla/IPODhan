@@ -380,9 +380,10 @@ the right shape for detection but useless as a per-repair proof: staging carries
 
 > **2026-12-06: step 3 is now journaled.** `20261206190738_promote_gated_c3_e1_e2.sql` adds these
 > constraints on deploy (no-op if already hand-applied). It REFUSES, and the whole migrate rolls back,
-> while the precheck below is non-zero, naming each table and count. So steps 1, 2 and the precheck
-> MUST be done on a slot BEFORE the release carrying that migration deploys there; step 3 is no longer
-> run by hand. Step 4 (verify) still applies after the deploy.
+> while rows would COLLIDE under a constraint's exact key, naming each table and count. A single `''`
+> row per IPO (one the backfill could not key) does not collide and does not block. So run steps 1-2
+> on a slot BEFORE the release carrying that migration deploys there; the duplicate count is the real
+> gate. Step 3 is no longer run by hand. Step 4 (verify) still applies after the deploy.
 
 `web/drizzle/migrations/_gated/E1_row_key_unique_constraints.sql` is deliberately kept OUT of
 `meta/_journal.json` (see that file's own header and `_gated/README.md` entry 10) — it is
@@ -455,8 +456,9 @@ it is). For the slice that DOES ship the swap, record here:
 ### 8d. Risk-factor row key: `(ipo_id, seq)` -> `(ipo_id, heading_hash)` (item 1 slice s6, gated)
 
 > **2026-12-06: the constraint swap is now journaled** in `20261206190738_promote_gated_c3_e1_e2.sql`
-> (same guard as 8c). The backfill, dedupe and precheck below MUST read 0 on a slot BEFORE the
-> release carrying it deploys there, or that deploy's migrate refuses with the counts.
+> (same guard as 8c). The precheck's SECOND count (surplus rows sharing `(ipo_id, heading_hash)`,
+> `''` included) MUST read 0 on a slot BEFORE the release carrying it deploys there, or that deploy's
+> migrate refuses with the counts. Run the backfill first so blank rows stop sharing `''`.
 
 `web/drizzle/migrations/_gated/E2_risk_factor_heading_hash_key.sql` is kept OUT of
 `meta/_journal.json` (see its header and `_gated/README.md` entry 11). The journaled migration

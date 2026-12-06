@@ -2218,6 +2218,10 @@ apply_migrations() {
   # those three EXPECTED gaps as fatal drift on every run. This env prefix is
   # scoped to this one command only (never exported), so it does not weaken
   # any other check in this function or file.
+  # 2026-12-06: E1/E2/C3 are now journaled (20261206190738_promote_gated_c3_e1_e2),
+  # so every KNOWN_GATED_* registry is empty and this prefix currently filters
+  # nothing; it stays so a future, deliberately registered gated gap behaves the
+  # same here as in its own PR.
   if ! ( cd "$RELEASE_DIR" && run_with_env_file "$WEB_ENV_FILE" env SCHEMA_DRIFT_IGNORE_GATED=1 npx tsx scripts/assert-schema-drift.ts "$database_url" ); then
     echo "FATAL: schema-drift assert failed for $RELEASE_NAME (T-330) — the journal says migrations applied," >&2
     echo "       but a live column/matview disagrees with schema.ts. See the named drift above." >&2

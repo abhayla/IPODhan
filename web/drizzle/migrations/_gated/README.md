@@ -76,8 +76,9 @@ required — see the file's own header):
     the `''` default until this file is applied (precedent: entry 1–8 above).
     **SUPERSEDED (2026-12-06):** the three ADD CONSTRAINTs were promoted into the journal as
     `20261206190738_promote_gated_c3_e1_e2.sql` - no-op where already present, and it REFUSES
-    (the whole migrate rolls back, counts per table in the error) while any `''` or duplicate
-    row key remains, so the backfill is still a precondition of the deploy. The DROP DEFAULT
+    (the whole migrate rolls back, counts per table in the error) while rows would collide under
+    the exact key (`''` included; a single `''` row per IPO does not), so the backfill is still
+    a precondition of the deploy. The DROP DEFAULT
     statements were NOT promoted (schema.ts still declares the default).
 
 11. `E2_risk_factor_heading_hash_key.sql` — item 1 slice s6: re-keys

@@ -1305,7 +1305,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
         run: |
           set -o pipefail
-          node --test scripts/tests/journal-replay-gated-promotion.db.test.mjs | tee /tmp/jr-test.txt
+          node --test --test-reporter=tap scripts/tests/journal-replay-gated-promotion.db.test.mjs | tee /tmp/jr-test.txt
           grep -q '^# skipped 0$' /tmp/jr-test.txt || { echo "journal-replay test skipped - failing, not passing"; exit 1; }
 
       - name: Self-invalidate KNOWN_GATED_INDEX_DRIFT / KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT
