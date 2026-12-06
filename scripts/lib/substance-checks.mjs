@@ -38,8 +38,6 @@ export const LOT_SIZE_MIN = 1;
 export const LOT_SIZE_MAX = 100000;
 export const LISTING_GAIN_MIN_PCT = -90;
 export const LISTING_GAIN_MAX_PCT = 900;
-export const GMP_PREMIUM_MIN_PCT = -50; // GMP below issue price (discount) floor
-export const GMP_PREMIUM_MAX_PCT = 200; // GMP above issue price ceiling
 
 export const ISIN_REGEX = /^IN[EF][0-9A-Z]{9}$/;
 // Trailing 1-2 letter status token after a legal-entity suffix — the #42 name smell.
@@ -139,23 +137,6 @@ export function checkListingPerformance(row) {
   const gain = toNumber(row.listing_gain_percent);
   if (gain !== null && (gain < LISTING_GAIN_MIN_PCT || gain > LISTING_GAIN_MAX_PCT)) {
     return `listing_gain_percent (${gain}%) outside plausible range [${LISTING_GAIN_MIN_PCT}..${LISTING_GAIN_MAX_PCT}]`;
-  }
-  return null;
-}
-
-// ---- Check 8: GMP sanity relative to issue price ---------------------------
-// Premium = gmp / issue_price * 100, expected within [-50%, +200%].
-// Needs both a GMP value and a positive issue price; otherwise not applicable.
-// `issue_price` here is the per-share issue price (price_range_max is the proxy
-// the audit passes when listing_performance.issue_price is absent).
-export function checkGmpSanity(row) {
-  const gmp = toNumber(row.gmp_value);
-  const issuePrice = toNumber(row.issue_price);
-  if (gmp === null || issuePrice === null) return null;
-  if (issuePrice <= 0) return null; // guard division — can't judge premium without a real price
-  const premiumPct = (gmp / issuePrice) * 100;
-  if (premiumPct < GMP_PREMIUM_MIN_PCT || premiumPct > GMP_PREMIUM_MAX_PCT) {
-    return `gmp_value (${gmp}) is ${premiumPct.toFixed(1)}% of issue_price (${issuePrice}), outside [${GMP_PREMIUM_MIN_PCT}%..${GMP_PREMIUM_MAX_PCT}%]`;
   }
   return null;
 }
@@ -469,7 +450,6 @@ export const SUBSTANCE_CHECKS = [
   { key: 'isin_format', name: 'ISIN format IN[E|F]{9 alnum}', predicate: checkIsinFormat },
   { key: 'name_quality', name: 'name has no trailing status token', predicate: checkNameQuality },
   { key: 'listing_performance', name: 'listing_price>0 & gain in [-90..900]%', predicate: checkListingPerformance },
-  { key: 'gmp_sanity', name: 'latest GMP premium in [-50..200]% of issue price', predicate: checkGmpSanity, optional: true },
   { key: 'registrar_quality', name: 'registrar free of address/contact pollution', predicate: checkRegistrarQuality },
   { key: 'company_website_characters', name: 'company_website free of characters outside the URL alphabet', predicate: checkCompanyWebsiteCharacters },
 ];

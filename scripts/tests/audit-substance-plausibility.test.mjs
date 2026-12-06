@@ -24,8 +24,7 @@ const AUDIT_FILE = path.join(__dirname, '..', 'audit-substance-plausibility.mjs'
 const CHECKS_FILE = path.join(__dirname, '..', 'lib', 'substance-checks.mjs');
 
 function extractRowsSql(auditSource) {
-  // NOTE: `const rows = await q(` is NOT unique — tableExists() also
-  // declares a local `rows`. Anchor on the query's own opening text instead.
+  // Anchor on the query's own opening text, not on a variable name.
   const marker = 'SELECT i.id, i.company_name';
   const start = auditSource.indexOf(marker);
   assert.ok(start !== -1, 'rows query not found in audit-substance-plausibility.mjs — has it been renamed/moved?');
@@ -57,10 +56,6 @@ test('every row.<col> read by a SUBSTANCE_CHECKS predicate is selected by the ro
 
   const rowsSql = extractRowsSql(auditSource);
   const fieldsRead = extractRowFieldReads(checksSource);
-
-  // gmp_value is attached to rows in JS after the query (latestGmpByIpo.get),
-  // not by SQL — deliberately not part of the SELECT contract this test checks.
-  fieldsRead.delete('gmp_value');
 
   const missing = [...fieldsRead].filter((col) => !sqlSelectsColumn(rowsSql, col));
 
