@@ -24,6 +24,7 @@ import { logger } from '../logger';
 import type { IPO } from '../db/types';
 import * as schema from '@ipodhan/shared/db/schema';
 import { eq, inArray } from 'drizzle-orm';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 // ==================== TYPES ====================
 
@@ -228,7 +229,7 @@ async function main() {
       // Process all IPOs with target statuses
       log(`Fetching IPOs with status: ${SCRIPT_CONFIG.targetStatuses.join(', ')}...`);
       iposToProcess = await db
-        .select()
+        .select(PUBLIC_IPO_COLUMNS)
         .from(schema.ipos)
         .where(inArray(schema.ipos.status, [...SCRIPT_CONFIG.targetStatuses]));
     }

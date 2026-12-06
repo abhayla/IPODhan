@@ -7,6 +7,7 @@
 
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -311,7 +312,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           const results = await this.db
             .select({
-              ipo: ipos,
+              ipo: PUBLIC_IPO_COLUMNS,
               ipoScore: ipoScores,
             })
             .from(ipos)
@@ -379,7 +380,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       async () => {
         try {
           const [ipo] = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             // visibility: raw fetch for the cache, findBySlug drops a hidden row after the cache
             .from(ipos)
             .where(eq(ipos.slug, slug))
@@ -526,7 +527,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       async () => {
         try {
           const [ipo] = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             // visibility: raw fetch for the cache, findById drops a hidden row after the cache
             .from(ipos)
             .where(eq(ipos.id, id))
@@ -557,7 +558,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         try {
           // Use trigram similarity search
           const results = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             .from(ipos)
             .where(and(sql`${ipos.companyName} % ${query}`, publicIpoVisible()))
             // #358: similarity() ties (e.g. two exact-companyName matches)
@@ -575,7 +576,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           try {
             const results = await this.db
-              .select()
+              .select(PUBLIC_IPO_COLUMNS)
               .from(ipos)
               .where(and(like(ipos.companyName, `%${query}%`), publicIpoVisible()))
               .limit(limit);
@@ -602,7 +603,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       const [ipo] = await this.db
         .insert(ipos)
         .values(data)
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       // Invalidate list cache (including listings cache for new LISTED IPOs)
       await this.deleteCachePattern('ipo:list:*');
@@ -624,7 +625,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .update(ipos)
         .set({ ...data, updatedAt: new Date() })
         .where(eq(ipos.id, id))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', id);
@@ -657,7 +658,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       const [ipo] = await this.db
         .delete(ipos)
         .where(eq(ipos.id, id))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', id);
@@ -697,7 +698,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
       // Query IPOs in the same sector, excluding the current IPO
       const peerIpos = await this.db
-        .select()
+        .select(PUBLIC_IPO_COLUMNS)
         .from(ipos)
         .where(and(eq(ipos.sector, sector), sql`${ipos.id} != ${ipoId}`, publicIpoVisible()))
         .limit(limit);
@@ -750,7 +751,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           updatedAt: new Date(),
         })
         .where(eq(ipos.id, ipoId))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', ipoId);
@@ -834,7 +835,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Fetch IPOs with ipoDetails relation
       const results = await this.db
         .select({
-          ipo: ipos,
+          ipo: PUBLIC_IPO_COLUMNS,
           ipoDetails: ipoDetails,
         })
         .from(ipos)
@@ -1137,7 +1138,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           // Fetch data with joins
           const results = await this.db
             .select({
-              ipo: ipos,
+              ipo: PUBLIC_IPO_COLUMNS,
               listingClose: listingPerformance.listingPrice,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: listingPerformance.listingGainPercent,
@@ -1529,7 +1530,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const allIPOs = await this.executeQuery(
           'searchByName',
           async () => {
-            return await this.db.select().from(ipos).where(publicIpoVisible());
+            return await this.db.select(PUBLIC_IPO_COLUMNS).from(ipos).where(publicIpoVisible());
           }
         );
 

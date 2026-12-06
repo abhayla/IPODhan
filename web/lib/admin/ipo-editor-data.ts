@@ -24,6 +24,7 @@ import {
   type EditorTable,
   isEditorFieldApplicable,
 } from './ipo-editor-fields';
+import { adminVisibleColumns } from './admin-visible-columns';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -235,7 +236,7 @@ export async function loadIpoEditor(db: Db, ipoId: string): Promise<EditorPayloa
       (Object.entries(TABLES) as Array<[EditorTable, PgTable]>).map(async ([name, table]) => {
         const cols = getTableColumns(table) as unknown as Record<string, never>;
         const where = name === 'ipos' ? eq(cols.id, ipoId) : eq(cols.ipoId, ipoId);
-        const found = (await db.select().from(table as never).where(where).limit(1)) as Array<Record<string, unknown>>;
+        const found = (await db.select(adminVisibleColumns(table)).from(table as never).where(where).limit(1)) as Array<Record<string, unknown>>;
         return [name, found[0] ?? null] as const;
       })
     ),

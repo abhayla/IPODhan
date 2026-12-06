@@ -32,6 +32,7 @@ import {
   IPO_FIELD_TABLE_REFUSAL,
   SAVE_META_KEYS,
 } from '@/lib/admin/ipo-field-tables';
+import { adminVisibleColumns, retiredColumnsIn } from '@/lib/admin/admin-visible-columns';
 
 /**
  * Get the table object from schema by name
@@ -103,7 +104,7 @@ export async function GET(
 
     // Query for the record
     const result = await db
-      .select()
+      .select(adminVisibleColumns(table))
       .from(table)
       .where(eq(primaryKeyColumn, id))
       .limit(1);
@@ -131,7 +132,7 @@ export async function GET(
       const sqlName = sqlTableName(table);
       const ipoId = String(sqlName === 'ipos' ? (record as any).id : (record as any).ipoId);
       versions = {};
-      for (const field of Object.keys(getTableColumns(table))) {
+      for (const field of Object.keys(adminVisibleColumns(table))) {
         const v = await readAdminFieldVersion(db as never, ipoId, sqlName, field);
         if (v) versions[field] = v.version;
       }
@@ -183,6 +184,13 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
       for (const [key, value] of Object.entries(body)) camel[key.replace(/_([a-z])/g, (_, l) => l.toUpperCase())] = value;
       const meta = { versions: camel.versions, sourceNote: camel.sourceNote, overrideReason: camel.overrideReason };
       for (const k of [...SAVE_META_KEYS, 'id', 'ipoId', 'createdAt', 'updatedAt', 'dataSource']) delete camel[k];
+      const retiredWrites = retiredColumnsIn(table, camel);
+      if (retiredWrites.length > 0) {
+        return NextResponse.json(
+          { success: false, error: `Retired by OD-172, not editable: ${retiredWrites.join(', ')}` },
+          { status: 400 }
+        );
+      }
       const sqlName = sqlTableName(table);
       const pk = (table as any)[getPrimaryKeyColumn(table)];
       const [row] = (await db.select().from(table).where(eq(pk, id)).limit(1)) as Array<Record<string, unknown>>;
@@ -215,6 +223,14 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
       // Convert snake_case to camelCase: company_name → companyName
       const camelKey = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
       camelCaseUpdates[camelKey] = value;
+    }
+
+    const retiredWrites = retiredColumnsIn(table, camelCaseUpdates);
+    if (retiredWrites.length > 0) {
+      return NextResponse.json(
+        { success: false, error: `Retired by OD-172, not editable: ${retiredWrites.join(', ')}` },
+        { status: 400 }
+      );
     }
 
     // Remove system fields that shouldn't be updated manually
@@ -290,7 +306,7 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
       .update(table)
       .set(camelCaseUpdates)
       .where(eq(primaryKeyColumn, id))
-      .returning();
+      .returning(adminVisibleColumns(table));
 
     if (!result || result.length === 0) {
       return NextResponse.json(

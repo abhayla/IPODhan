@@ -17,6 +17,7 @@ import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials }
 import { eq, desc } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 // ==================== TYPES ====================
 
@@ -173,7 +174,7 @@ export class IPOScoringService {
    */
   private async fetchIPOData(ipoId: string): Promise<IPODataBundle> {
     const [ipo] = await this.db
-      .select()
+      .select(PUBLIC_IPO_COLUMNS)
       .from(ipos)
       .where(eq(ipos.id, ipoId))
       .limit(1);

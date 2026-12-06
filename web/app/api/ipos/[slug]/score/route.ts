@@ -21,6 +21,7 @@ import { ipos } from '@/lib/db';
 import { eq, and } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 export async function GET(
   request: NextRequest,
@@ -43,7 +44,7 @@ export async function GET(
 
     // Get IPO by slug
     const [ipo] = await db
-      .select()
+      .select(PUBLIC_IPO_COLUMNS)
       .from(ipos)
       .where(and(eq(ipos.slug, slug), publicIpoVisible()))
       .limit(1);

@@ -14,6 +14,7 @@ import { eq, sql } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { ADMIN_WRITABLE_TABLES } from '@ipodhan/shared/services/admin-field-write';
 import { BaseRepository } from './base-repository';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 /** OD-62 / S4: the plan states that mean "no source supplied a value". */
 export const NO_VALUE_PLAN_STATES = ['NOT_AVAILABLE_YET', 'CHECK_FAILED', 'EXHAUSTED'] as const;
@@ -102,7 +103,7 @@ export class AdminQueueStoredRowsRepository extends BaseRepository {
    * write). ~400 rows on staging: one indexless scan, measured in the A4 report.
    */
   async listIposRows(ipoSlug?: string): Promise<Array<Record<string, unknown>>> {
-    const q = this.db.select().from(ipos);
+    const q = this.db.select(PUBLIC_IPO_COLUMNS).from(ipos);
     const rows = ipoSlug ? await q.where(eq(ipos.slug, ipoSlug)) : await q;
     return rows as unknown as Array<Record<string, unknown>>;
   }
