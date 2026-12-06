@@ -58,6 +58,8 @@ THIS order only after the owner's explicit sign-off:
 
 
 - SUPERSEDED: `B2_gmp_int_to_numeric.sql` (widens `gmp`/`expected_listing_price`/`subject_rate`/`kostak_rate` int -> numeric(10,2)) was promoted into the journal by #1176 as `20261001031338_gmp_records_int_to_numeric.sql` (lock_timeout 5s, one rewrite); it is no longer in the apply-after-sign-off list and is not hand-applied.
+- SUPERSEDED: `C3_listing_performance_widen_precision.sql`, the ADD CONSTRAINTs of `E1_row_key_unique_constraints.sql` and the constraint swap of `E2_risk_factor_heading_hash_key.sql` were promoted (2026-12-06) as `20261206190738_promote_gated_c3_e1_e2.sql`: guarded per statement (no-op where present), and it refuses, before any DDL, while a slot has `''` or duplicate row keys. Run the prod-ops-recipes 8c/8d backfills before deploying it. Their DROP DEFAULT statements stay gated.
+- MUST NOT declare in `schema.ts` an object whose DDL exists only outside the journal: pr-gate's journal-replay step runs `assert-test-db-not-drifted.mjs` with no gated suppression and fails the PR.
 
 - MUST apply each gated file manually via the SSH tunnel (`localhost:15432`), in the README
   order, ONLY after owner sign-off, WITH a read-back verifying the change.

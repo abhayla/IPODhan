@@ -1276,20 +1276,37 @@ jobs:
           "
           node --test scripts/tests/row-key-coverage.db.test.mjs
 
-      - name: Assert schema drift (T-405 stage 0 — journal must rebuild the schema)
-        # The journal-only rebuild above must match packages/shared/src/db/schema.ts.
-        # SCHEMA_DRIFT_IGNORE_GATED=1 tolerates ONLY the exact, documented,
-        # already-approved-elsewhere type-widenings in KNOWN_GATED_TYPE_DRIFT
-        # (scripts/assert-schema-drift.ts) — destructive/type-changing DDL that
-        # cannot be journaled (drizzle-migration-gated-ddl.md) and that prod
-        # already carries via a historical out-of-band change. Any OTHER drift
-        # still fails this step. deploy-linux.sh and the nightly audit call this
-        # same script WITHOUT this env var, so they see (and fail on) the full,
-        # unfiltered truth against their real environment.
+      - name: Assert schema drift (journal-built DB must equal schema.ts, no gated suppression)
+        # The journal-only rebuild above must match packages/shared/src/db/schema.ts
+        # EXACTLY. This step used to set SCHEMA_DRIFT_IGNORE_GATED=1, which hid 11
+        # findings (listing_performance widenings from _gated/C3, row-key UNIQUE
+        # constraints from _gated/E1/E2) that every fresh `db:migrate` database
+        # carried - schema.ts declared an end state only out-of-journal DDL could
+        # produce. Those were promoted into the journal
+        # (20261206190738_promote_gated_c3_e1_e2.sql); this step now runs the same
+        # precondition a local integration run uses (assert-test-db-not-drifted.mjs,
+        # override env var NOT set), so any future schema.ts object whose DDL lives
+        # only in _gated/, _repair/ or a hand-run script fails the PR here.
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
-          SCHEMA_DRIFT_IGNORE_GATED: '1'
-        run: npm run audit:schema-drift
+        run: |
+          if [ -n "${IPODHAN_ACCEPT_TEST_DB_DRIFT:-}" ] || [ -n "${SCHEMA_DRIFT_IGNORE_GATED:-}" ]; then
+            echo "refusing: a drift override env var is set in the journal-replay job"; exit 1
+          fi
+          node scripts/assert-test-db-not-drifted.mjs
+
+      - name: Journal replay + gated-promotion slot states (scratch DB)
+        # scripts/tests/journal-replay-gated-promotion.db.test.mjs: replays the journal into
+        # its own scratch *_test database, runs assert-schema-drift.ts bare, and proves the
+        # C3/E1/E2 promotion migration in all three slot states (already applied = no-op,
+        # blank/duplicate row keys = refuses with counts and rolls back, clean = applies).
+        # A skip here would be a silent pass, so the run fails on any "# skipped" count.
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
+        run: |
+          set -o pipefail
+          node --test scripts/tests/journal-replay-gated-promotion.db.test.mjs | tee /tmp/jr-test.txt
+          grep -q '^# skipped 0$' /tmp/jr-test.txt || { echo "journal-replay test skipped - failing, not passing"; exit 1; }
 
       - name: Self-invalidate KNOWN_GATED_INDEX_DRIFT / KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT
         # scripts/tests/known-gated-registry-invalidation.test.ts — tsx, not
