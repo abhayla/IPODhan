@@ -50,6 +50,7 @@ export const NOT_REVALIDATED: Readonly<Record<string, string>> = {
   '/disclaimer': 'static legal text, changed by a human edit and a deploy, never by a cycle',
   '/affiliates': 'static partner copy; affiliate links are configuration, not scraped IPO rows',
   '/resources': 'static explainer index; its content is written, not scraped',
+  '/ipo-gmp': 'static explainer (OD-172); it carries no IPO figure',
   '/tools': 'a landing page listing the tools; the tools themselves are classified separately',
   '/registrars':
     'reference data on a 7-day cache by design (CacheTTL.REFERENCE); a per-cycle refresh would fight that deliberate choice',

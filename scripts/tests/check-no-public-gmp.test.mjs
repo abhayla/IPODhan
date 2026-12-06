@@ -32,3 +32,13 @@ test('code after a closed block comment on the same line is still checked', () =
   const files = { 'web/lib/c.ts': '/* note */ const gmp = 1;' };
   assert.equal(findOffenders(Object.keys(files), read(files)).length, 1);
 });
+
+test('the explainer route literal may be registered elsewhere, but nothing more around it', () => {
+  const ok = { 'web/lib/services/targets.ts': "  '/ipo-gmp': 'static explainer (OD-172)'," };
+  assert.deepEqual(findOffenders(Object.keys(ok), read(ok)), []);
+  const bad = {
+    'web/lib/a.ts': "const href = '/ipo-gmp/live';",
+    'web/lib/b.ts': "const t = '/ipo-gmp' + ipo.gmp;",
+  };
+  assert.equal(findOffenders(Object.keys(bad), read(bad)).length, 2);
+});

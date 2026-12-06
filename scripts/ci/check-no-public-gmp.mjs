@@ -22,6 +22,9 @@ const SKIP_DIRS = new Set(['node_modules', '.next', 'tests', '__tests__', '__moc
 const EXT = /\.(ts|tsx|mts|js|mjs|jsx)$/;
 const TEST_FILE = /\.(test|spec|stories)\.[a-z]+$/;
 export const GMP = /gmp|grey[\s_-]?market/i;
+// The explainer's own route path may be named where routes are registered (revalidation
+// targets, link lists); the quoted literal carries no figure.
+export const EXPLAINER_ROUTE_LITERAL = /(['"`])\/ipo-gmp\1/g;
 
 export function findOffenders(files, readText) {
   const offenders = [];
@@ -43,7 +46,7 @@ export function findOffenders(files, readText) {
         inBlock = true;
         code = code.slice(0, open);
       }
-      code = code.replace(/(^|[^:])\/\/.*$/, '$1');
+      code = code.replace(/(^|[^:])\/\/.*$/, '$1').replace(EXPLAINER_ROUTE_LITERAL, '');
       if (GMP.test(code)) offenders.push(`${file}:${i + 1}: ${line.trim()}`);
     });
   }
