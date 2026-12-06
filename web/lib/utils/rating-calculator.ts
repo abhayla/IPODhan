@@ -67,10 +67,14 @@ export function calculateIPORating(
   dataPoints++;
 
   // Calculate weighted overall score
+  // A factor with no data carries no weight, so it is left out rather than averaged in as 0
+  // (OD-172: the ratings normalize over the factors that remain).
+  const hasFinancial = Boolean(financialData);
+  const hasSubscription = Boolean(subscriptions && subscriptions.length > 0);
   const weights = {
-    financial: dataPoints > 0 ? 0.30 : 0,
+    financial: hasFinancial ? 0.30 : 0,
     market: 0.20,
-    subscription: subscriptions ? 0.20 : 0,
+    subscription: hasSubscription ? 0.20 : 0,
     fundamental: 0.15,
   };
 
