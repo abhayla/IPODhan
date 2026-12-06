@@ -600,11 +600,6 @@
     "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
-    "key": "web/app/api/admin/gmp/[ipoId]/route.ts :: timestamp: recordedAt ? new Date(recordedAt) : new Date(),",
-    "count": 2,
-    "reason": "UNVERIFIED, not triaged (#1312)"
-  },
-  {
     "key": "web/app/api/admin/ipos/[id]/route.ts :: timestamp: new Date().toISOString(),",
     "count": 1,
     "reason": "API response metadata (error envelope / payload time); never stored, never compared with a database time."
@@ -865,19 +860,9 @@
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
   },
   {
-    "key": "web/lib/scrapers/sources/gmp-api-scraper.ts :: timestamp: new Date(),",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
     "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: currentPriceUpdatedAt: new Date(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: gmpUpdatedAtHistorical: new Date(),",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
     "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: historicalDataScrapedAt: new Date(),",
@@ -946,7 +931,7 @@
   },
   {
     "key": "web/lib/utils/chart-data.ts :: timestamp,",
-    "count": 2,
+    "count": 1,
     "reason": "UNVERIFIED, not triaged (#1312)"
   }
 ]
