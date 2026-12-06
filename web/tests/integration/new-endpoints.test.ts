@@ -3,7 +3,7 @@
  *
  * Tests all 12 newly implemented endpoints:
  * - Priority 1: financials, documents, listing-performance, peers
- * - Priority 2: subscription/gmp history, calendar, admin POST/PATCH
+ * - Priority 2: subscription history, retired GMP route (410), calendar, admin POST/PATCH
  * - Priority 3: search (registrars/market-holidays already tested)
  *
  * Requirements:
@@ -21,7 +21,6 @@ import { FinancialDataRepository } from '@/lib/repositories/financial-data-repos
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
 import { PeerCompanyRepository } from '@/lib/repositories/peer-company-repository';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
-import { GMPRepository } from '@/lib/repositories/gmp-repository';
 import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
@@ -103,15 +102,6 @@ describe('Phase 5 New API Endpoints - Integration Tests', () => {
       totalSubscription: '3.5',
     });
 
-    // Seed GMP data
-    const gmpRepo = new GMPRepository(db, redis);
-    await gmpRepo.create({
-      ipoId: testIPOId,
-      timestamp: new Date('2025-10-21T10:00:00Z'),
-      gmp: 50,
-      expectedListingPrice: 150,
-      source: 'Test Source',
-    });
   });
 
   // ==================== PRIORITY 1 ENDPOINTS ====================
@@ -253,26 +243,10 @@ describe('Phase 5 New API Endpoints - Integration Tests', () => {
       });
     });
 
-    describe('GET /api/gmp/history/[ipoId]', () => {
-      it('should return GMP history', async () => {
+    describe('GET /api/gmp/history/[ipoId] (retired, OD-172)', () => {
+      it('returns 410 Gone and no GMP data', async () => {
         const response = await fetch(`${BASE_URL}/api/gmp/history/${testIPOId}`);
-        expect(response.status).toBe(200);
-
-        const data = await response.json();
-        expect(data.success).toBe(true);
-        expect(data.data).toBeInstanceOf(Array);
-        expect(data.data.length).toBeGreaterThan(0);
-        expect(data.data[0].gmp).toBe(50);
-        expect(data.data[0].expectedListingPrice).toBe(150);
-      });
-
-      it('should filter by days parameter', async () => {
-        const response = await fetch(`${BASE_URL}/api/gmp/history/${testIPOId}?days=30`);
-        expect(response.status).toBe(200);
-
-        const data = await response.json();
-        expect(data.success).toBe(true);
-        expect(data.metadata.dateRange).toBe('30 days');
+        expect(response.status).toBe(410);
       });
     });
 

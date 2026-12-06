@@ -48,7 +48,8 @@
 import { execFileSync } from 'node:child_process';
 import { extname, basename } from 'node:path';
 
-const EXCLUDE_DIR_RE = /(^|\/)(node_modules|\.next|dist|docs)\//;
+// img/ holds reference screenshots and pasted test logs, not code that can import a deleted file.
+const EXCLUDE_DIR_RE = /(^|\/)(node_modules|\.next|dist|docs|img)\//;
 const EXCLUDE_FILE_RE = /(^|\/)CHANGELOG(\.[^/]*)?$/i;
 const MD_EXT_RE = /\.md$/i;
 
@@ -161,6 +162,9 @@ const GENERIC_BASENAMES = new Set([
   // #1402: web/scripts/ and scraper/src/scripts/ each had a reclassify-corporate-actions.ts; deleting the
   // web one must not flag the surviving, unrelated scraper file of the same basename.
   'reclassify-corporate-actions',
+  // OD-172 deleted the web app's GMP repository; the shared package's GMP repository
+  // survives (it serves the kept gmp_records table), so its own imports are not stale references.
+  'gmp-repository',
 ]);
 
 // Find every real reference (in a tracked, non-excluded file) to `deletedPath`.

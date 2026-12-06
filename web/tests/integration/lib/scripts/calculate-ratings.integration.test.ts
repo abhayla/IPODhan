@@ -10,7 +10,6 @@ import { db, closePool } from '@/lib/db/index';
 import { getRedisClient, closeRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
-import { GMPRepository } from '@/lib/repositories/gmp-repository';
 import { FinancialDataRepository } from '@/lib/repositories/financial-data-repository';
 import { calculateIPORating } from '@/lib/services/rating-service';
 import * as schema from '@/lib/db';
@@ -22,7 +21,6 @@ import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 let redis: ReturnType<typeof getRedisClient>;
 let ipoRepo: IPORepository;
 let subscriptionRepo: SubscriptionRepository;
-let gmpRepo: GMPRepository;
 let financialRepo: FinancialDataRepository;
 
 beforeAll(async () => {
@@ -30,7 +28,6 @@ beforeAll(async () => {
   redis = getRedisClient();
   ipoRepo = new IPORepository(db, redis);
   subscriptionRepo = new SubscriptionRepository(db, redis);
-  gmpRepo = new GMPRepository(db, redis);
   financialRepo = new FinancialDataRepository(db, redis);
 });
 
@@ -94,21 +91,6 @@ async function createTestSubscription(ipoId: string, totalSubscription: number) 
 }
 
 /**
- * Create test GMP records
- */
-async function createTestGMPRecords(ipoId: string, gmpValues: number[]) {
-  const records = gmpValues.map((gmp, index) => ({
-    ipoId,
-    timestamp: new Date(Date.now() - index * 24 * 60 * 60 * 1000),
-    gmp,
-    expectedListingPrice: 120 + gmp,
-    source: 'test',
-  }));
-
-  return await db.insert(schema.gmpRecords).values(records);
-}
-
-/**
  * Create test financial data
  */
 async function createTestFinancialData(
@@ -169,15 +151,13 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Create test IPO with complete data
       const ipo = await createTestIPO('OPEN');
       await createTestSubscription(ipo.id, 15); // Good subscription
-      await createTestGMPRecords(ipo.id, [30, 35, 40]); // Positive GMP
       await createTestFinancialData(ipo.id, 100, 130, 10, 14, 25); // Good growth
       await createTestPeerCompanies(ipo.id, [25, 28, 30]); // Peer data
 
       // Fetch data for rating calculation
-      const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+      const [latestSubscription, financialData, peerCompanies] =
         await Promise.all([
           subscriptionRepo.findLatest(ipo.id),
-          gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
           financialRepo.findByIPO(ipo.id),
           db
             .select()
@@ -189,7 +169,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       const result = calculateIPORating(
         ipo,
         latestSubscription,
-        gmpRecords,
         peerCompanies,
         financialData
       );
@@ -197,7 +176,7 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       expect(result.rating).not.toBeNull();
       expect(result.rating).toBeGreaterThanOrEqual(1.0);
       expect(result.rating).toBeLessThanOrEqual(5.0);
-      expect(result.availableFactors).toHaveLength(5);
+      expect(result.availableFactors).toHaveLength(4);
 
       // Update database
       await ipoRepo.updateRating(ipo.id, result.rating!, result.rationale);
@@ -235,15 +214,13 @@ describe('Calculate Ratings Script - Integration Tests', () => {
         .returning();
 
       await createTestSubscription(ipo.id, 20); // Better subscription
-      await createTestGMPRecords(ipo.id, [50, 55, 60]); // Better GMP
       await createTestFinancialData(ipo.id, 100, 160, 10, 18, 22); // Better growth
       await createTestPeerCompanies(ipo.id, [28, 30, 32]); // Peer data
 
       // Fetch data and calculate new rating
-      const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+      const [latestSubscription, financialData, peerCompanies] =
         await Promise.all([
           subscriptionRepo.findLatest(ipo.id),
-          gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
           financialRepo.findByIPO(ipo.id),
           db
             .select()
@@ -254,7 +231,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       const result = calculateIPORating(
         ipo,
         latestSubscription,
-        gmpRecords,
         peerCompanies,
         financialData
       );
@@ -275,17 +251,15 @@ describe('Calculate Ratings Script - Integration Tests', () => {
 
   describe('Rating calculation with insufficient data', () => {
     it('should skip rating when only 2 factors available', async () => {
-      // Create test IPO with minimal data (only 2 factors)
+      // Create test IPO with minimal data (only 1 factor)
       const ipo = await createTestIPO('OPEN');
       await createTestSubscription(ipo.id, 10); // Factor 1
-      await createTestGMPRecords(ipo.id, [20, 25, 30]); // Factor 2
-      // No financials, no peers (missing 3 factors)
+      // No financials, no peers (missing 3 of 4 factors)
 
       // Fetch data
-      const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+      const [latestSubscription, financialData, peerCompanies] =
         await Promise.all([
           subscriptionRepo.findLatest(ipo.id),
-          gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
           financialRepo.findByIPO(ipo.id),
           db
             .select()
@@ -297,7 +271,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       const result = calculateIPORating(
         ipo,
         latestSubscription,
-        gmpRecords,
         peerCompanies,
         financialData
       );
@@ -316,7 +289,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Create test IPO
       const ipo = await createTestIPO('OPEN');
       await createTestSubscription(ipo.id, 15);
-      await createTestGMPRecords(ipo.id, [30, 35, 40]);
       await createTestFinancialData(ipo.id, 100, 130, 10, 14, 25);
       await createTestPeerCompanies(ipo.id, [25, 28, 30]);
 
@@ -325,10 +297,9 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       expect(cachedIPO1?.rating).toBeNull();
 
       // Calculate and update rating
-      const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+      const [latestSubscription, financialData, peerCompanies] =
         await Promise.all([
           subscriptionRepo.findLatest(ipo.id),
-          gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
           financialRepo.findByIPO(ipo.id),
           db
             .select()
@@ -339,7 +310,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       const result = calculateIPORating(
         ipo,
         latestSubscription,
-        gmpRecords,
         peerCompanies,
         financialData
       );
@@ -398,21 +368,18 @@ describe('Calculate Ratings Script - Integration Tests', () => {
       // Add data for both
       await Promise.all([
         createTestSubscription(ipo1.id, 10),
-        createTestGMPRecords(ipo1.id, [20, 25, 30]),
         createTestFinancialData(ipo1.id, 100, 120, 10, 13, 25),
         createTestPeerCompanies(ipo1.id, [25, 28, 30]),
         createTestSubscription(ipo2.id, 20),
-        createTestGMPRecords(ipo2.id, [40, 45, 50]),
         createTestFinancialData(ipo2.id, 100, 150, 10, 16, 22),
         createTestPeerCompanies(ipo2.id, [28, 30, 32]),
       ]);
 
       // Process both IPOs
       for (const ipo of [ipo1, ipo2]) {
-        const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+        const [latestSubscription, financialData, peerCompanies] =
           await Promise.all([
             subscriptionRepo.findLatest(ipo.id),
-            gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
             financialRepo.findByIPO(ipo.id),
             db
               .select()
@@ -423,7 +390,6 @@ describe('Calculate Ratings Script - Integration Tests', () => {
         const result = calculateIPORating(
           ipo,
           latestSubscription,
-          gmpRecords,
           peerCompanies,
           financialData
         );

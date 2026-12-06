@@ -115,14 +115,13 @@ describe('foldCompanyIdentity — the bracketed IPO-name tail (item 12 slice F)'
  * instant) and asserted the IST-local day, mutating `process.env.TZ = 'Asia/Kolkata'` beforehand.
  * That mutation is a documented no-op here: vitest runs test files in worker threads, and setting
  * `process.env.TZ` on a running worker thread does NOT reset V8's date cache (see
- * `scraper/tests/tz-cases/backfill-gmp-historical-callsite.tzcase.test.ts`'s header — the exact
+ * the scraper's tz-case child-process suite — the exact
  * class this project already hit and solved by spawning a CHILD PROCESS with TZ set at spawn
  * time, not by mutating it in-process). The test passed locally (an IST laptop) and failed on
  * GitHub's UTC runner: `expected '2026-07-25' to be '2026-07-26'`.
  *
  * The scraper's `test:tzcase` driver (`npm run test:tzcase`, wired into `pr-gate.yml`) is
- * hardwired to one specific child file (`backfill-gmp-historical-callsite.tzcase.test.ts`/
- * `backfill-gmp-historical-callsite-tz.test.ts`) via its own `vitest run <that file>` command —
+ * hardwired to specific child files via its own `vitest run <file>` command —
  * it is not a general "run any file under a pinned TZ" mechanism, so it is not reused here.
  *
  * The actual fix: build the Date using the LOCAL-time constructor (`new Date(year, monthIndex,
