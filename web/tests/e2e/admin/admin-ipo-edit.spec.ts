@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 
 /**
  * Admin IPO Edit Workflow E2E Tests
- * Tests all 6 tabs: Basic Info, Financials, Subscriptions, GMP, Documents, Protection
+ * Tests the 5 tabs: Basic Info, Financials, Subscriptions, Documents, Protection
+ * (the GMP tab is retired, OD-172)
  */
 
 const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || 'test-admin-token-for-e2e';
@@ -48,13 +49,14 @@ test.describe('Admin IPO Edit - Navigation', () => {
     await editButton.click();
     await page.waitForURL('**/admin/edit/**');
 
-    // Check for all 6 tabs
+    // Check for all 5 tabs
     await expect(page.getByRole('tab', { name: /basic info/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /financial/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /subscription/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /gmp/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /document/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /protection/i })).toBeVisible();
+    // OD-172: the GMP tab is retired
+    await expect(page.getByRole('tab', { name: /gmp/i })).toHaveCount(0);
   });
 
   test('should switch between tabs', async ({ page }) => {
@@ -332,70 +334,6 @@ test.describe('Admin IPO Edit - Subscriptions Tab', () => {
 
     if (hasTimestamps) {
       expect(hasTimestamps).toBeTruthy();
-    } else {
-      test.skip();
-    }
-  });
-});
-
-test.describe('Admin IPO Edit - GMP Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
-
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-
-      // Click GMP tab
-      await page.getByRole('tab', { name: /gmp/i }).click();
-      await page.waitForTimeout(500);
-    }
-  });
-
-  test('should display GMP records', async ({ page }) => {
-    // Check for GMP data (price, premium, date)
-    const hasGMPData = await page.getByText(/grey market premium|gmp|premium/i).count() > 0;
-
-    if (hasGMPData) {
-      expect(hasGMPData).toBeTruthy();
-    } else {
-      // Might show "No GMP data" message
-      const noDataMessage = await page.getByText(/no gmp|not available/i).count() > 0;
-      expect(noDataMessage).toBeTruthy();
-    }
-  });
-
-  test('should display GMP historical data', async ({ page }) => {
-    // Check for table or list of GMP records
-    const hasTable = await page.locator('table tbody tr, .gmp-record, .gmp-entry').count() > 0;
-
-    if (hasTable) {
-      const rowCount = await page.locator('table tbody tr, .gmp-record, .gmp-entry').count();
-      expect(rowCount).toBeGreaterThan(0);
-    } else {
-      test.skip();
-    }
-  });
-
-  test('should allow adding new GMP record', async ({ page }) => {
-    const addButton = page.getByRole('button', { name: /add.*gmp|new.*record/i });
-
-    if (await addButton.count() > 0) {
-      await expect(addButton).toBeVisible();
-
-      // Click add button
-      await addButton.click();
-      await page.waitForTimeout(500);
-
-      // Should show form or modal
-      const hasForm = await page.locator('input[name*="gmp"], input[name*="premium"], input[placeholder*="gmp"]').count() > 0;
-      expect(hasForm).toBeTruthy();
     } else {
       test.skip();
     }

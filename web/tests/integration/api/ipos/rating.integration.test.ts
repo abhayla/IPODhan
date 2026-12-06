@@ -8,13 +8,14 @@
  * - Returns 200 with rating (1-5 scale) and rationale
  * - Returns 404 when IPO slug not found
  * - Returns "Not yet rated" when insufficient data (<40% completeness)
- * - Calculates rating correctly using all 5 factors
+ * - Calculates rating correctly using the 4 factors (no GMP factor since OD-172)
  * - Returns confidence score (0-100)
  * - Returns detailed rationale breakdown
  * - Returns cached response on second call (30 min TTL)
  * - Includes proper Cache-Control headers
  * - Handles database errors gracefully
- * - Tests edge cases (missing financial data, missing GMP, missing subscription)
+ * - Tests edge cases (missing financial data, missing subscription)
+ * - Asserts the breakdown carries no GMP score (OD-172)
  * - Validates rating is between 1.0 and 5.0
  * - Tests all rating factors independently
  */
@@ -22,7 +23,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
-import { ipos, financialData, subscriptions, gmpRecords } from '@/lib/db';
+import { ipos, financialData, subscriptions } from '@/lib/db';
 import { GET } from '@/app/api/ipos/[slug]/rating/route';
 import { NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
@@ -99,12 +100,10 @@ async function cleanupTestData() {
     // Delete related data first
     if (highRatedId) {
       await db.delete(subscriptions).where(eq(subscriptions.ipoId, highRatedId));
-      await db.delete(gmpRecords).where(eq(gmpRecords.ipoId, highRatedId));
       await db.delete(financialData).where(eq(financialData.ipoId, highRatedId));
     }
     if (lowRatedId) {
       await db.delete(subscriptions).where(eq(subscriptions.ipoId, lowRatedId));
-      await db.delete(gmpRecords).where(eq(gmpRecords.ipoId, lowRatedId));
       await db.delete(financialData).where(eq(financialData.ipoId, lowRatedId));
     }
     if (insufficientDataId) {
@@ -188,50 +187,6 @@ async function seedTestData() {
       totalSubscription: '0.50',
       totalApplications: 5000,
     });
-
-    // Add GMP data for high-rated IPO (strong GMP)
-    await db.insert(gmpRecords).values([
-      {
-        ipoId: highRatedId,
-        timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-        gmp: 40,
-        expectedListingPrice: 160,
-        subjectRate: 7,
-        kostakRate: 8,
-        source: 'Chittorgarh',
-      },
-      {
-        ipoId: highRatedId,
-        timestamp: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
-        gmp: 50,
-        expectedListingPrice: 170,
-        subjectRate: 8,
-        kostakRate: 9,
-        source: 'Chittorgarh',
-      },
-    ]);
-
-    // Add GMP data for low-rated IPO (negative GMP)
-    await db.insert(gmpRecords).values([
-      {
-        ipoId: lowRatedId,
-        timestamp: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-        gmp: -5,
-        expectedListingPrice: 50,
-        subjectRate: 1,
-        kostakRate: 0,
-        source: 'Chittorgarh',
-      },
-      {
-        ipoId: lowRatedId,
-        timestamp: new Date(Date.now() - 1 * 24 * 60 * 60 * 1000),
-        gmp: -10,
-        expectedListingPrice: 45,
-        subjectRate: 0,
-        kostakRate: 0,
-        source: 'Chittorgarh',
-      },
-    ]);
   } catch (error) {
     console.error('Failed to seed test data:', error);
     throw error;
@@ -343,7 +298,7 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.rationale.length).toBeGreaterThan(0);
     });
 
-    it('should calculate rating correctly using all 5 factors', async () => {
+    it('should calculate rating correctly using the 4 factors, with no GMP factor (OD-172)', async () => {
       const request = createMockRequest(highRatedIPO.slug);
       const response = await GET(request, {
         params: Promise.resolve({ slug: highRatedIPO.slug }),
@@ -354,8 +309,9 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown).toHaveProperty('financialScore');
       expect(data.breakdown).toHaveProperty('marketScore');
       expect(data.breakdown).toHaveProperty('subscriptionScore');
-      expect(data.breakdown).toHaveProperty('gmpScore');
       expect(data.breakdown).toHaveProperty('fundamentalScore');
+      expect(data.breakdown).not.toHaveProperty('gmpScore');
+      expect(JSON.stringify(data).toLowerCase()).not.toContain('gmp');
 
       // All scores should be 0-100
       expect(data.breakdown.financialScore).toBeGreaterThanOrEqual(0);
@@ -376,7 +332,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown.financialScore).toBeGreaterThan(50);
       expect(data.breakdown.marketScore).toBeGreaterThan(50);
       expect(data.breakdown.subscriptionScore).toBeGreaterThan(70);
-      expect(data.breakdown.gmpScore).toBeGreaterThan(60);
     });
   });
 
@@ -408,7 +363,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       // Low-rated IPO should have poor scores
       expect(data.breakdown.financialScore).toBeLessThan(50);
       expect(data.breakdown.subscriptionScore).toBeLessThan(50);
-      expect(data.breakdown.gmpScore).toBeLessThan(50);
     });
 
     it('should include concerns in rationale for low-rated IPO', async () => {
@@ -446,7 +400,7 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
 
       const data = await response.json();
 
-      // Should have lower confidence without subscription and GMP data
+      // Should have lower confidence without subscription and financial data
       expect(data.confidence).toBeLessThan(80);
     });
 
@@ -635,18 +589,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown.subscriptionScore).toBeGreaterThan(80);
     });
 
-    it('should test GMP score factor independently', async () => {
-      const request = createMockRequest(highRatedIPO.slug);
-      const response = await GET(request, {
-        params: Promise.resolve({ slug: highRatedIPO.slug }),
-      });
-
-      const data = await response.json();
-
-      // Strong GMP (50, which is ~42% of issue price) = high GMP score
-      expect(data.breakdown.gmpScore).toBeGreaterThan(70);
-    });
-
     it('should test fundamental score factor independently', async () => {
       const request = createMockRequest(highRatedIPO.slug);
       const response = await GET(request, {
@@ -672,19 +614,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       const data = await response.json();
       expect(data.rating).toBeDefined();
       expect(data.breakdown.financialScore).toBeDefined();
-    });
-
-    it('should handle missing GMP data gracefully', async () => {
-      const request = createMockRequest(insufficientDataIPO.slug);
-      const response = await GET(request, {
-        params: Promise.resolve({ slug: insufficientDataIPO.slug }),
-      });
-
-      expect(response.status).toBe(200);
-
-      const data = await response.json();
-      expect(data.rating).toBeDefined();
-      expect(data.breakdown.gmpScore).toBeDefined();
     });
 
     it('should handle missing subscription data gracefully', async () => {

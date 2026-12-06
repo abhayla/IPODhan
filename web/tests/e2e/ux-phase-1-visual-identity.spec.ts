@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
  * - IPODhan Gold Standard color system
  * - Premium typography (Instrument Serif, Inter, JetBrains Mono)
  * - IPOCardEnhanced with Layer 1 + Layer 2
- * - Micro-interactions (AnimatedScore, GMPSparkline, Magnetic Hover)
+ * - Micro-interactions (AnimatedScore, Magnetic Hover)
  * - 60fps animations
  * - WCAG AA accessibility
  */
@@ -122,25 +122,6 @@ test.describe('Phase 1: Visual Identity Revolution', () => {
       // Verify score is a number (format: X.X or X)
       const scoreMatch = scoreText?.match(/\d+(\.\d+)?/);
       expect(scoreMatch).toBeTruthy();
-    }
-  });
-
-  test('should display GMPSparkline for trending data', async ({ page }) => {
-    // Look for sparkline visualizations (SVG or canvas)
-    const sparkline = page.locator('[data-testid="gmp-sparkline"], .sparkline, svg.sparkline').first();
-
-    if (await sparkline.count() > 0) {
-      await expect(sparkline).toBeVisible();
-
-      // Verify sparkline has visual content (path, polyline, or canvas)
-      const hasContent = await sparkline.evaluate((el) => {
-        if (el.tagName.toLowerCase() === 'svg') {
-          return el.querySelectorAll('path, polyline, line').length > 0;
-        }
-        return true;
-      });
-
-      expect(hasContent).toBeTruthy();
     }
   });
 

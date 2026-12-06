@@ -26,7 +26,6 @@ describe('Admin Cache Management API', () => {
       await redis.set('protection:test:1', 'value1');
       await redis.set('ipo:test:1', 'value2');
       await redis.set('subscription:test:1', 'value3');
-      await redis.set('gmp:test:1', 'value4');
 
       const response = await fetch(`${API_BASE}/api/admin/cache/clear`, {
         headers: {
@@ -43,14 +42,14 @@ describe('Admin Cache Management API', () => {
       expect(data.data.breakdown).toHaveProperty('protection');
       expect(data.data.breakdown).toHaveProperty('ipo');
       expect(data.data.breakdown).toHaveProperty('subscription');
-      expect(data.data.breakdown).toHaveProperty('gmp');
       expect(data.data.breakdown).toHaveProperty('other');
+      // OD-172: GMP keys are no longer a cache family of their own
+      expect(data.data.breakdown).not.toHaveProperty('gmp');
 
       // Verify counts include our test data
       expect(data.data.breakdown.protection).toBeGreaterThanOrEqual(1);
       expect(data.data.breakdown.ipo).toBeGreaterThanOrEqual(1);
       expect(data.data.breakdown.subscription).toBeGreaterThanOrEqual(1);
-      expect(data.data.breakdown.gmp).toBeGreaterThanOrEqual(1);
     });
 
     it('should reject unauthenticated requests', async () => {

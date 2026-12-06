@@ -206,7 +206,6 @@ test.describe('Compare IPOs - Comprehensive Testing', () => {
         /price/i,
         /date/i,
         /subscription/i,
-        /gmp/i,
         /lot/i,
         /size/i,
         /status/i,

@@ -56,7 +56,6 @@ describe('Listing Performance Integration', () => {
       lastUpdated: '2024-12-16T00:00:00Z',
     },
     subscriptions: [],
-    gmpRecords: [],
     documents: [],
     peerCompanies: [],
     peers: [],

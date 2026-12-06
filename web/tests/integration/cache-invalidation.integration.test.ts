@@ -7,9 +7,8 @@
  * Test scenarios:
  * 1. IPO mutation → invalidate related caches
  * 2. Subscription update → invalidate IPO detail cache
- * 3. GMP update → invalidate IPO detail cache
- * 4. Bulk updates → pattern-based invalidation
- * 5. Cache TTL expiration
+ * 3. Bulk updates → pattern-based invalidation
+ * 4. Cache TTL expiration
  */
 
 import { describe, test, expect, beforeEach, afterEach, afterAll } from 'vitest';
@@ -309,7 +308,6 @@ describe('Cache Invalidation', () => {
 
       // Create some unrelated cache keys
       await redis.set('subscription:latest:test-123', 'test-data', 'EX', 300);
-      await redis.set('gmp:latest:test-456', 'test-data', 'EX', 300);
 
       // Update IPO (invalidates ipo:* patterns)
       if (testIPOId) {
@@ -320,12 +318,10 @@ describe('Cache Invalidation', () => {
 
       // Unrelated keys should still exist
       const subKey = await redis.get('subscription:latest:test-123');
-      const gmpKey = await redis.get('gmp:latest:test-456');
       expect(subKey).toBe('test-data');
-      expect(gmpKey).toBe('test-data');
 
       // Cleanup
-      await redis.del('subscription:latest:test-123', 'gmp:latest:test-456');
+      await redis.del('subscription:latest:test-123');
     }, 10000);
   });
 

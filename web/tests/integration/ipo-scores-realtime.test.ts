@@ -19,7 +19,9 @@ import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPOScoreRealtimeRepository } from '@/lib/repositories/ipo-score-realtime-repository';
 import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
-import { ipos, financialData, subscriptions, gmpRecords, listingPerformance, ipoScores } from '@/lib/db';
+import { ipos, financialData, subscriptions, listingPerformance, ipoScores } from '@/lib/db';
+import { getRealtimeScoreKey } from '@/lib/cache/cache-keys';
+import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
 import { eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -28,6 +30,8 @@ import { v4 as uuidv4 } from 'uuid';
 let db: Awaited<ReturnType<typeof getDb>>;
 let redis: ReturnType<typeof getRedisClient>;
 let testIPOId: string;
+
+const realtimeScoreKey = (ipoId: string) => getRealtimeScoreKey(ipoId, SCORE_ALGORITHM_VERSION);
 
 beforeAll(async () => {
   db = await getDb();
@@ -76,29 +80,18 @@ beforeAll(async () => {
     niiSubscription: 15,
   });
 
-  // Add GMP data
-  await db.insert(gmpRecords).values({
-    id: uuidv4(),
-    ipoId: testIPOId,
-    timestamp: new Date(),
-    gmp: 44, // 40% premium on ₹110
-    expectedListingPrice: 154,
-    source: 'Chittorgarh',
-  });
-
   console.log(`[Test Setup] Created test IPO: ${testIPOId}`);
 });
 
 afterAll(async () => {
   // Cleanup test data
   await db.delete(ipoScores).where(eq(ipoScores.ipoId, testIPOId));
-  await db.delete(gmpRecords).where(eq(gmpRecords.ipoId, testIPOId));
   await db.delete(subscriptions).where(eq(subscriptions.ipoId, testIPOId));
   await db.delete(financialData).where(eq(financialData.ipoId, testIPOId));
   await db.delete(ipos).where(eq(ipos.id, testIPOId));
 
   // Clear test cache
-  await redis.del(`ipo:score:realtime:${testIPOId}`);
+  await redis.del(realtimeScoreKey(testIPOId));
 
   console.log(`[Test Cleanup] Removed test IPO: ${testIPOId}`);
 });
@@ -161,9 +154,11 @@ describe('IPO Score Realtime Integration', () => {
         expect(score.breakdown.qibSubscription).toBeDefined();
       }
 
-      if (score.marketPerformance > 0) {
-        expect(score.breakdown.gmpPremium).toBeDefined();
-      }
+      // OD-172: market performance is listing gains only, so an OPEN IPO scores 0 there,
+      // and no GMP input reaches the breakdown.
+      expect(score.marketPerformance).toBe(0);
+      expect(score.breakdown.listingGains).toBeUndefined();
+      expect(Object.keys(score.breakdown).filter((key) => /gmp/i.test(key))).toEqual([]);
 
       console.log('[Test] Breakdown:', score.breakdown);
     });
@@ -174,7 +169,7 @@ describe('IPO Score Realtime Integration', () => {
       const scoreRepo = new IPOScoreRealtimeRepository(db, redis);
 
       // Clear cache first
-      await redis.del(`ipo:score:realtime:${testIPOId}`);
+      await redis.del(realtimeScoreKey(testIPOId));
 
       // First call - should calculate and cache
       const startTime1 = Date.now();
@@ -207,14 +202,14 @@ describe('IPO Score Realtime Integration', () => {
       await scoreRepo.getOrCalculateScore(testIPOId);
 
       // Verify cache exists
-      const cached = await redis.get(`ipo:score:realtime:${testIPOId}`);
+      const cached = await redis.get(realtimeScoreKey(testIPOId));
       expect(cached).toBeTruthy();
 
       // Invalidate
       await scoreRepo.invalidateScore(testIPOId);
 
       // Verify cache cleared
-      const afterInvalidate = await redis.get(`ipo:score:realtime:${testIPOId}`);
+      const afterInvalidate = await redis.get(realtimeScoreKey(testIPOId));
       expect(afterInvalidate).toBeNull();
     });
   });
@@ -237,7 +232,8 @@ describe('IPO Score Realtime Integration', () => {
       expect(savedScore.ipoId).toBe(testIPOId);
       expect(savedScore.totalScore).toBeGreaterThan(0);
       expect(savedScore.totalScore).toBeLessThanOrEqual(100); // DB uses 0-100 scale
-      expect(savedScore.algorithmVersion).toBe('realtime-v1.0');
+      expect(savedScore.algorithmVersion).toBe(SCORE_ALGORITHM_VERSION);
+      expect(savedScore.algorithmVersion).toBe('realtime-v2.0');
       expect(savedScore.calculatedAt).toBeDefined();
 
       console.log('[Test] Saved score:', {

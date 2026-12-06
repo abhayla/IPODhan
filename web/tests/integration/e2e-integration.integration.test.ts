@@ -7,7 +7,7 @@
  * Test scenarios:
  * 1. Complete IPO data flow (DB → Cache → Repository → Service)
  * 2. Real-time subscription tracking flow
- * 3. GMP data update and retrieval flow
+ * 3. Retired GMP data stays out of the IPO read (OD-172)
  * 4. Historical IPO listing performance flow
  * 5. Cross-repository data consistency
  */
@@ -124,7 +124,6 @@ describe('End-to-End Integration', () => {
       expect(ipoWithRelations).toHaveProperty('ipoDetails');
       expect(ipoWithRelations).toHaveProperty('documents');
       expect(ipoWithRelations).toHaveProperty('subscriptions');
-      expect(ipoWithRelations).toHaveProperty('gmpRecords');
       expect(ipoWithRelations).toHaveProperty('listingPerformance');
       expect(ipoWithRelations).toHaveProperty('peerCompanies');
       expect(ipoWithRelations).toHaveProperty('registrarRelation');
@@ -133,8 +132,12 @@ describe('End-to-End Integration', () => {
       // Arrays should be arrays (even if empty)
       expect(Array.isArray(ipoWithRelations!.documents)).toBe(true);
       expect(Array.isArray(ipoWithRelations!.subscriptions)).toBe(true);
-      expect(Array.isArray(ipoWithRelations!.gmpRecords)).toBe(true);
       expect(Array.isArray(ipoWithRelations!.peerCompanies)).toBe(true);
+
+      // OD-172: no GMP relation or retired GMP column reaches the IPO read
+      for (const retired of ['gmpRecords', 'gmpPrice', 'gmpPercentageHistorical', 'gmpUpdatedAtHistorical']) {
+        expect(ipoWithRelations).not.toHaveProperty(retired);
+      }
     }, 10000);
   });
 

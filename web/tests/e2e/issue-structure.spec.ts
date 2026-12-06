@@ -156,7 +156,7 @@ test.describe('Issue Structure Section E2E', () => {
 
   test('should display Issue Structure section after Key Metrics', async ({ page }) => {
     // Verify positioning: Issue Structure comes after Key Metrics Cards
-    const keyMetrics = page.locator('text=/Subscription|Issue Size|GMP/i').first();
+    const keyMetrics = page.locator('text=/Subscription|Issue Size/i').first();
     const issueStructure = page.locator('h2:has-text("Issue Structure")');
 
     // Both should be visible
