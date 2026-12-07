@@ -120,6 +120,16 @@ export const EXPECTED_MATVIEWS: MatviewExpectation[] = [
 // different live type than the one captured here — still FAILS instead of
 // being silently swallowed by a same-column prefix match.
 export const KNOWN_GATED_TYPE_DRIFT: { tableName: string; columnName: string; expected: string; actual: string; gatedFile: string }[] = [
+  // Release-line only (OD-173 GMP hotfix): staging's DB already carries main's
+  // left_loners widening (lossless: same scale, more precision), which this
+  // prod-line schema.ts predates. Exact-match, so any other drift still fails.
+  { tableName: 'anchor_investors', columnName: 'total_amount_raised', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipo_details', columnName: 'fresh_issue', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipo_details', columnName: 'ofs_issue', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipo_details', columnName: 'min_investment', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipo_details', columnName: 'max_retail_subscription', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipo_details', columnName: 'max_employee_subscription', expected: 'numeric(12,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
+  { tableName: 'ipos', columnName: 'issue_size', expected: 'numeric(15,2)', actual: 'numeric(18,2)', gatedFile: 'main:20260908004955_left_loners.sql' },
   { tableName: 'gmp_records', columnName: 'gmp', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/B2_gmp_int_to_numeric.sql' },
   { tableName: 'gmp_records', columnName: 'expected_listing_price', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/B2_gmp_int_to_numeric.sql' },
   { tableName: 'gmp_records', columnName: 'subject_rate', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/B2_gmp_int_to_numeric.sql' },
