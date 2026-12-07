@@ -48,6 +48,7 @@ import {
 import { EntityNotFoundError, DatabaseError } from '../errors/repository-errors';
 import { logger } from '../logger';
 import { omitGmpFields } from '../public/omit-gmp-fields';
+import { SCORE_ALGORITHM_VERSION, withCurrentScoresOnly } from '../services/score-algorithm-version';
 import { withRetry, trackRetry } from '../db/connection-retry';
 import type {
   IPO,
@@ -74,14 +75,15 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
   /**
    * OD-172 (SEBI PR No. 76/2026): every cache-aside read of this repository drops
-   * grey-market-premium fields, including values cached before the change.
+   * grey-market-premium fields and any 0-10 score from an algorithm version that still
+   * weighed GMP, including values cached before the change.
    */
   protected override async getFromCache<T>(
     cacheKey: string,
     dbQuery: () => Promise<T>,
     ttl?: number
   ): Promise<T> {
-    return omitGmpFields(await super.getFromCache(cacheKey, dbQuery, ttl));
+    return withCurrentScoresOnly(omitGmpFields(await super.getFromCache(cacheKey, dbQuery, ttl)));
   }
 
   /**
@@ -278,6 +280,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               sql`EXISTS (
                 SELECT 1 FROM ipo_scores
                 WHERE ipo_scores.ipo_id = ${ipos.id}
+                AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
                 AND ipo_scores.total_score >= ${minScore}
                 AND ipo_scores.total_score <= ${maxScore}
               )`
@@ -304,7 +307,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               ipoScore: ipoScores,
             })
             .from(ipos)
-            .leftJoin(ipoScores, eq(ipos.id, ipoScores.ipoId))
+            .leftJoin(ipoScores, and(eq(ipos.id, ipoScores.ipoId), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
             .where(whereClause)
             .orderBy(orderBy)
             .limit(limit)
@@ -431,7 +434,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(ipoScores)
-              .where(eq(ipoScores.ipoId, ipo.id))
+              .where(and(eq(ipoScores.ipoId, ipo.id), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
               .limit(1)
               .then((r) => r[0] || null),
             this.db
@@ -920,6 +923,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           sql`EXISTS (
             SELECT 1 FROM ipo_scores
             WHERE ipo_scores.ipo_id = ${ipos.id}
+            AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
             AND ipo_scores.total_score >= ${minScore}
             AND ipo_scores.total_score <= ${maxScore}
           )`

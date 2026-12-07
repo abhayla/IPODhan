@@ -14,6 +14,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { BaseRepository } from './base-repository';
 import { IPOScoringService, type ScoreComponents } from '@/lib/services/ipo-scoring-realtime';
 import { CacheTTL } from '@/lib/cache/cache-keys';
+import { SCORE_ALGORITHM_VERSION, isCurrentScoreVersion } from '@/lib/services/score-algorithm-version';
 
 /**
  * TTL strategy based on IPO status
@@ -75,7 +76,11 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
     // Check database for recent score
     const dbScore = await this.findStoredScore(ipoId);
 
-    if (dbScore && this.isScoreRecent(dbScore.calculatedAt, ipo.status)) {
+    if (
+      dbScore &&
+      isCurrentScoreVersion(dbScore.algorithmVersion) &&
+      this.isScoreRecent(dbScore.calculatedAt, ipo.status)
+    ) {
       console.log(`[Score] Using recent DB score for ${ipoId}`);
       const scoreData = this.parseStoredScore(dbScore);
 
@@ -180,7 +185,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
           verdict,
           confidence,
           reasoning: score.rating,
-          algorithmVersion: 'realtime-v1.0',
+          algorithmVersion: SCORE_ALGORITHM_VERSION,
           calculatedAt: new Date(),
         })
         .onConflictDoUpdate({
@@ -195,7 +200,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
             confidence,
             reasoning: score.rating,
             calculatedAt: new Date(),
-            algorithmVersion: 'realtime-v1.0',
+            algorithmVersion: SCORE_ALGORITHM_VERSION,
             updatedAt: new Date(),
           },
         });

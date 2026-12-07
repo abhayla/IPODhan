@@ -20,6 +20,7 @@ import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
 import { ipos } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
+import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
 
 export async function GET(
   request: NextRequest,
@@ -131,7 +132,7 @@ export async function GET(
           metadata: {
             executionTime: `${executionTime}ms`,
             timestamp: new Date().toISOString(),
-            algorithmVersion: 'realtime-v1.0',
+            algorithmVersion: SCORE_ALGORITHM_VERSION,
           },
         },
       },
