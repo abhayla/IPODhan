@@ -10,7 +10,7 @@
  * This file exists because F-77 previously had NO test at all, which is
  * precisely why it stayed "documented but unfixed" while its twin was tracked.
  * `calculateIPORating` is reached from a live API route
- * (`app/api/ipos/[slug]/rating/route.ts`) and `scripts/calculate-ratings.ts`.
+ * (`app/api/ipos/[slug]/rating/route.ts`) and `lib/scripts/calculate-ratings.ts`.
  */
 import { describe, it, expect } from 'vitest';
 import { calculateMarketScore } from '@/lib/utils/rating-calculator';
