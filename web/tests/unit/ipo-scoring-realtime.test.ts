@@ -327,22 +327,21 @@ describe('IPOScoringService', () => {
   });
 
   describe('Market Performance Evaluation', () => {
-    it('should award full points for strong GMP and listing gains', () => {
+    it('scores market performance on listing gains alone, ignoring GMP (OD-172)', () => {
       const data = {
         ipo: mockIPOData,
         financial: null,
         enhancedFinancial: null,
         latestSubscription: null,
-        latestGMP: mockGMPRecord, // 40% GMP
+        latestGMP: mockGMPRecord, // 40% GMP: must not move the score
         listing: mockListingPerformance, // 37.5% listing gain
       };
 
       const result = service['calculateMarketPerformance'](data);
 
-      // GMP 40% (0.8) + Listing 37.5% (0.8) = 1.6
-      expect(result.score).toBeGreaterThan(1.4);
-      expect(result.score).toBeLessThanOrEqual(2.0);
-      expect(result.breakdown.gmpPremium).toBeCloseTo(40, 0);
+      // Listing 37.5% (> 30) = 1.6 of 2; GMP adds nothing
+      expect(result.score).toBeCloseTo(1.6, 2);
+      expect(result.breakdown).not.toHaveProperty('gmpPremium');
       expect(result.breakdown.listingGains).toBe(37.5);
     });
 
@@ -368,7 +367,7 @@ describe('IPOScoringService', () => {
 
       const result = service['calculateMarketPerformance'](data);
 
-      // GMP 15% (0.5) + Listing 15% (0.5) = 1.0
+      // Listing 15% (> 10) = 1.0 of 2; GMP adds nothing (OD-172)
       expect(result.score).toBeCloseTo(1.0, 1);
     });
 

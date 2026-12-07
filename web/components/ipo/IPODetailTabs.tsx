@@ -14,7 +14,6 @@
  * - Financials: 3-year financial data table
  * - Peer Comparison: Compare with peer companies (Story 4.8)
  * - Subscription: Subscription breakdown by category
- * - GMP: Grey Market Premium chart
  * - Documents: DRHP, RHP, Prospectus links
  */
 
@@ -29,7 +28,6 @@ import {
   CompanyOverviewSkeleton,
   FinancialTableSkeleton,
   SubscriptionBreakdownSkeleton,
-  GMPChartSkeleton,
   DocumentListSkeleton,
 } from './skeletons';
 import { TabErrorBoundary } from './TabErrorBoundary';
@@ -42,7 +40,6 @@ import { ShareButtons } from './ShareButtons';
 import { FinancialTable } from './FinancialTable';
 import { PeerComparisonTab } from './PeerComparisonTab';
 import { EnhancedSubscriptionView } from './EnhancedSubscriptionView';
-import { GMPChart } from './GMPChart';
 import { DocumentList } from './DocumentList';
 import { DemandGraphChart } from '../ipo-detail/DemandGraphChart';
 import { UPIDeadlineTimer } from '../ipo-detail/UPIDeadlineTimer';
@@ -66,8 +63,6 @@ import { UPIDeadlineTimer } from '../ipo-detail/UPIDeadlineTimer';
 // const EnhancedSubscriptionView = lazy(() =>
 //   import('./EnhancedSubscriptionView').then((mod) => ({ default: mod.EnhancedSubscriptionView }))
 // );
-// const GMPChart = lazy(() =>
-//   import('./GMPChart').then((mod) => ({ default: mod.GMPChart }))
 // );
 // const DocumentList = lazy(() =>
 //   import('./DocumentList').then((mod) => ({ default: mod.DocumentList }))
@@ -88,10 +83,10 @@ interface IPODetailTabsProps {
   initialTab?: string;
 }
 
-type TabValue = 'overview' | 'financials' | 'peercomparison' | 'subscription' | 'gmp' | 'documents' | 'demand';
+type TabValue = 'overview' | 'financials' | 'peercomparison' | 'subscription' | 'documents' | 'demand';
 
 // Valid tab values for validation
-const VALID_TABS: TabValue[] = ['overview', 'financials', 'peercomparison', 'subscription', 'gmp', 'documents', 'demand'];
+const VALID_TABS: TabValue[] = ['overview', 'financials', 'peercomparison', 'subscription', 'documents', 'demand'];
 
 // ==================== HELPER FUNCTIONS ====================
 
@@ -111,25 +106,6 @@ function getSubscriptionMessage(status: string): string {
       return 'Subscription data is being tracked and will be updated in real-time during the IPO period.';
     default:
       return 'Subscription data not available.';
-  }
-}
-
-/**
- * Get status-aware message for GMP tab
- * Returns appropriate message based on IPO status
- */
-function getGMPMessage(status: string): string {
-  switch (status) {
-    case 'LISTED':
-      return 'Grey Market Premium is no longer tracked after listing. Check the listing performance section for current market data.';
-    case 'CLOSED':
-      return 'Grey Market Premium data for this IPO is not available.';
-    case 'UPCOMING':
-      return 'Grey Market Premium will be tracked closer to the IPO opening.';
-    case 'OPEN':
-      return 'Grey Market Premium is being tracked and updated regularly during the IPO period.';
-    default:
-      return 'GMP data not available.';
   }
 }
 
@@ -206,7 +182,7 @@ export function IPODetailTabs({
   }, [searchParams, activeTab]);
 
   // Extract data for tabs (Story 4.10: Added ipoFinancials)
-  const { financialData, ipoFinancials, documents, subscriptions, gmpRecords, peerCompanies } = ipoData;
+  const { financialData, ipoFinancials, documents, subscriptions, peerCompanies } = ipoData;
 
   // Check if peer comparison data exists
   const hasPeerData = peerCompanies && peerCompanies.length > 0;
@@ -216,12 +192,10 @@ export function IPODetailTabs({
 
   // Prepare key metrics for share text
   const latestSubscription = subscriptions?.[0];
-  const latestGMP = gmpRecords?.[0];
   const keyMetrics = {
     subscription: latestSubscription?.totalSubscription
       ? Number(latestSubscription.totalSubscription)
       : null,
-    gmp: latestGMP?.gmp ?? null,
     issueSize: ipo.issueSize ? Number(ipo.issueSize) : null,
   };
 
@@ -232,7 +206,7 @@ export function IPODetailTabs({
           collided tab labels into unreadable/untappable slivers (2026-07-02
           blind review). Desktop keeps the grid. */}
       <TabsList
-        className={`flex w-full overflow-x-auto justify-start md:grid ${hasPeerData ? 'md:grid-cols-7' : 'md:grid-cols-6'} lg:w-auto lg:inline-grid shadow-sm`}
+        className={`flex w-full overflow-x-auto justify-start md:grid ${hasPeerData ? 'md:grid-cols-6' : 'md:grid-cols-5'} lg:w-auto lg:inline-grid shadow-sm`}
       >
         <TabsTrigger value="overview" className="touch-manipulation">Overview</TabsTrigger>
         <TabsTrigger value="financials" className="touch-manipulation">Financials</TabsTrigger>
@@ -241,7 +215,6 @@ export function IPODetailTabs({
         )}
         <TabsTrigger value="subscription" className="touch-manipulation">Subscription</TabsTrigger>
         <TabsTrigger value="demand" className="touch-manipulation">Demand</TabsTrigger>
-        <TabsTrigger value="gmp" className="touch-manipulation">GMP</TabsTrigger>
         <TabsTrigger value="documents" className="touch-manipulation">Documents</TabsTrigger>
       </TabsList>
 
@@ -337,23 +310,6 @@ export function IPODetailTabs({
             priceRangeMin={ipo.priceRangeMin ?? undefined}
             priceRangeMax={ipo.priceRangeMax ?? undefined}
           />
-        </TabErrorBoundary>
-      </TabsContent>
-
-      {/* GMP Tab */}
-      <TabsContent value="gmp" className="mt-6">
-        <TabErrorBoundary tabName="GMP">
-          {gmpRecords && gmpRecords.length > 0 ? (
-            <GMPChart
-              gmpRecords={gmpRecords}
-            />
-          ) : (
-            <div className="rounded-lg border bg-card p-8 text-center">
-              <p className="text-muted-foreground">
-                {getGMPMessage(ipo.status)}
-              </p>
-            </div>
-          )}
         </TabErrorBoundary>
       </TabsContent>
 

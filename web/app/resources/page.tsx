@@ -36,7 +36,7 @@ export default function ResourcesPage() {
       title: 'Advanced IPO Strategies',
       description: 'Professional techniques for IPO investments',
       icon: GraduationCap,
-      topics: ['GMP Analysis', 'Subscription Patterns', 'Exit Strategies', 'Portfolio Management'],
+      topics: ['Subscription Patterns', 'Exit Strategies', 'Portfolio Management'],
       difficulty: 'Advanced',
       readTime: '30 min',
     },
@@ -85,11 +85,6 @@ export default function ResourcesPage() {
       title: 'How to Apply for an IPO',
       duration: '8:45',
       views: '12.5K',
-    },
-    {
-      title: 'Understanding Grey Market Premium',
-      duration: '12:30',
-      views: '8.3K',
     },
     {
       title: 'IPO Allotment Explained',

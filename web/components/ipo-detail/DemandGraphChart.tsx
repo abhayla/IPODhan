@@ -118,7 +118,7 @@ export function DemandGraphChart({
   // Guard the FULL shape, not just `data`: the API's no-data path returns
   // { success: true, data: { ...no `stats` } }, so `!data` passes but
   // `data.stats.totalBids` (below) would crash. Treat a response missing stats
-  // or with an empty demand graph as the empty state (GitHub #6 — Demand/GMP
+  // or with an empty demand graph as the empty state (GitHub #6 — Demand
   // tab "Application error" on IPOs without demand data).
   if (
     error ||

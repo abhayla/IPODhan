@@ -113,7 +113,6 @@ export async function GET(
                 maxScore: 2,
                 percentage: Math.round((score.marketPerformance / 2) * 100),
                 breakdown: {
-                  gmpPremium: score.breakdown.gmpPremium,
                   listingGains: score.breakdown.listingGains,
                 },
               },

@@ -57,7 +57,6 @@ export function generateHomepageMetadata(): Metadata {
       'India IPO',
       'IPO subscription',
       'IPO analysis',
-      'IPO GMP',
       'IPO listing',
       'NSE IPO',
       'BSE IPO',
@@ -115,7 +114,7 @@ export function generateHomepageMetadata(): Metadata {
 export function generateIPOListingMetadata(): Metadata {
   const title = 'Current IPOs - Live Subscription Data | IPO Dhan';
   const description =
-    'Browse all current and upcoming IPOs with live subscription data, GMP updates, and expert analysis. Updated in real-time.';
+    'Browse all current and upcoming IPOs with live subscription data, financials, and expert analysis. Updated in real-time.';
 
   return {
     title,
@@ -174,7 +173,7 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
       })
     : 'TBA';
 
-  const title = `${companyName} IPO - Live Subscription, GMP, Analysis | IPO Dhan`;
+  const title = `${companyName} IPO - Live Subscription, Financials, Analysis | IPO Dhan`;
 
   // Build meta description - include price range even when custom description is provided
   let metaDescription = description || `${companyName} IPO opens ${openDateStr}.`;
@@ -186,7 +185,7 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
 
   // Append call-to-action if not using custom description
   if (!description) {
-    metaDescription = `${metaDescription} Track live subscription, GMP, financials. Apply now through trusted brokers.`;
+    metaDescription = `${metaDescription} Track live subscription and financials. Apply now through trusted brokers.`;
   }
 
   return {
@@ -195,7 +194,6 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
     keywords: [
       `${companyName} IPO`,
       `${companyName} subscription`,
-      `${companyName} GMP`,
       'IPO analysis',
       'IPO subscription status',
     ],
@@ -278,7 +276,7 @@ export function generateLotCalculatorMetadata(): Metadata {
 export function generateComparisonToolMetadata(): Metadata {
   const title = 'IPO Comparison Tool | IPO Dhan';
   const description =
-    'Compare multiple IPOs side-by-side. Analyze financials, subscription data, GMP, and listing performance to make informed investment decisions.';
+    'Compare multiple IPOs side-by-side. Analyze financials, subscription data, and listing performance to make informed investment decisions.';
 
   return {
     title,

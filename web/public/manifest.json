@@ -1,7 +1,7 @@
 {
   "name": "IPO Dhan - IPO Investment Platform",
   "short_name": "IPO Dhan",
-  "description": "Comprehensive IPO information platform for Indian investors with real-time data, subscription tracking, GMP information, and financial analysis.",
+  "description": "Comprehensive IPO information platform for Indian investors with real-time data, subscription tracking, and financial analysis.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

@@ -11,7 +11,7 @@ interface AnimatedScoreProps {
   score?: number;
   /**
    * Generic number value (alternative to 'score')
-   * For non-score numbers (GMP, subscription, etc.)
+   * For non-score numbers (subscription, prices, etc.)
    */
   value?: number;
   /**

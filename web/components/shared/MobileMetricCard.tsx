@@ -1,7 +1,7 @@
 /**
  * MobileMetricCard — the mobile (row-card) counterpart to the dense desktop
  * tables (spec L2/D5). On < md, tables clip the persona's decision columns
- * (gain, GMP, subscription) off-screen; a card row keeps every field visible
+ * (gain, subscription) off-screen; a card row keeps every field visible
  * with no horizontal scroll.
  *
  * Generic on purpose: listing + home map their own fields in.

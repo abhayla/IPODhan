@@ -149,8 +149,10 @@ describe('Home Page (Story 9.3)', () => {
       render(page);
 
       expect(
-        screen.getByText(/India's IPO tracker — live subscription, GMP & allotment/i)
+        screen.getByText(/India's IPO tracker — live subscription & allotment/i)
       ).toBeInTheDocument();
+      // OD-172: no grey market premium anywhere on the home page
+      expect(document.body.textContent ?? '').not.toMatch(/\bgmp\b|grey market/i);
       expect(screen.getByText(/Latest IPO updates/i)).toBeInTheDocument();
       expect(screen.getByText(/Browse IPOs/i)).toBeInTheDocument();
       expect(screen.getAllByText(/Lot Calculator/i).length).toBeGreaterThanOrEqual(1);

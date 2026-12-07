@@ -46,7 +46,8 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
    * 4. Otherwise, calculate fresh score and update both cache and database
    */
   async getOrCalculateScore(ipoId: string): Promise<ScoreComponents> {
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    // `v2`: scores cached while market performance still read GMP are left behind (OD-172).
+    const cacheKey = `ipo:score:realtime:v2:${ipoId}`;
 
     // Try cache first
     try {
@@ -215,7 +216,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
     status: string
   ): Promise<void> {
     const ttl = this.getTTL(status);
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    const cacheKey = `ipo:score:realtime:v2:${ipoId}`;
 
     try {
       await this.setCache(cacheKey, score, ttl);
@@ -248,7 +249,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
    * Invalidate score cache for an IPO
    */
   async invalidateScore(ipoId: string): Promise<void> {
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    const cacheKey = `ipo:score:realtime:v2:${ipoId}`;
     await this.deleteCache(cacheKey);
     console.log(`[Score] Invalidated cache: ${ipoId}`);
   }

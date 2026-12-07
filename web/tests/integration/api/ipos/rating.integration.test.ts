@@ -354,7 +354,8 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown).toHaveProperty('financialScore');
       expect(data.breakdown).toHaveProperty('marketScore');
       expect(data.breakdown).toHaveProperty('subscriptionScore');
-      expect(data.breakdown).toHaveProperty('gmpScore');
+      // OD-172: the rating carries no GMP factor
+      expect(data.breakdown).not.toHaveProperty('gmpScore');
       expect(data.breakdown).toHaveProperty('fundamentalScore');
 
       // All scores should be 0-100
@@ -376,7 +377,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown.financialScore).toBeGreaterThan(50);
       expect(data.breakdown.marketScore).toBeGreaterThan(50);
       expect(data.breakdown.subscriptionScore).toBeGreaterThan(70);
-      expect(data.breakdown.gmpScore).toBeGreaterThan(60);
     });
   });
 
@@ -408,7 +408,6 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       // Low-rated IPO should have poor scores
       expect(data.breakdown.financialScore).toBeLessThan(50);
       expect(data.breakdown.subscriptionScore).toBeLessThan(50);
-      expect(data.breakdown.gmpScore).toBeLessThan(50);
     });
 
     it('should include concerns in rationale for low-rated IPO', async () => {
@@ -635,7 +634,7 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
       expect(data.breakdown.subscriptionScore).toBeGreaterThan(80);
     });
 
-    it('should test GMP score factor independently', async () => {
+    it('publishes no grey market premium in the rating (OD-172)', async () => {
       const request = createMockRequest(highRatedIPO.slug);
       const response = await GET(request, {
         params: Promise.resolve({ slug: highRatedIPO.slug }),
@@ -643,8 +642,7 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
 
       const data = await response.json();
 
-      // Strong GMP (50, which is ~42% of issue price) = high GMP score
-      expect(data.breakdown.gmpScore).toBeGreaterThan(70);
+      expect(JSON.stringify(data)).not.toMatch(/gmp|grey market/i);
     });
 
     it('should test fundamental score factor independently', async () => {
@@ -684,7 +682,7 @@ describe('GET /api/ipos/[slug]/rating Integration Tests', () => {
 
       const data = await response.json();
       expect(data.rating).toBeDefined();
-      expect(data.breakdown.gmpScore).toBeDefined();
+      expect(data.breakdown).not.toHaveProperty('gmpScore');
     });
 
     it('should handle missing subscription data gracefully', async () => {

@@ -33,7 +33,6 @@ export interface IPOData {
   status: string;
   score?: number;
   subscriptionRate?: number;
-  gmpPremium?: number;
   priceMin?: number;
   priceMax?: number;
   openDate?: Date;
@@ -187,13 +186,6 @@ export class RecommendationEngine {
       reasons.push(`Highly subscribed: ${ipo.subscriptionRate.toFixed(1)}x`);
     }
 
-    // 5. GMP premium bonus (max 10 points)
-    if (ipo.gmpPremium && ipo.gmpPremium > 10) {
-      const gmpScore = Math.min(10, ipo.gmpPremium / 10);
-      score += gmpScore;
-      reasons.push(`Strong GMP: +${ipo.gmpPremium.toFixed(0)}%`);
-    }
-
     // Calculate confidence (based on data completeness)
     const confidence = this.calculateConfidence(ipo, preferences);
 
@@ -241,7 +233,6 @@ export class RecommendationEngine {
     // More confidence if IPO has complete data
     if (ipo.score !== undefined) confidence += 10;
     if (ipo.subscriptionRate !== undefined) confidence += 10;
-    if (ipo.gmpPremium !== undefined) confidence += 10;
 
     return Math.min(100, confidence);
   }

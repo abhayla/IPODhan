@@ -184,7 +184,6 @@ export interface IPODetailResponse {
   ipoDetails: IpoDetails | null; // Story 4.11: Issue structure details
   documents: Document[];
   subscriptions: Subscription[];
-  gmpRecords: GMPRecord[];
   listingPerformance: ListingPerformance | null;
   peerCompanies: PeerCompany[];
   peers: IPOPeer[];

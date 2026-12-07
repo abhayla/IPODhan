@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 export interface RibbonCell {
   label: string;
   value: string;
-  /** 'gain' | 'loss' colors the value; undefined = plain (the only colored cell should be GMP) */
+  /** 'gain' | 'loss' colors the value; undefined = plain (use sparingly: one colored cell per ribbon) */
   tone?: 'gain' | 'loss';
   /** Hidden on mobile when true (spec D2: mobile shows six priority cells) */
   mobileHidden?: boolean;

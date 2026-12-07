@@ -18,6 +18,7 @@ import { ReviewRepository } from '@/lib/repositories/review-repository';
 import { EntityNotFoundError, DatabaseError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
 import type { IPODetailResponse } from '@/lib/db/types';
+import { omitGmpFields } from '@/lib/public/omit-gmp-fields';
 import { readHeavyRateLimiter } from '@/lib/middleware/rate-limiter';
 import { SEARCH_CONFIG } from '@/lib/config/search';
 
@@ -170,7 +171,7 @@ export async function GET(
 
     // Transform to API response format
     // Extract IPO data without relations for the ipo field
-    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, gmpRecords: ______, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
+    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
     const response: IPODetailResponse = {
       ipo: {
@@ -182,7 +183,6 @@ export async function GET(
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      gmpRecords: ipoWithRelations.gmpRecords || [],
       listingPerformance: ipoWithRelations.listingPerformance ?? null,
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
@@ -205,7 +205,6 @@ export async function GET(
         hasEnhancedFinancials: !!ipoWithRelations.ipoFinancials, // Story 4.10
         hasIssueDetails: !!ipoWithRelations.ipoDetails, // Story 4.11
         subscriptionCount: ipoWithRelations.subscriptions?.length || 0,
-        gmpCount: ipoWithRelations.gmpRecords?.length || 0,
         hasReviewSummary: !!reviewSummary, // Story 11.16
         reviewCount: reviewSummary?.totalReviews || 0, // Story 11.16
       },
@@ -215,7 +214,8 @@ export async function GET(
     // Return response with cache headers
     // Story 8.3: Performance Optimization - AC#2
     // s-maxage=300 (5min cache), stale-while-revalidate=600 (serve stale for 10min)
-    return NextResponse.json(response, {
+    // OD-172: no grey market premium field leaves this route.
+    return NextResponse.json(omitGmpFields(response), {
       status: 200,
       headers: {
         'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
