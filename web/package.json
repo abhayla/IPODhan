@@ -34,7 +34,7 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "seed": "node scripts/seed.js",
-    "calculate-ratings": "tsx scripts/calculate-ratings.ts",
+    "calculate-ratings": "tsx lib/scripts/calculate-ratings.ts",
     "scrape:historical": "tsx scripts/run-historical-scraper.ts",
     "scrape:historical:incremental": "tsx scripts/run-historical-scraper.ts --incremental",
     "seed:database": "tsx scripts/seed-database.ts",
