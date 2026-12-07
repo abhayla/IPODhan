@@ -1,0 +1,70 @@
+name: Rating repair (OD-172)
+
+# Runs the OD-172 GMP rating repair (web/lib/scripts/calculate-ratings.ts --gmp-repair)
+# inside the release directory a slot is serving, on the VPS runner, so the
+# repair reads that slot's own web/.env.local and database. Manual only.
+#
+# apply=false (default) is a dry run: it prints what would change and writes nothing.
+# apply=true writes. For slot=prod, apply=true is refused unless this run is on a
+# release/prod-* branch, the same line W-141 holds for a prod deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release and database the repair runs against'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      apply:
+        description: 'Write the recomputed ratings (false = dry run, writes nothing)'
+        type: boolean
+        default: false
+
+# Shares the deploy's per-slot group, so a repair never runs while that slot is
+# being deployed (or the reverse); it waits instead of cancelling either.
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    name: Rating repair (${{ inputs.slot }}, apply=${{ inputs.apply }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 20
+    steps:
+      - name: Refuse a prod apply off a release branch
+        if: inputs.slot == 'prod' && inputs.apply
+        shell: bash
+        env:
+          RUN_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$RUN_REF" in
+            refs/heads/release/prod-*) echo "prod apply on $RUN_REF: allowed" ;;
+            *) echo "REFUSED: a prod apply must run from a release/prod-* branch, got $RUN_REF"; exit 1 ;;
+          esac
+
+      - name: Run the repair in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          APPLY: ${{ inputs.apply }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -e "$RELEASE/web/.env.local" ] || { echo "REFUSED: $RELEASE/web/.env.local missing"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          cd "$RELEASE/web"
+          grep -q '"calculate-ratings": "tsx lib/scripts/calculate-ratings.ts"' package.json \
+            || { echo "REFUSED: served release predates #1530 (calculate-ratings is not the flag-aware script)"; exit 1; }
+          if [ "$APPLY" = "true" ]; then
+            npm run calculate-ratings -- --gmp-repair --apply
+          else
+            npm run calculate-ratings -- --gmp-repair
+          fi
