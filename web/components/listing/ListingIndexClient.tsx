@@ -25,7 +25,6 @@ import {
 } from '@/components/shared/DataTable';
 import { SubscriptionBar } from '@/components/shared/SubscriptionBar';
 import { MonogramChip } from '@/components/shared/MonogramChip';
-import { GmpDisplay } from '@/components/shared/GmpDisplay';
 import { DataFreshness } from '@/components/shared/DataFreshness';
 import type { IPO } from '@/lib/db/types';
 import type { ListingGainsMap } from '@/lib/services/listing-gains-service';
@@ -45,7 +44,7 @@ interface ListingIndexClientProps {
   data: IPO[]; // year-filtered detailed list
   allTimeTotal: number; // metrics.totalIPOs (all-time, all years)
   gainsMap: ListingGainsMap;
-  liveMetricsMap: LiveMetricsMap; // latest GMP + subscription for live (open) IPOs
+  liveMetricsMap: LiveMetricsMap; // latest subscription for live (open) IPOs
   initialYear: number;
   asOf: string; // ISO server render/fetch time for the freshness stamp
 }
@@ -222,14 +221,12 @@ export function ListingIndexClient({
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<{ field: string; order: 'asc' | 'desc' } | null>(null);
 
-  // Sort value for a row+field — resolves the derived columns (gain/GMP/sub live
+  // Sort value for a row+field — resolves the derived columns (gain/sub live
   // in the maps, not on the row) so click-to-sort works on every column.
   const sortValue = (ipo: IPO, field: string): number | string | null => {
     switch (field) {
       case 'listingGainPercent':
         return gainsMap[ipo.id]?.listingGainPercent ?? null;
-      case 'gmp':
-        return liveMetricsMap[ipo.id]?.gmp ?? null;
       case 'subscription':
         return liveMetricsMap[ipo.id]?.totalSubscription ?? null;
       case 'priceRangeMax':
@@ -296,7 +293,7 @@ export function ListingIndexClient({
     render: (_v, row) => gainCell(gainsMap[row.id]?.listingGainPercent),
   };
 
-  // Live decision columns — only on the Open tab, where GMP + subscription are
+  // Live decision column — only on the Open tab, where subscription is
   // actually populated (adding them to the mostly-listed All tab would create
   // empty columns).
   const subColumn: ColumnDef<IPO> = {
@@ -306,25 +303,6 @@ export function ListingIndexClient({
     searchable: false,
     align: 'right',
     render: (_v, row) => subCell(liveMetricsMap[row.id]?.totalSubscription),
-  };
-  const gmpColumn: ColumnDef<IPO> = {
-    key: 'gmp',
-    header: 'GMP',
-    sortable: true,
-    searchable: false,
-    align: 'right',
-    render: (_v, row) => {
-      const m = liveMetricsMap[row.id];
-      return (
-        <GmpDisplay
-          gmp={m?.gmp}
-          gmpPercent={m?.gmpPercent}
-          gmpUpdatedAt={m?.gmpUpdatedAt}
-          gmpTrend={m?.gmpTrend}
-          gmpSeries={m?.gmpSeries}
-        />
-      );
-    },
   };
 
   const listingDateCol: ColumnDef<IPO> = {
@@ -347,11 +325,10 @@ export function ListingIndexClient({
   // Column ORDER = value-first (R22 #1): the money column the persona came for
   // sits right after Company/Status so it is visible on mobile (where the table
   // scrolls under the pinned Company column) — not buried last off-screen.
-  // Open IPOs are live → GMP + subscription are the decision data.
+  // Open IPOs are live → subscription is the decision data.
   const openColumns: ColumnDef<IPO>[] = [
     companyCol(),
     statusCol,
-    gmpColumn,
     subColumn,
     priceBandCol,
     minInvestCol,

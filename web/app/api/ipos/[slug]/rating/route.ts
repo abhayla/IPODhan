@@ -31,7 +31,6 @@ interface RatingResponse {
     financialScore: number;
     marketScore: number;
     subscriptionScore: number;
-    gmpScore: number;
     fundamentalScore: number;
   };
   lastCalculated: string;
@@ -110,8 +109,9 @@ export async function GET(
 
     const ipoRepository = new IPORepository(db, redis);
 
-    // Check Redis cache first (30 minute TTL for ratings)
-    const cacheKey = `rating:${slug}`;
+    // Check Redis cache first (30 minute TTL for ratings). The `v2` key leaves behind
+    // ratings cached while the GMP factor existed (OD-172).
+    const cacheKey = `rating:v2:${slug}`;
     const cachedData = await redis.get(cacheKey);
 
     if (cachedData) {
@@ -142,8 +142,7 @@ export async function GET(
     const ratingResult = calculateIPORating(
       ipo,
       ipo.financialData || null,
-      ipo.subscriptions || null,
-      ipo.gmpRecords || null
+      ipo.subscriptions || null
     );
 
     // Prepare response

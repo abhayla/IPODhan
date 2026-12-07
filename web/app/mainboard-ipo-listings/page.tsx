@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
  * Mainboard IPO Listings Page
  *
  * Displays comprehensive post-listing performance data for Mainboard IPOs
- * with 19 columns including subscription, GMP, listing gains, current prices,
+ * with 18 columns including subscription, listing gains, current prices,
  * and market cap.
  *
  * Features:
@@ -28,9 +28,9 @@ export const revalidate = 300; // 5 minutes ISR
 export const metadata: Metadata = {
   title: `Mainboard IPO Listings ${new Date().getFullYear()} - Post-Listing Performance & Analysis | IPODhan`,
   description:
-    'Comprehensive Mainboard IPO listings with post-listing performance data including subscription, GMP, listing gains, current prices, and market cap. Track all listed Mainboard IPOs with detailed 19-column performance analysis.',
+    'Comprehensive Mainboard IPO listings with post-listing performance data including subscription, listing gains, current prices, and market cap. Track all listed Mainboard IPOs with detailed 18-column performance analysis.',
   keywords:
-    'mainboard ipo listings, ipo performance, post listing performance, ipo subscription data, ipo gmp, listing gains, current prices, market cap, India',
+    'mainboard ipo listings, ipo performance, post listing performance, ipo subscription data, listing gains, current prices, market cap, India',
   openGraph: {
     title: `Mainboard IPO Listings ${new Date().getFullYear()} - Post-Listing Performance`,
     description: 'Track post-listing performance of all Mainboard IPOs with detailed metrics',
@@ -80,7 +80,7 @@ export default async function MainboardIPOListingsPage({ searchParams }: Props) 
         <h1 className="text-3xl font-bold mb-2">Mainboard IPO Listings</h1>
         <p className="text-gray-600">
           Track post-listing performance of all Mainboard IPOs with comprehensive data including
-          subscription, GMP, listing gains, current market prices at BSE and NSE, and market
+          subscription, listing gains, current market prices at BSE and NSE, and market
           capitalization. Compare IPO outcomes across different years and analyze historical
           performance patterns.
         </p>

@@ -5,17 +5,17 @@
  * - Financial metrics (30%)
  * - Market conditions (20%)
  * - Subscription levels (20%)
- * - GMP trends (15%)
  * - Company fundamentals (15%)
+ * Weights are normalized over the factors present. Grey market premium is not
+ * an input (OD-172, SEBI PR No. 76/2026).
  */
 
-import type { IPO, FinancialData, Subscription, GMPRecord } from '@/lib/db/types';
+import type { IPO, FinancialData, Subscription } from '@/lib/db/types';
 
 export interface RatingFactors {
   financialScore: number;      // 0-100
   marketScore: number;          // 0-100
   subscriptionScore: number;    // 0-100
-  gmpScore: number;             // 0-100
   fundamentalScore: number;     // 0-100
 }
 
@@ -33,19 +33,17 @@ export interface RatingResult {
 export function calculateIPORating(
   ipo: IPO,
   financialData?: FinancialData | null,
-  subscriptions?: Subscription[] | null,
-  gmpRecords?: GMPRecord[] | null
+  subscriptions?: Subscription[] | null
 ): RatingResult {
   const factors: RatingFactors = {
     financialScore: 0,
     marketScore: 0,
     subscriptionScore: 0,
-    gmpScore: 0,
     fundamentalScore: 0,
   };
 
   let dataPoints = 0;
-  let maxDataPoints = 5;
+  const maxDataPoints = 4;
 
   // 1. Financial Score (30% weight)
   if (financialData) {
@@ -63,22 +61,19 @@ export function calculateIPORating(
     dataPoints++;
   }
 
-  // 4. GMP Score (15% weight)
-  if (gmpRecords && gmpRecords.length > 0) {
-    factors.gmpScore = calculateGMPScore(gmpRecords, ipo);
-    dataPoints++;
-  }
-
-  // 5. Fundamental Score (15% weight)
+  // 4. Fundamental Score (15% weight)
   factors.fundamentalScore = calculateFundamentalScore(ipo);
   dataPoints++;
 
   // Calculate weighted overall score
+  // A factor with no data carries no weight, so it is left out rather than averaged in as 0
+  // (OD-172: the ratings normalize over the factors that remain).
+  const hasFinancial = Boolean(financialData);
+  const hasSubscription = Boolean(subscriptions && subscriptions.length > 0);
   const weights = {
-    financial: dataPoints > 0 ? 0.30 : 0,
+    financial: hasFinancial ? 0.30 : 0,
     market: 0.20,
-    subscription: subscriptions ? 0.20 : 0,
-    gmp: gmpRecords ? 0.15 : 0,
+    subscription: hasSubscription ? 0.20 : 0,
     fundamental: 0.15,
   };
 
@@ -92,7 +87,6 @@ export function calculateIPORating(
     factors.financialScore * normalizedWeights.financial +
     factors.marketScore * normalizedWeights.market +
     factors.subscriptionScore * normalizedWeights.subscription +
-    factors.gmpScore * normalizedWeights.gmp +
     factors.fundamentalScore * normalizedWeights.fundamental;
 
   // Convert score to star rating (1-5 with 0.5 increments)
@@ -213,53 +207,6 @@ function calculateSubscriptionScore(subscriptions: Subscription[]): number {
 }
 
 /**
- * Calculate GMP score based on premium trends
- */
-function calculateGMPScore(gmpRecords: GMPRecord[], ipo: IPO): number {
-  // Get the latest GMP
-  const latestGMP = gmpRecords[0];
-  if (!latestGMP) return 50;
-
-  let score = 50; // Base score
-
-  const gmp = Number(latestGMP.gmp || 0);
-  const priceMax = Number(ipo.priceRangeMax);
-
-  if (priceMax > 0) {
-    const gmpPercent = (gmp / priceMax) * 100;
-
-    if (gmpPercent >= 50) score = 90;
-    else if (gmpPercent >= 30) score = 80;
-    else if (gmpPercent >= 20) score = 70;
-    else if (gmpPercent >= 10) score = 60;
-    else if (gmpPercent >= 5) score = 55;
-    else if (gmpPercent >= 0) score = 50;
-    else score = 40; // Negative GMP
-
-    // Check GMP trend (if we have multiple records)
-    if (gmpRecords.length >= 3) {
-      const trend = calculateGMPTrend(gmpRecords.slice(0, 3));
-      if (trend > 0) score += 10; // Increasing trend
-      else if (trend < 0) score -= 10; // Decreasing trend
-    }
-  }
-
-  return Math.max(0, Math.min(100, score));
-}
-
-/**
- * Calculate GMP trend (positive = increasing, negative = decreasing)
- */
-function calculateGMPTrend(recentGMPs: GMPRecord[]): number {
-  if (recentGMPs.length < 2) return 0;
-
-  const latest = Number(recentGMPs[0].gmp || 0);
-  const previous = Number(recentGMPs[1].gmp || 0);
-
-  return latest - previous;
-}
-
-/**
  * Calculate fundamental score based on company basics
  */
 function calculateFundamentalScore(ipo: IPO): number {
@@ -330,13 +277,6 @@ function generateRationale(
     strengths.push('Good subscription levels');
   } else if (factors.subscriptionScore <= 40) {
     weaknesses.push('Poor subscription response');
-  }
-
-  // Analyze GMP
-  if (factors.gmpScore >= 70) {
-    strengths.push('Strong grey market premium');
-  } else if (factors.gmpScore <= 40) {
-    weaknesses.push('Weak or negative grey market premium');
   }
 
   // Analyze fundamentals

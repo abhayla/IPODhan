@@ -1,7 +1,7 @@
 /**
  * Sparkline — a tiny inline SVG trend line (no chart lib). Renders a series of
  * numbers as a normalized polyline; colored green if the series ends up, red if
- * down. Used for GMP 30-day trend, matching the micro-charts Screener/Zerodha
+ * down. Used for small trend lines, matching the micro-charts Screener/Zerodha
  * carry per row. Needs >= 2 points; otherwise renders nothing.
  */
 

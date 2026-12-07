@@ -12,8 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton';
  * FPO Listings Page
  *
  * Displays comprehensive post-listing performance data for FPOs
- * (Follow-on Public Offers) with 19 columns including subscription,
- * GMP, listing gains, current prices, and market cap.
+ * (Follow-on Public Offers) with 18 columns including subscription,
+ * listing gains, current prices, and market cap.
  *
  * Features:
  * - Cross-navigation tabs (Mainboard / SME / FPO)
@@ -29,7 +29,7 @@ export const revalidate = 300; // 5 minutes ISR
 export const metadata: Metadata = {
   title: `FPO Listings ${new Date().getFullYear()} - Follow-on Public Offer Performance | IPODhan`,
   description:
-    'Comprehensive FPO (Follow-on Public Offer) listings with post-listing performance data including subscription, GMP, listing gains, current prices, and market cap. Track all listed FPOs in India with detailed 19-column performance analysis.',
+    'Comprehensive FPO (Follow-on Public Offer) listings with post-listing performance data including subscription, listing gains, current prices, and market cap. Track all listed FPOs in India with detailed 18-column performance analysis.',
   keywords:
     'fpo listings, follow-on public offer, fpo performance, post listing performance, fpo subscription data, India',
   openGraph: {
@@ -85,7 +85,7 @@ export default async function FPOListingsPage({ searchParams }: Props) {
         <h1 className="text-3xl font-bold mb-2">FPO Listings</h1>
         <p className="text-gray-600">
           Track post-listing performance of all FPOs (Follow-on Public Offers) with comprehensive
-          data including subscription, GMP, listing gains, current market prices at BSE and NSE,
+          data including subscription, listing gains, current market prices at BSE and NSE,
           and market capitalization. Analyze how existing listed companies raised additional
           capital through follow-on offerings and their market performance.
         </p>

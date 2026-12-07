@@ -2,7 +2,7 @@
  * POST /api/tools/compare API Route
  *
  * Compares 2-3 IPOs side-by-side with detailed metrics.
- * Aggregates data from IPO, Subscription, GMP, and Financial repositories.
+ * Aggregates data from IPO, Subscription, and Financial repositories.
  *
  * @route POST /api/tools/compare
  *
@@ -25,7 +25,6 @@ import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
-import { GMPRepository } from '@/lib/repositories/gmp-repository';
 import { FinancialDataRepository } from '@/lib/repositories/financial-data-repository';
 import { IpoFinancialsRepository } from '@/lib/repositories/ipo-financials-repository'; // Story 4.10
 import { DatabaseError, EntityNotFoundError } from '@/lib/errors/repository-errors';
@@ -83,7 +82,6 @@ async function fetchIPOComparisonData(
   slug: string,
   ipoRepo: IPORepository,
   subscriptionRepo: SubscriptionRepository,
-  gmpRepo: GMPRepository,
   financialRepo: FinancialDataRepository,
   ipoFinancialsRepo: IpoFinancialsRepository
 ): Promise<IPOComparison> {
@@ -99,15 +97,11 @@ async function fetchIPOComparisonData(
   }
 
   // Fetch related data in parallel (Story 4.10: Added ipoFinancials)
-  const [latestSubscription, gmpRecords, financialData, ipoFinancialsData] = await Promise.all([
+  const [latestSubscription, financialData, ipoFinancialsData] = await Promise.all([
     subscriptionRepo.findLatest(ipo.id).catch(() => null),
-    gmpRepo.findByIPO({ ipoId: ipo.id, limit: 1 }).catch(() => []),
     financialRepo.findByIPO(ipo.id).catch(() => null),
     ipoFinancialsRepo.findByIPO(ipo.id).catch(() => null),
   ]);
-
-  // Extract GMP value
-  const latestGMP = gmpRecords.length > 0 ? gmpRecords[0].gmp : null;
 
   // Parse a numeric/string DB value to a finite number, else null (empty string
   // and 0-as-falsy are treated as "no value" consistently across metrics).
@@ -137,7 +131,6 @@ async function fetchIPOComparisonData(
       retail: num(latestSubscription?.retailSubscription) ?? num(ipo.subscriptionRetail),
       total: num(latestSubscription?.totalSubscription) ?? num(ipo.subscriptionTotal),
     },
-    gmp: latestGMP,
     financials: {
       peRatio: financialData?.peRatio ? parseFloat(financialData.peRatio) : null,
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
@@ -202,14 +195,13 @@ export async function POST(request: NextRequest): Promise<NextResponse<Compariso
     const redis = getRedisClient();
     const ipoRepo = new IPORepository(db, redis);
     const subscriptionRepo = new SubscriptionRepository(db, redis);
-    const gmpRepo = new GMPRepository(db, redis);
     const financialRepo = new FinancialDataRepository(db, redis);
     const ipoFinancialsRepo = new IpoFinancialsRepository(db, redis);
 
     // Fetch comparison data for all IPOs in parallel
     const comparisons = await Promise.all(
       ipoSlugs.map((slug) =>
-        fetchIPOComparisonData(slug, ipoRepo, subscriptionRepo, gmpRepo, financialRepo, ipoFinancialsRepo)
+        fetchIPOComparisonData(slug, ipoRepo, subscriptionRepo, financialRepo, ipoFinancialsRepo)
       )
     );
 

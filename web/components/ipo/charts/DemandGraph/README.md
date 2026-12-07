@@ -222,7 +222,6 @@ import { DemandGraph } from '@/components/ipo/charts';
 
 - `BarChartBase`: Base chart component used for rendering
 - `SubscriptionDashboard`: Related subscription tracking component
-- `GMPHistoryChart`: GMP trend visualization
 
 ## References
 

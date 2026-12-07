@@ -2,8 +2,8 @@
  * Unit Tests for IPOListTable Component (spec H2)
  *
  * The home live table shows: status dot + Company | Price band | Open | Close |
- * Subscription | GMP. Status is a dot before the name (NOT a row tint).
- * GMP/subscription are REAL values (or an em dash when absent) — tests assert
+ * Subscription. Status is a dot before the name (NOT a row tint). No grey market
+ * premium is shown (OD-172). Subscription is a REAL value (or an em dash when absent) — tests assert
  * the conveyed substance, not just that a cell exists.
  */
 
@@ -24,8 +24,6 @@ const base = {
   offeringType: 'IPO' as const,
   listingDate: null,
   priceMin: null,
-  gmp: null,
-  gmpPercent: null,
   totalSubscription: null,
 };
 
@@ -40,8 +38,6 @@ const mockOpenIPO: HomeIPOTableData = {
   issuePrice: 100,
   issueSize: '500',
   status: 'OPEN',
-  gmp: 50,
-  gmpPercent: 50,
   totalSubscription: 2.5,
 };
 
@@ -55,8 +51,6 @@ const mockClosingSoonIPO: HomeIPOTableData = {
   issuePrice: 200,
   issueSize: '1000',
   status: 'OPEN',
-  gmp: -15,
-  gmpPercent: -7.5,
   totalSubscription: 0.8,
 };
 
@@ -110,7 +104,7 @@ describe('IPOListTable Component', () => {
       expect(screen.getAllByText('Recently Closed IPO').length).toBeGreaterThan(0);
     });
 
-    it('should render all seven column headers (H2: Status + Sub. + GMP)', () => {
+    it('should render all six column headers (H2: Status + Sub.; no GMP, OD-172)', () => {
       render(
         <IPOListTable
           title="Test Table"
@@ -127,7 +121,7 @@ describe('IPOListTable Component', () => {
       expect(screen.getByRole('columnheader', { name: 'Open' })).toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Close' })).toBeInTheDocument();
       expect(screen.getByRole('columnheader', { name: 'Sub.' })).toBeInTheDocument();
-      expect(screen.getByRole('columnheader', { name: 'GMP' })).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'GMP' })).not.toBeInTheDocument();
     });
 
     it('should render company names as clickable links', () => {
@@ -164,36 +158,20 @@ describe('IPOListTable Component', () => {
     });
   });
 
-  // ==================== SUBSTANCE: GMP + Subscription ====================
+  // ==================== SUBSTANCE: Subscription ====================
 
-  describe('Live metrics (GMP + Subscription) — substance', () => {
-    it('shows a positive GMP in ₹ with its percent', () => {
-      render(
-        <IPOListTable
-          title="T"
-          ipos={[mockOpenIPO]}
-          moreLink="/d"
-          moreLinkText="More..."
-          isLoading={false}
-        />
-      );
-      // GMP 50 (+50%) → "+₹50" and a "+50.0%" line — in table + mobile card
-      expect(screen.getAllByText(/\+₹50/).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/\+50\.0%/).length).toBeGreaterThan(0);
-    });
-
-    it('shows a negative GMP colored as loss', () => {
+  describe('Live metrics (Subscription) — substance', () => {
+    it('shows no grey market premium anywhere in the table (OD-172)', () => {
       const { container } = render(
         <IPOListTable
           title="T"
-          ipos={[mockClosingSoonIPO]}
+          ipos={[mockOpenIPO, mockClosingSoonIPO]}
           moreLink="/d"
           moreLinkText="More..."
           isLoading={false}
         />
       );
-      expect(screen.getAllByText(/₹-15|-₹15/).length).toBeGreaterThan(0);
-      expect(container.querySelector('.text-red-600')).toBeInTheDocument();
+      expect(container.textContent ?? '').not.toMatch(/\bgmp\b|grey market/i);
     });
 
     it('shows subscription as a multiple (x)', () => {
@@ -209,7 +187,7 @@ describe('IPOListTable Component', () => {
       expect(screen.getAllByText('2.50x').length).toBeGreaterThan(0);
     });
 
-    it('renders an em dash (not a fabricated value) when GMP/subscription are absent', () => {
+    it('renders an em dash (not a fabricated value) when subscription is absent', () => {
       render(
         <IPOListTable
           title="T"
@@ -219,8 +197,8 @@ describe('IPOListTable Component', () => {
           isLoading={false}
         />
       );
-      // closed IPO has null gmp + null subscription → two em dashes
-      expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+      // closed IPO has null subscription → an em dash (table + mobile card)
+      expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -360,7 +338,7 @@ describe('IPOListTable Component', () => {
         <IPOListTable title="Test Table" ipos={[mockOpenIPO]} moreLink="/dashboard" moreLinkText="More..." isLoading={false} />
       );
       const headers = container.querySelectorAll('th[scope="col"]');
-      expect(headers.length).toBe(7); // Company, Status, Price band, Open, Close, Sub., GMP
+      expect(headers.length).toBe(6); // Company, Status, Price band, Open, Close, Sub.
     });
   });
 

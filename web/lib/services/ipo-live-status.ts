@@ -1,6 +1,6 @@
 /**
  * Server-safe predicate: is this IPO "live" (currently open) — i.e. worth
- * fetching latest GMP + subscription for? Used by listing pages to scope the
+ * fetching latest subscription for? Used by listing pages to scope the
  * live-metrics batch to the few open IPOs instead of the whole year's list.
  */
 

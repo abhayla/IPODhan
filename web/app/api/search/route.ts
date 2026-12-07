@@ -15,6 +15,7 @@ import Fuse from 'fuse.js';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { omitGmpFields } from '@/lib/public/omit-gmp-fields';
 import { CacheTTL } from '@/lib/cache/cache-keys';
 import { logger } from '@/lib/logger';
 import { SEARCH_CONFIG } from '@/lib/config/search';
@@ -126,7 +127,8 @@ export async function GET(request: NextRequest) {
     try {
       const cached = await redis.get(cacheKey);
       if (cached) {
-        cachedResults = JSON.parse(cached);
+        // OD-172: results cached before GMP was retired are served without it.
+        cachedResults = omitGmpFields(JSON.parse(cached));
         requestLogger.info(
           { query, limit, cached: true },
           'Search results returned from cache'

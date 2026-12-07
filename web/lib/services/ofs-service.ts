@@ -14,6 +14,8 @@
 import { getRedisClient, safeGet, safeSet } from '@/lib/cache/redis-client';
 import { db } from '@/lib/db/index';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { omitGmpFields } from '@/lib/public/omit-gmp-fields';
+import { withCurrentScoresOnly } from '@/lib/services/score-algorithm-version';
 import type { IPO } from '@/lib/db/types';
 
 // ==================== TYPES ====================
@@ -88,7 +90,7 @@ async function getCachedOrFetch<T>(
     // Try to get from cache
     const cached = await safeGet(cacheKey);
     if (cached) {
-      return JSON.parse(cached) as T;
+      return withCurrentScoresOnly(omitGmpFields(JSON.parse(cached) as T));
     }
 
     // Fetch from API

@@ -18,7 +18,6 @@ import {
   ipoDetails,
   documents,
   subscriptions,
-  gmpRecords,
   listingPerformance,
   peerCompanies,
   registrars,
@@ -48,6 +47,8 @@ import {
 } from './live-metrics-merge';
 import { EntityNotFoundError, DatabaseError } from '../errors/repository-errors';
 import { logger } from '../logger';
+import { omitGmpFields } from '../public/omit-gmp-fields';
+import { SCORE_ALGORITHM_VERSION, withCurrentScoresOnly } from '../services/score-algorithm-version';
 import { withRetry, trackRetry } from '../db/connection-retry';
 import type {
   IPO,
@@ -73,7 +74,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /**
-   * Newest GMP + subscription snapshot per IPO, for the given ids.
+   * OD-172 (SEBI PR No. 76/2026): every cache-aside read of this repository drops
+   * grey-market-premium fields and any 0-10 score from an algorithm version that still
+   * weighed GMP, including values cached before the change.
+   */
+  protected override async getFromCache<T>(
+    cacheKey: string,
+    dbQuery: () => Promise<T>,
+    ttl?: number
+  ): Promise<T> {
+    return withCurrentScoresOnly(omitGmpFields(await super.getFromCache(cacheKey, dbQuery, ttl)));
+  }
+
+  /**
+   * Newest subscription snapshot per IPO, for the given ids (GMP is not read: OD-172).
    *
    * The live pipeline writes the `gmp_records` / `subscriptions` time-series; the
    * current-value columns on `ipos` are never written by it. List surfaces have to
@@ -119,21 +133,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     // The whole lookup is advisory: any failure (including a driver that cannot
     // run raw SQL) degrades to "no live figures", never to a broken list.
-    let gmpRows: { rows?: Record<string, unknown>[] };
     let subRows: { rows?: Record<string, unknown>[] };
     try {
-      [gmpRows, subRows] = await Promise.all([
-      this.db
-        .execute(
-          sql`SELECT DISTINCT ON (ipo_id) ipo_id, gmp, gmp_percentage,
-                     "timestamp"::text AS ts_text, source
-              FROM gmp_records WHERE ipo_id IN (${idList})
-              ORDER BY ipo_id, "timestamp" DESC`
-        )
-        .catch((error) => {
-          logger.warn({ error }, '[IPORepository] live GMP lookup failed (non-fatal)');
-          return { rows: [] as Record<string, unknown>[] };
-        }),
+      [subRows] = await Promise.all([
       this.db
         .execute(
           sql`SELECT DISTINCT ON (ipo_id) ipo_id, total_subscription, retail_subscription,
@@ -149,16 +151,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     } catch (error) {
       logger.warn({ error }, '[IPORepository] live metrics lookup unavailable (non-fatal)');
       return byIpo;
-    }
-
-    for (const row of (gmpRows.rows ?? []) as Record<string, unknown>[]) {
-      const id = String(row.ipo_id);
-      const entry = byIpo.get(id) ?? blank();
-      entry.gmp = num(row.gmp);
-      entry.gmpPercentage = num(row.gmp_percentage);
-      entry.gmpTimestamp = parseNaiveTimestampAsUtc((row.ts_text as string | null) ?? null);
-      entry.gmpSource = row.source ? String(row.source) : null;
-      byIpo.set(id, entry);
     }
 
     for (const row of (subRows.rows ?? []) as Record<string, unknown>[]) {
@@ -288,6 +280,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               sql`EXISTS (
                 SELECT 1 FROM ipo_scores
                 WHERE ipo_scores.ipo_id = ${ipos.id}
+                AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
                 AND ipo_scores.total_score >= ${minScore}
                 AND ipo_scores.total_score <= ${maxScore}
               )`
@@ -314,7 +307,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               ipoScore: ipoScores,
             })
             .from(ipos)
-            .leftJoin(ipoScores, eq(ipos.id, ipoScores.ipoId))
+            .leftJoin(ipoScores, and(eq(ipos.id, ipoScores.ipoId), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
             .where(whereClause)
             .orderBy(orderBy)
             .limit(limit)
@@ -385,7 +378,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             details,
             docs,
             subs,
-            gmps,
             listing,
             peers,
             registrarData,
@@ -423,12 +415,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .limit(10),
             this.db
               .select()
-              .from(gmpRecords)
-              .where(eq(gmpRecords.ipoId, ipo.id))
-              .orderBy(desc(gmpRecords.timestamp))
-              .limit(10),
-            this.db
-              .select()
               .from(listingPerformance)
               .where(eq(listingPerformance.ipoId, ipo.id))
               .limit(1)
@@ -448,7 +434,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(ipoScores)
-              .where(eq(ipoScores.ipoId, ipo.id))
+              .where(and(eq(ipoScores.ipoId, ipo.id), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
               .limit(1)
               .then((r) => r[0] || null),
             this.db
@@ -471,7 +457,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             ipoDetails: details, // Story 4.11
             documents: docs,
             subscriptions: subs,
-            gmpRecords: gmps,
             listingPerformance: listing,
             peerCompanies: peers,
             // Graceful degrade (T-300): hide the allotment-check CTA when the
@@ -694,7 +679,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         })
       );
 
-      return peersWithFinancials;
+      return omitGmpFields(peersWithFinancials);
     } catch (error) {
       throw new DatabaseError(
         `Failed to fetch peer IPOs for sector: ${sector}`,
@@ -818,10 +803,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .orderBy(asc(ipos.openDate));
 
       // Transform results to include ipoDetails as property
-      return results.map(row => ({
-        ...row.ipo,
-        ipoDetails: row.ipoDetails || null,
-      }));
+      return omitGmpFields(
+        results.map(row => ({
+          ...row.ipo,
+          ipoDetails: row.ipoDetails || null,
+        }))
+      );
     } catch (error) {
       throw new DatabaseError(
         'Failed to fetch IPOs with details for calendar',
@@ -936,6 +923,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           sql`EXISTS (
             SELECT 1 FROM ipo_scores
             WHERE ipo_scores.ipo_id = ${ipos.id}
+            AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
             AND ipo_scores.total_score >= ${minScore}
             AND ipo_scores.total_score <= ${maxScore}
           )`
@@ -1594,7 +1582,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * Used for /mainboard-ipo-listings, /sme-ipo-listings pages
    *
    * @param filters - Category, year, pagination, and sorting filters
-   * @returns Paginated IPO listings with subscription, GMP, and listing performance data
+   * @returns Paginated IPO listings with subscription and listing performance data
    */
   async findListings(filters: {
     category?: 'MAINBOARD' | 'SME' | 'FPO' | 'ALL';
@@ -1621,7 +1609,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       subscriptionQIB: number | null;
       subscriptionNII: number | null;
       subscriptionRetail: number | null;
-      gmp: number | null;
       listingDayClosePrice: number | null;
       listingDayGainPercent: number | null;
       currentPriceBSE: number | null;
@@ -1757,11 +1744,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .limit(limit)
             .offset(offset);
 
-          // Fetch subscription and GMP data for these IPOs
+          // Fetch subscription data for these IPOs
           const ipoIds = ipoListings.map((ipo) => ipo.id);
 
           let subscriptionData: any[] = [];
-          let gmpData: any[] = [];
 
           if (ipoIds.length > 0) {
             // Fetch latest subscription data for each IPO
@@ -1776,16 +1762,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .from(subscriptions)
               .where(inArray(subscriptions.ipoId, ipoIds))
               .orderBy(desc(subscriptions.timestamp));
-
-            // Fetch latest GMP data for each IPO
-            gmpData = await this.db
-              .select({
-                ipoId: gmpRecords.ipoId,
-                gmp: gmpRecords.gmp,
-              })
-              .from(gmpRecords)
-              .where(inArray(gmpRecords.ipoId, ipoIds))
-              .orderBy(desc(gmpRecords.timestamp));
           }
 
           // Create maps for quick lookup
@@ -1796,17 +1772,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             }
           });
 
-          const gmpMap = new Map();
-          gmpData.forEach((gmp) => {
-            if (!gmpMap.has(gmp.ipoId)) {
-              gmpMap.set(gmp.ipoId, gmp);
-            }
-          });
-
           // Combine data
           const data = ipoListings.map((ipo) => {
             const subscription = subscriptionMap.get(ipo.id);
-            const gmpRecord = gmpMap.get(ipo.id);
 
             return {
               id: ipo.id,
@@ -1835,10 +1803,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               subscriptionRetail: subscription?.retailSubscription
                 ? Number(subscription.retailSubscription)
                 : null,
-
-              // GMP data — use ?? so a real GMP of 0 (flat grey market) is kept,
-              // not collapsed to null/'-' by ||  (C2/G16)
-              gmp: gmpRecord?.gmp ?? null,
 
               // Listing performance
               listingDayClosePrice: ipo.listingPrice || null,

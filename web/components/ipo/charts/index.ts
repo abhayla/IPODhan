@@ -89,14 +89,3 @@ export type {
   DemandChartData,
   DemandSummary,
 } from './DemandGraph/types';
-
-// Enhanced GMP History Chart (Phase 3)
-export { GMPHistoryChart } from './GMPHistoryChart';
-export type {
-  GMPHistoryChartProps,
-  GMPRecordDB,
-  GMPChartPoint,
-  GMPTrendAnalysis,
-  ConfidenceBandConfig,
-  MovingAverageConfig,
-} from './GMPHistoryChart/types';
