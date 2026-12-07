@@ -36,7 +36,10 @@ describe('stage-reconciler-job presence SQL — every i.<column> is a real ipos 
   it('does NOT reference the non-existent "gmp" column (regression guard)', () => {
     const referenced = [...RECONCILER_PRESENCE_SQL.matchAll(/\bi\.([a-zA-Z_]+)\b/g)].map((m) => m[1]);
     expect(referenced).not.toContain('gmp');
-    expect(referenced).toContain('gmp_price');
+  });
+
+  it('OD-172: reads no GMP presence at all (GMP collection is retired, so it is never due)', () => {
+    expect(RECONCILER_PRESENCE_SQL).not.toMatch(/gmp/i);
   });
 
   // W-127: close_date/listing_date are needed to detect stale-CLOSED rows.

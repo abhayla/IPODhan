@@ -1,12 +1,12 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-10-03T08:34:30.626Z",
+  "generated_at": "2026-12-06T19:39:08.480Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
     "live": 221,
-    "retired": 64
+    "retired": 65
   },
-  "next_id": 286,
+  "next_id": 287,
   "rules": [
     {
       "id": "R-151",
@@ -108,12 +108,12 @@
       "retired": false
     },
     {
-      "id": "R-004",
-      "hash": "d1a236ce1dbf",
+      "id": "R-286",
+      "hash": "4cbdf253bb41",
       "section": "2.1 What runs, and when — the owner's cadence, decided 2026-09-09",
       "kind": "table-normative",
-      "text": "Grey-market premium — every 30 minutes on the same wake, whenever any IPO is UPCOMING or OPEN — evenings, weekends and holidays included (OD-28, F-41) — live — gmp_records only — never gated on bidding hours, and never touches a document or a static field",
-      "first_seen": "2026-09-09",
+      "text": "~~Grey-market premium~~ RETIRED (OD-172) — ~~every 30 minutes on the same wake, whenever any IPO is UPCOMING or OPEN — evenings, weekends and holidays included (OD-28, F-41)~~ — ~~live~~ — ~~gmp_records only~~ — ~~never gated on bidding hours, and never touches a document or a static field~~",
+      "first_seen": "2026-12-06",
       "retired": false
     },
     {
@@ -1996,6 +1996,15 @@
       "text": "And a test that fails when the rule is broken — a static import-graph check in CI, not a convention in a document. Conventions about layering are obeyed until the first deadline; a failing build is obeyed always. It is part of build item 20, beside the traceability check, because both answer the same question: does the code still match what this design says it is?",
       "first_seen": "2026-09-09",
       "retired": false
+    },
+    {
+      "id": "R-004",
+      "hash": "d1a236ce1dbf",
+      "section": "2.1 What runs, and when — the owner's cadence, decided 2026-09-09",
+      "kind": "table-normative",
+      "text": "Grey-market premium — every 30 minutes on the same wake, whenever any IPO is UPCOMING or OPEN — evenings, weekends and holidays included (OD-28, F-41) — live — gmp_records only — never gated on bidding hours, and never touches a document or a static field",
+      "first_seen": "2026-09-09",
+      "retired": true
     },
     {
       "id": "R-282",

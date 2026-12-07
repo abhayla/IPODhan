@@ -42,7 +42,6 @@ export const STEPS_BY_FETCH_KIND: Partial<Record<FetchKind, string[]>> = {
   anchor: ['H3'],
   subscription: ['H1'],
   demand: ['H4'],
-  gmp: ['H2'],
   listing: ['I5'],
 };
 
@@ -108,7 +107,6 @@ export const RECONCILER_PRESENCE_SQL = `
       EXISTS(SELECT 1 FROM anchor_investors a WHERE a.ipo_id=i.id)     AS "anchor",
       (i.subscription_total IS NOT NULL OR EXISTS(SELECT 1 FROM subscriptions s WHERE s.ipo_id=i.id)) AS "subscription",
       EXISTS(SELECT 1 FROM ipo_demand_graph g WHERE g.ipo_id=i.id)     AS "demand",
-      (i.gmp_price IS NOT NULL OR EXISTS(SELECT 1 FROM gmp_records r WHERE r.ipo_id=i.id)) AS "gmp",
       (i.listing_price_historical IS NOT NULL OR EXISTS(SELECT 1 FROM listing_performance lp WHERE lp.ipo_id=i.id)) AS "listing",
       (i.allotment_date IS NOT NULL)                                   AS "allotment"
     FROM ipos i WHERE i.offering_type = 'IPO'
@@ -164,7 +162,7 @@ export async function runStageReconcilerJob(opts: { dryRun?: boolean } = {}): Pr
   const rows = await db.execute(sql.raw(RECONCILER_PRESENCE_SQL));
   const raw = (rows as any).rows ?? rows;
 
-  const PRESENCE_KEYS: FetchKind[] = ['documents', 'financials', 'peers', 'objectives', 'anchor', 'subscription', 'demand', 'gmp', 'listing', 'allotment'];
+  const PRESENCE_KEYS: FetchKind[] = ['documents', 'financials', 'peers', 'objectives', 'anchor', 'subscription', 'demand', 'listing', 'allotment'];
   const ipoRows: ReconcilerIpoRow[] = raw.map((r: any) => {
     const presence: Partial<Record<FetchKind, boolean>> = {};
     for (const k of PRESENCE_KEYS) presence[k] = r[k] === true;

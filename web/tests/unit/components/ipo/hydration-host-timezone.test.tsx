@@ -23,7 +23,6 @@ import {
   transformToTimeSeriesData,
   transformToHeatmapData,
 } from '@/components/ipo/charts/SubscriptionDashboard/utils';
-import { transformGMPData } from '@/components/ipo/charts/GMPHistoryChart/utils';
 
 const ORIGINAL_TZ = process.env.TZ;
 afterEach(() => {
@@ -171,25 +170,5 @@ describe('#1347 the IPO page renders the same text on a UTC server and a non-UTC
       ['Oct 02', 'Oct 03'],
       ['08:40', '11:10'],
     ]);
-  });
-
-  it('GMPHistoryChart utils: point labels are IST on every host', () => {
-    const records = [
-      {
-        id: '1', ipoId: 'x', gmp: 10, expectedListingPrice: null, subjectRate: null,
-        kostakRate: null, saudaDetails: null, source: 's',
-        // 20:00 UTC on the 19th is the 20th in IST
-        timestamp: new Date('2026-08-19T20:00:00Z'),
-      },
-    ];
-    const labels = (tz: string) => {
-      process.env.TZ = tz;
-      return transformGMPData(records as never).map((p) => p.date);
-    };
-    const server = labels('UTC');
-    for (const browser of ['Asia/Kolkata', 'America/Los_Angeles', 'Asia/Tokyo']) {
-      expect(labels(browser), `labels differ between UTC and ${browser}`).toEqual(server);
-    }
-    expect(server).toEqual(['20 Aug']);
   });
 });

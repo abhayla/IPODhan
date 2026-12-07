@@ -31,7 +31,6 @@ interface RatingResponse {
     financialScore: number;
     marketScore: number;
     subscriptionScore: number;
-    gmpScore: number;
     fundamentalScore: number;
   };
   lastCalculated: string;
@@ -142,8 +141,7 @@ export async function GET(
     const ratingResult = calculateIPORating(
       ipo,
       ipo.financialData || null,
-      ipo.subscriptions || null,
-      ipo.gmpRecords || null
+      ipo.subscriptions || null
     );
 
     // Prepare response

@@ -14,6 +14,7 @@ import { desc, asc, like, and, or, sql, getTableColumns } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { logger } from '@/lib/logger';
 import { resolveDynamicTable } from '@/lib/admin/dynamic-table-allow-list';
+import { adminVisibleColumns } from '@/lib/admin/admin-visible-columns';
 
 /**
  * Get the table object from schema by name
@@ -57,7 +58,7 @@ export async function GET(
     const offset = (page - 1) * limit;
 
     // Build query
-    let query = db.select().from(table);
+    let query = db.select(adminVisibleColumns(table)).from(table);
 
     // Apply search filter if provided
     if (search) {

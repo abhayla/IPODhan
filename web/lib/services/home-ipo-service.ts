@@ -32,12 +32,7 @@ export interface HomeIPOTableData {
   issueSize: string | null; // Matches IPO schema (numeric -> string)
   listingDate: string | null;
   status: string;
-  // Live metrics (spec H2) — REAL latest GMP + subscription, null when no data
-  gmp: number | null; // grey market premium in ₹
-  gmpPercent: number | null; // GMP as % of issue price
-  gmpUpdatedAt: string | null; // ISO timestamp of latest GMP snapshot
-  gmpTrend: 'up' | 'down' | 'flat' | null; // latest vs prior GMP
-  gmpSeries: number[]; // GMP values oldest→newest, for a sparkline
+  // Live metrics (spec H2) — REAL latest subscription, null when no data
   totalSubscription: number | null; // total subscription multiple (x)
 }
 
@@ -58,7 +53,7 @@ const CACHE_KEYS = {
 
 /**
  * Transform IPO data to HomeIPOTableData format.
- * `metric` carries the real latest GMP/subscription (null when absent).
+ * `metric` carries the real latest subscription (null when absent).
  */
 function transformIPOData(ipo: IPO, metric?: LiveMetric): HomeIPOTableData {
   return {
@@ -74,17 +69,12 @@ function transformIPOData(ipo: IPO, metric?: LiveMetric): HomeIPOTableData {
     issueSize: ipo.issueSize, // Already string | null from schema
     listingDate: ipo.listingDate,
     status: ipo.status,
-    gmp: metric?.gmp ?? null,
-    gmpPercent: metric?.gmpPercent ?? null,
-    gmpUpdatedAt: metric?.gmpUpdatedAt ?? null,
-    gmpTrend: metric?.gmpTrend ?? null,
-    gmpSeries: metric?.gmpSeries ?? [],
     totalSubscription: metric?.totalSubscription ?? null,
   };
 }
 
 /**
- * Enrich a set of IPOs with their latest real GMP + subscription (spec H2).
+ * Enrich a set of IPOs with their latest real subscription (spec H2).
  * Uses the cached findLatest repository methods; a per-IPO failure degrades to
  * null for that IPO rather than failing the whole table.
  */

@@ -22,14 +22,6 @@ const pageSource = readFileSync(
 );
 
 describe('IPO detail page: frozen rows still render their figures (#975)', () => {
-  it('does not gate hasGmpHistory on the row status', () => {
-    const line = pageSource
-      .split('\n')
-      .find((l) => l.includes('const hasGmpHistory ='));
-    expect(line).toBeDefined();
-    expect(line).not.toMatch(/isFrozen|status/i);
-  });
-
   it('renders the Subscription Dashboard section unconditionally on status', () => {
     const idx = pageSource.indexOf('id="subscription"');
     expect(idx).toBeGreaterThan(-1);

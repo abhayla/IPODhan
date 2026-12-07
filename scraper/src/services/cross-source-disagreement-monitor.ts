@@ -36,25 +36,22 @@ import { notifyOwner } from './owner-notify.js';
 import logger from '../utils/logger.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
 
-/** Fields compared for OPEN IPOs, per DoD: price band, open/close dates, and GMP. */
+/**
+ * Fields compared for OPEN IPOs, per DoD: price band and open/close dates.
+ * The two GMP fields that used to be listed are gone: OD-172 (SEBI PR No.
+ * 76/2026) retired GMP collection, so no GMP disagreement can ever arise.
+ */
 export const COMPARED_FIELDS = [
   'priceRangeMin',
   'priceRangeMax',
   'openDate',
   'closeDate',
-  // GMP is not consolidated today — `consolidateIPOData` is only ever called
-  // with `tableName: 'ipos'`, so no GMP conflict row exists under ANY key.
-  // Listed so the report picks them up the moment a GMP consolidation path
-  // lands; until then these two contribute nothing (T-276).
-  'gmpPrice',
-  'gmpPercentage',
 ] as const;
 
 /**
  * A disagreement on one of these fields for an OPEN IPO is P1 (per DoD:
- * "a disagreement on a HIGH-value field (price band or dates)"). GMP fields
- * are compared too but stay at the P2 tier — the DoD names only price band
- * and dates as HIGH-value.
+ * "a disagreement on a HIGH-value field (price band or dates)"). Any compared
+ * field outside this set is reported at the P2 tier (none today, OD-172).
  */
 export const HIGH_VALUE_FIELDS = new Set<string>(['priceRangeMin', 'priceRangeMax', 'openDate', 'closeDate']);
 
@@ -114,7 +111,7 @@ export function buildDisagreementActionBody(d: DisagreementRecord): string {
  * Query unresolved data_conflicts for OPEN IPOs, restricted to the compared
  * fields, and fire owner alerts: one P1 per (ipoId, fieldName) for
  * HIGH_VALUE_FIELDS, and a single aggregated P2 summary for the rest (so N
- * simultaneous GMP disagreements page once, not N times).
+ * simultaneous non-high-value disagreements page once, not N times).
  *
  * Empty-data-safe by construction: zero OPEN IPOs or zero conflict rows both
  * fall through to an empty report with no notify calls — no special-casing
@@ -182,7 +179,7 @@ export async function checkCrossSourceDisagreements(
   }
 
   if (other.length > 0) {
-    notifyOwner('P2', `Cross-source GMP disagreement report: ${other.length} open IPO field(s)`, {
+    notifyOwner('P2', `Cross-source disagreement report: ${other.length} open IPO field(s)`, {
       body: other
         .map((d) => `${d.companyName} (${d.fieldName}): ${d.source1}="${d.value1}" vs ${d.source2}="${d.value2}"`)
         .join('; '),

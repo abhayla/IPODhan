@@ -14,7 +14,6 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { KeyMetricsCardsEnhanced } from '@/components/ipo/KeyMetricsCardsEnhanced';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 import { EnhancedSubscriptionView } from '@/components/ipo/EnhancedSubscriptionView';
 import { formatIssueSizeCrores, RUPEES_PER_CRORE } from '@/lib/utils';
@@ -59,39 +58,6 @@ describe('#8 issue-size renders correctly across 7 IPO types (no scale bug)', ()
 
   it.each(cases)('$slug ($type): $rupees rupees -> $label', ({ rupees, label }) => {
     expect(formatIssueSizeCrores(rupees)).toBe(label);
-  });
-});
-
-describe('#8 KeyMetricsCardsEnhanced (summary card)', () => {
-  it('renders the OPEN IPO issue size == DB == oracle', () => {
-    render(
-      <KeyMetricsCardsEnhanced
-        issueSize={CSM_RUPEES}
-        subscription={null}
-        gmp={null}
-        gmpPercent={null}
-        showSparklines={false}
-      />
-    );
-    expect(screen.getByText(CSM_CRORES_LABEL)).toBeInTheDocument();
-    // Must NOT mis-scale (the old prod bug showed ₹1.11 Cr / a wrong figure)
-    expect(screen.queryByText(/₹1\.11 Crore/)).not.toBeInTheDocument();
-  });
-
-  it('renders "N/A" (not ₹0.00 Crores) for a zero issue size', () => {
-    render(
-      <KeyMetricsCardsEnhanced
-        issueSize={0}
-        subscription={null}
-        gmp={null}
-        gmpPercent={null}
-        showSparklines={false}
-      />
-    );
-    // The issue-size card subtitle becomes "Not available"; value is "N/A"
-    // (the GMP card also shows "N/A", so assert the count, not a unique node).
-    expect(screen.getAllByText('N/A').length).toBeGreaterThanOrEqual(1);
-    expect(screen.queryByText(/₹0\.00 Crore/)).not.toBeInTheDocument();
   });
 });
 

@@ -53,14 +53,6 @@ const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({
   rateLimitRemaining: 100,
   triggerReason: 'manual',
 });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({
-  success: true,
-  gmpsProcessed: 0,
-  gmpsCreated: 0,
-  gmpsSkipped: 0,
-  gmpsFailed: 0,
-  errors: [] as string[],
-});
 const updateListingPerformanceMock = vi.fn().mockResolvedValue({
   totalListedIPOs: 0,
   existingRecords: 0,
@@ -89,9 +81,6 @@ vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({
 }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({
   runIPOAlertsFallback: runIPOAlertsFallbackMock,
-}));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({
-  runInvestorgainGMPScraper: runInvestorgainGMPScraperMock,
 }));
 vi.mock('../../src/scrapers/listing-performance-updater.js', () => ({
   updateListingPerformance: updateListingPerformanceMock,

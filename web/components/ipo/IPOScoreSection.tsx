@@ -86,7 +86,7 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
   const tone = scoreToneClass(totalPercentage);
   const caption =
     score.source === 'realtime'
-      ? 'Computed from financial data, subscription demand, GMP and listing performance'
+      ? 'Computed from financial data, subscription demand and listing performance'
       : 'Editorial score';
 
   return (

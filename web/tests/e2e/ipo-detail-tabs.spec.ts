@@ -1,7 +1,7 @@
 import { test, expect, type ConsoleMessage } from '@playwright/test';
 
 /**
- * Regression guard for GitHub #6: clicking the Demand / GMP tabs on an IPO that
+ * Regression guard for GitHub #6: clicking the Demand tab on an IPO that
  * has no demand data crashed with "Application error: a client-side exception"
  * (DemandGraphChart read `data.stats.totalBids` off an undefined `stats`).
  *
@@ -20,7 +20,7 @@ const BENIGN = [
 ];
 const isBenign = (s: string) => BENIGN.some((re) => re.test(s));
 
-const TABS = ['Overview', 'Financials', 'Subscription', 'Demand', 'GMP', 'Documents'];
+const TABS = ['Overview', 'Financials', 'Subscription', 'Demand', 'Documents'];
 
 test.describe('IPO detail — every tab renders without a client-side crash', () => {
   test('cycling all tabs on a live IPO produces zero console errors', async ({ page }) => {
@@ -42,6 +42,15 @@ test.describe('IPO detail — every tab renders without a client-side crash', ()
 
     await page.goto(BASE + firstIpoHref!, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+
+    // OD-172: no GMP section and no grey market premium. The page has no tabs any more; its
+    // sections are anchor links in the "Page sections" nav. A visible first link proves the
+    // nav rendered, so the zero counts below are real absences.
+    const sectionNav = page.getByRole('navigation', { name: 'Page sections' });
+    await expect(sectionNav.getByRole('link').first()).toBeVisible();
+    await expect(sectionNav.locator('a[href="#gmp"]')).toHaveCount(0);
+    await expect(sectionNav.getByRole('link', { name: /gmp|grey market/i })).toHaveCount(0);
+    await expect(page.locator('#main-content').getByText(/\bGMP\b|grey market premium/i)).toHaveCount(0);
 
     for (const tab of TABS) {
       const trigger = page.getByRole('tab', { name: new RegExp(`^${tab}$`, 'i') });

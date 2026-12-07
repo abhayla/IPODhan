@@ -871,9 +871,9 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       'DRHP': 100,            // Official regulatory document (when implemented)
       'NSE': 95,              // Official exchange, most reliable
       'BSE': 90,              // Official exchange, slightly less complete than NSE
-      'CHITTORGARH': 80,      // Specialized for GMP data
+      'CHITTORGARH': 80,      // Third-party aggregator
       'MONEYCONTROL': 75,     // Reliable third-party aggregator
-      'INVESTORGAIN_GMP': 75, // InvestorGain GMP data
+      'INVESTORGAIN_GMP': 75, // retired by OD-172; the Record type still names the label
       'API_FALLBACK': 70,     // Fallback API, less reliable
       'REG': 90,              // registrar: official allotment/basis data; no fetcher yet (stage 3 S6 NO_FETCHER)
     };

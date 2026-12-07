@@ -27,7 +27,6 @@ const runBSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, ipos
 const runMoneycontrolScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult });
 const runChittorgarhScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult });
 const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({ ...baseScraperResult, rateLimitUsed: 0, rateLimitRemaining: 100, triggerReason: 'manual' });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({ success: true, gmpsProcessed: 0, gmpsCreated: 0, gmpsSkipped: 0, gmpsFailed: 0, errors: [] as string[] });
 const updateListingPerformanceMock = vi.fn().mockResolvedValue({ totalListedIPOs: 0, existingRecords: 0, newRecordsCreated: 0, recordsUpdated: 0, failures: 0, duration: 1, timestamp: new Date(0).toISOString() });
 // Deliberately false: proves a SKIPPED step gets a reason, not silence.
 const shouldRunListingPerformanceUpdateMock = vi.fn().mockReturnValue(false);
@@ -52,7 +51,6 @@ vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScra
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
 vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({ runChittorgarhScraper: runChittorgarhScraperMock }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({ runIPOAlertsFallback: runIPOAlertsFallbackMock }));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({ runInvestorgainGMPScraper: runInvestorgainGMPScraperMock }));
 vi.mock('../../src/scrapers/listing-performance-updater.js', () => ({ updateListingPerformance: updateListingPerformanceMock }));
 vi.mock('../../src/scheduler/listing-performance-cadence.js', () => ({ shouldRunListingPerformanceUpdate: shouldRunListingPerformanceUpdateMock }));
 vi.mock('../../src/scheduler/jobs/registrar-health-check-job.js', () => ({ runRegistrarHealthCheck: runRegistrarHealthCheckMock }));

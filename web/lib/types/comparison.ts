@@ -28,7 +28,6 @@ export interface IPOComparison {
     retail: number | null;
     total: number | null;
   };
-  gmp: number | null;
   financials: {
     peRatio: number | null;
     roe: number | null;

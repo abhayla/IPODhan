@@ -24,6 +24,7 @@ import { documents, ipos } from '@/lib/db';
 import { eq, sql } from 'drizzle-orm';
 import { distance } from 'fastest-levenshtein';
 import { z } from 'zod';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 // ==================== INTERFACES ====================
 
@@ -427,7 +428,7 @@ export class ProspectusScraper extends BaseScraper<MatchedDocument[]> {
     try {
       // Query IPOs with status UPCOMING or OPEN
       const allIPOs = await db
-        .select()
+        .select(PUBLIC_IPO_COLUMNS)
         .from(ipos)
         .where(sql`${ipos.status} IN ('UPCOMING', 'OPEN', 'CLOSED', 'LISTED')`);
 

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 // The script also imports DB/Redis/repository modules that need a live
 // shared-package build to resolve -- irrelevant to this pure-function test, so
 // they are mocked out (same pattern as
-// backfill-gmp-historical-date-parse.test.ts). vi.mock calls are hoisted above
+// the retired GMP backfill script's date-parse test, OD-172). vi.mock calls are hoisted above
 // imports by vitest's transform regardless of source position.
 vi.mock('@ipodhan/shared', () => ({
   db: {},

@@ -23,7 +23,6 @@ import { RUPEES_PER_CRORE } from '@/lib/utils';
 type IPO = InferSelectModel<typeof schema.ipos>;
 type FinancialData = InferSelectModel<typeof schema.financialData>;
 type Subscription = InferSelectModel<typeof schema.subscriptions>;
-type GMPRecord = InferSelectModel<typeof schema.gmpRecords>;
 
 /**
  * Validation result structure
@@ -486,79 +485,6 @@ export const customValidationRules: Record<
      * Employee Subscription: Must be non-negative
      */
     employeeSubscription: (value: number | null) => validateSubscriptionValue(value, 'Employee'),
-  },
-
-  // ========================================
-  // GMP Records Table Validations
-  // ========================================
-  gmpRecords: {
-    /**
-     * GMP Price: Must be non-negative
-     */
-    gmpPrice: (value: number | null) => {
-      if (value === null || value === undefined) {
-        return { valid: true };
-      }
-
-      if (value < 0) {
-        return {
-          valid: false,
-          error: 'GMP price cannot be negative',
-        };
-      }
-
-      if (value > 10000) {
-        return {
-          valid: true,
-          warning: 'GMP price exceeds ₹10,000. Please verify this is correct.',
-        };
-      }
-
-      return { valid: true };
-    },
-
-    /**
-     * GMP Percentage: Typically -50% to +500%
-     */
-    gmpPercentage: (value: number | null) => {
-      if (value === null || value === undefined) {
-        return { valid: true };
-      }
-
-      if (value < -100) {
-        return {
-          valid: false,
-          error: 'GMP percentage cannot be less than -100% (complete loss)',
-        };
-      }
-
-      if (value > 1000) {
-        return {
-          valid: true,
-          warning: 'GMP percentage exceeds 1000%. This is extremely rare, please verify.',
-        };
-      }
-
-      return { valid: true };
-    },
-
-    /**
-     * Estimated Listing Price: Must be positive
-     */
-    estimatedListingPrice: (value: number | null) => {
-      if (value === null || value === undefined) {
-        return { valid: true };
-      }
-
-      if (value <= 0) {
-        return {
-          valid: false,
-          error: 'Estimated listing price must be greater than ₹0',
-        };
-      }
-
-      return { valid: true };
-    },
   },
 };
 

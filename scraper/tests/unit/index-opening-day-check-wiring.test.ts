@@ -32,7 +32,6 @@ const runNSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeC
 const runBSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, iposMerged: 0, smeCount: 0, mainboardCount: 0 });
 const runChittorgarhScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({ ...baseScraperResult, rateLimitUsed: 0, rateLimitRemaining: 100, triggerReason: 'manual' });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({ success: true, gmpsProcessed: 0, gmpsCreated: 0, gmpsSkipped: 0, gmpsFailed: 0, errors: [] as string[] });
 const runDemandBackfillMock = vi.fn().mockResolvedValue(undefined);
 // Document/extraction path spies (§2.1: "never fetch, download or extract a
 // filing"). If runOpeningDayCheckWake ever called into the document cycle,
@@ -57,7 +56,6 @@ vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScra
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: vi.fn() }));
 vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({ runChittorgarhScraper: runChittorgarhScraperMock }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({ runIPOAlertsFallback: runIPOAlertsFallbackMock }));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({ runInvestorgainGMPScraper: runInvestorgainGMPScraperMock }));
 vi.mock('../../src/scripts/backfill-demand-graph.js', () => ({ runDemandBackfill: runDemandBackfillMock }));
 vi.mock('../../src/services/document-cycle.js', () => ({
   runDocumentCycle: runDocumentCycleMock,
@@ -244,7 +242,6 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
     // data job's own post-steps.
     expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
     expect(runIPOAlertsFallbackMock).not.toHaveBeenCalled();
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
     expect(lockReleaseMock).toHaveBeenCalledWith('scraper:cycle', 'opening-tok');
     expect(exitSpy).toHaveBeenCalledWith(0);

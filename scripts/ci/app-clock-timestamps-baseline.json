@@ -210,26 +210,6 @@
     "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
-    "key": "scraper/src/scrapers/investorgain-gmp-orchestrator-v2.ts :: timestamp: new Date(),",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "scraper/src/scrapers/investorgain-gmp-orchestrator.ts :: timestamp: new Date(),",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "scraper/src/scrapers/investorgain-gmp-scraper.ts :: const gmpUpdatedAt = parseGMPTimestamp(record['Updated-On']);",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
-  },
-  {
-    "key": "scraper/src/scrapers/investorgain-gmp-scraper.ts :: gmpUpdatedAt,",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
-  },
-  {
     "key": "scraper/src/scrapers/listing-performance-updater.ts :: const timestamp = new Date().toISOString();",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
@@ -288,16 +268,6 @@
     "key": "scraper/src/scrapers/nse-subscription-parser.ts :: timestamp: new Date().toISOString(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "scraper/src/scripts/backfill-gmp-historical.ts :: const timestamp = new Date().toISOString();",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "scraper/src/scripts/backfill-gmp-historical.ts :: timestamp,",
-    "count": 2,
-    "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
     "key": "scraper/src/scripts/backfill-historical-ipos.ts :: endTime: endTime.toISOString(),",
@@ -453,11 +423,6 @@
     "key": "scraper/src/services/data-persister.ts :: scrapedAt: new Date(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "scraper/src/services/data-persister.ts :: timestamp: Date = new Date(),",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
     "key": "scraper/src/services/data-persister.ts :: timestamp: p.timestamp ? new Date(p.timestamp) : new Date(),",
@@ -632,11 +597,6 @@
   {
     "key": "web/app/api/admin/dynamic/[table]/[id]/route.ts :: camelCaseUpdates.updatedAt = new Date();",
     "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
-  },
-  {
-    "key": "web/app/api/admin/gmp/[ipoId]/route.ts :: timestamp: recordedAt ? new Date(recordedAt) : new Date(),",
-    "count": 2,
     "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
@@ -900,19 +860,9 @@
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
   },
   {
-    "key": "web/lib/scrapers/sources/gmp-api-scraper.ts :: timestamp: new Date(),",
-    "count": 1,
-    "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
     "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: currentPriceUpdatedAt: new Date(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
-  },
-  {
-    "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: gmpUpdatedAtHistorical: new Date(),",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
   },
   {
     "key": "web/lib/scrapers/sources/historical-ipo-scraper.ts :: historicalDataScrapedAt: new Date(),",
@@ -981,7 +931,7 @@
   },
   {
     "key": "web/lib/utils/chart-data.ts :: timestamp,",
-    "count": 2,
+    "count": 1,
     "reason": "UNVERIFIED, not triaged (#1312)"
   }
 ]

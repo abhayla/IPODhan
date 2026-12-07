@@ -251,10 +251,6 @@
       "module": "extraction"
     },
     {
-      "glob": "scraper/src/scrapers/investorgain-gmp-scraper.ts",
-      "module": "extraction"
-    },
-    {
       "glob": "scraper/src/scrapers/ipo-alerts-fallback.ts",
       "module": "extraction"
     },

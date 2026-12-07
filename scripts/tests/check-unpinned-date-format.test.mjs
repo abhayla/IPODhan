@@ -70,6 +70,5 @@ test('the three charts fixed in #1347 round 2 carry no unpinned formatting', () 
   for (const f of [
     'web/components/ipo/charts/SubscriptionDashboard/OverallSubscriptionChart.tsx',
     'web/components/ipo/charts/SubscriptionDashboard/utils.ts',
-    'web/components/ipo/charts/GMPHistoryChart/utils.ts',
   ]) assert.ok(!offenders.includes(f), `${f} must stay clean`);
 });

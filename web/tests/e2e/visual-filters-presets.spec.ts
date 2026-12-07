@@ -4,9 +4,9 @@ import { test, expect } from '@playwright/test';
  * Visual filter builder, filter chips, presets (localStorage), share-via-URL.
  *
  * Extracted from the former "Phase 3: Real-Time Experience" spec — its
- * live-updates tests (LiveGMPTicker/HotRightNow/MarketPulse/ViewerCount/SSE)
- * were removed when the test-only Math.random() fabrication harness was deleted
- * (GMP coverage revival, C3). These filter tests are unrelated to that harness.
+ * live-updates tests (HotRightNow/MarketPulse/ViewerCount/SSE and a since-retired
+ * grey market ticker) were removed when the test-only Math.random() fabrication
+ * harness was deleted (C3). These filter tests are unrelated to that harness.
  */
 test.describe('Visual filters & presets', () => {
   test.beforeEach(async ({ page }) => {

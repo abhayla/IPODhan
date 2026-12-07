@@ -32,7 +32,6 @@ const runNSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeC
 const runBSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, iposMerged: 0, smeCount: 0, mainboardCount: 0 });
 const runChittorgarhScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({ ...baseScraperResult, rateLimitUsed: 0, rateLimitRemaining: 100, triggerReason: 'manual' });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({ success: true, gmpsProcessed: 0, gmpsCreated: 0, gmpsSkipped: 0, gmpsFailed: 0, errors: [] as string[] });
 const runDemandBackfillMock = vi.fn().mockResolvedValue(undefined);
 const dbReturningMock = vi.fn().mockResolvedValue([]);
 const dbCountRowsMock = vi.fn().mockResolvedValue([{ c: 0 }]);
@@ -62,7 +61,6 @@ vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScra
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: vi.fn() }));
 vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({ runChittorgarhScraper: runChittorgarhScraperMock }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({ runIPOAlertsFallback: runIPOAlertsFallbackMock }));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({ runInvestorgainGMPScraper: runInvestorgainGMPScraperMock }));
 vi.mock('../../src/scripts/backfill-demand-graph.js', () => ({ runDemandBackfill: runDemandBackfillMock }));
 vi.mock('../../src/scrapers/listing-performance-updater.js', () => ({ updateListingPerformance: vi.fn().mockResolvedValue({ totalListedIPOs: 0, existingRecords: 0, newRecordsCreated: 0, recordsUpdated: 0, failures: 0, duration: 1, timestamp: new Date(0).toISOString() }) }));
 vi.mock('../../src/scheduler/listing-performance-cadence.js', () => ({ shouldRunListingPerformanceUpdate: vi.fn().mockReturnValue(false) }));
@@ -320,7 +318,6 @@ describe('item 7 S3 - the closed-IPO job runs as its own --job=closed wake under
     lockAcquireMock.mockResolvedValue({ acquired: true, token: 'closed-tok' });
     await runWith(['--source=all', '--job=closed'], THURSDAY_2200_IST);
 
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(runBSEScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();

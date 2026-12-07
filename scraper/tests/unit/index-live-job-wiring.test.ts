@@ -7,8 +7,8 @@ import { ipoStatusEnumMock } from '../helpers/schema-mock.js';
  *
  * OD-27: "The live figures job should have its own lock. ... The data job must
  * never block the live figures." OD-28: subscription and the demand graph only
- * while bidding is on; the grey-market premium every 30 minutes whenever an IPO
- * is UPCOMING or OPEN - evenings, weekends and holidays included.
+ * while bidding is on. OD-28's grey-market premium half is superseded by OD-172
+ * (SEBI PR No. 76/2026): the live job fetches no GMP at any hour.
  *
  * These drive the REAL main() and the REAL due-step-cycle predicates on a fake
  * clock (only Date is faked), so a regression in either the wiring or the
@@ -33,13 +33,13 @@ const runBSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, ipos
 const runMoneycontrolScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runChittorgarhScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({ ...baseScraperResult, rateLimitUsed: 0, rateLimitRemaining: 100, triggerReason: 'manual' });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({ success: true, gmpsProcessed: 0, gmpsCreated: 0, gmpsSkipped: 0, gmpsFailed: 0, errors: [] as string[] });
 const runDemandBackfillMock = vi.fn().mockResolvedValue(undefined);
 const updateListingPerformanceMock = vi.fn().mockResolvedValue({ totalListedIPOs: 0, existingRecords: 0, newRecordsCreated: 0, recordsUpdated: 0, failures: 0, duration: 1, timestamp: new Date(0).toISOString() });
 const shouldRunListingPerformanceUpdateMock = vi.fn().mockReturnValue(false);
 const dbReturningMock = vi.fn().mockResolvedValue([]);
 // The count query is answered by WHICH statuses it asks for, so a test can say
-// "no OPEN IPO, but one UPCOMING" - the Saturday-evening GMP case.
+// "no OPEN IPO, but one UPCOMING" - the Saturday-evening case that used to
+// trigger the (retired, OD-172) GMP fetch.
 let openCount = 0;
 let upcomingCount = 0;
 const dbCountRowsMock = vi.fn().mockImplementation(async (where: { values?: string[] }) => {
@@ -69,7 +69,6 @@ vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScra
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
 vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({ runChittorgarhScraper: runChittorgarhScraperMock }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({ runIPOAlertsFallback: runIPOAlertsFallbackMock }));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({ runInvestorgainGMPScraper: runInvestorgainGMPScraperMock }));
 vi.mock('../../src/scripts/backfill-demand-graph.js', () => ({ runDemandBackfill: runDemandBackfillMock }));
 vi.mock('../../src/scrapers/listing-performance-updater.js', () => ({ updateListingPerformance: updateListingPerformanceMock }));
 vi.mock('../../src/scheduler/listing-performance-cadence.js', () => ({ shouldRunListingPerformanceUpdate: shouldRunListingPerformanceUpdateMock }));
@@ -196,7 +195,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     vi.resetModules();
   });
 
-  it('OD-27: with scraper:cycle HELD by a running data job, a live run still takes scraper:live and calls GMP', async () => {
+  it('OD-27: with scraper:cycle HELD by a running data job, a live run still takes scraper:live and reads subscription', async () => {
     // The data job holds the heavy lock; any acquire of it fails.
     lockAcquireMock.mockImplementation(async (resource: string) =>
       resource === 'scraper:cycle' ? { acquired: false } : { acquired: true, token: 'live-tok' });
@@ -206,25 +205,42 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(lockAcquireMock).toHaveBeenCalledWith('scraper:live', { ttl: LIVE_LOCK_TTL_MS });
     // It never even asks for the heavy lock - asking would make it depend on it.
     expect(lockAcquireMock).not.toHaveBeenCalledWith('scraper:cycle', expect.anything());
-    expect(runInvestorgainGMPScraperMock).toHaveBeenCalledTimes(1);
+    expect(runNSEScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['OPEN'], liveFiguresOnly: true });
     expect(lockReleaseMock).toHaveBeenCalledWith('scraper:live', 'live-tok');
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('OD-28: GMP runs at 22:00 IST on a Saturday when an IPO is UPCOMING (no IPO OPEN)', async () => {
+  it('OD-172: an UPCOMING IPO at 22:00 IST on a Saturday no longer wakes any live fetch (GMP retired)', async () => {
     upcomingCount = 1;
     await runWith(['--source=all', '--job=live'], SATURDAY_2200_IST);
 
-    expect(runInvestorgainGMPScraperMock).toHaveBeenCalledTimes(1);
-    // ...and nothing bidding-gated ran on a Saturday night.
+    // The retired GMP step was the only live step an UPCOMING-only IPO could
+    // trigger: no scraper runs, no network call is made, and the job never
+    // even counts UPCOMING IPOs any more.
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(runBSEScraperMock).not.toHaveBeenCalled();
+    expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    const askedStatuses = dbCountRowsMock.mock.calls.flatMap(
+      ([where]) => (where as { values?: string[] } | undefined)?.values ?? []
+    );
+    expect(askedStatuses).not.toContain('UPCOMING');
+    expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('OD-28: GMP makes no call when no IPO is UPCOMING or OPEN', async () => {
+  it('OD-172: the live job source no longer references the GMP scraper at all', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const src = readFileSync(fileURLToPath(new URL('../../src/index.ts', import.meta.url)), 'utf-8');
+    expect(src).not.toMatch(/runInvestorgainGMPScraper|investorgain-gmp/i);
+    expect(src).not.toMatch(/live:GMP/);
+  });
+
+  it('a live wake with no IPO UPCOMING or OPEN exits 0 with no live call', async () => {
     await runWith(['--source=all', '--job=live'], SATURDAY_2200_IST);
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
+    expect(runNSEScraperMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
@@ -235,8 +251,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(runBSEScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
-    // GMP is not bidding-gated: an OPEN IPO is also a GMP candidate at 21:00.
-    expect(runInvestorgainGMPScraperMock).toHaveBeenCalledTimes(1);
   });
 
   it('spec 2.1: subscription and the demand graph run at 18:00 IST (inside 10:00-18:30) with an IPO OPEN', async () => {
@@ -276,10 +290,9 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(lockReleaseMock).toHaveBeenCalledWith('scraper:live', 'live-tok');
     // The lock is never renewed, so a hung process cannot keep it past its TTL.
     expect(lockExtendMock).not.toHaveBeenCalled();
-    // Nothing new started after the deadline (BSE, demand graph, GMP).
+    // Nothing new started after the deadline (BSE, demand graph).
     expect(runBSEScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
@@ -288,7 +301,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     openCount = 1;
     await runWith(['--source=all', '--job=live'], THURSDAY_1400_IST);
 
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
@@ -313,7 +325,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(lockAcquireMock).toHaveBeenCalledWith('scraper:cycle', expect.anything());
     expect(lockAcquireMock).not.toHaveBeenCalledWith('scraper:live', expect.anything());
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
     for (const mock of [runNSEScraperMock, runBSEScraperMock]) {
       for (const call of mock.mock.calls) {
@@ -329,7 +340,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(lockAcquireMock).toHaveBeenCalledWith('scraper:cycle', expect.anything());
     expect(lockAcquireMock).not.toHaveBeenCalledWith('scraper:live', expect.anything());
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
   });
 
   it('an unknown --job value is refused with exit 1 and runs nothing', async () => {
@@ -338,7 +348,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(lockAcquireMock).not.toHaveBeenCalled();
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
   });
 
   it('with ENABLE_DUE_STEP_SCHEDULER off, --job=live does nothing (the legacy path still owns every source)', async () => {
@@ -347,7 +356,6 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     await runWith(['--source=all', '--job=live'], THURSDAY_1400_IST);
 
     expect(lockAcquireMock).not.toHaveBeenCalled();
-    expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 

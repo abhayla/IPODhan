@@ -159,7 +159,7 @@ export function buildFilingPersistDeps(
 
   // Defence in depth, NOT the primary guard (that is the required type above).
   // Deliberately thrown here and not at scraper startup: a boot-time refusal
-  // would stop the WHOLE production pipeline — subscriptions, GMP, listings —
+  // would stop the WHOLE production pipeline — subscriptions, listings —
   // over a filing-path wiring check. This fails exactly where the dependency is
   // needed, so a scraper that never persists a filing still runs.
   if (

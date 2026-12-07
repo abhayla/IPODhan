@@ -8,13 +8,9 @@
 
 // Main Components
 export { IPOHeader } from './IPOHeader';
-export { KeyMetricsCards } from './KeyMetricsCards';
-export { KeyMetricsCardsEnhanced } from './KeyMetricsCardsEnhanced';
 export { InfoSection } from './InfoSection';
 export { IPOTimelineWidget } from './IPOTimelineWidget';
-export { StickyDashboardLayout } from './StickyDashboardLayout';
 export { SubscriptionBreakdown } from './SubscriptionBreakdown';
-export { GMPChart } from './GMPChart';
 export { FinancialTable } from './FinancialTable';
 export { PeerComparisonTable } from './PeerComparisonTable';
 export { DocumentList } from './DocumentList';
@@ -34,7 +30,6 @@ export { PromoterHoldingSection } from './PromoterHoldingSection';
 export { AnchorInvestorsSection } from './AnchorInvestorsSection';
 
 // Detail Page Components (Story 4.3)
-export { IPODetailTabs } from './IPODetailTabs';
 
 // Existing Components
 export { IPOCard } from './IPOCard';
@@ -47,7 +42,6 @@ export {
   KeyMetricsCardsSkeleton,
   InfoSectionSkeleton,
   SubscriptionBreakdownSkeleton,
-  GMPChartSkeleton,
   FinancialTableSkeleton,
   PeerComparisonTableSkeleton,
   DocumentListSkeleton,

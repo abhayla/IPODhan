@@ -93,7 +93,7 @@ export default function AboutPage() {
                 </h3>
                 <p className="text-gray-600 dark:text-gray-400">
                   Access detailed information about every IPO including financials, subscription
-                  status, GMP, and lot size details.
+                  status and lot size details.
                 </p>
               </div>
               <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-sm hover:shadow-lg transition-shadow duration-300">
@@ -102,7 +102,7 @@ export default function AboutPage() {
                   Real-time Tracking
                 </h3>
                 <p className="text-gray-600 dark:text-gray-400">
-                  Monitor subscription levels, GMP movements, and allotment status in real-time
+                  Monitor subscription levels and allotment status in real-time
                   with our advanced tracking systems.
                 </p>
               </div>

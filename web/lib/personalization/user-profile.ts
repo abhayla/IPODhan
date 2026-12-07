@@ -59,7 +59,9 @@ export const UserPreferencesSchema = z.object({
   cardLayout: z.enum(['compact', 'default', 'detailed']).default('default'),
 
   // Sort preferences
-  defaultSort: z.enum(['score', 'subscription', 'gmp', 'date', 'alphabetical']).default('score'),
+  // A profile saved before OD-172 may hold a since-removed sort key; it falls back
+  // to 'score' rather than failing the whole profile parse.
+  defaultSort: z.enum(['score', 'subscription', 'date', 'alphabetical']).default('score').catch('score'),
 
   // Notifications (for future use)
   notificationsEnabled: z.boolean().default(false),

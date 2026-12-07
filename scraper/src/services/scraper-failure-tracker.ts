@@ -9,8 +9,9 @@ import type { ScraperType } from './types.js';
  * owner can see the health of".
  */
 const TRACKED_SCRAPER_TYPES: ScraperType[] = [
-  'NSE', 'BSE', 'MONEYCONTROL', 'CHITTORGARH', 'INVESTORGAIN_GMP', 'API_FALLBACK',
+  'NSE', 'BSE', 'MONEYCONTROL', 'CHITTORGARH', 'API_FALLBACK',
 ];
+// OD-172: INVESTORGAIN_GMP is not tracked; the GMP source was retired and nothing runs it.
 
 interface FailureRecord {
   count: number;
@@ -32,10 +33,9 @@ export class ScraperFailureTracker {
   constructor(fallbackThreshold: number = 3) {
     this.fallbackThreshold = fallbackThreshold;
 
-    // Initialize failure records for every scraper-log-tracked source.
-    // INVESTORGAIN_GMP was missing here (T-228), so every GMP failure/success
-    // hit the `!record` branch, logged 'Invalid scraper type' and was DROPPED —
-    // the GMP source could never reach the fallback threshold.
+    // Initialize failure records for every scraper-log-tracked source. A source
+    // missing here hits the `!record` branch, logs 'Invalid scraper type' and is
+    // dropped (T-228), so every runnable source MUST be listed.
     TRACKED_SCRAPER_TYPES.forEach(type => {
       this.failures.set(type, this.emptyRecord());
     });

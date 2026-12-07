@@ -11,6 +11,7 @@
 import * as schema from '@ipodhan/shared/db/schema';
 import { PgTable, PgColumn } from 'drizzle-orm/pg-core';
 import { getTableName, getTableColumns, isTable } from 'drizzle-orm';
+import { adminVisibleColumns } from './admin-visible-columns';
 
 export interface ColumnMetadata {
   name: string;
@@ -215,7 +216,7 @@ export function introspectTable(table: PgTable): TableMetadata {
   const tableName = getTableName(table);
 
   // Get columns using Drizzle's official API
-  const tableColumns = getTableColumns(table);
+  const tableColumns = adminVisibleColumns(table);
 
   const columns: ColumnMetadata[] = [];
   let primaryKey: string | undefined;
@@ -261,7 +262,6 @@ export function getAllTables(): Record<string, TableMetadata> {
   const tableNames = [
     'ipos',
     'subscriptions',
-    'gmpRecords',
     'financialData',
     'documents',
     'listingPerformance',

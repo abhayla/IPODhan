@@ -2,7 +2,7 @@
  * GET /api/ipos/listings API Route
  *
  * Provides IPO listings with comprehensive performance data including
- * subscription, GMP, and listing performance metrics.
+ * subscription and listing performance metrics.
  *
  * @route GET /api/ipos/listings
  *
@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/index';
-import { ipos, listingPerformance, subscriptions, gmpRecords } from '@/lib/db';
+import { ipos, listingPerformance, subscriptions } from '@/lib/db';
 import { eq, and, gte, lte, desc, asc, sql, inArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
@@ -191,11 +191,10 @@ export async function GET(request: NextRequest) {
       .limit(validatedParams.limit)
       .offset(offset);
 
-    // Fetch subscription and GMP data for these IPOs
+    // Fetch subscription data for these IPOs
     const ipoIds = ipoListings.map((ipo) => ipo.id);
 
     let subscriptionData: any[] = [];
-    let gmpData: any[] = [];
 
     if (ipoIds.length > 0) {
       // Fetch latest subscription data for each IPO
@@ -210,16 +209,6 @@ export async function GET(request: NextRequest) {
         .from(subscriptions)
         .where(inArray(subscriptions.ipoId, ipoIds))
         .orderBy(desc(subscriptions.timestamp));
-
-      // Fetch latest GMP data for each IPO
-      gmpData = await db
-        .select({
-          ipoId: gmpRecords.ipoId,
-          gmp: gmpRecords.gmp,
-        })
-        .from(gmpRecords)
-        .where(inArray(gmpRecords.ipoId, ipoIds))
-        .orderBy(desc(gmpRecords.timestamp));
     }
 
     // Create maps for quick lookup
@@ -230,12 +219,6 @@ export async function GET(request: NextRequest) {
       }
     });
 
-    const gmpMap = new Map();
-    gmpData.forEach((gmp) => {
-      if (!gmpMap.has(gmp.ipoId)) {
-        gmpMap.set(gmp.ipoId, gmp);
-      }
-    });
 
     // Combine data
     // §9.2 item 18 / §1.11: a field the row's (possibly corrected) type makes not applicable is
@@ -243,7 +226,6 @@ export async function GET(request: NextRequest) {
     // fallback, so it is hidden with `ipos.price_range_max`.
     const data = ipoListings.map((raw) => {
       const subscription = subscriptionMap.get(raw.id);
-      const gmpRecord = gmpMap.get(raw.id);
       const naIpos = new Set(notApplicableColumns(raw, 'ipos'));
       const naListing = new Set(notApplicableColumns(raw, 'listing_performance'));
       const ipo = {
@@ -279,9 +261,6 @@ export async function GET(request: NextRequest) {
         subscriptionQIB: subscription?.qibSubscription ? Number(subscription.qibSubscription) : null,
         subscriptionNII: subscription?.niiSubscription ? Number(subscription.niiSubscription) : null,
         subscriptionRetail: subscription?.retailSubscription ? Number(subscription.retailSubscription) : null,
-
-        // GMP data
-        gmp: gmpRecord?.gmp || null,
 
         // Listing performance
         listingDayClosePrice: ipo.listingPrice || null,

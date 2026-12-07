@@ -1,9 +1,8 @@
 /**
  * #358 round 2: the same non-unique-sort + limit/paginate class extends
- * beyond ipo-repository.ts. These tests cover the five sites the round-1
+ * beyond ipo-repository.ts. These tests cover the sites the round-1
  * review flagged as under-covered:
  *   - scraper-log-repository.ts findAll (paginated createdAt)
- *   - gmp-repository.ts findByIPO (timestamp + limit)
  *   - subscription-repository.ts findByIPO (timestamp + limit)
  *   - the review repository's findByIpoId (retired by OD-125/#167)
  *   - data-conflicts-repository.ts findUnresolved (detectedAt + optional limit)
@@ -14,7 +13,6 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ScraperLogRepository } from '@/lib/repositories/scraper-log-repository';
-import { GMPRepository } from '@/lib/repositories/gmp-repository';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
 import type Redis from 'ioredis';
@@ -56,23 +54,6 @@ describe('ScraperLogRepository.findAll — #358 tiebreaker', () => {
     await repository.findAll({}, { page: 1, limit: 20 });
 
     expect(mockDataSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1);
-  });
-});
-
-describe('GMPRepository.findByIPO — #358 tiebreaker', () => {
-  it('timestamp sort + limit carries a secondary key', async () => {
-    const repository = new GMPRepository(mockDb, mockRedis);
-    const mockSelect = {
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      orderBy: vi.fn().mockReturnThis(),
-      limit: vi.fn().mockResolvedValue([]),
-    };
-    mockDb.select = vi.fn().mockReturnValue(mockSelect);
-
-    await repository.findByIPO({ ipoId: 'ipo-1', limit: 10 });
-
-    expect(mockSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1);
   });
 });
 

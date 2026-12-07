@@ -2,11 +2,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import {
   IPORepository,
   SubscriptionRepository,
-  GMPRepository,
 } from '@/lib/repositories';
 import { db } from '@/lib/db/index';
 import { getRedisClient, closeRedisClient } from '@/lib/cache/redis-client';
-import { ipos, subscriptions, gmpRecords } from '@/lib/db';
+import { ipos, subscriptions } from '@/lib/db';
 import { eq } from 'drizzle-orm';
 
 /**
@@ -18,7 +17,6 @@ import { eq } from 'drizzle-orm';
 describe('Cache Behavior Integration Tests', () => {
   let ipoRepo: IPORepository;
   let subRepo: SubscriptionRepository;
-  let gmpRepo: GMPRepository;
   let redis: ReturnType<typeof getRedisClient>;
   let testIpoId: string;
 
@@ -26,7 +24,6 @@ describe('Cache Behavior Integration Tests', () => {
     redis = getRedisClient();
     ipoRepo = new IPORepository(db, redis);
     subRepo = new SubscriptionRepository(db, redis);
-    gmpRepo = new GMPRepository(db, redis);
 
     // Create test IPO
     const [testIPO] = await db
@@ -94,22 +91,6 @@ describe('Cache Behavior Integration Tests', () => {
       expect(ttl).toBeGreaterThan(250); // ~5 min (300s)
       expect(ttl).toBeLessThanOrEqual(300);
     });
-
-    it('should use correct TTL for latest GMP', async () => {
-      // Create GMP record
-      await db.insert(gmpRecords).values({
-        ipoId: testIpoId,
-        timestamp: new Date(),
-        gmp: 50,
-        source: 'Test Source',
-      });
-
-      await gmpRepo.findLatest(testIpoId);
-
-      const ttl = await redis.ttl(`gmp:latest:${testIpoId}`);
-      expect(ttl).toBeGreaterThan(550); // ~10 min (600s)
-      expect(ttl).toBeLessThanOrEqual(600);
-    });
   });
 
   describe('cache invalidation', () => {
@@ -140,36 +121,6 @@ describe('Cache Behavior Integration Tests', () => {
       // Fresh query should return new data
       const updated = await subRepo.findLatest(testIpoId);
       expect(updated?.totalSubscription).toBe('7.2');
-    });
-
-    it('should invalidate GMP cache on new record', async () => {
-      // Create initial GMP
-      await db.insert(gmpRecords).values({
-        ipoId: testIpoId,
-        timestamp: new Date(),
-        gmp: 50,
-        source: 'Test Source',
-      });
-
-      // Populate cache
-      const first = await gmpRepo.findLatest(testIpoId);
-      expect(first?.gmp).toBe(50);
-
-      // Create new GMP record (should invalidate cache)
-      await gmpRepo.create({
-        ipoId: testIpoId,
-        timestamp: new Date(),
-        gmp: 65,
-        source: 'Test Source',
-      });
-
-      // Cache should be invalidated
-      const cached = await redis.get(`gmp:latest:${testIpoId}`);
-      expect(cached).toBeNull();
-
-      // Fresh query should return new data
-      const updated = await gmpRepo.findLatest(testIpoId);
-      expect(updated?.gmp).toBe(65);
     });
 
     it('should invalidate IPO list cache on create', async () => {

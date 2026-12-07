@@ -59,12 +59,6 @@ const q = (sql, p) => pool.query(sql, p).then((r) => r.rows);
 // Genuine-IPO population predicate — mirrors REAL_IPO in audit-ipo-coverage.mjs.
 const REAL_IPO = `offering_type = 'IPO'`;
 
-// Does a table exist in the public schema? Used to gate the optional GMP check.
-async function tableExists(name) {
-  const rows = await q(`SELECT to_regclass($1) AS reg`, [`public.${name}`]);
-  return rows[0]?.reg !== null && rows[0]?.reg !== undefined;
-}
-
 async function main() {
   try {
     await assertUtcSession(pool);
@@ -106,35 +100,12 @@ async function main() {
       WHERE i.${REAL_IPO}`
   );
 
-  // Attach the latest GMP value per IPO (only if the table exists).
-  const hasGmp = await tableExists('gmp_records');
-  const latestGmpByIpo = new Map();
-  if (hasGmp) {
-    const gmpRows = await q(
-      `SELECT DISTINCT ON (g.ipo_id) g.ipo_id, g.gmp AS gmp_value
-         FROM gmp_records g
-         JOIN ipos i ON i.id = g.ipo_id AND i.${REAL_IPO}
-        ORDER BY g.ipo_id, g.timestamp DESC`
-    );
-    for (const r of gmpRows) latestGmpByIpo.set(r.ipo_id, r.gmp_value);
-    log(`  gmp_records table present — latest GMP attached for ${gmpRows.length} IPOs.`);
-  } else {
-    log(`  gmp_records table NOT present — GMP sanity check SKIPPED gracefully.`);
-  }
-  for (const row of rows) {
-    row.gmp_value = latestGmpByIpo.has(row.id) ? latestGmpByIpo.get(row.id) : null;
-  }
-
   // Run each pure predicate across all rows; collect counts + up to MAX_OFFENDERS names.
   log(`  evaluated ${rows.length} rows`);
   log(`\n=== PER-CHECK RESULTS ===`);
   let totalViolations = 0;
   const failedChecks = [];
   for (const check of SUBSTANCE_CHECKS) {
-    if (check.optional && check.key === 'gmp_sanity' && !hasGmp) {
-      log(`  [SKIP] ${check.name.padEnd(48)} (gmp_records absent)`);
-      continue;
-    }
     let count = 0;
     const offenders = [];
     for (const row of rows) {

@@ -55,13 +55,6 @@ const RELATED_TABLES: RelatedTable[] = [
     isRequired: true, // Required for OPEN/CLOSED IPOs
   },
   {
-    name: 'gmpRecords',
-    displayName: 'GMP Records',
-    icon: '📈',
-    description: 'Grey market premium history',
-    isRequired: false, // Optional - not all IPOs have GMP
-  },
-  {
     name: 'documents',
     displayName: 'Documents',
     icon: '📄',

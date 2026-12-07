@@ -233,8 +233,8 @@ describe('data-merger', () => {
       expect(result.registrar).toBe('Link Intime India');
     });
 
-    it('should always merge GMP data from Chittorgarh', () => {
-      const chittorgarhData: ChittorgarhIPO = {
+    it('OD-172: never merges a GMP value onto an IPO, even if a source row carries one', () => {
+      const chittorgarhData = {
         companyName: 'ABC Company Ltd',
         issueSize: 1000000000,
         priceRangeMin: 250,
@@ -248,17 +248,15 @@ describe('data-merger', () => {
         gmp: 50,
         gmpPercentage: 20,
         gmpUpdatedAt: '2025-10-09T10:00:00Z'
-      };
+      } as unknown as ChittorgarhIPO;
 
       const result = mergeIPOData(nseIPO, chittorgarhData, 'CHITTORGARH');
 
-      // NSE core data preserved
+      // NSE core data preserved, the Chittorgarh source recorded...
       expect(result.companyName).toBe('ABC Company Limited');
-
-      // GMP data added
-      expect(result.gmp).toBe(50);
-      expect(result.gmpPercentage).toBe(20);
-      expect(result.gmpUpdatedAt).toBe('2025-10-09T10:00:00Z');
+      expect(result.dataSources).toContain('CHITTORGARH');
+      // ...and no GMP key reaches the merged IPO.
+      expect(Object.keys(result).filter((k) => /gmp/i.test(k))).toEqual([]);
     });
 
     it('should not duplicate sources in dataSources array', () => {
@@ -431,9 +429,6 @@ describe('data-merger', () => {
             category: 'MAINBOARD',
             status: 'UPCOMING',
             dataSource: 'CHITTORGARH',
-            gmp: 50,
-            gmpPercentage: 20,
-            gmpUpdatedAt: '2025-10-09T10:00:00Z'
           } as ChittorgarhIPO,
           source: 'CHITTORGARH' as const
         }
@@ -450,8 +445,6 @@ describe('data-merger', () => {
 
       expect(merged.rating).toBe(4.5);
       expect(merged.listingGains).toBe(15);
-      expect(merged.gmp).toBe(50);
-      expect(merged.gmpPercentage).toBe(20);
     });
   });
 });

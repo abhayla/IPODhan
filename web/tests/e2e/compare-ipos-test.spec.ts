@@ -130,7 +130,7 @@ test.describe('Compare IPOs - Comprehensive Testing', () => {
         await selectIPO(page, 1);
         await page.waitForTimeout(1000);
 
-        const metrics = ['price', 'date', 'subscription', 'gmp', 'lot', 'size', 'status'];
+        const metrics = ['price', 'date', 'subscription', 'lot', 'size', 'status'];
         const foundMetrics: string[] = [];
 
         for (const metric of metrics) {

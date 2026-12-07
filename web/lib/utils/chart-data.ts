@@ -41,17 +41,6 @@ export interface SubscriptionDataRaw {
 }
 
 /**
- * GMP record structure from database
- */
-export interface GMPRecordRaw {
-  id: string;
-  timestamp: Date | string;
-  gmp: number;
-  expectedListingPrice?: number | null;
-  [key: string]: any;
-}
-
-/**
  * Transformed financial data point
  */
 export interface FinancialChartData {
@@ -73,16 +62,6 @@ export interface SubscriptionChartData {
   retail?: number | null;
   employee?: number | null;
   overall?: number | null;
-}
-
-/**
- * Transformed GMP data point
- */
-export interface GMPChartData {
-  date: string;
-  timestamp: Date;
-  gmp: number;
-  expectedListingPrice?: number | null;
 }
 
 /**
@@ -197,37 +176,6 @@ export function transformSubscriptionData(
         retail: record.subscriptionRetail,
         employee: record.subscriptionEmployee,
         overall: record.subscriptionOverall,
-      };
-    })
-    .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
-}
-
-/**
- * Transform GMP records from database to chart format
- *
- * Formats GMP historical data for line/area charts.
- *
- * @example
- * ```ts
- * const chartData = transformGMPData(gmpRecords);
- * // Returns GMP data formatted for trend charts
- * ```
- */
-export function transformGMPData(data: GMPRecordRaw[]): GMPChartData[] {
-  if (!data || data.length === 0) return [];
-
-  return data
-    .map((record) => {
-      const timestamp =
-        typeof record.timestamp === 'string'
-          ? parseISO(record.timestamp)
-          : record.timestamp;
-
-      return {
-        date: format(timestamp, 'dd MMM'),
-        timestamp,
-        gmp: record.gmp,
-        expectedListingPrice: record.expectedListingPrice,
       };
     })
     .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());

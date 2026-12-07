@@ -6,6 +6,8 @@
  */
 
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
+import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -20,7 +22,6 @@ import {
   ipoDetails,
   documents,
   subscriptions,
-  gmpRecords,
   listingPerformance,
   peerCompanies,
   registrars,
@@ -65,6 +66,7 @@ import type {
   HistoricalIPO,
   HistoricalIPOQueryParams,
 } from './types';
+import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
 
 // De-pollution (#6/#8): IPO surfaces show only genuine IPOs. The shared
 // REAL_IPO_OFFERING_TYPES predicate is the SSOT; cast once to the column's enum
@@ -93,12 +95,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /**
-   * Newest GMP + subscription snapshot per IPO, for the given ids.
+   * Newest subscription snapshot per IPO, for the given ids.
    *
-   * The live pipeline writes the `gmp_records` / `subscriptions` time-series; the
-   * current-value columns on `ipos` are never written by it. List surfaces have to
-   * bridge that themselves — this is the batched, index-backed bridge (one
-   * `DISTINCT ON` per table, both covered by idx_{gmp_records,subscriptions}_ipo_timestamp).
+   * The live pipeline writes the `subscriptions` time-series; the current-value
+   * columns on `ipos` are never written by it. List surfaces have to bridge that
+   * themselves — this is the batched, index-backed bridge (one `DISTINCT ON`,
+   * covered by idx_subscriptions_ipo_timestamp).
    *
    * Best-effort by design: if either query fails the list still renders, just
    * without the live figures — a missing number is shown as missing, never guessed.
@@ -126,10 +128,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     };
 
     const blank = (): LiveMetricsSnapshot => ({
-      gmp: null,
-      gmpPercentage: null,
-      gmpTimestamp: null,
-      gmpSource: null,
       subscriptionTotal: null,
       subscriptionRetail: null,
       subscriptionQib: null,
@@ -139,22 +137,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     // The whole lookup is advisory: any failure (including a driver that cannot
     // run raw SQL) degrades to "no live figures", never to a broken list.
-    let gmpRows: { rows?: Record<string, unknown>[] };
     let subRows: { rows?: Record<string, unknown>[] };
     try {
-      [gmpRows, subRows] = await Promise.all([
-      this.db
-        .execute(
-          sql`SELECT DISTINCT ON (ipo_id) ipo_id, gmp, gmp_percentage,
-                     "timestamp"::text AS ts_text, source
-              FROM gmp_records WHERE ipo_id IN (${idList})
-              ORDER BY ipo_id, "timestamp" DESC`
-        )
-        .catch((error) => {
-          logger.warn({ error }, '[IPORepository] live GMP lookup failed (non-fatal)');
-          return { rows: [] as Record<string, unknown>[] };
-        }),
-      this.db
+      subRows = await this.db
         .execute(
           sql`SELECT DISTINCT ON (ipo_id) ipo_id, total_subscription, retail_subscription,
                      qib_subscription, nii_subscription, "timestamp"::text AS ts_text
@@ -164,21 +149,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .catch((error) => {
           logger.warn({ error }, '[IPORepository] live subscription lookup failed (non-fatal)');
           return { rows: [] as Record<string, unknown>[] };
-        }),
-      ]);
+        });
     } catch (error) {
       logger.warn({ error }, '[IPORepository] live metrics lookup unavailable (non-fatal)');
       return byIpo;
-    }
-
-    for (const row of (gmpRows.rows ?? []) as Record<string, unknown>[]) {
-      const id = String(row.ipo_id);
-      const entry = byIpo.get(id) ?? blank();
-      entry.gmp = num(row.gmp);
-      entry.gmpPercentage = num(row.gmp_percentage);
-      entry.gmpTimestamp = parseNaiveTimestampAsUtc((row.ts_text as string | null) ?? null);
-      entry.gmpSource = row.source ? String(row.source) : null;
-      byIpo.set(id, entry);
     }
 
     for (const row of (subRows.rows ?? []) as Record<string, unknown>[]) {
@@ -311,6 +285,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               sql`EXISTS (
                 SELECT 1 FROM ipo_scores
                 WHERE ipo_scores.ipo_id = ${ipos.id}
+                AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
                 AND ipo_scores.total_score >= ${minScore}
                 AND ipo_scores.total_score <= ${maxScore}
               )`
@@ -339,18 +314,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           const results = await this.db
             .select({
-              ipo: ipos,
+              ipo: PUBLIC_IPO_COLUMNS,
               ipoScore: ipoScores,
             })
             .from(ipos)
-            .leftJoin(ipoScores, eq(ipos.id, ipoScores.ipoId))
+            .leftJoin(ipoScores, and(eq(ipos.id, ipoScores.ipoId), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
             .where(whereClause)
             .orderBy(...tiebreakOrder)
             .limit(limit)
             .offset(offset);
 
-          // Fill the never-written current-value columns (gmp_price,
-          // subscription_*) from the live time-series so this list — and the
+          // Fill the never-written current-value columns (subscription_*) from the live time-series so this list — and the
           // public /api/ipos it backs — stops reporting "no data" for IPOs that
           // demonstrably have data (#89 / T-261). Stored values still win.
           const liveMetrics = await this.fetchLiveMetricsFor(results.map(row => row.ipo.id));
@@ -361,7 +335,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             hideNotApplicableFields(
               mergeLiveMetrics(
                 {
-                  ...row.ipo,
+                  ...omitRetiredIpoColumns(row.ipo),
                   ipoScore: row.ipoScore || null,
                 },
                 liveMetrics.get(row.ipo.id)
@@ -408,7 +382,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       async () => {
         try {
           const [ipo] = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             // visibility: raw fetch for the cache, findBySlug drops a hidden row after the cache
             .from(ipos)
             .where(eq(ipos.slug, slug))
@@ -425,7 +399,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             details,
             docs,
             subs,
-            gmps,
             listing,
             peers,
             registrarData,
@@ -473,12 +446,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .limit(10),
             this.db
               .select()
-              .from(gmpRecords)
-              .where(eq(gmpRecords.ipoId, ipo.id))
-              .orderBy(desc(gmpRecords.timestamp), desc(gmpRecords.id))
-              .limit(10),
-            this.db
-              .select()
               .from(listingPerformance)
               .where(eq(listingPerformance.ipoId, ipo.id))
               .limit(1)
@@ -498,7 +465,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(ipoScores)
-              .where(eq(ipoScores.ipoId, ipo.id))
+              .where(and(eq(ipoScores.ipoId, ipo.id), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
               .limit(1)
               .then((r) => r[0] || null),
             this.db
@@ -517,13 +484,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           // §9.2 item 18 / §1.11: a field the IPO's (possibly corrected) type makes not applicable
           // never reaches a reader; its stored value stays in the column and the audit row.
           return hideNotApplicableFields({
-            ...ipo,
+            ...omitRetiredIpoColumns(ipo),
             financialData: financials,
             ipoFinancials: enhancedFinancials, // Story 4.10
             ipoDetails: details, // Story 4.11
             documents: docs,
             subscriptions: subs,
-            gmpRecords: gmps,
             listingPerformance: listing,
             peerCompanies: peers,
             // Graceful degrade (T-300): hide the allotment-check CTA when the
@@ -563,7 +529,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       async () => {
         try {
           const [ipo] = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             // visibility: raw fetch for the cache, findById drops a hidden row after the cache
             .from(ipos)
             .where(eq(ipos.id, id))
@@ -594,7 +560,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         try {
           // Use trigram similarity search
           const results = await this.db
-            .select()
+            .select(PUBLIC_IPO_COLUMNS)
             .from(ipos)
             .where(and(sql`${ipos.companyName} % ${query}`, publicIpoVisible()))
             // #358: similarity() ties (e.g. two exact-companyName matches)
@@ -612,7 +578,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           try {
             const results = await this.db
-              .select()
+              .select(PUBLIC_IPO_COLUMNS)
               .from(ipos)
               .where(and(like(ipos.companyName, `%${query}%`), publicIpoVisible()))
               .limit(limit);
@@ -639,7 +605,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       const [ipo] = await this.db
         .insert(ipos)
         .values(data)
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       // Invalidate list cache (including listings cache for new LISTED IPOs)
       await this.deleteCachePattern('ipo:list:*');
@@ -661,7 +627,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .update(ipos)
         .set({ ...data, updatedAt: new Date() })
         .where(eq(ipos.id, id))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', id);
@@ -694,7 +660,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       const [ipo] = await this.db
         .delete(ipos)
         .where(eq(ipos.id, id))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', id);
@@ -734,7 +700,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
       // Query IPOs in the same sector, excluding the current IPO
       const peerIpos = await this.db
-        .select()
+        .select(PUBLIC_IPO_COLUMNS)
         .from(ipos)
         .where(and(eq(ipos.sector, sector), sql`${ipos.id} != ${ipoId}`, publicIpoVisible()))
         .limit(limit);
@@ -787,7 +753,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           updatedAt: new Date(),
         })
         .where(eq(ipos.id, ipoId))
-        .returning();
+        .returning(PUBLIC_IPO_COLUMNS);
 
       if (!ipo) {
         throw new EntityNotFoundError('IPO', ipoId);
@@ -871,7 +837,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Fetch IPOs with ipoDetails relation
       const results = await this.db
         .select({
-          ipo: ipos,
+          ipo: PUBLIC_IPO_COLUMNS,
           ipoDetails: ipoDetails,
         })
         .from(ipos)
@@ -1174,7 +1140,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           // Fetch data with joins
           const results = await this.db
             .select({
-              ipo: ipos,
+              ipo: PUBLIC_IPO_COLUMNS,
               listingClose: listingPerformance.listingPrice,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: listingPerformance.listingGainPercent,
@@ -1566,7 +1532,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const allIPOs = await this.executeQuery(
           'searchByName',
           async () => {
-            return await this.db.select().from(ipos).where(publicIpoVisible());
+            return await this.db.select(PUBLIC_IPO_COLUMNS).from(ipos).where(publicIpoVisible());
           }
         );
 
@@ -1727,7 +1693,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               // PgTimestamp.mapToDriverValue() assumes a Date and calls
               // `.toISOString()` unconditionally, throwing `TypeError: value.toISOString
               // is not a function` for every IPO with demand data. Parse it as UTC
-              // explicitly (ist-timezone.md) before reuse, same as the gmp/subscription
+              // explicitly (ist-timezone.md) before reuse, same as the subscription
               // raw-sql timestamps above.
               timestamp: sql<string>`MAX(${ipoDemandGraph.timestamp})`,
             })
@@ -1803,7 +1769,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * Used for /mainboard-ipo-listings, /sme-ipo-listings pages
    *
    * @param filters - Category, year, pagination, and sorting filters
-   * @returns Paginated IPO listings with subscription, GMP, and listing performance data
+   * @returns Paginated IPO listings with subscription and listing performance data
    */
   async findListings(filters: {
     category?: 'MAINBOARD' | 'SME' | 'FPO' | 'ALL';
@@ -1830,7 +1796,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       subscriptionQIB: number | null;
       subscriptionNII: number | null;
       subscriptionRetail: number | null;
-      gmp: number | null;
       listingDayClosePrice: number | null;
       listingDayGainPercent: number | null;
       currentPriceBSE: number | null;
@@ -1988,11 +1953,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .limit(limit)
             .offset(offset);
 
-          // Fetch subscription and GMP data for these IPOs
+          // Fetch subscription data for these IPOs
           const ipoIds = ipoListings.map((ipo) => ipo.id);
 
           let subscriptionData: any[] = [];
-          let gmpData: any[] = [];
 
           if (ipoIds.length > 0) {
             // Fetch latest subscription data for each IPO
@@ -2009,16 +1973,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               // #358: the map below keeps the first row per ipoId ("latest wins");
               // timestamp ties reshuffled which row was "first" between requests.
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id));
-
-            // Fetch latest GMP data for each IPO
-            gmpData = await this.db
-              .select({
-                ipoId: gmpRecords.ipoId,
-                gmp: gmpRecords.gmp,
-              })
-              .from(gmpRecords)
-              .where(inArray(gmpRecords.ipoId, ipoIds))
-              .orderBy(desc(gmpRecords.timestamp), desc(gmpRecords.id));
           }
 
           // Create maps for quick lookup
@@ -2029,17 +1983,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             }
           });
 
-          const gmpMap = new Map();
-          gmpData.forEach((gmp) => {
-            if (!gmpMap.has(gmp.ipoId)) {
-              gmpMap.set(gmp.ipoId, gmp);
-            }
-          });
-
           // Combine data
           const data = ipoListings.map((ipo) => {
             const subscription = subscriptionMap.get(ipo.id);
-            const gmpRecord = gmpMap.get(ipo.id);
 
             return {
               id: ipo.id,
@@ -2068,10 +2014,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               subscriptionRetail: subscription?.retailSubscription
                 ? Number(subscription.retailSubscription)
                 : null,
-
-              // GMP data — use ?? so a real GMP of 0 (flat grey market) is kept,
-              // not collapsed to null/'-' by ||  (C2/G16)
-              gmp: gmpRecord?.gmp ?? null,
 
               // Listing performance
               listingDayClosePrice: ipo.listingPrice || null,

@@ -123,7 +123,6 @@ export const IPO_DETAILS_LATERAL_JOIN_SQL = `LEFT JOIN LATERAL (
 // child tables that feed detail-page sections -> coverage = distinct ipo_id present
 const CHILD = {
   subscriptions: 'subscriptions',
-  gmp_records: 'GMP chart/tab',
   ipo_demand_graph: 'Demand graph',
   financial_data: 'Financials/KPI/promoter',
   ipo_financials: 'IPO financials',
@@ -338,9 +337,6 @@ async function main() {
   const { c: subCov } = await scalar(`SELECT count(DISTINCT i.id)::int c FROM ipos i JOIN subscriptions s ON s.ipo_id=i.id WHERE i.${REAL_IPO} AND i.status IN ('OPEN','CLOSED') AND i.symbol IS NOT NULL`);
   add('subscriptions', subCov, subDen, 95, 'OPEN/CLOSED w/ symbol');
 
-  const { c: curDen } = await scalar(`SELECT count(*)::int c FROM ipos WHERE ${REAL_IPO} AND status IN ('OPEN','UPCOMING')`);
-  const { c: gmpCov } = await scalar(`SELECT count(DISTINCT i.id)::int c FROM ipos i JOIN gmp_records g ON g.ipo_id=i.id WHERE i.${REAL_IPO} AND i.status IN ('OPEN','UPCOMING')`);
-  add('gmp_records (approx: current real IPOs)', gmpCov, curDen, 95, 'OPEN/UPCOMING');
 
   const { c: clDen } = await scalar(`SELECT count(*)::int c FROM ipos WHERE ${REAL_IPO} AND status IN ('CLOSED','LISTED')`);
   for (const [col, min, den, denN, pop] of [
@@ -475,19 +471,9 @@ async function main() {
     duplicateIdentityGroups,
     duplicateAllowlistFile.groups || []
   );
-  const gmpExists = (await q(`SELECT to_regclass('public.gmp_records') AS reg`))[0].reg;
-  if (gmpExists) {
-    const gmpRows = await q(
-      `SELECT DISTINCT ON (g.ipo_id) g.ipo_id, g.gmp AS gmp_value FROM gmp_records g
-         JOIN ipos i ON i.id=g.ipo_id AND i.${REAL_IPO} ORDER BY g.ipo_id, g.timestamp DESC`
-    );
-    const byId = new Map(gmpRows.map((r) => [r.ipo_id, r.gmp_value]));
-    for (const r of subRows) r.gmp_value = byId.get(r.id) ?? null;
-  }
   let substanceFail = 0;
   const substanceLines = [`  evaluated ${subRows.length} rows`];
   for (const check of SUBSTANCE_CHECKS) {
-    if (check.optional && check.key === 'gmp_sanity' && !gmpExists) { substanceLines.push(`  [SKIP] ${check.name}`); continue; }
     let count = 0; const offenders = [];
     for (const row of subRows) { const r = check.predicate(row); if (r !== null) { count++; if (offenders.length < 5) offenders.push(`"${row.company_name}" — ${r}`); } }
     if (count > 0) substanceFail++;

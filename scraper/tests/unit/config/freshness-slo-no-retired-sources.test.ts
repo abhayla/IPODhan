@@ -59,9 +59,10 @@ describe('every freshness SLO names a source the scheduler can still run', () =>
     // make the assertions above vacuously true - the filter would keep
     // everything, and an empty SLO set would pass. A guard that passes when its
     // own input disappears is the failure this repository keeps finding.
-    expect(RUNNABLE_SCRAPER_SOURCES.length).toBeGreaterThan(3);
-    expect(FRESHNESS_SLOS.length).toBeGreaterThan(3);
-    expect(DUE_STEP_FRESHNESS_SLOS.length).toBeGreaterThan(3);
+    // OD-172 retired INVESTORGAIN_GMP, leaving NSE, BSE and CHITTORGARH.
+    expect(RUNNABLE_SCRAPER_SOURCES.length).toBeGreaterThanOrEqual(3);
+    expect(FRESHNESS_SLOS.length).toBeGreaterThanOrEqual(3);
+    expect(DUE_STEP_FRESHNESS_SLOS.length).toBeGreaterThanOrEqual(3);
   });
 
   it('MONEYCONTROL specifically is gone, since that is the instance that prompted this', () => {
@@ -76,11 +77,21 @@ describe('every freshness SLO names a source the scheduler can still run', () =>
     expect(DUE_STEP_FRESHNESS_SLOS.map((s) => s.source)).not.toContain('API_FALLBACK');
   });
 
+  it('INVESTORGAIN_GMP specifically is gone (OD-172: SEBI PR No. 76/2026, the scraper collects no GMP)', () => {
+    expect(RUNNABLE_SCRAPER_SOURCES).not.toContain('INVESTORGAIN_GMP');
+    expect(FRESHNESS_SLOS.map((s) => s.source)).not.toContain('INVESTORGAIN_GMP');
+    expect(DUE_STEP_FRESHNESS_SLOS.map((s) => s.source)).not.toContain('INVESTORGAIN_GMP');
+    // No SLO data class still names GMP: the subscription class keeps its SLO.
+    for (const slo of [...FRESHNESS_SLOS, ...DUE_STEP_FRESHNESS_SLOS]) {
+      expect(slo.dataClass).not.toMatch(/gmp/i);
+    }
+  });
+
   it('the sources that ARE still running keep their SLOs', () => {
     // The opposite failure: "fix" this by emptying the SLO table and the
     // monitor stops watching the sources that matter.
     const dueStep = DUE_STEP_FRESHNESS_SLOS.map((s) => s.source);
-    for (const source of ['NSE', 'BSE', 'CHITTORGARH', 'INVESTORGAIN_GMP'] as const) {
+    for (const source of ['NSE', 'BSE', 'CHITTORGARH'] as const) {
       expect(dueStep, `${source} is still scraped and must still be watched`).toContain(source);
     }
   });

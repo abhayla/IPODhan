@@ -1,0 +1,11 @@
+{
+  "id": "no_public_gmp",
+  "findingClass": "A grey market premium (GMP) figure, a GMP-derived number or a GMP-based reason reaching a reader after OD-172 (SEBI PR No. 76/2026, F-247): on a public page, in a public API response, in page titles/descriptions/keywords, in share text or exports, as an IPO-score input, or through a retired GMP route that answers anything but 410.",
+  "round7Findings": [],
+  "failThreshold": "Static half (CI, every PR): FAIL on any GMP reference outside comments in web/app, web/components, web/lib (outside web/lib/db) or web/middleware.ts, except the explainer page web/app/ipo-gmp/page.tsx (scripts/ci/check-no-public-gmp.mjs, names file:line). Live half (audit-prod.mjs, after every deploy): FAIL when any of /, the mainboard and SME listings, the compare tool, /api/ipos, /api/ipos/listings, and an open IPO's page, API and score response contains 'gmp' at a word start or 'grey market', or when /api/gmp/history/* or /api/ipos/*/gmp/latest answer anything but HTTP 410; names each surface with an excerpt.",
+  "severity": "P1",
+  "unverifiableWhen": "No IPO is OPEN, so no IPO detail page, IPO API or score response is scanned live; the static half still covers the code that renders them.",
+  "note": "Implemented in scripts/ci/check-no-public-gmp.mjs (pr-gate step 'No public GMP (OD-172)') and as record('no_public_gmp: ...') in scripts/audit-prod.mjs, not in scripts/audit-detection-floor.mjs, so it is listed here and not counted as floor coverage.",
+  "owner": "OD-172 GMP removal",
+  "section": "notCoveredByThisManifest"
+}

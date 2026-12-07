@@ -60,7 +60,8 @@ describe('planDiscoverySteps — B and F from one upsertIPO', () => {
   it('maps aggregator sources to their F step', () => {
     expect(byId(planDiscoverySteps({ ...base, source: 'CHITTORGARH' })).has('F1')).toBe(true);
     expect(byId(planDiscoverySteps({ ...base, source: 'MONEYCONTROL' })).has('F2')).toBe(true);
-    expect(byId(planDiscoverySteps({ ...base, source: 'INVESTORGAIN_GMP' })).has('F3')).toBe(true);
+    // OD-172: the retired GMP source no longer maps to an F step.
+    expect(byId(planDiscoverySteps({ ...base, source: 'INVESTORGAIN_GMP' })).has('F3')).toBe(false);
   });
 
   it('claims F4/F5 ONLY when consolidation actually ran', () => {
@@ -512,13 +513,13 @@ describe('planLifecycleSteps — I1/I2 and DUE that never downgrades', () => {
     const w = byId(
       planLifecycleSteps({
         stage: 'OPEN',
-        dueStepIds: ['H1', 'H2'],
-        existing: { H1: { status: 'DONE' }, H2: { status: 'NOT_DUE' } },
+        dueStepIds: ['H1', 'H4'],
+        existing: { H1: { status: 'DONE' }, H4: { status: 'NOT_DUE' } },
       })
     );
     expect(w.has('H1')).toBe(false);
-    expect(w.get('H2').status).toBe('DUE');
-    expect(w.get('I2').evidence).toMatchObject({ dueSteps: ['H1', 'H2'], markedDue: ['H2'] });
+    expect(w.get('H4').status).toBe('DUE');
+    expect(w.get('I2').evidence).toMatchObject({ dueSteps: ['H1', 'H4'], markedDue: ['H4'] });
   });
 
   it('re-dues a FAILED step only once its backoff has expired', () => {

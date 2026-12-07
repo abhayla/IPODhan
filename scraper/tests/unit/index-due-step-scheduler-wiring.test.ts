@@ -27,7 +27,6 @@ const runBSEScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, ipos
 const runMoneycontrolScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runChittorgarhScraperMock = vi.fn().mockResolvedValue({ ...baseScraperResult, smeCount: 0, mainboardCount: 0 });
 const runIPOAlertsFallbackMock = vi.fn().mockResolvedValue({ ...baseScraperResult, rateLimitUsed: 0, rateLimitRemaining: 100, triggerReason: 'manual' });
-const runInvestorgainGMPScraperMock = vi.fn().mockResolvedValue({ success: true, gmpsProcessed: 0, gmpsCreated: 0, gmpsSkipped: 0, gmpsFailed: 0, errors: [] as string[] });
 const runDemandBackfillMock = vi.fn().mockResolvedValue(undefined);
 const updateListingPerformanceMock = vi.fn().mockResolvedValue({ totalListedIPOs: 0, existingRecords: 0, newRecordsCreated: 0, recordsUpdated: 0, failures: 0, duration: 1, timestamp: new Date(0).toISOString() });
 const shouldRunListingPerformanceUpdateMock = vi.fn().mockReturnValue(false);
@@ -63,7 +62,6 @@ vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScra
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
 vi.mock('../../src/scrapers/chittorgarh-orchestrator-v2.js', () => ({ runChittorgarhScraper: runChittorgarhScraperMock }));
 vi.mock('../../src/scrapers/ipo-alerts-fallback-orchestrator-v2.js', () => ({ runIPOAlertsFallback: runIPOAlertsFallbackMock }));
-vi.mock('../../src/scrapers/investorgain-gmp-orchestrator-v2.js', () => ({ runInvestorgainGMPScraper: runInvestorgainGMPScraperMock }));
 vi.mock('../../src/scripts/backfill-demand-graph.js', () => ({ runDemandBackfill: runDemandBackfillMock }));
 vi.mock('../../src/scrapers/listing-performance-updater.js', () => ({ updateListingPerformance: updateListingPerformanceMock }));
 vi.mock('../../src/scheduler/listing-performance-cadence.js', () => ({ shouldRunListingPerformanceUpdate: shouldRunListingPerformanceUpdateMock }));
@@ -222,7 +220,15 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
       // the path we happened to look at".
       expect(runMoneycontrolScraperMock).not.toHaveBeenCalled();
       expect(runChittorgarhScraperMock).toHaveBeenCalledTimes(1);
-      expect(runInvestorgainGMPScraperMock).toHaveBeenCalledTimes(1);
+      // OD-172: the GMP source is retired (SEBI PR No. 76/2026). The legacy
+      // `--source=all` path no longer runs it either — the scraper writes no
+      // gmp_records on any path. Proven by the import being gone: index.ts no
+      // longer references the GMP orchestrator module at all.
+      const indexSrc = (await import('node:fs')).readFileSync(
+        new URL('../../src/index.ts', import.meta.url),
+        'utf-8'
+      );
+      expect(indexSrc).not.toMatch(/investorgain-gmp|runInvestorgainGMPScraper/i);
       // #240: API_FALLBACK is retired, same as Moneycontrol above — the legacy
       // `--source=all` fallback must not reach it either.
       expect(runIPOAlertsFallbackMock).not.toHaveBeenCalled();
@@ -262,7 +268,6 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
 
       expect(runNSEScraperMock).not.toHaveBeenCalled();
       expect(runMoneycontrolScraperMock).not.toHaveBeenCalled();
-      expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
       expect(exitSpy).toHaveBeenCalledWith(0);
     });
 
@@ -295,7 +300,6 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
       dbCountRowsMock.mockResolvedValue([{ c: 3 }]);
       const { main } = await import('../../src/index.js');
       await main();
-      expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
       expect(runDemandBackfillMock).not.toHaveBeenCalled();
       expect(runNSEScraperMock).not.toHaveBeenCalledWith({ allowedStatuses: ['OPEN'] });
       expect(runBSEScraperMock).not.toHaveBeenCalledWith({ allowedStatuses: ['OPEN'] });
@@ -686,7 +690,6 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
       expect(runBSEScraperMock).not.toHaveBeenCalled();
       expect(runMoneycontrolScraperMock).not.toHaveBeenCalled();
       expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
-      expect(runInvestorgainGMPScraperMock).not.toHaveBeenCalled();
       expect(runIPOAlertsFallbackMock).not.toHaveBeenCalled();
     });
   });

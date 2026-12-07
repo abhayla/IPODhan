@@ -25,7 +25,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { ipos, documents, subscriptions, gmpRecords, financialData, listingPerformance, fieldSources } from '@ipodhan/shared/db/schema';
+import { ipos, documents, subscriptions, financialData, listingPerformance, fieldSources } from '@ipodhan/shared/db/schema';
 import { sql, gt, gte, eq, and, isNotNull } from 'drizzle-orm';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';

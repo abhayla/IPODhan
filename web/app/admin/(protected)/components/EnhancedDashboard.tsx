@@ -63,7 +63,7 @@ const quickActions = [
 const tableCategories = {
   core: {
     label: 'Core Data',
-    tables: ['ipos', 'subscriptions', 'gmpRecords', 'documents'],
+    tables: ['ipos', 'subscriptions', 'documents'],
     icon: '💼',
     color: 'text-blue-600'
   },

@@ -8,7 +8,6 @@ import { navigateToFirstIPO, scrollToElement } from '../helpers/e2e-helpers';
  * - ScoreBreakdown radar chart (5-component)
  * - SectorHeatMap with metric modes
  * - CorrelationMatrix with trend lines
- * - PredictiveMeter animated gauge
  * - TimeSeriesPlayback with controls
  * - ContextualTooltip intelligence
  * - Code splitting and lazy loading
@@ -175,47 +174,6 @@ test.describe('Phase 2: Data Intelligence Surface', () => {
         const value = parseFloat(match[0]);
         expect(value).toBeGreaterThanOrEqual(0);
         expect(value).toBeLessThanOrEqual(1);
-      }
-    }
-  });
-
-  test('should display PredictiveMeter animated gauge', async ({ page }) => {
-    // Navigate to first IPO detail using helper
-    await navigateToFirstIPO(page);
-
-    const predictiveMeter = page.locator('[data-testid="predictive-meter"], .predictive-meter, [data-viz="gauge"]').first();
-
-    if (await predictiveMeter.count() > 0) {
-      await expect(predictiveMeter).toBeVisible({ timeout: 5000 });
-
-      // Gauge should be SVG with arc path
-      const isSVG = await predictiveMeter.evaluate((el) => el.tagName.toLowerCase() === 'svg');
-      if (isSVG) {
-        const hasArc = await predictiveMeter.evaluate((svg) => {
-          const paths = svg.querySelectorAll('path');
-          return Array.from(paths).some(path => path.getAttribute('d')?.includes('A'));
-        });
-        expect(hasArc).toBeTruthy();
-      }
-    }
-  });
-
-  test('should show listing gain probability on PredictiveMeter', async ({ page }) => {
-    // Navigate to first IPO detail using helper
-    await navigateToFirstIPO(page);
-
-    // Look for probability percentage - fix invalid selector
-    const probability = page.locator('[data-testid="probability"]').first();
-
-    if (await probability.count() > 0) {
-      await expect(probability).toBeVisible();
-
-      const text = await probability.textContent();
-      const match = text?.match(/\d+/);
-      if (match) {
-        const value = parseInt(match[0]);
-        expect(value).toBeGreaterThanOrEqual(0);
-        expect(value).toBeLessThanOrEqual(100);
       }
     }
   });

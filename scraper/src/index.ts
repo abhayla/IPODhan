@@ -19,7 +19,6 @@ import {
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
-import { runInvestorgainGMPScraper } from './scrapers/investorgain-gmp-orchestrator-v2.js';
 import { updateListingPerformance } from './scrapers/listing-performance-updater.js';
 import { shouldRunListingPerformanceUpdate } from './scheduler/listing-performance-cadence.js';
 import { runRegistrarHealthCheck } from './scheduler/jobs/registrar-health-check-job.js';
@@ -425,15 +424,16 @@ export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as co
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
- * Item 7 S1 (spec §2.1 job table rows "Live-figures job" and "Grey-market
- * premium", OD-28): the live figures, moved OUT of the data cycle into their own
- * job so they run on their own schedule under their own lock.
+ * Item 7 S1 (spec §2.1 job table row "Live-figures job", OD-28): the live
+ * figures, moved OUT of the data cycle into their own job so they run on their
+ * own schedule under their own lock.
  *
  *   - subscription (the OPEN-restricted NSE + BSE reads) and the demand graph:
  *     only in bidding hours (10:00–18:30 IST, any day) AND only when at least one
- *     IPO is OPEN;
- *   - the grey-market premium: whenever any IPO is UPCOMING or OPEN — any hour,
- *     any day, evenings, weekends and holidays included (OD-28, F-41).
+ *     IPO is OPEN.
+ *
+ * The grey-market premium step that shared this wake is RETIRED (OD-172, SEBI
+ * PR No. 76/2026): the live job fetches no GMP and writes no `gmp_records`.
  *
  * It never touches a document, a field plan row, the closed-IPO job or any of
  * the data cycle's post-steps. Returns the process exit code.
@@ -441,7 +441,7 @@ export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 async function runLiveFiguresJob(): Promise<number> {
   if (!FEATURE_FLAGS.ENABLE_DUE_STEP_SCHEDULER) {
     // Rollback path: with the scheduler flag off, the legacy `--source=all`
-    // cycle still fetches every source (GMP included) on every wake. A second
+    // cycle still fetches every source on every wake. A second
     // job doing the same would double every live fetch, so this one stands down.
     logger.info('Live-figures job: ENABLE_DUE_STEP_SCHEDULER is off — the legacy data cycle owns every source; nothing to do');
     return 0;
@@ -538,16 +538,6 @@ async function runLiveFiguresJob(): Promise<number> {
         await runLiveStep('live:BSE', () => runBSEScraper({ allowedStatuses: ['OPEN'], liveFiguresOnly: true }));
         await runLiveStep('live:demandGraph', () => runDemandBackfill({ execute: true }));
       }
-    }
-
-    // Grey-market premium: whenever any IPO is UPCOMING or OPEN — never gated
-    // on bidding hours (OD-28, F-41).
-    const gmpCandidates = await countOrFailOpen(['UPCOMING', 'OPEN']);
-    if (gmpCandidates === 0) {
-      logger.info('Live-figures job: no UPCOMING or OPEN IPO — grey-market premium makes ZERO network calls');
-    } else {
-      logger.info({ gmpCandidates }, 'Live-figures job: UPCOMING/OPEN IPOs present — running the grey-market premium fetch');
-      await runLiveStep('live:GMP', () => runInvestorgainGMPScraper());
     }
 
   };
@@ -1123,8 +1113,8 @@ async function runDueStepCycle(
     }
   }
 
-  // (c) live data — MOVED OUT (item 7 S1, spec §2.1, OD-27/OD-28). Subscription,
-  // the demand graph and the grey-market premium now run in their own
+  // (c) live data — MOVED OUT (item 7 S1, spec §2.1, OD-27/OD-28). Subscription
+  // and the demand graph now run in their own
   // `--job=live` wake under their own `scraper:live` lock (runLiveFiguresJob),
   // so a data job holding `scraper:cycle` for hours can never stand them still.
   // The data job must not fetch them as well, or every live figure is read twice.
@@ -1375,13 +1365,13 @@ export function validateValidationRulesAtStartup(
 
 /**
  * CLI entry point for IPO scrapers
- * Supports NSE, BSE, Chittorgarh, GMP, API fallback, and combined scraping via --source flag
+ * Supports NSE, BSE, Chittorgarh, and combined scraping via --source flag
+ * (config/runnable-sources.ts; the GMP source is retired, OD-172)
  * Usage:
  *   npm start                         (defaults to NSE)
  *   npm run start:bse                 (BSE only)
  *   npm run start:chittorgarh         (Chittorgarh only)
- *   npm run start:gmp                 (Investorgain GMP only)
- *   npm run start:all                 (NSE + BSE + Chittorgarh + API fallback + GMP sequentially)
+ *   npm run start:all                 (NSE + BSE + Chittorgarh)
  */
 export async function main() {
   // §9.2 item 16: every wake starts with a fresh instant-alert cap (ADMIN_INSTANT_CAP_PER_WAKE).
@@ -1738,25 +1728,9 @@ export async function main() {
     // validate (config/runnable-sources.ts) and `runsLegacyAllPath` no longer
     // invokes it. See docs/reviews/dead-source-retirement.json.
 
-    // Run Investorgain GMP scraper (populates gmp_records table)
-    if (source === 'gmp' || runsLegacyAllPath) {
-      logger.info('Running Investorgain GMP scraper');
-      const gmpResult = await runInvestorgainGMPScraper();
-
-      combinedResult.success = combinedResult.success && gmpResult.success;
-      combinedResult.errors.push(...gmpResult.errors);
-
-      logger.info(
-        {
-          success: gmpResult.success,
-          gmpsProcessed: gmpResult.gmpsProcessed,
-          gmpsCreated: gmpResult.gmpsCreated,
-          gmpsSkipped: gmpResult.gmpsSkipped,
-          gmpsFailed: gmpResult.gmpsFailed
-        },
-        'Investorgain GMP scraper completed'
-      );
-    }
+    // OD-172 (SEBI PR No. 76/2026): the InvestorGain GMP source is retired.
+    // `--source=gmp` no longer validates (config/runnable-sources.ts) and no
+    // path in this process writes `gmp_records`; stored rows are kept, unread.
 
     // S-02 §5: the due-step cycle runs INSTEAD of the flat per-source blocks
     // above (which are already gated off for 'all' when this flag is on —

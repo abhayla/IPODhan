@@ -23,7 +23,8 @@ export type MetadataPageType =
   | 'comparison-tool'
   | 'registrars'
   | 'market-holidays'
-  | 'historical-ipos';
+  | 'historical-ipos'
+  | 'explainer';
 
 /**
  * IPO detail metadata params
@@ -37,6 +38,16 @@ export interface IPOMetadataParams {
   openDate?: Date | string | null;
   closeDate?: Date | string | null;
   sector?: string | null;
+}
+
+/**
+ * Explainer page params. The page supplies its own wording; the factory owns the
+ * canonical URL, Open Graph and Twitter shape.
+ */
+export interface ExplainerMetadataParams {
+  path: string;
+  title: string;
+  description: string;
 }
 
 /**
@@ -55,7 +66,6 @@ export function generateHomepageMetadata(): Metadata {
       'India IPO',
       'IPO subscription',
       'IPO analysis',
-      'IPO GMP',
       'IPO listing',
       'NSE IPO',
       'BSE IPO',
@@ -113,7 +123,7 @@ export function generateHomepageMetadata(): Metadata {
 export function generateIPOListingMetadata(): Metadata {
   const title = 'Current IPOs - Live Subscription Data | IPO Dhan';
   const description =
-    'Browse all current and upcoming IPOs with live subscription data, GMP updates, and expert analysis. Updated in real-time.';
+    'Browse all current and upcoming IPOs with live subscription data, financials, and expert analysis. Updated in real-time.';
 
   return {
     title,
@@ -172,7 +182,7 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
       })
     : 'TBA';
 
-  const title = `${companyName} IPO - Live Subscription, GMP, Analysis | IPO Dhan`;
+  const title = `${companyName} IPO - Live Subscription, Financials, Analysis | IPO Dhan`;
 
   // Build meta description - include price range even when custom description is provided
   let metaDescription = description || `${companyName} IPO opens ${openDateStr}.`;
@@ -184,7 +194,7 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
 
   // Append call-to-action if not using custom description
   if (!description) {
-    metaDescription = `${metaDescription} Track live subscription, GMP, financials. Apply now through trusted brokers.`;
+    metaDescription = `${metaDescription} Track live subscription and financials. Apply now through trusted brokers.`;
   }
 
   return {
@@ -193,7 +203,6 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
     keywords: [
       `${companyName} IPO`,
       `${companyName} subscription`,
-      `${companyName} GMP`,
       'IPO analysis',
       'IPO subscription status',
     ],
@@ -276,7 +285,7 @@ export function generateLotCalculatorMetadata(): Metadata {
 export function generateComparisonToolMetadata(): Metadata {
   const title = 'IPO Comparison Tool | IPO Dhan';
   const description =
-    'Compare multiple IPOs side-by-side. Analyze financials, subscription data, GMP, and listing performance to make informed investment decisions.';
+    'Compare multiple IPOs side-by-side. Analyze financials, subscription data, and listing performance to make informed investment decisions.';
 
   return {
     title,
@@ -454,11 +463,47 @@ export function generateHistoricalIPOsMetadata(): Metadata {
 }
 
 /**
+ * Generate metadata for a standalone explainer article
+ */
+export function generateExplainerMetadata({ path, title, description }: ExplainerMetadataParams): Metadata {
+  const url = `${BASE_URL}${path}`;
+  return {
+    title: `${title} | IPO Dhan`,
+    description,
+    alternates: {
+      canonical: url,
+    },
+    openGraph: {
+      type: 'article',
+      locale: 'en_IN',
+      url,
+      siteName: 'IPO Dhan',
+      title,
+      description,
+      images: [
+        {
+          url: DEFAULT_OG_IMAGE,
+          width: 1200,
+          height: 630,
+          alt: title,
+        },
+      ],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [DEFAULT_OG_IMAGE],
+    },
+  };
+}
+
+/**
  * Generate metadata based on page type
  */
 export function generateMetadata(
   pageType: MetadataPageType,
-  params?: IPOMetadataParams,
+  params?: IPOMetadataParams | ExplainerMetadataParams,
 ): Metadata {
   switch (pageType) {
     case 'homepage':
@@ -466,7 +511,7 @@ export function generateMetadata(
     case 'ipo-listing':
       return generateIPOListingMetadata();
     case 'ipo-detail':
-      if (!params) {
+      if (!params || !('companyName' in params)) {
         throw new Error('IPO metadata params required for ipo-detail page');
       }
       return generateIPODetailMetadata(params);
@@ -480,6 +525,11 @@ export function generateMetadata(
       return generateMarketHolidaysMetadata();
     case 'historical-ipos':
       return generateHistoricalIPOsMetadata();
+    case 'explainer':
+      if (!params || !('path' in params)) {
+        throw new Error('Explainer metadata params required for explainer page');
+      }
+      return generateExplainerMetadata(params);
     default:
       return generateHomepageMetadata();
   }

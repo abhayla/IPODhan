@@ -2,7 +2,7 @@
  * Calculate and Update IPO Ratings
  *
  * Script to calculate ratings for all IPOs in the database
- * based on financial data, subscriptions, GMP, and other factors
+ * based on financial data, subscriptions, and other factors
  *
  * Usage: npm run calculate-ratings
  */
@@ -18,7 +18,6 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import {
   IPORepository,
   SubscriptionRepository,
-  GMPRepository,
   FinancialDataRepository,
 } from '@/lib/repositories';
 import { calculateIPORating } from '@/lib/utils/rating-calculator';
@@ -49,7 +48,6 @@ async function calculateAllRatings() {
     const ipoRepo = new IPORepository(db, redis);
     const finRepo = new FinancialDataRepository(db, redis);
     const subRepo = new SubscriptionRepository(db, redis);
-    const gmpRepo = new GMPRepository(db, redis);
 
     // Fetch all IPOs
     console.log('\n[1/3] Fetching all IPOs...');
@@ -65,18 +63,16 @@ async function calculateAllRatings() {
     for (const ipo of allIPOs) {
       try {
         // Fetch related data
-        const [financialData, subscriptions, gmpRecords] = await Promise.all([
+        const [financialData, subscriptions] = await Promise.all([
           finRepo.findByIPO(ipo.id),
           subRepo.findByIPO({ ipoId: ipo.id }),
-          gmpRepo.findByIPO({ ipoId: ipo.id }),
         ]);
 
         // Calculate rating
         const ratingResult = calculateIPORating(
           ipo,
           financialData,
-          subscriptions,
-          gmpRecords
+          subscriptions
         );
 
         // Only update if we have sufficient data confidence

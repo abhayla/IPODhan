@@ -409,7 +409,7 @@ export class BehaviorTracker {
    * Update default sort preference
    */
   public updateDefaultSort(
-    sort: 'score' | 'subscription' | 'gmp' | 'date' | 'alphabetical'
+    sort: 'score' | 'subscription' | 'date' | 'alphabetical'
   ): void {
     this.profile.preferences.defaultSort = sort;
     this.profile.preferences.updatedAt = new Date().toISOString();

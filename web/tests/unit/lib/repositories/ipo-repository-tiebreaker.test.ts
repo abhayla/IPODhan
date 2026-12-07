@@ -6,7 +6,7 @@
  * /api/ipos/history, #357).
  *
  * These tests assert every fixed query's built ORDER BY carries a unique
- * secondary column (ipos.id, subscriptions.id, gmpRecords.id) so ties
+ * secondary column (ipos.id, subscriptions.id) so ties
  * resolve the same way on every call. Each `orderBy` mock call is asserted
  * with >1 argument — Drizzle's `.orderBy(...cols)` takes the tiebreak as an
  * additional positional column, so a 1-arg call is exactly the unstable
@@ -155,7 +155,7 @@ describe('IPORepository — #358 deterministic tiebreaker', () => {
     expect(mockSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1);
   });
 
-  it('findBySlug: the latest-10 subscriptions/gmpRecords queries carry a secondary key', async () => {
+  it('findBySlug: the latest-10 subscriptions and demand-graph queries carry a secondary key', async () => {
     const mockIPO = {
       id: '1',
       slug: 'test-ipo',
@@ -166,7 +166,7 @@ describe('IPORepository — #358 deterministic tiebreaker', () => {
     // findBySlug's leading select (by slug) resolves via .limit(); every
     // sub-query in the Promise.all shares this same mock object, so
     // orderBy.mock.calls accumulates in source order: subscriptions (idx 0),
-    // gmpRecords (idx 1), then ipoDemandGraph (idx 2, already 2 columns).
+    // then ipoDemandGraph (idx 1). No GMP query since OD-172.
     const mockSelect = {
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockReturnThis(),
@@ -179,10 +179,10 @@ describe('IPORepository — #358 deterministic tiebreaker', () => {
 
     expect(mockSelect.orderBy.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(mockSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1); // subscriptions
-    expect(mockSelect.orderBy.mock.calls[1].length).toBeGreaterThan(1); // gmpRecords
+    expect(mockSelect.orderBy.mock.calls[1].length).toBeGreaterThan(1); // ipoDemandGraph
   });
 
-  it('findListings: the latest-per-ipo subscription/gmp map-builder queries carry a secondary key', async () => {
+  it('findListings: the latest-per-ipo subscription map-builder query carries a secondary key', async () => {
     const mockCountSelect = {
       from: vi.fn().mockReturnThis(),
       where: vi.fn().mockResolvedValue([{ count: 1 }]),
@@ -200,21 +200,15 @@ describe('IPORepository — #358 deterministic tiebreaker', () => {
       where: vi.fn().mockReturnThis(),
       orderBy: vi.fn().mockResolvedValue([]),
     };
-    const mockGmpSelect = {
-      from: vi.fn().mockReturnThis(),
-      where: vi.fn().mockReturnThis(),
-      orderBy: vi.fn().mockResolvedValue([]),
-    };
     mockDb.select = vi
       .fn()
       .mockReturnValueOnce(mockCountSelect)
       .mockReturnValueOnce(mockListingsSelect)
-      .mockReturnValueOnce(mockSubSelect)
-      .mockReturnValueOnce(mockGmpSelect);
+      .mockReturnValueOnce(mockSubSelect);
 
     await repository.findListings({ category: 'MAINBOARD', page: 1, limit: 50 });
 
     expect(mockSubSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1);
-    expect(mockGmpSelect.orderBy.mock.calls[0].length).toBeGreaterThan(1);
+    expect(mockDb.select).toHaveBeenCalledTimes(3); // count, listings, subscriptions — no GMP query
   });
 });

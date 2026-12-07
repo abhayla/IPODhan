@@ -18,7 +18,6 @@ import {
   getIPOs,
   getIPOBySlug,
   getSubscription,
-  getGMP,
   searchIPOs,
   getMarketHolidays,
   getRegistrars,
@@ -28,7 +27,6 @@ import {
   type IPOListResponse,
   type IPODetailResponse,
   type SubscriptionResponse,
-  type GMPResponse,
   type SearchResponse,
   type HolidaysResponse,
   type RegistrarsResponse,
@@ -237,7 +235,6 @@ describe('API Client', () => {
           lastScrapedAt: null,
         },
         subscription: [],
-        gmp: [],
       };
 
       mockFetch.mockResolvedValueOnce({
@@ -290,39 +287,6 @@ describe('API Client', () => {
       expect(result).toEqual(mockResponse);
       expect(mockFetch).toHaveBeenCalledWith(
         expect.stringContaining('/ipos/test-company/subscription?latest=true'),
-        expect.any(Object)
-      );
-    });
-
-    it('should fetch GMP history', async () => {
-      const mockResponse: GMPResponse = {
-        data: [
-          {
-            id: '789',
-            ipoId: '123',
-            timestamp: new Date(),
-            gmp: 50,
-            expectedListingPrice: 150,
-            subjectRate: 20,
-            kostakRate: 15,
-            saudaDetails: 'Active',
-            source: 'Market',
-          },
-        ],
-        ipoSlug: 'test-company',
-        latestGMP: 50,
-      };
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => mockResponse,
-      });
-
-      const result = await getGMP('test-company', { days: 7 });
-
-      expect(result).toEqual(mockResponse);
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/ipos/test-company/gmp?days=7'),
         expect.any(Object)
       );
     });
@@ -867,7 +831,7 @@ describe('API Client', () => {
       expect(apiClient.getIPOs).toBeDefined();
       expect(apiClient.getIPOBySlug).toBeDefined();
       expect(apiClient.getSubscription).toBeDefined();
-      expect(apiClient.getGMP).toBeDefined();
+      expect('getGMP' in apiClient).toBe(false);
       expect(apiClient.searchIPOs).toBeDefined();
       expect(apiClient.getMarketHolidays).toBeDefined();
       expect(apiClient.getRegistrars).toBeDefined();
