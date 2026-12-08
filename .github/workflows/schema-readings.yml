@@ -74,7 +74,8 @@ jobs:
             echo "DRIFT_EXIT=$DRIFT_RC"
 
             echo "::group::Reading 2: row-key collision counts (READ ONLY transaction)"
-            node --input-type=module - <<'JS'
+            QJS="$(mktemp)"
+            cat > "$QJS" <<'JS'
           import pg from 'pg';
           const expectDb = process.env.EXPECT_DB;
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -121,7 +122,9 @@ jobs:
           console.log(`COLLISION_PROBLEMS=${bad}`);
           process.exit(bad > 0 ? 1 : 0);
           JS
+            node --input-type=module -e "$(cat "$QJS")"
             COLL_RC=$?
+            rm -f "$QJS"
             echo "::endgroup::"
 
             echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC (0 = clean)"
