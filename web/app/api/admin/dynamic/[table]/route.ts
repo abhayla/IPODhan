@@ -23,6 +23,7 @@ import { auditAdminWrite } from '@/lib/admin/admin-write-audit';
 import { AuditActionTypes } from '@/lib/services/audit-log-service';
 import { resolveDynamicTable } from '@/lib/admin/dynamic-table-allow-list';
 import { holdsIpoFieldValues, IPO_FIELD_TABLE_REFUSAL } from '@/lib/admin/ipo-field-tables';
+import { adminVisibleColumns, retiredColumnsIn } from '@/lib/admin/admin-visible-columns';
 
 /**
  * Get the table object from schema by name
@@ -64,6 +65,14 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext: Adm
       camelCaseData[camelKey] = value;
     }
 
+    const retiredWrites = retiredColumnsIn(table, camelCaseData);
+    if (retiredWrites.length > 0) {
+      return NextResponse.json(
+        { success: false, error: `Retired by OD-172, not editable: ${retiredWrites.join(', ')}` },
+        { status: 400 }
+      );
+    }
+
     // Remove system fields that shouldn't be set manually
     delete camelCaseData.id;
     delete camelCaseData.createdAt;
@@ -97,7 +106,7 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext: Adm
     }
 
     // Insert record
-    const result = await db.insert(table).values(camelCaseData).returning();
+    const result = await db.insert(table).values(camelCaseData).returning(adminVisibleColumns(table));
 
     if (!result || result.length === 0) {
       throw new Error('Failed to create record');

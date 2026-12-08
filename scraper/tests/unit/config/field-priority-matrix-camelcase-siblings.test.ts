@@ -182,7 +182,6 @@ describe('field priority matrix — #1186: no snake_case key remains', () => {
     ['open_date', 'openDate'],
     ['close_date', 'closeDate'],
     ['lot_size', 'lotSize'],
-    ['gmp_price', 'gmpPrice'],
     ['company_description', 'companyDescription'],
   ] as const) {
     it(`getFieldRules('${snake}') still resolves to the ${camel} entry through the normaliser`, () => {

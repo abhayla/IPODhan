@@ -71,29 +71,29 @@ describe('evaluateFreshness', () => {
 
   it('breaches and fires a P1 notifyOwner call for a source stale beyond its SLO', async () => {
     const now = new Date('2026-08-18T12:00:00Z');
-    const gmpSlo = FRESHNESS_SLOS.find((s) => s.source === 'INVESTORGAIN_GMP')!;
+    const cgSlo = FRESHNESS_SLOS.find((s) => s.source === 'CHITTORGARH')!;
     const lastSuccessBySource: Record<string, { createdAt: Date } | null> = {};
     for (const slo of FRESHNESS_SLOS) {
       lastSuccessBySource[slo.source] =
-        slo.source === 'INVESTORGAIN_GMP'
-          ? { createdAt: new Date(now.getTime() - (gmpSlo.maxStalenessMs + 60_000)) } // just past SLO
+        slo.source === 'CHITTORGARH'
+          ? { createdAt: new Date(now.getTime() - (cgSlo.maxStalenessMs + 60_000)) } // just past SLO
           : { createdAt: new Date(now.getTime() - 5 * 60 * 1000) };
     }
     const repo = makeRepo(lastSuccessBySource);
 
     const results = await evaluateFreshness(repo, now);
 
-    const gmpResult = results.find((r) => r.source === 'INVESTORGAIN_GMP')!;
-    expect(gmpResult.breached).toBe(true);
-    expect(gmpResult.coldStart).toBe(false);
+    const cgResult = results.find((r) => r.source === 'CHITTORGARH')!;
+    expect(cgResult.breached).toBe(true);
+    expect(cgResult.coldStart).toBe(false);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://127.0.0.1:3300/notify');
     const body = JSON.parse(init.body);
     expect(body.severity).toBe('P1');
-    expect(body.title).toContain('INVESTORGAIN_GMP');
-    expect(body.dedupeKey).toContain('freshness:INVESTORGAIN_GMP:');
+    expect(body.title).toContain('CHITTORGARH');
+    expect(body.dedupeKey).toContain('freshness:CHITTORGARH:');
   });
 
   it('does not crash when the repository read throws (non-fatal)', async () => {

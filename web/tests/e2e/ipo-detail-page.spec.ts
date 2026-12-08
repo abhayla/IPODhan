@@ -114,7 +114,6 @@ test.describe('IPO Detail Page', () => {
     await expect(page.locator('button:has-text("Overview")')).toBeVisible();
     await expect(page.locator('button:has-text("Financials")')).toBeVisible();
     await expect(page.locator('button:has-text("Subscription")')).toBeVisible();
-    await expect(page.locator('button:has-text("GMP")')).toBeVisible();
     await expect(page.locator('button:has-text("Documents")')).toBeVisible();
 
     // Default tab should be Overview
@@ -141,13 +140,6 @@ test.describe('IPO Detail Page', () => {
 
     // Verify URL updated
     await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=subscription`);
-
-    // Click on GMP tab
-    await page.locator('button:has-text("GMP")').click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=gmp`);
 
     // Click on Documents tab
     await page.locator('button:has-text("Documents")').click();

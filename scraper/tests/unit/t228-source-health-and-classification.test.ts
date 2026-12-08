@@ -1,9 +1,8 @@
 /**
- * T-228 regressions: three defects that made every scraper cycle exit 1.
+ * T-228 regressions: defects that made every scraper cycle exit 1.
  *
- * 1. Investorgain's v1 report API was retired for a v2 path with a different
- *    segment order, and the financial-year label was computed with the wrong
- *    rollover month.
+ * (The Investorgain financial-year-label case that used to be item 1 here was
+ * deleted with the GMP source itself, OD-172, SEBI PR No. 76/2026.)
  * 2. The offering-type auto-fixer emitted display labels ('InvIT' / 'REIT')
  *    into a field constrained to the DB enum ('INVITS' / 'REITS'), so every
  *    real trust it correctly detected was then rejected outright.
@@ -11,23 +10,8 @@
  *    positive-number schema, dropping the entire IPO record.
  */
 import { describe, it, expect } from 'vitest';
-import { getFinancialYearLabel } from '../../src/scrapers/investorgain-gmp-scraper.js';
 import { detectOfferingType } from '../../src/utils/data-validation.js';
 import { ScrapedIPOSchema } from '../../src/utils/validators.js';
-
-describe('T-228 / Investorgain financial-year label', () => {
-  it('uses the April rollover, not the calendar year', () => {
-    expect(getFinancialYearLabel(new Date('2026-08-20T00:00:00Z'))).toBe('2026-27');
-    expect(getFinancialYearLabel(new Date('2026-04-01T00:00:00Z'))).toBe('2026-27');
-    // The old module-level constant said 2026-27 here, which is the previous FY.
-    expect(getFinancialYearLabel(new Date('2026-02-10T00:00:00Z'))).toBe('2025-26');
-    expect(getFinancialYearLabel(new Date('2026-03-31T00:00:00Z'))).toBe('2025-26');
-  });
-
-  it('zero-pads the second half of the label at the century boundary', () => {
-    expect(getFinancialYearLabel(new Date('2099-06-01T00:00:00Z'))).toBe('2099-00');
-  });
-});
 
 describe('T-228 / trust classification uses canonical enum values', () => {
   const enumValues = ScrapedIPOSchema.shape.offeringType;

@@ -17,7 +17,6 @@ import {
   checkIsinFormat,
   checkNameQuality,
   checkListingPerformance,
-  checkGmpSanity,
   checkDegenerateBookbuildingBand,
   checkLotEconomicsRetailRange,
   MAINBOARD_LOT_ECONOMICS_MIN,
@@ -261,29 +260,6 @@ describe('checkListingPerformance', () => {
   });
 });
 
-describe('checkGmpSanity', () => {
-  it('passes for a plausible GMP premium', () => {
-    expect(checkGmpSanity({ gmp_value: 30, issue_price: 100 })).toBeNull(); // +30%
-  });
-
-  it('passes (not applicable) when GMP or issue price is missing', () => {
-    expect(checkGmpSanity({ gmp_value: null, issue_price: 100 })).toBeNull();
-    expect(checkGmpSanity({ gmp_value: 30, issue_price: null })).toBeNull();
-  });
-
-  it('guards division by zero (issue price 0 → not applicable)', () => {
-    expect(checkGmpSanity({ gmp_value: 30, issue_price: 0 })).toBeNull();
-  });
-
-  it('fails for an implausibly high GMP premium', () => {
-    expect(checkGmpSanity({ gmp_value: 500, issue_price: 100 })).toMatch(/outside/); // +500%
-  });
-
-  it('fails for an implausibly deep GMP discount', () => {
-    expect(checkGmpSanity({ gmp_value: -80, issue_price: 100 })).toMatch(/outside/); // -80%
-  });
-});
-
 describe('checkDegenerateBookbuildingBand (T-308, round-6 P1: gabion-technologies-india-ltd shape)', () => {
   it('fails when min===max and the issue is not FIXED_PRICE (issue_type null)', () => {
     const reason = checkDegenerateBookbuildingBand({
@@ -429,7 +405,8 @@ describe('SUBSTANCE_CHECKS registry', () => {
     // The count is pinned so a check cannot be added OR removed silently, which
     // is exactly what it did here — this test failed the PR that added one, and
     // that is the behaviour working.
-    expect(SUBSTANCE_CHECKS).toHaveLength(13);
+    // 13 -> 12 deliberately: `gmp_sanity` retired with GMP itself (OD-172).
+    expect(SUBSTANCE_CHECKS).toHaveLength(12);
     // The count alone would be satisfied by adding one check while deleting
     // another, so the new key is named too.
     expect(SUBSTANCE_CHECKS.map((c) => c.key)).toContain('company_website_characters');
@@ -440,9 +417,9 @@ describe('SUBSTANCE_CHECKS registry', () => {
     }
   });
 
-  it('marks only gmp_sanity as optional', () => {
-    const optional = SUBSTANCE_CHECKS.filter((c) => c.optional).map((c) => c.key);
-    expect(optional).toEqual(['gmp_sanity']);
+  it('carries no optional or GMP check (OD-172: GMP is not collected)', () => {
+    expect(SUBSTANCE_CHECKS.filter((c) => c.optional)).toEqual([]);
+    expect(SUBSTANCE_CHECKS.map((c) => c.key).filter((k) => /gmp/i.test(k))).toEqual([]);
   });
 });
 

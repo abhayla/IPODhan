@@ -21,8 +21,8 @@ export type ScraperSource =
   | 'NSE'             // NSE official scraper
   | 'BSE'             // BSE official scraper
   | 'MONEYCONTROL'    // Moneycontrol scraper
-  | 'CHITTORGARH'     // Chittorgarh GMP scraper
-  | 'INVESTORGAIN_GMP'// InvestorGain GMP scraper
+  | 'CHITTORGARH'     // Chittorgarh aggregator scraper
+  | 'INVESTORGAIN_GMP'// retired by OD-172, label kept because historical rows carry it
   | 'API_FALLBACK'    // Fallback API scraper
   | 'REG';            // Registrar (allotment/basis data; no fetcher yet — stage 3 S6 NO_FETCHER)
 
@@ -135,7 +135,7 @@ export interface FieldRules {
  *    folds DRHP / RHP / PROSPECTUS / PRICE_BAND_AD into it), so `DRHP` sits
  *    directly after `ADMIN` on every field `docs/reviews/wp-c-extraction-contract.md`
  *    §1 says a filing carries. Websites keep two jobs: filling fields no document
- *    contains (live subscription, GMP, listing price/gain, status) and acting as
+ *    contains (live subscription, listing price/gain, status) and acting as
  *    the second opinion that raises a `data_conflicts` row.
  *    EXCEPTION, deliberate: the TIMELINE dates (open/close/allotment/listing)
  *    keep NSE/BSE above DRHP — W-117: the printed ad is never revised when the
@@ -143,7 +143,7 @@ export interface FieldRules {
  * 3. DRHP is authoritative for financial data
  * 4. NSE is primary for IPO core data
  * 5. BSE is better for lot size than NSE (below the document)
- * 6. Chittorgarh specializes in GMP data
+ * 6. Chittorgarh is a low-priority aggregator
  * 7. Real-time data uses latest value
  */
 /**
@@ -589,31 +589,8 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
     description: 'IPO status - real-time field, newest value wins',
   },
 
-  // ==================== GMP DATA (InvestorGain is the live-GMP specialist) ====================
-  // G8: InvestorGain GMP is the real live source; Chittorgarh GMP was abandoned
-  // as unscrapeable. timeBased:true means newest-wins regardless, but InvestorGain
-  // is ranked first so source-priority tie-breaks favour it over Chittorgarh.
-
-  // CamelCase (TypeScript field names) - consolidation service uses these
-  gmpPrice: {
-    sources: ['ADMIN', 'INVESTORGAIN_GMP', 'CHITTORGARH', 'MONEYCONTROL', 'NSE', 'BSE'],
-    normalization: 'number',
-    timeBased: true,
-    ignoreDRHP: true,
-    confidenceThreshold: 70,
-    description: 'Grey Market Premium (camelCase) - InvestorGain is specialist',
-    validation: { min: -1000, max: 10000 },
-  },
-
-  gmpPercentageHistorical: {
-    sources: ['ADMIN', 'INVESTORGAIN_GMP', 'CHITTORGARH', 'MONEYCONTROL', 'NSE', 'BSE'],
-    normalization: 'percentage',
-    timeBased: true,
-    ignoreDRHP: true,
-    confidenceThreshold: 70,
-    description: 'GMP Percentage Historical (camelCase) - InvestorGain is specialist',
-    validation: { min: -100, max: 500 },
-  },
+  // OD-172 (2026-12-06): the gmpPrice / gmpPercentageHistorical entries are gone. IPODhan
+  // collects and publishes no grey market premium, so no scraper write consolidates a GMP field.
 
   // ==================== COMPANY INFO ====================
 
@@ -1028,7 +1005,7 @@ export function generatePriorityMatrixSummary(): string {
     'Financial Data (DRHP Priority)': [],
     'IPO Core Data (NSE Priority)': [],
     'Real-Time Data (Latest Wins)': [],
-    'GMP Data (Chittorgarh Priority)': [],
+    'Aggregator Data (Chittorgarh Priority)': [],
     'Other Fields': [],
   };
 
@@ -1040,8 +1017,8 @@ export function generatePriorityMatrixSummary(): string {
       grouped['Financial Data (DRHP Priority)'].push(line);
     } else if (rules.timeBased) {
       grouped['Real-Time Data (Latest Wins)'].push(line);
-    } else if (topSource === 'CHITTORGARH' || field.includes('gmp')) {
-      grouped['GMP Data (Chittorgarh Priority)'].push(line);
+    } else if (topSource === 'CHITTORGARH') {
+      grouped['Aggregator Data (Chittorgarh Priority)'].push(line);
     } else if (topSource === 'NSE') {
       grouped['IPO Core Data (NSE Priority)'].push(line);
     } else {

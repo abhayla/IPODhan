@@ -139,26 +139,6 @@ export const FEATURE_FLAGS = {
   ENABLE_DISCOVERY_DUPLICATE_CHECK: process.env.ENABLE_DISCOVERY_DUPLICATE_CHECK === 'true',
 
   /**
-   * Item 12 slice E: bind a GMP list row to an IPO by EXACT normalized name
-   * when several IPOs share the same open+close dates, instead of accepting
-   * the best character-similarity guess above 0.6.
-   *
-   * Measured before it was built: the similarity path is not a rare fallback
-   * - 194 of 333 production rows (58%) sit in a shared date window. Against
-   * the 29 real records in the captured fixture, exact name binds 24 to ONE
-   * row with ZERO ambiguities, so exact name is already unique wherever it
-   * matches and the 0.6 threshold can only add wrong answers.
-   *
-   * Cost while OFF-to-ON: four records (Jindal Supreme, Steamhouse, Asset
-   * Reconstruction, Glass Wall Systems) stop binding until their stored names
-   * align with the source's shorter form.
-   *
-   * Plain `=== 'true'`, NOT slotAwareFlagDefault(): this changes what gets
-   * WRITTEN, so it must be off in every slot until someone turns it on.
-   */
-  ENABLE_STRICT_LIST_BINDING: process.env.ENABLE_STRICT_LIST_BINDING === 'true',
-
-  /**
    * Enable data consolidation service
    * When enabled, uses smart merging with priority matrix
    * Default: false (Phase 1)
@@ -178,14 +158,6 @@ export const FEATURE_FLAGS = {
    */
   ENABLE_EARLY_DETECTION: process.env.ENABLE_EARLY_DETECTION === 'true',
 
-  /**
-   * Enable normalized-company-name matching for InvestorGain GMP rows.
-   * When enabled, GMP rows resolve to an IPO by normalized company name FIRST,
-   * falling back to exact open/close-date matching. Lifts GMP coverage from the
-   * few date-exact matches to all current IPOs (incl. symbol-less SME). (#6/#8)
-   * Default: false
-   */
-  ENABLE_GMP_NAME_MATCH: process.env.ENABLE_GMP_NAME_MATCH === 'true',
 
   /**
    * Enable persisting Moneycontrol-scraped subscription %s into the
@@ -195,14 +167,6 @@ export const FEATURE_FLAGS = {
    */
   ENABLE_MONEYCONTROL_SUBSCRIPTION: process.env.ENABLE_MONEYCONTROL_SUBSCRIPTION === 'true',
 
-  /**
-   * Enable the in-app scheduled InvestorGain GMP job (runs the GMP writer every
-   * 6h so gmp_records stays fresh — the root-cause fix for frozen GMP coverage).
-   * GATED OFF by default; activation in prod is Abhay's call (it must be paired
-   * with retiring the external PM2 GMP run to avoid double-writes). (#6/#8)
-   * Default: false
-   */
-  ENABLE_GMP_SCHEDULED_JOB: process.env.ENABLE_GMP_SCHEDULED_JOB === 'true',
 
   /**
    * Source the BSE IPO list+detail from BSE's JSON API (IPO_HomePageDetail/w +
@@ -312,7 +276,7 @@ export const FEATURE_FLAGS = {
    * source every 30 minutes regardless of IPO status or time of day" shape
    * of `--source=all` with a schedule-aware cycle — NSE/BSE discovery only at
    * 4 fixed IST slots/day (with catch-up), the stage reconciler every cycle,
-   * live data (subscription/GMP/demand graph) only during market hours for
+   * live data (subscription/demand graph; GMP retired, OD-172) only during market hours for
    * OPEN IPOs, and aggregator refresh (Moneycontrol/Chittorgarh) only for
    * UPCOMING/OPEN IPOs at most once/day. A Redis lock (`scraper:cycle`)
    * makes this safe under PM2's 30-minute `cron_restart` force-kill.

@@ -89,13 +89,6 @@ export const TABLE_REGISTRY: Record<string, TableConfig> = {
     timestampField: 'timestamp',
     editable: true,
   },
-  gmp_records: {
-    table: schema.gmpRecords,
-    category: TableCategory.TIME_SERIES,
-    ipoField: 'ipoId',
-    timestampField: 'timestamp',
-    editable: true,
-  },
   ipo_demand_graph: {
     table: schema.ipoDemandGraph,
     category: TableCategory.TIME_SERIES,

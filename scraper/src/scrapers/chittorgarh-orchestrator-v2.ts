@@ -1,7 +1,7 @@
 /**
  * Chittorgarh Scraper Orchestrator V2 - With Manual Data Protection + Data Quality Pipeline
  *
- * Scrapes GMP (Grey Market Premium) and historical IPO data from Chittorgarh.
+ * Scrapes IPO list data from Chittorgarh (no GMP: OD-172, SEBI PR No. 76/2026).
  * Extends BaseScraperOrchestrator for automatic protection checks.
  *
  * **Phase 3 Enhancement (Data Quality):**
@@ -27,7 +27,7 @@ import logger from '../utils/logger.js';
  * Chittorgarh Scraper Orchestrator V2
  *
  * **Data Source:** Chittorgarh.com
- * **Focus:** GMP data, historical IPO performance
+ * **Focus:** IPO list fields, historical IPO performance (never GMP, OD-172)
  * **No Subscriptions:** Chittorgarh doesn't provide subscription data
  *
  * **Key Features:**

@@ -67,19 +67,17 @@ export function generateShareUrl(baseUrl: string, platform: string): string {
  * @param companyName - IPO company name
  * @param rating - IPO rating (optional)
  * @param subscription - Total subscription (optional)
- * @param gmp - Grey market premium (optional)
  * @param issueSize - Issue size in crores (optional)
  * @returns Formatted share text
  *
  * @example
- * createShareText('TechCorp', 4.0, 25, 120, 500)
- * // Returns: "Check out TechCorp IPO (Rating: 4.0/5, Subscription: 25x, GMP: ₹120) on IPODhan"
+ * createShareText('TechCorp', 4.0, 25, 500)
+ * // Returns: "Check out TechCorp IPO (Rating: 4.0/5, Subscription: 25x, Issue: ₹500 Cr) on IPODhan"
  */
 export function createShareText(
   companyName: string,
   rating?: number | null,
   subscription?: number | null,
-  gmp?: number | null,
   issueSize?: number | null
 ): string {
   let text = `Check out ${companyName} IPO`;
@@ -93,10 +91,6 @@ export function createShareText(
 
   if (subscription !== null && subscription !== undefined) {
     metrics.push(`Subscription: ${subscription}x`);
-  }
-
-  if (gmp !== null && gmp !== undefined) {
-    metrics.push(`GMP: ₹${gmp}`);
   }
 
   if (issueSize !== null && issueSize !== undefined) {

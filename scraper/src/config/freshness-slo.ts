@@ -9,7 +9,9 @@
  * T-176 measured ALL SIX live scraper sources (NSE, BSE, MONEYCONTROL,
  * CHITTORGARH, INVESTORGAIN_GMP, API_FALLBACK) firing on a flat 30-minute PM2
  * cron, 24/7, with p90 gap ~30.3 min and a max observed gap of 91 min (a
- * single missed cycle, not a sustained outage). Each source below is assigned
+ * single missed cycle, not a sustained outage). INVESTORGAIN_GMP has since been
+ * retired (OD-172, SEBI PR No. 76/2026), like MONEYCONTROL and API_FALLBACK, so
+ * it keeps no SLO here (`freshness-slo-no-retired-sources.test.ts`). Each source below is assigned
  * to the data class it is the *specialist* source for, per
  * `field-priority-matrix.ts`'s `sources[]` ordering — and that class's SLO
  * decides how stale the source's last successful run may be before it pages.
@@ -22,7 +24,7 @@ import { FEATURE_FLAGS } from './feature-flags.js';
 import { dataJobFreshnessMaxAgeMinutes } from '@ipodhan/shared/scheduler/data-job-slots';
 
 export type FreshnessDataClass =
-  | 'open-ipo-gmp-subscription'
+  | 'open-ipo-subscription'
   | 'open-ipo-price-band-dates'
   | 'listed-company-statics';
 
@@ -31,14 +33,6 @@ export interface FreshnessSLO {
   dataClass: FreshnessDataClass;
   maxStalenessMs: number;
   justification: string;
-  /**
-   * Round-3 C4: when true, a breach only counts while the market-hours window
-   * the source is actually scheduled in is open (weekday 10:00-17:00 IST — the
-   * same window `due-step-cycle.ts#isMarketHoursIST` gates the live step with).
-   * Outside it the source is not scheduled at all, so "stale" is the designed
-   * state, not an incident. Only meaningful for the due-step SLO set.
-   */
-  marketHoursOnly?: boolean;
 }
 
 const MIN = 60 * 1000;
@@ -56,7 +50,7 @@ const OPEN_IPO_REALTIME_MAX_STALENESS_MS = 90 * MIN;
 
 /**
  * 6h for price band / open date / close date: these fields change far less
- * often intraday than GMP/subscription, and their specialist sources (NSE,
+ * often intraday than subscription, and their specialist sources (NSE,
  * BSE — see `priceRangeMin`/`priceRangeMax`/`open_date`/`close_date` in
  * field-priority-matrix.ts, `sources[0]`/`sources[1]`) still run the same
  * flat 30-min cadence. 6h is a generous multiple (12 missed cycles) that
@@ -75,19 +69,14 @@ const PRICE_BAND_DATES_MAX_STALENESS_MS = 6 * HOUR;
 const LISTED_STATICS_MAX_STALENESS_MS = 7 * DAY;
 
 export const FRESHNESS_SLOS: FreshnessSLO[] = [
-  {
-    source: 'INVESTORGAIN_GMP',
-    dataClass: 'open-ipo-gmp-subscription',
-    maxStalenessMs: OPEN_IPO_REALTIME_MAX_STALENESS_MS,
-    justification:
-      'GMP specialist — field-priority-matrix.ts gmp_price/gmp_percentage sources[0]. 30-min measured cadence x 2 missed cycles + margin (T-176).',
-  },
+  // OD-172: INVESTORGAIN_GMP retired (SEBI PR No. 76/2026) — its SLO entry is
+  // removed, not left armed, per the item-16/Moneycontrol precedent.
   {
     source: 'CHITTORGARH',
-    dataClass: 'open-ipo-gmp-subscription',
+    dataClass: 'open-ipo-subscription',
     maxStalenessMs: OPEN_IPO_REALTIME_MAX_STALENESS_MS,
     justification:
-      'GMP secondary specialist + subscription source, same flat 30-min measured cadence as INVESTORGAIN_GMP (T-176).',
+      'Subscription source for open IPOs, flat 30-min measured cadence (T-176). Its GMP role is retired (OD-172).',
   },
   {
     source: 'NSE',
@@ -114,8 +103,8 @@ export const FRESHNESS_SLOS: FreshnessSLO[] = [
  * Round-3 C4 (Tier-A review of round 1): the table above is calibrated for the
  * FLAT 30-minute cron. Under `ENABLE_DUE_STEP_SCHEDULER` the sources are
  * deliberately scheduled far apart — discovery (NSE/BSE) at the data job's
- * three IST slots a day (OD-19), aggregators (Chittorgarh/Moneycontrol) and the API fallback once a day,
- * GMP only inside market hours — so the flat-cadence thresholds would page the
+ * three IST slots a day (OD-19), aggregators (Chittorgarh/Moneycontrol) and the API fallback once a day
+ * — so the flat-cadence thresholds would page the
  * owner P1 every hour, all night and all weekend, on a system that is behaving
  * exactly as designed. These are the cadence-driven thresholds:
  *
@@ -127,26 +116,16 @@ export const FRESHNESS_SLOS: FreshnessSLO[] = [
  *  - CHITTORGARH / MONEYCONTROL / API_FALLBACK: 26h. Cadence is once per 24h;
  *    26h allows one late cycle without paging but still catches a dead source
  *    inside a day and a half.
- *  - INVESTORGAIN_GMP: 90min, but `marketHoursOnly` — GMP only runs during
- *    weekday 10:00-17:00 IST, so it is evaluated only inside that window. At
- *    02:00 on a Saturday the source is not scheduled; "stale" is correct, not
- *    an incident.
+ *  - INVESTORGAIN_GMP: retired (OD-172, SEBI PR No. 76/2026); no SLO.
  */
 export const DUE_STEP_DISCOVERY_MAX_STALENESS_MS = dataJobFreshnessMaxAgeMinutes() * MIN;
 const DUE_STEP_DAILY_MAX_STALENESS_MS = 26 * HOUR;
 
 export const DUE_STEP_FRESHNESS_SLOS: FreshnessSLO[] = [
-  {
-    source: 'INVESTORGAIN_GMP',
-    dataClass: 'open-ipo-gmp-subscription',
-    maxStalenessMs: OPEN_IPO_REALTIME_MAX_STALENESS_MS,
-    marketHoursOnly: true,
-    justification:
-      'Due-step scheduler: GMP runs only inside weekday 10:00-17:00 IST market hours; 90min applies inside that window only (round-3 C4).',
-  },
+  // OD-172: INVESTORGAIN_GMP retired — see the removal note in FRESHNESS_SLOS.
   {
     source: 'CHITTORGARH',
-    dataClass: 'open-ipo-gmp-subscription',
+    dataClass: 'open-ipo-subscription',
     maxStalenessMs: DUE_STEP_DAILY_MAX_STALENESS_MS,
     justification: 'Due-step scheduler: aggregator refresh cadence is once per 24h; 26h = one late cycle of margin (round-3 C4).',
   },

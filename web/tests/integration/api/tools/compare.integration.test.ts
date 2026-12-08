@@ -26,10 +26,6 @@ const mockSubscriptionRepository = {
   findLatest: vi.fn(),
 };
 
-const mockGMPRepository = {
-  findByIPO: vi.fn(),
-};
-
 const mockFinancialDataRepository = {
   findByIPO: vi.fn(),
 };
@@ -41,10 +37,6 @@ vi.mock('@/lib/repositories/ipo-repository', () => ({
 
 vi.mock('@/lib/repositories/subscription-repository', () => ({
   SubscriptionRepository: vi.fn(() => mockSubscriptionRepository),
-}));
-
-vi.mock('@/lib/repositories/gmp-repository', () => ({
-  GMPRepository: vi.fn(() => mockGMPRepository),
 }));
 
 vi.mock('@/lib/repositories/financial-data-repository', () => ({
@@ -156,14 +148,6 @@ const mockSubscription1 = {
   timestamp: new Date(),
 };
 
-const mockGMPRecord1 = {
-  id: 'gmp-1',
-  ipoId: 'ipo-1',
-  gmp: 50,
-  expectedListingPrice: 400,
-  timestamp: new Date(),
-};
-
 const mockFinancialData1 = {
   id: 'fin-1',
   ipoId: 'ipo-1',
@@ -203,9 +187,6 @@ describe('POST /api/tools/compare', () => {
       .mockResolvedValueOnce(mockSubscription1)
       .mockResolvedValueOnce(null);
 
-    mockGMPRepository.findByIPO
-      .mockResolvedValueOnce([mockGMPRecord1])
-      .mockResolvedValueOnce([]);
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValueOnce(mockFinancialData1)
@@ -234,9 +215,6 @@ describe('POST /api/tools/compare', () => {
 
     mockSubscriptionRepository.findLatest
       .mockResolvedValue(null);
-
-    mockGMPRepository.findByIPO
-      .mockResolvedValue([]);
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValue(null);
@@ -332,9 +310,6 @@ describe('POST /api/tools/compare', () => {
       .mockResolvedValueOnce(mockSubscription1)
       .mockResolvedValueOnce(null);
 
-    mockGMPRepository.findByIPO
-      .mockResolvedValueOnce([mockGMPRecord1])
-      .mockResolvedValueOnce([]);
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValueOnce(mockFinancialData1)
@@ -354,7 +329,7 @@ describe('POST /api/tools/compare', () => {
     expect(comparison).toHaveProperty('lotSize');
     expect(comparison).toHaveProperty('status');
     expect(comparison).toHaveProperty('subscription');
-    expect(comparison).toHaveProperty('gmp');
+    expect(comparison).not.toHaveProperty('gmp');
     expect(comparison).toHaveProperty('financials');
     expect(comparison).toHaveProperty('rating');
     expect(comparison).toHaveProperty('ratingRationale');
@@ -367,9 +342,6 @@ describe('POST /api/tools/compare', () => {
 
     mockSubscriptionRepository.findLatest
       .mockResolvedValue(null);
-
-    mockGMPRepository.findByIPO
-      .mockResolvedValue([]);
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValue(null);
@@ -388,16 +360,13 @@ describe('POST /api/tools/compare', () => {
     expect(comparison.subscription.total).toBeNull();
   });
 
-  it('should handle null GMP data correctly', async () => {
+  it('carries no GMP field on any comparison (OD-172)', async () => {
     mockIPORepository.findBySlug
       .mockResolvedValueOnce(mockIPO1)
       .mockResolvedValueOnce(mockIPO2);
 
     mockSubscriptionRepository.findLatest
       .mockResolvedValue(null);
-
-    mockGMPRepository.findByIPO
-      .mockResolvedValue([]); // No GMP records
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValue(null);
@@ -409,7 +378,7 @@ describe('POST /api/tools/compare', () => {
     const response = await POST(request);
     const data = await response.json();
 
-    expect(data.comparisons[0].gmp).toBeNull();
+    for (const c of data.comparisons) expect(Object.keys(c).filter((k) => /gmp/i.test(k))).toEqual([]);
   });
 
   it('should calculate revenue growth correctly', async () => {
@@ -419,9 +388,6 @@ describe('POST /api/tools/compare', () => {
 
     mockSubscriptionRepository.findLatest
       .mockResolvedValue(null);
-
-    mockGMPRepository.findByIPO
-      .mockResolvedValue([]);
 
     mockFinancialDataRepository.findByIPO
       .mockResolvedValueOnce(mockFinancialData1)

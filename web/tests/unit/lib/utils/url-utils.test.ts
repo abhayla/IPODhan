@@ -97,21 +97,22 @@ describe('generateShareUrl', () => {
 
 describe('createShareText', () => {
   it('should create share text with full metrics', () => {
-    const result = createShareText('TechCorp', 4.0, 25, 120, 500);
+    const result = createShareText('TechCorp', 4.0, 25, 500);
 
     expect(result).toContain('TechCorp IPO');
     expect(result).toContain('Rating: 4.0/5');
     expect(result).toContain('Subscription: 25x');
-    expect(result).toContain('GMP: ₹120');
+    expect(result).toContain('Issue: ₹500 Cr');
+    expect(result).not.toMatch(/gmp|grey market/i);
     expect(result).toContain('on IPODhan');
   });
 
   it('should create share text without rating', () => {
-    const result = createShareText('TechCorp', null, 25, 120, 500);
+    const result = createShareText('TechCorp', null, 25, 500);
 
     expect(result).not.toContain('Rating');
     expect(result).toContain('Subscription: 25x');
-    expect(result).toContain('GMP: ₹120');
+    expect(result).toContain('Issue: ₹500 Cr');
   });
 
   it('should create share text with only company name', () => {
@@ -121,10 +122,9 @@ describe('createShareText', () => {
   });
 
   it('should handle partial metrics', () => {
-    const result = createShareText('TechCorp', 3.5, null, 120, null);
+    const result = createShareText('TechCorp', 3.5, null, null);
 
     expect(result).toContain('Rating: 3.5/5');
-    expect(result).toContain('GMP: ₹120');
     expect(result).not.toContain('Subscription');
     expect(result).not.toContain('Issue');
   });
@@ -134,7 +134,6 @@ describe('createShareText', () => {
       'Very Long Company Name That Makes The Text Too Long',
       4.5,
       100,
-      500,
       10000
     );
 
@@ -144,22 +143,21 @@ describe('createShareText', () => {
   });
 
   it('should format rating with one decimal place', () => {
-    const result = createShareText('TechCorp', 4.23456, null, null, null);
+    const result = createShareText('TechCorp', 4.23456, null, null);
 
     expect(result).toContain('Rating: 4.2/5');
   });
 
   it('should handle zero values correctly', () => {
-    const result = createShareText('TechCorp', 0, 0, 0, 0);
+    const result = createShareText('TechCorp', 0, 0, 0);
 
     expect(result).toContain('Rating: 0.0/5');
     expect(result).toContain('Subscription: 0x');
-    expect(result).toContain('GMP: ₹0');
     expect(result).toContain('Issue: ₹0 Cr');
   });
 
   it('should handle undefined metrics', () => {
-    const result = createShareText('TechCorp', undefined, undefined, undefined, undefined);
+    const result = createShareText('TechCorp', undefined, undefined, undefined);
 
     expect(result).toBe('Check out TechCorp IPO on IPODhan');
   });
@@ -169,7 +167,6 @@ describe('createShareText', () => {
       'Company With Very Long Name For Testing',
       4.5,
       25,
-      120,
       500
     );
 

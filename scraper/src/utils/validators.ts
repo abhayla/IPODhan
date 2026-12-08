@@ -216,12 +216,8 @@ export const ChittorgarhIPOSchema = ScrapedIPOSchema.merge(z.object({
     .url()
     .refine(isVerifierUrl, 'verifierUrl must be an https URL on chittorgarh.com')
     .optional(),
-  gmp: z.number().optional(), // Grey Market Premium in INR
-  gmpPercentage: z.number().optional(), // GMP as percentage of issue price
-  gmpUpdatedAt: z.string().optional().refine(
-    (date) => !date || !isNaN(Date.parse(date)),
-    'GMP updated date must be a valid ISO 8601 date string'
-  ),
+  // OD-172 (SEBI PR No. 76/2026): no GMP field. `parse()` deletes any key not
+  // in the schema, so a Chittorgarh row can never carry a GMP value onward.
   // W-116b: Chittorgarh's own close-date column is sometimes empty for a
   // far-future IPO or a RIGHTS/NCD record. The scraper used to default this
   // to openDate + 3 days and emit the guess as if it were scraped (same
@@ -265,27 +261,6 @@ export function validateChittorgarhIPOData(data: unknown): {
     }
     throw error;
   }
-}
-
-/**
- * Validate GMP (Grey Market Premium) value
- * Ensures GMP is within reasonable bounds relative to issue price
- * @param gmp - GMP value in INR
- * @param issuePrice - Issue price in INR
- * @returns true if GMP is valid
- */
-export function validateGMP(gmp: number, issuePrice: number): boolean {
-  if (!gmp || !issuePrice) return true; // Allow missing GMP
-
-  const gmpPercentage = (gmp / issuePrice) * 100;
-
-  // Reject unrealistic GMP values
-  // GMP typically ranges from -50% to +200% of issue price
-  if (gmpPercentage > 200 || gmpPercentage < -50) {
-    return false;
-  }
-
-  return true;
 }
 
 // ==================== SCRAPED SUBSCRIPTION SCHEMA ====================

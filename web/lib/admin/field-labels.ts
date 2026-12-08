@@ -273,30 +273,6 @@ export const fieldLabels: Record<string, Record<string, FieldLabelConfig>> = {
       placeholder: 'e.g., 6.7',
     },
 
-    // GMP (Grey Market Premium) Data
-    gmpPrice: {
-      label: 'GMP (Grey Market Premium)',
-      description: 'Current grey market premium',
-      category: 'Grey Market',
-      tooltip: 'Premium/discount at which shares are trading in grey market (unofficial market before listing)',
-      unit: '₹',
-      placeholder: 'e.g., 50',
-    },
-    gmpPercentageHistorical: {
-      label: 'GMP Percentage',
-      description: 'GMP as percentage of issue price',
-      category: 'Grey Market',
-      tooltip: 'GMP as percentage of upper price band',
-      unit: '%',
-      placeholder: 'e.g., 25.5',
-    },
-    gmpUpdatedAtHistorical: {
-      label: 'GMP Last Updated',
-      description: 'Last GMP update timestamp',
-      category: 'Grey Market',
-      tooltip: 'When was the GMP last updated from Chittorgarh/other sources',
-    },
-
     // Listing Performance
     listingPriceHistorical: {
       label: 'Listing Price',
@@ -685,61 +661,6 @@ export const fieldLabels: Record<string, Record<string, FieldLabelConfig>> = {
       tooltip: 'Total number of shares available for subscription',
       unit: 'shares',
       placeholder: 'e.g., 10000000',
-    },
-  },
-
-  // ========================================
-  // TABLE 4: GMP Records (Time-series)
-  // ========================================
-  gmpRecords: {
-    ipoId: {
-      label: 'IPO Reference',
-      description: 'Linked IPO entity',
-      category: 'Technical',
-      tooltip: 'Foreign key reference to ipos table',
-    },
-    gmpPrice: {
-      label: 'GMP Price',
-      description: 'Grey market premium amount',
-      category: 'GMP Data',
-      tooltip: 'Absolute premium/discount in rupees over issue price',
-      unit: '₹',
-      placeholder: 'e.g., 50',
-    },
-    gmpPercentage: {
-      label: 'GMP Percentage',
-      description: 'Premium as percentage',
-      category: 'GMP Data',
-      tooltip: 'GMP as percentage of upper price band',
-      unit: '%',
-      placeholder: 'e.g., 25.5',
-    },
-    estimatedListingPrice: {
-      label: 'Expected Listing Price',
-      description: 'Estimated listing price',
-      category: 'GMP Data',
-      tooltip: 'Issue Price + GMP = Expected listing price (unofficial estimate)',
-      unit: '₹',
-      placeholder: 'e.g., 150',
-    },
-    subject: {
-      label: 'Subject/Source',
-      description: 'GMP data subject',
-      category: 'Metadata',
-      tooltip: 'Subject line or source identifier from GMP provider',
-    },
-    source: {
-      label: 'Data Source',
-      description: 'Where GMP was sourced from',
-      category: 'Metadata',
-      tooltip: 'Source of GMP data (e.g., Chittorgarh, IPO Central)',
-      placeholder: 'e.g., Chittorgarh',
-    },
-    recordedAt: {
-      label: 'Recorded At',
-      description: 'GMP snapshot timestamp',
-      category: 'Metadata',
-      tooltip: 'When this GMP value was recorded',
     },
   },
 

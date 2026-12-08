@@ -159,9 +159,8 @@ describe('Category 9.1: Complete Pipeline E2E', () => {
 
     console.log(`  ✅ DRHP data: issue_size=${drhpNormalized.issueSize} (DRHP beats NSE for financial data)`);
 
-    // Step 5: Chittorgarh provides GMP data (simulated with custom field)
-    console.log('\n  Step 5: Chittorgarh provides GMP data...');
-    // Note: GMP is in separate gmp_records table, but we simulate with price fields for this E2E test
+    // Step 5: Chittorgarh provides a conflicting price band (lower priority than NSE)
+    console.log('\n  Step 5: Chittorgarh provides price band data...');
     const chittorgarhRawData = {
       priceRangeMin: 105, // Slightly different from NSE
       priceRangeMax: 125,

@@ -28,8 +28,7 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext) => {
     const protectionKeys = await redis.keys('protection:*');
     const ipoKeys = await redis.keys('ipo:*');
     const subscriptionKeys = await redis.keys('subscription:*');
-    const gmpKeys = await redis.keys('gmp:*');
-    const otherKeys = dbSize - protectionKeys.length - ipoKeys.length - subscriptionKeys.length - gmpKeys.length;
+    const otherKeys = dbSize - protectionKeys.length - ipoKeys.length - subscriptionKeys.length;
 
     console.log(`[Admin API] Cache stats requested by ${adminContext.adminName}`);
 
@@ -42,7 +41,6 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext) => {
           protection: protectionKeys.length,
           ipo: ipoKeys.length,
           subscription: subscriptionKeys.length,
-          gmp: gmpKeys.length,
           other: Math.max(0, otherKeys),
         },
       },

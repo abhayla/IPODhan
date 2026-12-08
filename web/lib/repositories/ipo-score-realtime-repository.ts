@@ -13,7 +13,8 @@ import type Redis from 'ioredis';
 import * as schema from '@ipodhan/shared/db/schema';
 import { BaseRepository } from './base-repository';
 import { IPOScoringService, type ScoreComponents } from '@/lib/services/ipo-scoring-realtime';
-import { CacheTTL } from '@/lib/cache/cache-keys';
+import { CacheTTL, getRealtimeScoreKey } from '@/lib/cache/cache-keys';
+import { SCORE_ALGORITHM_VERSION, isCurrentScoreVersion } from '@/lib/services/score-algorithm-version';
 
 /**
  * TTL strategy based on IPO status
@@ -46,7 +47,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
    * 4. Otherwise, calculate fresh score and update both cache and database
    */
   async getOrCalculateScore(ipoId: string): Promise<ScoreComponents> {
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    const cacheKey = getRealtimeScoreKey(ipoId, SCORE_ALGORITHM_VERSION);
 
     // Try cache first
     try {
@@ -74,7 +75,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
     // Check database for recent score
     const dbScore = await this.findStoredScore(ipoId);
 
-    if (dbScore && this.isScoreRecent(dbScore.calculatedAt, ipo.status)) {
+    if (dbScore && isCurrentScoreVersion(dbScore.algorithmVersion) && this.isScoreRecent(dbScore.calculatedAt, ipo.status)) {
       console.log(`[Score] Using recent DB score for ${ipoId}`);
       const scoreData = this.parseStoredScore(dbScore);
 
@@ -179,7 +180,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
           verdict,
           confidence,
           reasoning: score.rating,
-          algorithmVersion: 'realtime-v1.0',
+          algorithmVersion: SCORE_ALGORITHM_VERSION,
           calculatedAt: new Date(),
         })
         .onConflictDoUpdate({
@@ -194,7 +195,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
             confidence,
             reasoning: score.rating,
             calculatedAt: new Date(),
-            algorithmVersion: 'realtime-v1.0',
+            algorithmVersion: SCORE_ALGORITHM_VERSION,
             updatedAt: new Date(),
           },
         });
@@ -215,7 +216,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
     status: string
   ): Promise<void> {
     const ttl = this.getTTL(status);
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    const cacheKey = getRealtimeScoreKey(ipoId, SCORE_ALGORITHM_VERSION);
 
     try {
       await this.setCache(cacheKey, score, ttl);
@@ -248,7 +249,7 @@ export class IPOScoreRealtimeRepository extends BaseRepository {
    * Invalidate score cache for an IPO
    */
   async invalidateScore(ipoId: string): Promise<void> {
-    const cacheKey = `ipo:score:realtime:${ipoId}`;
+    const cacheKey = getRealtimeScoreKey(ipoId, SCORE_ALGORITHM_VERSION);
     await this.deleteCache(cacheKey);
     console.log(`[Score] Invalidated cache: ${ipoId}`);
   }

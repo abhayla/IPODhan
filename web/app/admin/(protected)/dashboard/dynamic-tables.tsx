@@ -26,7 +26,6 @@ interface TableInfo {
 const tableDescriptions: Record<string, { description: string; category: TableInfo['category'] }> = {
   ipos: { description: 'Core IPO data with 450+ fields', category: 'core' },
   subscriptions: { description: 'Real-time subscription tracking', category: 'core' },
-  gmpRecords: { description: 'Grey Market Premium history', category: 'financial' },
   financialData: { description: 'Financial metrics and ratios', category: 'financial' },
   documents: { description: 'IPO documents (DRHP, RHP, etc.)', category: 'core' },
   listingPerformance: { description: 'Post-listing performance data', category: 'financial' },

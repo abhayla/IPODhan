@@ -16,9 +16,10 @@ export interface ScraperHealth {
 
 /**
  * Complete health check result. Keyed by the sources covered in
- * `freshness-slo.ts` (T-195) — the full set of six live scraper sources
- * T-176 measured actually running in production (nse/bse/moneycontrol/
- * chittorgarh/investorgainGmp/apiFallback), not just the original three.
+ * `freshness-slo.ts` (T-195) — the live scraper sources that still have an
+ * SLO. T-176 measured six (nse/bse/moneycontrol/chittorgarh/investorgainGmp/
+ * apiFallback); Moneycontrol (item 16), the API fallback (#240) and the GMP
+ * source (OD-172) have since been retired and dropped out with their SLOs.
  */
 export interface HealthCheckResult {
   success: boolean;
@@ -126,7 +127,6 @@ export async function runHealthCheck(
 export function healthKey(source: ScraperSource): string {
   const map: Partial<Record<ScraperSource, string>> = {
     API_FALLBACK: 'apiFallback',
-    INVESTORGAIN_GMP: 'investorgainGmp',
   };
   return map[source] ?? source.toLowerCase();
 }

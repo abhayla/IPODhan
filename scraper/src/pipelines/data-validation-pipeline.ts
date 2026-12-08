@@ -315,7 +315,7 @@ export class PipelineFactory {
       // (upsertIPO) is the single source of dedup+update truth — it matches an
       // existing IPO by normalized name / slug and UPDATEs it. Using a
       // symbol-exists check as a create gate rejected every already-known IPO,
-      // so open IPOs could never refresh their GMP / subscription / status
+      // so open IPOs could never refresh their subscription / status
       // (GitHub #3, the production zero-records bug).
       skipDuplicateDetection: true,
       enableAutoFixes: true,

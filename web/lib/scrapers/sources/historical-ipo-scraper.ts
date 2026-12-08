@@ -4,7 +4,7 @@
  *
  * Scrapes historical IPO performance data from Chittorgarh.com including:
  * - Subscription data (Retail, HNI, QIB)
- * - Grey Market Premium (GMP)
+ * - (the source's grey market premium columns are not read, OD-172)
  * - Listing performance
  * - Current price data
  *
@@ -33,8 +33,6 @@ export interface HistoricalIPOData {
   subscriptionHni: number | null;
   subscriptionQib: number | null;
   subscriptionTotal: number | null;
-  gmpPrice: number | null;
-  gmpPercentage: number | null;
   listingPrice: number | null;
   listingGainPercentage: number | null;
   listingGainAmount: number | null;
@@ -71,8 +69,6 @@ const HistoricalIPODataSchema = z.object({
   subscriptionHni: z.number().nonnegative().nullable(),
   subscriptionQib: z.number().nonnegative().nullable(),
   subscriptionTotal: z.number().nonnegative().nullable(),
-  gmpPrice: z.number().nullable(), // Can be negative
-  gmpPercentage: z.number().nullable(),
   listingPrice: z.number().positive().nullable(),
   listingGainPercentage: z.number().nullable(),
   listingGainAmount: z.number().nullable(),
@@ -250,8 +246,6 @@ export class HistoricalIPOScraper extends BaseScraper<MatchedIPOData[]> {
         let subscriptionHni: number | null = null;
         let subscriptionQib: number | null = null;
         let subscriptionTotal: number | null = null;
-        let gmpPrice: number | null = null;
-        let gmpPercentage: number | null = null;
         let listingPrice: number | null = null;
         let listingGainPercentage: number | null = null;
         let listingGainAmount: number | null = null;
@@ -271,8 +265,7 @@ export class HistoricalIPOScraper extends BaseScraper<MatchedIPOData[]> {
           subscriptionHni = this.parseSubscription($(cells[5]).text());
           subscriptionQib = this.parseSubscription($(cells[6]).text());
           subscriptionTotal = this.parseSubscription($(cells[7]).text());
-          gmpPrice = this.parseNumber($(cells[8]).text());
-          gmpPercentage = this.parsePercentage($(cells[9]).text());
+          // Cells 8-9 are the source's grey market premium columns: not read (OD-172).
 
           const listingDateText = cells.length > 10 ? $(cells[10]).text().trim() : null;
           listingPrice = cells.length > 11 ? this.parseNumber($(cells[11]).text()) : null;
@@ -313,8 +306,6 @@ export class HistoricalIPOScraper extends BaseScraper<MatchedIPOData[]> {
           subscriptionHni,
           subscriptionQib,
           subscriptionTotal,
-          gmpPrice,
-          gmpPercentage,
           listingPrice,
           listingGainPercentage,
           listingGainAmount,
@@ -614,9 +605,6 @@ export class HistoricalIPOScraper extends BaseScraper<MatchedIPOData[]> {
             subscriptionHni: data.subscriptionHni?.toString(),
             subscriptionQib: data.subscriptionQib?.toString(),
             subscriptionTotal: data.subscriptionTotal?.toString(),
-            gmpPrice: data.gmpPrice?.toString(),
-            gmpPercentageHistorical: data.gmpPercentage?.toString(),
-            gmpUpdatedAtHistorical: new Date(),
             listingPriceHistorical: data.listingPrice?.toString(),
             listingGainPercentage: data.listingGainPercentage?.toString(),
             listingGainAmount: data.listingGainAmount?.toString(),

@@ -273,7 +273,6 @@ const FIELD_KIND: Record<OracleFieldKey, FieldKind> = {
   subscriptionQIB: 'money',
   subscriptionNII: 'money',
   subscriptionRetail: 'money',
-  gmp: 'money',
   listingPrice: 'money',
   listingGainPct: 'money',
   registrar: 'text',
@@ -430,12 +429,6 @@ async function readOursFromDb(slug: string): Promise<Partial<OracleFields> | nul
       .where(eq(schema.subscriptions.ipoId, ipo.id))
       .orderBy(desc(schema.subscriptions.timestamp))
       .limit(1);
-    const [gmp] = await db
-      .select()
-      .from(schema.gmpRecords)
-      .where(eq(schema.gmpRecords.ipoId, ipo.id))
-      .orderBy(desc(schema.gmpRecords.timestamp))
-      .limit(1);
     const [lp] = await db
       .select()
       .from(schema.listingPerformance)
@@ -465,7 +458,6 @@ async function readOursFromDb(slug: string): Promise<Partial<OracleFields> | nul
       subscriptionQIB: sub ? numOrNull(sub.qibSubscription) : null,
       subscriptionNII: sub ? numOrNull(sub.niiSubscription) : null,
       subscriptionRetail: sub ? numOrNull(sub.retailSubscription) : null,
-      gmp: gmp ? numOrNull(gmp.gmp) : null,
       listingPrice: lp ? numOrNull(lp.listingPrice) : null,
       listingGainPct: lp ? numOrNull(lp.listingGainPercent) : null,
     };

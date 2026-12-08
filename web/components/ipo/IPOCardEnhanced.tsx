@@ -1,6 +1,6 @@
 'use client';
 
-import { IPO, IPOStatus, ListingPerformance, IPOScore, GMPRecord, Subscription, FinancialData } from '@/lib/db/types';
+import { IPO, IPOStatus, ListingPerformance, IPOScore, Subscription, FinancialData } from '@/lib/db/types';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +14,6 @@ import { Building2, GitCompare, ExternalLink } from 'lucide-react';
 import { SubscriptionProgressBar } from './SubscriptionProgressBar';
 import { AnimatedScore } from './AnimatedScore';
 import { adaptStoredScore } from '@/lib/adapters/ipo-score-display-adapter';
-import { GMPSparkline } from './GMPSparkline';
 import { CompactSubscriptionBreakdown } from './CompactSubscriptionBreakdown';
 import { QuickStatsGrid } from './QuickStatsGrid';
 import { useMagneticHover } from '@/hooks/use-magnetic-hover';
@@ -23,7 +22,6 @@ interface IPOCardEnhancedProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
     ipoScore?: IPOScore | null;
-    gmpRecords?: GMPRecord[];
     subscriptions?: Subscription[];
     financialData?: FinancialData | null;
   };
@@ -239,14 +237,6 @@ export function IPOCardEnhanced({ ipo, searchQuery, onClick }: IPOCardEnhancedPr
 
             {/* Main Content Grid */}
             <div className="space-y-4 flex-1 py-4">
-              {/* GMP Sparkline */}
-              {ipo.gmpRecords && ipo.gmpRecords.length > 0 && (
-                <div className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground">7-Day GMP Trend</p>
-                  <GMPSparkline gmpRecords={ipo.gmpRecords} />
-                </div>
-              )}
-
               {/* Subscription Breakdown */}
               {ipo.subscriptions && ipo.subscriptions.length > 0 && (
                 <div className="space-y-1">

@@ -7,7 +7,7 @@
  * Flow:
  * 1. Homepage → Dashboard
  * 2. Dashboard → IPO Detail (filter by OPEN)
- * 3. IPO Detail → View GMP History
+ * 3. IPO Detail → no grey market premium shown (OD-172)
  * 4. IPO Detail → Apply Now (check affiliate links)
  */
 
@@ -118,28 +118,11 @@ test.describe('Journey 1: Investor Research', () => {
       const h1 = page.locator('h1').first();
       await expect(h1).toBeVisible({ timeout: 5000 });
 
-      // ===== STEP 5: Check GMP Section =====
-      console.log('Step 5: Check GMP section');
-
-      // Scroll to GMP section if it exists
-      const gmpSection = page.locator('[data-testid="gmp-section"], text=GMP, text=Grey Market Premium').first();
-
-      if (await gmpSection.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await gmpSection.scrollIntoViewIfNeeded();
-        console.log('GMP section found and visible');
-
-        // Check if GMP data is displayed
-        const gmpData = page.locator('[data-testid="gmp-value"], [data-testid="gmp-data"]');
-        const hasGMPData = await gmpData.isVisible({ timeout: 2000 }).catch(() => false);
-
-        if (hasGMPData) {
-          console.log('GMP data is displayed');
-        } else {
-          console.log('GMP section exists but no data available');
-        }
-      } else {
-        console.log('GMP section not found (may not be available for this IPO)');
-      }
+      // ===== STEP 5: No grey market premium on the detail page (OD-172) =====
+      console.log('Step 5: Check no GMP is shown');
+      await expect(page.locator('[data-testid="gmp-section"], [data-testid="gmp-value"], [data-testid="gmp-data"]')).toHaveCount(0);
+      await expect(page.getByText(/grey market premium/i)).toHaveCount(0);
+      await expect(page.locator('#main-content').getByText(/\bGMP\b/)).toHaveCount(0);
 
       // ===== STEP 6: Check Apply Now / Affiliate Links =====
       console.log('Step 6: Check Apply Now button');

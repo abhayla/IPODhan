@@ -54,7 +54,6 @@ const EXPECTED_ADMIN_ROUTES = [
   'dynamic/[table]/[id]/route.ts',
   'dynamic/[table]/list/route.ts',
   'dynamic/[table]/route.ts',
-  'gmp/[ipoId]/route.ts',
   'ipos/[id]/editor/route.ts',
   'ipos/[id]/lists/[list]/route.ts',
   'ipos/[id]/route.ts',

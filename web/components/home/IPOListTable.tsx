@@ -30,7 +30,6 @@ import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { IpoStatusChip, StatusDot, StatusSrLabel } from '@/components/listing/ipo-status';
 import { SubscriptionBar } from '@/components/shared/SubscriptionBar';
 import { MonogramChip } from '@/components/shared/MonogramChip';
-import { GmpDisplay } from '@/components/shared/GmpDisplay';
 import { IPOTableSkeleton } from './IPOTableSkeleton';
 
 // ==================== TYPES ====================
@@ -61,19 +60,6 @@ function formatDate(dateString: string | null): string {
     console.error('Error formatting date:', error);
     return 'N/A';
   }
-}
-
-/** GMP cell: rich display (₹ + %, trend arrow, sparkline, freshness). */
-function gmpCell(ipo: HomeIPOTableData) {
-  return (
-    <GmpDisplay
-      gmp={ipo.gmp}
-      gmpPercent={ipo.gmpPercent}
-      gmpUpdatedAt={ipo.gmpUpdatedAt}
-      gmpTrend={ipo.gmpTrend}
-      gmpSeries={ipo.gmpSeries}
-    />
-  );
 }
 
 /** Subscription heat-bar + multiple (x). Null → em dash. */
@@ -142,7 +128,7 @@ export function IPOListTable({
       <h2 className="text-base font-semibold text-foreground">{title}</h2>
 
       {/* Desktop live table (spec H2): Status · Company | Price band | Open |
-          Close | Subscription | GMP — the persona's #1 data. No row tints. */}
+          Close | Subscription — the persona's #1 data. No row tints. */}
       <div className="relative">
       {/* Right-edge shadow — dark gradient reads as 'more columns →' (R29 #1) */}
       <div className="pointer-events-none absolute inset-y-0 right-0 z-30 w-8 rounded-r-md bg-gradient-to-l from-black/25 via-black/[0.06] to-transparent md:hidden" />
@@ -151,16 +137,11 @@ export function IPOListTable({
           <TableHeader>
             {/* Quiet Screener/Levels header — unified light surface (R16 #1) */}
             <TableRow className="border-0 border-b border-border bg-gray-50 hover:bg-gray-50 [&>th]:text-[11px] [&>th]:font-medium [&>th]:uppercase [&>th]:tracking-wider [&>th]:text-gray-500">
-              {/* Lead the mobile scroll with Price band — ALWAYS populated (GMP
-                  is em-dash for many rows, which read as an empty leading column).
-                  GMP/Sub follow (R35 #2). */}
+              {/* Lead the mobile scroll with Price band — ALWAYS populated; Sub follows (R35 #2). */}
               <TableHead scope="col" className="sticky left-0 z-20 border-r bg-gray-50 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">Company</TableHead>
               <TableHead scope="col" className="hidden whitespace-nowrap md:table-cell">Status</TableHead>
               <TableHead scope="col" className="whitespace-nowrap text-right">
                 Price band
-              </TableHead>
-              <TableHead scope="col" className="whitespace-nowrap text-right">
-                GMP
               </TableHead>
               <TableHead scope="col" className="whitespace-nowrap text-right">
                 Sub.
@@ -200,9 +181,6 @@ export function IPOListTable({
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-right tabular-nums">
                   {formatPriceBand(ipo.priceMin, ipo.issuePrice)}
-                </TableCell>
-                <TableCell className="whitespace-nowrap text-right">
-                  {gmpCell(ipo)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-right">
                   {subscriptionCell(ipo.totalSubscription)}

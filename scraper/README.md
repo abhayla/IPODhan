@@ -235,7 +235,7 @@ When multiple scrapers provide conflicting data, the consolidation service uses 
 | **NSE** | 90 | Primary exchange (most reliable) |
 | **BSE** | 85 | Secondary exchange |
 | **Moneycontrol** | 75 | Reliable third-party aggregator |
-| **Chittorgarh** | 70 | GMP data specialist |
+| **Chittorgarh** | 70 | Third-party aggregator |
 | **API Fallback** | 50 | External API (last resort) |
 
 ### Field-Specific Priority Rules
@@ -444,7 +444,7 @@ history.
   08:30, 11:00, 14:00, 17:30 — and runs discovery once the most recent slot has
   passed since the last run (catch-up-safe: a missed slot due to a down process or a
   slow prior cycle still fires on the next wake).
-- **Live numbers (GMP/subscription) for OPEN IPOs:** run on every wake inside
+- **Live numbers (subscription) for OPEN IPOs:** run on every wake inside
   10:00-17:00 IST.
 - **Aggregator sources:** run once daily.
 - **Closed/listed IPOs:** excluded from the live-numbers hot path — quiet outside

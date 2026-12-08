@@ -67,6 +67,10 @@ on:
         type: choice
         options: [manual, window]
         default: manual
+      allow_unmerged:
+        description: 'Deploy a sha that is NOT on origin/main (deliberate hotfix only; fires a Notifier P2 naming the sha). Refused with mode=window.'
+        type: boolean
+        default: false
 
 # One in-flight deploy per SLOT. There is no automatic trigger any more, so
 # every event reaching this workflow is a workflow_dispatch and `inputs.slot`
@@ -387,6 +391,10 @@ jobs:
         shell: bash
         env:
           DEPLOY_REF: ${{ inputs.ref }}
+          # deploy-linux.sh's lineage gate (G-I, #194) refuses a sha that is not on
+          # origin/main unless ALLOW_UNMERGED_DEPLOY=1; that escape hatch was reachable
+          # only from a shell on the box. A window dispatch can never set it.
+          ALLOW_UNMERGED_DEPLOY: ${{ (inputs.allow_unmerged && inputs.mode != 'window') && '1' || '0' }}
         run: |
           set -euo pipefail
           # T-324: tee the deploy log to a run-scoped file so a later

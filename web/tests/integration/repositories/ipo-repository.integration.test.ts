@@ -101,7 +101,11 @@ describe('IPORepository Integration Tests', () => {
       expect(result?.financialData).toBeDefined();
       expect(result?.documents).toBeDefined();
       expect(result?.subscriptions).toBeDefined();
-      expect(result?.gmpRecords).toBeDefined();
+      // OD-172: no GMP relation reaches the IPO read
+      expect(result).not.toHaveProperty('gmpRecords');
+      for (const retired of ['gmpPrice', 'gmpPercentageHistorical', 'gmpUpdatedAtHistorical']) {
+        expect(result).not.toHaveProperty(retired);
+      }
     });
   });
 

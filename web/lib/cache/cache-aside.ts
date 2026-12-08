@@ -101,21 +101,6 @@ export async function cacheAsideSubscription<T>(
 }
 
 /**
- * Cache-aside for GMP history by IPO slug
- *
- * @param slug - IPO slug
- * @param fetchFn - Function to fetch GMP history
- * @returns Cached or freshly fetched GMP history
- */
-export async function cacheAsideGMP<T>(
-  slug: string,
-  fetchFn: () => Promise<T>
-): Promise<T> {
-  const cacheKey = `ipo:gmp:${slug}`;
-  return cacheAside(cacheKey, CACHE_TTL.GMP_HISTORY, fetchFn);
-}
-
-/**
  * Cache-aside for sector list
  *
  * @param fetchFn - Function to fetch sector list

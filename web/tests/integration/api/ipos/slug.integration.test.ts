@@ -8,7 +8,7 @@
  * - AC1: GET /api/ipos/[slug] endpoint implemented
  * - AC2: Returns full IPO object with relations
  * - AC3: Includes latest subscription data
- * - AC4: Includes 7-day GMP history
+ * - AC4: Carries no GMP history or retired GMP field (OD-172)
  * - AC5: Includes financial data (3-year trends)
  * - AC6: Includes peer comparison data
  * - AC7: Includes documents (DRHP, RHP, Prospectus)
@@ -24,7 +24,6 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import {
   ipos,
   subscriptions,
-  gmpRecords,
   financialData,
   documents,
   listingPerformance,
@@ -110,7 +109,6 @@ async function cleanupTestData() {
     // Delete related data first (foreign key constraints)
     if (testIpoId) {
       await db.delete(subscriptions).where(eq(subscriptions.ipoId, testIpoId));
-      await db.delete(gmpRecords).where(eq(gmpRecords.ipoId, testIpoId));
       await db.delete(financialData).where(eq(financialData.ipoId, testIpoId));
       await db.delete(documents).where(eq(documents.ipoId, testIpoId));
       await db
@@ -201,38 +199,6 @@ async function seedTestData() {
         niiSubscription: '4.20',
         retailSubscription: '5.50',
         totalSubscription: '4.20',
-      },
-    ]);
-
-    // Insert GMP records (last 7 days)
-    const today = new Date();
-    await db.insert(gmpRecords).values([
-      {
-        ipoId: testIpoId,
-        timestamp: new Date(today.getTime() - 1 * 24 * 60 * 60 * 1000), // 1 day ago
-        gmp: 45,
-        expectedListingPrice: 435,
-        subjectRate: 5,
-        kostakRate: 6,
-        source: 'Market Source',
-      },
-      {
-        ipoId: testIpoId,
-        timestamp: new Date(today.getTime() - 2 * 24 * 60 * 60 * 1000), // 2 days ago
-        gmp: 42,
-        expectedListingPrice: 432,
-        subjectRate: 4,
-        kostakRate: 5,
-        source: 'Market Source',
-      },
-      {
-        ipoId: testIpoId,
-        timestamp: new Date(today.getTime() - 8 * 24 * 60 * 60 * 1000), // 8 days ago (should be filtered)
-        gmp: 30,
-        expectedListingPrice: 420,
-        subjectRate: 3,
-        kostakRate: 4,
-        source: 'Market Source',
       },
     ]);
 
@@ -352,7 +318,6 @@ describe('GET /api/ipos/[slug] Integration Tests', () => {
       expect(data).toHaveProperty('financialData');
       expect(data).toHaveProperty('documents');
       expect(data).toHaveProperty('subscriptions');
-      expect(data).toHaveProperty('gmpRecords');
       expect(data).toHaveProperty('listingPerformance');
       expect(data).toHaveProperty('peerCompanies');
       expect(data).toHaveProperty('peers');
@@ -401,41 +366,22 @@ describe('GET /api/ipos/[slug] Integration Tests', () => {
     });
   });
 
-  describe('AC4: Includes 7-day GMP History', () => {
-    it('should include GMP records from last 7 days', async () => {
+  describe('AC4: No GMP in the detail response (OD-172)', () => {
+    it('should carry no GMP history and no retired GMP field', async () => {
       const request = createMockRequest(testIPO.slug);
       const response = await GET(request, {
         params: Promise.resolve({ slug: testIPO.slug }),
       });
-      const data: IPODetailResponse = await response.json();
 
-      expect(data.gmpRecords).toBeInstanceOf(Array);
-      expect(data.gmpRecords.length).toBeGreaterThan(0);
+      expect(response.status).toBe(200);
+      const data = await response.json();
 
-      // Check that all GMP records are from last 7 days
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-      data.gmpRecords.forEach((record) => {
-        const recordDate = new Date(record.timestamp);
-        expect(recordDate.getTime()).toBeGreaterThanOrEqual(
-          sevenDaysAgo.getTime()
-        );
-      });
-    });
-
-    it('should include GMP details', async () => {
-      const request = createMockRequest(testIPO.slug);
-      const response = await GET(request, {
-        params: Promise.resolve({ slug: testIPO.slug }),
-      });
-      const data: IPODetailResponse = await response.json();
-
-      const gmpRecord = data.gmpRecords[0];
-      expect(gmpRecord).toHaveProperty('gmp');
-      expect(gmpRecord).toHaveProperty('expectedListingPrice');
-      expect(gmpRecord).toHaveProperty('subjectRate');
-      expect(gmpRecord).toHaveProperty('kostakRate');
+      // The route spreads every unnamed relation into data.ipo, so a returning
+      // gmpRecords relation would land there, not at the top level.
+      expect(data).not.toHaveProperty('gmpRecords');
+      for (const retired of ['gmpRecords', 'gmpPrice', 'gmpPercentageHistorical', 'gmpUpdatedAtHistorical']) {
+        expect(data.ipo).not.toHaveProperty(retired);
+      }
     });
   });
 

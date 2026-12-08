@@ -77,7 +77,6 @@ test.describe('Admin Cache Statistics Display', () => {
     const cacheTypes = [
       /ipo.*cache/i,
       /protection.*cache/i,
-      /gmp.*cache/i,
       /subscription.*cache/i,
     ];
 

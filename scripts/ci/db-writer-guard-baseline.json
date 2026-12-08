@@ -74,10 +74,6 @@
       "reason": "Retype tool running raw UPDATE documents SET via db.execute; no prod refusal. Migration to openRepairDb tracked in #1384."
     },
     {
-      "file": "scraper/src/scripts/run-migration.ts",
-      "reason": "Legacy hand-run DDL (ALTER TABLE / CREATE INDEX) predating drizzle migrations; likely dead, delete-or-guard decision pending. Migration to openRepairDb tracked in #1384."
-    },
-    {
       "file": "scraper/src/scripts/scrape-coolcaps.ts",
       "reason": "One-off scrape for a single IPO with db.update()/db.insert(); likely dead, delete-or-guard decision pending. Migration to openRepairDb tracked in #1384."
     },

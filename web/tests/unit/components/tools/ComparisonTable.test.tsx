@@ -31,7 +31,6 @@ const mockComparisonData: IPOComparison[] = [
       retail: 1.8,
       total: 2.4,
     },
-    gmp: 50,
     financials: {
       peRatio: 25.5,
       roe: 18.5,
@@ -53,7 +52,6 @@ const mockComparisonData: IPOComparison[] = [
       retail: null,
       total: null,
     },
-    gmp: 75,
     financials: {
       peRatio: 18.2,
       roe: 22.3,
@@ -75,7 +73,6 @@ const mockComparisonData: IPOComparison[] = [
       retail: 2.2,
       total: 2.9,
     },
-    gmp: 30,
     financials: {
       peRatio: 30.1,
       roe: 15.8,
@@ -198,20 +195,6 @@ describe('ComparisonTable Component', () => {
     expect(bestRatingCell?.className).toContain('bg-green');
   });
 
-  it('should highlight best GMP value', () => {
-    const { container } = render(
-      <ComparisonTable comparisonData={mockComparisonData} />
-    );
-
-    // Beta Finance has highest GMP (75)
-    const cells = container.querySelectorAll('td');
-    const gmpCell = Array.from(cells).find(
-      (cell) => cell.textContent?.includes('₹75') && cell.className.includes('bg-green')
-    );
-
-    expect(gmpCell).toBeDefined();
-  });
-
   it('should highlight best ROE value', () => {
     const { container } = render(
       <ComparisonTable comparisonData={mockComparisonData} />
@@ -244,7 +227,7 @@ describe('ComparisonTable Component', () => {
     render(<ComparisonTable comparisonData={mockComparisonData} />);
 
     // Check for all metric labels. Some short labels (Price Range, Lot Size,
-    // Current GMP, P/E Ratio) are reused verbatim by the mobile stacked-card
+    // P/E Ratio) are reused verbatim by the mobile stacked-card
     // view alongside the desktop table, so they match twice in jsdom — the
     // rest are desktop-table-only full names and still match once.
     expect(screen.getAllByText('Price Range').length).toBeGreaterThan(0);
@@ -253,7 +236,7 @@ describe('ComparisonTable Component', () => {
     expect(screen.getByText('NII Subscription')).toBeInTheDocument();
     expect(screen.getByText('Retail Subscription')).toBeInTheDocument();
     expect(screen.getByText('Total Subscription')).toBeInTheDocument();
-    expect(screen.getAllByText('Current GMP').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/GMP|grey market/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('P/E Ratio').length).toBeGreaterThan(0);
     expect(screen.getByText('Return on Equity (ROE)')).toBeInTheDocument();
     expect(screen.getByText('Revenue Growth (CAGR)')).toBeInTheDocument();

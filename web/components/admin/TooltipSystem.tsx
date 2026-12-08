@@ -457,27 +457,6 @@ export const adminTooltips: Record<string, Record<string, TooltipContent>> = {
       ],
     },
   },
-  gmpRecords: {
-    gmpPrice: {
-      summary: 'Grey Market Premium - unofficial pre-listing premium',
-      details: 'Indicates expected listing gain based on unofficial grey market trading. Not regulated by SEBI.',
-      examples: [
-        'Issue Price ₹100, GMP ₹20 → Expected listing ₹120 (+20%)',
-        'Negative GMP indicates expected listing loss',
-      ],
-      bestPractices: [
-        'GMP is indicative, not guaranteed',
-        'High GMP may lead to profit booking on listing',
-        'Use as one of many decision factors',
-      ],
-      learnMore: [
-        {
-          title: 'Understanding Grey Market Premium',
-          url: 'https://www.moneycontrol.com/news/business/ipo/what-is-grey-market-premium-gmp-in-ipos-2345678.html',
-        },
-      ],
-    },
-  },
   documents: {
     documentType: {
       summary: 'Type of IPO document',

@@ -165,7 +165,7 @@ export async function GET(
 
     // Transform to API response format
     // Extract IPO data without relations for the ipo field
-    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, gmpRecords: ______, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
+    const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
     const response: IPODetailResponse = {
       ipo: {
@@ -177,7 +177,6 @@ export async function GET(
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      gmpRecords: ipoWithRelations.gmpRecords || [],
       listingPerformance: ipoWithRelations.listingPerformance ?? null,
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
@@ -199,7 +198,6 @@ export async function GET(
         hasEnhancedFinancials: !!ipoWithRelations.ipoFinancials, // Story 4.10
         hasIssueDetails: !!ipoWithRelations.ipoDetails, // Story 4.11
         subscriptionCount: ipoWithRelations.subscriptions?.length || 0,
-        gmpCount: ipoWithRelations.gmpRecords?.length || 0,
       },
       'IPO details fetched successfully'
     );

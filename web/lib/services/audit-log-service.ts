@@ -407,8 +407,6 @@ export const AuditActionTypes = {
   PROTECTION_REMOVED: 'Protection Removed',
   BULK_PROTECTION: 'Bulk Protection',
   CACHE_CLEARED: 'Cache Cleared',
-  GMP_ADDED: 'GMP Added',
-  GMP_UPDATED: 'GMP Updated',
   SUBSCRIPTION_UPDATED: 'Subscription Updated',
   CONFLICT_RESOLVED: 'Conflict Resolved',
   LOGIN: 'Admin Login',

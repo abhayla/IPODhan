@@ -1,4 +1,4 @@
-import type { IPORepository, SubscriptionRepository, GMPRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, GMPRecordInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
+import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
@@ -1360,7 +1360,7 @@ export async function clearIpoColumnsForRereadAnswer(
 // The canonical company-name normalizer now lives in the shared package so the
 // JS path (here) and the SQL path (ipo-repository) share ONE definition and stay
 // in lock-step (A3 / #6 #8 #16). Imported for local use in upsertIPO AND
-// re-exported for existing callers (e.g. the GMP orchestrator).
+// re-exported for existing callers.
 import { normalizeCompanyNameForMatching, rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { stripIdentityNameDecoration, stripIdentitySlugSuffix } from '@ipodhan/shared/utils/identity-decoration';
 import {
@@ -2841,18 +2841,6 @@ export async function createSubscriptionSnapshot(
   return result;
 }
 
-/**
- * Create GMP (Grey Market Premium) record with retry logic
- * @param gmpRepository - GMP repository instance
- * @param ipoId - IPO ID to associate GMP record with
- * @param gmp - GMP value in rupees
- * @param timestamp - Optional timestamp (defaults to now)
- * @param gmpPercentage - GMP as % of issue price (from the source); stored only
- *   when finite, else null (B1/G11). We persist the source's own figure rather
- *   than recomputing from issue_price — InvestorGain supplies it directly, so it
- *   never diverges from the gmp it reported and needs no extra IPO read.
- * @returns GMP record ID on success
- */
 /** A demand-graph data point as produced by extractDemandGraphData() (NSE/BSE). */
 export interface ScrapedDemandPoint {
   pricePoint: number | null;
@@ -2909,59 +2897,6 @@ export async function createDemandGraphSnapshot(
     evidence: { points: rows.length, exchange: rows[0].exchange ?? null },
   });
   return rows.length;
-}
-
-export async function createGMPRecord(
-  gmpRepository: GMPRepository,
-  ipoId: string,
-  gmp: number,
-  timestamp: Date = new Date(),
-  gmpPercentage?: number | null
-): Promise<string> {
-  const startTime = Date.now();
-
-  logger.debug({ ipoId, gmp, timestamp }, 'Creating GMP record');
-
-  const result = await retryWithBackoff(
-    async () => {
-      const pct =
-        gmpPercentage != null && Number.isFinite(gmpPercentage)
-          ? Math.round(gmpPercentage * 100) / 100 // 2dp number (column is numeric, mode:'number')
-          : null;
-      const gmpData: GMPRecordInsert = {
-        ipoId,
-        // gmp_records.gmp is numeric(10,2) (B2 applied to prod) — store the value
-        // as-is; Postgres rounds to 2dp. No Math.round (it truncated fractional GMP).
-        gmp,
-        gmpPercentage: pct,
-        timestamp,
-        source: 'INVESTORGAIN_GMP',
-      };
-
-      const gmpRecord = await gmpRepository.create(gmpData);
-      return gmpRecord.id;
-    },
-    `Create GMP record for IPO: ${ipoId}`
-  );
-
-  const duration = Date.now() - startTime;
-  logger.info(
-    { ipoId, gmpRecordId: result, gmp, duration },
-    'GMP record created successfully'
-  );
-
-  // S-02 hook — H2 (the GMP write) and F3 (InvestorGain is the only GMP source,
-  // so a GMP landing IS the InvestorGain cross-verification touching this IPO).
-  await recordLiveStep(ipoId, 'H2', {
-    source: 'INVESTORGAIN_GMP',
-    evidence: { gmpRecordId: result, gmp, gmpPercentage, timestamp },
-  });
-  await recordLiveStep(ipoId, 'F3', {
-    source: 'INVESTORGAIN_GMP',
-    evidence: { matchedBy: 'gmp record', gmp },
-  });
-
-  return result;
 }
 
 /**

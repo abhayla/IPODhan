@@ -219,33 +219,21 @@ describe('terminal ipo_status consolidation guard (W-60)', () => {
     expect(field?.conflictReason).not.toBe('TERMINAL_STATUS_KEPT');
   });
 
-  it('leaves a non-status field untouched by the terminal-status guard (newest-wins still works)', async () => {
-    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
-      {
-        ipoId: 'terminal-status-ipo',
-        tableName: 'ipos',
-        fieldName: 'gmpPrice',
-        source: 'NSE',
-        value: '5',
-        confidence: 95,
-        dataLineage: null,
-        previousValue: null,
-        previousSource: null,
-        updatedAt: new Date('2026-08-20T10:00:00Z'),
-        createdAt: new Date(),
-      },
-    ]);
+  it('leaves a non-status field untouched by the terminal-status guard (a fresh value still lands)', async () => {
+    // OD-172: this used gmpPrice (a time-based field) before the GMP matrix entries were
+    // removed. lotSize with no stored value keeps the point: the guard only touches `status`.
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([]);
 
     const result = await service.consolidateIPOData({
       ipoId: 'terminal-status-ipo',
       tableName: 'ipos',
-      incomingData: { gmpPrice: 8 },
+      incomingData: { lotSize: 8 },
       source: 'NSE',
       confidence: 95,
-      scrapedAt: new Date('2026-08-20T11:00:00Z'), // newer -> TIME_BASED_PRIORITY wins
+      scrapedAt: new Date('2026-08-20T11:00:00Z'),
     });
 
-    const field = result.fieldResults.find((f) => f.fieldName === 'gmpPrice');
+    const field = result.fieldResults.find((f) => f.fieldName === 'lotSize');
     expect(field?.chosenSource).toBe('NSE');
     expect(field?.finalValue).toBe(8);
     expect(field?.conflictReason).not.toBe('TERMINAL_STATUS_KEPT');

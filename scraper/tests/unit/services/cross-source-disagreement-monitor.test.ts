@@ -5,8 +5,8 @@
  * rows (written by `data-consolidation-service.ts`) for OPEN IPOs -- an
  * admin had to know to go look. `checkCrossSourceDisagreements` (which does
  * not exist pre-fix) closes that: it queries unresolved conflicts for OPEN
- * IPOs restricted to price band / dates / GMP, and pages P1 for a HIGH-value
- * field (price band or dates) or a single aggregated P2 for GMP. These tests
+ * IPOs restricted to price band / dates (GMP retired, OD-172), and pages P1
+ * for a HIGH-value field or a single aggregated P2 for any other. These tests
  * fail against a codebase with no such module, and prove the empty-data path
  * (zero OPEN IPOs, or zero conflict rows) never alerts.
  */
@@ -185,15 +185,18 @@ describe('checkCrossSourceDisagreements', () => {
     expect(body.dedupeKey).toMatch(/2026-09-16$/);
   });
 
-  it('aggregates GMP (non-HIGH-value) disagreements into a single P2 notifyOwner call', async () => {
+  it('aggregates non-HIGH-value disagreements into a single P2 notifyOwner call', async () => {
+    // No compared field is non-HIGH-value since OD-172 removed the GMP fields;
+    // the rows below stand in for any future one (the mock db does not apply
+    // the COMPARED_FIELDS filter).
     const db = makeDb(
       [
         { id: 'ipo-1', companyName: 'Acme Ltd' },
         { id: 'ipo-2', companyName: 'Beta Ltd' },
       ],
       [
-        { ipoId: 'ipo-1', fieldName: 'gmpPrice', source1: 'INVESTORGAIN_GMP', value1: '50', source2: 'CHITTORGARH', value2: '65' },
-        { ipoId: 'ipo-2', fieldName: 'gmpPercentage', source1: 'INVESTORGAIN_GMP', value1: '10', source2: 'CHITTORGARH', value2: '18' },
+        { ipoId: 'ipo-1', fieldName: 'lotSize', source1: 'NSE', value1: '50', source2: 'CHITTORGARH', value2: '65' },
+        { ipoId: 'ipo-2', fieldName: 'faceValue', source1: 'BSE', value1: '10', source2: 'CHITTORGARH', value2: '1' },
       ]
     );
 
@@ -201,7 +204,7 @@ describe('checkCrossSourceDisagreements', () => {
 
     expect(report.otherCount).toBe(2);
     expect(report.highValueCount).toBe(0);
-    // ONE aggregated call for both GMP conflicts, not two separate pages.
+    // ONE aggregated call for both conflicts, not two separate pages.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0];
     const body = JSON.parse(init.body);
@@ -302,8 +305,11 @@ describe('checkCrossSourceDisagreements', () => {
     expect([...HIGH_VALUE_FIELDS].sort()).toEqual(
       ['closeDate', 'openDate', 'priceRangeMax', 'priceRangeMin'].sort()
     );
-    expect(HIGH_VALUE_FIELDS.has('gmpPrice')).toBe(false);
-    expect(HIGH_VALUE_FIELDS.has('gmpPercentage')).toBe(false);
+  });
+
+  it('OD-172: compares no GMP field (GMP collection is retired)', () => {
+    expect(COMPARED_FIELDS.filter((f) => /gmp/i.test(f))).toEqual([]);
+    expect([...COMPARED_FIELDS].sort()).toEqual(['closeDate', 'openDate', 'priceRangeMax', 'priceRangeMin']);
   });
 
   // T-286 (P1-2 defense-in-depth): the conflict query MUST exclude rows where

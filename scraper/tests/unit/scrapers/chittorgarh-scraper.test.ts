@@ -11,17 +11,14 @@
  * Cheerio object, most of them were accidentally "passing" on an empty
  * result rather than exercising the real parsing path.
  *
- * GMP extraction (gmp/gmpPercentage/gmpUpdatedAt/validateGMP) is NOT tested
- * here anymore: the API rewrite intentionally dropped it from this scraper
- * ("GMP data NOT available on list page" - source header comment), the IPO
- * object hardcodes gmp/gmpPercentage/gmpUpdatedAt to undefined, and
- * validateGMP is no longer called from this file at all (GMP is sourced
- * exclusively from investorgain-gmp-orchestrator now). The one remaining
- * GMP test below asserts the fields stay undefined, matching current code.
+ * GMP: OD-172 (SEBI PR No. 76/2026) retired GMP collection. The scraped row
+ * carries no GMP key at all, and the Chittorgarh row schema has none either,
+ * so `validateChittorgarhIPOData` strips any GMP key a future change might add.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { scrapeChittorgarhIPOs, parseListingInfo } from '../../../src/scrapers/chittorgarh-scraper.js';
+import { validateChittorgarhIPOData } from '../../../src/utils/validators.js';
 import * as scraperUtils from '../../../src/utils/scraper-utils.js';
 
 /** Build one Chittorgarh API record with sane defaults, override as needed. */
@@ -76,15 +73,19 @@ describe('chittorgarh-scraper', () => {
       expect(result.errors).toHaveLength(0);
     });
 
-    it('should handle missing GMP data gracefully (GMP is not sourced from Chittorgarh anymore)', async () => {
+    it('OD-172: a scraped row carries no GMP key, and validation strips one if present', async () => {
       mockApiResponse([apiRecord()]);
 
       const result = await scrapeChittorgarhIPOs();
 
       expect(result.ipos).toHaveLength(1);
-      expect(result.ipos[0].gmp).toBeUndefined();
-      expect(result.ipos[0].gmpPercentage).toBeUndefined();
-      expect(result.ipos[0].gmpUpdatedAt).toBeUndefined();
+      expect(Object.keys(result.ipos[0]).filter((k) => /gmp/i.test(k))).toEqual([]);
+
+      const validated = validateChittorgarhIPOData({ ...result.ipos[0], gmp: 120, gmpPercentage: 15, gmpUpdatedAt: '2026-12-01' });
+      expect(validated.success).toBe(true);
+      expect(Object.keys(validated.data!).filter((k) => /gmp/i.test(k))).toEqual([]);
+      // Not vacuous: the row's real fields survive validation.
+      expect(validated.data!.companyName).toBe(result.ipos[0].companyName);
     });
 
     it('should handle an empty report table', async () => {

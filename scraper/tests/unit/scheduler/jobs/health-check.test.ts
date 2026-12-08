@@ -61,12 +61,12 @@ describe('runHealthCheck (T-195 staleness fix)', () => {
 
   it('flips a source to ALERT once its staleness passes its freshness-slo.ts SLO', async () => {
     const now = Date.now();
-    const gmpSlo = FRESHNESS_SLOS.find((s) => s.source === 'INVESTORGAIN_GMP')!;
+    const cgSlo = FRESHNESS_SLOS.find((s) => s.source === 'CHITTORGARH')!;
     const lastSuccessBySource: Record<string, { createdAt: Date }> = {};
     for (const slo of FRESHNESS_SLOS) {
       lastSuccessBySource[slo.source] =
-        slo.source === 'INVESTORGAIN_GMP'
-          ? { createdAt: new Date(now - (gmpSlo.maxStalenessMs + 60_000)) }
+        slo.source === 'CHITTORGARH'
+          ? { createdAt: new Date(now - (cgSlo.maxStalenessMs + 60_000)) }
           : { createdAt: new Date(now - 60_000) };
     }
     const repo = makeRepo(lastSuccessBySource);
@@ -74,7 +74,9 @@ describe('runHealthCheck (T-195 staleness fix)', () => {
 
     const result = await runHealthCheck(redis, repo);
 
-    expect(result.scrapers.investorgainGmp.status).toBe('ALERT');
+    expect(result.scrapers.chittorgarh.status).toBe('ALERT');
+    // OD-172: the retired GMP source is no longer health-checked at all.
+    expect(result.scrapers.investorgainGmp).toBeUndefined();
     expect(result.status).toBe('CRITICAL');
   });
 
@@ -126,9 +128,11 @@ describe('runHealthCheck (T-195 staleness fix)', () => {
 
     // ...and it must not be vacuous: an empty SLO set would make the line above
     // pass while the health check reported nothing at all.
-    expect(expected.length).toBeGreaterThan(3);
+    // OD-172 retired the GMP source, leaving exactly NSE, BSE and Chittorgarh.
+    expect(expected.length).toBeGreaterThanOrEqual(3);
     expect(keys).toContain('nse');
     expect(keys).toContain('bse');
+    expect(keys).toContain('chittorgarh');
   });
 
   it('returns UNKNOWN status without throwing when the repository read fails unexpectedly', async () => {

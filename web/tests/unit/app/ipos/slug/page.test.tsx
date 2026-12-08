@@ -37,20 +37,8 @@ vi.mock('@/components/ipo/IPOHeader', () => ({
   ),
 }));
 
-vi.mock('@/components/ipo/KeyMetricsCards', () => ({
-  KeyMetricsCards: () => <div data-testid="key-metrics-cards">Key Metrics</div>,
-}));
-
 vi.mock('@/components/ipo/InfoSection', () => ({
   InfoSection: () => <div data-testid="info-section">Info Section</div>,
-}));
-
-vi.mock('@/components/ipo/IPODetailTabs', () => ({
-  IPODetailTabs: ({ slug }: { slug: string }) => (
-    <div data-testid="ipo-detail-tabs" data-slug={slug}>
-      Detail Tabs
-    </div>
-  ),
 }));
 
 vi.mock('@/components/layout/Breadcrumbs', () => ({

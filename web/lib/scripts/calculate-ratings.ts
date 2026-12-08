@@ -6,8 +6,14 @@
  * Batch script to calculate and update IPO ratings for all OPEN and CLOSED IPOs.
  * Can be run manually or scheduled to run after scraper updates.
  *
+ * GMP repair (OD-172): `--gmp-repair` recomputes EVERY stored rating, any status, so a
+ * rating or rationale computed while GMP was a factor is replaced. Dry run unless
+ * `--apply` is also passed. Admin-overridden ratings are left alone and listed.
+ *
  * Usage:
  *   npm run calculate-ratings --workspace=web
+ *   npm run calculate-ratings --workspace=web -- --gmp-repair            # dry run
+ *   npm run calculate-ratings --workspace=web -- --gmp-repair --apply
  *   node --loader ts-node/esm lib/scripts/calculate-ratings.ts
  *
  * @module calculate-ratings
@@ -18,12 +24,16 @@ import { db, closePool } from '../db/index';
 import { getRedisClient, closeRedisClient } from '../cache/redis-client';
 import { IPORepository } from '../repositories/ipo-repository';
 import { SubscriptionRepository } from '../repositories/subscription-repository';
-import { GMPRepository } from '../repositories/gmp-repository';
 import { FinancialDataRepository } from '../repositories/financial-data-repository';
 import { calculateIPORating } from '../services/rating-service';
 import { logger } from '../logger';
+import type { IPO } from '../db/types';
 import * as schema from '@ipodhan/shared/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, isNotNull } from 'drizzle-orm';
+
+// A stored rationale still naming grey market premium was computed with the retired factor.
+export const GMP_RATIONALE_PATTERN = /\bgmp\b|grey market/i;
+import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
 // ==================== TYPES ====================
 
@@ -44,8 +54,12 @@ const SCRIPT_CONFIG = {
   batchSize: 10,
   // Enable verbose logging
   verbose: process.argv.includes('--verbose') || process.argv.includes('-v'),
-  // Dry run mode (don't update database)
-  dryRun: process.argv.includes('--dry-run'),
+  // OD-172 repair: recompute every stored rating of any status
+  gmpRepair: process.argv.includes('--gmp-repair'),
+  // Dry run mode (don't update database). A repair is a dry run unless --apply is given.
+  dryRun:
+    process.argv.includes('--dry-run') ||
+    (process.argv.includes('--gmp-repair') && !process.argv.includes('--apply')),
   // Specific IPO slug to process (optional)
   targetSlug: process.argv.find((arg) => arg.startsWith('--slug='))?.split('=')[1],
 };
@@ -104,11 +118,10 @@ function formatDuration(ms: number): string {
  * Calculate rating for a single IPO
  */
 async function calculateRatingForIPO(
-  ipo: typeof schema.ipos.$inferSelect,
+  ipo: IPO,
   repositories: {
     ipoRepo: IPORepository;
     subscriptionRepo: SubscriptionRepository;
-    gmpRepo: GMPRepository;
     financialRepo: FinancialDataRepository;
   }
 ): Promise<{ success: boolean; updated: boolean; reason?: string }> {
@@ -117,15 +130,17 @@ async function calculateRatingForIPO(
 
     // Check if rating override is set (skip if true)
     if (ipo.ratingOverride === true) {
+      if (SCRIPT_CONFIG.gmpRepair && GMP_RATIONALE_PATTERN.test(ipo.ratingRationale ?? '')) {
+        log(`  Admin-overridden rating still cites GMP, left for the admin: ${ipo.slug}`, 'warn');
+      }
       logVerbose('  Skipped: Rating override is set');
       return { success: true, updated: false, reason: 'Rating override enabled' };
     }
 
     // Fetch all required data for rating calculation
-    const [latestSubscription, gmpRecords, financialData, peerCompanies] =
+    const [latestSubscription, financialData, peerCompanies] =
       await Promise.all([
         repositories.subscriptionRepo.findLatest(ipo.id),
-        repositories.gmpRepo.findByIPO({ ipoId: ipo.id, limit: 7 }),
         repositories.financialRepo.findByIPO(ipo.id),
         // Fetch peer companies from database
         db
@@ -136,7 +151,6 @@ async function calculateRatingForIPO(
 
     logVerbose(
       `  Data: Subscription=${latestSubscription ? 'Yes' : 'No'}, ` +
-        `GMP=${gmpRecords.length} records, ` +
         `Financials=${financialData ? 'Yes' : 'No'}, ` +
         `Peers=${peerCompanies.length}`
     );
@@ -145,14 +159,13 @@ async function calculateRatingForIPO(
     const result = calculateIPORating(
       ipo,
       latestSubscription,
-      gmpRecords,
       peerCompanies,
       financialData
     );
 
     logVerbose(
       `  Rating: ${result.rating !== null ? result.rating.toFixed(1) : 'N/A'} ` +
-        `(${result.availableFactors.length}/5 factors)`
+        `(${result.availableFactors.length}/4 factors)`
     );
     logVerbose(`  Rationale: ${result.rationale}`);
 
@@ -203,7 +216,7 @@ async function main() {
   try {
     log('=== IPO Rating Calculation Script ===');
     log(`Mode: ${SCRIPT_CONFIG.dryRun ? 'DRY RUN' : 'LIVE'}`);
-    log(`Target Statuses: ${SCRIPT_CONFIG.targetStatuses.join(', ')}`);
+    log(`Target Statuses: ${SCRIPT_CONFIG.gmpRepair ? 'ALL with a stored rating (--gmp-repair)' : SCRIPT_CONFIG.targetStatuses.join(', ')}`);
     if (SCRIPT_CONFIG.targetSlug) {
       log(`Target Slug: ${SCRIPT_CONFIG.targetSlug}`);
     }
@@ -213,13 +226,12 @@ async function main() {
     const redis = getRedisClient();
     const ipoRepo = new IPORepository(db, redis);
     const subscriptionRepo = new SubscriptionRepository(db, redis);
-    const gmpRepo = new GMPRepository(db, redis);
     const financialRepo = new FinancialDataRepository(db, redis);
 
-    const repositories = { ipoRepo, subscriptionRepo, gmpRepo, financialRepo };
+    const repositories = { ipoRepo, subscriptionRepo, financialRepo };
 
     // Fetch IPOs to process
-    let iposToProcess: (typeof schema.ipos.$inferSelect)[];
+    let iposToProcess: IPO[];
 
     if (SCRIPT_CONFIG.targetSlug) {
       // Process specific IPO by slug
@@ -229,11 +241,19 @@ async function main() {
         throw new Error(`IPO not found: ${SCRIPT_CONFIG.targetSlug}`);
       }
       iposToProcess = [ipoData];
+    } else if (SCRIPT_CONFIG.gmpRepair) {
+      log('GMP repair: fetching every IPO with a stored rating, any status...');
+      iposToProcess = await db
+        .select(PUBLIC_IPO_COLUMNS)
+        .from(schema.ipos)
+        .where(isNotNull(schema.ipos.rating));
+      const citing = iposToProcess.filter((ipo) => GMP_RATIONALE_PATTERN.test(ipo.ratingRationale ?? ''));
+      log(`Stored rationales citing GMP: ${citing.length}${citing.length ? ` (${citing.slice(0, 10).map((i) => i.slug).join(', ')}${citing.length > 10 ? ', ...' : ''})` : ''}`);
     } else {
       // Process all IPOs with target statuses
       log(`Fetching IPOs with status: ${SCRIPT_CONFIG.targetStatuses.join(', ')}...`);
       iposToProcess = await db
-        .select()
+        .select(PUBLIC_IPO_COLUMNS)
         .from(schema.ipos)
         .where(inArray(schema.ipos.status, [...SCRIPT_CONFIG.targetStatuses]));
     }

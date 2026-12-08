@@ -62,7 +62,6 @@ A fixture file:
     "subscriptionQIB": null,
     "subscriptionNII": null,
     "subscriptionRetail": null,
-    "gmp": null,
     "listingPrice": null,
     "listingGainPct": null,
     "registrar": "Link Intime India Pvt. Ltd.",

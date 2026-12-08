@@ -2358,6 +2358,16 @@
       "area": "extract_filing.py / filing-persister.ts (no reader)",
       "title": "20 printed DRHP fields have no reader anywhere (issuer address, city, state, pincode; maximum retail and employee bid; bid hours; RoE, total assets, reserves, borrowings, debt-to-equity; BRLM contact details; registrar address; offering type), and the issuer phone, email, name and exchanges map only to other columns",
       "detail": "Measured 2026-10-03 (owner offer-document test session, skill offer-document-staging-test): NSE DRHP d88fad44 (SEBI, 614 pages) on ipodhan_staging, read-only, plus extract_filing.py at the staging sha 86869ea2 run on the same PDF on the laptop (no DB). Ground truth: 164 manifest DOC fields read from the PDF, 100 printed, 64 not printed; staging recorded 6 from this document (all correct), 94 printed fields missed. Code trace (class A 42 incl. child-table fields, class C 5) found no extractor or persister path for these fields; the issuer contact block maps only to compliance_officer_* (filing-persister.ts:1997-1999), read_cover_company_name (extract_filing.py:1138) is used only as a check, and the listing-sentence reader feeds ipos.listing_exchanges but not ipo_details.exchanges. Extends F-225 (no extractor code for most RHP cover/business fields)."
+    },
+    {
+      "id": "F-247",
+      "sev": "MAJOR",
+      "area": "regulatory / GMP",
+      "phase1": false,
+      "status": "FIXED",
+      "title": "SEBI advisory PR No. 76/2026 (23 Nov 2026) asks registered intermediaries and market participants to stop publishing grey market premium (GMP) figures for upcoming IPOs",
+      "detail": "Source: sebi.gov.in press release 'Advisory Regarding Unregulated Pre-listing Premium often called as Grey Market Premium (GMP) for Upcoming Initial Public Offers (IPOs)', PR No. 76/2026, dated 23 Nov 2026 (title, number and date read from sebi.gov.in on 2026-12-06; the page served no body text). Body as reported by Business Standard, MediaNama, TaxGuru and corplawupdates.in: an advisory, not a formal ban; registered intermediaries and market participants are asked to refrain from publishing or circulating GMP figures on websites, digital platforms, email, SMS and social media, because GMP is unofficial, unverified and unregulated; investors are told not to treat GMP as a guide to listing price or returns. Bearing on IPODhan: the site exists to send readers to the affiliate links of PIFS, a Zerodha Authorised Person (a registered intermediary), and before OD-172 it published GMP on IPO pages, listings, the compare tool and in SEO titles, and used GMP as an IPO-score input and a recommendation reason.",
+      "fix_in": "OD-172; §2.1 job table; §1 rows 164–166"
     }
   ],
   "false_assertions": [

@@ -17,7 +17,6 @@ export const CACHE_TTL = {
   IPO_LIST: 300, // 5 minutes
   IPO_DETAIL: 900, // 15 minutes
   IPO_SUBSCRIPTION: 600, // 10 minutes
-  GMP_HISTORY: 1800, // 30 minutes
   SECTORS: 3600, // 1 hour
   REGISTRARS: 86400, // 24 hours
 } as const;

@@ -14,7 +14,6 @@ import * as schema from '@ipodhan/shared/db/schema';
 const WRITABLE: Record<string, PgTable> = {
   ipos: schema.ipos,
   subscriptions: schema.subscriptions,
-  gmpRecords: schema.gmpRecords,
   financialData: schema.financialData,
   documents: schema.documents,
   listingPerformance: schema.listingPerformance,

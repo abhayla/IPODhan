@@ -5,7 +5,7 @@
  * - Old: Static HTML tables with Cheerio parsing
  * - New: React/Next.js app with API-based data loading
  * - API Endpoint: https://webnodejs.chittorgarh.com/cloud/report/data-read/82/...
- * - GMP Data: NOT available on list page (would require detail page scraping)
+ * - GMP: never collected (OD-172, SEBI PR No. 76/2026 — IPODhan publishes no GMP)
  */
 
 import logger from '../utils/logger.js';
@@ -368,7 +368,7 @@ export async function fetchChittorgarhAPI(
 
 /**
  * Scrape IPO data from Chittorgarh API
- * Note: GMP data is NOT available on the list API (requires detail page scraping)
+ * GMP is never collected (OD-172); the row schema carries no GMP field.
  */
 export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult> {
   const result: ChittorgarhScraperResult = {
@@ -519,11 +519,6 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
           status,
           leadManagers: leadManager ? [leadManager] : undefined,
           dataSource: 'CHITTORGARH',
-          // NOTE: GMP data NOT available on list API
-          // Would require scraping individual IPO detail pages
-          gmp: undefined,
-          gmpPercentage: undefined,
-          gmpUpdatedAt: undefined,
         };
 
         result.ipos.push(ipo);

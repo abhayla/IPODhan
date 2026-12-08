@@ -346,6 +346,14 @@ jobs:
           node --test scripts/tests/check-redis-client-factories.test.mjs
           node scripts/ci/check-redis-client-factories.mjs
 
+      # OD-172 (SEBI PR No. 76/2026, F-247): IPODhan publishes no grey market premium.
+      # Refuses any GMP reference in web/app, web/components, web/lib (outside lib/db)
+      # or middleware; the live half is audit-prod's no_public_gmp check.
+      - name: No public GMP (OD-172)
+        run: |
+          node --test scripts/tests/check-no-public-gmp.test.mjs scripts/tests/no-public-gmp.test.mjs
+          node scripts/ci/check-no-public-gmp.mjs
+
       - name: E2E env shape (#504, #81 — DB env + webServer gating)
         # #504: ci.yml's "Run E2E tests" step must carry DATABASE_URL (mirrors the
         # integration step) or its webServer boots with no DB and both its passes

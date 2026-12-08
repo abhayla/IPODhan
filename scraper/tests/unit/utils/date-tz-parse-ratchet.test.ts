@@ -22,7 +22,7 @@
  * matched the const/let-BOUND form (`const d = new Date(x); ...; d.toISOString()`)
  * and stayed GREEN on the INLINE form with no intermediate binding
  * (`return new Date(cells[0]).toISOString()` — exactly the shape at
- * backfill-gmp-historical.ts:193). INLINE_RISKY_CHAIN below closes that gap:
+ * the retired GMP backfill script (OD-172)). INLINE_RISKY_CHAIN below closes that gap:
  * it matches `new Date(<expr>).toISOString()` / `.getTime()` chained directly,
  * where `<expr>` is a non-literal, non-Date.UTC(...) operand (a raw scraped
  * value), while still treating the local-getter reads (`getFullYear`/
@@ -266,7 +266,7 @@ describe('date-tz-parse ratchet — no NEW local-TZ Date().toISOString() chain o
 });
 
 describe('INLINE_RISKY_CHAIN — the non-bound new Date(expr).toISOString()/.getTime() shape', () => {
-  it('flags an inline new Date(expr).toISOString() with no intermediate binding (the backfill-gmp-historical.ts:193 shape)', () => {
+  it('flags an inline new Date(expr).toISOString() with no intermediate binding (the the retired GMP backfill script (OD-172) shape)', () => {
     const risky = `export function parse(cells) {\n  return { date: new Date(cells[0]).toISOString() };\n}`;
     expect(countRiskyChains(risky)).toBeGreaterThan(0);
   });

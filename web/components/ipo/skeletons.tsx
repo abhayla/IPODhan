@@ -110,26 +110,6 @@ export function SubscriptionBreakdownSkeleton() {
   );
 }
 
-export function GMPChartSkeleton() {
-  return (
-    <Card>
-      <CardHeader>
-        <Skeleton className="h-6 w-56" />
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-6 w-20" />
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Skeleton className="h-[300px] w-full" />
-        <div className="mt-4 border-t pt-4">
-          <Skeleton className="h-4 w-64" />
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 export function FinancialTableSkeleton() {
   return (
     <Card>

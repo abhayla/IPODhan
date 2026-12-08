@@ -32,9 +32,6 @@ export interface IPOListingData {
   subscriptionNII: number | null;
   subscriptionRetail: number | null;
 
-  // GMP data
-  gmp: number | null;
-
   // Listing performance
   listingDayClosePrice: number | null;
   listingDayGainPercent: number | null;

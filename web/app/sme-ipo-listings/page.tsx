@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
  *
  * Displays comprehensive post-listing performance data for SME IPOs
  * listed on BSE SME and NSE Emerge platforms with 19 columns including
- * subscription, GMP, listing gains, current prices, and market cap.
+ * subscription, listing gains, current prices, and market cap.
  *
  * Features:
  * - Cross-navigation tabs (Mainboard / SME / FPO)
@@ -28,9 +28,9 @@ export const revalidate = 300; // 5 minutes ISR
 export const metadata: Metadata = {
   title: `SME IPO Listings ${new Date().getFullYear()} - Post-Listing Performance & Analysis | IPODhan`,
   description:
-    'Comprehensive SME IPO listings with post-listing performance data including subscription, GMP, listing gains, current prices, and market cap. Track all listed SME IPOs on BSE SME and NSE Emerge platforms with detailed 19-column performance analysis.',
+    'Comprehensive SME IPO listings with post-listing performance data including subscription, listing gains, current prices, and market cap. Track all listed SME IPOs on BSE SME and NSE Emerge platforms with detailed 19-column performance analysis.',
   keywords:
-    'sme ipo listings, sme ipo performance, bse sme, nse emerge, post listing performance, ipo subscription data, ipo gmp, India',
+    'sme ipo listings, sme ipo performance, bse sme, nse emerge, post listing performance, ipo subscription data, India',
   openGraph: {
     title: `SME IPO Listings ${new Date().getFullYear()} - Post-Listing Performance`,
     description: 'Track post-listing performance of all SME IPOs with detailed metrics',
@@ -80,7 +80,7 @@ export default async function SMEIPOListingsPage({ searchParams }: Props) {
         <h1 className="text-3xl font-bold mb-2">SME IPO Listings</h1>
         <p className="text-gray-600">
           Track post-listing performance of all SME IPOs listed on BSE SME and NSE Emerge
-          platforms with comprehensive data including subscription, GMP, listing gains, current
+          platforms with comprehensive data including subscription, listing gains, current
           market prices at BSE and NSE, and market capitalization. Analyze small and medium
           enterprise IPO performance across different years.
         </p>

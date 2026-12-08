@@ -1,10 +1,11 @@
 /**
  * Round-3 C4 (Tier-A review of round 1): the freshness SLOs were calibrated for
- * the FLAT 30-minute cron (GMP/Chittorgarh 90 min, NSE/BSE 6h). Under the
- * due-step scheduler the sources are deliberately spaced out — discovery at 4
- * IST slots a day, aggregators and the API fallback once a day, GMP only in
- * market hours — so those thresholds would page the owner P1 every hour, all
- * night and all weekend, on a system behaving exactly as designed.
+ * the FLAT 30-minute cron (Chittorgarh 90 min, NSE/BSE 6h). Under the
+ * due-step scheduler the sources are deliberately spaced out — discovery at
+ * the data-job slots, aggregators once a day — so those thresholds would page
+ * the owner P1 every hour, all night and all weekend, on a system behaving
+ * exactly as designed. (The GMP source and its market-hours-only SLO are
+ * retired, OD-172.)
  *
  * Flag OFF must keep the legacy thresholds (the rollback path keeps its old
  * alerting).
@@ -44,11 +45,12 @@ describe('round-3 C4: SLO thresholds follow the schedule that is actually runnin
   it('flag OFF: the legacy flat-cadence table is active, unchanged', () => {
     expect(getActiveFreshnessSLOs()).toBe(FRESHNESS_SLOS);
     expect(getFreshnessSLO('NSE')!.maxStalenessMs).toBe(6 * HOUR);
-    expect(getFreshnessSLO('INVESTORGAIN_GMP')!.maxStalenessMs).toBe(90 * MIN);
-    expect(getFreshnessSLO('INVESTORGAIN_GMP')!.marketHoursOnly).toBeUndefined();
+    expect(getFreshnessSLO('CHITTORGARH')!.maxStalenessMs).toBe(90 * MIN);
+    // OD-172: the GMP source is retired, so it has no SLO on the legacy path.
+    expect(getFreshnessSLO('INVESTORGAIN_GMP')).toBeUndefined();
   });
 
-  it('flag ON: NSE/BSE 11h (derived from the OD-19 slots), aggregators + API fallback 26h, GMP market-hours-only', () => {
+  it('flag ON: NSE/BSE 11h (derived from the OD-19 slots), aggregators 26h, retired sources have no SLO', () => {
     flags.ENABLE_DUE_STEP_SCHEDULER = true;
     expect(getFreshnessSLO('NSE')!.maxStalenessMs).toBe(11 * HOUR);
     expect(getFreshnessSLO('BSE')!.maxStalenessMs).toBe(11 * HOUR);
@@ -62,7 +64,9 @@ describe('round-3 C4: SLO thresholds follow the schedule that is actually runnin
     // #240: API_FALLBACK retired the same way — not a spec source, dead 7+
     // cycles with no retire-by decision. Same undefined-by-design assertion.
     expect(getFreshnessSLO('API_FALLBACK')).toBeUndefined();
-    expect(getFreshnessSLO('INVESTORGAIN_GMP')!.marketHoursOnly).toBe(true);
+    // OD-172 (SEBI PR No. 76/2026): GMP collection retired the same way.
+    expect(getFreshnessSLO('INVESTORGAIN_GMP')).toBeUndefined();
+    expect(getFreshnessSLO('CHITTORGARH')!.dataClass).toBe('open-ipo-subscription');
   });
 
   it('flag ON (item 7 S2): the NSE/BSE threshold is the longest slot gap + 1h, computed from the one slot list', async () => {
@@ -90,25 +94,5 @@ describe('round-3 C4: SLO thresholds follow the schedule that is actually runnin
     flags.ENABLE_DUE_STEP_SCHEDULER = false;
     const legacy = await evaluateFreshness(repoWithGap(8 * HOUR, now), now);
     expect(legacy.find((e) => e.source === 'NSE')!.breached).toBe(true);
-  });
-
-  it('flag ON: a Saturday 02:00 IST GMP evaluation does NOT breach (source is off-duty)', async () => {
-    flags.ENABLE_DUE_STEP_SCHEDULER = true;
-    // Saturday 2026-09-05 02:00 IST == 2026-09-04T20:30Z.
-    const saturdayNight = new Date('2026-09-04T20:30:00.000Z');
-    const evaluations = await evaluateFreshness(repoWithGap(10 * HOUR, saturdayNight), saturdayNight);
-    const gmp = evaluations.find((e) => e.source === 'INVESTORGAIN_GMP')!;
-    expect(gmp.breached).toBe(false);
-    expect(gmp.outsideEvaluationWindow).toBe(true);
-  });
-
-  it('flag ON: a weekday 12:00 IST GMP gap of 2h DOES breach (inside the window, over 90min)', async () => {
-    flags.ENABLE_DUE_STEP_SCHEDULER = true;
-    // Thursday 2026-09-03 12:00 IST == 2026-09-03T06:30Z.
-    const weekdayNoon = new Date('2026-09-03T06:30:00.000Z');
-    const evaluations = await evaluateFreshness(repoWithGap(2 * HOUR, weekdayNoon), weekdayNoon);
-    const gmp = evaluations.find((e) => e.source === 'INVESTORGAIN_GMP')!;
-    expect(gmp.breached).toBe(true);
-    expect(gmp.outsideEvaluationWindow).toBeUndefined();
   });
 });

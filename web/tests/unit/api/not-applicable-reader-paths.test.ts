@@ -54,9 +54,6 @@ vi.mock('@/lib/repositories/ipo-financials-repository', () => ({
 vi.mock('@/lib/repositories/subscription-repository', () => ({
   SubscriptionRepository: vi.fn().mockImplementation(() => ({ findLatest: vi.fn(async () => null) })),
 }));
-vi.mock('@/lib/repositories/gmp-repository', () => ({
-  GMPRepository: vi.fn().mockImplementation(() => ({ findByIPO: vi.fn(async () => []) })),
-}));
 
 const ctx = { params: Promise.resolve({ slug: ipo.slug }) };
 const req = (path: string) => new NextRequest(`http://localhost${path}`);

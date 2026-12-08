@@ -107,8 +107,9 @@ test.describe('IPO Comparison Tool', () => {
     await expect(page.locator('text=Price Range')).toBeVisible();
     await expect(page.locator('text=Lot Size')).toBeVisible();
     await expect(page.locator('text=Total Subscription')).toBeVisible();
-    await expect(page.locator('text=Current GMP')).toBeVisible();
     await expect(page.locator('text=P/E Ratio')).toBeVisible();
+    // OD-172: GMP is not a comparison row
+    await expect(page.locator('text=Current GMP')).toHaveCount(0);
   });
 
   test('should update URL with selected IPO slugs', async ({ page }) => {

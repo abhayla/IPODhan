@@ -64,10 +64,6 @@ test('every row.<col> read by a SUBSTANCE_CHECKS predicate is selected by the su
   const subRowsSql = extractSubRowsSql(auditSource);
   const fieldsRead = extractRowFieldReads(checksSource);
 
-  // gmp_value is attached to rows in JS after the query (byId.get), not by
-  // SQL — it is deliberately not part of the SELECT contract this test checks.
-  fieldsRead.delete('gmp_value');
-
   const missing = [...fieldsRead].filter((col) => !sqlSelectsColumn(subRowsSql, col));
 
   assert.deepEqual(

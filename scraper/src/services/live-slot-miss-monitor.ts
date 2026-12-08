@@ -25,7 +25,7 @@
  * SKIPPED WAKES. Every wake judges EVERY ended slot of the IST day, not only
  * the last one, so a slot whose wakes were skipped is still judged by the next
  * wake that runs. A live cron dead for the WHOLE day is outside this check (no
- * wake runs it); the data job's freshness SLO `open-ipo-gmp-subscription`
+ * wake runs it); the data job's freshness SLO `open-ipo-subscription`
  * (scraper/src/config/freshness-slo.ts, evaluated by triggerDataQualityWatchdog
  * at each data slot) is what sees that. The nightly detection floor has no
  * subscription-freshness check.

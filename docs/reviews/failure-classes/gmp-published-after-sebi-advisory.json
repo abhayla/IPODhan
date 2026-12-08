@@ -1,0 +1,10 @@
+{
+  "class_id": "a grey market premium is published, or used as a listing signal, after SEBI asked market participants to stop (OD-172)",
+  "feature": "every reader-facing surface: IPO pages, listing tables, home tables, compare tool and CSV export, public API responses, SEO titles/descriptions/keywords, share text, the IPO score and the recommendation reasons",
+  "symptom": "a GMP figure, a GMP-derived percentage or prediction, or a 'Strong GMP' reason reaches a reader. It rarely arrives as a labelled GMP column: it comes back as a score input, an API field a client could render, a keyword in a page title or a component re-added from an old branch.",
+  "first_seen": "2026-12-06 -- SEBI PR No. 76/2026 (23 Nov 2026, F-247) asked registered intermediaries and market participants to stop publishing GMP. IPODhan, which feeds a Zerodha Authorised Person's affiliate links, published GMP in 48 page/component files, 3 public API routes and its SEO titles, and used gmpPremium as an IPO-score input and a recommendation reason.",
+  "fix_prs": "OD-172 removal (this PR): display, SEO, score and recommendation inputs, public and admin API routes (410 Gone), and the GMP scraper job retired; stored rows kept, unread.",
+  "detection_check": "no_public_gmp -- static CI gate scripts/ci/check-no-public-gmp.mjs plus the live audit-prod check after every deploy",
+  "status": "guarded",
+  "spec_ref": ["§2.1", "§1"]
+}

@@ -10,7 +10,6 @@ interface CacheStats {
     protection: number;
     ipo: number;
     subscription: number;
-    gmp: number;
     other: number;
   };
 }
@@ -674,10 +673,6 @@ export default function AdminSettingsPage() {
                       <span className="text-white font-medium">
                         {cacheStats.breakdown.subscription}
                       </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-gray-400">GMP:</span>
-                      <span className="text-white font-medium">{cacheStats.breakdown.gmp}</span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-gray-400">Other:</span>

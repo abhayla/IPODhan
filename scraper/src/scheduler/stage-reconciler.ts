@@ -31,7 +31,6 @@ export type FetchKind =
   | 'anchor'           // anchor_investors
   | 'subscription'     // subscriptions
   | 'demand'           // ipo_demand_graph
-  | 'gmp'              // gmp_records
   | 'listing'          // listing_performance
   | 'allotment'        // allotment_date
   // T-403 WP B: per-DOCUMENT fetch kinds. The pre-existing 'documents' kind is
@@ -83,7 +82,9 @@ const STAGE_FETCHES: Record<LifecycleStage, FetchKind[]> = {
   // pages (Chittorgarh) publish the tentative allotment date while an IPO is
   // still open for subscription (Tempsens shape). CLOSED remains a covered
   // catch-up stage because `dueFetchKindsForStage` is cumulative.
-  OPEN: ['subscription', 'demand', 'gmp', 'allotment', ...documentKindsAt('OPEN')],
+  // OD-172: 'gmp' (gmp_records) is no longer due at OPEN — GMP collection is
+  // retired (SEBI PR No. 76/2026), so nothing would ever fetch it.
+  OPEN: ['subscription', 'demand', 'allotment', ...documentKindsAt('OPEN')],
   CLOSED: [...documentKindsAt('CLOSED')],
   // purgePdfs becomes due at LISTED, but only fires once close_date +
   // PROSPECTUS_RETENTION_DAYS has passed — that date test lives in

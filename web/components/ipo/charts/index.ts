@@ -41,7 +41,6 @@ export {
 export {
   transformFinancialData,
   transformSubscriptionData,
-  transformGMPData,
   calculateGrowth,
   calculateTrends,
   formatCurrency,
@@ -54,10 +53,8 @@ export {
   groupBy,
   type FinancialDataRaw,
   type SubscriptionDataRaw,
-  type GMPRecordRaw,
   type FinancialChartData,
   type SubscriptionChartData,
-  type GMPChartData,
 } from '@/lib/utils/chart-data';
 
 // Financial Performance Charts (Phase 3)
@@ -89,14 +86,3 @@ export type {
   DemandChartData,
   DemandSummary,
 } from './DemandGraph/types';
-
-// Enhanced GMP History Chart (Phase 3)
-export { GMPHistoryChart } from './GMPHistoryChart';
-export type {
-  GMPHistoryChartProps,
-  GMPRecordDB,
-  GMPChartPoint,
-  GMPTrendAnalysis,
-  ConfidenceBandConfig,
-  MovingAverageConfig,
-} from './GMPHistoryChart/types';

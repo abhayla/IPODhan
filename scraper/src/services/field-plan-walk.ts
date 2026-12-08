@@ -1467,8 +1467,8 @@ async function attemptOneField(
       // opposite in §2.4's own words: try rank+1 for a PROVISIONAL value. It
       // is right and the assumption was wrong -- a lower-ranked aggregator
       // routinely carries an indicative figure before the exchange posts the
-      // authoritative one (GMP and expected listing dates are the obvious
-      // cases). Publishing that value while the ask stays open is strictly
+      // authoritative one (expected listing dates are the obvious
+      // case). Publishing that value while the ask stays open is strictly
       // better than publishing nothing.
       //
       // The state recorded is NOT_AVAILABLE_YET either way, whether or not a

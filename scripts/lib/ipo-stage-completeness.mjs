@@ -64,7 +64,6 @@ export const FIELDS = {
     sql: `(i.subscription_total IS NOT NULL OR EXISTS(SELECT 1 FROM subscriptions s WHERE s.ipo_id=i.id))`,
   },
   demand: { label: 'Demand graph', severity: 'best_effort', sql: `EXISTS(SELECT 1 FROM ipo_demand_graph g WHERE g.ipo_id=i.id)` },
-  gmp: { label: 'GMP (unofficial)', severity: 'best_effort', sql: `(i.gmp IS NOT NULL OR EXISTS(SELECT 1 FROM gmp_records r WHERE r.ipo_id=i.id))` },
 
   // --- CLOSED: post-close, pre-listing ---
   allotment_date: { label: 'Allotment date', severity: 'required', sql: `i.allotment_date IS NOT NULL` },
@@ -81,7 +80,7 @@ export const FIELDS = {
 export const STAGE_DUE_FIELDS = {
   UPCOMING: ['company_description', 'sector', 'financials', 'objectives', 'peers', 'promoter_holding'],
   PRE_OPEN: ['price_band', 'lot_size', 'open_date', 'close_date', 'issue_size', 'registrar', 'lead_managers', 'anchor'],
-  OPEN: ['subscription', 'demand', 'gmp'],
+  OPEN: ['subscription', 'demand'], // GMP retired (OD-172): not collected, never due
   CLOSED: ['allotment_date'],
   LISTED: ['listing_date', 'listing_performance'],
 };

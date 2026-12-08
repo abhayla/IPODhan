@@ -49,8 +49,8 @@ npm run lint && npm run build
 # Scraper (from scraper/)
 npm start                      # NSE ONLY (no --source flag defaults to nse; root `scraper:nse` is this)
 npm run start:all              # Every source once (--source=all, the production cycle)
-npm run start:bse              # Single source; valid --source= values: nse | bse | chittorgarh | gmp | all
-                               # (scraper/src/config/runnable-sources.ts; moneycontrol/fallback/api were retired)
+npm run start:bse              # Single source; valid --source= values: nse | bse | chittorgarh | all
+                               # (scraper/src/config/runnable-sources.ts; moneycontrol/fallback/api and gmp (OD-172) were retired)
 # No separate cron scheduler entrypoint. Production cadence = `tsx src/index.ts --source=all`
 # under pm2, woken every 30 min; due-step logic lives in scraper/src/scheduler/due-step-cycle.ts.
 cd scraper && npx vitest run tests/unit/path/to/test.test.ts  # Single scraper test (tiers/configs: .claude/rules/scraper-test-layout.md)
@@ -68,6 +68,7 @@ node --test scripts/tests/<name>.test.mjs         # scripts/ self-tests use node
 node scripts/build-detection-registry.mjs --check # detection registry aggregates not stale (CI gate)
 cd scraper && npm run type-check:scripts          # the only type-check scraper/scripts gets
 npm run docs:verify                               # regenerate rule index, registry, board; design-consistency check
+                                                  # adding an OD row to the spec? bump EXPECT.decisions in scripts/ops/build-plan-board.mjs first
 ```
 
 **Critical Rules:**
@@ -167,7 +168,6 @@ export const CacheTTL = {
   IPO_LIST: 900,            // 15 min
   IPO_LISTINGS: 300,        // 5 min - matches page ISR revalidation
   SUBSCRIPTION_LATEST: 300, // 5 min
-  GMP_LATEST: 600,          // 10 min
   REFERENCE: 604800,        // 7 days (registrars, holidays, sectors)
   // ...see cache-keys.ts for the full list
 };
@@ -182,10 +182,10 @@ const slug = generateIPOSlug('XYZ Corporation Ltd'); // 'xyz-corporation-ltd'
 
 ### 6. Scraper Multi-Source Priority
 
-The scraper runs four sources today (NSE, BSE, Chittorgarh, InvestorGain GMP); Moneycontrol and API_FALLBACK still exist as matrix labels and old orchestrator files but are not runnable. When sources conflict, the **field priority matrix** (`scraper/src/config/field-priority-matrix.ts`) decides per-field which source wins:
+The scraper runs three sources today (NSE, BSE, Chittorgarh); InvestorGain GMP is retired from public output by OD-172 (SEBI advisory), and GMP must never reappear on a public page or API; Moneycontrol and API_FALLBACK still exist as matrix labels and old orchestrator files but are not runnable. When sources conflict, the **field priority matrix** (`scraper/src/config/field-priority-matrix.ts`) decides per-field which source wins:
 
-- Source priority order: `ADMIN` (manual override, always wins) > `DRHP` > `NSE` > `BSE` > `MONEYCONTROL` > `CHITTORGARH` > `INVESTORGAIN_GMP` > `API_FALLBACK`
-- Each field can specify normalization (currency/date/company_name), confidence thresholds, and time-based rules (newest wins for real-time data like GMP/subscription)
+- Source priority order: `ADMIN` (manual override, always wins) > `DRHP` > `NSE` > `BSE` > `MONEYCONTROL` > `CHITTORGARH` > `API_FALLBACK` (`INVESTORGAIN_GMP` is retired by OD-172; the label stays only for historical rows)
+- Each field can specify normalization (currency/date/company_name), confidence thresholds, and time-based rules (newest wins for real-time data like subscription)
 - Each source has an **orchestrator** in `scraper/src/scrapers/` (prefer `*-v2.ts` versions); feature flags in `scraper/src/config/feature-flags.ts`
 - Never write scraped data directly to the DB bypassing the consolidation/priority logic
 

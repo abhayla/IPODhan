@@ -17,16 +17,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { fieldExtractionFailures } from '@ipodhan/shared/db/schema';
 import { BaseRepository } from './base-repository';
 
-export type ScraperSourceValue =
-  | 'ADMIN'
-  | 'DRHP'
-  | 'NSE'
-  | 'BSE'
-  | 'API_FALLBACK'
-  | 'MONEYCONTROL'
-  | 'CHITTORGARH'
-  | 'INVESTORGAIN_GMP'
-  | 'REG';
+export type ScraperSourceValue = (typeof schema.scraperSourceEnum.enumValues)[number];
 
 export interface RecordFailureInput {
   ipoId: string;
