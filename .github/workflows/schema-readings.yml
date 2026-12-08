@@ -100,6 +100,7 @@ jobs:
             }
             for (const [table, key] of checks) {
               try {
+                await client.query('SAVEPOINT q');
                 const sum = await client.query(
                   `SELECT coalesce(sum(n - 1), 0)::int AS extra_rows, count(*)::int AS key_groups FROM (SELECT count(*) AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1) d`
                 );
@@ -113,6 +114,7 @@ jobs:
                   for (const row of sample.rows) console.log(`  sample ${table}: ${JSON.stringify(row)}`);
                 }
               } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT q');
                 bad++;
                 console.log(`COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
               }
