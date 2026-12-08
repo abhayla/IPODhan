@@ -64,6 +64,8 @@ jobs:
             set -a
             . "$ENV_FILE" || exit 1
             set +a
+            # the job shell is bash -e; the readings must all run and report their own exit codes
+            set +e
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
             unset SCHEMA_DRIFT_IGNORE_GATED
 
