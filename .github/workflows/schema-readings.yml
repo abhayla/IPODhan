@@ -112,6 +112,10 @@ jobs:
                     `SELECT ${key}, count(*)::int AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1 ORDER BY count(*) DESC LIMIT 10`
                   );
                   for (const row of sample.rows) console.log(`  sample ${table}: ${JSON.stringify(row)}`);
+                  const full = await client.query(
+                    `SELECT to_jsonb(t) AS row FROM ${table} t WHERE (${key}) IN (SELECT ${key} FROM ${table} GROUP BY ${key} HAVING count(*) > 1) ORDER BY ${key} LIMIT 20`
+                  );
+                  for (const r of full.rows) console.log(`  full-row ${table}: ${JSON.stringify(r.row)}`);
                 }
               } catch (err) {
                 await client.query('ROLLBACK TO SAVEPOINT q');
