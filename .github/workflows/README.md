@@ -15,6 +15,13 @@ a push to the staging path deploys the staging slot only.
 > not read. See that folder's README for what they did and how to restore one.
 
 
+### Schema readings (`schema-readings.yml`)
+
+Manual, **read-only**. Runs inside the release a slot serves (`slot=staging|prod`) and prints
+the bare `assert-schema-drift.ts` reading (no gated suppression) plus the four row-key
+collision counts that PR #1523's migration prechecks, in a READ ONLY transaction.
+It refuses if the connected database is not the slot's (`ipodhan_staging` / `ipodhan`).
+
 ### PR Gate (`pr-gate.yml`)
 
 **Triggers:**

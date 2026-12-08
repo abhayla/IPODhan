@@ -1,0 +1,138 @@
+name: Schema readings (read-only)
+
+# READ-ONLY readings of a slot's database, run inside the release the slot is
+# serving, on the VPS runner, so they use that slot's own web/.env.local.
+# Manual only. Nothing here writes: the drift audit only reads information_schema
+# and pg_matviews, and the collision counts run in a READ ONLY transaction that is
+# rolled back. No apply input exists on purpose.
+#
+# Why: PR #1523 promotes the gated C3/E1/E2 migrations into the journal, so the next
+# deploy runs that DDL by itself. It refuses (changing nothing) if rows still collide
+# under a row key. Run this for slot=staging, then slot=prod, and read the output
+# before deciding to merge #1523.
+#
+# The drift audit runs WITHOUT SCHEMA_DRIFT_IGNORE_GATED, so the C3/E1/E2 findings
+# that #1523 targets are shown instead of hidden.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release and database are read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+# Shares the deploy's per-slot group, so a reading never runs mid-deploy (or the
+# reverse); it waits instead of cancelling either.
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Schema readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 15
+    steps:
+      - name: Read the slot database (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          if [ "$SLOT" = "prod" ]; then
+            LINK="$ROOT/current"; EXPECT_DB="ipodhan"
+          else
+            LINK="$ROOT/current-$SLOT"; EXPECT_DB="ipodhan_staging"
+          fi
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          [ -f "$RELEASE/scripts/assert-schema-drift.ts" ] || { echo "REFUSED: served release has no scripts/assert-schema-drift.ts"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB
+          cd "$RELEASE"
+
+          # The env file is sourced in a subshell only; the URL is never printed.
+          # Everything below runs in that subshell and dies with it.
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            unset SCHEMA_DRIFT_IGNORE_GATED
+
+            echo "::group::Reading 1: audit:schema-drift (bare, no gated suppression)"
+            npx tsx scripts/assert-schema-drift.ts "$DATABASE_URL"
+            DRIFT_RC=$?
+            echo "::endgroup::"
+            echo "DRIFT_EXIT=$DRIFT_RC"
+
+            echo "::group::Reading 2: row-key collision counts (READ ONLY transaction)"
+            QJS="$(mktemp)"
+            cat > "$QJS" <<'JS'
+          import pg from 'pg';
+          const expectDb = process.env.EXPECT_DB;
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          const checks = [
+            ['promoters', 'ipo_id, normalized_name'],
+            ['peer_companies', 'ipo_id, normalized_name'],
+            ['ipo_intermediaries', 'ipo_id, role, normalized_name'],
+            ['ipo_risk_factors', 'ipo_id, heading_hash'],
+          ];
+          let bad = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '60s'");
+            const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
+            console.log(`connected database: ${db}`);
+            if (db !== expectDb) {
+              console.log(`REFUSED: expected database ${expectDb}, got ${db}`);
+              process.exit(2);
+            }
+            for (const [table, key] of checks) {
+              try {
+                const sum = await client.query(
+                  `SELECT coalesce(sum(n - 1), 0)::int AS extra_rows, count(*)::int AS key_groups FROM (SELECT count(*) AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1) d`
+                );
+                const { extra_rows, key_groups } = sum.rows[0];
+                console.log(`COLLISIONS ${table}: extra_rows=${extra_rows} key_groups=${key_groups}`);
+                if (extra_rows > 0) {
+                  bad++;
+                  const sample = await client.query(
+                    `SELECT ${key}, count(*)::int AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1 ORDER BY count(*) DESC LIMIT 10`
+                  );
+                  for (const row of sample.rows) console.log(`  sample ${table}: ${JSON.stringify(row)}`);
+                }
+              } catch (err) {
+                bad++;
+                console.log(`COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+              }
+            }
+            await client.query('ROLLBACK');
+          } finally {
+            await client.end().catch(() => {});
+          }
+          console.log(`COLLISION_PROBLEMS=${bad}`);
+          process.exit(bad > 0 ? 1 : 0);
+          JS
+            node --input-type=module -e "$(cat "$QJS")"
+            COLL_RC=$?
+            rm -f "$QJS"
+            echo "::endgroup::"
+
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC (0 = clean)"
+            {
+              echo "### Schema readings: $SLOT"
+              echo "- audit:schema-drift exit: $DRIFT_RC"
+              echo "- row-key collisions exit: $COLL_RC"
+              echo "- 0 means clean. Counts and samples are in the step log."
+            } >> "$GITHUB_STEP_SUMMARY"
+            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ]
+          )
