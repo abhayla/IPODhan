@@ -1738,13 +1738,41 @@ while :; do sleep 1; done
 STUB
 chmod +x "$SIGDIR"/job-*.sh
 
+# #1532: the wrapper must start with SIGINT/SIGTERM at their DEFAULT disposition,
+# as it does under pm2 (spawned from node). A shell cannot trap a signal that was
+# ignored on entry, and `set -m` does NOT undo that: when this test itself runs
+# with SIGINT ignored (a self-hosted runner or any parent started with `nohup`,
+# `&` from a non-interactive shell, or a service manager that ignores it), the
+# wrapper inherits the ignore, its INT trap never fires, and cases 22 and 22g
+# see only the "DEPLOY_SLOT resolved" line. perl resets the disposition and
+# execs; the reset survives exec.
+cat > "$SIGDIR/sigreset.pl" <<'PERL'
+$SIG{INT} = 'DEFAULT'; $SIG{TERM} = 'DEFAULT'; $SIG{HUP} = 'DEFAULT';
+exec { $ARGV[0] } @ARGV or die "sigreset: exec $ARGV[0]: $!";
+PERL
+if command -v perl >/dev/null 2>&1; then
+  SIGRESET="perl $SIGDIR/sigreset.pl"
+else
+  SIGRESET=""
+  echo "WARN: perl not found - cases 22/22e/22g cannot reset an inherited SIGINT disposition and will fail if this shell was started with SIGINT ignored (#1532)"
+fi
+
+# pid_running <pid>: alive and not a zombie. A dead-but-unreaped child still
+# answers `kill -0`; where nothing reaps orphans (a container without an init)
+# that made a killed process read as one that outlived the wrapper.
+pid_running() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in Z*) return 1 ;; esac
+  return 0
+}
+
 # run_signal_case <label> <job> <signal> <shell> -> sets SIG_OUT, SIG_RC, SIG_SECS
 run_signal_case() {
   _d="$SIGDIR/$1"; mkdir -p "$_d"; : > "$_d/events"
   set -m
   STUB_DIR="$_d" DEPLOY_SLOT=prod SCRAPER_WAKE_FAKE_LOCK_TTL=free \
     SCRAPER_WAKE_CMD="$SIGDIR/$2" SCRAPER_CEILING_SECONDS=40 SCRAPER_KILL_AFTER_SECONDS=3 \
-    "$4" "$WAKE" data > "$_d/wrapper.log" 2>&1 &
+    $SIGRESET "$4" "$WAKE" data > "$_d/wrapper.log" 2>&1 &
   _wpid=$!
   set +m
   _i=0
@@ -1765,7 +1793,7 @@ run_signal_case() {
   SIG_JOBPID="$(cat "$_d/job.pid" 2>/dev/null)"
   sleep 1.5  # let the stub's in-flight `sleep 1` finish before the orphan check
   SIG_JOB_ALIVE=no
-  if [ -n "$SIG_JOBPID" ] && kill -0 "$SIG_JOBPID" 2>/dev/null; then
+  if [ -n "$SIG_JOBPID" ] && pid_running "$SIG_JOBPID"; then
     SIG_JOB_ALIVE=yes
     kill -KILL "$SIG_JOBPID" 2>/dev/null
   fi
@@ -1857,7 +1885,7 @@ grandchild_check() {
   _gc="$(cat "$2/gc.pid" 2>/dev/null)"
   if [ -z "$_gc" ]; then
     fail "$1: the stub never recorded its grandchild pid - the case did not run. log: $3"
-  elif kill -0 "$_gc" 2>/dev/null; then
+  elif pid_running "$_gc"; then
     fail "$1: grandchild pid $_gc (the python-extractor stand-in) outlived the wrapper - orphaned. log: $3"
     kill -KILL "$_gc" 2>/dev/null
   else
