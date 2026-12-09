@@ -63,6 +63,9 @@ test('every KNOWN_GATED_INDEX_DRIFT entry still matches what schema.ts currently
 // a unique constraint schema.ts still actually declares. If a future schema
 // change renames or drops one of these constraints, the entry would silently
 // gate nothing (or the wrong thing) — this test catches that class instead.
+// 2026-12-06: the registry is EMPTY (E1/E2 promoted into the journal as
+// 20261206190738_promote_gated_c3_e1_e2), so this loop currently asserts nothing;
+// it re-arms the moment an entry is added.
 test('every KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT entry still names a unique constraint schema.ts currently declares', () => {
   const declared = collectExpectedUniqueConstraints();
   for (const gated of KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT) {

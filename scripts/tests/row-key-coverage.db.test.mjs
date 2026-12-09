@@ -22,7 +22,9 @@ import pg from 'pg';
 import { collectRowKeyCoverage } from '../lib/row-key-coverage-checks.mjs';
 import { rowKeyForName } from '../lib/normalize-company-name.mjs';
 
-// Explicit only — no fallback that could resolve to a live host. CI already
+// Explicit only — no fallback that could resolve to a live host.
+// Seeds set normalized_name the way the production writers do (rowKeyForName): the
+// row-key UNIQUE constraints are journaled (20261206190738), so two '' rows collide. CI already
 // exports DATABASE_URL pointing at its ipodhan_test service container.
 const CONNECTION_STRING =
   process.env.ROW_KEY_TEST_DATABASE_URL || process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || null;
@@ -141,9 +143,9 @@ test("seeded NOT-YET-KEYED: two rows whose provenance is all under the '' defaul
   const name = `S8 Unkeyed Case ${RUN} Ltd`;
   const id = await seedIpo(name);
   await q(
-    `INSERT INTO peer_companies (ipo_id, company_name, is_listed)
-     VALUES ($1, 'Beta Industries Limited', true), ($1, 'Gamma Industries Ltd', true)`,
-    [id]
+    `INSERT INTO peer_companies (ipo_id, company_name, is_listed, normalized_name)
+     VALUES ($1, 'Beta Industries Limited', true, $2), ($1, 'Gamma Industries Ltd', true, $3)`,
+    [id, rowKeyForName('Beta Industries Limited'), rowKeyForName('Gamma Industries Ltd')]
   );
   await q(
     `INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source)
@@ -165,13 +167,13 @@ test('seeded cross-table FAIL: a promoter and an intermediary row with no proven
   const name = `S8 CrossTable Case ${RUN} Ltd`;
   const id = await seedIpo(name);
   await q(
-    `INSERT INTO promoters (ipo_id, name) VALUES ($1, 'Sunrise Holdings Limited'), ($1, 'Jane Roe')`,
-    [id]
+    `INSERT INTO promoters (ipo_id, name, normalized_name) VALUES ($1, 'Sunrise Holdings Limited', $2), ($1, 'Jane Roe', $3)`,
+    [id, rowKeyForName('Sunrise Holdings Limited'), rowKeyForName('Jane Roe')]
   );
   await q(
-    `INSERT INTO ipo_intermediaries (ipo_id, role, name)
-     VALUES ($1, 'BRLM', 'JM Financial Limited'), ($1, 'BRLM', 'Axis Capital Ltd')`,
-    [id]
+    `INSERT INTO ipo_intermediaries (ipo_id, role, name, normalized_name)
+     VALUES ($1, 'BRLM', 'JM Financial Limited', $2), ($1, 'BRLM', 'Axis Capital Ltd', $3)`,
+    [id, rowKeyForName('JM Financial Limited'), rowKeyForName('Axis Capital Ltd')]
   );
   await q(
     `INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source)
@@ -201,8 +203,8 @@ test('seeded junk-named promoter: rowKeyForName derives a stable junk: key, and 
   // check computes it, not hand-typed, so a hash-algorithm change fails this
   // test rather than silently drifting.
   await q(
-    `INSERT INTO promoters (ipo_id, name) VALUES ($1, 'Jane Roe'), ($1, '----')`,
-    [id]
+    `INSERT INTO promoters (ipo_id, name, normalized_name) VALUES ($1, 'Jane Roe', $2), ($1, '----', $3)`,
+    [id, rowKeyForName('Jane Roe'), rowKeyForName('----')]
   );
   const junkKey = rowKeyForName('----');
   // Only the real name gets provenance — the junk row's write was forgotten,
@@ -227,8 +229,8 @@ test('seeded junk-named promoter with provenance under its junk: key PASSes (pro
   const name = `S8 Junk Pass Case ${RUN} Ltd`;
   const id = await seedIpo(name);
   await q(
-    `INSERT INTO promoters (ipo_id, name) VALUES ($1, 'Jane Roe'), ($1, '----')`,
-    [id]
+    `INSERT INTO promoters (ipo_id, name, normalized_name) VALUES ($1, 'Jane Roe', $2), ($1, '----', $3)`,
+    [id, rowKeyForName('Jane Roe'), rowKeyForName('----')]
   );
   const junkKey = rowKeyForName('----');
   await q(

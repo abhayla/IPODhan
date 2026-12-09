@@ -1,6 +1,11 @@
 /**
  * Row-key UNIQUE constraints assert — Item 1 slice s2 fix round (F-2).
  *
+ * 2026-12-06: the constraints are now journaled
+ * (`20261206190738_promote_gated_c3_e1_e2.sql`) and arrive by deploy, not by
+ * hand; the history below explains why this verifier exists and it still
+ * answers "is it live on this slot".
+ *
  * WHY THIS EXISTS
  * ----------------
  * `web/drizzle/migrations/_gated/E1_row_key_unique_constraints.sql` is

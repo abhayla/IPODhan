@@ -182,7 +182,8 @@ export const ALLOWED_UNDECLARED_UNIQUE_CONSTRAINTS: AllowedUndeclaredEntry[] = [
       'legacy pre-rekey constraint on (ipo_id, seq); schema.ts now declares unique_ipo_risk_factors_ipo_heading_hash ' +
       'instead, applied by hand per-slot via web/drizzle/migrations/_gated/E2_risk_factor_heading_hash_key.sql ' +
       '(same reason KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT above tolerates the new name being absent pre-E2). ' +
-      'Remove this entry once every slot has E2 applied and the old constraint dropped.',
+      'Journal-built slots never carry it: 20261206190738_promote_gated_c3_e1_e2.sql drops it. Kept only for a live ' +
+      'slot still running a release from before that migration; remove once the release carrying it is on prod.',
   },
 ];
 
@@ -229,13 +230,9 @@ export const EXPECTED_MATVIEWS: MatviewExpectation[] = [
 export const KNOWN_GATED_TYPE_DRIFT: { tableName: string; columnName: string; expected: string; actual: string; gatedFile: string }[] = [
   // #1176: the four gmp_records entries (_gated/B2) were removed when B2 was promoted into the
   // journal as 20261001031338_gmp_records_int_to_numeric.sql - a journal-built DB now matches schema.ts.
-  { tableName: 'listing_performance', columnName: 'listing_price', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'issue_price', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'listing_gain_percent', expected: 'numeric(7,2)', actual: 'numeric(5,2)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'current_price', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'current_price_bse', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'current_price_nse', expected: 'numeric(10,2)', actual: 'numeric(32,0)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
-  { tableName: 'listing_performance', columnName: 'current_gain_percent', expected: 'numeric(7,2)', actual: 'numeric(5,2)', gatedFile: '_gated/C3_listing_performance_widen_precision.sql' },
+  // The seven listing_performance entries (_gated/C3) were removed when C3 was promoted as
+  // 20261206190738_promote_gated_c3_e1_e2.sql. pr-gate's journal-replay step no longer sets
+  // SCHEMA_DRIFT_IGNORE_GATED, so an entry added here would not hide a journal-replay drift anyway.
 ];
 
 /**
@@ -245,9 +242,9 @@ export const KNOWN_GATED_TYPE_DRIFT: { tableName: string; columnName: string; ex
  * drift with a DIFFERENT actual type (or a different column entirely) is
  * NOT gated and must still fail the check.
  */
-export function isKnownGatedDrift(d: Drift): boolean {
+export function isKnownGatedDrift(d: Drift, registry: typeof KNOWN_GATED_TYPE_DRIFT = KNOWN_GATED_TYPE_DRIFT): boolean {
   if (d.kind !== 'COLUMN_TYPE_MISMATCH') return false;
-  return KNOWN_GATED_TYPE_DRIFT.some(
+  return registry.some(
     (g) =>
       d.detail === `"${g.tableName}.${g.columnName}" expects ${g.expected}, live column is ${g.actual}`
   );
@@ -307,19 +304,9 @@ export const KNOWN_GATED_INDEX_DRIFT: { tableName: string; indexName: string; ex
 // this script bare and keeps reporting these three as open work per slot —
 // that is unchanged and intentional.
 export const KNOWN_GATED_UNIQUE_CONSTRAINT_DRIFT: { tableName: string; constraintName: string }[] = [
-  { tableName: 'promoters', constraintName: 'unique_promoters_ipo_id_normalized_name' },
-  { tableName: 'peer_companies', constraintName: 'unique_peer_companies_ipo_id_normalized_name' },
-  { tableName: 'ipo_intermediaries', constraintName: 'unique_ipo_intermediaries_ipo_id_role_normalized_name' },
-  // Item 1 slice s6: the risk-factor re-key from positional `seq` to
-  // `heading_hash`. schema.ts declares this constraint, but its DDL lives in
-  // web/drizzle/migrations/_gated/E2_risk_factor_heading_hash_key.sql and is
-  // deliberately OUT of meta/_journal.json - a journaled DROP+ADD would run
-  // unattended against ~2130 rows still holding the '' default and fail on the
-  // second one, killing the release mid-deploy. So a journal-replayed database
-  // legitimately lacks it until an operator applies the gated file per slot
-  // (docs/ops/prod-ops-recipes.md section 8d). Same reason as the three E1
-  // entries above. Remove this entry once every slot has E2 applied.
-  { tableName: 'ipo_risk_factors', constraintName: 'unique_ipo_risk_factors_ipo_heading_hash' },
+  // EMPTIED 2026-12-06: the three E1 entries and the E2 entry were removed when _gated/E1 and
+  // _gated/E2 were promoted into the journal as 20261206190738_promote_gated_c3_e1_e2.sql (guarded:
+  // no-op where hand-applied, refuses with counts where row keys are not yet backfilled).
 ];
 
 export function isKnownGatedUniqueConstraintDrift(d: Drift): boolean {

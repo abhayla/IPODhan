@@ -2587,8 +2587,8 @@ export const ipoRiskFactors = pgTable(
   (table) => ({
     ipoIdIdx: index('idx_ipo_risk_factors_ipo_id').on(table.ipoId),
     // Item 1 slice s6: identity is the heading's content, NOT the position.
-    // The old `unique_ipo_risk_factors_ipo_seq` is dropped by the gated file
-    // E2 in the same reviewed step that adds this one.
+    // The old `unique_ipo_risk_factors_ipo_seq` is dropped, and this one added, by the
+    // journaled 20261206190738_promote_gated_c3_e1_e2 (promoted from _gated/E2).
     uniqueIpoHeadingHash: unique('unique_ipo_risk_factors_ipo_heading_hash').on(
       table.ipoId,
       table.headingHash
