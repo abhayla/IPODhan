@@ -64,6 +64,8 @@ jobs:
             set -a
             . "$ENV_FILE" || exit 1
             set +a
+            # the job shell is bash -e; the readings must all run and report their own exit codes
+            set +e
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
             unset SCHEMA_DRIFT_IGNORE_GATED
 
@@ -98,6 +100,7 @@ jobs:
             }
             for (const [table, key] of checks) {
               try {
+                await client.query('SAVEPOINT q');
                 const sum = await client.query(
                   `SELECT coalesce(sum(n - 1), 0)::int AS extra_rows, count(*)::int AS key_groups FROM (SELECT count(*) AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1) d`
                 );
@@ -109,8 +112,13 @@ jobs:
                     `SELECT ${key}, count(*)::int AS n FROM ${table} GROUP BY ${key} HAVING count(*) > 1 ORDER BY count(*) DESC LIMIT 10`
                   );
                   for (const row of sample.rows) console.log(`  sample ${table}: ${JSON.stringify(row)}`);
+                  const full = await client.query(
+                    `SELECT to_jsonb(t) AS row FROM ${table} t WHERE (${key}) IN (SELECT ${key} FROM ${table} GROUP BY ${key} HAVING count(*) > 1) ORDER BY ${key} LIMIT 20`
+                  );
+                  for (const r of full.rows) console.log(`  full-row ${table}: ${JSON.stringify(r.row)}`);
                 }
               } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT q');
                 bad++;
                 console.log(`COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
               }
