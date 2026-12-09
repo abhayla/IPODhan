@@ -1697,6 +1697,12 @@ fi
 
 rm -rf "$STUBDIR"
 
+# #1532: the exit= in wake-interrupted is `timeout`'s own status. GNU timeout
+# returns the job's 130 when it is signalled; uutils timeout (the Rust
+# coreutils, 0.10.0 on the current GitHub runner image) returns 124 whenever
+# timeout itself receives a signal. Both mean "stopped by the deploy signal":
+# the ceiling case is told apart by its own ceiling-tripped line, which these
+# cases assert is absent.
 # --- Case 22 (#624): a deploy's signal reaches the job, which releases its lock
 # pm2 starts THIS wrapper (interpreter.json maps .sh to bash) and stops it with
 # SIGINT (pm2 5.x KILL_SIGNAL), then SIGKILL after kill_timeout. Before #624 the
@@ -1738,52 +1744,13 @@ while :; do sleep 1; done
 STUB
 chmod +x "$SIGDIR"/job-*.sh
 
-# #1532: the wrapper must start with SIGINT/SIGTERM at their DEFAULT disposition,
-# as it does under pm2 (spawned from node). A shell cannot trap a signal that was
-# ignored on entry, and `set -m` does NOT undo that: when this test itself runs
-# with SIGINT ignored (a self-hosted runner or any parent started with `nohup`,
-# `&` from a non-interactive shell, or a service manager that ignores it), the
-# wrapper inherits the ignore, its INT trap never fires, and cases 22 and 22g
-# see only the "DEPLOY_SLOT resolved" line. perl resets the disposition and
-# execs; the reset survives exec.
-cat > "$SIGDIR/sigreset.pl" <<'PERL'
-$SIG{INT} = 'DEFAULT'; $SIG{TERM} = 'DEFAULT'; $SIG{HUP} = 'DEFAULT';
-exec { $ARGV[0] } @ARGV or die "sigreset: exec $ARGV[0]: $!";
-PERL
-if command -v perl >/dev/null 2>&1; then
-  SIGRESET="perl $SIGDIR/sigreset.pl"
-else
-  SIGRESET=""
-  echo "WARN: perl not found - cases 22/22e/22g cannot reset an inherited SIGINT disposition and will fail if this shell was started with SIGINT ignored (#1532)"
-fi
-
-# pid_running <pid>: alive and not a zombie. A dead-but-unreaped child still
-# answers `kill -0`; where nothing reaps orphans (a container without an init)
-# that made a killed process read as one that outlived the wrapper.
-pid_running() {
-  kill -0 "$1" 2>/dev/null || return 1
-  case "$(ps -o stat= -p "$1" 2>/dev/null)" in Z*) return 1 ;; esac
-  return 0
-}
-
-# DIAG (#1532, temporary)
-echo "DIAG: timeout=$(command -v timeout) $(timeout --version 2>&1 | head -1) setsid=$(command -v setsid) sh=$(readlink -f "$(command -v sh)") uname=$(uname -sr)"
-echo "DIAG: SigIgn of test shell: $(grep -E '^Sig(Ign|Blk)' /proc/$$/status | tr '\n\t' '  ')"
-for _v in a b; do
-  _dd="$(mktemp -d)"
-  ( timeout --signal=TERM --kill-after=3 40 sh -c 'trap "exit 130" TERM; sleep 100 & wait' ) & _tp=$!
-  sleep 0.5; kill -TERM "$_tp" 2>/dev/null; wait "$_tp"; echo "DIAG: bare timeout subshell TERM -> rc=$?"
-  ( timeout --signal=TERM --kill-after=3 40 setsid sh -c 'echo $$ > "$0"; trap "exit 130" TERM; sleep 100 & wait' "$_dd/g" ) & _tp=$!
-  sleep 0.5; kill -TERM "$_tp" 2>/dev/null; wait "$_tp"; echo "DIAG: timeout+setsid TERM -> rc=$?"
-done
-
 # run_signal_case <label> <job> <signal> <shell> -> sets SIG_OUT, SIG_RC, SIG_SECS
 run_signal_case() {
   _d="$SIGDIR/$1"; mkdir -p "$_d"; : > "$_d/events"
   set -m
   STUB_DIR="$_d" DEPLOY_SLOT=prod SCRAPER_WAKE_FAKE_LOCK_TTL=free \
     SCRAPER_WAKE_CMD="$SIGDIR/$2" SCRAPER_CEILING_SECONDS=40 SCRAPER_KILL_AFTER_SECONDS=3 \
-    $SIGRESET "$4" "$WAKE" data > "$_d/wrapper.log" 2>&1 &
+    "$4" "$WAKE" data > "$_d/wrapper.log" 2>&1 &
   _wpid=$!
   set +m
   _i=0
@@ -1804,7 +1771,7 @@ run_signal_case() {
   SIG_JOBPID="$(cat "$_d/job.pid" 2>/dev/null)"
   sleep 1.5  # let the stub's in-flight `sleep 1` finish before the orphan check
   SIG_JOB_ALIVE=no
-  if [ -n "$SIG_JOBPID" ] && pid_running "$SIG_JOBPID"; then
+  if [ -n "$SIG_JOBPID" ] && kill -0 "$SIG_JOBPID" 2>/dev/null; then
     SIG_JOB_ALIVE=yes
     kill -KILL "$SIG_JOBPID" 2>/dev/null
   fi
@@ -1838,7 +1805,7 @@ for _sh in bash sh; do
       fail "$_lbl: job pid $SIG_JOBPID outlived the wrapper (orphan)"
     fi
     if printf '%s' "$SIG_OUT" | grep -qE "scraper-wake: wake-signalled: job=data .*SIG$_sig" \
-      && printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=130'; then
+      && printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=(130|124)'; then
       pass "$_lbl: the wrapper logged wake-signalled and wake-interrupted with the job's exit"
     else
       fail "$_lbl: expected wake-signalled + wake-interrupted lines, got: $SIG_OUT"
@@ -1896,7 +1863,7 @@ grandchild_check() {
   _gc="$(cat "$2/gc.pid" 2>/dev/null)"
   if [ -z "$_gc" ]; then
     fail "$1: the stub never recorded its grandchild pid - the case did not run. log: $3"
-  elif pid_running "$_gc"; then
+  elif kill -0 "$_gc" 2>/dev/null; then
     fail "$1: grandchild pid $_gc (the python-extractor stand-in) outlived the wrapper - orphaned. log: $3"
     kill -KILL "$_gc" 2>/dev/null
   else
@@ -1912,7 +1879,7 @@ grandchild_check() {
 for _sh in bash sh; do
   run_signal_case "orphan-$_sh" job-orphan.sh INT "$_sh"
   grandchild_check "case 22g ($_sh, deploy stop)" "$SIGDIR/orphan-$_sh" "$SIG_OUT"
-  if printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=130'; then
+  if printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=(130|124)'; then
     pass "case 22g ($_sh, deploy stop): still logged wake-interrupted with the job's own exit 130 after the sweep"
   else
     fail "case 22g ($_sh, deploy stop): expected wake-interrupted ... exit=130, got: $SIG_OUT"
