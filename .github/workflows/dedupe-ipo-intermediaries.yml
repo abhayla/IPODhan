@@ -1,7 +1,7 @@
 name: Dedupe ipo_intermediaries (PR 1523 prep)
 
 # Runs scraper/scripts/dedupe-ipo-intermediaries.ts inside the release a slot is serving, on the VPS
-# runner, so it reads that slot's own scraper/.env database. Manual only.
+# runner, so it reads that slot's own database through web/.env.local (DATABASE_URL). Manual only.
 #
 # apply=false (default) is a dry run: it prints the survivor and the rows it would delete, writes
 # nothing. apply=true deletes the surplus rows (ledger in the script output). For slot=prod, apply=true
@@ -56,12 +56,20 @@ jobs:
           RELEASE="$(readlink -f "$LINK")"
           [ -f "$RELEASE/scraper/scripts/dedupe-ipo-intermediaries.ts" ] \
             || { echo "REFUSED: served release has no dedupe-ipo-intermediaries.ts (deploy it to this slot first)"; exit 1; }
-          [ -e "$RELEASE/scraper/.env" ] || { echo "REFUSED: $RELEASE/scraper/.env missing"; exit 1; }
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
           echo "slot=$SLOT release=$RELEASE apply=$APPLY"
           cd "$RELEASE/scraper"
-          if [ "$APPLY" = "true" ]; then
-            ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
-            npx tsx scripts/dedupe-ipo-intermediaries.ts --apply $ALLOW
-          else
-            npx tsx scripts/dedupe-ipo-intermediaries.ts
-          fi
+          # The env file is sourced in a subshell only; the URL is never printed.
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            if [ "$APPLY" = "true" ]; then
+              ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
+              npx tsx scripts/dedupe-ipo-intermediaries.ts --apply $ALLOW
+            else
+              npx tsx scripts/dedupe-ipo-intermediaries.ts
+            fi
+          )
