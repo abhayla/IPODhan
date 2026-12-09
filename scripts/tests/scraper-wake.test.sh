@@ -1766,6 +1766,17 @@ pid_running() {
   return 0
 }
 
+# DIAG (#1532, temporary)
+echo "DIAG: timeout=$(command -v timeout) $(timeout --version 2>&1 | head -1) setsid=$(command -v setsid) sh=$(readlink -f "$(command -v sh)") uname=$(uname -sr)"
+echo "DIAG: SigIgn of test shell: $(grep -E '^Sig(Ign|Blk)' /proc/$$/status | tr '\n\t' '  ')"
+for _v in a b; do
+  _dd="$(mktemp -d)"
+  ( timeout --signal=TERM --kill-after=3 40 sh -c 'trap "exit 130" TERM; sleep 100 & wait' ) & _tp=$!
+  sleep 0.5; kill -TERM "$_tp" 2>/dev/null; wait "$_tp"; echo "DIAG: bare timeout subshell TERM -> rc=$?"
+  ( timeout --signal=TERM --kill-after=3 40 setsid sh -c 'echo $$ > "$0"; trap "exit 130" TERM; sleep 100 & wait' "$_dd/g" ) & _tp=$!
+  sleep 0.5; kill -TERM "$_tp" 2>/dev/null; wait "$_tp"; echo "DIAG: timeout+setsid TERM -> rc=$?"
+done
+
 # run_signal_case <label> <job> <signal> <shell> -> sets SIG_OUT, SIG_RC, SIG_SECS
 run_signal_case() {
   _d="$SIGDIR/$1"; mkdir -p "$_d"; : > "$_d/events"
