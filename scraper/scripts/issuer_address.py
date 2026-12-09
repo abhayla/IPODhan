@@ -36,10 +36,10 @@ REG_LABEL = re.compile(
     r"\bRegistered\s+(?:(?:and|&)\s+Corporate\s+)?Office(?:\s+(?:and|&)\s+Corporate\s+Office)?\s*:\s*", re.I)
 # The address ends at the next label of the contact block or at a ';' / end of the block.
 NEXT_LABEL = re.compile(
-    r"(?:;|\bCorporate\s+Office\s*:|\bAdministrative\s+Office\s*:|\bContact\s+Person\b|\bTel(?:ephone)?\s*(?:No\.?)?\s*:|"
-    r"\bPhone\s*:|\bE-?mail\s*:|\bWebsite\s*:|\bCorporate\s+Identity\s+Number\b|\bCIN\s*:|\bFax\s*:)", re.I)
+    r"(?:;|\bCorporate\s+Office\s*:|\bAdministrative\s+Office\s*:|\bContact\s+Person\b|\bTel(?:ephone)?\.?\s*(?:No\.?)?\s*:|\bTel\s*/\s*Fax\s*:|\bMobile(?:\s+No\.?)?\s*:|\bContact\s+No\.?\s*:|"
+    r"\bCompany\s+Secretary\b|\bCompliance\s+Officer\b|\bPhone\s*:|\bE-?mail(?:\s+ID)?\s*:|\bWebsite\s*:|\bCorporate\s+Identity\s+Number\b|\bCIN\s*:|\bFax\s*:)", re.I)
 # Where the issuer block ends on a cover page: what follows belongs to the intermediaries.
-BLOCK_END = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+LEAD\s+MANAGER|LEAD\s+MANAGER|REGISTRAR\s+TO\s+THE)", re.I)
+BLOCK_END = re.compile(r"^\s*(?:BOOK[\s-]+RUNNING\s+LEAD\s+MANAGER|LEAD\s+MANAGER|BRLM|REGISTRAR\s+TO\s+THE|BANKERS?\s+TO\s+THE|SPONSOR\s+BANK|SYNDICATE\s+MEMBER|MARKET\s+MAKER|STATUTORY\s+AUDITOR)", re.I)
 PIN = re.compile(r"(?<!\d)([1-9]\d{2})\s?(\d{3})(?!\d)")
 DIRECTION = re.compile(r"(?:\((?:East|West|North|South)\)|\b(?:East|West|North|South)\b)\s+", re.I)
 
@@ -57,6 +57,10 @@ _STATE_RX = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted((re.escape(s) for s i
 _CANON_STATE = {s.lower(): s for s in STATES}
 _CANON_STATE["orissa"] = "Odisha"
 _CANON_STATE["nct of delhi"] = "Delhi"
+
+
+TWO_WORD_CITIES = {"new delhi", "navi mumbai", "greater noida", "sri city", "pimpri chinchwad",
+                   "vasai virar", "hubli dharwad", "nava raipur", "gandhi nagar", "greater hyderabad"}
 
 
 def _canon(address):
@@ -96,8 +100,18 @@ def _pincode(address):
     return (pins.pop(), None) if len(pins) == 1 else (None, "not_found" if not pins else "two_candidates")
 
 
+def _state_zone(address):
+    """Where a state may be printed: the last two places before the PIN, or after it. A state
+    name inside a street or building ('Punjab National Bank Bldg') is not the state."""
+    m = PIN.search(address)
+    if not m:
+        return address
+    before = [x for x in address[:m.start()].split(",") if x.strip(" -\u2013\u2014.")]
+    return " , ".join(before[-2:]) + " " + address[m.end():]
+
+
 def _state(address):
-    states = {_CANON_STATE[s.lower()] for s in _STATE_RX.findall(address)}
+    states = {_CANON_STATE[s.lower()] for s in _STATE_RX.findall(_state_zone(address))}
     return (states.pop(), None) if len(states) == 1 else (None, "not_found" if not states else "two_candidates")
 
 
@@ -124,7 +138,12 @@ def _city(address, state):
     # A district or taluk is not a city ("Kancheepuram District", Hyundai DRHP p.3).
     if re.search(r"\b(?:District|Dist|Taluka?|Tehsil|Mandal)\b", place, re.I):
         return None, "is_a_district"
+    if re.search(r"\b(?:Road|Rd|Street|St|Marg|Lane|Phase|Sector|Park|Plaza|Estate|Floor|Complex|"
+                 r"Colony|Area|Industrial|Village|Building|Bldg|Tower|Nagar\s+Road|Highway)\b", place, re.I):
+        return None, "unresolved"
     words = place.split()
+    if len(words) == 2 and place.lower() not in TWO_WORD_CITIES:
+        return None, "unresolved"
     if not (1 <= len(words) <= 2) or not all(re.fullmatch(r"[A-Za-z][A-Za-z.'\-]*", w) for w in words):
         return None, "unresolved"
     return place, None

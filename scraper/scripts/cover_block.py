@@ -633,7 +633,12 @@ def _issuer_contacts(page_texts, emit):
     # reading is also the company's phone and email - the same answer, never a second reading.
     for company, officer in (("company_phone", "compliance_officer_phone"),
                              ("company_email", "compliance_officer_email")):
-        emit.fields[company] = {k: v for k, v in emit.fields[officer].items() if k != "cross_check"}
+        rec = emit.fields[officer]
+        if rec.get("value") is None:
+            emit.null(company, "%s_not_found" % company)
+        else:
+            emit.fields[company] = {k: (list(v) if isinstance(v, list) else v)
+                                    for k, v in rec.items() if k != "cross_check"}
 
 
 def _emit_or_null(emit, name, value, page, why, check_name, check, cands=()):

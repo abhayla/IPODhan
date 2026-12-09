@@ -177,3 +177,22 @@ def test_run_carries_the_fields_on_an_rhp_envelope():
     env = run(load("rkfal-sme-rhp"), "RHP", "rkfal.pdf", segment="SME")
     assert env["fields"]["company_pincode"]["value"] == "700001"
     assert env["fields"]["company_email"]["value"] == "cs@citygirljewellery.com"
+
+
+def test_a_state_inside_a_street_or_building_name_is_not_the_state():
+    assert issuer_address._state("Punjab National Bank Bldg, Fort, Mumbai 400001")[0] is None
+    assert issuer_address._state("1 Fort, Mumbai 400001, Maharashtra") == ("Maharashtra", None)
+
+
+def test_a_locality_or_street_is_not_a_city():
+    for addr in ("1 Main, Varachha Road - 395 008, Gujarat", "1 Main, Wakad Pune 411057",
+                 "1 Main, Andheri East - 400069", "Plot 5, Phase II 160055"):
+        state, _ = issuer_address._state(addr)
+        assert issuer_address._city(addr, state)[0] is None, addr
+    assert issuer_address._city("1 Main, New Delhi - 110052, Delhi", "Delhi") == ("New Delhi", None)
+
+
+def test_dotted_tel_label_ends_the_address():
+    page = [(1, "Registered Office: Plot 5, Sector 1, Surat 395008, Gujarat Tel.: +91 99999 99999 Email: a@b.in")]
+    assert issuer_address._labelled_addresses(page)[0][0].endswith("Gujarat")
+
