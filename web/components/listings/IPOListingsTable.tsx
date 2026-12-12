@@ -92,7 +92,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="min-w-[200px]">
                 <button
                   onClick={() => handleSort('companyName')}
-                  className="flex items-center gap-2 font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 font-semibold hover:text-primary md:min-h-0"
                 >
                   Company Name <SortIcon field="companyName" />
                 </button>
@@ -100,7 +100,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="min-w-[120px]">
                 <button
                   onClick={() => handleSort('openDate')}
-                  className="flex items-center gap-2 font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 font-semibold hover:text-primary md:min-h-0"
                 >
                   Issue Open <SortIcon field="openDate" />
                 </button>
@@ -108,7 +108,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="min-w-[120px]">
                 <button
                   onClick={() => handleSort('closeDate')}
-                  className="flex items-center gap-2 font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 font-semibold hover:text-primary md:min-h-0"
                 >
                   Issue Close <SortIcon field="closeDate" />
                 </button>
@@ -116,7 +116,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="min-w-[120px]">
                 <button
                   onClick={() => handleSort('listingDate')}
-                  className="flex items-center gap-2 font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 font-semibold hover:text-primary md:min-h-0"
                 >
                   Listing Date <SortIcon field="listingDate" />
                 </button>
@@ -127,7 +127,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="text-right min-w-[120px]">
                 <button
                   onClick={() => handleSort('issueSize')}
-                  className="flex items-center gap-2 ml-auto font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 ml-auto font-semibold hover:text-primary md:min-h-0"
                 >
                   Issue Size (Cr) <SortIcon field="issueSize" />
                 </button>
@@ -156,7 +156,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="text-right min-w-[100px]">
                 <button
                   onClick={() => handleSort('listingDayGain')}
-                  className="flex items-center gap-2 ml-auto font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 ml-auto font-semibold hover:text-primary md:min-h-0"
                 >
                   Listing Gain % <SortIcon field="listingDayGain" />
                 </button>
@@ -170,7 +170,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
               <TableHead className="text-right min-w-[100px]">
                 <button
                   onClick={() => handleSort('currentGain')}
-                  className="flex items-center gap-2 ml-auto font-semibold hover:text-primary"
+                  className="flex min-h-11 items-center gap-2 ml-auto font-semibold hover:text-primary md:min-h-0"
                 >
                   Current Gain % <SortIcon field="currentGain" />
                 </button>
@@ -186,7 +186,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                 <TableCell className="font-medium">
                   <Link
                     href={`/ipos/${ipo.slug}`}
-                    className="text-primary hover:underline"
+                    className="inline-flex min-h-11 items-center text-primary hover:underline md:min-h-0"
                   >
                     {ipo.companyName}
                   </Link>
