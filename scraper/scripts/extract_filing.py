@@ -3311,15 +3311,6 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
     """Read the PDF's text layer; for any page that has none worth trusting,
     fall back to the OCR route (D6/W-57) instead of stopping at NEEDS_OCR."""
     import pdfplumber
-    # Probe the OCR backend BEFORE the PDF is read, while the address space
-    # under the RLIMIT_AS ceiling is still empty. On 2026-12-12 staging logged
-    # ocr_backend_unavailable on a venv whose import worked in a fresh process;
-    # the late import (after a 200-475 page PDF was loaded) is the suspect.
-    # The result is cached by the import system, so the later check is free,
-    # and its cause (if any) is kept for the unread-page reason below.
-    if ocr:
-        import ocr_pages as _ocr_probe
-        _ocr_probe.backend_available(ocr_backend or _ocr_probe.DEFAULT_BACKEND)
     page_texts = []
     try:
         pdf_ctx = pdfplumber.open(pdf_path)

@@ -17,6 +17,16 @@ sys.path.insert(0, HERE)
 import ocr_pages  # noqa: E402
 
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _clean_cause_state():
+    ocr_pages._UNAVAILABLE_CAUSE.clear()
+    yield
+    ocr_pages._UNAVAILABLE_CAUSE.clear()
+
+
 def _block_rapidocr(monkeypatch, exc):
     real_import = builtins.__import__
 
