@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [ocr, fills, final-subscription, errors, tail]
+        options: [ocr, fills, final-subscription, errors, tail, python-env]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -59,8 +59,28 @@ jobs:
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             tail) PATTERN='' ;;
+            python-env) PATTERN='' ;;
             *) echo "REFUSED: unknown topic"; exit 1 ;;
           esac
+          if [ "$TOPIC" = "python-env" ]; then
+            # Which Python the cron-launched scraper resolves, and whether it can import the OCR
+            # backend. Read-only: an import probe and the wake's own cron line, nothing else.
+            ROOT=/var/www/ipodhan
+            if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+            echo "served_release=$(readlink -f "$LINK")"
+            echo "cron_line:"; crontab -l 2>/dev/null | grep -F "ipodhan-scraper-wake:$SLOT" | cut -c1-600 || echo "  (none found)"
+            for PY in "$LINK/../shared/venv/$SLOT/bin/python" "$LINK/../../shared/venv/$SLOT/bin/python" "$ROOT/shared/venv/$SLOT/bin/python" "$(command -v python || true)" "$(command -v python3 || true)"; do
+              [ -n "$PY" ] || continue
+              if [ -x "$PY" ]; then
+                PROBE='import sys, importlib.util, importlib.metadata as m; ok = importlib.util.find_spec("rapidocr_onnxruntime") is not None; print("python", sys.version.split()[0], "prefix", sys.prefix, "rapidocr", (m.version("rapidocr-onnxruntime") if ok else "NOT INSTALLED"))'
+                echo "candidate=$PY -> $(readlink -f "$PY") : $("$PY" -c "$PROBE" 2>&1 | head -3)"
+              else
+                echo "candidate=$PY : not executable or missing"
+              fi
+            done
+            echo "wake_python_lines:"; tail -n 400000 "$LOG" 2>/dev/null | grep -a -E 'PYTHON_BIN|no-python-bin' | tail -n 5 | cut -c1-400 || true
+            exit 0
+          fi
           [ -r "$LOG" ] || { echo "REFUSED: $LOG missing or unreadable"; exit 1; }
           echo "log=$LOG size=$(stat -c %s "$LOG") modified=$(TZ=Asia/Kolkata date -r "$LOG" '+%Y-%m-%d %H:%M:%S IST') topic=$TOPIC"
           # Only the newest 400000 lines of the live file are scanned (rotated files are not read).
