@@ -75,6 +75,13 @@ export default defineConfig({
       name: 'tablet-ipad',
       use: { ...devices['iPad Pro'] },
     },
+    // 360x800 phone gate (mobile-first rule). Runs only its own spec; the spec
+    // skips itself under every other project.
+    {
+      name: 'phone-360',
+      testMatch: /mobile-layout-360\.spec\.ts/,
+      use: { ...devices['Pixel 5'], viewport: { width: 360, height: 800 } },
+    },
   ],
 
   /* Run a local dev server before the tests — EXCEPT for prod-verify, which
