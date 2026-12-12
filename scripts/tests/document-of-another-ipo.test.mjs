@@ -1,0 +1,40 @@
+// Nightly check `d_document_of_another_ipo` (OD-177). Builtins only; the SQL legs are proven on a
+// real database by the staging run named in the check's manifest note.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CIN_LEG_SQL, SHA_LEG_SQL, TWIN_OPEN_WINDOW_DAYS, describeForeignDocument, mergeForeignDocumentFindings,
+} from '../lib/document-of-another-ipo.mjs';
+
+const kanohar = {
+  leg: 'cin', documentId: '5c2352ec-ced7-4925-b8a1-a208d03dcb5e', docType: 'PRICE_BAND_AD', sha8: 'acd5ae37',
+  slug: 'kanohar-electricals-ltd', companyName: 'Kanohar Electricals Ltd', ownerSlug: 'glass-wall-systems-india-ltd',
+  printedCin: 'U74999MH2010PLC207187',
+};
+
+test('(d_document_of_another_ipo) a finding names the IPO, the document and the owner, never a bare count', () => {
+  const line = describeForeignDocument(kanohar);
+  for (const part of ['kanohar-electricals-ltd', 'PRICE_BAND_AD', '5c2352ec', 'acd5ae37', 'U74999MH2010PLC207187', 'glass-wall-systems-india-ltd']) {
+    assert.ok(line.includes(part), `${part} missing from: ${line}`);
+  }
+  assert.match(describeForeignDocument({ ...kanohar, leg: 'sha256', printedCin: null }), /same bytes as a document of glass-wall-systems-india-ltd/);
+});
+
+test('(d_document_of_another_ipo) a document named by the cin leg is not listed again by the sha256 leg', () => {
+  const sha = [
+    { ...kanohar, leg: 'sha256', printedCin: null },
+    { ...kanohar, leg: 'sha256', printedCin: null, documentId: 'glass-own-doc', slug: 'glass-wall-systems-india-ltd', ownerSlug: 'kanohar-electricals-ltd' },
+  ];
+  const merged = mergeForeignDocumentFindings([kanohar], sha);
+  assert.deepEqual(merged.map((r) => [r.leg, r.documentId]), [['cin', kanohar.documentId], ['sha256', 'glass-own-doc']]);
+});
+
+test('(d_document_of_another_ipo) both legs apply the guard conditions: active document, different company, CINs differ, open dates within the window', () => {
+  assert.equal(TWIN_OPEN_WINDOW_DAYS, 30);
+  for (const sql of [CIN_LEG_SQL, SHA_LEG_SQL]) {
+    assert.match(sql, /is_active IS NOT FALSE/);
+    assert.match(sql, /company_name\)\) <> lower/);
+    assert.match(sql, /open_date::date - o\.open_date::date\) <= 30/);
+    assert.match(sql, /<> upper\(regexp_replace/);
+  }
+});

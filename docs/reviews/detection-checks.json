@@ -135,6 +135,16 @@
       "note": "Predicate scripts/lib/delisting-checks.mjs, tested by scripts/tests/delisting-checks.test.mjs (the price job's own row shape passes; null reads, 2 reads, out-of-order, invalid instant, strikes 1, delisted_at NULL and delisted_at not the third read each fail). The row shape is the one the ipodhan_test integration test writes (scraper/tests/integration/delisting-strikes.integration.test.ts). Listing every DELISTED row is the point: a delisting that followed the rule on a wrong signal still PASSES this check, so the morning reader must read the listed reads."
     },
     {
+      "id": "d_document_of_another_ipo",
+      "findingClass": "An IPO row holds an active document that is another IPO's: its recorded CIN receipt is the stored CIN of another ipos row, or its bytes (sha256) are also an active document of another ipos row. Class document-of-another-ipo-read-onto-this-ipo (OD-177): the values such a document wrote are the other company's (staging: Kanohar Electricals showed Glass Wall's band 172-182 and lot 82).",
+      "round7Findings": [],
+      "failThreshold": "Any active documents row whose ('ipos','','cin') receipt, normalised, equals the stored CIN of another ipos row and differs from its own IPO's stored CIN, where the two rows are different companies (name and slug) with open dates both known and at most 30 days apart (the write-time guard's rule, scraper/src/services/document-other-ipo-guard.ts); OR any sha256 stored as an active document on two ipos rows whose stored CINs differ, different companies, open dates at most 30 days apart. Reported per document with the IPO, the document id and type, the first 8 characters of the sha256 and the owning IPO, never as a bare count.",
+      "severity": "P1",
+      "unverifiableWhen": "never - always runs against documents, document_field_receipts and ipos. Blind spots (PASS does not cover them): a wrong document that prints no CIN and whose bytes are not stored on its real owner; either IPO missing its CIN or open date; twins opening more than 30 days apart.",
+      "note": "SQL legs and the per-row line live in scripts/lib/document-of-another-ipo.mjs; tests in scripts/tests/document-of-another-ipo.test.mjs (imported by scripts/tests/audit-detection-floor.test.mjs). The sha256 leg lists both IPOs of a pair because bytes alone do not say whose they are; a document the cin leg names is not listed twice. Repair: scraper/scripts/repair-foreign-documents.ts through repair-foreign-documents.yml (dry run first, then apply for the slugs read). Staging 2026-12-13: the repair's own finder (the cin rule) returned exactly one document before the repair (kanohar-electricals-ltd, PRICE_BAND_AD 5c2352ec, sha acd5ae37, owner glass-wall-systems-india-ltd) and none after.",
+      "owner": "OD-177 / thread Plan and fix all IPODhan data issues"
+    },
+    {
       "id": "d_extraction_status_declared",
       "findingClass": "documents.extraction_status holds a value outside its declared set (#676, F-183: the declared Postgres enum, the column comment and the values written were three different sets, and the varchar column accepted anything)",
       "round7Findings": [],
