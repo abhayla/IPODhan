@@ -26,7 +26,8 @@ It refuses if the connected database is not the slot's (`ipodhan_staging` / `ipo
 
 Manual, **read-only**. Prints the newest lines of a slot's scraper wake log
 (`/var/log/ipodhan-scraper-wake-<slot>.log`) for one fixed topic (`ocr`, `fills`,
-`final-subscription`, `errors`, `tail`). No free-text input: the pattern comes from a fixed
+`final-subscription`, `errors`, `tail`), or for `python-env` which Python the scraper resolves and
+whether it imports the OCR backend. No free-text input: the pattern comes from a fixed
 list, so a session without SSH can read a real-data proof from the log.
 
 ### PR Gate (`pr-gate.yml`)
