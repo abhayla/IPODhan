@@ -43,6 +43,8 @@
  * condition catches.
  */
 
+import { report82YearsFor } from '../../src/scrapers/chittorgarh-scraper.js';
+
 export interface DiscoveryEntry {
   slug: string;
   id: string;
@@ -55,10 +57,23 @@ export async function fetchReport82CurrentYear(
   category: 'mainboard' | 'sme',
   year?: number
 ): Promise<unknown[]> {
-  const resolvedYear = year ?? (() => {
-    const now = new Date();
-    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  })();
+  if (year === undefined) {
+    // Report 82 is keyed by CALENDAR year (measured 2026-12-13: /2027/2027-28/ is empty
+    // while /2026/2026-27/ holds all of 2026). January to March reads both years.
+    const merged: unknown[] = [];
+    const seen = new Set<string>();
+    for (const y of report82YearsFor(new Date())) {
+      for (const row of await fetchReport82CurrentYear(category, y)) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const slug = String((row as any)?.['~URLRewrite_Folder_Name'] ?? '');
+        if (slug && seen.has(slug)) continue;
+        if (slug) seen.add(slug);
+        merged.push(row);
+      }
+    }
+    return merged;
+  }
+  const resolvedYear = year;
   const range = `${resolvedYear}-${String((resolvedYear + 1) % 100).padStart(2, '0')}`;
   const rows: unknown[] = [];
   const seenSlugs = new Set<string>();

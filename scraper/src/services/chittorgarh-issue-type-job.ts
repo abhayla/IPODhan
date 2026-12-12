@@ -18,9 +18,8 @@ import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import {
-  fetchChittorgarhAPI,
+  fetchReport82Merged,
   extractTextFromAnchor,
-  REPORT82_PAGE_SIZE,
 } from '../scrapers/chittorgarh-scraper.js';
 import { collectIssueTypesFromReport } from '../scrapers/chittorgarh-report82-fields.js';
 import {
@@ -88,7 +87,8 @@ export interface IssueTypeJobResult extends IssueTypeFillSummary {
 export const REPORT82_MIN_ROWS = 50;
 
 export async function fetchReport82(): Promise<ReadonlyArray<Record<string, unknown>>> {
-  const data = await fetchChittorgarhAPI(1, REPORT82_PAGE_SIZE, 'all');
+  // Year-boundary safe: January to March also reads the previous calendar year.
+  const data = await fetchReport82Merged();
   if ((data as { error?: unknown }).error) {
     throw new Error(`Chittorgarh report 82 returned an error: ${String((data as { error?: unknown }).error)}`);
   }

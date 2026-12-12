@@ -16,10 +16,55 @@ global.fetch = vi.fn();
 describe('chittorgarh-rights-debt-adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Report 82 is read for two calendar years from January to March; these cases
+    // assert the single-year call pattern, so the date is pinned (Date only).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T06:00:00Z'));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  describe('year boundary (report 82 is keyed by calendar year)', () => {
+    const ncd = (name: string) => ({
+      Company: `<a href="/ipo/x/1/">${name}</a>`,
+      'Opening Date': 'Mon, Dec 21, 2026',
+      'Closing Date': 'Wed, Dec 30, 2026',
+      'Issue Price (Rs.)': '1000.00',
+      'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '100.00',
+    });
+
+    it('in January reads the new year and the previous year, each paged on its own', async () => {
+      vi.setSystemTime(new Date('2027-01-05T06:00:00Z'));
+      (global.fetch as any)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) });
+
+      const results = await fetchDebtIssuesFromChittorgarh();
+
+      const urls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+      expect(urls).toHaveLength(2);
+      expect(urls[0]).toContain('/82/1/10/2027/2027-28/');
+      expect(urls[1]).toContain('/82/1/10/2026/2026-27/');
+      expect(results.map(r => r.companyName)).toEqual(['Alpha Finance NCD']);
+    });
+
+    it('keeps one row when both years carry the same issue', async () => {
+      vi.setSystemTime(new Date('2027-01-05T06:00:00Z'));
+      (global.fetch as any)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) });
+      expect(await fetchDebtIssuesFromChittorgarh()).toHaveLength(1);
+    });
+
+    it('in October reads one year only', async () => {
+      (global.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) });
+      await fetchDebtIssuesFromChittorgarh();
+      expect((global.fetch as any).mock.calls).toHaveLength(1);
+      expect(String((global.fetch as any).mock.calls[0][0])).toContain('/2026/2026-27/');
+    });
   });
 
   describe('fetchDebtIssuesFromChittorgarh - Story 11.6 NCD API Fix', () => {
