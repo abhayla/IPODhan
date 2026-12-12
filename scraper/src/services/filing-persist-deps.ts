@@ -32,7 +32,7 @@ import {
   getRedisClient,
 } from '@ipodhan/shared';
 import { createHash } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
@@ -78,14 +78,30 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
     },
     async fillFreshOfsIfNull(ipoId, values) {
       // NEVER an upsert, same reason as fillIssueTypeIfNull: the list-page value must not replace a filing's.
-      // Both columns must be NULL, so a stored half-split is left whole and the pair never mixes sources.
+      // Fills a column only while it is NULL. With ONE leg already stored (a filing read fresh but not OFS),
+      // the missing leg is filled only when the stored leg AGREES with the report's same leg (0.5% of the
+      // report's total), so the pair always comes from one consistent issue and never mixes two splits.
       return db.transaction(async (tx) => {
         const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'ipo_details', { ...values });
         if (dropped.length > 0) return false;
+        const f = sql`${values.freshIssue}::numeric`;
+        const o = sql`${values.ofsIssue}::numeric`;
+        const tol = sql`0.005 * (${f} + ${o})`;
         const result = await tx
           .update(schema.ipoDetails)
-          .set({ freshIssue: values.freshIssue, ofsIssue: values.ofsIssue, updatedAt: sql`now()` })
-          .where(and(eq(schema.ipoDetails.ipoId, ipoId), isNull(schema.ipoDetails.freshIssue), isNull(schema.ipoDetails.ofsIssue)));
+          .set({
+            freshIssue: sql`coalesce(${schema.ipoDetails.freshIssue}, ${f})`,
+            ofsIssue: sql`coalesce(${schema.ipoDetails.ofsIssue}, ${o})`,
+            updatedAt: sql`now()`,
+          })
+          .where(and(
+            eq(schema.ipoDetails.ipoId, ipoId),
+            or(
+              and(isNull(schema.ipoDetails.freshIssue), isNull(schema.ipoDetails.ofsIssue)),
+              and(isNull(schema.ipoDetails.ofsIssue), sql`abs(${schema.ipoDetails.freshIssue} - ${f}) <= ${tol}`),
+              and(isNull(schema.ipoDetails.freshIssue), sql`abs(${schema.ipoDetails.ofsIssue} - ${o}) <= ${tol}`),
+            ),
+          ));
         return (result.rowCount ?? 0) > 0;
       });
     },

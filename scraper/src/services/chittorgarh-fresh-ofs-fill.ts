@@ -22,7 +22,7 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   'loadCandidates' | 'ensureDetailsRow' | 'trackFieldUpdate' | 'fetchReport' | 'logger'> {
   /** ADMIN protection: false when the IPO is locked or either field is protected. */
   isWriteAllowed(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
-  /** Guarded writer: sets both only while both are NULL; true when it wrote. */
+  /** Guarded writer: fills NULL legs only (a stored leg must agree with the report); true when it wrote. */
   fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
 }
 
