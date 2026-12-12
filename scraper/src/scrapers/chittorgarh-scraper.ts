@@ -311,6 +311,29 @@ export function parseListingInfo(listingAt: string): {
 /**
  * Determine IPO status based on dates
  */
+/**
+ * The listing date Chittorgarh gives, and whether it STATES it (OD-177).
+ *
+ * Report 82 fills `~ListingDate` weeks before listing with the TENTATIVE date. Its own
+ * display cell says which kind it is (measured on the live report 2026-12-13, 351 rows):
+ * blank (17 rows) or a date followed by a "T" badge (7 rows) is tentative; a plain date
+ * (327 rows) is stated. A tentative date that is still ahead is useful and is kept. One
+ * that has passed without being stated is a guess the source itself has not confirmed
+ * (a postponed listing), so it is dropped, and it never makes the row LISTED.
+ */
+export function chittorgarhListingDate(
+  displayCell: string | undefined,
+  isoDate: string | undefined,
+  now: Date = new Date()
+): { date: string | undefined; stated: boolean } {
+  const cell = (displayCell ?? '').trim();
+  const stated = cell !== '' && !cell.includes('<');
+  const date = parseChittorgarhDate(stated ? cell : '', isoDate);
+  if (stated || !date) return { date, stated: stated && !!date };
+  const todayIst = new Date(now.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return { date: date >= todayIst ? date : undefined, stated: false };
+}
+
 function determineStatus(
   openDate: string,
   closeDate: string | undefined,
@@ -566,10 +589,8 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
           record['Closing Date'],
           record['~IssueCloseDate']
         );
-        const listingDate = parseChittorgarhDate(
-          record['Listing Date'],
-          record['~ListingDate']
-        );
+        const listing = chittorgarhListingDate(record['Listing Date'], record['~ListingDate']);
+        const listingDate = listing.date;
 
         // Skip if missing open date (close date can be empty for far-future IPOs)
         if (!openDate) {
@@ -602,7 +623,8 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
         const listingInfo = parseListingInfo(record['Listing at']);
 
         // Determine status
-        const status = determineStatus(openDate, effectiveCloseDate, listingDate);
+        // OD-177: only a STATED listing date can make a row LISTED.
+        const status = determineStatus(openDate, effectiveCloseDate, listing.stated ? listingDate ?? '' : '');
 
         // Extract lead manager (optional)
         const leadManager = extractTextFromAnchor(record['Lead Manager']);

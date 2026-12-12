@@ -1,0 +1,10 @@
+{
+  "class_id": "a source's tentative date read as a stated date",
+  "feature": "scraper/src/scrapers/chittorgarh-scraper.ts listing date and the status derived from it, for every Chittorgarh-read IPO (all segments), on both slots",
+  "symptom": "report 82 fills `~ListingDate` weeks before listing with the tentative date; its display cell is blank or carries a \"T\" badge until the date is confirmed. The scraper preferred the metadata date and ignored the cell, so a tentative date was emitted as the listing date and, once it had passed, turned the row LISTED on a date the source itself had not confirmed (a postponed listing looks exactly like this).",
+  "first_seen": "2026-12-13 -- IPODhan, found by the red-team review of the data-fix plan. Measured on the live report (351 rows): 17 blank cells and 7 badge cells carry a future `~ListingDate`; 327 plain cells are stated. scripts/audit-reference-diff.mjs already treated only a plain cell as comparable (PR 1568 review H2).",
+  "fix_prs": "this PR (spec OD-177): chittorgarhListingDate() reads the display cell; a tentative date still ahead is kept, one that has passed is not read, and only a stated date can make the row LISTED.",
+  "detection_check": "scraper/tests/unit/scrapers/chittorgarh-tentative-listing-date.test.ts (9 cases with the live cells as fixtures, including a full scrape where a stated row is LISTED and a postponed one stays CLOSED). On live data: `npm run audit:reference` compares the listing date only where the reference states it, and its invariant listed_without_listing_date names a LISTED row with no date. Known gap: rows already stored with a past tentative date are not repaired by this change; the repair tool for existing closed and listed rows covers them.",
+  "status": "guarded",
+  "spec_ref": ["§1.2.1"]
+}
