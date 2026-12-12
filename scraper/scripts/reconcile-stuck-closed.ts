@@ -19,7 +19,7 @@
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
-import { IPORepository, resolveIpoRow, writeIpoHiddenState } from '@ipodhan/shared/repositories';
+import { IPORepository, resolveIpoRow, writeIpoHiddenState, writeIpoListingDateIfNull } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { sql } from 'drizzle-orm';
 import { pathToFileURL } from 'node:url';
@@ -230,7 +230,7 @@ async function main() {
         await applyListed(row, verdict.listingDate, dbName);
         // The consolidation door can accept the status and still not store the date (staging 2026-12-12:
         // western-overseas, shipwaves). The date is the Chittorgarh list's own value, so complete it here.
-        await db.execute(sql`UPDATE ipos SET listing_date = ${verdict.listingDate}::date WHERE id = ${row.id} AND listing_date IS NULL`);
+        await writeIpoListingDateIfNull(db as any, row.id, verdict.listingDate);
         const after = ((await db.execute(sql`SELECT status, to_char(listing_date,'YYYY-MM-DD') AS ld FROM ipos WHERE id = ${row.id}`)) as any).rows?.[0];
         if (after?.status !== 'LISTED' || after?.ld !== verdict.listingDate) {
           throw new Error(`write did not land: status=${after?.status} listing_date=${after?.ld}, wanted LISTED ${verdict.listingDate}`);

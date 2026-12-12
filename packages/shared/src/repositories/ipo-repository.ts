@@ -3688,6 +3688,25 @@ export async function writeIpoHiddenState(
 }
 
 /**
+ * Reconcile tool only (scraper/scripts/reconcile-stuck-closed.ts): sets `ipos.listing_date` from the
+ * Chittorgarh IPO list when a LISTED row still has none. Idempotent: the WHERE leaves a stored date
+ * alone and returns true only when this call wrote one. Kept on the shared write path
+ * (config/write-ratchet-baseline.json).
+ */
+export async function writeIpoListingDateIfNull(
+  tx: Pick<NodePgDatabase<typeof schema>, 'update'>,
+  ipoId: string,
+  listingDate: string
+): Promise<boolean> {
+  const updated = await tx
+    .update(ipos)
+    .set({ listingDate })
+    .where(and(eq(ipos.id, ipoId), sql`${ipos.listingDate} IS NULL`))
+    .returning({ id: ipos.id });
+  return updated.length === 1;
+}
+
+/**
  * #1304 M1: the one writer of `ipos.postponed_at` outside the status-write trigger, used by the
  * backfill for IPOs POSTPONED before the column existed. Kept on the shared write path
  * (config/write-ratchet-baseline.json). It writes the PLANNED value (so the ledger records exactly
