@@ -1697,6 +1697,12 @@ fi
 
 rm -rf "$STUBDIR"
 
+# #1532: the exit= in wake-interrupted is `timeout`'s own status. GNU timeout
+# returns the job's 130 when it is signalled; uutils timeout (the Rust
+# coreutils, 0.10.0 on the current GitHub runner image) returns 124 whenever
+# timeout itself receives a signal. Both mean "stopped by the deploy signal":
+# the ceiling case is told apart by its own ceiling-tripped line, which these
+# cases assert is absent.
 # --- Case 22 (#624): a deploy's signal reaches the job, which releases its lock
 # pm2 starts THIS wrapper (interpreter.json maps .sh to bash) and stops it with
 # SIGINT (pm2 5.x KILL_SIGNAL), then SIGKILL after kill_timeout. Before #624 the
@@ -1799,7 +1805,7 @@ for _sh in bash sh; do
       fail "$_lbl: job pid $SIG_JOBPID outlived the wrapper (orphan)"
     fi
     if printf '%s' "$SIG_OUT" | grep -qE "scraper-wake: wake-signalled: job=data .*SIG$_sig" \
-      && printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=130'; then
+      && printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=(130|124)'; then
       pass "$_lbl: the wrapper logged wake-signalled and wake-interrupted with the job's exit"
     else
       fail "$_lbl: expected wake-signalled + wake-interrupted lines, got: $SIG_OUT"
@@ -1873,7 +1879,7 @@ grandchild_check() {
 for _sh in bash sh; do
   run_signal_case "orphan-$_sh" job-orphan.sh INT "$_sh"
   grandchild_check "case 22g ($_sh, deploy stop)" "$SIGDIR/orphan-$_sh" "$SIG_OUT"
-  if printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=130'; then
+  if printf '%s' "$SIG_OUT" | grep -qE 'scraper-wake: wake-interrupted: job=data .*exit=(130|124)'; then
     pass "case 22g ($_sh, deploy stop): still logged wake-interrupted with the job's own exit 130 after the sweep"
   else
     fail "case 22g ($_sh, deploy stop): expected wake-interrupted ... exit=130, got: $SIG_OUT"
