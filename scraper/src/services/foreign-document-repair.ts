@@ -5,24 +5,49 @@
  * The guard in `persistFilingExtraction` stops NEW reads. A document read before the guard left
  * three things behind on the wrong IPO: the values it wrote, its receipts (which the field plan
  * walk still trusts) and the document row itself. This module finds such documents with the same
- * rule the guard uses and, for each, in ONE transaction:
- *   1. clears every `ipos` / `ipo_details` value whose provenance names the document, the way a
- *      re-read refusal clears a value (reread-answer-clear.ts): reason row, provenance retired to
- *      field_sources_retired, the plan row reopened so the next source is asked;
+ * rule the guard uses and, for each, in ONE transaction that first takes the ipos row lock every
+ * writer takes:
+ *   1. clears every value whose CURRENT provenance is a document write (source DRHP) naming this
+ *      document, the way a re-read refusal clears a value (reread-answer-clear.ts): reason row,
+ *      provenance retired to field_sources_retired, the plan row reopened so the next source is asked;
  *   2. deletes the document's receipts;
- *   3. marks the document inactive, so no reader chooses it again.
- * An admin-held value, a hidden row and a scraper-locked row are kept, as everywhere else.
- * A value the persister does not write one-to-one (not in FILING_CLEARABLE_COLUMNS) is reported,
- * never cleared. Child tables (peers, valuation, financial statements) are not touched.
+ *   3. marks the document inactive. A later discovery of the same URL can re-activate the row; a
+ *      re-read is then refused by the guard, and with no receipts the walk has nothing to answer from.
+ * Kept, and named in the result: an admin-held value, a hidden or scraper-locked row; a value a later
+ * source wrote (the lineage can still name the document, the source no longer is DRHP); a value one
+ * of this IPO's OTHER documents also printed (an identical later value never re-stamps provenance,
+ * OD-73, so the value is the IPO's own).
+ * Not cleared, recorded as residue in field_extraction_failures: derived and per-FY columns
+ * (ipos.issueSize, the listing-sentence columns, financial_data series). Child tables are not touched.
  */
 import { sql } from 'drizzle-orm';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
-import { FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
+import { getTableColumns } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
 import { otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
 export const FOREIGN_DOCUMENT_RULE_ID = 'FAILED_VALIDATION';
+
+/**
+ * ipo_details columns built from several extractor fields. One field's answer must not clear them
+ * (NOT_ONE_TO_ONE_COLUMNS); a whole document that belongs to another IPO does.
+ */
+const WHOLE_DOCUMENT_COLUMNS = ['allocationPct', 'bidWindows', 'ofsIssue', 'issueType'] as const;
+const DETAILS_COLUMNS = getTableColumns(schema.ipoDetails) as Record<string, { name: string }>;
+const REPAIRABLE: ReadonlyArray<{ tableName: ClearableTable; column: string; sqlColumn: string }> = [
+  ...FILING_CLEARABLE_COLUMNS,
+  ...WHOLE_DOCUMENT_COLUMNS.map((column) => ({ tableName: 'ipo_details' as const, column, sqlColumn: DETAILS_COLUMNS[column].name })),
+];
+
+/** "182" and "182.00" are one value; text compares trimmed and case-blind. */
+function sameValue(a: string, b: string): boolean {
+  const [x, y] = [a.trim(), b.trim()];
+  if (x !== '' && y !== '' && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) return Number(x) === Number(y);
+  return x.toLowerCase() === y.toLowerCase();
+}
 
 export interface ForeignDocument {
   documentId: string;
@@ -37,7 +62,11 @@ export interface ForeignDocumentRepairResult {
   cleared: string[];
   /** Kept: admin hold, hidden row or scraper lock. */
   held: string[];
-  /** Provenance names the document but the column is not one the persister writes one-to-one. */
+  /** Lineage names the document but a later source wrote the stored value. */
+  laterSource: string[];
+  /** Another document of this IPO printed the same value. */
+  ownDocumentAgrees: string[];
+  /** Derived or per-FY column: left as is and recorded as residue. */
   notClearable: string[];
   /** Provenance names the document and the column is already empty. */
   alreadyEmpty: string[];
@@ -60,7 +89,7 @@ export async function findForeignDocuments(db: RereadExecutor): Promise<ForeignD
         JOIN documents d ON d.id = r.document_id
         JOIN ipos i ON i.id = d.ipo_id
        WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL
-         AND d.is_active
+         AND d.is_active IS NOT FALSE
        ORDER BY i.slug, d.id`)
   );
   const findByCin = async (cin: string): Promise<GuardIpo[]> =>
@@ -83,19 +112,30 @@ export async function findForeignDocuments(db: RereadExecutor): Promise<ForeignD
 export async function repairForeignDocument(
   db: RereadExecutor,
   doc: ForeignDocument,
-  options: { apply: boolean }
+  options: { apply: boolean; foreignDocumentIds?: readonly string[] }
 ): Promise<ForeignDocumentRepairResult> {
   const result: ForeignDocumentRepairResult = {
-    documentId: doc.documentId, cleared: [], held: [], notClearable: [], alreadyEmpty: [], receiptsDeleted: 0, deactivated: false, reopenedPlanRows: 0,
+    documentId: doc.documentId, cleared: [], held: [], laterSource: [], ownDocumentAgrees: [], notClearable: [], alreadyEmpty: [],
+    receiptsDeleted: 0, deactivated: false, reopenedPlanRows: 0,
   };
+  const foreignIds = [...new Set([doc.documentId, ...(options.foreignDocumentIds ?? [])])];
   const cause =
     `OD-177: ${doc.docType} document ${doc.documentId} prints CIN ${doc.owner.cin}, which is ` +
     `${doc.owner.companyName ?? doc.owner.slug ?? doc.owner.id}; the value it wrote on this IPO is cleared and the next source is asked.`;
+  const recordFailure = (tx: RereadExecutor, tableName: string, column: string, value: string | null, why: string) =>
+    tx.execute(sql`
+      INSERT INTO field_extraction_failures
+        (ipo_id, table_name, field_name, row_key, document_id, document_sha256, rule_id, rank_attempted, extracted_value, cause)
+      VALUES (${doc.ipo.id}::uuid, ${tableName}, ${column}, '', ${doc.documentId}::uuid, ${doc.sha256},
+              ${FOREIGN_DOCUMENT_RULE_ID}, 'DRHP', ${value === null ? null : value.slice(0, 2000)}, ${why})`);
 
   await db.transaction(async (tx) => {
+    // The ipos row lock first: provenance is read only after no other writer can change it.
+    const ipoHold = (await lockAndReadFieldHolds(tx, [doc.ipo.id], 'ipos')).get(doc.ipo.id);
+    if (!ipoHold) return; // IPO row gone: nothing to repair, nothing detached.
     const written = rowsOf(
       await tx.execute(sql`
-        SELECT table_name, field_name FROM field_sources
+        SELECT table_name, field_name, source FROM field_sources
          WHERE ipo_id = ${doc.ipo.id}::uuid AND row_key = '' AND data_lineage->>'documentId' = ${doc.documentId}
          ORDER BY table_name, field_name`)
     );
@@ -103,25 +143,39 @@ export async function repairForeignDocument(
       const tableName = String(w.table_name);
       const column = String(w.field_name);
       const id = `${tableName}.${column}`;
-      const f = FILING_CLEARABLE_COLUMNS.find((c) => c.tableName === tableName && c.column === column);
-      if (!f || (f.tableName !== 'ipos' && f.tableName !== 'ipo_details')) {
-        result.notClearable.push(id);
+      if (w.source !== 'DRHP') {
+        result.laterSource.push(id);
         continue;
       }
-      const hold = (await lockAndReadFieldHolds(tx, [doc.ipo.id], protectionTableName(f.tableName, ''))).get(doc.ipo.id);
+      const f = REPAIRABLE.find((c) => c.tableName === tableName && c.column === column);
+      if (!f) {
+        result.notClearable.push(id);
+        if (options.apply) await recordFailure(tx, tableName, column, null, `${cause} NOT cleared by the repair (derived or per-FY column): check this value by hand.`);
+        continue;
+      }
+      const hold = f.tableName === 'ipos' ? ipoHold : (await lockAndReadFieldHolds(tx, [doc.ipo.id], protectionTableName(f.tableName, ''))).get(doc.ipo.id);
       if (!hold || hold.hidden || hold.protectedFields.has(f.column) || (f.tableName === 'ipos' && hold.writeBlocked)) {
         result.held.push(id);
         continue;
       }
-      const current = rowsOf(
-        await tx.execute(
-          f.tableName === 'ipos'
-            ? sql`SELECT ${sql.identifier(f.sqlColumn)}::text AS v FROM ipos WHERE id = ${doc.ipo.id}::uuid`
-            : sql`SELECT ${sql.identifier(f.sqlColumn)}::text AS v FROM ipo_details WHERE ipo_id = ${doc.ipo.id}::uuid`
-        )
-      )[0]?.v;
-      if (current == null) {
+      // table and column names come only from REPAIRABLE (constants), never from input.
+      const key = f.tableName === 'ipos' ? sql`id` : sql`ipo_id`;
+      const current = text(
+        rowsOf(await tx.execute(sql`SELECT ${sql.identifier(f.sqlColumn)}::text AS v FROM ${sql.identifier(f.tableName)} WHERE ${key} = ${doc.ipo.id}::uuid`))[0]?.v
+      );
+      if (current === null) {
         result.alreadyEmpty.push(id);
+        continue;
+      }
+      const own = rowsOf(
+        await tx.execute(sql`
+          SELECT r.value FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+           WHERE d.ipo_id = ${doc.ipo.id}::uuid AND d.is_active IS NOT FALSE
+             AND r.table_name = ${f.tableName} AND r.row_key = '' AND r.field_name = ${f.column} AND r.value IS NOT NULL
+             AND NOT (r.document_id::text = ANY(string_to_array(${foreignIds.join(',')}, ',')))`)
+      );
+      if (own.some((o) => sameValue(String(o.value), current))) {
+        result.ownDocumentAgrees.push(id);
         continue;
       }
       result.cleared.push(id);
@@ -130,28 +184,26 @@ export async function repairForeignDocument(
       if (f.tableName === 'ipos') {
         await clearIpoColumnsForRereadAnswer(tx, doc.ipo.id, [f.column]);
       } else {
-        // sqlColumn comes only from FILING_CLEARABLE_COLUMNS (a constant), never from input.
+        // financial_data has no updated_at column; ipo_details does.
         await tx.execute(sql`
-          UPDATE ipo_details SET ${sql.identifier(f.sqlColumn)} = NULL, updated_at = now()
+          UPDATE ${sql.identifier(f.tableName)} SET ${sql.identifier(f.sqlColumn)} = NULL${f.tableName === 'ipo_details' ? sql`, updated_at = now()` : sql``}
            WHERE ipo_id = ${doc.ipo.id}::uuid`);
       }
-      await tx.execute(sql`
-        INSERT INTO field_extraction_failures
-          (ipo_id, table_name, field_name, row_key, document_id, document_sha256, rule_id, rank_attempted, extracted_value, cause)
-        VALUES (${doc.ipo.id}::uuid, ${f.tableName}, ${f.column}, '', ${doc.documentId}::uuid, ${doc.sha256},
-                ${FOREIGN_DOCUMENT_RULE_ID}, 'DRHP', ${String(current).slice(0, 2000)}, ${cause})`);
+      await recordFailure(tx, f.tableName, f.column, current, cause);
       await tx.execute(sql`
         WITH gone AS (
           DELETE FROM field_sources
            WHERE ipo_id = ${doc.ipo.id}::uuid AND table_name = ${f.tableName} AND row_key = '' AND field_name = ${f.column}
+             AND source = 'DRHP' AND data_lineage->>'documentId' = ${doc.documentId}
           RETURNING *)
         INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
         SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
+      // The column is empty now, so whatever the plan row said (supplied, not printed, exhausted) it is asked again.
       const reopened = await tx.execute(sql`
         UPDATE ipo_field_plan
            SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
          WHERE ipo_id = ${doc.ipo.id}::uuid AND table_name = ${f.tableName} AND row_key = ''
-           AND field_name = ${f.sqlColumn} AND state = 'SUPPLIED'
+           AND field_name = ${f.sqlColumn} AND state <> 'PENDING'
         RETURNING id`);
       result.reopenedPlanRows += reopened.rows.length;
     }

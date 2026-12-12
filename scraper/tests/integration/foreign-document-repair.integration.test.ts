@@ -26,13 +26,13 @@ describe.skipIf(!RUN)('OD-177 repair of a row written from another IPO document 
       await db.execute(sql`DELETE FROM ipos WHERE id = ${id}::uuid`);
     }
   }
-  async function wrote(table: 'ipos' | 'ipo_details', column: string, sqlColumn: string, documentId: string) {
+  async function wrote(table: 'ipos' | 'ipo_details', column: string, sqlColumn: string, documentId: string, source = 'DRHP', state = 'SUPPLIED') {
     await db.execute(sql`
       INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by)
-      VALUES (${KANOHAR}::uuid, ${table}, '', ${column}, 'DRHP', 100, ${JSON.stringify({ method: 'FILING_EXTRACTION', docType: 'PRICE_BAND_AD', documentId })}::jsonb, 'FILING_PERSISTER')`);
+      VALUES (${KANOHAR}::uuid, ${table}, '', ${column}, ${source}, 100, ${JSON.stringify({ method: 'FILING_EXTRACTION', docType: 'PRICE_BAND_AD', documentId })}::jsonb, 'FILING_PERSISTER')`);
     await db.execute(sql`
       INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, rank1_source, rank2_source, state, manifest_version, chosen_source, chosen_rank, chosen_document_id)
-      VALUES (${KANOHAR}::uuid, ${table}, '', ${sqlColumn}, 'DOC', 'CHITTORGARH', 'SUPPLIED', 2, 'DOC', 1, ${documentId}::uuid)`);
+      VALUES (${KANOHAR}::uuid, ${table}, '', ${sqlColumn}, 'DOC', 'CHITTORGARH', ${state}::field_plan_state, 2, 'DOC', 1, ${documentId}::uuid)`);
   }
   const kanohar = async () => (await q(sql`SELECT price_range_min, price_range_max, lot_size, face_value, cin FROM ipos WHERE id = ${KANOHAR}::uuid`))[0];
   const plan = async (field: string) => (await q(sql`SELECT state, cause FROM ipo_field_plan WHERE ipo_id = ${KANOHAR}::uuid AND field_name = ${field}`))[0];
@@ -111,6 +111,33 @@ describe.skipIf(!RUN)('OD-177 repair of a row written from another IPO document 
     // Glass Wall's own row is never touched, and a second run finds nothing.
     expect((await q(sql`SELECT price_range_max, lot_size FROM ipos WHERE id = ${GLASS}::uuid`))[0]).toMatchObject({ price_range_max: 182, lot_size: 82 });
     expect((await findForeignDocuments(db)).filter((d) => d.ipo.id === KANOHAR)).toEqual([]);
+  });
+
+  it('keeps a value a later source wrote and a value the IPO own document also prints; clears a several-field column; records a derived one', async () => {
+    await db.execute(sql`DELETE FROM field_sources WHERE ipo_id = ${KANOHAR}::uuid AND field_name = 'faceValue'`);
+    await db.execute(sql`DELETE FROM ipo_field_plan WHERE ipo_id = ${KANOHAR}::uuid AND field_name = 'face_value'`);
+    await db.execute(sql`INSERT INTO ipo_details (ipo_id, data_source, allocation_pct, initiation_of_refunds_date) VALUES (${KANOHAR}::uuid, 'DRHP', '{"qib": 50}'::jsonb, '2026-09-12')`);
+    await db.execute(sql`UPDATE ipos SET issue_size = 1000 WHERE id = ${KANOHAR}::uuid`);
+    await wrote('ipos', 'faceValue', 'face_value', FOREIGN_AD); // first written by the advert; the own RHP prints 2 as well
+    await wrote('ipo_details', 'initiationOfRefundsDate', 'initiation_of_refunds_date', FOREIGN_AD, 'CHITTORGARH'); // stale lineage, later source
+    await wrote('ipo_details', 'allocationPct', 'allocation_pct', FOREIGN_AD, 'DRHP', 'EXHAUSTED');
+    await wrote('ipos', 'issueSize', 'issue_size', FOREIGN_AD);
+    const [doc] = (await findForeignDocuments(db)).filter((d) => d.ipo.id === KANOHAR);
+    const r = await repairForeignDocument(db, doc, { apply: true });
+    expect(r.ownDocumentAgrees).toEqual(['ipos.faceValue']);
+    expect(r.laterSource).toEqual(['ipo_details.initiationOfRefundsDate']);
+    expect(r.notClearable).toEqual(['ipos.issueSize']);
+    expect(r.cleared).toContain('ipo_details.allocationPct');
+    expect(Number((await kanohar()).face_value)).toBe(2);
+    const d = (await q(sql`SELECT allocation_pct, initiation_of_refunds_date FROM ipo_details WHERE ipo_id = ${KANOHAR}::uuid`))[0];
+    expect(d.allocation_pct).toBeNull();
+    expect(d.initiation_of_refunds_date).not.toBeNull();
+    expect((await plan('allocation_pct')).state).toBe('PENDING'); // was EXHAUSTED: an empty column is asked again
+    expect((await plan('initiation_of_refunds_date')).state).toBe('SUPPLIED');
+    expect((await q(sql`SELECT issue_size FROM ipos WHERE id = ${KANOHAR}::uuid`))[0].issue_size).not.toBeNull();
+    const residue = await q(sql`SELECT cause FROM field_extraction_failures WHERE ipo_id = ${KANOHAR}::uuid AND field_name = 'issueSize'`);
+    expect(residue[0].cause).toContain('NOT cleared');
+    expect((await q(sql`SELECT field_name FROM field_sources WHERE ipo_id = ${KANOHAR}::uuid ORDER BY field_name`)).map((x: any) => x.field_name)).toEqual(['faceValue', 'initiationOfRefundsDate', 'issueSize']);
   });
 
   it('keeps an admin-held value', async () => {
