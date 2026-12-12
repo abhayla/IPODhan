@@ -380,7 +380,19 @@ if [ -z "${PYTHON_BIN:-}" ]; then
     # resolved value and a caller-supplied one. Two exports meant a mutation
     # could delete one and survive, which reads as an untested guard when in
     # fact it was a redundant line.
-    if [ -x "$_cand" ]; then PYTHON_BIN="$_cand"; break; fi
+    if [ -x "$_cand" ]; then
+      # Hand Python the PHYSICAL directory, never a path that climbs out of a symlink.
+      # REPO_ROOT is the `current` symlink under cron, and Python finds its venv by
+      # collapsing `current/../..` as TEXT (to /var/www, not /var/www/ipodhan), so it
+      # missed pyvenv.cfg and ran as system python with no rapidocr - while this -x
+      # test, which the kernel resolves physically, passed (proven on the VPS
+      # 2026-12-13, both slots). Only the directory is resolved: bin/python is itself
+      # a symlink to the system interpreter and must stay unresolved. `cd -P` matters:
+      # a plain `cd` collapses the same `..` as text and fails the same way.
+      _cand_dir="$(cd -P "$(dirname "$_cand")" 2>/dev/null && pwd -P)" || _cand_dir=""
+      if [ -n "$_cand_dir" ]; then PYTHON_BIN="$_cand_dir/$(basename "$_cand")"; else PYTHON_BIN="$_cand"; fi
+      break
+    fi
   done
 fi
 if [ -z "${PYTHON_BIN:-}" ]; then
