@@ -70,6 +70,16 @@ test('a fixed-price issue with no stored price is blank on site for both ends', 
   assert.equal(field(fields, 'priceMax').verdict, 'blank_on_site');
 });
 
+test('SME fresh issue read gross from the document matches the net report figure plus the firm reservation', () => {
+  const r = { ...ref('Dasra Healthcare IPO') };
+  assert.equal(r.freshIssueCr, 69.08);
+  assert.ok(Math.abs(r.firmReservationCr - 3.67) < 0.001);
+  const gross = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: '727500000', ofsIssue: null });
+  assert.equal(field(gross, 'freshIssueCr').verdict, 'match');
+  const wrong = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: '800000000', ofsIssue: null });
+  assert.equal(field(wrong, 'freshIssueCr').verdict, 'differ');
+});
+
 test('summary names the IPOs, never a bare count', () => {
   const s = summarize([
     { name: 'A IPO', siteSlug: null, fields: [] },

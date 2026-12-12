@@ -59,6 +59,14 @@ export function parseReport82Row(row) {
     priceMin,
     priceMax,
     issueSizeCr: num(row['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']),
+    // Report 82's fresh/OFS columns exclude firm reservations (the SME market-maker
+    // portion); "Total Issue Amount" includes them. The gap is kept so a site value
+    // read from the offer document (gross) is not reported as a difference.
+    firmReservationCr: (() => {
+      const total = num(row['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']);
+      const net = num(row['Issue Amount (Rs.cr.)']);
+      return total !== null && net !== null && total > net ? total - net : 0;
+    })(),
     freshIssueCr: num(row['Fresh Capital (Rs.cr.)']),
     ofsIssueCr: num(row['Offer for sale (Rs.cr.)']),
   };
@@ -118,7 +126,8 @@ export function compareRow(ref, site, details) {
   add('issueSizeCr', ref.issueSizeCr, rupeesToCrore(site.issueSize), sameCrore);
   if (details !== undefined) {
     add('issueType', ref.issueType, details?.issueType ?? null, sameText);
-    add('freshIssueCr', ref.freshIssueCr, rupeesToCrore(details?.freshIssue), sameCrore);
+    const sameFresh = (a, b) => sameCrore(a, b) || (ref.firmReservationCr > 0 && sameCrore(a + ref.firmReservationCr, b));
+    add('freshIssueCr', ref.freshIssueCr, rupeesToCrore(details?.freshIssue), sameFresh);
     add('ofsIssueCr', ref.ofsIssueCr, rupeesToCrore(details?.ofsIssue), sameCrore);
   }
   // An impossible pair is wrong whatever the reference says (class of the Svatantra defect).
