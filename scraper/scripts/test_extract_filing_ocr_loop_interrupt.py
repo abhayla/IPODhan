@@ -197,6 +197,22 @@ def test_an_unavailable_backend_names_the_pages_it_could_not_read(monkeypatch):
         assert p["reason"].startswith("ocr_backend_unavailable:")
 
 
+def test_an_unavailable_backend_reason_carries_its_cause(monkeypatch):
+    scanned = {1}
+    _install_fakes(monkeypatch)
+    monkeypatch.setattr(ocr_pages, "backend_available", lambda backend: False)
+    monkeypatch.setattr(ocr_pages, "backend_unavailable_cause",
+                        lambda backend: "ImportError: cannot allocate memory", raising=False)
+    _fake_pdf_open(monkeypatch, 3, scanned)
+
+    out = extract_filing.extract("scanned-ad.pdf", "PRICE_BAND_AD")
+
+    assert out["unread_pages"] == [{
+        "page": 1,
+        "reason": "ocr_backend_unavailable:rapidocr [ImportError: cannot allocate memory]",
+    }]
+
+
 def test_a_document_with_no_scanned_pages_never_renders_anything(monkeypatch):
     """The positive control on the control: if the loop rendered pages for a
     document whose text layer is fine, every clean filing would pay the OCR

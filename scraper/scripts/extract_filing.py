@@ -3345,13 +3345,17 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
         if scanned:
             backend = ocr_backend or ocr_pages.DEFAULT_BACKEND
             if not ocr_pages.backend_available(backend):
-                sys.stderr.write("ocr backend %s unavailable; pages %s left as-is\n"
-                                 % (backend, scanned))
+                cause = ocr_pages.backend_unavailable_cause(backend)
+                sys.stderr.write("ocr backend %s unavailable (%s); pages %s left as-is\n"
+                                 % (backend, cause or "cause not recorded", scanned))
                 # OD-55: an unavailable backend is not a silent no-op. These
                 # pages needed OCR, did not get it, and the document is
                 # therefore NOT fully read — say so by page number, with the
                 # cause, instead of returning a status that claims a clean read.
-                unread_pages = [(i, "ocr_backend_unavailable:%s" % backend) for i in scanned]
+                reason = "ocr_backend_unavailable:%s" % backend
+                if cause:
+                    reason += " [%s]" % cause
+                unread_pages = [(i, reason) for i in scanned]
             else:
                 # OD-55: OCR one page at a time and keep the recovered text as
                 # we go, so that a ceiling kill (SIGTERM from the external

@@ -107,9 +107,38 @@ def backend_available(backend=DEFAULT_BACKEND):
         return tesseract_available()
     try:
         from rapidocr_onnxruntime import RapidOCR  # noqa: F401
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — ImportError, OSError, MemoryError, SystemError alike
+        _UNAVAILABLE_CAUSE[backend] = describe_exception(exc)
         return False
+    _UNAVAILABLE_CAUSE.pop(backend, None)
     return True
+
+
+_UNAVAILABLE_CAUSE = {}
+_CAUSE_MAX_CHARS = 240
+
+
+def describe_exception(exc):
+    """One line naming an exception and its __cause__/__context__ chain.
+
+    signal-ownership.md R6: a failure must carry its underlying cause. An
+    import that fails under the RLIMIT_AS ceiling raises a wrapper whose real
+    reason ("Cannot allocate memory") sits on the chain, so the whole chain is
+    named, on one line, capped so it can ride inside a persisted error string.
+    """
+    parts, seen = [], set()
+    cur = exc
+    while cur is not None and id(cur) not in seen and len(parts) < 4:
+        seen.add(id(cur))
+        parts.append("%s: %s" % (type(cur).__name__, " ".join(str(cur).split())))
+        cur = cur.__cause__ or cur.__context__
+    text = " <- ".join(parts)
+    return text if len(text) <= _CAUSE_MAX_CHARS else text[: _CAUSE_MAX_CHARS - 3] + "..."
+
+
+def backend_unavailable_cause(backend=DEFAULT_BACKEND):
+    """Why the last `backend_available(backend)` returned False, or None."""
+    return _UNAVAILABLE_CAUSE.get(backend)
 
 
 _ENGINE = {}
