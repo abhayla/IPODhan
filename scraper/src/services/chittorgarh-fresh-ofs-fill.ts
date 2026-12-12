@@ -1,0 +1,163 @@
+/**
+ * Fill `ipo_details.fresh_issue` and `ofs_issue` from Chittorgarh report 82.
+ *
+ * The report has always carried "Fresh Capital" and "Offer for sale" columns;
+ * the scraper read neither, so 12 of 33 staging IPOs showed no split (Lalbaba:
+ * Rs 287 cr OFS, blank). Same door as the issue-type fill and the same safety
+ * argument: this path has NO priority engine, so a Chittorgarh value is made
+ * harmless instead of ranked. It fills only where BOTH columns are NULL (so a
+ * filing / NSE / admin value is never overwritten), refuses an admin-held or
+ * locked IPO, and refuses a split that does not reconcile (the report-side
+ * check lives in `collectFreshOfsFromReport`). Pair is written whole or not.
+ */
+
+import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
+import { chittorgarhPageId } from '@ipodhan/shared/repositories';
+import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
+import { collectFreshOfsFromReport, type Report82FreshOfs } from '../scrapers/chittorgarh-report82-fields.js';
+import { buildFoldedIndex, resolveByFoldedName, REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
+import { REPORT82_MIN_ROWS, type IssueTypeJobDeps } from './chittorgarh-issue-type-job.js';
+
+export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
+  'loadCandidates' | 'ensureDetailsRow' | 'trackFieldUpdate' | 'fetchReport' | 'logger'> {
+  /** ADMIN protection: false when the IPO is locked or either field is protected. */
+  isWriteAllowed(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
+  /** Guarded writer: sets both only while both are NULL; true when it wrote. */
+  fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
+}
+
+export interface FreshOfsFillSummary {
+  reportRows: number;
+  withSplit: number;
+  /** Split printed but fresh + OFS did not match the issue amount: withheld, with reasons logged. */
+  refusedReconciliation: number;
+  matched: number;
+  unmatched: number;
+  filled: number;
+  /** Matched, but a value was already stored: left alone. */
+  alreadySet: number;
+  blockedByAdmin: number;
+  dateMismatch: number;
+  /** Two report rows fold together and disagree, or a second row hits an IPO already handled. */
+  reportAmbiguous: number;
+  failed: number;
+  abortedReason?: string;
+}
+
+export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
+  const s: FreshOfsFillSummary = {
+    reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0,
+    filled: 0, alreadySet: 0, blockedByAdmin: 0, dateMismatch: 0, reportAmbiguous: 0, failed: 0,
+  };
+  const records = await deps.fetchReport();
+  s.reportRows = records.length;
+  // Same short-read guard as the issue-type fill: a 200 with a handful of rows is a broken call.
+  if (records.length < REPORT82_MIN_ROWS) {
+    s.abortedReason = `report returned ${records.length} rows, below the floor of ${REPORT82_MIN_ROWS}`;
+    return s;
+  }
+
+  const read = collectFreshOfsFromReport(records, extractTextFromAnchor);
+  s.withSplit = read.rows.length;
+  s.refusedReconciliation = read.refused.length;
+  for (const r of read.refused) deps.logger.warn(r, 'fresh/OFS fill: split does not reconcile with the issue amount - withheld');
+
+  const candidates = await deps.loadCandidates();
+  // Identity first: the report row's own page id against the stored verifier URL (OD-85). Names do not
+  // match - the report says "Lalbaba Engineering IPO", the stored row "Lalbaba Engineering Ltd." - so the
+  // name fold (with the trailing "IPO" dropped) is only the fallback for rows that hold no page id.
+  const dropIpo = (n: string) => foldCompanyIdentity(n.replace(/\s+IPO\s*$/i, ''));
+  // The name fallback sees ONLY stored rows that hold no page id: a stored row with a DIFFERENT page id is a
+  // different issue (a refile) and must never be reached by name.
+  const index = buildFoldedIndex(candidates.filter((c) => !chittorgarhPageId(c.verifierUrl ?? undefined)), foldCompanyIdentity);
+  const byPageId = new Map<string, string[]>();
+  for (const c of candidates) {
+    const id = chittorgarhPageId(c.verifierUrl ?? undefined);
+    if (id) byPageId.set(id, [...(byPageId.get(id) ?? []), c.id]);
+  }
+  const hasSplit = new Set(candidates.filter((c) => c.hasSplit).map((c) => c.id));
+  const openDates = new Map(candidates.map((c) => [c.id, c.openDate ?? null]));
+
+  const byKey = new Map<string, Report82FreshOfs[]>();
+  for (const row of read.rows) {
+    const k = row.pageId ?? dropIpo(row.companyName);
+    byKey.set(k, [...(byKey.get(k) ?? []), row]);
+  }
+  const handled = new Set<string>();
+
+  for (const [key, group] of byKey) {
+    const row = group[0];
+    if (group.some((g) => g.freshIssue !== row.freshIssue || g.ofsIssue !== row.ofsIssue)) {
+      s.reportAmbiguous++;
+      deps.logger.warn({ companyName: row.companyName }, 'fresh/OFS fill: two report rows fold together and disagree - refusing both');
+      continue;
+    }
+    const byId = row.pageId ? byPageId.get(row.pageId) : undefined;
+    const ipoId = byId ? (byId.length === 1 ? byId[0] : null) : resolveByFoldedName(row.companyName.replace(/\s+IPO\s*$/i, ''), index, foldCompanyIdentity);
+    if (!ipoId || !key) { s.unmatched++; continue; }
+    s.matched++;
+    if (handled.has(ipoId)) { s.reportAmbiguous++; continue; }
+    handled.add(ipoId);
+
+    // A name match is not an identity match: a refile of the same company has another open date.
+    const storedOpen = openDates.get(ipoId) ?? null;
+    if (row.openDate && storedOpen && row.openDate !== storedOpen) {
+      s.dateMismatch++;
+      deps.logger.warn({ ipoId, companyName: row.companyName, reportOpenDate: row.openDate, storedOpenDate: storedOpen },
+        'fresh/OFS fill: open dates disagree - refusing, this is a different issue');
+      continue;
+    }
+
+    const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
+    // Already holds a value: nothing to fill, so do NOT run the admin probe. Every probe of a held or
+    // locked IPO appends a blocked-update notification (no dedupe), which would repeat every cycle.
+    if (hasSplit.has(ipoId)) { s.alreadySet++; continue; }
+    try {
+      if (!(await deps.isWriteAllowed(ipoId, values))) { s.blockedByAdmin++; continue; }
+      await deps.ensureDetailsRow(ipoId, 'CHITTORGARH');
+      if (!(await deps.fillFreshOfsIfNull(ipoId, values))) { s.alreadySet++; continue; }
+      s.filled++;
+    } catch (err) {
+      s.failed++;
+      deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: write failed');
+      continue;
+    }
+    // Provenance follows a real write only. If it throws, the value is already stored: log, do not count failed.
+    for (const [fieldName, column] of [['freshIssue', 'Fresh Capital (Rs.cr.)'], ['ofsIssue', 'Offer for sale (Rs.cr.)']] as const) {
+      try {
+        await deps.trackFieldUpdate({
+          ipoId, tableName: 'ipo_details', fieldName, source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE,
+          dataLineage: { method: 'CHITTORGARH_REPORT_82', field: column }, updatedBy: 'CHITTORGARH_FRESH_OFS_FILL',
+        });
+      } catch (err) {
+        deps.logger.warn({ ipoId, fieldName, err }, 'fresh/OFS fill: value written but its provenance row was NOT');
+      }
+    }
+  }
+  deps.logger.info({ ...s }, 'fresh/OFS fill complete');
+  return s;
+}
+
+/** Live wiring on top of the issue-type deps (same candidates, details-row creator, provenance, logger). */
+export function makeFreshOfsJobDeps(
+  base: IssueTypeJobDeps,
+  writer: { fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean> },
+  protectionFilter: (ipoId: string, table: string, data: Record<string, unknown>, scraperName: string)
+    => Promise<{ filtered: Record<string, unknown> }>
+): FreshOfsJobDeps {
+  let report: Promise<ReadonlyArray<Record<string, unknown>>> | undefined;
+  return {
+    ...base,
+    fetchReport: () => (report ??= base.fetchReport()),
+    async isWriteAllowed(ipoId, values) {
+      // Probe with the REAL values (a refusal files an admin notification quoting them). Both must survive.
+      const res = await protectionFilter(ipoId, 'ipo_details', { ...values }, 'CHITTORGARH');
+      const kept = Object.keys(res?.filtered ?? {});
+      return kept.includes('freshIssue') && kept.includes('ofsIssue');
+    },
+    async fillFreshOfsIfNull(ipoId, values) {
+      if (!writer.fillFreshOfsIfNull) throw new Error('ipoDetailsWriter.fillFreshOfsIfNull is not implemented - fresh/OFS fill cannot write');
+      return writer.fillFreshOfsIfNull(ipoId, values);
+    },
+  };
+}

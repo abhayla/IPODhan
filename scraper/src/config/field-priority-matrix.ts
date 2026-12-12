@@ -652,6 +652,57 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
 };
 
 /**
+ * The timetable dates: the exchanges hold the live truth (W-117, OD-73), so a document never
+ * refreshes them from itself.
+ */
+const EXCHANGE_OWNED_DATE_FIELDS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
+
+/**
+ * Every offer document is written under the single source `DRHP` (`scraperSourceForDocType`), so a
+ * later, higher-ranked document (RHP, price band ad, prospectus) is a DRHP-vs-DRHP conflict. Without
+ * `sameSourceRefresh` that resolves to SOURCE_CHANGED_OWN_VALUE and the first document's value stays
+ * for good: Travelstack Tech kept the DRHP's Rs 662.65 Cr issue size while its RHP and Chittorgarh
+ * print Rs 646.37 Cr. So DRHP may refresh its own value on EVERY field it ranks for, and
+ * `incomingDocumentOutranksStored` (document type, then filing date, OD-30) decides which document
+ * wins. Derived here, not opted in field by field, so a new document-ranked field cannot be left stuck.
+ */
+const DOCUMENT_REFRESH_GRANTED = new Set<string>();
+
+/** True for a field whose DRHP self-refresh came from the grant above (it had none before). */
+export function isDocumentRefreshGranted(fieldName: string, tableName?: string): boolean {
+  if (DOCUMENT_REFRESH_GRANTED.has(toCamelKey(fieldName))) return true;
+  return !hasOwnRefresh(fieldName) && manifestRanksDocument(fieldName, tableName);
+}
+
+function hasOwnRefresh(fieldName: string): boolean {
+  return !!FIELD_PRIORITY_MATRIX[toCamelKey(fieldName)]?.sameSourceRefresh;
+}
+
+/**
+ * A column the field manifest ranks a document (DOC) for, whether or not the matrix has an entry for it
+ * (ipo_details.fresh_issue / ofs_issue, ipos.offering_type, the valuation and address columns, ...).
+ * Those fall to the default rules, which grant no refresh, so the first document's value stayed.
+ */
+function manifestRanksDocument(fieldName: string, tableName?: string): boolean {
+  if (!tableName || !hasManifestRow(fieldName, tableName)) return false;
+  const entry = loadFieldManifest().fields[`${tableName}.${fieldNameToColumn(fieldName)}`] as { rank?: Record<string, string[]> };
+  return Object.values(entry?.rank ?? {}).some((r) => r.includes('DOC'));
+}
+
+function grantDocumentSelfRefresh(matrix: Record<string, FieldRules>): void {
+  for (const [name, rules] of Object.entries(matrix)) {
+    if (!rules.sources.includes('DRHP') || EXCHANGE_OWNED_DATE_FIELDS.has(name)) continue;
+    if (!rules.sameSourceRefresh) DOCUMENT_REFRESH_GRANTED.add(name);
+    if (rules.sameSourceRefresh && !rules.sameSourceRefreshSources) continue; // already open to every listed source
+    rules.sameSourceRefresh = true;
+    if (!rules.sameSourceRefreshSources?.includes('DRHP')) {
+      rules.sameSourceRefreshSources = [...(rules.sameSourceRefreshSources ?? []), 'DRHP'];
+    }
+  }
+}
+grantDocumentSelfRefresh(FIELD_PRIORITY_MATRIX);
+
+/**
  * Get field rules for a specific field
  * Returns default rules if field not in matrix
  */
@@ -945,8 +996,10 @@ export function allowsSameSourceRefresh(
   ipoType: IpoTypeKey = 'MAINBOARD'
 ): boolean {
   const rules = getFieldRules(fieldName);
-  if (!rules.sameSourceRefresh) return false;
+  if (!rules.sameSourceRefresh) return source === 'DRHP' && manifestRanksDocument(fieldName, tableName);
   if (delegatesToPolicy(fieldName, tableName)) {
+    // A grant given only to the document source must not open self-refresh to the websites the policy ranks.
+    if (isDocumentRefreshGranted(fieldName, tableName) && source !== 'DRHP') return false;
     return policyRanksAsWriterSources(fieldName, tableName!, ipoType).indexOf(source) !== -1;
   }
   if (tableName && FEATURE_FLAGS.ENABLE_POLICY_WRITER && !hasManifestRow(fieldName, tableName)) {

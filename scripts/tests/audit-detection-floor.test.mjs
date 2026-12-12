@@ -35,6 +35,7 @@ import {
   classifyConflictNoiseRatio,
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
+  checkClosedWithoutListingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -552,6 +553,19 @@ test('(g) FAILS on an OFS-shaped 78-day-frozen calendar', () => {
 
 test('(g) PASSES a fresh OFS row', () => {
   assert.equal(checkFreshnessPerType('OFS', 5), null);
+});
+
+// ---- stuck CLOSED with no listing_date (staging 2026-12-12: 17 rows) -----------
+
+test('FAILS Green Asia Impex: CLOSED, no listing_date, 72 days after its 2026-10-01 close', () => {
+  const v = checkClosedWithoutListingDate({ status: 'CLOSED', closeDate: '2026-10-01', listingDate: null, todayIst: '2026-12-12' });
+  assert.match(v, /72 days after close_date 2026-10-01/);
+});
+
+test('PASSES a CLOSED row inside the 30-day window, a row with a listing_date, and a non-CLOSED row', () => {
+  assert.equal(checkClosedWithoutListingDate({ status: 'CLOSED', closeDate: '2026-11-20', listingDate: null, todayIst: '2026-12-12' }), null);
+  assert.equal(checkClosedWithoutListingDate({ status: 'CLOSED', closeDate: '2026-10-01', listingDate: '2026-10-07', todayIst: '2026-12-12' }), null);
+  assert.equal(checkClosedWithoutListingDate({ status: 'LISTED', closeDate: '2026-10-01', listingDate: null, todayIst: '2026-12-12' }), null);
 });
 
 // ---- (#1256) CLOSED status stuck past its own close_date ----------------------
