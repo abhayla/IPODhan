@@ -12,22 +12,24 @@
  * THE RULE. A document is refused whole, before any write, when the CIN it prints
  *   - is a well-formed CIN, and
  *   - is not this IPO's stored CIN, and
- *   - is the stored CIN of ANOTHER IPO row, and
- *   - either this IPO has a different CIN stored, or (no CIN stored yet) the other IPO opens
- *     within TWIN_OPEN_WINDOW_DAYS of this one.
+ *   - is the stored CIN of ANOTHER IPO row of a different company, and
+ *   - that other IPO opens within TWIN_OPEN_WINDOW_DAYS of this one (both open dates known).
  *
  * Why "another IPO row owns it" and not "differs from the stored CIN": a company's CIN changes
- * when it converts from private to public (PTC to PLC) between DRHP and RHP, an OCR read can
- * misread a character, and the first CIN on a page can be an intermediary's. None of those is
- * evidence of a wrong document. A CIN that exactly equals a different IPO's is.
+ * when it converts from private to public (PTC to PLC) between DRHP and RHP, and an OCR read can
+ * misread a character. Neither is evidence of a wrong document.
  *
- * Why the date window when nothing is stored: a later issue of the SAME company (an FPO after its
- * IPO) is its own row with the same CIN, and its first document must not be refused because the
- * older row owns that CIN. Two issues of one company never open within 30 days of each other; two
- * different companies sharing an upload slot do.
+ * Why the open-date window: the extractor reports the FIRST CIN in the text, which can be a
+ * registrar's or lead manager's when the issuer's own is unreadable, and some of those companies
+ * have had an IPO of their own and so own a row. Their issue was not open in the same month. Two
+ * companies whose documents get crossed share an upload slot, so they open days apart.
+ *
+ * Why "a different company": an older row of the SAME company (an earlier issue, a duplicate, a
+ * row still holding the pre-conversion CIN) is not another issuer.
  *
  * Not covered (named, not hidden): a wrong document that prints no CIN, or whose owner has no CIN
- * stored, or that arrives before either row has dates. Detection for those is the nightly
+ * stored, or that arrives before either row has dates; a row whose stored CIN was itself taken
+ * from a wrong document (it now equals the printed one). Detection for those is the nightly
  * comparison against the reference (scripts/audit-reference-diff.mjs).
  */
 
@@ -78,6 +80,17 @@ function dayOf(value: Date | string | null | undefined): number | null {
   return Number.isFinite(t) ? Math.floor(t / 86_400_000) : null;
 }
 
+function companyKey(ipo: GuardIpo): string | null {
+  const name = (ipo.companyName ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return name === '' ? null : name.replace(/(private)?(limited|ltd)$/, '');
+}
+
+function sameCompany(a: GuardIpo, b: GuardIpo): boolean {
+  if (a.slug && b.slug && a.slug === b.slug) return true;
+  const ka = companyKey(a);
+  return ka !== null && ka === companyKey(b);
+}
+
 /**
  * The other IPO this document belongs to, or null when the document may be read for `ipo`.
  * `findByCin` returns every IPO row holding that CIN (IPORepository.findByCin).
@@ -97,12 +110,11 @@ export async function otherIpoOwningDocument(
   if (holders.some((h) => h.id === ipo.id)) return null;
 
   const own = dayOf(ipo.openDate);
-  for (const h of holders) {
-    if (!stored) {
-      const theirs = dayOf(h.openDate);
-      if (own === null || theirs === null || Math.abs(own - theirs) > TWIN_OPEN_WINDOW_DAYS) continue;
-    }
-    return { id: h.id, slug: h.slug ?? null, companyName: h.companyName ?? null, cin: printed };
+  for (const holder of holders) {
+    if (sameCompany(ipo, holder)) continue;
+    const theirs = dayOf(holder.openDate);
+    if (own === null || theirs === null || Math.abs(own - theirs) > TWIN_OPEN_WINDOW_DAYS) continue;
+    return { id: holder.id, slug: holder.slug ?? null, companyName: holder.companyName ?? null, cin: printed };
   }
   return null;
 }

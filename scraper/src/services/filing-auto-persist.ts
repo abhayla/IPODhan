@@ -111,6 +111,7 @@ import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { getStoreDir, documentPath } from './document-store.js';
 import {
   persistFilingExtraction,
+  documentOwnerOtherThan,
   parseFilingUnit,
   type FilingDocType,
   type FilingExtraction,
@@ -2885,8 +2886,20 @@ export async function processPendingFilings(
   // one was mis-parsed, and there is no way to tell which — so neither series is
   // written. Skipping the gate here would make the automatic path LESS careful
   // than the manual one.
-  const ad = extractions.find((e) => e.doc.type === 'PRICE_BAND_AD');
-  const rhp = extractions.find((e) => e.doc.type === 'RHP');
+  // OD-177: a document that is another IPO's must not decide the pair. It stays in `extractions`,
+  // so the persister refuses it by name; the pair is judged on this IPO's own documents only.
+  const anotherIpos = new Set<string>();
+  try {
+    const ipoRow = await deps.persisterDeps?.ipoRepository?.findById?.(ipo.id);
+    for (const e of ipoRow ? extractions : []) {
+      if (await documentOwnerOtherThan(ipoRow as never, e.extraction, deps.persisterDeps.ipoRepository)) anotherIpos.add(e.doc.id);
+    }
+  } catch (error) {
+    // The persister repeats this read and fails the document by name; the pair is then judged as before.
+    logger.warn({ ipoId: ipo.id, error: error instanceof Error ? error.message : String(error) }, 'OD-177 owner lookup failed before the W-45 gate');
+  }
+  const ad = extractions.find((e) => e.doc.type === 'PRICE_BAND_AD' && !anotherIpos.has(e.doc.id));
+  const rhp = extractions.find((e) => e.doc.type === 'RHP' && !anotherIpos.has(e.doc.id));
   let refusedReason: string | null = null;
 
   if (ad && rhp) {

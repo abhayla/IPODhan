@@ -71,24 +71,29 @@ describe('otherIpoOwningDocument', () => {
     expect(await otherIpoOwningDocument(KANOHAR, 'U99999UP1972PLC003635', find)).toBeNull();
   });
 
-  describe('when this IPO has no CIN stored yet', () => {
-    const noCin: GuardIpo = { ...KANOHAR, cin: null };
+  it('accepts an intermediary CIN whose own IPO opened long ago (first CIN on the page was the registrar)', async () => {
+    const registrar: GuardIpo = { id: 'kfin', cin: 'L72400TG2017PLC117649', slug: 'kfin-technologies-ltd', companyName: 'KFin Technologies Limited', openDate: '2022-12-19' };
+    expect(await otherIpoOwningDocument(KANOHAR, registrar.cin, holdersOf([KANOHAR, registrar]))).toBeNull();
+  });
 
-    it('refuses when the owner opens within 30 days (two companies sharing an upload slot)', async () => {
-      const owner = await otherIpoOwningDocument(noCin, GLASS_WALL.cin, holdersOf([GLASS_WALL]));
-      expect(owner?.id).toBe(GLASS_WALL.id);
-    });
+  it('accepts a CIN held by an older row of the same company (pre-conversion CIN on a duplicate row)', async () => {
+    const older: GuardIpo = { id: 'older', cin: 'U31909UP1972PTC003635', slug: 'kanohar-electricals', companyName: 'Kanohar Electricals Ltd.', openDate: '2026-09-08' };
+    expect(await otherIpoOwningDocument(KANOHAR, older.cin, holdersOf([older]))).toBeNull();
+  });
 
-    it('accepts when the owner opened long before (a later issue of the same company)', async () => {
-      const earlierIssue: GuardIpo = { ...GLASS_WALL, id: 'earlier', openDate: '2024-03-01' };
-      expect(await otherIpoOwningDocument(noCin, GLASS_WALL.cin, holdersOf([earlierIssue]))).toBeNull();
-    });
+  it('refuses the same way when this IPO has no CIN stored yet', async () => {
+    const owner = await otherIpoOwningDocument({ ...KANOHAR, cin: null }, GLASS_WALL.cin, holdersOf([GLASS_WALL]));
+    expect(owner?.id).toBe(GLASS_WALL.id);
+  });
 
-    it('accepts when either open date is unknown (no positive evidence)', async () => {
-      const undated: GuardIpo = { ...GLASS_WALL, openDate: null };
-      expect(await otherIpoOwningDocument(noCin, GLASS_WALL.cin, holdersOf([undated]))).toBeNull();
-      expect(await otherIpoOwningDocument({ ...noCin, openDate: null }, GLASS_WALL.cin, holdersOf([GLASS_WALL]))).toBeNull();
-    });
+  it('accepts when either open date is unknown (no positive evidence)', async () => {
+    const undated: GuardIpo = { ...GLASS_WALL, openDate: null };
+    expect(await otherIpoOwningDocument(KANOHAR, GLASS_WALL.cin, holdersOf([undated]))).toBeNull();
+    expect(await otherIpoOwningDocument({ ...KANOHAR, openDate: null }, GLASS_WALL.cin, holdersOf([GLASS_WALL]))).toBeNull();
+  });
+
+  it('lets a lookup failure reach the caller (the read fails and is retried)', async () => {
+    await expect(otherIpoOwningDocument(KANOHAR, GLASS_WALL.cin, async () => { throw new Error('db down'); })).rejects.toThrow('db down');
   });
 });
 
@@ -169,11 +174,19 @@ describe('persistFilingExtraction refuses a document that is another IPO\'s', ()
     );
   });
 
-  it('refuses a dry run too (the dry run is what records a receipt)', async () => {
-    const { deps } = makeDeps(holdersOf([KANOHAR, GLASS_WALL]));
+  it('refuses a dry run too, so no receipt list is returned for the document', async () => {
+    const { deps, detailsUpsert } = makeDeps(holdersOf([KANOHAR, GLASS_WALL]));
     await expect(
       persistFilingExtraction(KANOHAR.id, glassWallAdvert(), { docType: 'PRICE_BAND_AD', apply: false }, deps)
     ).rejects.toBeInstanceOf(DocumentBelongsToAnotherIpoError);
+    expect(upsertIPOMock).not.toHaveBeenCalled();
+    expect(detailsUpsert).not.toHaveBeenCalled();
+  });
+
+  it('reads the document when the dependency set has no findByCin (pre-guard behaviour)', async () => {
+    const { deps } = makeDeps();
+    await persistFilingExtraction(KANOHAR.id, glassWallAdvert(), { docType: 'PRICE_BAND_AD', apply: true }, deps);
+    expect(upsertIPOMock).toHaveBeenCalledTimes(1);
   });
 
   it('writes Kanohar\'s own advert (same shape, its own CIN and 601-632 / lot 23)', async () => {
