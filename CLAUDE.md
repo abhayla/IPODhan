@@ -304,6 +304,8 @@ export async function GET(request: NextRequest) {
 
 ## Rules for Claude
 
+0. **Mobile-first (owner, 2026-12-12)**: most readers are on phones. Every UI change must work at a 360x800 viewport and on desktop: no horizontal page scroll, tap targets of at least 44px, readable text, wide tables fit or scroll inside their own box. Prove it in Playwright with screenshots in the PR. Full bar: `.claude/rules/mobile-first-ui.md`.
+
 1. **Bug Fixing**: Use `/fix-loop` or `/fix-github-issue`. Start by writing a test that reproduces the bug, then fix and prove with a passing test.
 2. **Rules**: Path-scoped rules live in `.claude/rules/` and auto-load via `paths:` frontmatter when matching files are opened. Browse with `ls .claude/rules/` — enumerating each rule here would cost ~4k tokens per session for zero enforcement benefit.
 

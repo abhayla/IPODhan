@@ -124,7 +124,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
                       <p className="text-sm text-muted-foreground mb-1">Phone</p>
                       <a
                         href={`tel:${contactData.companyPhone}`}
-                        className="font-medium text-primary hover:underline"
+                        className="inline-flex min-h-11 items-center font-medium text-primary hover:underline md:min-h-0"
                       >
                         {contactData.companyPhone}
                       </a>
@@ -139,7 +139,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
                       <p className="text-sm text-muted-foreground mb-1">Email</p>
                       <a
                         href={`mailto:${contactData.companyEmail}`}
-                        className="font-medium text-primary hover:underline break-all"
+                        className="inline-flex min-h-11 items-center font-medium text-primary hover:underline break-all md:min-h-0"
                       >
                         {contactData.companyEmail}
                       </a>
@@ -170,7 +170,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
                     <p className="text-sm text-muted-foreground mb-1">Phone</p>
                     <a
                       href={`tel:${contactData.complianceOfficerPhone}`}
-                      className="font-medium text-primary hover:underline"
+                      className="inline-flex min-h-11 items-center font-medium text-primary hover:underline md:min-h-0"
                     >
                       {contactData.complianceOfficerPhone}
                     </a>
@@ -182,7 +182,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
                     <p className="text-sm text-muted-foreground mb-1">Email</p>
                     <a
                       href={`mailto:${contactData.complianceOfficerEmail}`}
-                      className="font-medium text-primary hover:underline break-all"
+                      className="inline-flex min-h-11 items-center font-medium text-primary hover:underline break-all md:min-h-0"
                     >
                       {contactData.complianceOfficerEmail}
                     </a>

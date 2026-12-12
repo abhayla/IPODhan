@@ -1,0 +1,52 @@
+name: Phone 360 Check
+
+# Mobile-first gate (owner 2026-12-12): key pages at a 360x800 phone viewport must
+# have no horizontal page scroll and no tap target under 44px. Runs
+# web/tests/e2e/mobile-layout-360.spec.ts in the `phone-360` Playwright project
+# against a DEPLOYED site. Manual-only, like prod-verify.yml: staging serves main,
+# so a PR-triggered run would test the wrong code. Run it from the Actions tab
+# after a staging deploy. A red run is a real layout failure; the artifact holds
+# a full-page screenshot and the list of offending elements per page.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Target base URL'
+        required: false
+        default: 'https://staging.ipodhan.com'
+
+concurrency:
+  group: phone-360-check
+  cancel-in-progress: true
+
+jobs:
+  phone-360:
+    name: Phone 360x800 layout
+    runs-on: ubuntu-24.04  # ubuntu-latest is 26.04, which Playwright does not support yet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install deps + chromium
+        working-directory: ./web
+        run: |
+          npm ci --production=false --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Run phone-360 spec
+        working-directory: ./web
+        env:
+          # Setting PROD_BASE_URL also stops playwright.config.ts booting a local server.
+          PROD_BASE_URL: ${{ inputs.base_url || 'https://staging.ipodhan.com' }}
+        run: npx playwright test mobile-layout-360 --project=phone-360 --trace off
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-360-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 14
