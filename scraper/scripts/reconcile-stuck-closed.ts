@@ -48,6 +48,7 @@ const CATEGORIES = ['mainboard', 'sme'] as const;
 const HREF = /<a\s+href="([^"]+)"/i;
 
 interface DbRow extends StuckClosedRow {
+  status: string;
   openDate: string | null;
   issueSize: string | null;
   segment: 'MAINBOARD' | 'SME' | null;
@@ -100,7 +101,7 @@ async function loadListRows(): Promise<ListRow[]> {
 
 async function loadStuckRows(): Promise<DbRow[]> {
   const res = await db.execute(sql`
-    SELECT i.id, i.company_name AS "companyName", i.slug, i.verifier_url AS "verifierUrl",
+    SELECT i.id, i.status, i.company_name AS "companyName", i.slug, i.verifier_url AS "verifierUrl",
            to_char(i.open_date, 'YYYY-MM-DD') AS "openDate", to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
            i.issue_size::text AS "issueSize", i.segment, i.symbol, i.isin,
            i.price_range_max AS "priceRangeMax", i.listing_exchanges AS "listingExchanges",
@@ -108,7 +109,7 @@ async function loadStuckRows(): Promise<DbRow[]> {
            EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id) AS "hasDocuments",
            EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id) AS "hasListingPerformance"
       FROM ipos i
-     WHERE i.offering_type = 'IPO' AND i.status = 'CLOSED' AND i.listing_date IS NULL AND i.hidden_at IS NULL
+     WHERE i.offering_type = 'IPO' AND i.status IN ('CLOSED','LISTED') AND i.listing_date IS NULL AND i.hidden_at IS NULL
        AND i.close_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${STUCK_CLOSED_MIN_DAYS}::int
      ORDER BY i.close_date`);
   return ((res as any).rows ?? res) as DbRow[];
@@ -213,15 +214,23 @@ async function main() {
   const counts: Record<string, number> = {};
   let failed = 0;
   for (const row of rows) {
-    const verdict: StuckClosedVerdict = listCoversRow(row, earliestClose)
+    let verdict: StuckClosedVerdict = listCoversRow(row, earliestClose)
       ? classifyStuckClosed(row, list, today)
       : { kind: 'REVIEW', reason: `close date ${row.closeDate} is before the fetched list starts (${earliestClose})` };
+    // A row already LISTED but missing its date (staging 2026-12-12: the status write landed, the date
+    // did not) is only ever completed; it is never hidden as an orphan or duplicate.
+    if (row.status === 'LISTED' && verdict.kind !== 'LISTED') {
+      verdict = { kind: 'REVIEW', reason: `status is already LISTED and no Chittorgarh listing date was found (${verdict.kind})` };
+    }
     counts[verdict.kind] = (counts[verdict.kind] ?? 0) + 1;
     console.log(`${verdict.kind.padEnd(9)} ${row.slug} (${row.companyName}, closed ${row.closeDate}) ${JSON.stringify(verdict)}`);
     if (!APPLY) continue;
     try {
       if (verdict.kind === 'LISTED') {
         await applyListed(row, verdict.listingDate, dbName);
+        // The consolidation door can accept the status and still not store the date (staging 2026-12-12:
+        // western-overseas, shipwaves). The date is the Chittorgarh list's own value, so complete it here.
+        await db.execute(sql`UPDATE ipos SET listing_date = ${verdict.listingDate}::date WHERE id = ${row.id} AND listing_date IS NULL`);
         const after = ((await db.execute(sql`SELECT status, to_char(listing_date,'YYYY-MM-DD') AS ld FROM ipos WHERE id = ${row.id}`)) as any).rows?.[0];
         if (after?.status !== 'LISTED' || after?.ld !== verdict.listingDate) {
           throw new Error(`write did not land: status=${after?.status} listing_date=${after?.ld}, wanted LISTED ${verdict.listingDate}`);
