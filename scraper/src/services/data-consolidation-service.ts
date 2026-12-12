@@ -437,7 +437,7 @@ type HeldDateSet = {
   openSource?: ScraperSource | null; closeSource?: ScraperSource | null;
 };
 type IncomingDateSet = {
-  openDate: any; closeDate: any; listingDate: any; segment: any; carriedFullTriple?: boolean;
+  openDate: any; closeDate: any; listingDate: any; segment: any;
 };
 
 /** Websites allowed to correct a self-contradicting held pair (runnable website sources only). */
@@ -1653,11 +1653,6 @@ export class DataConsolidationService {
         closeDate: 'closeDate' in input.incomingData ? input.incomingData.closeDate : heldDates.closeDate,
         listingDate: 'listingDate' in input.incomingData ? input.incomingData.listingDate : heldDates.listingDate,
         segment: heldDates.segment,
-        // True only when this payload itself carries all three dates (the held fallback above
-        // never counts): the aggregator escape needs a triple the source actually stated.
-        carriedFullTriple: ['openDate', 'closeDate', 'listingDate'].every(
-          (k) => k in input.incomingData && input.incomingData[k] != null
-        ),
       };
 
       // #1256: the field_sources rows the forward-only status rule reads (spec row 8, OD-83),
@@ -2791,8 +2786,9 @@ export class DataConsolidationService {
     // One narrow exception (Svatantra Microfin, 2026-12-12): a held pair whose own open date is
     // not before its close date is impossible on its face, and an exchange cannot be waited for
     // (NSE/BSE list an IPO only days before it opens), so a stale value could otherwise stay on
-    // the page until then. A full, strictly ordered incoming triple that CHITTORGARH itself stated may
-    // replace such a pair through escape (b) below, but never a pair an exchange or admin holds. Consensus (a) stays exchange-only, and a held
+    // the page until then. A strictly ordered open/close/listing triple (what CHITTORGARH states,
+    // completed with the held dates when a per-field walk write carries only one of them) may replace
+    // such a pair through escape (b) below, but never a pair an exchange or admin holds. Consensus (a) stays exchange-only, and a held
     // pair that is merely out of order against the listing date (the Kanohar shape) still needs
     // an exchange.
     const isExchangeSource = EXCHANGE_SOURCES.has(incomingSource);
@@ -2803,8 +2799,7 @@ export class DataConsolidationService {
       if (
         !IMPOSSIBLE_PAIR_CORRECTING_SOURCES.has(incomingSource) ||
         !heldOpenNotBeforeClose(heldDates) ||
-        heldByProtected ||
-        incomingDates.carriedFullTriple !== true
+        heldByProtected
       ) {
         return null;
       }
