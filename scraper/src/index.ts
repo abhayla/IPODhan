@@ -16,6 +16,7 @@ import {
   runIssueTypeFillJob,
   makeIssueTypeJobDeps,
 } from './services/chittorgarh-issue-type-job.js';
+import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -1161,16 +1162,16 @@ async function runDueStepCycle(
         now
       );
       const fillOk = !fillDue ? true : await runCycleStep('aggregator:CHITTORGARH_ISSUE_TYPE', async () => {
-        const result = await runIssueTypeFillJob(
-          makeIssueTypeJobDeps(
-            db,
-            makeIpoDetailsWriter(),
-            new FieldSourcesRepository(db, redis),
-            (id, table, data, scraperName) =>
-              filterProtectedFields(id, table, data, scraperName, db, redis),
-            logger
-          )
-        );
+        const protect = (id: string, table: string, data: Record<string, unknown>, scraperName: string) =>
+          filterProtectedFields(id, table, data, scraperName, db, redis);
+        const ipoDetailsWriter = makeIpoDetailsWriter();
+        const issueTypeDeps = makeIssueTypeJobDeps(db, ipoDetailsWriter, new FieldSourcesRepository(db, redis), protect, logger);
+        // ONE report read per cycle, shared by both fills (they must see the same report).
+        const sharedRead = issueTypeDeps.fetchReport();
+        issueTypeDeps.fetchReport = () => sharedRead;
+        const result = await runIssueTypeFillJob(issueTypeDeps);
+        // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
+        const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
         // THE STEP VERDICT MUST BE ABLE TO FAIL FOR THE CLAIM IT SUPPORTS.
         //
         // I originally failed the step only on `abortedReason`, which meant a
@@ -1200,9 +1201,24 @@ async function runDueStepCycle(
             `(dateMismatch=${result.dateMismatch}, blockedByAdmin=${result.blockedByAdmin})`
           );
         }
+        const splitReasons: string[] = [];
+        if (split.abortedReason) splitReasons.push(`aborted: ${split.abortedReason}`);
+        if (split.failed > 0) splitReasons.push(`${split.failed} row(s) threw during the write`);
+        // The report always has IPOs with a split; none readable means the columns moved or every row was refused.
+        if (!split.abortedReason && split.withSplit === 0) {
+          splitReasons.push(`no report split was readable (${split.refusedReconciliation} withheld as non-reconciling)`);
+        }
+        if (!split.abortedReason && split.withSplit > 0 && split.matched === 0) {
+          splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
+        }
+        if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
+          splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
+        }
+        reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
+        if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
         if (reasons.length === 0) return { success: true };
-        logger.warn({ ...result }, 'Due-step cycle: issue-type fill did not fully succeed');
-        return { success: false, errors: reasons.map((r) => `issue-type fill: ${r}`) };
+        logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
+        return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
       });
 
       // Each step stamps its OWN key on its OWN result. A failed fill must not
