@@ -29,6 +29,15 @@ rows and every `field_sources` row (which source wrote each value, when, and the
 it replaced) from the chosen slot's database, inside one READ ONLY transaction that is
 rolled back. Use it to find the cause of a wrong stored value before fixing its class.
 
+### Repair documents of another IPO (`repair-foreign-documents.yml`)
+
+Manual. Runs `scraper/scripts/repair-foreign-documents.ts` inside the release a slot serves.
+`apply=false` (default) is a dry run: it lists each stored document whose printed CIN belongs
+to another IPO (OD-177) and the values a repair would clear, and writes nothing. `apply=true`
+needs `expect_db` to equal the connected database and `slugs` (the IPOs whose dry run was read, or `ALL`), clears those values (admin-held fields are
+kept), reopens their plan rows so the next cycle re-asks, removes the document's receipts and
+detaches the document. A prod apply runs only from a `release/prod-*` branch.
+
 ### Scraper log readings (`scraper-log-readings.yml`)
 
 Manual, **read-only**. Prints the newest lines of a slot's scraper wake log
