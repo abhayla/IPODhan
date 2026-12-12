@@ -989,7 +989,7 @@ chmod +x "$VENV13/python"
 ENVOUT13C="$(
   env -u PYTHON_BIN   SCRAPER_WAKE_FAKE_LOCK_TTL=free   SCRAPER_WAKE_CMD="$FIXDIR/job-env.sh"   SCRAPER_CEILING_SECONDS=30   SCRAPER_PYTHON_BIN_CANDIDATE="$VENV13/python"   sh "$WAKE" data 2>&1
 )"
-if printf '%s' "$ENVOUT13C" | grep -qF "ENV_PYTHON_BIN=$VENV13/python"; then
+if printf '%s' "$ENVOUT13C" | grep -qF "ENV_PYTHON_BIN=$(cd "$VENV13" && pwd -P)/python"; then
   pass "case 13: a wrapper-RESOLVED PYTHON_BIN is exported through to the job"
 elif printf '%s' "$ENVOUT13C" | grep -qF 'ENV_PYTHON_BIN=<unset>'; then
   fail "case 13: the wrapper resolved PYTHON_BIN but did not EXPORT it - the extractor would silently use system python"
@@ -999,6 +999,30 @@ else
   fail "case 13: unexpected PYTHON_BIN state from the venv-resolution path"
   printf '%s
 ' "$ENVOUT13C" | grep -E 'ENV_PYTHON_BIN|no-python-bin' || true
+fi
+
+# The symlink case (OCR outage, 2026-12-13): under cron the wrapper's own root is
+# the `current` symlink, so the venv candidate climbs out of a symlink with `..`.
+# The kernel resolves that physically (the -x test passes) but Python collapses it
+# as text, misses pyvenv.cfg and runs as system python without the OCR backend.
+# The job must receive the PHYSICAL bin directory, with bin/python left unresolved.
+REAL13D="$C13/deep/releases/r1"
+mkdir -p "$REAL13D" "$C13/deep/shared-venv/bin"
+printf '%s
+' '#!/bin/sh' 'exit 0' > "$C13/deep/python-target"
+chmod +x "$C13/deep/python-target"
+ln -s "$C13/deep/python-target" "$C13/deep/shared-venv/bin/python"
+ln -s "$REAL13D" "$C13/current-link"
+ENVOUT13D="$(
+  env -u PYTHON_BIN   SCRAPER_WAKE_FAKE_LOCK_TTL=free   SCRAPER_WAKE_CMD="$FIXDIR/job-env.sh"   SCRAPER_CEILING_SECONDS=30   SCRAPER_PYTHON_BIN_CANDIDATE="$C13/current-link/../../shared-venv/bin/python"   sh "$WAKE" data 2>&1
+)"
+WANT13D="$(cd "$C13/deep/shared-venv/bin" && pwd -P)/python"
+if printf '%s' "$ENVOUT13D" | grep -qF "ENV_PYTHON_BIN=$WANT13D"; then
+  pass "case 13: a venv reached through a symlinked release is handed to the job by its PHYSICAL directory, bin/python unresolved"
+else
+  fail "case 13: PYTHON_BIN still climbs out of a symlink (or resolved bin/python itself) - Python would lose its venv and the OCR backend"
+  printf '%s
+' "$ENVOUT13D" | grep -E 'ENV_PYTHON_BIN|no-python-bin' || true
 fi
 
 # And an unset TZ must still arrive as UTC, since that is the cron case.
