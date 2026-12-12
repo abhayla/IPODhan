@@ -29,6 +29,7 @@ import type {
 import {
   allowsSameSourceRefresh,
   incomingDocumentOutranksStored,
+  isDocumentRefreshGranted,
   getFieldRules,
   getSourcePriority,
   isTimeBased,
@@ -3338,6 +3339,16 @@ export class DataConsolidationService {
         chosenSource = incomingSource;
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_INCOMING_DOCUMENT_OUTRANKS;
+      } else if (
+        incomingSource === 'DRHP' &&
+        isDocumentRefreshGranted(fieldName, tableName) &&
+        (!existingDocRef?.docType || !incomingDocRef?.docType)
+      ) {
+        // Newly granted document refresh: when either document's type is unknown the two cannot be
+        // ranked, and a re-read must not let a draft overwrite a final document. Keep the stored value.
+        chosenSource = existingSource;
+        chosenValue = existingValue;
+        resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_STORED_DOCUMENT_OUTRANKS;
       } else if (scrapedAt && existingUpdatedAt && scrapedAt <= existingUpdatedAt) {
         chosenSource = existingSource;
         chosenValue = existingValue;
