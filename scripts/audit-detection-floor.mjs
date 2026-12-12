@@ -120,6 +120,7 @@ import {
 } from './lib/scraper-wake-detection.mjs';
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
 import { checkPriceJobZeroPricedStreak, PRICE_JOB_ZERO_PRICED_STREAK_THRESHOLD } from './lib/post-listing-price-checks.mjs';
+import { CIN_LEG_SQL, SHA_LEG_SQL, describeForeignDocument, mergeForeignDocumentFindings } from './lib/document-of-another-ipo.mjs';
 import { collectNotApplicableDocuments, NOT_APPLICABLE_CHECK_NAME, EXTRACTABLE_DOC_TYPES_MIRROR } from './lib/not-applicable-documents.mjs';
 import { adminQueueSize, formatAdminQueueBlock } from './ops/admin-queue-size.mjs';
 import { ratioYieldVerdict, summarizeRatioYield, RATIO_FIXED_EXTRACTOR_VERSION, RATIO_YIELD_TRACKING_ISSUE } from './lib/ratio-yield-verdict.mjs';
@@ -911,6 +912,25 @@ async function checkD_strandedReadmit() {
     'no documents row is NOT_EXTRACTABLE while its type is on the current extractable list (F-158/OD-90)',
     offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} of ${rows.length} candidate row(s) stranded` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : '')
+  );
+}
+
+// ---- (d, document of another IPO): OD-177 — an IPO holds an active document that is another
+// IPO's (its printed CIN, or its bytes). The write-time guard (document-other-ipo-guard.ts) stops
+// new reads; this finds what was stored before it or slipped past it (a document with no CIN).
+// Repair: scraper/scripts/repair-foreign-documents.ts.
+async function checkD_documentOfAnotherIpo() {
+  const found = mergeForeignDocumentFindings(await q(CIN_LEG_SQL), await q(SHA_LEG_SQL));
+  for (const r of found) {
+    notify('d_document_of_another_ipo', r.leg === 'cin' ? 'P1' : 'P2', r.documentId,
+      r.leg === 'cin' ? `document of another IPO stored on ${r.companyName}` : `one document stored on two IPOs: ${r.companyName}`, describeForeignDocument(r));
+  }
+  record(
+    'd_document_of_another_ipo',
+    'no IPO holds an active document that prints another IPO\'s CIN or has another IPO\'s bytes (OD-177)',
+    found.length === 0 ? 'PASS' : 'FAIL',
+    `${found.length} document(s)` + (found.length ? `: ${found.slice(0, MAX_OFFENDERS).map(describeForeignDocument).join('; ')}` : '') +
+      (found.some((r) => r.leg === 'cin') ? ' | repair for a printed-CIN finding: repair-foreign-documents.yml (dry run first)' : '')
   );
 }
 
@@ -4223,6 +4243,7 @@ async function main() {
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
+  await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
   await runCheck(checkD_hiddenIpoChildWrites, ['d_hidden_ipo_child_writes']);
