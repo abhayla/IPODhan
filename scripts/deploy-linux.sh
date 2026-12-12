@@ -2192,7 +2192,8 @@ fi
 PROMOTION_TAG="20261206190738_promote_gated_c3_e1_e2"
 stage_promotion_prereqs() {
   local database_url="$1" journal_path="$2"
-  local helper="$SCRIPT_DIR/deploy/staged-promotion-prereqs.mjs"
+  # Run from the release dir, not the runner checkout: only the release has node_modules (pg).
+  local helper="$RELEASE_DIR/scripts/deploy/staged-promotion-prereqs.mjs"
   local state
   if ! state="$(node "$helper" status "$database_url" "$journal_path" "$PROMOTION_TAG")"; then
     echo "FATAL: could not read whether the row-key promotion is pending (see the line above)." >&2
