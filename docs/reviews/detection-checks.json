@@ -108,6 +108,14 @@
       "note": "CORPUS-SHAPE: per source, does the live page behind each HTML fixture still carry the labels its extractor keys on (never the values). Measured 2026-09-22: the corpus holds 11 HTML fixtures and 0 carry a fetchable sourceUrl (all 11 grandfathered in config/fixture-provenance-baseline.json), so this check records UNVERIFIABLE until a fixture is attributed via scripts/create-fixture-from-capture.mjs --source-url — never PASS, because it has measured nothing. Network is opt-in: the nightly floor fetches, CI sets CORPUS_SHAPE_FETCH=0 so the PR gate never depends on a third-party site."
     },
     {
+      "id": "d_closed_without_listing_date",
+      "findingClass": "an offering_type=IPO row stays status=CLOSED with listing_date NULL long after close_date: a real IPO that missed CLOSED -> LISTED, a duplicate, or a row that never was an IPO (17 staging rows, 2026-12-12)",
+      "round7Findings": [],
+      "failThreshold": "any visible (hidden_at IS NULL) ipos row with status='CLOSED', offering_type='IPO', listing_date NULL and close_date more than 30 days before today (IST)",
+      "severity": "P2",
+      "unverifiableWhen": "never — always runs against the ipos table"
+    },
+    {
       "id": "d_corporate_action_shape",
       "findingClass": "a row typed offering_type=IPO matches the shape of a corporate action (demerger/scheme-of-arrangement)",
       "round7Findings": [

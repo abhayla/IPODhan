@@ -98,6 +98,7 @@ import {
   findClosedIpoDoneWithoutWalk,
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
+  checkClosedWithoutListingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -747,6 +748,28 @@ async function checkD_statusClosedBeforeCloseDate() {
     }
   }
   record('d_status_closed_before_close_date', 'no CLOSED IPO has a close_date that is today or later (IST) — a missed extension', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// Stuck CLOSED: no listing_date more than 30 days after close. Names each IPO (signal-ownership.md R1).
+async function checkD_closedWithoutListingDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status,
+            to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate"
+       FROM ipos i
+      WHERE i.status = 'CLOSED' AND i.listing_date IS NULL AND i.close_date IS NOT NULL
+        AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkClosedWithoutListingDate({ status: r.status, closeDate: r.closeDate, listingDate: r.listingDate, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, close_date=${r.closeDate}) — ${v}`);
+      notify('d_closed_without_listing_date', 'P2', r.id, `CLOSED with no listing date: ${r.company_name}`, v);
+    }
+  }
+  record('d_closed_without_listing_date', 'no visible CLOSED IPO is still without a listing_date 30+ days after close_date', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4198,6 +4221,7 @@ async function main() {
   await runCheck(checkUpcomingSourceDrift, ['c_upcoming_source_drift']);
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
+  await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
