@@ -22,6 +22,13 @@ the bare `assert-schema-drift.ts` reading (no gated suppression) plus the four r
 collision counts that PR #1523's migration prechecks, in a READ ONLY transaction.
 It refuses if the connected database is not the slot's (`ipodhan_staging` / `ipodhan`).
 
+### Provenance readings (`provenance-readings.yml`)
+
+Manual, read-only. For up to 8 IPO slugs it prints the stored `ipos` and `ipo_details`
+rows and every `field_sources` row (which source wrote each value, when, and the value
+it replaced) from the chosen slot's database, inside one READ ONLY transaction that is
+rolled back. Use it to find the cause of a wrong stored value before fixing its class.
+
 ### Scraper log readings (`scraper-log-readings.yml`)
 
 Manual, **read-only**. Prints the newest lines of a slot's scraper wake log

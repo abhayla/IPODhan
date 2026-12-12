@@ -1,0 +1,128 @@
+name: Provenance readings (read-only)
+
+# READ-ONLY reading of which source wrote each stored value of named IPOs in a slot's
+# database, run inside the release the slot is serving, on the VPS runner, so it uses
+# that slot's own web/.env.local. Manual only. Nothing here writes: every query runs in
+# one READ ONLY transaction that is rolled back. No apply input exists on purpose.
+#
+# Why: a wrong stored value (an open date, a price band, a lot size) can only be traced
+# to its cause by reading field_sources, and the cloud sessions have no database access.
+# Without this reading the cause of a wrong value stays a guess.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      slugs:
+        description: 'Up to 8 IPO slugs, comma separated (lower case letters, digits, hyphens)'
+        type: string
+        required: true
+
+# Shares the deploy's per-slot group, so a reading never runs mid-deploy (or the
+# reverse); it waits instead of cancelling either.
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Provenance readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Read stored values and their sources (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          SLUGS: ${{ inputs.slugs }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          if ! printf '%s' "$SLUGS" | grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+){0,7}$'; then
+            echo "REFUSED: slugs must be 1 to 8 comma-separated slugs of lower case letters, digits and hyphens"; exit 1
+          fi
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB slugs=$SLUGS"
+          export EXPECT_DB SLUGS
+          cd "$RELEASE"
+
+          # The env file is sourced in a subshell only; the URL is never printed.
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            QJS="$(mktemp)"
+            cat > "$QJS" <<'JS'
+          import pg from 'pg';
+          const expectDb = process.env.EXPECT_DB;
+          const slugs = process.env.SLUGS.split(',');
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
+          const cut = (v, n) => (v == null ? v : String(v).length > n ? String(v).slice(0, n) + '...' : String(v));
+          let rc = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '30s'");
+            const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
+            console.log(`connected database: ${db}`);
+            if (db !== expectDb) {
+              console.log(`REFUSED: expected database ${expectDb}, got ${db}`);
+              process.exit(2);
+            }
+            for (const slug of slugs) {
+              console.log(`\n===== ${slug} =====`);
+              const ipo = await client.query(
+                "SELECT id, to_jsonb(i) - 'company_description' - 'objectives' - 'ipo_demand_graph' - 'rating_rationale' AS row FROM ipos i WHERE slug = $1",
+                [slug]
+              );
+              if (ipo.rows.length === 0) { console.log('NOT FOUND in ipos'); rc = 1; continue; }
+              console.log(`ipos: ${JSON.stringify(ipo.rows[0].row)}`);
+              const id = ipo.rows[0].id;
+              const det = await client.query('SELECT to_jsonb(d) AS row FROM ipo_details d WHERE ipo_id = $1', [id]);
+              for (const r of det.rows) console.log(`ipo_details: ${cut(JSON.stringify(r.row), 3000)}`);
+              const fs = await client.query(
+                `SELECT table_name, row_key, field_name, source, confidence, previous_value, previous_source,
+                        verdict, updated_at, data_lineage::text AS lineage, witnesses::text AS witnesses
+                   FROM field_sources WHERE ipo_id = $1 ORDER BY table_name, field_name, row_key LIMIT 400`,
+                [id]
+              );
+              console.log(`field_sources rows: ${fs.rows.length}`);
+              for (const r of fs.rows) {
+                console.log(
+                  `  ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} source=${r.source} conf=${r.confidence}` +
+                  ` at=${r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at}` +
+                  ` prev=${cut(r.previous_value, 80)} prev_source=${r.previous_source} verdict=${r.verdict}` +
+                  ` lineage=${cut(r.lineage, 240)} witnesses=${cut(r.witnesses, 400)}`
+                );
+              }
+            }
+            await client.query('ROLLBACK');
+          } catch (err) {
+            console.log(`READING FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+            rc = 1;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          process.exit(rc);
+          JS
+            node --input-type=module -e "$(cat "$QJS")"
+            RC=$?
+            rm -f "$QJS"
+            echo "PROVENANCE_EXIT=$RC"
+            exit "$RC"
+          )
