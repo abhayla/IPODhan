@@ -60,6 +60,16 @@ describe('parsePriceBand', () => {
   it('T-308: a lone single price is NOT a real band -- returns {} rather than collapsing min===max', () => {
     expect(parsePriceBand('95.00')).toEqual({});
   });
+  it('a lone price on a FIXED-PRICE issue (board flag) is min = max = that price', () => {
+    expect(parsePriceBand('77.00', { fixedPrice: true })).toEqual({ min: 77, max: 77 });
+  });
+  it('a FIXED-PRICE issue that BSE prints as "77.00-77.00" still parses', () => {
+    expect(parsePriceBand('77.00-77.00', { fixedPrice: true })).toEqual({ min: 77, max: 77 });
+  });
+  it('fixedPrice never invents a price from blank or dash', () => {
+    expect(parsePriceBand('', { fixedPrice: true })).toEqual({});
+    expect(parsePriceBand('-', { fixedPrice: true })).toEqual({});
+  });
 });
 
 describe('parseBSEDate', () => {
@@ -143,6 +153,27 @@ describe('deriveBSEStatus', () => {
   it('defaults to UPCOMING when a date is missing', () => {
     expect(deriveBSEStatus(null, '2026-06-15', '2026-06-13')).toBe('UPCOMING');
     expect(deriveBSEStatus('2026-06-11', null, '2026-06-13')).toBe('UPCOMING');
+  });
+});
+
+describe('mapBSEToScrapedIPO: fixed-price issues (board IR_FLAG_FULL)', () => {
+  // Shape assumption (UNVERIFIED against a live capture; BSE returns 403 from
+  // cloud): a fixed-price issue's detail row carries its one price in Price_Band.
+  it('IR_FLAG_FULL "Fixed Price" + lone Price_Band -> min = max', () => {
+    const ipo = mapBSEToScrapedIPO(
+      { ...LIST_ROW, IR_FLAG_FULL: 'Fixed Price' },
+      { ...DETAIL_ROW, Price_Band: '77.00' },
+    );
+    expect(ipo.priceRangeMin).toBe(77);
+    expect(ipo.priceRangeMax).toBe(77);
+  });
+  it('IR_FLAG_FULL "Book Building" + lone Price_Band stays unset (T-308)', () => {
+    const ipo = mapBSEToScrapedIPO(
+      { ...LIST_ROW, IR_FLAG_FULL: 'Book Building' },
+      { ...DETAIL_ROW, Price_Band: '77.00' },
+    );
+    expect(ipo.priceRangeMin).toBeUndefined();
+    expect(ipo.priceRangeMax).toBeUndefined();
   });
 });
 
