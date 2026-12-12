@@ -148,7 +148,21 @@ async function applyListed(row: DbRow, listingDate: string, dbName: string): Pro
     isin: row.isin,
     symbol: row.symbol,
   });
-  await upsertIPO(repo, toScraped(row, listingDate), 'CHITTORGARH', pre);
+  // ADMIN: the stored status and listing_date carry no provenance row, and CHITTORGARH does not outrank
+  // an untracked value (staging run 48976687262: untracked_existing_value_kept). The date itself comes
+  // from the Chittorgarh IPO list; the audit row below records that basis.
+  await upsertIPO(repo, toScraped(row, listingDate), 'ADMIN', pre);
+  await (db as any).insert(schema.auditLogs).values({
+    adminUser: HIDDEN_BY,
+    actionType: 'IPO Listing Reconciled',
+    ipoId: row.id,
+    tableName: 'ipos',
+    fieldName: 'listing_date',
+    oldValue: null,
+    newValue: listingDate,
+    details: { slug: row.slug, tool: TOOL_NAME, basis: 'Chittorgarh IPO list (report 82)' },
+    success: true,
+  });
 }
 
 async function applyHide(row: DbRow, reason: string): Promise<boolean> {
