@@ -4811,6 +4811,8 @@ EOSCRIPT
     eval "$HELPER42_FN"
     eval "$RESOLVE_BIN_FN"; eval "$BUILD42_FN"; eval "$MIGR42_FN"
     eval "$RESTART42_FN"; eval "$ROLLBACK42_FN"; eval "$RESUME42_FN"
+    # The staged row-key upgrade has its own helper tests; this case only proves env isolation.
+    stage_promotion_prereqs() { return 0; }
     log() { echo "==> $*"; }
     warn() { echo "WARN: $*" >&2; }
     preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; install_staging_window_cron() { :; }

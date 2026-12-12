@@ -2179,6 +2179,77 @@ if ! setup_python_venv; then
   fatal "python venv setup failed for $RELEASE_NAME — 'current' was NOT touched; $CURRENT_LINK still serves the old release."
 fi
 
+# OD-174 / prod-upgrade-path: a database that predates the row-key promotion
+# migration (20261206190738) cannot take it in the same `drizzle-kit migrate`
+# transaction as the migration that adds normalized_name / heading_hash, because
+# every existing child row is '' at that point and the promotion's precheck
+# refuses the first IPO with two of them. When the promotion is still pending
+# for THIS database, migrate to the step before it, backfill the keys with the
+# repair tools (docs/ops/prod-ops-recipes.md 8c/8d), refuse if risk-factor
+# duplicates remain, and let the normal migrate below apply the promotion.
+# A database that already has the promotion (every staging window) takes the
+# "applied" branch and this function does nothing.
+PROMOTION_TAG="20261206190738_promote_gated_c3_e1_e2"
+stage_promotion_prereqs() {
+  local database_url="$1" journal_path="$2"
+  local helper="$SCRIPT_DIR/deploy/staged-promotion-prereqs.mjs"
+  local state
+  if ! state="$(node "$helper" status "$database_url" "$journal_path" "$PROMOTION_TAG")"; then
+    echo "FATAL: could not read whether the row-key promotion is pending (see the line above)." >&2
+    return 1
+  fi
+  if [ "$state" != "pending" ]; then
+    log "Row-key promotion $PROMOTION_TAG already applied on slot '$SLOT' - no staged upgrade needed"
+    return 0
+  fi
+  log "Row-key promotion $PROMOTION_TAG is pending on slot '$SLOT' - staged upgrade (migrate to the step before it, backfill keys, then the real migrate)"
+  local staged_dir kept
+  staged_dir="$(mktemp -d "${TMPDIR:-/tmp}/ipodhan-staged-migrations.XXXXXX")" || return 1
+  rmdir "$staged_dir"
+  if ! kept="$(node "$helper" stage "$RELEASE_DIR/web/drizzle/migrations" "$PROMOTION_TAG" "$staged_dir")"; then
+    echo "FATAL: could not stage the migrations before $PROMOTION_TAG." >&2
+    return 1
+  fi
+  local cfg="$staged_dir.drizzle.config.mjs"
+  cat > "$cfg" <<CFG
+export default {
+  dialect: 'postgresql',
+  schema: '$RELEASE_DIR/packages/shared/src/db/schema.ts',
+  out: '$staged_dir',
+  dbCredentials: { url: process.env.DATABASE_URL },
+};
+CFG
+  log "Stage 1: drizzle-kit migrate through the first $kept journal entries"
+  if ! ( cd "$RELEASE_DIR/web" && run_with_env_file "$WEB_ENV_FILE" npx drizzle-kit migrate --config "$cfg" ); then
+    echo "FATAL: stage-1 migrate failed; the database is unchanged by this step." >&2
+    rm -rf "$staged_dir" "$cfg"
+    return 1
+  fi
+  rm -rf "$staged_dir" "$cfg"
+  local allow_prod=""
+  [ "$SLOT" = "prod" ] && allow_prod="--allow-prod"
+  log "Stage 2: backfill normalized_name (idempotent, additive)"
+  # shellcheck disable=SC2086  # $allow_prod is empty or one flag
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/backfill-normalized-name.ts --apply $allow_prod ); then
+    echo "FATAL: backfill-normalized-name failed." >&2
+    return 1
+  fi
+  log "Stage 2: backfill risk-factor heading_hash (idempotent, additive)"
+  # shellcheck disable=SC2086
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --backfill --apply $allow_prod ); then
+    echo "FATAL: heading_hash backfill failed." >&2
+    return 1
+  fi
+  log "Stage 2: risk-factor duplicate check (dry run; exits non-zero when duplicates remain)"
+  # shellcheck disable=SC2086
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --dedupe $allow_prod ); then
+    echo "FATAL: risk-factor rows still share (ipo_id, heading_hash). The deploy refuses rather than delete rows on its own." >&2
+    echo "       Review with --dedupe, apply with --dedupe --apply (docs/ops/prod-ops-recipes.md 8d), then redeploy." >&2
+    return 1
+  fi
+  return 0
+}
+
 # ------------------------------- 7. apply + assert DB migrations BEFORE the flip
 apply_migrations() {
   if (( DRY_RUN )); then
@@ -2196,6 +2267,11 @@ apply_migrations() {
     return 1
   fi
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
+
+  if ! stage_promotion_prereqs "$database_url" "$journal_path"; then
+    echo "FATAL: staged upgrade before the row-key promotion migration failed for $RELEASE_NAME; nothing was flipped." >&2
+    return 1
+  fi
 
   log "Applying database migrations (npx drizzle-kit migrate) for slot '$SLOT'"
   if ! ( cd "$RELEASE_DIR/web" && run_with_env_file "$WEB_ENV_FILE" npx drizzle-kit migrate ); then
