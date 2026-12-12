@@ -68,6 +68,7 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -1021,6 +1022,21 @@ export function segmentNotApplicable(
   return null;
 }
 
+/**
+ * OD-177: the other IPO whose document this is, by the CIN it prints, or null. One reading for the
+ * persister and for the paired-document gate that runs before it (filing-auto-persist.ts).
+ * `findByCin` is optional only so a dependency set without it keeps the pre-guard behaviour.
+ */
+export async function documentOwnerOtherThan(
+  ipo: GuardIpo,
+  extraction: FilingExtraction,
+  ipoRepository: Partial<Pick<IPORepository, 'findByCin'>> | undefined
+): Promise<OtherIpoOwner | null> {
+  const findByCin = ipoRepository?.findByCin?.bind(ipoRepository);
+  if (!findByCin) return null;
+  return otherIpoOwningDocument(ipo, str(extraction, mappedField('ipos', 'cin')), (cin) => findByCin(cin) as Promise<ReadonlyArray<GuardIpo>>);
+}
+
 export async function persistFilingExtraction(
   ipoId: string,
   extraction: FilingExtraction,
@@ -1306,6 +1322,24 @@ export async function persistFilingExtraction(
   const existing = await deps.ipoRepository.findById(ipoId);
   if (!existing) {
     throw new Error(`persistFilingExtraction: no IPO row for id ${ipoId}`);
+  }
+
+  // A document that prints ANOTHER IPO's CIN is that IPO's document (Kanohar / Glass Wall, staging
+  // 2026-09). Refuse the whole run before the first write and before any receipt is recorded.
+  {
+    const owner = await documentOwnerOtherThan(existing as GuardIpo, extraction, deps.ipoRepository);
+    if (owner) {
+      const refusal = new DocumentBelongsToAnotherIpoError(
+        existing as GuardIpo,
+        owner,
+        `${options.docType} document ${options.documentId ?? '(no id)'}`
+      );
+      logger.error(
+        { ipoId, slug: existing.slug, docType: options.docType, documentId: options.documentId ?? null, printedCin: owner.cin, ownerIpoId: owner.id, ownerSlug: owner.slug, code: refusal.code },
+        '[FilingPersister] document belongs to another IPO; entire document refused'
+      );
+      throw refusal;
+    }
   }
 
   // `ipos.scraper_locked` is an ADMIN "hands off this row" flag. upsertIPO
