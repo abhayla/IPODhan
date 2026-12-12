@@ -84,7 +84,7 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
         if (dropped.length > 0) return false;
         const result = await tx
           .update(schema.ipoDetails)
-          .set({ freshIssue: values.freshIssue, ofsIssue: values.ofsIssue, updatedAt: new Date() })
+          .set({ freshIssue: values.freshIssue, ofsIssue: values.ofsIssue, updatedAt: sql`now()` })
           .where(and(eq(schema.ipoDetails.ipoId, ipoId), isNull(schema.ipoDetails.freshIssue), isNull(schema.ipoDetails.ofsIssue)));
         return (result.rowCount ?? 0) > 0;
       });
