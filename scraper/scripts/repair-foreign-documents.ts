@@ -31,7 +31,8 @@ async function main() {
   const expectIdx = process.argv.indexOf('--expect-db');
   const expectDb = expectIdx >= 0 ? process.argv[expectIdx + 1] : undefined;
   const slugIdx = process.argv.indexOf('--slug');
-  const slugs = slugIdx >= 0 ? (process.argv[slugIdx + 1] ?? '').split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const slugArg = slugIdx >= 0 ? process.argv[slugIdx + 1] ?? '' : '';
+  const slugs = slugArg.startsWith('--') ? [] : slugArg.split(',').map((s) => s.trim()).filter(Boolean);
   console.log(`${TOOL_NAME} — ${APPLY ? 'APPLY' : 'DRY-RUN'}`);
   if (APPLY && slugs.length === 0 && !process.argv.includes('--all')) {
     console.error(`${TOOL_NAME}: --apply needs --slug <a,b> (read the dry run first) or --all — refusing to apply.`);

@@ -1,6 +1,6 @@
 // implements: OD-177 repair (class document-of-another-ipo-read-onto-this-ipo). The REAL repair
 // (foreign-document-repair.ts) on ipodhan_test through scraper/tests/test-utils/db.ts. Values are the
-// staging case read 2026-12-13: Kanohar (601-632, lot 23) carrying Glass Wall's 172-182 / lot 82.
+// staging case read 2026-12-13 IST: Kanohar (601-632, lot 23) carrying Glass Wall's 172-182 / lot 82.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
@@ -138,6 +138,18 @@ describe.skipIf(!RUN)('OD-177 repair of a row written from another IPO document 
     const residue = await q(sql`SELECT cause FROM field_extraction_failures WHERE ipo_id = ${KANOHAR}::uuid AND field_name = 'issueSize'`);
     expect(residue[0].cause).toContain('NOT cleared');
     expect((await q(sql`SELECT field_name FROM field_sources WHERE ipo_id = ${KANOHAR}::uuid ORDER BY field_name`)).map((x: any) => x.field_name)).toEqual(['faceValue', 'initiationOfRefundsDate', 'issueSize']);
+  });
+
+  it('keeps a several-field value the IPO own document prints, whatever the JSON spacing and key order', async () => {
+    await db.execute(sql`INSERT INTO ipo_details (ipo_id, data_source, allocation_pct) VALUES (${KANOHAR}::uuid, 'DRHP', '{"qib": 50, "nii": 15, "retail": 35}'::jsonb)`);
+    await db.execute(sql`
+      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value)
+      VALUES (${OWN_RHP}::uuid, 'ipo_details', '', 'allocationPct', '{"nii":15,"qib":50,"retail":35}')`);
+    await wrote('ipo_details', 'allocationPct', 'allocation_pct', FOREIGN_AD);
+    const [doc] = (await findForeignDocuments(db)).filter((d) => d.ipo.id === KANOHAR);
+    const r = await repairForeignDocument(db, doc, { apply: true });
+    expect(r.ownDocumentAgrees).toEqual(['ipo_details.allocationPct']);
+    expect((await q(sql`SELECT allocation_pct FROM ipo_details WHERE ipo_id = ${KANOHAR}::uuid`))[0].allocation_pct).toEqual({ qib: 50, nii: 15, retail: 35 });
   });
 
   it('keeps an admin-held value', async () => {

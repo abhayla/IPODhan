@@ -19,6 +19,8 @@
  * OD-73, so the value is the IPO's own).
  * Not cleared, recorded as residue in field_extraction_failures: derived and per-FY columns
  * (ipos.issueSize, the listing-sentence columns, financial_data series). Child tables are not touched.
+ * Run it outside the scraper's wake: a writer that stores its provenance row in a later transaction
+ * than its value could otherwise be read half-way (the same exposure clearRereadAnswers has).
  */
 import { sql } from 'drizzle-orm';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
@@ -42,10 +44,27 @@ const REPAIRABLE: ReadonlyArray<{ tableName: ClearableTable; column: string; sql
   ...WHOLE_DOCUMENT_COLUMNS.map((column) => ({ tableName: 'ipo_details' as const, column, sqlColumn: DETAILS_COLUMNS[column].name })),
 ];
 
-/** "182" and "182.00" are one value; text compares trimmed and case-blind. */
+/** Key-sorted JSON, so jsonb text ({"a": 1}) and a receipt ({"a":1}) compare as one value. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** "182" and "182.00" are one value; jsonb compares parsed; text compares trimmed and case-blind. */
 function sameValue(a: string, b: string): boolean {
   const [x, y] = [a.trim(), b.trim()];
   if (x !== '' && y !== '' && Number.isFinite(Number(x)) && Number.isFinite(Number(y))) return Number(x) === Number(y);
+  if (/^[[{]/.test(x) && /^[[{]/.test(y)) {
+    try {
+      return canonicalJson(JSON.parse(x)) === canonicalJson(JSON.parse(y));
+    } catch {
+      // not JSON after all: compare as text
+    }
+  }
   return x.toLowerCase() === y.toLowerCase();
 }
 
