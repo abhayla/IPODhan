@@ -4,13 +4,14 @@
 //
 //   node scripts/audit-reference-diff.mjs --base https://staging.ipodhan.com
 //   node scripts/audit-reference-diff.mjs --base https://ipodhan.com --since-days 90 --json out.json
-//   --gate   exit 1 when any IPO is missing or any compared value differs
+//   --gate   exit 1 when an IPO is missing, a value differs, a value the reference states is
+//            blank on the site, a detail read failed, or a whole-site invariant is broken
 //
 // GMP is never read (OD-172). Needs outbound access to webnodejs.chittorgarh.com; behind a
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -24,41 +25,46 @@ function arg(name, fallback) {
   return i === -1 ? fallback : process.argv[i + 1];
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function getJson(url, headers) {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+  let res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+  if (res.status === 429) {
+    await sleep(5000);
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res.json();
 }
 
-function fiscalYear(date) {
-  const y = date.getUTCMonth() >= 3 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
-  return { year: y, range: `${y}-${String((y + 1) % 100).padStart(2, '0')}` };
-}
-
-/** Walk report 82 until a page adds no new slug (the endpoint may repeat the full set on every page). */
-async function fetchReport82(category, fy) {
-  const seen = new Map();
+/**
+ * Report 82 is keyed by CALENDAR year (measured 2026-12-13: /2027/2027-28 is empty while
+ * /2026/2026-27 and /2026/2025-26 return the same rows), and the range segment is ignored.
+ * Walk until a page adds no new slug (the endpoint may repeat the full set on every page).
+ */
+async function fetchReport82(category, year, seen) {
+  const range = `${year}-${String((year + 1) % 100).padStart(2, '0')}`;
   for (let page = 1; page <= 200; page++) {
-    const url = `${REF_BASE}/82/${page}/10/${fy.year}/${fy.range}/0/${category}/0?search=&v=15-11`;
+    const url = `${REF_BASE}/82/${page}/10/${year}/${range}/0/${category}/0?search=&v=15-11`;
     const body = await getJson(url, REF_HEADERS);
-    const rows = body.reportTableData ?? [];
     let added = 0;
-    for (const row of rows) {
+    for (const row of body.reportTableData ?? []) {
       const slug = row['~URLRewrite_Folder_Name'];
       if (slug && !seen.has(slug)) {
         seen.set(slug, row);
         added += 1;
       }
     }
-    if (added === 0) return [...seen.values()];
+    if (added === 0) return;
   }
-  throw new Error(`report 82 ${category}: no end of data after 200 pages`);
+  throw new Error(`report 82 ${category} ${year}: no end of data after 200 pages`);
 }
 
 async function fetchSiteList(base) {
   const rows = [];
   for (let page = 1; page <= 100; page++) {
     const body = await getJson(`${base}/api/ipos?limit=100&page=${page}&sortBy=openDate&sortOrder=desc`);
+    await sleep(350);
     rows.push(...(body.data ?? []));
     if (!body.pagination?.hasMore) return rows;
   }
@@ -73,13 +79,19 @@ async function main() {
   const now = new Date();
   const cutoff = new Date(now.getTime() - sinceDays * 86400000).toISOString().slice(0, 10);
 
-  const fy = fiscalYear(now);
-  const refRaw = [...(await fetchReport82('mainboard', fy)), ...(await fetchReport82('sme', fy))];
+  // This year and every earlier year the window reaches back into, merged by slug.
+  const seen = new Map();
+  for (let year = now.getUTCFullYear(); year >= Number(cutoff.slice(0, 4)); year--) {
+    for (const category of ['mainboard', 'sme']) await fetchReport82(category, year, seen);
+  }
+  const refRaw = [...seen.values()];
   if (refRaw.length === 0) throw new Error('report 82 returned no rows: the reference is unreadable, not empty');
   // In scope: opened on or after the cutoff, or not opened yet.
   const refs = refRaw.map(parseReport82Row).filter((r) => !r.openDate || r.openDate >= cutoff);
 
-  const index = indexSiteRows(await fetchSiteList(base));
+  const siteRows = await fetchSiteList(base);
+  const index = indexSiteRows(siteRows);
+  const invariants = siteInvariants(siteRows);
   const results = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
@@ -88,32 +100,40 @@ async function main() {
       continue;
     }
     let details;
+    let detailError = null;
     try {
-      details = (await getJson(`${base}/api/ipos/${site.slug}`)).ipoDetails ?? null;
+      details = (await getJson(`${base}/api/ipos/${encodeURIComponent(site.slug)}`)).ipoDetails ?? null;
     } catch (err) {
-      console.error(`detail read failed for ${site.slug}: ${err.message}`);
+      detailError = err.message;
     }
-    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, fields: compareRow(ref, site, details) });
-    await new Promise((r) => setTimeout(r, 150));
+    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details) });
+    await sleep(350);
   }
 
   const summary = summarize(results);
   const version = await getJson(`${base}/api/version`).catch(() => null);
-  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, summary, results };
+  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, summary, invariants, results };
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(report, null, 2));
 
   console.log(`Reference diff: Chittorgarh report 82 vs ${base} (sha ${report.sha ?? 'unread'}), IPOs opened since ${cutoff} or upcoming`);
   console.log(`Reference rows in scope: ${summary.referenceRows}`);
   console.log(`Missing on site (${summary.missingOnSite.length}): ${summary.missingOnSite.join('; ') || 'none'}`);
   let differing = 0;
+  let blank = 0;
   for (const [field, s] of Object.entries(summary.byField)) {
     differing += s.differ.length;
+    blank += s.blank_on_site.length;
     console.log(`\n${field}: ${s.match} match, ${s.differ.length} differ, ${s.blank_on_site.length} blank on site, ${s.blank_on_reference} blank on reference`);
     for (const d of s.differ) console.log(`  DIFFER ${d.name}: reference ${d.reference} vs site ${d.site}`);
     for (const d of s.blank_on_site) console.log(`  BLANK  ${d.name}: reference ${d.reference}`);
   }
-  if (gate && (summary.missingOnSite.length > 0 || differing > 0)) {
-    console.error(`\nGATE FAIL: ${summary.missingOnSite.length} missing, ${differing} differing values (named above)`);
+  console.log(`\nDetail reads failed (${summary.detailReadFailed.length}):`);
+  for (const d of summary.detailReadFailed) console.log(`  FAILED ${d.name} (${d.slug}): ${d.cause}`);
+  console.log(`\nWhole-site invariants broken (${invariants.length}):`);
+  for (const v of invariants) console.log(`  ${v.check} ${v.slug}: ${v.detail}`);
+  const failures = summary.missingOnSite.length + differing + blank + summary.detailReadFailed.length + invariants.length;
+  if (gate && failures > 0) {
+    console.error(`\nGATE FAIL: ${summary.missingOnSite.length} missing, ${differing} differing, ${blank} blank on site, ${summary.detailReadFailed.length} unread, ${invariants.length} invariants broken (each named above)`);
     process.exit(1);
   }
 }

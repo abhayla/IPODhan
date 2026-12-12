@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -78,6 +78,46 @@ test('SME fresh issue read gross from the document matches the net report figure
   assert.equal(field(gross, 'freshIssueCr').verdict, 'match');
   const wrong = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: '800000000', ofsIssue: null });
   assert.equal(field(wrong, 'freshIssueCr').verdict, 'differ');
+});
+
+test('a tentative listing date is not a stated one', () => {
+  // Live rows: Anjali has a blank displayed cell and a filled ~ListingDate; Travelstack is listed.
+  assert.equal(ref('Anjali Labtech IPO').listingDate, null);
+  assert.equal(ref('Svatantra Microfin IPO').listingDate, null);
+  assert.match(ref('Travelstack Tech IPO').listingDate, /^2026-12-\d\d$/);
+  const badged = parseReport82Row({ 'Listing Date': '16-Dec-2026<span class="badge">T</span>', '~ListingDate': '2026-12-16T00:00:00.000Z' });
+  assert.equal(badged.listingDate, null);
+});
+
+test('the name fallback refuses a site row bound to a different Chittorgarh issue', () => {
+  const index = indexSiteRows([
+    { slug: 'old', companyName: 'Dasra Healthcare Ltd.', verifierUrl: 'https://www.chittorgarh.com/ipo/dasra-healthcare-fpo/99/' },
+  ]);
+  assert.equal(matchSiteRow(ref('Dasra Healthcare IPO'), index), null);
+});
+
+test('matches on the reference compare name when the short name differs', () => {
+  const index = indexSiteRows([{ slug: 'x', companyName: 'Anjali Labtech Limited', verifierUrl: null }]);
+  assert.equal(matchSiteRow({ ...ref('Anjali Labtech IPO'), name: 'Anjali IPO' }, index).slug, 'x');
+});
+
+test('a reference leg of zero against nothing stored is a match', () => {
+  const r = { ...ref('Dasra Healthcare IPO'), ofsIssueCr: 0 };
+  const fields = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: '690800000', ofsIssue: null });
+  assert.equal(field(fields, 'ofsIssueCr').verdict, 'match');
+});
+
+test('whole-site invariants name the broken rows', () => {
+  const v = siteInvariants([
+    { slug: 'a', openDate: '2027-03-19', closeDate: '2026-12-18', status: 'UPCOMING' },
+    { slug: 'b', openDate: '2026-05-01', closeDate: '2026-05-07', listingDate: '2026-02-16', status: 'LISTED' },
+    { slug: 'c', status: 'LISTED', verifierUrl: 'https://www.chittorgarh.com/ipo/c-ipo/7/' },
+    { slug: 'd', status: 'CLOSED', verifierUrl: 'https://www.chittorgarh.com/ipo/c-ipo/7/' },
+    { slug: 'ok', openDate: '2026-12-01', closeDate: '2026-12-03', listingDate: '2026-12-08', status: 'LISTED' },
+  ]);
+  assert.deepEqual(v.map((x) => `${x.check}:${x.slug}`), [
+    'open_after_close:a', 'listing_not_after_close:b', 'listed_without_listing_date:c', 'duplicate_reference_page:d',
+  ]);
 });
 
 test('summary names the IPOs, never a bare count', () => {

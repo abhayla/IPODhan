@@ -43,6 +43,11 @@ export function parsePrice(text) {
   return [parts[0], parts[parts.length - 1]];
 }
 
+export function listingDateStated(row) {
+  const cell = String(row['Listing Date'] ?? '');
+  return stripTags(cell) !== '' && !/<span[^>]*>\s*T\s*<\/span>/i.test(cell);
+}
+
 export function parseReport82Row(row) {
   const href = String(row.Company ?? '').match(/\/ipo\/([^/]+)\/(\d+)\//);
   const [priceMin, priceMax] = parsePrice(row['Issue Price (Rs.)']);
@@ -55,7 +60,10 @@ export function parseReport82Row(row) {
     issueType: pricing.includes('fixed') ? 'FIXED_PRICE' : pricing.includes('book') ? 'BOOK_BUILDING' : null,
     openDate: isoDate(row['~Issue_Open_Date']),
     closeDate: isoDate(row['~IssueCloseDate']),
-    listingDate: isoDate(row['~ListingDate']),
+    // `~ListingDate` is filled with a tentative date while the displayed cell is blank
+    // or carries the "T" badge; only a displayed, unbadged date is a stated one.
+    listingDate: listingDateStated(row) ? isoDate(row['~ListingDate']) : null,
+    compareName: stripTags(row['~compare_name'] ?? ''),
     priceMin,
     priceMax,
     issueSizeCr: num(row['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']),
@@ -72,21 +80,32 @@ export function parseReport82Row(row) {
   };
 }
 
-/** Index site rows by the Chittorgarh slug in verifierUrl, and by name key. */
+/** Index site rows by the Chittorgarh slug in verifierUrl, and by name key (first row wins in both). */
 export function indexSiteRows(siteRows) {
   const bySlug = new Map();
   const byName = new Map();
   for (const r of siteRows) {
     const m = String(r.verifierUrl ?? '').match(/chittorgarh\.com\/ipo\/([^/]+)\//);
-    if (m) bySlug.set(m[1], r);
+    const entry = { row: r, refSlug: m ? m[1] : null };
+    if (m && !bySlug.has(m[1])) bySlug.set(m[1], entry);
     const k = nameKey(r.companyName);
-    if (k && !byName.has(k)) byName.set(k, r);
+    if (k && !byName.has(k)) byName.set(k, entry);
   }
   return { bySlug, byName };
 }
 
+/**
+ * Slug match first. The name fallback is refused when the site row is bound to a
+ * DIFFERENT Chittorgarh issue (same company, earlier or re-filed offer).
+ */
 export function matchSiteRow(ref, index) {
-  return index.bySlug.get(ref.refSlug) ?? index.byName.get(nameKey(ref.name)) ?? null;
+  const bySlug = index.bySlug.get(ref.refSlug);
+  if (bySlug) return bySlug.row;
+  for (const key of [nameKey(ref.name), nameKey(ref.compareName ?? '')]) {
+    const hit = key ? index.byName.get(key) : null;
+    if (hit && (hit.refSlug === null || hit.refSlug === ref.refSlug)) return hit.row;
+  }
+  return null;
 }
 
 function verdict(refValue, siteValue, same) {
@@ -126,14 +145,42 @@ export function compareRow(ref, site, details) {
   add('issueSizeCr', ref.issueSizeCr, rupeesToCrore(site.issueSize), sameCrore);
   if (details !== undefined) {
     add('issueType', ref.issueType, details?.issueType ?? null, sameText);
-    const sameFresh = (a, b) => sameCrore(a, b) || (ref.firmReservationCr > 0 && sameCrore(a + ref.firmReservationCr, b));
-    add('freshIssueCr', ref.freshIssueCr, rupeesToCrore(details?.freshIssue), sameFresh);
-    add('ofsIssueCr', ref.ofsIssueCr, rupeesToCrore(details?.ofsIssue), sameCrore);
+    // The document's gross leg may carry any part of the firm reservation.
+    const tol = (a) => Math.max(0.05, Math.abs(a) * 0.005);
+    const sameLeg = (a, b) => b >= a - tol(a) && b <= a + ref.firmReservationCr + tol(a);
+    const leg = (field, r, siteRaw) => {
+      const s = rupeesToCrore(siteRaw);
+      // A reference of zero against nothing stored is the same statement: no such leg.
+      if (r === 0 && s === null) out.push({ field, reference: r, site: s, verdict: 'match' });
+      else add(field, r, s, sameLeg);
+    };
+    leg('freshIssueCr', ref.freshIssueCr, details?.freshIssue);
+    leg('ofsIssueCr', ref.ofsIssueCr, details?.ofsIssue);
   }
   // An impossible pair is wrong whatever the reference says (class of the Svatantra defect).
   const o = isoDate(site.openDate);
   const c = isoDate(site.closeDate);
   if (o && c && o > c) out.push({ field: 'openAfterClose', reference: null, site: `${o} > ${c}`, verdict: 'differ' });
+  return out;
+}
+
+/** Invariants over EVERY site row, matched to the reference or not. */
+export function siteInvariants(siteRows) {
+  const out = [];
+  const seen = new Map();
+  for (const r of siteRows) {
+    const o = isoDate(r.openDate);
+    const c = isoDate(r.closeDate);
+    const l = isoDate(r.listingDate);
+    if (o && c && o > c) out.push({ check: 'open_after_close', slug: r.slug, detail: `${o} > ${c}` });
+    if (l && c && l <= c) out.push({ check: 'listing_not_after_close', slug: r.slug, detail: `listing ${l}, close ${c}` });
+    if (r.status === 'LISTED' && !l) out.push({ check: 'listed_without_listing_date', slug: r.slug, detail: 'status LISTED' });
+    const m = String(r.verifierUrl ?? '').match(/chittorgarh\.com\/ipo\/[^/]+\/(\d+)\//);
+    if (m) {
+      if (seen.has(m[1])) out.push({ check: 'duplicate_reference_page', slug: r.slug, detail: `same Chittorgarh page ${m[1]} as ${seen.get(m[1])}` });
+      else seen.set(m[1], r.slug);
+    }
+  }
   return out;
 }
 
@@ -151,6 +198,7 @@ export function summarize(results) {
   return {
     referenceRows: results.length,
     missingOnSite: results.filter((r) => !r.siteSlug).map((r) => r.name),
+    detailReadFailed: results.filter((r) => r.detailError).map((r) => ({ name: r.name, slug: r.siteSlug, cause: r.detailError })),
     byField,
   };
 }

@@ -26,6 +26,11 @@ on:
         options: ['50', '200', '500']
         default: '200'
 
+# One reading at a time; never queues long in front of a deploy on the single runner.
+concurrency:
+  group: scraper-log-readings
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -33,7 +38,7 @@ jobs:
   readings:
     name: Scraper log readings (${{ inputs.slot }}, ${{ inputs.topic }})
     runs-on: [self-hosted, linux, ipodhan]
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
       - name: Print matching log lines
         shell: bash
@@ -49,7 +54,7 @@ jobs:
           esac
           case "$LINES" in 50|200|500) ;; *) echo "REFUSED: unknown line count"; exit 1 ;; esac
           case "$TOPIC" in
-            ocr) PATTERN='ocr_backend_unavailable|ocr_|rapidocr|MemoryError|memory ceiling' ;;
+            ocr) PATTERN='ocr_|rapidocr|MemoryError|memory ceiling' ;;
             fills) PATTERN='issue-type fill|fresh/OFS|Fresh/OFS|report 82|reportRows' ;;
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
@@ -58,12 +63,23 @@ jobs:
           esac
           [ -r "$LOG" ] || { echo "REFUSED: $LOG missing or unreadable"; exit 1; }
           echo "log=$LOG size=$(stat -c %s "$LOG") modified=$(TZ=Asia/Kolkata date -r "$LOG" '+%Y-%m-%d %H:%M:%S IST') topic=$TOPIC"
-          # Long JSON lines are cut at 1500 characters; a connection string is masked in case one was ever logged.
-          MASK='s#(postgres(ql)?|redis)://[^ "]*#\1://***#g'
+          # Only the newest 400000 lines of the live file are scanned (rotated files are not read).
+          # Long JSON lines are cut at 1500 characters. Credentials are masked in case one was
+          # ever logged: URL userinfo, sensitive key values and bearer tokens.
+          mask() {
+            sed -E \
+              -e 's#Bearer [A-Za-z0-9._-]+#Bearer ***#g' \
+              -e 's#(://)[^/@ "]+:[^/@ "]+@#\1***@#g' \
+              -e 's#("?(authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key)"?[=:] *"?)[^",} ]+#\1***#Ig'
+          }
           if [ -z "$PATTERN" ]; then
-            tail -n "$LINES" "$LOG" | cut -c1-1500 | sed -E "$MASK"
+            tail -n "$LINES" "$LOG" | cut -c1-1500 | mask
           else
-            COUNT="$(grep -E -c -- "$PATTERN" "$LOG" || true)"
-            echo "matching_lines_total=$COUNT (printing the newest $LINES)"
-            grep -E -- "$PATTERN" "$LOG" | tail -n "$LINES" | cut -c1-1500 | sed -E "$MASK"
+            MATCHES="$(tail -n 400000 "$LOG" | grep -a -E -- "$PATTERN" || true)"
+            if [ -z "$MATCHES" ]; then
+              echo "no matching lines"
+            else
+              echo "matching_lines_total=$(printf '%s\n' "$MATCHES" | wc -l) (printing the newest $LINES)"
+              printf '%s\n' "$MATCHES" | tail -n "$LINES" | cut -c1-1500 | mask
+            fi
           fi
