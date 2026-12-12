@@ -540,6 +540,13 @@
       "when": 1796584058888,
       "tag": "20261206190738_promote_gated_c3_e1_e2",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1797071932771,
+      "tag": "20261212103852_reassert_left_loners_widening",
+      "breakpoints": true
     }
   ]
 }

@@ -428,6 +428,15 @@ file first fails immediately: every pre-existing `''` row on that table collides
 and the migration — and the deploy, if it were journaled — dies mid-flight.
 
 
+> **2026-12-12: a database that predates the promotion upgrades in stages.** `scripts/deploy-linux.sh`
+> (`stage_promotion_prereqs`, helper `scripts/deploy/staged-promotion-prereqs.mjs`) checks whether
+> `20261206190738_promote_gated_c3_e1_e2` is still pending for the slot. If so it runs `drizzle-kit migrate`
+> on a copy of the migrations cut before that entry, runs `backfill-normalized-name.ts --apply` and
+> `repair-risk-factor-heading-hash.ts --backfill --apply`, then a `--dedupe` dry run that must exit 0
+> (it never deletes rows itself), and only then the normal migrate. A slot that already has the promotion
+> (every staging window) skips all of it. `20261212103852_reassert_left_loners_widening` re-runs the seven
+> `left_loners` widenings that drizzle skips on a database whose newest applied entry has a later `when`.
+
 ### 8c-note. field_sources row_key — deferred to the slice that ships the constraint swap (item 1 slice s3)
 
 Slice s3 added `field_sources.row_key` (column + widened non-unique index) but does NOT ship the

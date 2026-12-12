@@ -602,6 +602,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Staged row-key upgrade helper self-test (OD-174)
+        # scripts/deploy/staged-promotion-prereqs.mjs decides, for scripts/deploy-linux.sh,
+        # whether a database still needs the staged upgrade before the row-key
+        # promotion migration. Pure functions, no database connection; it imports
+        # scripts/lib/pg-utc.mjs (npm 'pg'), so it runs after npm ci (T-570).
+        run: node --test scripts/tests/staged-promotion-prereqs.test.mjs
+
       - name: "scripts/tests wire-or-retire batch 4, npm packages (#616/#681 round 2, T-570)"
         # These reach an npm package through their import graph, so they run
         # after npm ci. Round 1 put them in the builtins-only batch 1/3 and CI
