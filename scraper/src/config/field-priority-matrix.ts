@@ -666,9 +666,17 @@ const EXCHANGE_OWNED_DATE_FIELDS: ReadonlySet<string> = new Set(['openDate', 'cl
  * `incomingDocumentOutranksStored` (document type, then filing date, OD-30) decides which document
  * wins. Derived here, not opted in field by field, so a new document-ranked field cannot be left stuck.
  */
+const DOCUMENT_REFRESH_GRANTED = new Set<string>();
+
+/** True for a field whose DRHP self-refresh came from the grant above (it had none before). */
+export function isDocumentRefreshGranted(fieldName: string): boolean {
+  return DOCUMENT_REFRESH_GRANTED.has(toCamelKey(fieldName));
+}
+
 function grantDocumentSelfRefresh(matrix: Record<string, FieldRules>): void {
   for (const [name, rules] of Object.entries(matrix)) {
     if (!rules.sources.includes('DRHP') || EXCHANGE_OWNED_DATE_FIELDS.has(name)) continue;
+    if (!rules.sameSourceRefresh) DOCUMENT_REFRESH_GRANTED.add(name);
     if (rules.sameSourceRefresh && !rules.sameSourceRefreshSources) continue; // already open to every listed source
     rules.sameSourceRefresh = true;
     if (!rules.sameSourceRefreshSources?.includes('DRHP')) {
@@ -974,6 +982,8 @@ export function allowsSameSourceRefresh(
   const rules = getFieldRules(fieldName);
   if (!rules.sameSourceRefresh) return false;
   if (delegatesToPolicy(fieldName, tableName)) {
+    // A grant given only to the document source must not open self-refresh to the websites the policy ranks.
+    if (isDocumentRefreshGranted(fieldName) && source !== 'DRHP') return false;
     return policyRanksAsWriterSources(fieldName, tableName!, ipoType).indexOf(source) !== -1;
   }
   if (tableName && FEATURE_FLAGS.ENABLE_POLICY_WRITER && !hasManifestRow(fieldName, tableName)) {

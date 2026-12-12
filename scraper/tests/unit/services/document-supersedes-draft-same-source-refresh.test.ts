@@ -101,6 +101,20 @@ describe('a later offer document replaces the draft (Travelstack issue size 662.
   });
 });
 
+describe('safety of the grant', () => {
+  it('a stored row with no docType is kept against a re-read DRHP (cannot be ranked)', async () => {
+    const row = storedDoc('issueSize', '6463700000', 'RHP', 'rhp-1');
+    row.dataLineage = { method: 'FILING_EXTRACTION' } as never;
+    vi.mocked(fieldSources.findByIPOId).mockResolvedValue([row] as never);
+    const r = await service.consolidateIPOData(fromUpsert('issueSize', 6626500000, 'DRHP', 'drhp-1') as never);
+    expect(Number(r.consolidatedData.issueSize)).toBe(6463700000);
+  });
+
+  it('websites get no self-refresh from the grant', () => {
+    for (const src of ['CHITTORGARH', 'NSE', 'BSE'] as const) expect(allowsSameSourceRefresh('issueSize', src)).toBe(false);
+  });
+});
+
 describe('class guard: no document-written field may be stuck on its first document', () => {
   // Fields where an exchange, not a document, holds the live truth stay as decided (W-117, OD-73).
   const EXCHANGE_OWNED = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
