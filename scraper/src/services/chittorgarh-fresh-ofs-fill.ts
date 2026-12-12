@@ -23,7 +23,7 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   /** ADMIN protection: false when the IPO is locked or either field is protected. */
   isWriteAllowed(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
   /** Guarded writer: fills NULL legs only (a stored leg must agree with the report); true when it wrote. */
-  fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
+  fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }>;
 }
 
 export interface FreshOfsFillSummary {
@@ -109,21 +109,26 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     }
 
     const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
+    let written = { fresh: false, ofs: false };
     // Already holds a value: nothing to fill, so do NOT run the admin probe. Every probe of a held or
     // locked IPO appends a blocked-update notification (no dedupe), which would repeat every cycle.
     if (hasSplit.has(ipoId)) { s.alreadySet++; continue; }
     try {
       if (!(await deps.isWriteAllowed(ipoId, values))) { s.blockedByAdmin++; continue; }
       await deps.ensureDetailsRow(ipoId, 'CHITTORGARH');
-      if (!(await deps.fillFreshOfsIfNull(ipoId, values))) { s.alreadySet++; continue; }
+      const wrote = await deps.fillFreshOfsIfNull(ipoId, values);
+      if (!wrote.fresh && !wrote.ofs) { s.alreadySet++; continue; }
       s.filled++;
+      written = wrote;
     } catch (err) {
       s.failed++;
       deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: write failed');
       continue;
     }
     // Provenance follows a real write only. If it throws, the value is already stored: log, do not count failed.
-    for (const [fieldName, column] of [['freshIssue', 'Fresh Capital (Rs.cr.)'], ['ofsIssue', 'Offer for sale (Rs.cr.)']] as const) {
+    // Provenance per leg actually written: the other leg keeps its own source (e.g. a DRHP value).
+    for (const [fieldName, column, did] of [['freshIssue', 'Fresh Capital (Rs.cr.)', written.fresh], ['ofsIssue', 'Offer for sale (Rs.cr.)', written.ofs]] as const) {
+      if (!did) continue;
       try {
         await deps.trackFieldUpdate({
           ipoId, tableName: 'ipo_details', fieldName, source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE,
@@ -141,7 +146,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
 /** Live wiring on top of the issue-type deps (same candidates, details-row creator, provenance, logger). */
 export function makeFreshOfsJobDeps(
   base: IssueTypeJobDeps,
-  writer: { fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean> },
+  writer: { fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }> },
   protectionFilter: (ipoId: string, table: string, data: Record<string, unknown>, scraperName: string)
     => Promise<{ filtered: Record<string, unknown> }>
 ): FreshOfsJobDeps {
