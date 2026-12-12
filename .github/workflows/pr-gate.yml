@@ -271,12 +271,6 @@ jobs:
           node --test scripts/tests/fix-served-checks.test.mjs
           node --test scripts/tests/deploy-status.test.mjs
 
-      - name: Staged row-key upgrade helper self-test (OD-174)
-        # scripts/deploy/staged-promotion-prereqs.mjs decides, for scripts/deploy-linux.sh,
-        # whether a database still needs the staged upgrade before the row-key
-        # promotion migration. Pure functions, no database.
-        run: node --test scripts/tests/staged-promotion-prereqs.test.mjs
-
       - name: Migration name-collision gate (T-403)
         # Postgres gives every table an implicit composite type of the same name,
         # so an enum and a table sharing a name fail with 42710 the first time the
@@ -607,6 +601,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Staged row-key upgrade helper self-test (OD-174)
+        # scripts/deploy/staged-promotion-prereqs.mjs decides, for scripts/deploy-linux.sh,
+        # whether a database still needs the staged upgrade before the row-key
+        # promotion migration. Pure functions, no database connection; it imports
+        # scripts/lib/pg-utc.mjs (npm 'pg'), so it runs after npm ci (T-570).
+        run: node --test scripts/tests/staged-promotion-prereqs.test.mjs
 
       - name: "scripts/tests wire-or-retire batch 4, npm packages (#616/#681 round 2, T-570)"
         # These reach an npm package through their import graph, so they run
