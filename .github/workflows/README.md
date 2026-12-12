@@ -22,6 +22,13 @@ the bare `assert-schema-drift.ts` reading (no gated suppression) plus the four r
 collision counts that PR #1523's migration prechecks, in a READ ONLY transaction.
 It refuses if the connected database is not the slot's (`ipodhan_staging` / `ipodhan`).
 
+### Scraper log readings (`scraper-log-readings.yml`)
+
+Manual, **read-only**. Prints the newest lines of a slot's scraper wake log
+(`/var/log/ipodhan-scraper-wake-<slot>.log`) for one fixed topic (`ocr`, `fills`,
+`final-subscription`, `errors`, `tail`). No free-text input: the pattern comes from a fixed
+list, so a session without SSH can read a real-data proof from the log.
+
 ### PR Gate (`pr-gate.yml`)
 
 **Triggers:**
