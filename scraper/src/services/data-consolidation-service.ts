@@ -432,6 +432,29 @@ function datesSatisfyOrderInvariant(
   return true;
 }
 
+type HeldDateSet = {
+  openDate: any; closeDate: any; listingDate: any; segment: any;
+  openSource?: ScraperSource | null; closeSource?: ScraperSource | null;
+};
+type IncomingDateSet = {
+  openDate: any; closeDate: any; listingDate: any; segment: any; carriedFullTriple?: boolean;
+};
+
+/** Websites allowed to correct a self-contradicting held pair (runnable website sources only). */
+const IMPOSSIBLE_PAIR_CORRECTING_SOURCES: ReadonlySet<string> = new Set(['CHITTORGARH']);
+/** Holders whose value a website may never replace, even from an impossible pair (E-1, OD-73). */
+const IMPOSSIBLE_PAIR_PROTECTED_HOLDERS: ReadonlySet<string> = new Set(['NSE', 'BSE', 'ADMIN']);
+
+/**
+ * A held open/close pair that contradicts itself: both present and open is not strictly before
+ * close. Absent data never counts (a missing date cannot be judged).
+ */
+export function heldOpenNotBeforeClose(held: { openDate: any; closeDate: any }): boolean {
+  const open = toEpochDay(held.openDate);
+  const close = toEpochDay(held.closeDate);
+  return open !== null && close !== null && !(open < close);
+}
+
 /**
  * W-160 round 2 (MAJOR-3): the STRICT counterpart to
  * `datesSatisfyOrderInvariant` above, used ONLY to decide whether an
@@ -1554,6 +1577,10 @@ export class DataConsolidationService {
         closeDate: existingSourceMap.get('closeDate')?.value ?? input.existingData?.closeDate,
         listingDate: input.existingData?.listingDate,
         segment: input.existingData?.segment,
+        // Who holds each date: the aggregator escape in `resolveHighValueHoldEscape` never touches a
+        // pair an exchange or an admin holds either half of.
+        openSource: existingSourceMap.get('openDate')?.source ?? null,
+        closeSource: existingSourceMap.get('closeDate')?.source ?? null,
       };
       // W-145 round 2: a union never shrinks, so an SME row already stored with
       // TWO exchanges can only be repaired by an evidence-based collapse. The
@@ -1626,6 +1653,11 @@ export class DataConsolidationService {
         closeDate: 'closeDate' in input.incomingData ? input.incomingData.closeDate : heldDates.closeDate,
         listingDate: 'listingDate' in input.incomingData ? input.incomingData.listingDate : heldDates.listingDate,
         segment: heldDates.segment,
+        // True only when this payload itself carries all three dates (the held fallback above
+        // never counts): the aggregator escape needs a triple the source actually stated.
+        carriedFullTriple: ['openDate', 'closeDate', 'listingDate'].every(
+          (k) => k in input.incomingData && input.incomingData[k] != null
+        ),
       };
 
       // #1256: the field_sources rows the forward-only status rule reads (spec row 8, OD-83),
@@ -1898,8 +1930,8 @@ export class DataConsolidationService {
     existingDocRef?: FieldDocumentRef;
     incomingDocRef?: FieldDocumentRef;
     ipoStatus?: string;
-    heldDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
-    incomingDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
+    heldDates?: HeldDateSet;
+    incomingDates?: IncomingDateSet;
     /** #1256: this IPO's status/date `field_sources` rows, for the forward-only status rule. */
     ladderEvidence?: StatusEvidence[];
     // W-145: the row's segment, for the SME single-exchange invariant. The
@@ -2628,8 +2660,8 @@ export class DataConsolidationService {
     existingSource: ScraperSource | undefined;
     incomingValue: unknown;
     incomingSource: ScraperSource;
-    heldDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
-    incomingDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
+    heldDates?: HeldDateSet;
+    incomingDates?: IncomingDateSet;
     evidence: StatusEvidence[];
   }): Promise<FieldConsolidationResult | null> {
     const { ipoId, storedValue, existingSource, incomingValue, incomingSource } = params;
@@ -2746,8 +2778,8 @@ export class DataConsolidationService {
     // closeDate to validate, and its closeDate escape needed the incoming
     // openDate — neither ever saw the other because each was judged against
     // the OTHER field's stale stored value.
-    heldDates: { openDate: any; closeDate: any; listingDate: any; segment: any };
-    incomingDates: { openDate: any; closeDate: any; listingDate: any; segment: any };
+    heldDates: HeldDateSet;
+    incomingDates: IncomingDateSet;
   }): Promise<{ chosenValue: any; chosenSource: ScraperSource; resolutionReason: string } | null> {
     const { ipoId, tableName, fieldName, incomingValue, incomingSource, rules, heldDates, incomingDates } = params;
     const rowKey = params.rowKey ?? '';
@@ -2755,7 +2787,28 @@ export class DataConsolidationService {
     // MAJOR-3: both escapes require the incoming source to be a primary
     // exchange — an aggregator (CHITTORGARH/MONEYCONTROL/etc.) can never
     // itself trigger an override, consensus or invariant.
-    if (!EXCHANGE_SOURCES.has(incomingSource)) return null;
+    //
+    // One narrow exception (Svatantra Microfin, 2026-12-12): a held pair whose own open date is
+    // not before its close date is impossible on its face, and an exchange cannot be waited for
+    // (NSE/BSE list an IPO only days before it opens), so a stale value could otherwise stay on
+    // the page until then. A full, strictly ordered incoming triple that CHITTORGARH itself stated may
+    // replace such a pair through escape (b) below, but never a pair an exchange or admin holds. Consensus (a) stays exchange-only, and a held
+    // pair that is merely out of order against the listing date (the Kanohar shape) still needs
+    // an exchange.
+    const isExchangeSource = EXCHANGE_SOURCES.has(incomingSource);
+    if (!isExchangeSource) {
+      const heldByProtected = [heldDates.openSource, heldDates.closeSource].some(
+        (src) => src != null && IMPOSSIBLE_PAIR_PROTECTED_HOLDERS.has(src)
+      );
+      if (
+        !IMPOSSIBLE_PAIR_CORRECTING_SOURCES.has(incomingSource) ||
+        !heldOpenNotBeforeClose(heldDates) ||
+        heldByProtected ||
+        incomingDates.carriedFullTriple !== true
+      ) {
+        return null;
+      }
+    }
 
     // (a) Exchange consensus: the OTHER exchange already disagreed with the
     // held value in exactly this way — recorded as an open `data_conflicts`
@@ -2763,7 +2816,7 @@ export class DataConsolidationService {
     // independent exchanges agreeing outranks a single aggregator, regardless
     // of the matrix's ranks. The row is explicitly RESOLVED on match so it
     // can never be matched again or mistaken for a still-open dispute.
-    {
+    if (isExchangeSource) {
       const otherExchange = incomingSource === 'NSE' ? 'BSE' : 'NSE';
       try {
         // OD-75 round 2: admin-only rows (a source changing its own value) are never a dispute.
@@ -2913,8 +2966,8 @@ export class DataConsolidationService {
     ipoStatus?: string;
     // W-160 round 2: the held (stored) and incoming (this cycle's full
     // payload) date triples, computed once per `consolidateIPOData` call.
-    heldDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
-    incomingDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
+    heldDates?: HeldDateSet;
+    incomingDates?: IncomingDateSet;
     /** Item 3 slice S1b — see `consolidateField`'s `ipoType` doc comment. */
     ipoType?: string;
     /**
