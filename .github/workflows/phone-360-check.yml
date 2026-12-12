@@ -23,7 +23,7 @@ concurrency:
 jobs:
   phone-360:
     name: Phone 360x800 layout
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # ubuntu-latest is 26.04, which Playwright does not support yet
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
