@@ -375,7 +375,7 @@ async function readEveryReportYear(
   const seen = new Set<string>();
   for (const year of report82YearsFor(now)) {
     for (const row of await readYear(year)) {
-      const key = `${row.category}|${row.companyName}`;
+      const key = `${row.category}|${row.companyName}|${row.openDate}`;
       if (seen.has(key)) continue;
       seen.add(key);
       merged.push(row);
@@ -460,6 +460,8 @@ async function fetchDebtIssuesForYear(year: number): Promise<RightsDebtEnrichmen
     // Fetch data from 'all' category with pagination (perPage limit = 10)
     let page = 1;
     let hasMore = true;
+    const isPastYear = year !== report82YearsFor(new Date())[0];
+    const seenCompanies = new Set<string>();
     let totalFetched = 0;
 
     while (hasMore) {
@@ -496,8 +498,12 @@ async function fetchDebtIssuesForYear(year: number): Promise<RightsDebtEnrichmen
           }
         }
 
-        // Check if there are more pages
-        hasMore = pageData.reportTableData.length === 10; // If < 10, we've reached the end
+        // A full page (10) means more may follow. A PAST year pages 5 rows at a time
+        // (measured 2026-12-13), so there the walk goes on while a page brings a
+        // company not seen yet, and stops on a repeat or an empty page.
+        const newOnPage = pageData.reportTableData.filter(r => !seenCompanies.has(r['Company'] || '')).length;
+        for (const r of pageData.reportTableData) seenCompanies.add(r['Company'] || '');
+        hasMore = isPastYear ? newOnPage > 0 : pageData.reportTableData.length === 10;
         if (hasMore) {
           page++;
           logger.debug({ page: page - 1, recordsOnPage: pageData.reportTableData.length }, 'Fetching next page');
@@ -514,6 +520,7 @@ async function fetchDebtIssuesForYear(year: number): Promise<RightsDebtEnrichmen
     }
 
     logger.info({
+      year,
       totalDebtIssues: results.length,
       totalFetched,
       pagesProcessed: page,

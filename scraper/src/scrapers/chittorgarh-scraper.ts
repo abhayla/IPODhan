@@ -446,7 +446,7 @@ async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report8
 }
 
 const report82RowKey = (r: ChittorgarhAPIRecord): string =>
-  String(r['~URLRewrite_Folder_Name'] ?? r['Company'] ?? '');
+  String(r['~URLRewrite_Folder_Name'] || r['Company'] || '');
 
 /**
  * Report 82 for every year `report82YearsFor(now)` names, merged by the row's page slug.

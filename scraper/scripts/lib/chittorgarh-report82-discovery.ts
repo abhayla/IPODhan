@@ -62,8 +62,18 @@ export async function fetchReport82CurrentYear(
     // while /2026/2026-27/ holds all of 2026). January to March reads both years.
     const merged: unknown[] = [];
     const seen = new Set<string>();
-    for (const y of report82YearsFor(new Date())) {
-      for (const row of await fetchReport82CurrentYear(category, y)) {
+    const years = report82YearsFor(new Date());
+    for (const y of years) {
+      let yearRows: unknown[];
+      try {
+        yearRows = await fetchReport82CurrentYear(category, y);
+      } catch (err) {
+        // The current year failing is fatal; a failed previous year keeps the current rows.
+        if (y === years[0]) throw err;
+        console.error(`report 82 ${y} ${category}: prior-year read failed, continuing with ${years[0]} only: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      for (const row of yearRows) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const slug = String((row as any)?.['~URLRewrite_Folder_Name'] ?? '');
         if (slug && seen.has(slug)) continue;
