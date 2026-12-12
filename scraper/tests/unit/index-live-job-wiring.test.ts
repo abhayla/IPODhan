@@ -64,7 +64,7 @@ const lockExtendMock = vi.fn().mockResolvedValue(true);
 const redisGetMock = vi.fn().mockResolvedValue(null);
 const redisSetMock = vi.fn().mockResolvedValue('OK');
 
-// OD-174: the final-subscription pass has its own unit suite; here only its wiring is judged.
+// OD-176: the final-subscription pass has its own unit suite; here only its wiring is judged.
 const finalPassMock = vi.fn().mockResolvedValue({ items: [], errors: [] as string[] });
 vi.mock('../../src/scheduler/final-subscription-pass.js', () => ({
   runFinalSubscriptionPass: finalPassMock,
@@ -254,7 +254,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('OD-174: outside bidding hours the live wake runs the final-subscription pass; inside bidding hours it does not', async () => {
+  it('OD-176: outside bidding hours the live wake runs the final-subscription pass; inside bidding hours it does not', async () => {
     await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
     expect(finalPassMock).toHaveBeenCalledTimes(1);
     finalPassMock.mockClear();
@@ -263,14 +263,14 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(finalPassMock).not.toHaveBeenCalled();
   });
 
-  it('OD-174: with ENABLE_FINAL_SUBSCRIPTION_PASS off the live wake never runs the pass', async () => {
+  it('OD-176: with ENABLE_FINAL_SUBSCRIPTION_PASS off the live wake never runs the pass', async () => {
     process.env.ENABLE_FINAL_SUBSCRIPTION_PASS = 'false';
     await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
     expect(finalPassMock).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
-  it('OD-174: a failing final-subscription pass fails the live job with its named error', async () => {
+  it('OD-176: a failing final-subscription pass fails the live job with its named error', async () => {
     finalPassMock.mockResolvedValueOnce({ items: [], errors: ['final-subscription Encube Ethicals Ltd (ipo-encube): boom'] });
     await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
     expect(exitSpy).toHaveBeenCalledWith(1);

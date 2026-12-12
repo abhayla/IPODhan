@@ -3,7 +3,7 @@
   "feature": "subscriptions of every IPO (MAINBOARD and SME) that closed: the live job reads OPEN IPOs only, 10:00-18:30 IST, and the status flips to CLOSED at the next IST midnight",
   "symptom": "a closed IPO shows the last mid-day live figure, not the exchange's final one (2026-12-12, Chittorgarh vs ipodhan: Encube Ethicals 81.75x vs 85.96x, TMC 3.32 vs 3.50, Travelstack 0.95 vs 0.96)",
   "first_seen": "2026-12-12 -- IPODhan comparison against Chittorgarh (docs only; no staging read of the new pass yet)",
-  "fix_prs": "OD-174 final-subscription pass (this branch claude/final-subscription-after-close)",
+  "fix_prs": "OD-176 final-subscription pass (this branch claude/final-subscription-after-close)",
   "detection_check": "none yet: owed. Next check should compare each CLOSED IPO's latest CONSOLIDATED subscription timestamp against its close date 18:30 IST, nightly, by id",
   "status": "fixed-unproven",
   "spec_ref": ["§2.1"]

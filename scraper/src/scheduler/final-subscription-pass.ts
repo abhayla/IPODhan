@@ -1,5 +1,5 @@
 /**
- * OD-174: the final-subscription pass.
+ * OD-176: the final-subscription pass.
  *
  * WHY IT EXISTS (measured 2026-12-12, Chittorgarh vs ipodhan.com): the live-figures job reads
  * subscription only for IPOs whose stored status is OPEN, 10:00-18:30 IST. The exchanges publish
@@ -173,7 +173,7 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
     }
   }
 
-  logger.info({ today, considered: candidates.length, items }, 'Final-subscription pass (OD-174): per-IPO outcomes');
+  logger.info({ today, considered: candidates.length, items }, 'Final-subscription pass (OD-176): per-IPO outcomes');
   return { items, errors };
 }
 
@@ -240,20 +240,24 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
           companyName: schema.ipos.companyName,
           symbol: schema.ipos.symbol,
           closeDate: schema.ipos.closeDate,
+          segment: schema.ipos.segment,
         })
         .from(schema.ipos)
         .where(
           and(
             inArray(schema.ipos.status, ['OPEN', 'CLOSED']),
             eq(schema.ipos.offeringType, 'IPO'),
+            eq(schema.ipos.segment, 'MAINBOARD'),
             isNotNull(schema.ipos.symbol),
             isNotNull(schema.ipos.closeDate),
             gte(schema.ipos.closeDate, fromIso),
             lte(schema.ipos.closeDate, toIso)
           )
         );
+      // SME is skipped: NSE's answer for a closed SME symbol is unproven (issueType is always 'ipo'),
+      // and an empty SME answer must never fail the live job.
       return rows.flatMap((r) =>
-        r.symbol && r.closeDate ? [{ id: r.id, companyName: r.companyName, symbol: r.symbol, closeDate: r.closeDate }] : []
+        r.segment === 'MAINBOARD' && r.symbol && r.closeDate ? [{ id: r.id, companyName: r.companyName, symbol: r.symbol, closeDate: r.closeDate }] : []
       );
     },
     isDone: async (ipoId, stage) => (await redis.get(finalPassDoneKey(ipoId, stage))) !== null,

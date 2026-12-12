@@ -429,7 +429,7 @@ export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as co
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
- * OD-174: the final-subscription pass, wired to the real database, Redis and NSE.
+ * OD-176: the final-subscription pass, wired to the real database, Redis and NSE.
  * Runs on live wakes outside the bidding window; returns the errors to add to the live job's.
  */
 async function runFinalSubscriptionPassLive(): Promise<string[]> {
@@ -561,7 +561,7 @@ async function runLiveFiguresJob(): Promise<number> {
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
-      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-174)');
+      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-176)');
       if (FEATURE_FLAGS.ENABLE_FINAL_SUBSCRIPTION_PASS) await runLiveStep('final:subscription', async () => {
         const finalErrors = await runFinalSubscriptionPassLive();
         return { success: finalErrors.length === 0, errors: finalErrors };

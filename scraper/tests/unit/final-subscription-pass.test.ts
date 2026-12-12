@@ -12,7 +12,7 @@ import {
 } from '../../src/scheduler/final-subscription-pass.js';
 import type { ScrapedSubscription } from '../../src/utils/validators.js';
 
-// OD-174. Real case: Encube Ethicals closed Mon 2026-12-07, stored 81.75x, exchange final 85.96x.
+// OD-176. Real case: Encube Ethicals closed Mon 2026-12-07, stored 81.75x, exchange final 85.96x.
 const ENCUBE: FinalPassCandidate = { id: 'ipo-encube', companyName: 'Encube Ethicals Ltd', symbol: 'ENCUBE', closeDate: '2026-12-07' };
 const sub = (total: number): ScrapedSubscription =>
   ({ ipoCompanyName: 'Encube Ethicals Ltd', qibSubscription: 1, niiSubscription: 1, retailSubscription: 1, totalSubscription: total, coverage: 'CONSOLIDATED', totalSharesBid: 100, timestamp: '2026-12-07T13:00:00.000Z' }) as ScrapedSubscription;
@@ -157,6 +157,19 @@ describe('runFinalSubscriptionPass', () => {
     const { deps } = makeDeps();
     await runFinalSubscriptionPass(deps, closeDayAt1835);
     expect(deps.loadCandidates).toHaveBeenCalledWith('2026-12-05', '2026-12-07');
+  });
+});
+
+describe('loadCandidates', () => {
+  it('never returns an SME IPO, so an empty SME answer cannot fail the live job', async () => {
+    const rows = [
+      { id: 'm', companyName: 'Main Ltd', symbol: 'MAIN', closeDate: '2026-12-07', segment: 'MAINBOARD' },
+      { id: 's', companyName: 'Small Ltd', symbol: 'SMALL', closeDate: '2026-12-07', segment: 'SME' },
+      { id: 'n', companyName: 'NoSym Ltd', symbol: null, closeDate: '2026-12-07', segment: 'MAINBOARD' },
+    ];
+    const db = { select: () => ({ from: () => ({ where: async () => rows }) }) };
+    const deps = buildFinalSubscriptionPassDeps({ db: db as never, redis: {} as never, fetchFinal: vi.fn(), latestTotal: vi.fn(), persist: vi.fn(), isProtected: vi.fn() });
+    expect((await deps.loadCandidates('2026-12-05', '2026-12-07')).map((c) => c.id)).toEqual(['m']);
   });
 });
 
