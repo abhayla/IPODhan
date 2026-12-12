@@ -652,6 +652,33 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
 };
 
 /**
+ * The timetable dates: the exchanges hold the live truth (W-117, OD-73), so a document never
+ * refreshes them from itself.
+ */
+const EXCHANGE_OWNED_DATE_FIELDS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
+
+/**
+ * Every offer document is written under the single source `DRHP` (`scraperSourceForDocType`), so a
+ * later, higher-ranked document (RHP, price band ad, prospectus) is a DRHP-vs-DRHP conflict. Without
+ * `sameSourceRefresh` that resolves to SOURCE_CHANGED_OWN_VALUE and the first document's value stays
+ * for good: Travelstack Tech kept the DRHP's Rs 662.65 Cr issue size while its RHP and Chittorgarh
+ * print Rs 646.37 Cr. So DRHP may refresh its own value on EVERY field it ranks for, and
+ * `incomingDocumentOutranksStored` (document type, then filing date, OD-30) decides which document
+ * wins. Derived here, not opted in field by field, so a new document-ranked field cannot be left stuck.
+ */
+function grantDocumentSelfRefresh(matrix: Record<string, FieldRules>): void {
+  for (const [name, rules] of Object.entries(matrix)) {
+    if (!rules.sources.includes('DRHP') || EXCHANGE_OWNED_DATE_FIELDS.has(name)) continue;
+    if (rules.sameSourceRefresh && !rules.sameSourceRefreshSources) continue; // already open to every listed source
+    rules.sameSourceRefresh = true;
+    if (!rules.sameSourceRefreshSources?.includes('DRHP')) {
+      rules.sameSourceRefreshSources = [...(rules.sameSourceRefreshSources ?? []), 'DRHP'];
+    }
+  }
+}
+grantDocumentSelfRefresh(FIELD_PRIORITY_MATRIX);
+
+/**
  * Get field rules for a specific field
  * Returns default rules if field not in matrix
  */

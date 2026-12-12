@@ -2438,8 +2438,12 @@
         "lotSize": [
           "DRHP"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "DRHP"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2459,7 +2463,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       },
       "SME_BSE": {
         "priceRangeMin": [
@@ -2475,8 +2481,12 @@
         "lotSize": [
           "DRHP"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "DRHP"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2496,7 +2506,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       },
       "SME_NSE": {
         "priceRangeMin": [
@@ -2512,8 +2524,12 @@
         "lotSize": [
           "DRHP"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "DRHP"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2533,7 +2549,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       }
     },
     "policyWriterOn": {
@@ -2556,8 +2574,14 @@
           "NSE",
           "BSE"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "ADMIN",
+          "DRHP",
+          "CHITTORGARH"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2577,7 +2601,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       },
       "SME_BSE": {
         "priceRangeMin": [
@@ -2598,8 +2624,14 @@
           "BSE",
           "CHITTORGARH"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "ADMIN",
+          "DRHP",
+          "CHITTORGARH"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2619,7 +2651,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       },
       "SME_NSE": {
         "priceRangeMin": [
@@ -2640,8 +2674,14 @@
           "NSE",
           "CHITTORGARH"
         ],
-        "issueSize": [],
-        "faceValue": [],
+        "issueSize": [
+          "ADMIN",
+          "DRHP",
+          "CHITTORGARH"
+        ],
+        "faceValue": [
+          "DRHP"
+        ],
         "openDate": [
           "NSE",
           "BSE"
@@ -2661,7 +2701,9 @@
         "registrar": [
           "DRHP"
         ],
-        "leadManagers": []
+        "leadManagers": [
+          "DRHP"
+        ]
       }
     }
   }
