@@ -1338,6 +1338,8 @@ export function buildNonDestructiveUpdate(
  * stated absent for the SAME document (reread-answer-clear.ts decides that, under the ipos row lock
  * and the admin-hold re-check, inside the caller's transaction). The list is the ipos part of the filing
  * persister's one map (filing-clearable-columns.ts, #1420 round 3); a column not on it throws.
+ * Second caller (OD-177): foreign-document-repair.ts clears the columns a document of ANOTHER IPO wrote,
+ * under the same lock and hold re-check.
  */
 export async function clearIpoColumnsForRereadAnswer(
   tx: { execute(q: ReturnType<typeof sqlOp>): Promise<{ rows: unknown[] }> },
