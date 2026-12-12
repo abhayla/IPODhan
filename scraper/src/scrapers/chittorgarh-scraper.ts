@@ -48,8 +48,25 @@ const REPORT_ID = '82'; // IPO list report ID
  * exactly this landmine: it worked only because the single caller passed 10.
  */
 export const REPORT82_PAGE_SIZE = 10;
-const CURRENT_YEAR = new Date().getFullYear();
-const YEAR_RANGE = `${CURRENT_YEAR}-${(CURRENT_YEAR + 1) % 100}`; // e.g., "2025-26"
+/**
+ * Report 82 is keyed by CALENDAR year. Measured 2026-12-13: `/2027/2027-28/` returns
+ * zero rows while `/2026/2026-27/` holds every 2026 issue (opens 2026-01-06 to
+ * 2026-12-18), so a reader that asks only for "this year" loses every December
+ * issue on 1 January, weeks before those issues list. January to March therefore
+ * reads the previous year as well (IST calendar, the market's own).
+ */
+export function report82YearsFor(now: Date): number[] {
+  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  const year = ist.getUTCFullYear();
+  return ist.getUTCMonth() < 3 ? [year, year - 1] : [year];
+}
+
+/** A past year pages 5 rows at a time, newest first (measured on 2025, 2026-12-13). */
+const REPORT82_PRIOR_YEAR_MAX_PAGES = 40;
+/** How far back the prior-year walk goes: an issue this old has listed and settled. */
+const REPORT82_PRIOR_YEAR_LOOKBACK_DAYS = 120;
+/** Pause between prior-year pages: up to 40 calls to a third party must not arrive as a burst. */
+const REPORT82_PRIOR_YEAR_PAGE_GAP_MS = 150;
 
 export interface ChittorgarhScraperResult {
   ipos: ChittorgarhIPO[];
@@ -344,17 +361,19 @@ function determineStatus(
 export async function fetchChittorgarhAPI(
   page: number = 1,
   perPage: number = REPORT82_PAGE_SIZE,
-  category: string = 'all'
+  category: string = 'all',
+  year: number = report82YearsFor(new Date())[0]
 ): Promise<ChittorgarhAPIResponse> {
-  const url = `${CHITTORGARH_API_BASE}/${REPORT_ID}/${page}/${perPage}/${CURRENT_YEAR}/${YEAR_RANGE}/0/${category}/0?search=&v=15-11`;
+  const yearRange = `${year}-${(year + 1) % 100}`; // e.g., "2025-26"
+  const url = `${CHITTORGARH_API_BASE}/${REPORT_ID}/${page}/${perPage}/${year}/${yearRange}/0/${category}/0?search=&v=15-11`;
 
   logger.info({
     url,
     page,
     perPage,
     category,
-    currentYear: CURRENT_YEAR,
-    yearRange: YEAR_RANGE,
+    currentYear: year,
+    yearRange,
     reportId: REPORT_ID
   }, 'Fetching Chittorgarh API with parameters');
 
@@ -384,6 +403,96 @@ export async function fetchChittorgarhAPI(
   return data;
 }
 
+type Report82PageFetcher = (page: number, perPage: number, category: string, year: number) => Promise<ChittorgarhAPIResponse>;
+
+/** One prior-year walk per (year, IST day) per process: the scrape, both fills and the field-plan walk share it. */
+const priorYearWalks = new Map<string, Promise<ChittorgarhAPIRecord[]>>();
+
+/**
+ * A prior year's rows, newest first, back to the lookback. Each page gets its own short
+ * retry; a page that answers with an `error` throws, so a short read is never silent.
+ */
+async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report82PageFetcher): Promise<ChittorgarhAPIRecord[]> {
+  const cutoff = new Date(now.getTime() - REPORT82_PRIOR_YEAR_LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+  const rows: ChittorgarhAPIRecord[] = [];
+  const seen = new Set<string>();
+  let stop = 'page ceiling';
+  let page = 1;
+  for (; page <= REPORT82_PRIOR_YEAR_MAX_PAGES; page++) {
+    const data = await retryWithExponentialBackoff(async () => {
+      const d = await fetchPage(page, REPORT82_PAGE_SIZE, 'all', year);
+      if ((d as { error?: unknown }).error) {
+        throw new Error(`report 82 ${year} page ${page}: ${String((d as { error?: unknown }).error)}`);
+      }
+      return d;
+    }, 2, 500);
+    let added = 0;
+    let dated = 0;
+    let recent = 0;
+    for (const r of data.reportTableData ?? []) {
+      const open = parseChittorgarhDate(r['Opening Date'], r['~Issue_Open_Date']);
+      if (open) { dated++; if (open >= cutoff) recent++; }
+      const key = report82RowKey(r);
+      if (key && !seen.has(key)) { seen.add(key); rows.push(r); added++; }
+    }
+    if (added === 0) { stop = 'no new rows'; break; }
+    // Undated rows never end the walk: only a page whose dated rows are ALL older does.
+    if (dated > 0 && recent === 0) { stop = 'older than lookback'; break; }
+    await new Promise(resolve => setTimeout(resolve, REPORT82_PRIOR_YEAR_PAGE_GAP_MS));
+  }
+  logger.info({ year, pagesRead: Math.min(page, REPORT82_PRIOR_YEAR_MAX_PAGES), rows: rows.length, stop, cutoff },
+    'Chittorgarh report 82: prior-year walk finished');
+  return rows;
+}
+
+const report82RowKey = (r: ChittorgarhAPIRecord): string =>
+  String(r['~URLRewrite_Folder_Name'] || r['Company'] || '');
+
+/**
+ * Report 82 for every year `report82YearsFor(now)` names, merged by the row's page slug.
+ * The current year is one call (it returns the whole year). A prior year is walked page
+ * by page (see walkReport82PriorYear). A current-year answer carrying an `error` is
+ * returned as it is, so callers fail on it exactly as before. A failed prior-year read
+ * keeps the current year's rows and is logged at error level with its cause.
+ */
+export async function fetchReport82Merged(
+  now: Date = new Date(),
+  fetchPage: Report82PageFetcher = fetchChittorgarhAPI
+): Promise<ChittorgarhAPIResponse> {
+  const [currentYear, ...priorYears] = report82YearsFor(now);
+  const head = await fetchPage(1, REPORT82_PAGE_SIZE, 'all', currentYear);
+  if (priorYears.length === 0 || (head as { error?: unknown }).error) return head;
+
+  const rows: ChittorgarhAPIRecord[] = [];
+  const seen = new Set<string>();
+  const take = (r: ChittorgarhAPIRecord) => {
+    const key = report82RowKey(r);
+    if (key && !seen.has(key)) { seen.add(key); rows.push(r); }
+  };
+  (head.reportTableData ?? []).forEach(take);
+  const istDay = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  for (const year of priorYears) {
+    try {
+      let walk: Promise<ChittorgarhAPIRecord[]>;
+      if (fetchPage === fetchChittorgarhAPI) {
+        const cacheKey = `${year}|${istDay}`;
+        walk = priorYearWalks.get(cacheKey) ?? walkReport82PriorYear(year, now, fetchPage);
+        priorYearWalks.set(cacheKey, walk);
+        walk.catch(() => priorYearWalks.delete(cacheKey));
+      } else {
+        walk = walkReport82PriorYear(year, now, fetchPage);
+      }
+      (await walk).forEach(take);
+    } catch (err) {
+      logger.error({ year, cause: err instanceof Error ? err.message : String(err) },
+        'Chittorgarh report 82: prior-year read failed - continuing with the current year only');
+    }
+  }
+  logger.info({ currentYear, priorYears, currentRows: head.reportTableData?.length ?? 0, mergedRows: rows.length },
+    'Chittorgarh report 82 read across the year boundary');
+  return { ...head, reportTableData: rows };
+}
+
 /**
  * Scrape IPO data from Chittorgarh API
  * GMP is never collected (OD-172); the row schema carries no GMP field.
@@ -400,7 +509,7 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
     // Fetch with retry. The page size is REPORT82_PAGE_SIZE and nothing else works
     // - see its comment; any other value returns 200 with zero rows.
     const apiData = await retryWithExponentialBackoff(
-      () => fetchChittorgarhAPI(1, REPORT82_PAGE_SIZE, 'all'),
+      () => fetchReport82Merged(),
       3,
       1000
     );

@@ -16,10 +16,73 @@ global.fetch = vi.fn();
 describe('chittorgarh-rights-debt-adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Report 82 is read for two calendar years from January to March; these cases
+    // assert the single-year call pattern, so the date is pinned (Date only).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T06:00:00Z'));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  describe('year boundary (report 82 is keyed by calendar year)', () => {
+    const ncd = (name: string) => ({
+      Company: `<a href="/ipo/x/1/">${name}</a>`,
+      'Opening Date': 'Mon, Dec 21, 2026',
+      'Closing Date': 'Wed, Dec 30, 2026',
+      'Issue Price (Rs.)': '1000.00',
+      'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '100.00',
+    });
+
+    it('in January reads the new year and the previous year, each paged on its own', async () => {
+      vi.setSystemTime(new Date('2027-01-05T06:00:00Z'));
+      (global.fetch as any)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) });
+
+      const results = await fetchDebtIssuesFromChittorgarh();
+
+      const urls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+      expect(urls).toHaveLength(3);
+      expect(urls[0]).toContain('/82/1/10/2027/2027-28/');
+      expect(urls[1]).toContain('/82/1/10/2026/2026-27/');
+      expect(results.map(r => r.companyName)).toEqual(['Alpha Finance NCD']);
+    });
+
+    it('keeps one row when both years carry the same issue', async () => {
+      vi.setSystemTime(new Date('2027-01-05T06:00:00Z'));
+      (global.fetch as any)
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [ncd('Alpha Finance NCD')] }) })
+        .mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) });
+      expect(await fetchDebtIssuesFromChittorgarh()).toHaveLength(1);
+    });
+
+    it('walks a past year 5 rows at a time until a page brings nothing new', async () => {
+      vi.setSystemTime(new Date('2027-01-05T06:00:00Z'));
+      const page = (names: string[]) => ({ ok: true, json: async () => ({ msg: 1, reportTableData: names.map(ncd) }) });
+      (global.fetch as any)
+        .mockResolvedValueOnce(page([])) // 2027
+        .mockResolvedValueOnce(page(['A NCD', 'B NCD', 'C NCD', 'D NCD', 'E NCD'])) // 2026 page 1
+        .mockResolvedValueOnce(page(['F NCD'])) // 2026 page 2
+        .mockResolvedValueOnce(page(['F NCD'])); // the endpoint repeats its last page
+
+      const results = await fetchDebtIssuesFromChittorgarh();
+
+      expect(results.map(r => r.companyName)).toEqual(['A NCD', 'B NCD', 'C NCD', 'D NCD', 'E NCD', 'F NCD']);
+      const urls = (global.fetch as any).mock.calls.map((c: any[]) => String(c[0]));
+      expect(urls.map((u: string) => u.match(/\/82\/(\d+)\/10\/(\d{4})\//)!.slice(1).join(':'))).toEqual(['1:2027', '1:2026', '2:2026', '3:2026']);
+    });
+
+    it('in October reads one year only', async () => {
+      (global.fetch as any).mockResolvedValueOnce({ ok: true, json: async () => ({ msg: 1, reportTableData: [] }) });
+      await fetchDebtIssuesFromChittorgarh();
+      expect((global.fetch as any).mock.calls).toHaveLength(1);
+      expect(String((global.fetch as any).mock.calls[0][0])).toContain('/2026/2026-27/');
+    });
   });
 
   describe('fetchDebtIssuesFromChittorgarh - Story 11.6 NCD API Fix', () => {
@@ -325,7 +388,10 @@ describe('chittorgarh-rights-debt-adapter', () => {
       // wall-clock per run (14s total across both retry tests, T-305 round-6
       // P3 finding). Fake timers make the retries resolve instantly while
       // still exercising the same retry-count/backoff logic.
+      // The suite pins Date only; drop that clock first or vitest keeps setTimeout real.
+      vi.useRealTimers();
       vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-15T06:00:00Z'));
       try {
         (global.fetch as any).mockRejectedValue(new Error('Network timeout'));
 
@@ -340,7 +406,10 @@ describe('chittorgarh-rights-debt-adapter', () => {
     });
 
     it('should handle HTTP errors gracefully', async () => {
+      // The suite pins Date only; drop that clock first or vitest keeps setTimeout real.
+      vi.useRealTimers();
       vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-15T06:00:00Z'));
       try {
         (global.fetch as any).mockResolvedValue({
           ok: false,

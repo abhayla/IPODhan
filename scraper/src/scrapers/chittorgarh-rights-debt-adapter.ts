@@ -30,11 +30,10 @@ import logger from '../utils/logger.js';
 import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import type { RightsDebtEnrichmentData } from './rights-debt-enrichment-scraper.js';
 import { scaleToRupees, RUPEES_PER_CRORE } from '../utils/rupee-amount.js';
+import { report82YearsFor } from './chittorgarh-scraper.js';
 
 const CHITTORGARH_API_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REPORT_ID = '82'; // IPO list report ID
-const CURRENT_YEAR = new Date().getFullYear();
-const YEAR_RANGE = `${CURRENT_YEAR}-${(CURRENT_YEAR + 1) % 100}`; // e.g., "2025-26"
 
 interface ChittorgarhAPIResponse {
   msg: number;
@@ -211,8 +210,10 @@ function parseLeadManagers(leadManagerStr: string): string[] | null {
 async function fetchChittorgarhAPI(
   page: number = 1,
   perPage: number = 10, // Changed from 100 to 10 (API limit)
-  category: 'reit' | 'invit' | 'all' | 'mainboard' | 'sme' | 'mainboard-fpo' | 'sme-fpo' = 'reit'
+  category: 'reit' | 'invit' | 'all' | 'mainboard' | 'sme' | 'mainboard-fpo' | 'sme-fpo' = 'reit',
+  year: number = report82YearsFor(new Date())[0]
 ): Promise<ChittorgarhAPIResponse> {
+  const yearRange = `${year}-${(year + 1) % 100}`; // e.g., "2025-26"
   // Enforce API perPage limit
   if (perPage > 10) {
     logger.warn({ perPage, requestedPerPage: perPage }, 'perPage exceeds API limit (10), clamping to 10');
@@ -220,7 +221,7 @@ async function fetchChittorgarhAPI(
   }
 
   // Updated version parameter (v=20-47 as of Oct 2025)
-  const url = `${CHITTORGARH_API_BASE}/${REPORT_ID}/${page}/${perPage}/${CURRENT_YEAR}/${YEAR_RANGE}/0/${category}/0?search=&v=20-47`;
+  const url = `${CHITTORGARH_API_BASE}/${REPORT_ID}/${page}/${perPage}/${year}/${yearRange}/0/${category}/0?search=&v=20-47`;
 
   logger.info({ url, category, page, perPage }, 'Fetching Chittorgarh API');
 
@@ -245,8 +246,8 @@ async function fetchChittorgarhAPI(
       category,
       page,
       perPage,
-      year: CURRENT_YEAR,
-      yearRange: YEAR_RANGE,
+      year,
+      yearRange,
     }, 'Chittorgarh API returned error');
 
     // Parse error format: "Invalid API Call{YEAR}-{PERPAGE}-{CODE}"
@@ -358,7 +359,32 @@ function transformChittorgarhRecord(
  * Fetch Rights Issue data from Chittorgarh API
  * Combines REIT and InvIT categories
  */
-export async function fetchRightsIssuesFromChittorgarh(): Promise<RightsDebtEnrichmentData[]> {
+export async function fetchRightsIssuesFromChittorgarh(now: Date = new Date()): Promise<RightsDebtEnrichmentData[]> {
+  return readEveryReportYear(now, fetchRightsIssuesForYear);
+}
+
+/**
+ * Report 82 is keyed by calendar year (see report82YearsFor): January to March reads the
+ * previous year as well, each year with its own paging, merged by company name.
+ */
+async function readEveryReportYear(
+  now: Date,
+  readYear: (year: number) => Promise<RightsDebtEnrichmentData[]>
+): Promise<RightsDebtEnrichmentData[]> {
+  const merged: RightsDebtEnrichmentData[] = [];
+  const seen = new Set<string>();
+  for (const year of report82YearsFor(now)) {
+    for (const row of await readYear(year)) {
+      const key = `${row.category}|${row.companyName}|${row.openDate}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(row);
+    }
+  }
+  return merged;
+}
+
+async function fetchRightsIssuesForYear(year: number): Promise<RightsDebtEnrichmentData[]> {
   const results: RightsDebtEnrichmentData[] = [];
 
   logger.info('Fetching Rights Issues from Chittorgarh API');
@@ -366,7 +392,7 @@ export async function fetchRightsIssuesFromChittorgarh(): Promise<RightsDebtEnri
   try {
     // Fetch REIT data (perPage changed from 100 to 10 due to API limit)
     const reitData = await retryWithExponentialBackoff(
-      () => fetchChittorgarhAPI(1, 10, 'reit'),
+      () => fetchChittorgarhAPI(1, 10, 'reit', year),
       3,
       1000
     );
@@ -385,7 +411,7 @@ export async function fetchRightsIssuesFromChittorgarh(): Promise<RightsDebtEnri
 
     // Fetch InvIT data (perPage changed from 100 to 10 due to API limit)
     const invitData = await retryWithExponentialBackoff(
-      () => fetchChittorgarhAPI(1, 10, 'invit'),
+      () => fetchChittorgarhAPI(1, 10, 'invit', year),
       3,
       1000
     );
@@ -421,7 +447,11 @@ export async function fetchRightsIssuesFromChittorgarh(): Promise<RightsDebtEnri
  *
  * @returns Array of NCD enrichment data
  */
-export async function fetchDebtIssuesFromChittorgarh(): Promise<RightsDebtEnrichmentData[]> {
+export async function fetchDebtIssuesFromChittorgarh(now: Date = new Date()): Promise<RightsDebtEnrichmentData[]> {
+  return readEveryReportYear(now, fetchDebtIssuesForYear);
+}
+
+async function fetchDebtIssuesForYear(year: number): Promise<RightsDebtEnrichmentData[]> {
   const results: RightsDebtEnrichmentData[] = [];
 
   logger.info('Fetching Debt Issues from Chittorgarh API');
@@ -430,11 +460,13 @@ export async function fetchDebtIssuesFromChittorgarh(): Promise<RightsDebtEnrich
     // Fetch data from 'all' category with pagination (perPage limit = 10)
     let page = 1;
     let hasMore = true;
+    const isPastYear = year !== report82YearsFor(new Date())[0];
+    const seenCompanies = new Set<string>();
     let totalFetched = 0;
 
     while (hasMore) {
       const pageData = await retryWithExponentialBackoff(
-        () => fetchChittorgarhAPI(page, 10, 'all'),
+        () => fetchChittorgarhAPI(page, 10, 'all', year),
         3,
         1000
       );
@@ -466,8 +498,12 @@ export async function fetchDebtIssuesFromChittorgarh(): Promise<RightsDebtEnrich
           }
         }
 
-        // Check if there are more pages
-        hasMore = pageData.reportTableData.length === 10; // If < 10, we've reached the end
+        // A full page (10) means more may follow. A PAST year pages 5 rows at a time
+        // (measured 2026-12-13), so there the walk goes on while a page brings a
+        // company not seen yet, and stops on a repeat or an empty page.
+        const newOnPage = pageData.reportTableData.filter(r => !seenCompanies.has(r['Company'] || '')).length;
+        for (const r of pageData.reportTableData) seenCompanies.add(r['Company'] || '');
+        hasMore = isPastYear ? newOnPage > 0 : pageData.reportTableData.length === 10;
         if (hasMore) {
           page++;
           logger.debug({ page: page - 1, recordsOnPage: pageData.reportTableData.length }, 'Fetching next page');
@@ -484,6 +520,7 @@ export async function fetchDebtIssuesFromChittorgarh(): Promise<RightsDebtEnrich
     }
 
     logger.info({
+      year,
       totalDebtIssues: results.length,
       totalFetched,
       pagesProcessed: page,
