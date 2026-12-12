@@ -109,7 +109,7 @@ async function loadStuckRows(): Promise<DbRow[]> {
            EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id) AS "hasListingPerformance"
       FROM ipos i
      WHERE i.offering_type = 'IPO' AND i.status = 'CLOSED' AND i.listing_date IS NULL AND i.hidden_at IS NULL
-       AND i.close_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${STUCK_CLOSED_MIN_DAYS}
+       AND i.close_date < (now() AT TIME ZONE 'Asia/Kolkata')::date - ${STUCK_CLOSED_MIN_DAYS}::int
      ORDER BY i.close_date`);
   return ((res as any).rows ?? res) as DbRow[];
 }
@@ -226,7 +226,8 @@ async function main() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main().catch((e) => {
-    logger.error({ error: e instanceof Error ? e.message : String(e) }, `${TOOL_NAME} crashed`);
+    const cause = (e as any)?.cause;
+    logger.error({ error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code }, `${TOOL_NAME} crashed`);
     process.exit(2);
   });
 }
