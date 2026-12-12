@@ -1,0 +1,79 @@
+name: Reconcile stuck-closed IPOs (manual)
+
+# Runs scraper/scripts/reconcile-stuck-closed.ts inside the release a slot is serving, on the VPS
+# runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only.
+#
+# apply=false (default) is a dry run: prints one verdict per stuck row, writes nothing.
+# apply=true needs expect_db to equal current_database(); the tool refuses otherwise. For slot=prod,
+# apply=true is refused unless this run is on a release/prod-* branch (same line as dedupe-ipo-intermediaries).
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release and database the tool runs against'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      apply:
+        description: 'Write the changes (false = dry run, writes nothing)'
+        type: boolean
+        default: false
+      expect_db:
+        description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
+        type: string
+        default: ipodhan_staging
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reconcile:
+    name: Reconcile stuck-closed (${{ inputs.slot }}, apply=${{ inputs.apply }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 20
+    steps:
+      - name: Refuse a prod apply off a release branch
+        if: inputs.slot == 'prod' && inputs.apply
+        shell: bash
+        env:
+          RUN_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$RUN_REF" in
+            refs/heads/release/prod-*) echo "prod apply on $RUN_REF: allowed" ;;
+            *) echo "REFUSED: a prod apply must run from a release/prod-* branch, got $RUN_REF"; exit 1 ;;
+          esac
+
+      - name: Run the reconcile in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          APPLY: ${{ inputs.apply }}
+          EXPECT_DB: ${{ inputs.expect_db }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          [ -f "$RELEASE/scraper/scripts/reconcile-stuck-closed.ts" ] \
+            || { echo "REFUSED: served release has no reconcile-stuck-closed.ts (deploy it to this slot first)"; exit 1; }
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            if [ "$APPLY" = "true" ]; then
+              ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
+              npx tsx scripts/reconcile-stuck-closed.ts --apply --expect-db "$EXPECT_DB" $ALLOW
+            else
+              npx tsx scripts/reconcile-stuck-closed.ts
+            fi
+          )
