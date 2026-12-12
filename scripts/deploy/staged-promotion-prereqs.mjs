@@ -17,8 +17,8 @@
 // Exit codes: 0 ok, 1 failure with its reason on stderr, 2 usage.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
+import { createUtcPool } from '../lib/pg-utc.mjs';
 
 export function readJournal(journalPath) {
   const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
@@ -53,19 +53,14 @@ export function stageMigrations(migrationsDir, tag, outDir) {
 }
 
 async function maxCreatedAt(databaseUrl) {
-  // Resolve `pg` from web/, where it is a dependency; this file lives in scripts/deploy.
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const requireFromWeb = createRequire(path.join(here, '..', '..', 'web', 'package.json'));
-  const { Client } = requireFromWeb('pg');
-  const client = new Client({ connectionString: databaseUrl, options: '-c timezone=UTC' });
-  await client.connect();
+  const pool = createUtcPool({ connectionString: databaseUrl, max: 1 });
   try {
-    const t = await client.query(`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`);
+    const t = await pool.query(`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`);
     if (!t.rows[0].t) return null;
-    const r = await client.query('SELECT MAX(created_at)::text AS m FROM drizzle.__drizzle_migrations');
+    const r = await pool.query('SELECT MAX(created_at)::text AS m FROM drizzle.__drizzle_migrations');
     return r.rows[0].m === null ? null : Number(r.rows[0].m);
   } finally {
-    await client.end();
+    await pool.end();
   }
 }
 
