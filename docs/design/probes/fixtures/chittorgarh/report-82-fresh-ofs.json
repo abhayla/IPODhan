@@ -1,0 +1,92 @@
+{
+ "capturedAt": "2026-12-12T10:37Z",
+ "source": "https://webnodejs.chittorgarh.com/cloud/report/data-read/82/1/10/2026/2026-27/0/all/0?search=&v=15-11",
+ "why": "Real report-82 rows for the fresh / OFS columns the scraper never read (350 rows live that day)",
+ "totalRowsInReport": 350,
+ "reportTableData": [
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/anjali-labtech-ipo/2786/\" title=\"Anjali Labtech IPO Details\">Anjali Labtech IPO</a> ",
+   "Issue Category": "Mainboard",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "18-Dec-2026",
+   "Closing Date": "22-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "1225.00",
+   "Fresh Capital (Rs.cr.)": "925.00",
+   "Offer for sale (Rs.cr.)": "300.00",
+   "Issue Amount (Rs.cr.)": "1225.00",
+   "~Issue_Open_Date": "2026-12-18T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/hotel-polo-towers-ipo/2649/\" title=\"Hotel Polo Towers IPO Details\">Hotel Polo Towers IPO</a> ",
+   "Issue Category": "Mainboard",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "17-Dec-2026",
+   "Closing Date": "21-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "0.00",
+   "Fresh Capital (Rs.cr.)": "250.00",
+   "Offer for sale (Rs.cr.)": "",
+   "Issue Amount (Rs.cr.)": "0.00",
+   "~Issue_Open_Date": "2026-12-17T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/dasra-healthcare-ipo/2185/\" title=\"Dasra Healthcare IPO Details\">Dasra Healthcare IPO</a> ",
+   "Issue Category": "SME",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "15-Dec-2026",
+   "Closing Date": "17-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "72.75",
+   "Fresh Capital (Rs.cr.)": "69.08",
+   "Offer for sale (Rs.cr.)": "",
+   "Issue Amount (Rs.cr.)": "69.08",
+   "~Issue_Open_Date": "2026-12-15T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/meta-tech-ventures-ipo/3209/\" title=\"Meta Tech Ventures IPO Details\">Meta Tech Ventures IPO</a> ",
+   "Issue Category": "SME",
+   "Pricing Method": "Fixed Price",
+   "Opening Date": "15-Dec-2026",
+   "Closing Date": "17-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "16.18",
+   "Fresh Capital (Rs.cr.)": "12.14",
+   "Offer for sale (Rs.cr.)": "3.23",
+   "Issue Amount (Rs.cr.)": "15.36",
+   "~Issue_Open_Date": "2026-12-15T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/\" title=\"Lalbaba Engineering IPO Details\">Lalbaba Engineering IPO</a> <span class=\"badge rounded-pill bg-success ms-0\" data-component=\"keyword-popup\" style=\"cursor: pointer;\" data-record-id=\"1384\">O</span>",
+   "Issue Category": "Mainboard",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "10-Dec-2026",
+   "Closing Date": "14-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "967.00",
+   "Fresh Capital (Rs.cr.)": "680.00",
+   "Offer for sale (Rs.cr.)": "287.00",
+   "Issue Amount (Rs.cr.)": "967.00",
+   "~Issue_Open_Date": "2026-12-10T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/\" title=\"Encube Ethicals IPO Details\">Encube Ethicals IPO</a> ",
+   "Issue Category": "Mainboard",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "03-Dec-2026",
+   "Closing Date": "07-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "2830.00",
+   "Fresh Capital (Rs.cr.)": "",
+   "Offer for sale (Rs.cr.)": "2830.00",
+   "Issue Amount (Rs.cr.)": "2830.00",
+   "~Issue_Open_Date": "2026-12-03T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/ujin-pharma-ipo/3154/\" title=\"Ujin Pharma IPO Details\">Ujin Pharma IPO</a> ",
+   "Issue Category": "Mainboard",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "17-Dec-2026",
+   "Closing Date": "21-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "0.00",
+   "Fresh Capital (Rs.cr.)": "",
+   "Offer for sale (Rs.cr.)": "",
+   "Issue Amount (Rs.cr.)": "0.00",
+   "~Issue_Open_Date": "2026-12-17T00:00:00.000Z"
+  }
+ ]
+}

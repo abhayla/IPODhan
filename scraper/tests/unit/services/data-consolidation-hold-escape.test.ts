@@ -428,6 +428,139 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
     expect(mockConflictsRepo.resolveConflict).not.toHaveBeenCalled();
   });
 
+  // Svatantra Microfin (staging, 2026-12-12): stored open 2027-03-19 with close 2026-12-18 (open after
+  // close), Chittorgarh's own feed says 16 to 18 Dec, listing 23 Dec. No exchange lists the IPO yet, so
+  // nothing the escape allowed could ever correct it. Class: any live IPO whose held open date is not
+  // before its held close date, corrected by a full ordered triple from a non-admin source.
+  const svatantraHeld = {
+    status: 'UPCOMING',
+    openDate: '2027-03-19',
+    closeDate: '2026-12-18',
+    listingDate: '2026-12-23',
+    segment: 'MAINBOARD',
+  };
+
+  it('Svatantra: a full ordered CHITTORGARH triple replaces a held open date that is after the held close date', async () => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
+      fieldSourceRow('openDate', 'CHITTORGARH', '2027-03-19'),
+      fieldSourceRow('closeDate', 'CHITTORGARH', '2026-12-18'),
+    ] as any);
+
+    const result = await service.consolidateIPOData({
+      ipoId: 'svatantra-ipo',
+      tableName: 'ipos',
+      incomingData: { openDate: '2026-12-16', closeDate: '2026-12-18', listingDate: '2026-12-23' },
+      source: 'CHITTORGARH',
+      confidence: 90,
+      existingData: svatantraHeld,
+      scrapedAt: new Date('2026-12-12T08:48:00Z'),
+    });
+
+    const open = result.fieldResults.find((f) => f.fieldName === 'openDate');
+    expect(open!.finalValue).toBe('2026-12-16');
+    expect(open!.chosenSource).toBe('CHITTORGARH');
+    expect(open!.conflictReason).toBe('DATE_INVARIANT_OVERRIDE_HELD_VALUE');
+  });
+
+  const svatantraRun = async (
+    held: Array<[string, string, string]>,
+    incoming: Record<string, string>,
+    source: string
+  ) => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue(
+      held.map(([f, src, v]) => fieldSourceRow(f, src, v)) as any
+    );
+    const result = await service.consolidateIPOData({
+      ipoId: 'svatantra-ipo',
+      tableName: 'ipos',
+      incomingData: incoming,
+      source: source as any,
+      confidence: 90,
+      existingData: svatantraHeld,
+      scrapedAt: new Date('2026-12-12T08:48:00Z'),
+    });
+    return result.fieldResults.find((f) => f.fieldName === 'openDate')!;
+  };
+  const fullTriple = { openDate: '2026-12-16', closeDate: '2026-12-18', listingDate: '2026-12-23' };
+  const heldByCg: Array<[string, string, string]> = [
+    ['openDate', 'CHITTORGARH', '2027-03-19'],
+    ['closeDate', 'CHITTORGARH', '2026-12-18'],
+  ];
+
+  it('Svatantra: a pair an exchange holds is never replaced by CHITTORGARH, even when the pair is impossible', async () => {
+    const open = await svatantraRun(
+      [['openDate', 'BSE', '2027-03-19'], ['closeDate', 'CHITTORGARH', '2026-12-18']],
+      fullTriple,
+      'CHITTORGARH'
+    );
+    expect(open.finalValue).toBe('2027-03-19');
+  });
+
+  it('Svatantra: a pair with an ADMIN-held half is never rewritten by CHITTORGARH', async () => {
+    const open = await svatantraRun(
+      [['openDate', 'CHITTORGARH', '2027-03-19'], ['closeDate', 'ADMIN', '2026-12-18']],
+      fullTriple,
+      'CHITTORGARH'
+    );
+    expect(open.finalValue).toBe('2027-03-19');
+  });
+
+  it('Svatantra: a payload that omits listingDate does not replace the held pair (the stored listing date is not the source\'s statement)', async () => {
+    const open = await svatantraRun(heldByCg, { openDate: '2026-12-16', closeDate: '2026-12-18' }, 'CHITTORGARH');
+    expect(open.finalValue).toBe('2027-03-19');
+  });
+
+  it('Svatantra: an incoming triple that is itself out of order does not replace the held pair', async () => {
+    const open = await svatantraRun(
+      heldByCg,
+      { openDate: '2026-12-20', closeDate: '2026-12-18', listingDate: '2026-12-23' },
+      'CHITTORGARH'
+    );
+    expect(open.finalValue).toBe('2027-03-19');
+  });
+
+  it('Svatantra: only CHITTORGARH may use the aggregator path (DRHP, MONEYCONTROL, API_FALLBACK are refused)', async () => {
+    for (const source of ['DRHP', 'MONEYCONTROL', 'API_FALLBACK']) {
+      const open = await svatantraRun(heldByCg, fullTriple, source);
+      expect(open.finalValue).toBe('2027-03-19');
+    }
+  });
+
+  it('Svatantra: a held pair with open equal to close counts as impossible', async () => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
+      fieldSourceRow('openDate', 'CHITTORGARH', '2026-12-18'),
+      fieldSourceRow('closeDate', 'CHITTORGARH', '2026-12-18'),
+    ] as any);
+    const result = await service.consolidateIPOData({
+      ipoId: 'svatantra-ipo',
+      tableName: 'ipos',
+      incomingData: fullTriple,
+      source: 'CHITTORGARH',
+      confidence: 90,
+      existingData: { ...svatantraHeld, openDate: '2026-12-18' },
+      scrapedAt: new Date('2026-12-12T08:48:00Z'),
+    });
+    expect(result.fieldResults.find((f) => f.fieldName === 'openDate')!.finalValue).toBe('2026-12-16');
+  });
+
+  it('Svatantra: a closed IPO is not touched (the hold applies to live IPOs only)', async () => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue(
+      heldByCg.map(([f, src, v]) => fieldSourceRow(f, src, v)) as any
+    );
+    const result = await service.consolidateIPOData({
+      ipoId: 'svatantra-ipo',
+      tableName: 'ipos',
+      incomingData: fullTriple,
+      source: 'CHITTORGARH',
+      confidence: 90,
+      existingData: { ...svatantraHeld, status: 'CLOSED' },
+      scrapedAt: new Date('2026-12-12T08:48:00Z'),
+    });
+    expect(result.fieldResults.find((f) => f.fieldName === 'openDate')!.conflictReason).not.toBe(
+      'DATE_INVARIANT_OVERRIDE_HELD_VALUE'
+    );
+  });
+
   it('MAJOR-3: a consensus row older than 7 days is not trusted', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
       fieldSourceRow('openDate', 'CHITTORGARH', '2026-12-09'),

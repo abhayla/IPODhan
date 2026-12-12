@@ -193,6 +193,8 @@ export interface IpoDetailsWriter {
    * provenance row for a real write and not for a no-op.
    */
   fillIssueTypeIfNull?(ipoId: string, issueType: string): Promise<boolean>;
+  /** Chittorgarh report-82 fill door: sets fresh + OFS together, only while BOTH are NULL and not admin-held. */
+  fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
 }
 
 /**

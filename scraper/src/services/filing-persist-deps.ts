@@ -76,6 +76,19 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
         .onConflictDoNothing({ target: schema.ipoDetails.ipoId });
       return (result.rowCount ?? 0) > 0;
     },
+    async fillFreshOfsIfNull(ipoId, values) {
+      // NEVER an upsert, same reason as fillIssueTypeIfNull: the list-page value must not replace a filing's.
+      // Both columns must be NULL, so a stored half-split is left whole and the pair never mixes sources.
+      return db.transaction(async (tx) => {
+        const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'ipo_details', { ...values });
+        if (dropped.length > 0) return false;
+        const result = await tx
+          .update(schema.ipoDetails)
+          .set({ freshIssue: values.freshIssue, ofsIssue: values.ofsIssue, updatedAt: sql`now()` })
+          .where(and(eq(schema.ipoDetails.ipoId, ipoId), isNull(schema.ipoDetails.freshIssue), isNull(schema.ipoDetails.ofsIssue)));
+        return (result.rowCount ?? 0) > 0;
+      });
+    },
     async fillIssueTypeIfNull(ipoId, issueType) {
       // NEVER an upsert: an upsert would overwrite a filing-sourced value with a
       // list-page one, and NOTHING ON THIS PATH would stop it.
