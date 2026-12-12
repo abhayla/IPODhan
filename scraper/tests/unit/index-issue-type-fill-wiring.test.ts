@@ -82,3 +82,14 @@ describe('issue-type fill is wired into the due-step cycle', () => {
     expect(fill - scrape).toBeLessThan(1500);
   });
 });
+
+describe('fresh/OFS fill is wired into the same step', () => {
+  it('index.ts runs the job and the step verdict can fail for it', () => {
+    expect(src).toContain('runFreshOfsFillJob');
+    expect(src).toContain('split.failed > 0');
+    expect(src).toContain('split.abortedReason');
+    expect(src).toContain('split.withSplit === 0');
+    expect(src).toContain('report splits matched any stored IPO');
+    expect(src).toContain('matched but none written');
+  });
+});

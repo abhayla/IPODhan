@@ -34,7 +34,7 @@ import {
 
 export interface IssueTypeJobDeps {
   /** Every stored IPO the report could name. Read once; matching is in memory. */
-  loadCandidates(): Promise<Array<MatchCandidate & { openDate: string | null }>>;
+  loadCandidates(): Promise<Array<MatchCandidate & { openDate: string | null; verifierUrl?: string | null }>>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
   isWriteAllowed(ipoId: string, issueType: string): Promise<boolean>;
   ensureDetailsRow(ipoId: string, source: string): Promise<boolean>;
@@ -185,13 +185,15 @@ export function makeIssueTypeJobDeps(
       // already-filled row is an AMBIGUITY the matcher has to see, not a miss.
       const res = await db.execute(
         sql`select i.id::text as id, i.company_name as "companyName",
-                   to_char(i.open_date, 'YYYY-MM-DD') as "openDate"
+                   to_char(i.open_date, 'YYYY-MM-DD') as "openDate",
+                   i.verifier_url as "verifierUrl"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({
         id: String(r.id),
         companyName: String(r.companyName ?? ''),
         openDate: r.openDate == null ? null : String(r.openDate),
+        verifierUrl: r.verifierUrl == null ? null : String(r.verifierUrl),
       }));
     },
     async ensureDetailsRow(ipoId, source) {

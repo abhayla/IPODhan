@@ -1,0 +1,131 @@
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { collectFreshOfsFromReport } from '../../src/scrapers/chittorgarh-report82-fields.js';
+import { extractTextFromAnchor } from '../../src/scrapers/chittorgarh-scraper.js';
+import { runFreshOfsFillJob, type FreshOfsJobDeps } from '../../src/services/chittorgarh-fresh-ofs-fill.js';
+
+// Real rows captured from the live report on 2026-12-12 (see the fixture's `why`).
+const fixture = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../../docs/design/probes/fixtures/chittorgarh/report-82-fresh-ofs.json', import.meta.url)), 'utf8')
+) as { reportTableData: Array<Record<string, unknown>> };
+
+const read = () => collectFreshOfsFromReport(fixture.reportTableData, extractTextFromAnchor);
+const byName = (n: string) => read().rows.find((r) => r.companyName.includes(n));
+
+describe('collectFreshOfsFromReport (real report-82 rows)', () => {
+  it('reads Lalbaba: Rs 680 cr fresh + Rs 287 cr OFS, in rupees', () => {
+    const r = byName('Lalbaba')!;
+    expect(r.freshIssue).toBe('6800000000');
+    expect(r.ofsIssue).toBe('2870000000');
+  });
+  it('a blank leg is zero when the other leg explains the issue amount (pure OFS)', () => {
+    const r = byName('Encube')!;
+    expect(r.freshIssue).toBe('0');
+    expect(Number(r.ofsIssue)).toBeGreaterThan(0);
+  });
+  it('withholds a split that does not reconcile with the issue amount (Hotel Polo Towers: amount 0.00)', () => {
+    expect(byName('Hotel Polo')).toBeUndefined();
+    expect(read().refused.map((x) => x.companyName)).toContain('Hotel Polo Towers IPO');
+  });
+  it('does not compare to the total that includes firm reservations (Dasra: 69.08 vs 72.75 is fine)', () => {
+    expect(byName('Dasra')!.freshIssue).toBe('690800000');
+  });
+  it('a row with no split at all yields nothing and is not a refusal', () => {
+    expect(byName('Ujin')).toBeUndefined();
+    expect(read().refused.map((x) => x.companyName)).not.toContain('Ujin Pharma IPO');
+  });
+  it('a malformed leg is refused, never read as zero', () => {
+    const rows = [{ Company: 'X IPO', 'Fresh Capital (Rs.cr.)': '10', 'Offer for sale (Rs.cr.)': 'n/a', 'Issue Amount (Rs.cr.)': '10' }];
+    const r = collectFreshOfsFromReport(rows, (h) => h);
+    expect(r.rows).toEqual([]);
+    expect(r.refused[0].reason).toMatch(/unparseable/);
+  });
+  it('rejects junk and negatives instead of guessing', () => {
+    const bad = [{ Company: 'X IPO', 'Fresh Capital (Rs.cr.)': 'n/a', 'Offer for sale (Rs.cr.)': '-5', 'Issue Amount (Rs.cr.)': '10' }];
+    expect(collectFreshOfsFromReport(bad, (h) => h).rows).toEqual([]);
+  });
+});
+
+function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
+  // Pad to the row floor with rows that carry no split, so the short-read guard passes.
+  const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
+  const fill = vi.fn(async () => true);
+  const track = vi.fn(async () => {});
+  const deps: FreshOfsJobDeps = {
+    fetchReport: async () => [...fixture.reportTableData, ...pad],
+    loadCandidates: async () => [
+      // Stored names differ from the report's ("... IPO"); the page id in the verifier URL is the identity.
+      { id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' },
+      { id: 'enc', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/' },
+    ],
+    ensureDetailsRow: async () => false,
+    isWriteAllowed: async () => true,
+    fillFreshOfsIfNull: fill,
+    trackFieldUpdate: track,
+    logger: { info: () => {}, warn: () => {} },
+    ...over,
+  };
+  return { deps, fill, track };
+}
+
+describe('runFreshOfsFillJob', () => {
+  it('fills matched IPOs, writes both legs together and records provenance for each field', async () => {
+    const { deps, fill, track } = makeDeps();
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.filled).toBe(2);
+    expect(fill).toHaveBeenCalledWith('lal', { freshIssue: '6800000000', ofsIssue: '2870000000' });
+    expect(track).toHaveBeenCalledTimes(4);
+    expect(track.mock.calls[0][0]).toMatchObject({ fieldName: 'freshIssue', source: 'CHITTORGARH' });
+  });
+  it('does not touch a row that already holds a value (guarded writer says no)', async () => {
+    const { deps, track } = makeDeps({ fillFreshOfsIfNull: async () => false });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.filled).toBe(0);
+    expect(s.alreadySet).toBe(2);
+    expect(track).not.toHaveBeenCalled();
+  });
+  it('refuses an admin-locked or admin-held IPO and never calls the writer', async () => {
+    const { deps, fill } = makeDeps({ isWriteAllowed: async () => false });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.blockedByAdmin).toBe(2);
+    expect(fill).not.toHaveBeenCalled();
+  });
+  it('refuses a different issue of the same company (open dates disagree)', async () => {
+    const { deps, fill } = makeDeps({
+      loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: '2020-01-01', verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' }],
+    });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.dateMismatch).toBe(1);
+    expect(fill).not.toHaveBeenCalled();
+  });
+  it('falls back to the folded name (IPO suffix dropped) when a stored row has no page id', async () => {
+    const { deps, fill } = makeDeps({ loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null }] });
+    expect((await runFreshOfsFillJob(deps)).filled).toBe(1);
+    expect(fill).toHaveBeenCalledWith('lal', expect.anything());
+  });
+  it('never reaches a stored row with a DIFFERENT page id by name (a refile)', async () => {
+    const { deps, fill } = makeDeps({
+      loadCandidates: async () => [{ id: 'old', companyName: 'Lalbaba Engineering IPO', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/1111/' }],
+    });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.filled).toBe(0);
+    expect(fill).not.toHaveBeenCalled();
+  });
+  it('treats a short report as a broken call, not a quiet day', async () => {
+    const { deps, fill } = makeDeps({ fetchReport: async () => fixture.reportTableData });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.abortedReason).toMatch(/below the floor/);
+    expect(fill).not.toHaveBeenCalled();
+  });
+  it('counts a throwing write as failed and keeps going', async () => {
+    const { deps } = makeDeps({ fillFreshOfsIfNull: async () => { throw new Error('boom'); } });
+    expect((await runFreshOfsFillJob(deps)).failed).toBe(2);
+  });
+});
+
+describe('page identity', () => {
+  it('carries the Chittorgarh page id from the row link', () => {
+    expect(byName('Lalbaba')!.pageId).toBe('2660');
+  });
+});

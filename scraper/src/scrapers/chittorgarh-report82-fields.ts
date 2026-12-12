@@ -38,6 +38,8 @@
  * one-directional protection, not a symmetry.
  */
 
+import { chittorgarhPageId } from '@ipodhan/shared/repositories';
+
 export type IssueType = 'BOOK_BUILDING' | 'FIXED_PRICE' | 'HYBRID';
 export type Segment = 'MAINBOARD' | 'SME';
 
@@ -155,6 +157,89 @@ export function collectIssueTypesFromReport(
     const issueType = issueTypeFromPricingMethod(record['Pricing Method'] as string);
     if (!issueType) continue;
     out.push({ companyName, issueType, openDate: openDateFromRecord(record) });
+  }
+  return out;
+}
+
+/**
+ * One IPO's fresh-issue / offer-for-sale split from report 82, in INR RUPEES
+ * (the unit of `ipo_details.fresh_issue` / `ofs_issue`; the report prints crore).
+ */
+export interface Report82FreshOfs {
+  companyName: string;
+  /** Chittorgarh's page id from the row's own link (OD-85 CG_PAGE_ID), or null. The stable identity. */
+  pageId: string | null;
+  openDate: string | null;
+  /** Rupees, as a decimal string safe for a numeric(18,2) column. */
+  freshIssue: string;
+  ofsIssue: string;
+}
+
+export interface Report82FreshOfsRead {
+  rows: Report82FreshOfs[];
+  /** Rows with a split that did NOT add up to the report's own Issue Amount, by company: withheld whole. */
+  refused: Array<{ companyName: string; reason: string }>;
+}
+
+const FRESH_COL = 'Fresh Capital (Rs.cr.)';
+const OFS_COL = 'Offer for sale (Rs.cr.)';
+const ISSUE_AMOUNT_COL = 'Issue Amount (Rs.cr.)';
+
+/** "680.00" -> 68000 (paise-of-crore units); null for blank, junk or negative. A blank cell is NOT zero here. */
+function croreCents(raw: unknown): number | null {
+  const s = String(raw ?? '').replace(/,/g, '').trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  return Math.round(Number(s) * 100);
+}
+
+/** crore*100 -> rupees string. 1 crore = 1e7 rupees, so one unit (0.01 cr) = 1e5 rupees. */
+const centsToRupees = (cents: number): string => String(cents * 100000);
+
+/**
+ * The split is accepted ONLY when fresh + OFS equals the report's own
+ * `Issue Amount (Rs.cr.)` within 0.5% (or Rs 0.02 cr), the F-51 / OD-160 rule.
+ * Measured 2026-12-12 on all 350 live rows: 348 reconcile, 1 has no split, 1
+ * (Hotel Polo Towers, amount 0.00) does not. NOT compared with the "Total ...
+ * Incl. Firm reservations" column: that one adds reservations and differs from
+ * fresh + OFS on 211 of 350 rows by design.
+ * A blank leg means zero only when the other leg alone explains the amount.
+ * Both legs are written together or neither (a half-split misleads).
+ */
+export function collectFreshOfsFromReport(
+  records: ReadonlyArray<Record<string, unknown>>,
+  stripAnchor: (html: string) => string
+): Report82FreshOfsRead {
+  const out: Report82FreshOfsRead = { rows: [], refused: [] };
+  for (const record of records ?? []) {
+    const companyName = stripAnchor(String(record['Company'] ?? '')).trim();
+    if (!companyName) continue;
+    const fresh = croreCents(record[FRESH_COL]);
+    const ofs = croreCents(record[OFS_COL]);
+    const blank = (v: unknown) => String(v ?? '').trim() === '';
+    // A malformed cell ("n/a", "-5") is NOT a blank one: refuse the row rather than read it as zero.
+    if ((fresh === null && !blank(record[FRESH_COL])) || (ofs === null && !blank(record[OFS_COL]))) {
+      out.refused.push({ companyName, reason: `unparseable cell: fresh "${String(record[FRESH_COL])}", OFS "${String(record[OFS_COL])}"` });
+      continue;
+    }
+    if (fresh === null && ofs === null) continue; // the source states no split
+    const amount = croreCents(record[ISSUE_AMOUNT_COL]);
+    const sum = (fresh ?? 0) + (ofs ?? 0);
+    if (amount === null || amount <= 0) {
+      out.refused.push({ companyName, reason: `Issue Amount is "${String(record[ISSUE_AMOUNT_COL] ?? '')}"` });
+      continue;
+    }
+    if (Math.abs(sum - amount) > Math.max(amount * 0.005, 2)) {
+      out.refused.push({ companyName, reason: `fresh ${fresh ?? 0} + OFS ${ofs ?? 0} (cr x100) != issue amount ${amount}` });
+      continue;
+    }
+    const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(record['Company'] ?? ''))?.[1];
+    out.rows.push({
+      companyName,
+      pageId: chittorgarhPageId(href) ?? null,
+      openDate: openDateFromRecord(record),
+      freshIssue: centsToRupees(fresh ?? 0),
+      ofsIssue: centsToRupees(ofs ?? 0),
+    });
   }
   return out;
 }
