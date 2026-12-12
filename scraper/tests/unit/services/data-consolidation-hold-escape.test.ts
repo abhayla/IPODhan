@@ -505,9 +505,25 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
     expect(open.finalValue).toBe('2027-03-19');
   });
 
-  it('Svatantra: a payload that omits listingDate does not replace the held pair (the stored listing date is not the source\'s statement)', async () => {
-    const open = await svatantraRun(heldByCg, { openDate: '2026-12-16', closeDate: '2026-12-18' }, 'CHITTORGARH');
-    expect(open.finalValue).toBe('2027-03-19');
+  it('Svatantra: a per-field walk write carrying only openDate corrects the pair when the held close and listing complete an ordered triple', async () => {
+    const open = await svatantraRun(heldByCg, { openDate: '2026-12-16' }, 'CHITTORGARH');
+    expect(open.finalValue).toBe('2026-12-16');
+  });
+
+  it('Svatantra: a payload without listingDate does not replace the pair when the held listing date would leave the triple out of order', async () => {
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue(
+      heldByCg.map(([f, src, v]) => fieldSourceRow(f, src, v)) as any
+    );
+    const result = await service.consolidateIPOData({
+      ipoId: 'svatantra-ipo',
+      tableName: 'ipos',
+      incomingData: { openDate: '2026-12-16' },
+      source: 'CHITTORGARH',
+      confidence: 90,
+      existingData: { ...svatantraHeld, listingDate: '2026-09-16' },
+      scrapedAt: new Date('2026-12-12T08:48:00Z'),
+    });
+    expect(result.fieldResults.find((f) => f.fieldName === 'openDate')!.finalValue).toBe('2027-03-19');
   });
 
   it('Svatantra: an incoming triple that is itself out of order does not replace the held pair', async () => {
