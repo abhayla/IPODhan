@@ -1126,10 +1126,16 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
-          cache-dependency-path: scraper/scripts/requirements-test.txt
+          cache-dependency-path: |
+            scraper/scripts/requirements-test.txt
+            scraper/scripts/requirements-constraints.txt
 
       - name: Install test dependencies
-        run: python -m pip install -r scraper/scripts/requirements-test.txt
+        # -c: the VPS installs with requirements-constraints.txt (deploy-linux.sh
+        # setup_python_venv); CI must resolve the same transitive versions
+        # (#1531: unpinned cryptography 51.x needs more address space than the
+        # 41.0.7 the VPS runs, so it failed to load under test_memory_guard's cap).
+        run: python -m pip install -r scraper/scripts/requirements-test.txt -c scraper/scripts/requirements-constraints.txt
 
       - name: Run scraper python extractor test suite
         env:
