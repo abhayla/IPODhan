@@ -16,6 +16,7 @@ import {
   runIssueTypeFillJob,
   makeIssueTypeJobDeps,
 } from './services/chittorgarh-issue-type-job.js';
+import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -108,7 +109,12 @@ import { createFieldSourceOverridesReader } from './config/field-source-override
 import { IPORepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/field-source-overrides-repository';
 import { randomUUID, createHash } from 'crypto';
-import { db, ScraperLogRepository, getRedisClient } from '@ipodhan/shared';
+import { db, ScraperLogRepository, getRedisClient, SubscriptionRepository } from '@ipodhan/shared';
+import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
+import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
+import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
+import { createSubscriptionSnapshot } from './services/data-persister.js';
+import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
@@ -424,6 +430,35 @@ export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as co
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
+ * OD-176: the final-subscription pass, wired to the real database, Redis and NSE.
+ * Runs on live wakes outside the bidding window; returns the errors to add to the live job's.
+ */
+async function runFinalSubscriptionPassLive(): Promise<string[]> {
+  const redis = getRedisClient();
+  const subscriptionRepository = new SubscriptionRepository(db, redis);
+  const fieldProtection = createFieldProtectionService(db, redis);
+  const deps = buildFinalSubscriptionPassDeps({
+    db,
+    redis: Object.assign(redis, {
+      setIfAbsent: async (key: string, seconds: number) => (await redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK',
+    }) as unknown as FinalPassRedis,
+    fetchFinal: (symbol, companyName) => fetchConsolidatedSubscription(symbol, companyName),
+    latestTotal: async (ipoId) => {
+      const latest = await subscriptionRepository.findLatest(ipoId);
+      const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
+      return Number.isFinite(total) ? total : null;
+    },
+    persist: async (ipoId, subscription) => {
+      const validated = validateSubscriptionData(subscription);
+      if (!validated.success) throw new Error(`NSE final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
+      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: 'NSE', redis });
+    },
+    isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
+  });
+  return (await runFinalSubscriptionPass(deps)).errors;
+}
+
+/**
  * Item 7 S1 (spec §2.1 job table row "Live-figures job", OD-28): the live
  * figures, moved OUT of the data cycle into their own job so they run on their
  * own schedule under their own lock.
@@ -527,7 +562,11 @@ async function runLiveFiguresJob(): Promise<number> {
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
-      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — subscription and demand graph make ZERO network calls');
+      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-176)');
+      if (FEATURE_FLAGS.ENABLE_FINAL_SUBSCRIPTION_PASS) await runLiveStep('final:subscription', async () => {
+        const finalErrors = await runFinalSubscriptionPassLive();
+        return { success: finalErrors.length === 0, errors: finalErrors };
+      });
     } else {
       const openCount = await countOrFailOpen(['OPEN']);
       if (openCount === 0) {
@@ -1161,16 +1200,16 @@ async function runDueStepCycle(
         now
       );
       const fillOk = !fillDue ? true : await runCycleStep('aggregator:CHITTORGARH_ISSUE_TYPE', async () => {
-        const result = await runIssueTypeFillJob(
-          makeIssueTypeJobDeps(
-            db,
-            makeIpoDetailsWriter(),
-            new FieldSourcesRepository(db, redis),
-            (id, table, data, scraperName) =>
-              filterProtectedFields(id, table, data, scraperName, db, redis),
-            logger
-          )
-        );
+        const protect = (id: string, table: string, data: Record<string, unknown>, scraperName: string) =>
+          filterProtectedFields(id, table, data, scraperName, db, redis);
+        const ipoDetailsWriter = makeIpoDetailsWriter();
+        const issueTypeDeps = makeIssueTypeJobDeps(db, ipoDetailsWriter, new FieldSourcesRepository(db, redis), protect, logger);
+        // ONE report read per cycle, shared by both fills (they must see the same report).
+        const sharedRead = issueTypeDeps.fetchReport();
+        issueTypeDeps.fetchReport = () => sharedRead;
+        const result = await runIssueTypeFillJob(issueTypeDeps);
+        // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
+        const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
         // THE STEP VERDICT MUST BE ABLE TO FAIL FOR THE CLAIM IT SUPPORTS.
         //
         // I originally failed the step only on `abortedReason`, which meant a
@@ -1200,9 +1239,24 @@ async function runDueStepCycle(
             `(dateMismatch=${result.dateMismatch}, blockedByAdmin=${result.blockedByAdmin})`
           );
         }
+        const splitReasons: string[] = [];
+        if (split.abortedReason) splitReasons.push(`aborted: ${split.abortedReason}`);
+        if (split.failed > 0) splitReasons.push(`${split.failed} row(s) threw during the write`);
+        // The report always has IPOs with a split; none readable means the columns moved or every row was refused.
+        if (!split.abortedReason && split.withSplit === 0) {
+          splitReasons.push(`no report split was readable (${split.refusedReconciliation} withheld as non-reconciling)`);
+        }
+        if (!split.abortedReason && split.withSplit > 0 && split.matched === 0) {
+          splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
+        }
+        if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
+          splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
+        }
+        reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
+        if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
         if (reasons.length === 0) return { success: true };
-        logger.warn({ ...result }, 'Due-step cycle: issue-type fill did not fully succeed');
-        return { success: false, errors: reasons.map((r) => `issue-type fill: ${r}`) };
+        logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
+        return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
       });
 
       // Each step stamps its OWN key on its OWN result. A failed fill must not

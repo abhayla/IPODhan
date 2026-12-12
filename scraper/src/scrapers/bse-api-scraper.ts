@@ -81,14 +81,22 @@ export interface BSEApiScrapeResult {
  * "120.00-127.00" -> {min:120,max:127}; "95.00" -> {} (T-308: a lone price is
  * NOT a real book-built band -- writing it into both min and max silently
  * collapses a previously-published band once BSE's API stops returning the
- * range at close/listing); ""/"-" -> {}.
+ * range at close/listing) unless the caller says the issue is FIXED-PRICE, in
+ * which case min = max = that price; ""/"-" -> {}.
  */
-export function parsePriceBand(band: string): { min?: number; max?: number } {
+export function parsePriceBand(
+  band: string,
+  opts: { fixedPrice?: boolean } = {},
+): { min?: number; max?: number } {
   if (!band) return {};
   const parts = band
     .split('-')
     .map((p) => parseFloat(p.trim()))
     .filter((n) => Number.isFinite(n) && n > 0);
+  // A FIXED-PRICE issue (BSE board `IR_FLAG_FULL` = "Fixed Price") has no band:
+  // its one price is min = max. The flag is BSE's own label, not inferred from
+  // the shape of the price, so T-308 (book-built lone price) stays closed.
+  if (opts.fixedPrice && parts.length === 1) return { min: parts[0], max: parts[0] };
   if (parts.length !== 2) return {};
   return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
 }
@@ -292,8 +300,9 @@ function buildScrapedIPO(
   openDate: string | null,
   closeDate: string | null,
   listStatusCode?: string | null,
+  fixedPrice = false,
 ): ScrapedIPO {
-  const band = parsePriceBand(detail.Price_Band || '');
+  const band = parsePriceBand(detail.Price_Band || '', { fixedPrice });
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   const lot = parseInt(String(detail.Market_Lot || '0').replace(/[,\s]/g, ''), 10);
   const face = Math.round(parseFloat(String(detail.Face_Value || '0')));
@@ -384,6 +393,7 @@ export function mapBSEToScrapedIPO(list: BSEListRow, detail: BSEDetailRow): Scra
     parseBSEDate(list.Start_Dt),
     parseBSEDate(list.End_Dt),
     list.Status,
+    /^fixed\s*price$/i.test((list.IR_FLAG_FULL || '').trim()),
   );
 }
 

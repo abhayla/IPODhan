@@ -1,0 +1,240 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  runFinalSubscriptionPass,
+  isFinalFigureDue,
+  buildFinalSubscriptionPassDeps,
+  isSubscriptionWriteProtected,
+  finalPassDoneKey,
+  finalPassSpacingKey,
+  FINAL_PASS_MAX_ATTEMPTS,
+  type FinalPassDeps,
+  type FinalPassCandidate,
+} from '../../src/scheduler/final-subscription-pass.js';
+import type { ScrapedSubscription } from '../../src/utils/validators.js';
+
+// OD-176. Real case: Encube Ethicals closed Mon 2026-12-07, stored 81.75x, exchange final 85.96x.
+const ENCUBE: FinalPassCandidate = { id: 'ipo-encube', companyName: 'Encube Ethicals Ltd', symbol: 'ENCUBE', closeDate: '2026-12-07' };
+const sub = (total: number): ScrapedSubscription =>
+  ({ ipoCompanyName: 'Encube Ethicals Ltd', qibSubscription: 1, niiSubscription: 1, retailSubscription: 1, totalSubscription: total, coverage: 'CONSOLIDATED', totalSharesBid: 100, timestamp: '2026-12-07T13:00:00.000Z' }) as ScrapedSubscription;
+
+// IST instants as UTC: 18:35 IST = 13:05Z, 18:30 IST = 13:00Z.
+const closeDayAt1835 = new Date('2026-12-07T13:05:00Z');
+const closeDayAt1830 = new Date('2026-12-07T13:00:00Z');
+const nextMorning = new Date('2026-12-08T03:30:00Z'); // 09:00 IST
+const threeDaysLater = new Date('2026-12-10T05:00:00Z');
+
+function makeDeps(over: Partial<FinalPassDeps> = {}) {
+  const done = new Set<string>();
+  let attempts = 0;
+  const doneKey = (id: string, stage: string) => `${stage}:${id}`;
+  const deps: FinalPassDeps = {
+    loadCandidates: vi.fn().mockResolvedValue([ENCUBE]),
+    isDone: vi.fn(async (id, stage) => done.has(doneKey(id, stage))),
+    claimAttempt: vi.fn(async () => ++attempts),
+    markDone: vi.fn(async (id, stage) => { done.add(doneKey(id, stage)); }),
+    fetchFinal: vi.fn().mockResolvedValue(sub(85.96)),
+    latestTotal: vi.fn().mockResolvedValue(81.75),
+    persist: vi.fn().mockResolvedValue('snap-1'),
+    isProtected: vi.fn().mockResolvedValue(false),
+    ...over,
+  };
+  return { deps, done };
+}
+
+describe('isFinalFigureDue', () => {
+  it('is not due during the bidding window on the close day (18:30 belongs to the live job)', () => {
+    expect(isFinalFigureDue(closeDayAt1830, '2026-12-07')).toBe(false);
+  });
+  it('is due on the close day after 18:30 IST', () => {
+    expect(isFinalFigureDue(closeDayAt1835, '2026-12-07')).toBe(true);
+  });
+  it('is due the next morning and until two days after, not later', () => {
+    expect(isFinalFigureDue(nextMorning, '2026-12-07')).toBe(true);
+    expect(isFinalFigureDue(new Date('2026-12-09T05:00:00Z'), '2026-12-07')).toBe(true);
+    expect(isFinalFigureDue(threeDaysLater, '2026-12-07')).toBe(false);
+  });
+  it('is never due before the close day', () => {
+    expect(isFinalFigureDue(closeDayAt1835, '2026-12-08')).toBe(false);
+  });
+});
+
+describe('runFinalSubscriptionPass', () => {
+  it('writes the exchange final figure over the stale live one (Encube 81.75 -> 85.96) and marks it done', async () => {
+    const { deps, done } = makeDeps();
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(deps.persist).toHaveBeenCalledWith('ipo-encube', expect.objectContaining({ totalSubscription: 85.96 }));
+    expect(r.items).toEqual([expect.objectContaining({ outcome: 'WRITTEN', previousTotal: 81.75, finalTotal: 85.96, companyName: 'Encube Ethicals Ltd' })]);
+    expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('close-day read is not final: the same evening reads once, and the next morning reads again and then stops', async () => {
+    const { deps, done } = makeDeps();
+    await runFinalSubscriptionPass(deps, closeDayAt1835);
+    await runFinalSubscriptionPass(deps, new Date('2026-12-07T15:00:00Z'));
+    expect(deps.fetchFinal).toHaveBeenCalledTimes(1);
+    expect([...done]).toEqual(['close-day:ipo-encube']);
+    (deps.latestTotal as ReturnType<typeof vi.fn>).mockResolvedValue(85.96);
+    await runFinalSubscriptionPass(deps, nextMorning);
+    expect(deps.fetchFinal).toHaveBeenCalledTimes(2);
+    expect([...done].sort()).toEqual(['close-day:ipo-encube', 'final:ipo-encube']);
+    await runFinalSubscriptionPass(deps, new Date('2026-12-08T09:00:00Z'));
+    expect(deps.fetchFinal).toHaveBeenCalledTimes(2);
+  });
+
+  it('a late revision the next morning is written (stored 85.00 at 18:35, exchange 85.96 next day)', async () => {
+    const { deps } = makeDeps({ latestTotal: vi.fn().mockResolvedValue(85.0) });
+    const r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(r.items[0]).toMatchObject({ outcome: 'WRITTEN', previousTotal: 85.0, finalTotal: 85.96 });
+  });
+
+  it('skips silently when the attempt spacing has not elapsed', async () => {
+    const { deps } = makeDeps({ claimAttempt: vi.fn().mockResolvedValue(0) });
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(deps.fetchFinal).not.toHaveBeenCalled();
+    expect(r.items).toEqual([]);
+    expect(r.errors).toEqual([]);
+  });
+
+  it('writes nothing and makes no exchange call before the window opens', async () => {
+    const { deps } = makeDeps();
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1830);
+    expect(deps.fetchFinal).not.toHaveBeenCalled();
+    expect(r.items[0].outcome).toBe('NOT_DUE');
+  });
+
+  it('marks done without a duplicate row when the stored figure already equals the final one', async () => {
+    const { deps, done } = makeDeps({ latestTotal: vi.fn().mockResolvedValue(85.96) });
+    const r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(r.items[0].outcome).toBe('ALREADY_FINAL');
+    expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
+  });
+
+  it('retries a missing exchange answer on later wakes, then gives up with a named error on the last attempt', async () => {
+    const { deps } = makeDeps({ fetchFinal: vi.fn().mockResolvedValue(null) });
+    let last = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(last.errors).toEqual([]);
+    for (let i = 1; i < FINAL_PASS_MAX_ATTEMPTS; i++) last = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(last.errors).toHaveLength(1);
+    expect(last.errors[0]).toContain('Encube Ethicals Ltd (ipo-encube)');
+    const after = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(after.items[0].outcome).toBe('ATTEMPTS_EXHAUSTED');
+    expect(deps.fetchFinal).toHaveBeenCalledTimes(FINAL_PASS_MAX_ATTEMPTS);
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(deps.markDone).not.toHaveBeenCalled();
+  });
+
+  it('never writes over an admin-protected IPO and does not retry it', async () => {
+    const { deps, done } = makeDeps({ isProtected: vi.fn().mockResolvedValue(true) });
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(deps.fetchFinal).not.toHaveBeenCalled();
+    expect(r.items[0].outcome).toBe('PROTECTED');
+    expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
+  });
+
+  it('reports a declined write (snapshot guard) without marking done, and names the figures on the last attempt', async () => {
+    const { deps, done } = makeDeps({ persist: vi.fn().mockResolvedValue(null) });
+    let r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(r.items[0].outcome).toBe('SUPPRESSED');
+    expect(done.size).toBe(0);
+    for (let i = 1; i < FINAL_PASS_MAX_ATTEMPTS; i++) r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(r.errors[0]).toContain('85.96');
+  });
+
+  it('keeps going after one IPO throws, and carries the underlying cause', async () => {
+    const other: FinalPassCandidate = { ...ENCUBE, id: 'ipo-b', companyName: 'B Ltd', symbol: 'B' };
+    const fetchFinal = vi.fn()
+      .mockRejectedValueOnce(new Error('fetch failed', { cause: 'ECONNRESET' }))
+      .mockResolvedValueOnce(sub(3.5));
+    const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([ENCUBE, other]), fetchFinal });
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(r.items.map((i) => i.outcome)).toEqual(['ERROR', 'WRITTEN']);
+    expect(r.errors[0]).toContain('ECONNRESET');
+  });
+
+  it('asks the loader only for the window that can be due (close day back two days)', async () => {
+    const { deps } = makeDeps();
+    await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(deps.loadCandidates).toHaveBeenCalledWith('2026-12-05', '2026-12-07');
+  });
+});
+
+describe('loadCandidates', () => {
+  it('never returns an SME IPO, so an empty SME answer cannot fail the live job', async () => {
+    const rows = [
+      { id: 'm', companyName: 'Main Ltd', symbol: 'MAIN', closeDate: '2026-12-07', segment: 'MAINBOARD' },
+      { id: 's', companyName: 'Small Ltd', symbol: 'SMALL', closeDate: '2026-12-07', segment: 'SME' },
+      { id: 'n', companyName: 'NoSym Ltd', symbol: null, closeDate: '2026-12-07', segment: 'MAINBOARD' },
+    ];
+    const db = { select: () => ({ from: () => ({ where: async () => rows }) }) };
+    const deps = buildFinalSubscriptionPassDeps({ db: db as never, redis: {} as never, fetchFinal: vi.fn(), latestTotal: vi.fn(), persist: vi.fn(), isProtected: vi.fn() });
+    expect((await deps.loadCandidates('2026-12-05', '2026-12-07')).map((c) => c.id)).toEqual(['m']);
+  });
+});
+
+describe('isSubscriptionWriteProtected (the real adapter logic; isFieldProtected returns a status object)', () => {
+  const status = (isProtected: boolean) => ({ isProtected });
+  it('is false when nothing is locked or protected, even though the status object is truthy', async () => {
+    const protection = { isIPOLocked: vi.fn().mockResolvedValue(false), isFieldProtected: vi.fn().mockResolvedValue(status(false)) };
+    expect(await isSubscriptionWriteProtected(protection, 'ipo-encube')).toBe(false);
+    expect(protection.isFieldProtected).toHaveBeenCalledTimes(4);
+  });
+  it('is true for an IPO lock or any one protected headline field', async () => {
+    expect(await isSubscriptionWriteProtected({ isIPOLocked: async () => true, isFieldProtected: vi.fn() }, 'x')).toBe(true);
+    const protection = {
+      isIPOLocked: async () => false,
+      isFieldProtected: vi.fn(async (_i: string, _t: string, f: string) => status(f === 'niiSubscription')),
+    };
+    expect(await isSubscriptionWriteProtected(protection, 'x')).toBe(true);
+  });
+});
+
+describe('buildFinalSubscriptionPassDeps once-only state', () => {
+  function fakeRedis() {
+    const store = new Map<string, string>();
+    const counters = new Map<string, number>();
+    return {
+      store, counters,
+      get: vi.fn(async (k: string) => store.get(k) ?? null),
+      set: vi.fn(async (k: string, v: string) => { store.set(k, v); }),
+      incr: vi.fn(async (k: string) => { const n = (counters.get(k) ?? 0) + 1; counters.set(k, n); return n; }),
+      expire: vi.fn(async () => 1),
+      setIfAbsent: vi.fn(async (k: string) => { if (store.has(k)) return false; store.set(k, '1'); return true; }),
+    };
+  }
+  const ports = (redis: ReturnType<typeof fakeRedis>) => ({
+    db: {} as never, redis, fetchFinal: vi.fn(), latestTotal: vi.fn(), persist: vi.fn(), isProtected: vi.fn(),
+  });
+
+  it('counts attempts per IPO, with a TTL on the first, and spaces them', async () => {
+    const redis = fakeRedis();
+    const deps = buildFinalSubscriptionPassDeps(ports(redis));
+    expect(await deps.claimAttempt('a')).toBe(1);
+    expect(redis.expire).toHaveBeenCalledTimes(1);
+    expect(await deps.claimAttempt('a')).toBe(0); // inside the spacing
+    expect(await deps.claimAttempt('b')).toBe(1); // another IPO is independent
+    redis.store.delete(finalPassSpacingKey('a'));
+    expect(await deps.claimAttempt('a')).toBe(2);
+    expect(redis.expire).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps done markers per stage and per IPO', async () => {
+    const redis = fakeRedis();
+    const deps = buildFinalSubscriptionPassDeps(ports(redis));
+    await deps.markDone('a', 'close-day');
+    expect(redis.set).toHaveBeenCalledWith(finalPassDoneKey('a', 'close-day'), expect.any(String), 'EX', 14 * 24 * 3600);
+    expect(await deps.isDone('a', 'close-day')).toBe(true);
+    expect(await deps.isDone('a', 'final')).toBe(false);
+    expect(await deps.isDone('b', 'close-day')).toBe(false);
+  });
+
+  it('propagates a Redis failure so the IPO is reported as an error, with no exchange call', async () => {
+    const redis = fakeRedis();
+    redis.get.mockRejectedValue(new Error('redis down'));
+    const deps = { ...buildFinalSubscriptionPassDeps(ports(redis)), loadCandidates: vi.fn().mockResolvedValue([ENCUBE]) };
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(r.items[0].outcome).toBe('ERROR');
+    expect(r.errors[0]).toContain('redis down');
+  });
+});

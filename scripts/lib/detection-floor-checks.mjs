@@ -387,6 +387,20 @@ export function checkStatusClosedBeforeCloseDate(row) {
   return null;
 }
 
+// ---- stuck CLOSED: no listing_date long after the close -----------------------
+//
+// Measured on staging 2026-12-12: 17 rows sat at status=CLOSED with listing_date NULL, 69 to 365 days
+// after close (4 real IPOs that missed their CLOSED -> LISTED move, 1 duplicate, 12 rows that never were
+// IPOs). The repair is scraper/scripts/reconcile-stuck-closed.ts; this predicate is its nightly catch.
+// `todayIst` is a 'YYYY-MM-DD' string read once per audit run (ist-timezone.md), so no clock read here.
+export const STUCK_CLOSED_NIGHTLY_DAYS = 30;
+export function checkClosedWithoutListingDate(row) {
+  if (!row || row.status !== 'CLOSED' || row.listingDate || !row.closeDate || !row.todayIst) return null;
+  const days = Math.floor((Date.parse(`${row.todayIst}T00:00:00Z`) - Date.parse(`${row.closeDate}T00:00:00Z`)) / 86_400_000);
+  if (!Number.isFinite(days) || days < STUCK_CLOSED_NIGHTLY_DAYS) return null;
+  return `status is CLOSED with no listing_date ${days} days after close_date ${row.closeDate} (limit ${STUCK_CLOSED_NIGHTLY_DAYS}) — run scraper/scripts/reconcile-stuck-closed.ts`;
+}
+
 // ---- (h): pm2 env TZ + log size ---------------------------------------------
 //
 // Scope (owner decision 2026-09-29, closes #1115's scope question): h_pm2_env_tz
