@@ -24,7 +24,7 @@ import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-n
 import { sql } from 'drizzle-orm';
 import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
-import { openRepairDb, assertNoSchemaDrift } from './lib/repair-tool.js';
+import { openRepairDb, assertNoSchemaDrift, guardCacheInvalidation, createNoopRedisClient } from './lib/repair-tool.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { parseChittorgarhDate } from '../src/scrapers/chittorgarh-scraper.js';
 import { upsertIPO } from '../src/services/data-persister.js';
@@ -132,8 +132,15 @@ function toScraped(row: DbRow, listingDate: string): ScrapedIPO {
   } as ScrapedIPO;
 }
 
-async function applyListed(row: DbRow, listingDate: string): Promise<void> {
-  const repo = new IPORepository(db as any, getRedisClient());
+async function applyListed(row: DbRow, listingDate: string, dbName: string): Promise<void> {
+  // #715/#1070: upsertIPO invalidates cache inside the repository, so the guard picks the Redis client.
+  const guard = guardCacheInvalidation({
+    dbName,
+    toolName: TOOL_NAME,
+    keys: ['ipo:detail:*', 'ipo:list:*', 'ipo:search:*'],
+  });
+  const redis = guard.blocked ? (createNoopRedisClient() as unknown as ReturnType<typeof getRedisClient>) : getRedisClient();
+  const repo = new IPORepository(db as any, redis);
   const pre = await resolveIpoRow(repo, {
     companyName: row.companyName,
     normalizedName: normalizeCompanyNameForMatching(row.companyName),
@@ -200,7 +207,7 @@ async function main() {
     if (!APPLY) continue;
     try {
       if (verdict.kind === 'LISTED') {
-        await applyListed(row, verdict.listingDate);
+        await applyListed(row, verdict.listingDate, dbName);
         const after = ((await db.execute(sql`SELECT status, to_char(listing_date,'YYYY-MM-DD') AS ld FROM ipos WHERE id = ${row.id}`)) as any).rows?.[0];
         if (after?.status !== 'LISTED' || after?.ld !== verdict.listingDate) {
           throw new Error(`write did not land: status=${after?.status} listing_date=${after?.ld}, wanted LISTED ${verdict.listingDate}`);
