@@ -75,6 +75,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     const id = chittorgarhPageId(c.verifierUrl ?? undefined);
     if (id) byPageId.set(id, [...(byPageId.get(id) ?? []), c.id]);
   }
+  const hasSplit = new Set(candidates.filter((c) => c.hasSplit).map((c) => c.id));
   const openDates = new Map(candidates.map((c) => [c.id, c.openDate ?? null]));
 
   const byKey = new Map<string, Report82FreshOfs[]>();
@@ -108,6 +109,9 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     }
 
     const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
+    // Already holds a value: nothing to fill, so do NOT run the admin probe. Every probe of a held or
+    // locked IPO appends a blocked-update notification (no dedupe), which would repeat every cycle.
+    if (hasSplit.has(ipoId)) { s.alreadySet++; continue; }
     try {
       if (!(await deps.isWriteAllowed(ipoId, values))) { s.blockedByAdmin++; continue; }
       await deps.ensureDetailsRow(ipoId, 'CHITTORGARH');

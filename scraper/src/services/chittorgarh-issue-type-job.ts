@@ -34,7 +34,7 @@ import {
 
 export interface IssueTypeJobDeps {
   /** Every stored IPO the report could name. Read once; matching is in memory. */
-  loadCandidates(): Promise<Array<MatchCandidate & { openDate: string | null; verifierUrl?: string | null }>>;
+  loadCandidates(): Promise<Array<MatchCandidate & { openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean }>>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
   isWriteAllowed(ipoId: string, issueType: string): Promise<boolean>;
   ensureDetailsRow(ipoId: string, source: string): Promise<boolean>;
@@ -186,7 +186,9 @@ export function makeIssueTypeJobDeps(
       const res = await db.execute(
         sql`select i.id::text as id, i.company_name as "companyName",
                    to_char(i.open_date, 'YYYY-MM-DD') as "openDate",
-                   i.verifier_url as "verifierUrl"
+                   i.verifier_url as "verifierUrl",
+                   exists (select 1 from ${schema.ipoDetails} d where d.ipo_id = i.id
+                           and (d.fresh_issue is not null or d.ofs_issue is not null)) as "hasSplit"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({
@@ -194,6 +196,7 @@ export function makeIssueTypeJobDeps(
         companyName: String(r.companyName ?? ''),
         openDate: r.openDate == null ? null : String(r.openDate),
         verifierUrl: r.verifierUrl == null ? null : String(r.verifierUrl),
+        hasSplit: r.hasSplit === true,
       }));
     },
     async ensureDetailsRow(ipoId, source) {

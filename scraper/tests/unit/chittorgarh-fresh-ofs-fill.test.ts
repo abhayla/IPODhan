@@ -85,6 +85,17 @@ describe('runFreshOfsFillJob', () => {
     expect(s.alreadySet).toBe(2);
     expect(track).not.toHaveBeenCalled();
   });
+  it('does not even run the admin probe for an IPO that already holds a split (no repeat notifications)', async () => {
+    const probe = vi.fn(async () => true);
+    const { deps, fill } = makeDeps({
+      isWriteAllowed: probe,
+      loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null, hasSplit: true, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' }],
+    });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.alreadySet).toBe(1);
+    expect(probe).not.toHaveBeenCalled();
+    expect(fill).not.toHaveBeenCalled();
+  });
   it('refuses an admin-locked or admin-held IPO and never calls the writer', async () => {
     const { deps, fill } = makeDeps({ isWriteAllowed: async () => false });
     const s = await runFreshOfsFillJob(deps);
