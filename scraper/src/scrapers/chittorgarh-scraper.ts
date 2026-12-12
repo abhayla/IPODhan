@@ -9,6 +9,7 @@
  */
 
 import logger from '../utils/logger.js';
+import { issueTypeFromPricingMethod } from './chittorgarh-report82-fields.js';
 import { isVerifierUrl } from '../services/company-host-source.js';
 import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import type { ChittorgarhIPO } from '../utils/validators.js';
@@ -67,6 +68,7 @@ interface ChittorgarhAPIRecord {
   'Closing Date': string; // "Thu, Oct 09, 2025"
   'Listing Date': string; // "Fri, Oct 10, 2025" or empty
   'Issue Price (Rs.)': string; // "1140.00" or "120.00 to 125.00"
+  'Pricing Method'?: string; // "Bookbuilding" | "Fixed Price" (stated independently of the price)
   'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': string; // "11607.01"
   'Listing at': string; // "BSE, NSE" or "NSE SME" or "BSE SME"
   'Lead Manager': string; // HTML: <a href="/lead-manager/slug/">Manager Name</a>
@@ -161,9 +163,14 @@ export function parseChittorgarhDate(displayDate: string, isoDate?: string): str
 /**
  * Parse price string (fixed or range)
  * @param priceStr - "1140.00" or "120.00 to 125.00"
+ * @param pricingMethod - the row's `Pricing Method` cell. Only a row the source
+ *   itself labels "Fixed Price" may turn a lone price into min = max.
  * @returns {min, max}
  */
-function parseChittorgarhPrice(priceStr: string): { min: number; max: number } {
+export function parseChittorgarhPrice(
+  priceStr: string,
+  pricingMethod?: string | null
+): { min: number; max: number } {
   if (!priceStr) return { min: 0, max: 0 };
 
   const cleaned = priceStr.trim();
@@ -174,6 +181,17 @@ function parseChittorgarhPrice(priceStr: string): { min: number; max: number } {
     if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
       return { min: parts[0], max: parts[1] };
     }
+  }
+
+  // A FIXED-PRICE issue has no band: its one price IS the price, and the
+  // convention across the pipeline is min === max (see data-validation.ts,
+  // document-cycle deriveIssueShape). The label comes from the report's own
+  // `Pricing Method` cell, never from the shape of the price (that would
+  // re-open T-308 below).
+  if (issueTypeFromPricingMethod(pricingMethod) === 'FIXED_PRICE') {
+    const fixed = parseFloat(cleaned);
+    if (Number.isFinite(fixed) && fixed > 0) return { min: fixed, max: fixed };
+    return { min: 0, max: 0 };
   }
 
   // T-308 (round-6 P1, 3rd occurrence of this class): a lone price string
@@ -464,7 +482,7 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
         const effectiveCloseDate = closeDate || undefined;
 
         // Parse price
-        const price = parseChittorgarhPrice(record['Issue Price (Rs.)']);
+        const price = parseChittorgarhPrice(record['Issue Price (Rs.)'], record['Pricing Method']);
 
         // Parse issue amount
         const issueSize = parseChittorgarhAmount(
