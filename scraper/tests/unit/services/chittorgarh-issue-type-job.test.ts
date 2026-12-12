@@ -42,6 +42,17 @@ describe('the issue-type fill job', () => {
       .fillIssueTypeIfNull.mock.calls[0]).toEqual(['axiom', 'BOOK_BUILDING']);
   });
 
+  it('matches a report name that carries Chittorgarh\'s trailing " IPO" label (12 Dec 2026: 331 of 351 rows, matched 1 of 350)', async () => {
+    const d = deps({
+      fetchReport: vi.fn(async () => fullReport(row('Axiom Gas IPO', 'Bookbuilding'))),
+    });
+    const r = await runIssueTypeFillJob(d);
+    expect(r.matched).toBe(1);
+    expect(r.filled).toBe(1);
+    expect((d as never as { fillIssueTypeIfNull: { mock: { calls: unknown[][] } } })
+      .fillIssueTypeIfNull.mock.calls[0]).toEqual(['axiom', 'BOOK_BUILDING']);
+  });
+
   it('REFUSES a zero-row report instead of reporting a quiet no-op', async () => {
     // The endpoint answers HTTP 200 with an empty list when the request is
     // malformed - measured: any page size but 10 does exactly that. Treating
