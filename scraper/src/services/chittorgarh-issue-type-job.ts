@@ -124,7 +124,14 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
     };
   }
 
-  const pairs = collectIssueTypesFromReport(records, extractTextFromAnchor);
+  // Report 82's Company cell reads "<name> IPO" on 331 of 351 rows (measured
+  // 2026-12-12); the fold keeps that word, so "Axiom Gas IPO" never matched the
+  // stored "Axiom Gas Limited" and the daily fill matched 1 of 350. The fresh/OFS
+  // fill already drops the label; drop it here, once, before matching and grouping.
+  const pairs = collectIssueTypesFromReport(records, extractTextFromAnchor).map((p) => ({
+    ...p,
+    companyName: p.companyName.replace(/\s+IPO\s*$/i, ''),
+  }));
   const candidates = await deps.loadCandidates();
   const index = buildFoldedIndex(candidates, foldCompanyIdentity);
 
