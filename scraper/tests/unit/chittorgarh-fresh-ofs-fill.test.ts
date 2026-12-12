@@ -50,7 +50,7 @@ describe('collectFreshOfsFromReport (real report-82 rows)', () => {
 function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
   // Pad to the row floor with rows that carry no split, so the short-read guard passes.
   const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
-  const fill = vi.fn(async () => true);
+  const fill = vi.fn(async () => ({ fresh: true, ofs: true }));
   const track = vi.fn(async () => {});
   const deps: FreshOfsJobDeps = {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
@@ -78,8 +78,13 @@ describe('runFreshOfsFillJob', () => {
     expect(track).toHaveBeenCalledTimes(4);
     expect(track.mock.calls[0][0]).toMatchObject({ fieldName: 'freshIssue', source: 'CHITTORGARH' });
   });
+  it('records provenance only for the leg actually written (the other leg keeps its own source)', async () => {
+    const { deps, track } = makeDeps({ fillFreshOfsIfNull: async () => ({ fresh: false, ofs: true }) });
+    await runFreshOfsFillJob(deps);
+    expect(track.mock.calls.map((c) => (c[0] as { fieldName: string }).fieldName)).toEqual(['ofsIssue', 'ofsIssue']);
+  });
   it('does not touch a row that already holds a value (guarded writer says no)', async () => {
-    const { deps, track } = makeDeps({ fillFreshOfsIfNull: async () => false });
+    const { deps, track } = makeDeps({ fillFreshOfsIfNull: async () => ({ fresh: false, ofs: false }) });
     const s = await runFreshOfsFillJob(deps);
     expect(s.filled).toBe(0);
     expect(s.alreadySet).toBe(2);

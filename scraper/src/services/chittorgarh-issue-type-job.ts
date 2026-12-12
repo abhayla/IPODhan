@@ -188,7 +188,7 @@ export function makeIssueTypeJobDeps(
                    to_char(i.open_date, 'YYYY-MM-DD') as "openDate",
                    i.verifier_url as "verifierUrl",
                    exists (select 1 from ${schema.ipoDetails} d where d.ipo_id = i.id
-                           and (d.fresh_issue is not null or d.ofs_issue is not null)) as "hasSplit"
+                           and (d.fresh_issue is not null and d.ofs_issue is not null)) as "hasSplit"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({

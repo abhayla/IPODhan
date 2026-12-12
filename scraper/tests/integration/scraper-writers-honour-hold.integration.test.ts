@@ -148,21 +148,32 @@ describe.skipIf(!DATABASE_URL)('A2e: every scraper writer honours the admin hold
     expect(d2.t).toBeNull();
   });
 
-  it('ipo_details writer: fillFreshOfsIfNull fills only while BOTH are NULL, and never over an admin hold', async () => {
+  it('ipo_details writer: fillFreshOfsIfNull fills NULL legs only (a stored leg must agree), and never over an admin hold', async () => {
     await db.execute(sql`INSERT INTO ipo_details (ipo_id, data_source) VALUES (${IPO}::uuid, 'CHITTORGARH')`);
     const writer = makeIpoDetailsWriter();
     const vals = { freshIssue: '6800000000', ofsIssue: '2870000000' };
     const read = () => one(db.select({ f: schema.ipoDetails.freshIssue, o: schema.ipoDetails.ofsIssue }).from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, IPO)));
 
-    // a half-split already stored (e.g. from a filing) is left whole
+    // one leg stored by a filing and it DISAGREES with the report: left whole
     await db.execute(sql`UPDATE ipo_details SET ofs_issue = 1500000000 WHERE ipo_id = ${IPO}::uuid`);
-    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toBe(false);
+    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toEqual({ fresh: false, ofs: false });
     expect(await read()).toEqual({ f: null, o: '1500000000.00' });
+
+    // one leg stored and it AGREES with the report (Lalbaba: DRHP fresh 680 cr, report OFS 287 cr): the missing leg is filled
+    await db.execute(sql`UPDATE ipo_details SET ofs_issue = NULL, fresh_issue = 6800000000 WHERE ipo_id = ${IPO}::uuid`);
+    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toEqual({ fresh: false, ofs: true });
+    expect(await read()).toEqual({ f: '6800000000.00', o: '2870000000.00' });
+    // the mirror: only OFS stored and agreeing, fresh is filled
+    await db.execute(sql`UPDATE ipo_details SET fresh_issue = NULL WHERE ipo_id = ${IPO}::uuid`);
+    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toEqual({ fresh: true, ofs: false });
+    // and a full pair is never touched
+    expect(await writer.fillFreshOfsIfNull!(IPO, { freshIssue: '1', ofsIssue: '1' })).toEqual({ fresh: false, ofs: false });
+    await db.execute(sql`UPDATE ipo_details SET ofs_issue = NULL, fresh_issue = NULL WHERE ipo_id = ${IPO}::uuid`);
 
     // both NULL: filled together
     await db.execute(sql`UPDATE ipo_details SET ofs_issue = NULL WHERE ipo_id = ${IPO}::uuid`);
     await adminSave('ipo_details', 'freshIssue', null, true); // admin cleared fresh: held
-    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toBe(false);
+    expect(await writer.fillFreshOfsIfNull!(IPO, vals)).toEqual({ fresh: false, ofs: false });
     expect(await read()).toEqual({ f: null, o: null });
   });
 

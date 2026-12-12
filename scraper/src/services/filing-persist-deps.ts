@@ -78,15 +78,35 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
     },
     async fillFreshOfsIfNull(ipoId, values) {
       // NEVER an upsert, same reason as fillIssueTypeIfNull: the list-page value must not replace a filing's.
-      // Both columns must be NULL, so a stored half-split is left whole and the pair never mixes sources.
+      // Fills a leg only while it is NULL. With ONE leg already stored (a filing read fresh but not OFS), the
+      // missing leg is filled only when the stored leg AGREES with the report's same leg (0.5% of the report
+      // total), so a pair never mixes two splits. Returns WHICH legs were written: provenance is per leg.
       return db.transaction(async (tx) => {
+        const none = { fresh: false, ofs: false };
         const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'ipo_details', { ...values });
-        if (dropped.length > 0) return false;
-        const result = await tx
+        if (dropped.length > 0) return none;
+        const [row] = await tx
+          .select({ f: schema.ipoDetails.freshIssue, o: schema.ipoDetails.ofsIssue })
+          .from(schema.ipoDetails)
+          .where(eq(schema.ipoDetails.ipoId, ipoId))
+          .for('update');
+        if (!row) return none;
+        const f = Number(values.freshIssue);
+        const o = Number(values.ofsIssue);
+        const tol = 0.005 * (f + o);
+        const agrees = (stored: string, reported: number) => Math.abs(Number(stored) - reported) <= tol;
+        const fillFresh = row.f === null && (row.o === null || agrees(row.o, o));
+        const fillOfs = row.o === null && (row.f === null || agrees(row.f, f));
+        if (!fillFresh && !fillOfs) return none;
+        await tx
           .update(schema.ipoDetails)
-          .set({ freshIssue: values.freshIssue, ofsIssue: values.ofsIssue, updatedAt: sql`now()` })
-          .where(and(eq(schema.ipoDetails.ipoId, ipoId), isNull(schema.ipoDetails.freshIssue), isNull(schema.ipoDetails.ofsIssue)));
-        return (result.rowCount ?? 0) > 0;
+          .set({
+            ...(fillFresh ? { freshIssue: values.freshIssue } : {}),
+            ...(fillOfs ? { ofsIssue: values.ofsIssue } : {}),
+            updatedAt: sql`now()`,
+          })
+          .where(eq(schema.ipoDetails.ipoId, ipoId));
+        return { fresh: fillFresh, ofs: fillOfs };
       });
     },
     async fillIssueTypeIfNull(ipoId, issueType) {
