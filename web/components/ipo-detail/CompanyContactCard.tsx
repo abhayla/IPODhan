@@ -137,7 +137,7 @@ export function CompanyContactCard({
                 </p>
                 <a
                   href={`mailto:${ipoDetails.companyEmail}`}
-                  className="text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all"
+                  className="inline-flex min-h-11 items-center text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all md:min-h-0"
                 >
                   {ipoDetails.companyEmail}
                 </a>
@@ -157,7 +157,7 @@ export function CompanyContactCard({
                   href={website}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all"
+                  className="inline-flex min-h-11 items-center text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all md:min-h-0"
                 >
                   {website}
                 </a>
@@ -194,7 +194,7 @@ export function CompanyContactCard({
                   <Mail className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                   <a
                     href={`mailto:${ipoDetails.complianceOfficerEmail}`}
-                    className="text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all"
+                    className="inline-flex min-h-11 items-center text-sm text-primary hover:text-primary/80 transition-colors font-medium break-all md:min-h-0"
                   >
                     {ipoDetails.complianceOfficerEmail}
                   </a>
