@@ -1,0 +1,9 @@
+{
+  "id": "d_closed_without_listing_date",
+  "findingClass": "an offering_type=IPO row stays status=CLOSED with listing_date NULL long after close_date: a real IPO that missed CLOSED -> LISTED, a duplicate, or a row that never was an IPO (17 staging rows, 2026-12-12)",
+  "round7Findings": [],
+  "failThreshold": "any visible (hidden_at IS NULL) ipos row with status='CLOSED', offering_type='IPO', listing_date NULL and close_date more than 30 days before today (IST)",
+  "severity": "P2",
+  "unverifiableWhen": "never — always runs against the ipos table",
+  "section": "checks"
+}
