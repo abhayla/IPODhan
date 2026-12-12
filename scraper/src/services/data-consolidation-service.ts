@@ -3341,7 +3341,7 @@ export class DataConsolidationService {
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_INCOMING_DOCUMENT_OUTRANKS;
       } else if (
         incomingSource === 'DRHP' &&
-        isDocumentRefreshGranted(fieldName) &&
+        isDocumentRefreshGranted(fieldName, tableName) &&
         (!existingDocRef?.docType || !incomingDocRef?.docType)
       ) {
         // Newly granted document refresh: when either document's type is unknown the two cannot be

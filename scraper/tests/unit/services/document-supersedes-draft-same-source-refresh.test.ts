@@ -130,3 +130,30 @@ describe('class guard: no document-written field may be stuck on its first docum
     expect(allowsSameSourceRefresh(field, 'DRHP')).toBe(true);
   });
 });
+
+describe('columns with no matrix entry but a DOC rank in the field manifest', () => {
+  it('every singleton-table document column may be refreshed by a later document, never by a website', async () => {
+    const { loadFieldManifest } = await import('../../../src/config/field-manifest-loader.js');
+    const fields = loadFieldManifest().fields as Record<string, { rank?: Record<string, string[]> }>;
+    const singleton = new Set(['ipos', 'ipo_details', 'financial_data', 'ipo_valuation']);
+    const camel = (c: string) => c.replace(/_([a-z0-9])/g, (_m, x: string) => x.toUpperCase());
+    const docCols = Object.entries(fields)
+      .filter(([k, v]) => singleton.has(k.split('.')[0]) && Object.values(v.rank ?? {}).some((r) => r.includes('DOC')))
+      .map(([k]) => k.split('.') as [string, string]);
+    expect(docCols.length).toBeGreaterThan(40);
+    for (const [table, col] of docCols) {
+      if (['symbol', 'openDate', 'closeDate', 'listingDate', 'allotmentDate'].includes(camel(col))) continue;
+      expect(allowsSameSourceRefresh(col, 'DRHP', table), `${table}.${col}`).toBe(true);
+      expect(allowsSameSourceRefresh(col, 'CHITTORGARH', table), `${table}.${col} website`).toBe(false);
+    }
+  });
+
+  it('ipo_details.ofs_issue: the RHP value replaces the DRHP value', async () => {
+    const row = storedDoc('ofsIssue', '4626520000', 'DRHP', 'drhp-1');
+    row.tableName = 'ipo_details';
+    vi.mocked(fieldSources.findByIPOId).mockResolvedValue([row] as never);
+    const input = { ...fromUpsert('ofsIssue', 4463700000, 'RHP', 'rhp-1'), tableName: 'ipo_details' };
+    const r = await service.consolidateIPOData(input as never);
+    expect(Number(r.consolidatedData.ofsIssue)).toBe(4463700000);
+  });
+});
