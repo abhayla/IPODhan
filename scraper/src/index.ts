@@ -108,7 +108,12 @@ import { createFieldSourceOverridesReader } from './config/field-source-override
 import { IPORepository, IpoFieldPlanRepository } from '@ipodhan/shared';
 import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/field-source-overrides-repository';
 import { randomUUID, createHash } from 'crypto';
-import { db, ScraperLogRepository, getRedisClient } from '@ipodhan/shared';
+import { db, ScraperLogRepository, getRedisClient, SubscriptionRepository } from '@ipodhan/shared';
+import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
+import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
+import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
+import { createSubscriptionSnapshot } from './services/data-persister.js';
+import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
@@ -424,6 +429,35 @@ export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as co
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
+ * OD-174: the final-subscription pass, wired to the real database, Redis and NSE.
+ * Runs on live wakes outside the bidding window; returns the errors to add to the live job's.
+ */
+async function runFinalSubscriptionPassLive(): Promise<string[]> {
+  const redis = getRedisClient();
+  const subscriptionRepository = new SubscriptionRepository(db, redis);
+  const fieldProtection = createFieldProtectionService(db, redis);
+  const deps = buildFinalSubscriptionPassDeps({
+    db,
+    redis: Object.assign(redis, {
+      setIfAbsent: async (key: string, seconds: number) => (await redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK',
+    }) as unknown as FinalPassRedis,
+    fetchFinal: (symbol, companyName) => fetchConsolidatedSubscription(symbol, companyName),
+    latestTotal: async (ipoId) => {
+      const latest = await subscriptionRepository.findLatest(ipoId);
+      const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
+      return Number.isFinite(total) ? total : null;
+    },
+    persist: async (ipoId, subscription) => {
+      const validated = validateSubscriptionData(subscription);
+      if (!validated.success) throw new Error(`NSE final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
+      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: 'NSE', redis });
+    },
+    isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
+  });
+  return (await runFinalSubscriptionPass(deps)).errors;
+}
+
+/**
  * Item 7 S1 (spec §2.1 job table row "Live-figures job", OD-28): the live
  * figures, moved OUT of the data cycle into their own job so they run on their
  * own schedule under their own lock.
@@ -527,7 +561,11 @@ async function runLiveFiguresJob(): Promise<number> {
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
-      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — subscription and demand graph make ZERO network calls');
+      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-174)');
+      if (FEATURE_FLAGS.ENABLE_FINAL_SUBSCRIPTION_PASS) await runLiveStep('final:subscription', async () => {
+        const finalErrors = await runFinalSubscriptionPassLive();
+        return { success: finalErrors.length === 0, errors: finalErrors };
+      });
     } else {
       const openCount = await countOrFailOpen(['OPEN']);
       if (openCount === 0) {

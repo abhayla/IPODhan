@@ -113,6 +113,14 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
+   * OD-174: the final-subscription pass (`scheduler/final-subscription-pass.ts`) — after an IPO
+   * closes, read the exchange's final consolidated subscription figure from the live wake. Writes
+   * `subscriptions` through the usual snapshot guard. Slot-aware default: ON on staging, OFF on prod
+   * until the owner sets `ENABLE_FINAL_SUBSCRIPTION_PASS=true` there (§GATE, owner-gated-feature-flags).
+   */
+  ENABLE_FINAL_SUBSCRIPTION_PASS: slotAwareFlagDefault('ENABLE_FINAL_SUBSCRIPTION_PASS'),
+
+  /**
    * Enable field source tracking
    * When enabled, records which scraper provided each field value
    * Default: false (Phase 0 foundation)

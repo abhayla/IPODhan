@@ -1,12 +1,12 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-12-12T04:48:27.600Z",
+  "generated_at": "2026-12-12T10:49:04.002Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
-    "live": 221,
-    "retired": 65
+    "live": 222,
+    "retired": 66
   },
-  "next_id": 287,
+  "next_id": 289,
   "rules": [
     {
       "id": "R-151",
@@ -105,6 +105,15 @@
       "kind": "table-normative",
       "text": "Live-figures job — every 30 minutes, 10:00–18:30, only on a day when at least one IPO is OPEN — live — subscription and the demand graph (OD-28) — never touch a document, a field plan row, or any static field",
       "first_seen": "2026-09-09",
+      "retired": false
+    },
+    {
+      "id": "R-288",
+      "hash": "f5cdf7291323",
+      "section": "2.1 What runs, and when — the owner's cadence, decided 2026-09-09",
+      "kind": "table-normative",
+      "text": "Final-subscription pass (OD-174) — on a live wake outside 10:00-18:30, for an IPO that closed today (after 18:30) or in the last two days — live — subscriptions only: the consolidated NSE figure, once per IPO, at most one attempt per 55 minutes and 6 in all; final only after a read on a later IST day — never touch a document, a field plan row or a static field; never read an IPO again once its final figure is stored",
+      "first_seen": "2026-12-12",
       "retired": false
     },
     {
@@ -1996,6 +2005,15 @@
       "text": "And a test that fails when the rule is broken — a static import-graph check in CI, not a convention in a document. Conventions about layering are obeyed until the first deadline; a failing build is obeyed always. It is part of build item 20, beside the traceability check, because both answer the same question: does the code still match what this design says it is?",
       "first_seen": "2026-09-09",
       "retired": false
+    },
+    {
+      "id": "R-287",
+      "hash": "e96478da8325",
+      "section": "2.1 What runs, and when — the owner's cadence, decided 2026-09-09",
+      "kind": "table-normative",
+      "text": "Final-subscription pass (OD-174) — on a live wake outside 10:00-18:30, for an IPO that closed today (after 18:30) or in the last two days — live — subscriptions only: the consolidated NSE figure, once per IPO, at most 4 attempts — never touch a document, a field plan row or a static field; never read an IPO again once its final figure is stored",
+      "first_seen": "2026-12-12",
+      "retired": true
     },
     {
       "id": "R-004",

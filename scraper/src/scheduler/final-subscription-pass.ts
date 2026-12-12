@@ -1,0 +1,275 @@
+/**
+ * OD-174: the final-subscription pass.
+ *
+ * WHY IT EXISTS (measured 2026-12-12, Chittorgarh vs ipodhan.com): the live-figures job reads
+ * subscription only for IPOs whose stored status is OPEN, 10:00-18:30 IST. The exchanges publish
+ * the closing day's consolidated figure after bidding ends, and the status flips to CLOSED at
+ * the next IST midnight, so NO job ever reads the final figure. Encube Ethicals (closed
+ * 7 Dec) stayed at 81.75x against 85.96x on the exchange; TMC 3.32 vs 3.50, Travelstack 0.95
+ * vs 0.96.
+ *
+ * WHAT IT DOES: for each IPO that closed today (after the 18:30 IST bidding window) or in the
+ * last FINAL_PASS_WINDOW_DAYS days, fetch the consolidated NSE figure and write it through the
+ * same door as every live figure (`createSubscriptionSnapshot`, which keeps the never-reduce
+ * guard). Once a figure is confirmed final the IPO is marked done and never read again; an
+ * IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
+ *
+ * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
+ * endpoint carrying both books. BSE alone is exchange-only and could not be called final.
+ */
+
+import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import * as schema from '@ipodhan/shared/db/schema';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { ScrapedSubscription } from '../utils/validators.js';
+import logger from '../utils/logger.js';
+
+/** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
+export const FINAL_PASS_WINDOW_DAYS = 2;
+/** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
+export const FINAL_PASS_MAX_ATTEMPTS = 6;
+/** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
+export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
+export type FinalPassStage = 'close-day' | 'final';
+/** Totals within this of each other are the same figure (matches the snapshot guard's rounding epsilon). */
+const SAME_FIGURE_EPSILON = 0.005;
+const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
+const IST_OFFSET_MS = 330 * 60_000;
+const DONE_TTL_SECONDS = 14 * 24 * 60 * 60;
+const ATTEMPTS_TTL_SECONDS = 3 * 24 * 60 * 60;
+
+export interface FinalPassCandidate {
+  id: string;
+  companyName: string;
+  symbol: string;
+  /** IST close date, YYYY-MM-DD. */
+  closeDate: string;
+}
+
+export type FinalPassOutcome =
+  | 'WRITTEN'
+  | 'ALREADY_FINAL'
+  | 'SUPPRESSED'
+  | 'NOT_AVAILABLE'
+  | 'PROTECTED'
+  | 'NOT_DUE'
+  | 'ATTEMPTS_EXHAUSTED'
+  | 'ERROR';
+
+export interface FinalPassItem {
+  ipoId: string;
+  companyName: string;
+  closeDate: string;
+  outcome: FinalPassOutcome;
+  attempt?: number;
+  previousTotal?: number | null;
+  finalTotal?: number;
+  /** The underlying cause for ERROR / NOT_AVAILABLE, so a bare count never stands alone. */
+  cause?: string;
+}
+
+export interface FinalPassSummary {
+  items: FinalPassItem[];
+  /** Failures that should fail the live job's exit code (ERROR, or the last attempt finding nothing). */
+  errors: string[];
+}
+
+export interface FinalPassDeps {
+  loadCandidates(fromIso: string, toIso: string): Promise<FinalPassCandidate[]>;
+  isDone(ipoId: string, stage: FinalPassStage): Promise<boolean>;
+  /** Counts this attempt and returns its 1-based number, or 0 when an attempt was made less than the spacing ago. Must throw when state cannot be kept. */
+  claimAttempt(ipoId: string): Promise<number>;
+  markDone(ipoId: string, stage: FinalPassStage): Promise<void>;
+  fetchFinal(symbol: string, companyName: string): Promise<ScrapedSubscription | null>;
+  /** The newest persisted total for the IPO, or null when none. */
+  latestTotal(ipoId: string): Promise<number | null>;
+  /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
+  persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
+  /** True when an admin lock or subscription field protection covers the IPO. */
+  isProtected(ipoId: string): Promise<boolean>;
+}
+
+function istMinutesOfDay(now: Date): number {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  return ist.getUTCHours() * 60 + ist.getUTCMinutes();
+}
+
+function dayIndex(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.floor(Date.UTC(y, m - 1, d) / 86_400_000);
+}
+
+export function istDayMinus(now: Date, days: number): string {
+  return istDayIso(new Date(now.getTime() - days * 86_400_000));
+}
+
+/**
+ * Is this IPO's final figure due to be read at `now`? Close day: only after the bidding window
+ * ends (18:30 IST inclusive belongs to the live job). Later days: through the window.
+ */
+export function isFinalFigureDue(now: Date, closeDateIso: string): boolean {
+  const today = istDayIso(now);
+  if (closeDateIso === today) return istMinutesOfDay(now) > LAST_BIDDING_MINUTE_IST;
+  const daysSince = dayIndex(today) - dayIndex(closeDateIso);
+  return daysSince >= 1 && daysSince <= FINAL_PASS_WINDOW_DAYS;
+}
+
+export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
+  const today = istDayIso(now);
+  const candidates = await deps.loadCandidates(istDayMinus(now, FINAL_PASS_WINDOW_DAYS), today);
+  const items: FinalPassItem[] = [];
+  const errors: string[] = [];
+
+  for (const c of candidates) {
+    const base = { ipoId: c.id, companyName: c.companyName, closeDate: c.closeDate };
+    if (!isFinalFigureDue(now, c.closeDate)) {
+      items.push({ ...base, outcome: 'NOT_DUE' });
+      continue;
+    }
+    // The close-day evening read gives readers the figure the same night; the figure can still be
+    // revised, so only a read on a LATER IST day makes it final.
+    const stage: FinalPassStage = c.closeDate === today ? 'close-day' : 'final';
+    try {
+      if (await deps.isDone(c.id, 'final')) continue;
+      if (stage === 'close-day' && (await deps.isDone(c.id, 'close-day'))) continue;
+      const attempt = await deps.claimAttempt(c.id);
+      if (attempt === 0) continue;
+      if (attempt > FINAL_PASS_MAX_ATTEMPTS) {
+        items.push({ ...base, outcome: 'ATTEMPTS_EXHAUSTED', attempt });
+        continue;
+      }
+      if (await deps.isProtected(c.id)) {
+        // An admin owns this IPO's subscription; nothing here may overwrite it, so it is done, not retried.
+        await deps.markDone(c.id, stage);
+        items.push({ ...base, outcome: 'PROTECTED', attempt });
+        continue;
+      }
+      const fetched = await deps.fetchFinal(c.symbol, c.companyName);
+      if (!fetched) {
+        const cause = 'NSE ipo-active-category returned no usable consolidated figure';
+        items.push({ ...base, outcome: 'NOT_AVAILABLE', attempt, cause });
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS) errors.push(`final-subscription ${c.companyName} (${c.id}): gave up after ${attempt} attempts: ${cause}`);
+        continue;
+      }
+      const previous = await deps.latestTotal(c.id);
+      if (previous !== null && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
+        await deps.markDone(c.id, stage);
+        items.push({ ...base, outcome: 'ALREADY_FINAL', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
+        continue;
+      }
+      const written = await deps.persist(c.id, fetched);
+      if (written === null) {
+        items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: 'the snapshot guard declined the write' });
+        if (attempt === FINAL_PASS_MAX_ATTEMPTS) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
+        continue;
+      }
+      await deps.markDone(c.id, stage);
+      items.push({ ...base, outcome: 'WRITTEN', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });
+    } catch (error) {
+      const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
+      items.push({ ...base, outcome: 'ERROR', cause });
+      errors.push(`final-subscription ${c.companyName} (${c.id}): ${cause}`);
+    }
+  }
+
+  logger.info({ today, considered: candidates.length, items }, 'Final-subscription pass (OD-174): per-IPO outcomes');
+  return { items, errors };
+}
+
+/** The subset of FieldProtectionService the pass needs. `isFieldProtected` returns a status object, not a boolean. */
+export interface FinalPassProtection {
+  isIPOLocked(ipoId: string): Promise<boolean>;
+  isFieldProtected(ipoId: string, table: string, field: string): Promise<{ isProtected: boolean }>;
+}
+
+const PROTECTED_SUBSCRIPTION_FIELDS = ['totalSubscription', 'qibSubscription', 'niiSubscription', 'retailSubscription'] as const;
+
+/** True when an admin lock or protection on any headline subscription field covers the IPO. */
+export async function isSubscriptionWriteProtected(protection: FinalPassProtection, ipoId: string): Promise<boolean> {
+  if (await protection.isIPOLocked(ipoId)) return true;
+  for (const field of PROTECTED_SUBSCRIPTION_FIELDS) {
+    if ((await protection.isFieldProtected(ipoId, 'subscriptions', field)).isProtected) return true;
+  }
+  return false;
+}
+
+/** The Redis surface the pass's once-only state needs; ioredis satisfies it. */
+export interface FinalPassRedis {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string, mode: 'EX', seconds: number): Promise<unknown>;
+  incr(key: string): Promise<number>;
+  expire(key: string, seconds: number): Promise<unknown>;
+  /** SET key NX EX seconds; true when this caller took it. */
+  setIfAbsent(key: string, seconds: number): Promise<boolean>;
+}
+
+export function finalPassDoneKey(ipoId: string, stage: FinalPassStage): string {
+  return `subscription:final:done:${stage}:${ipoId}`;
+}
+
+export function finalPassSpacingKey(ipoId: string): string {
+  return `subscription:final:spacing:${ipoId}`;
+}
+
+export function finalPassAttemptsKey(ipoId: string): string {
+  return `subscription:final:attempts:${ipoId}`;
+}
+
+export interface FinalPassProductionPorts {
+  db: NodePgDatabase<typeof schema>;
+  redis: FinalPassRedis;
+  fetchFinal: FinalPassDeps['fetchFinal'];
+  latestTotal: FinalPassDeps['latestTotal'];
+  persist: FinalPassDeps['persist'];
+  isProtected: FinalPassDeps['isProtected'];
+}
+
+/**
+ * Wires the pure pass to the real database and Redis. Redis is the once-only memory; when it
+ * cannot be read or written the call throws, so an unreadable "done" marker means the pass
+ * stops for that IPO (logged with its cause) instead of hammering the exchange every wake.
+ */
+export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts): FinalPassDeps {
+  const { db, redis } = ports;
+  return {
+    loadCandidates: async (fromIso, toIso) => {
+      const rows = await db
+        .select({
+          id: schema.ipos.id,
+          companyName: schema.ipos.companyName,
+          symbol: schema.ipos.symbol,
+          closeDate: schema.ipos.closeDate,
+        })
+        .from(schema.ipos)
+        .where(
+          and(
+            inArray(schema.ipos.status, ['OPEN', 'CLOSED']),
+            eq(schema.ipos.offeringType, 'IPO'),
+            isNotNull(schema.ipos.symbol),
+            isNotNull(schema.ipos.closeDate),
+            gte(schema.ipos.closeDate, fromIso),
+            lte(schema.ipos.closeDate, toIso)
+          )
+        );
+      return rows.flatMap((r) =>
+        r.symbol && r.closeDate ? [{ id: r.id, companyName: r.companyName, symbol: r.symbol, closeDate: r.closeDate }] : []
+      );
+    },
+    isDone: async (ipoId, stage) => (await redis.get(finalPassDoneKey(ipoId, stage))) !== null,
+    claimAttempt: async (ipoId) => {
+      if (!(await redis.setIfAbsent(finalPassSpacingKey(ipoId), FINAL_PASS_ATTEMPT_SPACING_SECONDS))) return 0;
+      const key = finalPassAttemptsKey(ipoId);
+      const n = await redis.incr(key);
+      if (n === 1) await redis.expire(key, ATTEMPTS_TTL_SECONDS);
+      return n;
+    },
+    markDone: async (ipoId, stage) => {
+      await redis.set(finalPassDoneKey(ipoId, stage), new Date().toISOString(), 'EX', DONE_TTL_SECONDS);
+    },
+    fetchFinal: ports.fetchFinal,
+    latestTotal: ports.latestTotal,
+    persist: ports.persist,
+    isProtected: ports.isProtected,
+  };
+}

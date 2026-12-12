@@ -64,6 +64,13 @@ const lockExtendMock = vi.fn().mockResolvedValue(true);
 const redisGetMock = vi.fn().mockResolvedValue(null);
 const redisSetMock = vi.fn().mockResolvedValue('OK');
 
+// OD-174: the final-subscription pass has its own unit suite; here only its wiring is judged.
+const finalPassMock = vi.fn().mockResolvedValue({ items: [], errors: [] as string[] });
+vi.mock('../../src/scheduler/final-subscription-pass.js', () => ({
+  runFinalSubscriptionPass: finalPassMock,
+  buildFinalSubscriptionPassDeps: vi.fn().mockReturnValue({}),
+  isSubscriptionWriteProtected: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../../src/scrapers/nse-scraper-orchestrator-v2.js', () => ({ runNSEScraper: runNSEScraperMock }));
 vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScraper: runBSEScraperMock }));
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));
@@ -128,6 +135,8 @@ vi.mock('@ipodhan/shared', () => ({
   },
   getRedisClient: () => ({ get: redisGetMock, set: redisSetMock }),
   ScraperLogRepository: vi.fn().mockImplementation(() => ({})),
+  SubscriptionRepository: vi.fn().mockImplementation(() => ({})),
+  createFieldProtectionService: vi.fn().mockReturnValue({}),
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
@@ -171,6 +180,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     vi.clearAllMocks();
     process.env.ADMIN_API_TOKEN = 'test-admin-token';
     process.env.ENABLE_DUE_STEP_SCHEDULER = 'true';
+    process.env.ENABLE_FINAL_SUBSCRIPTION_PASS = 'true';
     exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: {} }) }));
     openCount = 0;
@@ -242,6 +252,28 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(runNSEScraperMock).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+
+  it('OD-174: outside bidding hours the live wake runs the final-subscription pass; inside bidding hours it does not', async () => {
+    await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
+    expect(finalPassMock).toHaveBeenCalledTimes(1);
+    finalPassMock.mockClear();
+    openCount = 1;
+    await runWith(['--source=all', '--job=live'], THURSDAY_1400_IST);
+    expect(finalPassMock).not.toHaveBeenCalled();
+  });
+
+  it('OD-174: with ENABLE_FINAL_SUBSCRIPTION_PASS off the live wake never runs the pass', async () => {
+    process.env.ENABLE_FINAL_SUBSCRIPTION_PASS = 'false';
+    await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
+    expect(finalPassMock).not.toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+
+  it('OD-174: a failing final-subscription pass fails the live job with its named error', async () => {
+    finalPassMock.mockResolvedValueOnce({ items: [], errors: ['final-subscription Encube Ethicals Ltd (ipo-encube): boom'] });
+    await runWith(['--source=all', '--job=live'], THURSDAY_2100_IST);
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
   it('OD-28: subscription and the demand graph do NOT run outside bidding hours, even with an IPO OPEN', async () => {
