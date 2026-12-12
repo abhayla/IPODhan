@@ -922,13 +922,15 @@ async function checkD_strandedReadmit() {
 async function checkD_documentOfAnotherIpo() {
   const found = mergeForeignDocumentFindings(await q(CIN_LEG_SQL), await q(SHA_LEG_SQL));
   for (const r of found) {
-    notify('d_document_of_another_ipo', 'P1', r.documentId, `document of another IPO stored on ${r.companyName}`, describeForeignDocument(r));
+    notify('d_document_of_another_ipo', r.leg === 'cin' ? 'P1' : 'P2', r.documentId,
+      r.leg === 'cin' ? `document of another IPO stored on ${r.companyName}` : `one document stored on two IPOs: ${r.companyName}`, describeForeignDocument(r));
   }
   record(
     'd_document_of_another_ipo',
     'no IPO holds an active document that prints another IPO\'s CIN or has another IPO\'s bytes (OD-177)',
     found.length === 0 ? 'PASS' : 'FAIL',
-    `${found.length} document(s)` + (found.length ? `: ${found.slice(0, MAX_OFFENDERS).map(describeForeignDocument).join('; ')} | repair: repair-foreign-documents.yml (dry run first)` : '')
+    `${found.length} document(s)` + (found.length ? `: ${found.slice(0, MAX_OFFENDERS).map(describeForeignDocument).join('; ')}` : '') +
+      (found.some((r) => r.leg === 'cin') ? ' | repair for a printed-CIN finding: repair-foreign-documents.yml (dry run first)' : '')
   );
 }
 
