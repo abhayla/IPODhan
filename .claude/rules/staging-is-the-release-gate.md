@@ -38,6 +38,12 @@ third defect left the production scraper deleted from pm2 for four minutes. Befo
 
 A release cut without these four read on the same day is a defect of the cut, whatever the deploy then does.
 
+Known gap (2026-12-13, run 49125794175): the rehearsal builds its scratch database from migrations, so it cannot see
+an object production's hand-built schema never had. Production lacked `idx_ipos_slug`; the drift assert refused the
+flip AFTER every migration had committed, leaving the old code on the new schema. Until a pre-flight can replay
+production's real structure (a schema-only dump restored into the scratch database), treat a production deploy as
+able to stop after the migrations, and keep the fix path (a re-assert migration) ready.
+
 ## R0 — Everything first: finish all the work, prove all of it on staging, deploy production once
 
 Owner, verbatim (2026-09-30): "See, my idea is to complete all the work, all the implementation and coding related work, release everything in staging, test everything there, and then deploy everything all together in production ... do not give me any other ideas ... focus first on completing everything and making everything work on staging. Only then, after everything properly works, we will deploy to production. This rule and clarity should always be there."
