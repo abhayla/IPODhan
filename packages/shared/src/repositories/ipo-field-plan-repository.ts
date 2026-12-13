@@ -67,7 +67,7 @@ import { BaseRepository } from './base-repository';
 import type * as schema from '../db/schema';
 import { DatabaseError } from '../errors/repository-errors';
 import { FIELD_PLAN_GAP_KEY_PREFIX, stampFieldPlanGapCause } from '../utils/field-plan-config-gap';
-import { mostRecentDataJobSlotBoundary, nextDataJobSlotBoundary } from '../scheduler/data-job-slots';
+import { mostRecentDataJobSlotBoundary, nextDataJobSlotBoundary, getOnDemandRunStart } from '../scheduler/data-job-slots';
 import { decideSettledOverride } from '../utils/settled-field-override-reopen';
 import { clearSourceNoLongerFirstOnRankOneAnswer, openSourceNoLongerFirstNewRank1 } from '../services/source-no-longer-first';
 import { ADMIN_QUEUE_CACHE_KEYS } from '../utils/admin-queue-cache-keys';
@@ -273,7 +273,8 @@ function receiptNewerThanLastAttemptSql(receiptDocTypesJson: string, fetcherChan
  * due-step gate imports the same constant), so this file keeps no copy.
  */
 export function mostRecentFieldPlanSlotBoundary(now: Date): Date {
-  return mostRecentDataJobSlotBoundary(now);
+  // OD-178: on a staging wake started by hand, a row last tried before this run began is due.
+  return getOnDemandRunStart() ?? mostRecentDataJobSlotBoundary(now);
 }
 
 export type FieldPlanState =
@@ -994,6 +995,12 @@ export class IpoFieldPlanRepository extends BaseRepository {
     // and `Asia/Kolkata` sessions), matching how `parseNaiveTimestampAsUtc`
     // already reads these same columns back on the SELECT side. A test
     // pins this under both session timezones.
+    // OD-178: on a staging wake started by hand a PENDING row waiting for the next slot is due now,
+    // unless this run has already tried it.
+    const onDemandStart = getOnDemandRunStart();
+    const pendingDue = onDemandStart
+      ? sql`(next_due_at <= ${utc(now)}::timestamp OR last_attempt_at < ${utc(onDemandStart)}::timestamp)`
+      : sql`next_due_at <= ${utc(now)}::timestamp`;
     try {
       const legs = [
         sql`SELECT id, 0 AS pri, next_due_at AS ord FROM (
@@ -1003,7 +1010,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
             ) pending_null`,
         sql`SELECT id, 0 AS pri, next_due_at AS ord FROM (
               SELECT id, next_due_at FROM ipo_field_plan
-               WHERE state = 'PENDING' AND next_due_at <= ${utc(now)}::timestamp${legFilter()}
+               WHERE state = 'PENDING' AND ${pendingDue}${legFilter()}
                ORDER BY next_due_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) pending_due`,
         sql`SELECT id, 1 AS pri, last_attempt_at AS ord FROM (

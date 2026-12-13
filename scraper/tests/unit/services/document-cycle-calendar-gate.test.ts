@@ -7,6 +7,7 @@
  * against that behavior and pass once `computeCalendarGate` gates it.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { setOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import {
   weekendGateReason,
   computeCalendarGate,
@@ -83,5 +84,20 @@ describe('CALENDAR_GATE_ELIGIBLE_STAGES', () => {
     expect(CALENDAR_GATE_ELIGIBLE_STAGES.has('OPEN')).toBe(true);
     expect(CALENDAR_GATE_ELIGIBLE_STAGES.has('CLOSED')).toBe(false);
     expect(CALENDAR_GATE_ELIGIBLE_STAGES.has('LISTED')).toBe(false);
+  });
+});
+
+describe('OD-178: a staging wake started by hand is not gated', () => {
+  it('a Sunday is not gated while the run is on-demand, and is gated again after', async () => {
+    const sunday = new Date('2026-08-30T08:00:00.000Z');
+    const lookup: HolidayLookup = { isHoliday: vi.fn().mockResolvedValue(true) };
+    setOnDemandRunStart(sunday);
+    try {
+      expect(await computeCalendarGate(sunday, lookup)).toEqual({ gated: false, reason: null });
+      expect(lookup.isHoliday).not.toHaveBeenCalled();
+    } finally {
+      setOnDemandRunStart(null);
+    }
+    expect(await computeCalendarGate(sunday, lookup)).toEqual({ gated: true, reason: 'sunday' });
   });
 });

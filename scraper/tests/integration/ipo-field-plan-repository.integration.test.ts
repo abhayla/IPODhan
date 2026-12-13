@@ -14,7 +14,7 @@ import {
   FIELD_PLAN_CLAIM_STALE_MINUTES,
   FIELD_PLAN_RECLAIM_MAX_ATTEMPTS,
 } from '../../../packages/shared/src/repositories/ipo-field-plan-repository';
-import { nextDataJobSlotBoundary } from '../../../packages/shared/src/scheduler/data-job-slots';
+import { nextDataJobSlotBoundary, setOnDemandRunStart } from '../../../packages/shared/src/scheduler/data-job-slots';
 import { resolveFieldSourcePolicy, policyOriginString } from '../../src/config/field-source-policy';
 import { resolveIpoTypeKey } from '../../src/services/field-plan-generator';
 import { loadFieldManifest } from '../../src/config/field-manifest-loader';
@@ -307,6 +307,28 @@ describe.skipIf(!DATABASE_URL)(`ipo_field_plan repository (${RUN_LABEL})`, () =>
     });
 
     expect(await repo.claimNextDueField({ ipoId: IPO_ID, now })).toBeNull();
+  });
+
+  it('OD-178: on a staging wake started by hand, rows tried earlier in the SAME slot are claimed once, and not again after this run tried them', async () => {
+    const lastAttemptAt = new Date('2026-09-15T03:00:00.000Z'); // 08:30 IST, inside the 08:00 slot
+    const runStart = new Date('2026-09-15T03:40:00.000Z');
+    const now = new Date('2026-09-15T03:45:00.000Z'); // same slot
+    const nextDueAt = new Date(now.getTime() + 3_600_000);
+    const nay = await seedRow({ fieldName: 'od178Nay', state: 'NOT_AVAILABLE_YET', lastAttemptAt, nextDueAt });
+    const pending = await seedRow({ fieldName: 'od178Pending', state: 'PENDING', lastAttemptAt, nextDueAt });
+    expect(await repo.claimNextDueField({ ipoId: IPO_ID, now })).toBeNull();
+
+    setOnDemandRunStart(runStart);
+    try {
+      const first = await repo.claimNextDueField({ ipoId: IPO_ID, now });
+      const second = await repo.claimNextDueField({ ipoId: IPO_ID, now, excludeIds: [first!.id] });
+      expect([first!.id, second!.id].sort()).toEqual([nay, pending].sort());
+      // The attempt stamps last_attempt_at past the run start: neither is offered again by this run.
+      await pool!.query('UPDATE ipo_field_plan SET last_attempt_at = $1, claimed_at = NULL, claim_token = NULL WHERE id = ANY($2::uuid[])', [now.toISOString(), [nay, pending]]);
+      expect(await repo.claimNextDueField({ ipoId: IPO_ID, now: new Date(now.getTime() + 60_000) })).toBeNull();
+    } finally {
+      setOnDemandRunStart(null);
+    }
   });
 
   it('#762: a CHECK_FAILED row is reclaimable once a new slot has begun', async () => {

@@ -1,6 +1,7 @@
 // implements: on-demand staging wake (owner 2026-12-13). A wake started by hand clears the slot
 // stamps of its own job, on staging only, so every gate answers "due" for one cycle.
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { getOnDemandRunStart, setOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -10,6 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(join(here, '../../../src', rel), 'utf8');
 
 describe('on-demand wake', () => {
+  afterEach(() => setOnDemandRunStart(null));
+
   it('clears the data job stamps on staging when asked', async () => {
     const del = vi.fn().mockResolvedValue(4);
     const out = await clearStampsForOnDemandWake({ del }, 'data', { SCRAPER_ON_DEMAND: '1', DEPLOY_SLOT: 'staging' });
@@ -58,5 +61,20 @@ describe('on-demand wake', () => {
     ]);
     expect(ON_DEMAND_STAMP_KEYS.closed).toEqual([`${prefix}${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`, `catch-up-cadence:${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`]);
     expect(index).toContain(`redis.get(\`catch-up-cadence:\${CLOSED_IPO_JOB_CADENCE_KEY}\`)`);
+  });
+
+  it('marks the run as on-demand from its start moment, so rows tried earlier are tried once more', async () => {
+    const now = new Date('2026-12-13T03:00:00.000Z');
+    await clearStampsForOnDemandWake({ del: vi.fn().mockResolvedValue(4) }, 'data', { SCRAPER_ON_DEMAND: '1', DEPLOY_SLOT: 'staging' }, now);
+    expect(getOnDemandRunStart()).toEqual(now);
+  });
+
+  it.each([
+    ['a scheduled wake', { DEPLOY_SLOT: 'staging' }, vi.fn()],
+    ['production', { SCRAPER_ON_DEMAND: '1', DEPLOY_SLOT: 'prod' }, vi.fn()],
+    ['a Redis failure', { SCRAPER_ON_DEMAND: '1', DEPLOY_SLOT: 'staging' }, vi.fn().mockRejectedValue(new Error('redis down'))],
+  ])('does not mark the run as on-demand for %s', async (_name, env, del) => {
+    await clearStampsForOnDemandWake({ del }, 'data', env);
+    expect(getOnDemandRunStart()).toBeNull();
   });
 });

@@ -7,9 +7,9 @@ name: Scraper run now (manual, staging)
 #
 # It runs the same command cron runs (scripts/scraper-wake.sh <job>, output appended to the slot's
 # wake log) with SCRAPER_ON_DEMAND=1, which clears that job's "last ran" slot stamps so the job
-# runs now. Per-row rules still apply: a document or field already tried in the current slot is not
-# tried again before its next due time, and on a weekend or market holiday closed and listed IPOs
-# get no network work. The wake keeps its own rules: if a cycle is already running it logs
+# runs now. A document or field already tried in the current slot is tried once more, and the
+# weekend / market holiday skip for closed and listed IPOs does not apply to this run. Attempt caps
+# and "an unchanged document is not re-read" still apply. The wake keeps its own rules: if a cycle is already running it logs
 # wake-skipped and does nothing; the 2-hour ceiling applies.
 #
 # The cycle runs detached and can take long; this job returns after it has started. Read the

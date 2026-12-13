@@ -6,14 +6,17 @@
  * job before the cycle reads them, so each gate answers "due" exactly once; the cycle then stamps
  * them again as usual and the scheduled cadence carries on unchanged.
  *
- * What it does NOT open (OD-178): the per-row gates kept in the database. A document already attempted
- * in the current slot waits for its next_retry_at, a plan row already tried waits for its
- * next_due_at, and on a weekend or market holiday CLOSED / LISTED IPOs get no network work. New rows,
- * rows a repair reopened (next_due_at = now) and never-tried documents are served.
+ * It also marks the run as on-demand (setOnDemandRunStart), which opens the per-row gates for this
+ * one cycle (OD-178, owner's standing go-ahead of 2026-12-12 on Claude's recommendation): a document
+ * or plan row already tried in the current slot is tried once more, a row this run has already tried
+ * is not tried twice, and the weekend / holiday rule for closed and listed IPOs does not apply.
+ * NOT opened: OD-56 (a LISTED IPO's open document row is attempted once per stage), attempt caps,
+ * and "an unchanged document is not re-read".
  *
  * Staging only. Production keeps its slots: a prod wake with the variable set is refused and runs
  * as an ordinary wake. Started by .github/workflows/scraper-run-now.yml.
  */
+import { setOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import logger from '../utils/logger.js';
 
 export const ON_DEMAND_ENV = 'SCRAPER_ON_DEMAND';
@@ -43,7 +46,8 @@ export type OnDemandOutcome =
 export async function clearStampsForOnDemandWake(
   redis: OnDemandRedis,
   job: string,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  now: Date = new Date()
 ): Promise<OnDemandOutcome> {
   if (env[ON_DEMAND_ENV] !== '1') return { cleared: false, reason: 'not_requested' };
   if (env.DEPLOY_SLOT !== 'staging') {
@@ -61,6 +65,7 @@ export async function clearStampsForOnDemandWake(
     logger.warn({ job, keys, error: error instanceof Error ? error.message : String(error) }, 'On-demand wake: clearing the slot stamps failed; this wake runs as a scheduled one');
     return { cleared: false, reason: 'redis_failed' };
   }
-  logger.info({ job, keys }, 'On-demand wake: slot stamps cleared, this job runs now; rows already tried in the current slot still wait for their own next due time');
+  setOnDemandRunStart(now);
+  logger.info({ job, keys, onDemandRunStart: now.toISOString() }, 'On-demand wake: slot stamps cleared, this job runs now; rows tried before this moment are tried once more');
   return { cleared: true, keys };
 }
