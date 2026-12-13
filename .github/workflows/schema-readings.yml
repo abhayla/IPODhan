@@ -296,9 +296,16 @@ jobs:
             for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name']]) {
               try {
                 await client.query('SAVEPOINT e');
-                const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${col} <> btrim(${col}) OR ${col} ~ '[\\t\\n\\r\\u00A0\\u2000-\\u200B\\u202F\\u3000]'`);
+                // Any character outside printable ASCII (review round 2, W1): JS folds more spaces than
+                // Postgres does and its word boundary is ASCII-only, so such a name can key differently.
+                const odd = `${col} <> btrim(${col}) OR ${col} ~ '[^\\x20-\\x7E]'`;
+                const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${odd}`);
                 console.log(`ODD_WHITESPACE ${table}.${col}: rows=${r.rows[0].n}`);
-                if (r.rows[0].n > 0) stuckTotal += r.rows[0].n;
+                if (r.rows[0].n > 0) {
+                  stuckTotal += r.rows[0].n;
+                  const s = await client.query(`SELECT ipo_id, to_json(${col})::text AS v FROM ${table} WHERE ${odd} ORDER BY ipo_id LIMIT 20`);
+                  for (const row of s.rows) console.log(`  ODD_ROW ${table} ipo_id=${row.ipo_id} ${col}=${row.v}`);
+                }
               } catch (err) {
                 await client.query('ROLLBACK TO SAVEPOINT e');
                 failed++;
