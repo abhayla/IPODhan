@@ -772,8 +772,10 @@ function toFiniteNumber(value: any): number | null {
  * T-276/T-281: which price-band fields must be rejected because the incoming
  * band is degenerate (min === max) while a real stored range already exists?
  *
- * Returns an empty set unless BOTH incoming band fields are present and equal
- * AND a stored real range (`min < max`) can be found - a zero-width band is a
+ * Returns an empty set unless the band AS IT WOULD STAND AFTER THE WRITE (an
+ * incoming end beside the stored other end when only one is incoming) has
+ * floor equal to cap AND a stored real range (`min < max`) can be found. Only
+ * the ends whose value changes are returned. A zero-width band is a
  * legitimate value for a FIXED_PRICE issue, so it is only rejected when it
  * would destroy a real range on a book-built issue.
  *

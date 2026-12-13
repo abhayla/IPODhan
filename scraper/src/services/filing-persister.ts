@@ -1731,6 +1731,10 @@ export async function persistFilingExtraction(
   if (onePriceOnBookBuilt) {
     const why = `one price (${rawFloor}) on a book-built document is the offer price, not a band (T-308)`;
     skippedFailedCheck.push(`ipos.priceRangeMin/priceRangeMax: ${why}`);
+    logger.warn(
+      { ipoId, docType: options.docType, sourceDoc: extraction.source_doc ?? null, offerPrice: rawFloor },
+      '[FilingPersister] one price on a book-built document - not written as a price band (T-308)'
+    );
     heldBack.set(mappedField('ipos', 'priceRangeMin'), `persister hold-back: ${why} (OD-160)`);
     heldBack.set(mappedField('ipos', 'priceRangeMax'), `persister hold-back: ${why} (OD-160)`);
   }
@@ -1762,7 +1766,8 @@ export async function persistFilingExtraction(
     freshRupees: inRupees(freshMn),
     ofsRupeesDirect: inRupees(ofsAtCapMn),
     ofsSharesAtCap: ofsSharesCount,
-    priceCap: cap,
+    // The offer price of a book-built document is still the right multiplier for a share-count leg.
+    priceCap: cap ?? (onePriceOnBookBuilt ? rawCap : null),
     storedTotalRupees: storedIssueSizeRupees,
     statedTotalRupees: inRupees(statedTotalMn),
   });
