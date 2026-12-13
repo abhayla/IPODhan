@@ -200,6 +200,7 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const r = await runClosedRowReconcile(deps({ createMissingRows: create }));
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith(['77']);
+    expect(JSON.stringify(logger.info.mock.calls)).toContain('"pageIds":["77"]');
     expect(r).toMatchObject({ success: true, createdMissing: { iposProcessed: 2, iposFailed: 0 } });
     create.mockClear();
     pass.mockResolvedValue(linkResult({ missing: [] }));
