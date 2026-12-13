@@ -12,14 +12,21 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import type { Redis } from 'ioredis';
+import { createHash } from 'node:crypto';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { runPriceBandPass, type PriceBandPassResult } from '../services/price-band-pass.js';
+import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
+import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
 export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
 const IST_OFFSET_MS = 330 * 60_000;
+/** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
+const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
+/** Longest list of slugs put into one owner alert. */
+const MAX_REVIEW_IN_ALERT = 25;
 
 export interface ClosedRowReconcileDeps {
   db: NodePgDatabase<typeof schema>;
@@ -36,6 +43,8 @@ export interface ClosedRowReconcileDeps {
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between detail page reads (tests pass 0). */
   pageGapMs?: number;
+  /** Announces the review list once per run (the Notifier in the scraper). Optional so tests need none. */
+  notifyReview?: (title: string, body: string, dedupeKey: string) => void;
   logger: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
 
@@ -46,6 +55,8 @@ export interface ClosedRowReconcileResult {
   dates?: Pick<DatesPassResult, 'counts' | 'written' | 'writtenSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
+  /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
+  review?: string[];
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -54,12 +65,17 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     return { success: false, errors: [`closed-row reconcile: report 82 returned ${records.length} rows (floor ${deps.minReportRows}); nothing judged against a short list`] };
   }
   const errors: string[] = [];
+  // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
+  const review: string[] = [];
   const link = await runPageLinkPass({
     db: deps.db,
     redis: deps.redis,
     records,
     apply: true,
     boundBy: CLOSED_ROW_RECONCILE_JOB,
+    onDecision: (d) => {
+      if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
+    },
     onError: (d, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
       deps.logger.error(
@@ -74,20 +90,23 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
-  const review: string[] = [];
+  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
+  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const dated = await runTimetableDatesPass({
     db: deps.db,
     redis: deps.redis,
     records,
     apply: true,
-    // app-clock-ok: an IST calendar day for a plausibility check, never ordered against a database time
-    today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
+    today,
     replaceRetiredWebsite: true,
     recorrect: { listed: deps.recorrectListed === true },
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
     onDecision: (row, d) => {
-      if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID') {
+      // Old LISTED rows are outside every correction window: their standing verdicts are not tonight's news.
+      const listing = row.dates.listingDate.stored;
+      const inScope = row.status === 'CLOSED' || (deps.recorrectListed === true && !!listing && daysBetween(listing, today) <= LISTED_RECORRECT_DAYS);
+      if (inScope && (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID')) {
         review.push(`${row.slug}:${d.field}:${d.verdict}`);
       }
     },
@@ -100,7 +119,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     },
   });
   const dates = { counts: dated.counts, written: dated.written, writtenSlugs: dated.writtenSlugs, changedSinceRead: dated.changedSinceRead, failed: dated.failed, failedSlugs: dated.failedSlugs };
-  deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates, review }, 'Closed-row reconcile: dates pass complete');
+  deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates }, 'Closed-row reconcile: dates pass complete');
   if (dated.failed > 0) errors.push(`closed-row reconcile: date write failed for ${dated.failedSlugs.join(', ')}`);
 
   // Step 3 (OD-181, OD-187): issue size of CLOSED rows (and listed under 30 days when the flag is on), after
@@ -110,8 +129,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     redis: deps.redis,
     records,
     apply: true,
-    // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
-    today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
+    today,
     caller: CLOSED_ROW_RECONCILE_JOB,
     includeListed: deps.recorrectListed === true,
     onDecision: (row, d, reference) => {
@@ -128,7 +146,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     },
   });
   const { rows: sizedRows, ...issueSize } = sized;
-  deps.logger.info({ rows: sizedRows, ...issueSize, review }, 'Closed-row reconcile: issue size pass complete');
+  deps.logger.info({ rows: sizedRows, ...issueSize }, 'Closed-row reconcile: issue size pass complete');
   if (sized.failed > 0) errors.push(`closed-row reconcile: issue size write failed for ${sized.failedSlugs.join(', ')}`);
 
   // Step 4 (OD-184, OD-187): price band of CLOSED rows (and listed under 30 days when the flag is on), read from
@@ -138,8 +156,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     redis: deps.redis,
     records,
     apply: true,
-    // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
-    today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
+    today,
     caller: CLOSED_ROW_RECONCILE_JOB,
     includeListed: deps.recorrectListed === true,
     fetchDetailHtml: deps.fetchDetailHtml,
@@ -158,10 +175,26 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     },
   });
   const { rows: bandedRows, ...priceBand } = banded;
-  deps.logger.info({ rows: bandedRows, ...priceBand, review }, 'Closed-row reconcile: price band pass complete');
+  deps.logger.info({ rows: bandedRows, ...priceBand }, 'Closed-row reconcile: price band pass complete');
   if (banded.failed > 0) errors.push(`closed-row reconcile: price band write failed for ${banded.failedSlugs.join(', ')}`);
   // A page source that refused or failed is a result, not a quiet night: the run is reported failed so it retries.
   if (banded.fetchAborted) errors.push(`closed-row reconcile: price band pass stopped after ${banded.fetchFailed} failed page reads (${banded.fetchFailedSlugs.join(', ')}); ${banded.unreadCandidates} candidates unread`);
   if (banded.readCapReached) deps.logger.warn({ unreadCandidates: banded.unreadCandidates }, 'Closed-row reconcile: price band read cap reached; the rest are read on the next runs');
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand };
+  if (review.length > 0) {
+    deps.logger.warn({ reviewCount: review.length, review }, 'Closed-row reconcile: rows need review');
+    // The key follows the identities, not the count: a new problem is never hidden behind an old one, and an
+    // unchanged list stays one alert for the Notifier's cooldown.
+    const key = createHash('sha256').update([...review].sort().join('|')).digest('hex').slice(0, 16);
+    const shown = review.slice(0, MAX_REVIEW_IN_ALERT).join('\n');
+    try {
+      deps.notifyReview?.(
+        `Closed-row reconcile: ${review.length} row${review.length === 1 ? '' : 's'} need review`,
+        `${shown}${review.length > MAX_REVIEW_IN_ALERT ? `\n... and ${review.length - MAX_REVIEW_IN_ALERT} more (see the scraper log)` : ''}`,
+        `closed-row-reconcile-review:${key}`
+      );
+    } catch (e) {
+      deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: review alert failed (non-fatal)');
+    }
+  }
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review };
 }

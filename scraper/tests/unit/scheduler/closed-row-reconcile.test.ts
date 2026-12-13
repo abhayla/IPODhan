@@ -139,7 +139,7 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const r = await runClosedRowReconcile(deps());
     expect(r.success).toBe(false);
     expect(r.errors).toContain('closed-row reconcile: price band write failed for b-ltd');
-    expect(JSON.stringify(logger.info.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
   });
   it('a price band pass that stopped on failed page reads fails the run and names the slugs and the unread count', async () => {
     pass.mockResolvedValue(linkResult());
@@ -148,5 +148,29 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const r = await runClosedRowReconcile(deps());
     expect(r.success).toBe(false);
     expect(r.errors.join(' ')).toContain('stopped after 3 failed page reads (a-ltd, b-ltd, c-ltd); 40 candidates unread');
+  });
+  it('announces every review verdict of every step once, by slug, and still reports success', async () => {
+    logger.info.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    banded.mockReset(); banded.mockResolvedValue(bandResult());
+    pass.mockImplementation(async (d: { onDecision: (x: { row: { slug: string }; verdict: string }) => void }) => {
+      d.onDecision({ row: { slug: 'x-ltd' }, verdict: 'KEY_ON_ROW' });
+      d.onDecision({ row: { slug: 'y-ltd' }, verdict: 'NO_NAME_MATCH' });
+      return linkResult();
+    });
+    const notifyReview = vi.fn();
+    const r = await runClosedRowReconcile(deps({ notifyReview }));
+    expect(r.success).toBe(true);
+    expect(r.review).toEqual(['x-ltd:pageLink:KEY_ON_ROW']);
+    expect(notifyReview).toHaveBeenCalledTimes(1);
+    expect(notifyReview.mock.calls[0][0]).toBe('Closed-row reconcile: 1 row need review');
+    expect(notifyReview.mock.calls[0][1]).toContain('x-ltd:pageLink:KEY_ON_ROW');
+  });
+  it('says nothing when no verdict needs a person', async () => {
+    pass.mockResolvedValue(linkResult());
+    sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult()); banded.mockReset(); banded.mockResolvedValue(bandResult());
+    const notifyReview = vi.fn();
+    const r = await runClosedRowReconcile(deps({ notifyReview }));
+    expect(r.review).toEqual([]);
+    expect(notifyReview).not.toHaveBeenCalled();
   });
 });
