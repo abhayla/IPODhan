@@ -43,6 +43,8 @@ interface HistoricalIPOsContentProps {
    */
   initialData?: HistoricalIPO[];
   initialPagination?: HistoricalIPOResponse['pagination'];
+  /** When the server read `initialData` (ISO). Passed down so server and browser print the same minute. */
+  initialAsOf?: string;
 }
 
 export function HistoricalIPOsContent({
@@ -50,10 +52,11 @@ export function HistoricalIPOsContent({
   availableYears,
   initialData,
   initialPagination,
+  initialAsOf,
 }: HistoricalIPOsContentProps) {
   const { filters } = useHistoricalFilters();
   const [ipos, setIpos] = useState<HistoricalIPO[]>(initialData ?? []);
-  const [asOf, setAsOf] = useState<string | null>(initialData !== undefined ? new Date().toISOString() : null);
+  const [asOf, setAsOf] = useState<string | null>(initialData !== undefined ? (initialAsOf ?? null) : null);
   const [pagination, setPagination] = useState(
     initialPagination ?? {
       page: 1,

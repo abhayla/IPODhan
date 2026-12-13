@@ -128,6 +128,8 @@ export default async function HistoricalIPOsPage({ searchParams }: HistoricalIPO
     limit: initialFilters.limit,
   });
 
+  const initialAsOf = new Date().toISOString();
+
   // Structured data (JSON-LD) for SEO
   const structuredData = {
     '@context': 'https://schema.org',
@@ -170,6 +172,7 @@ export default async function HistoricalIPOsPage({ searchParams }: HistoricalIPO
           availableSectors={availableSectors}
           availableYears={availableYears}
           initialData={initialResult?.data}
+          initialAsOf={initialResult ? initialAsOf : undefined}
           initialPagination={
             initialResult
               ? {
