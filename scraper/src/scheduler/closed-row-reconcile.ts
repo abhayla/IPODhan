@@ -57,6 +57,8 @@ export interface ClosedRowReconcileResult {
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
   review?: string[];
+  /** Page ids of closed list pages with no stored row (own alert, not part of `review`). */
+  missingPages?: string[];
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -67,7 +69,10 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const errors: string[] = [];
   // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
   const review: string[] = [];
+  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
+  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const link = await runPageLinkPass({
+    today,
     db: deps.db,
     redis: deps.redis,
     records,
@@ -86,12 +91,16 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   });
   const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
+  // List pages with no stored row: named by page id and name, and a closed one is a review item until rows are created.
+  const missingClosed = link.missing.filter((m) => m.verdict === 'MISSING_CLOSED');
+  const missingIds = missingClosed.map((m) => `page-${m.page.pageId}`);
+  if (link.missing.length > 0) {
+    deps.logger.warn({ missing: link.missing.map((m) => `${m.page.pageId}:${m.page.name}:${m.verdict}`) }, 'Closed-row reconcile: list pages with no stored row');
+  }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
-  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
-  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const dated = await runTimetableDatesPass({
     db: deps.db,
     redis: deps.redis,
@@ -196,5 +205,19 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: review alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review };
+  // Missing rows have their own alert and key: a standing backlog must not hide, or re-fire with, the per-row verdicts above.
+  if (missingClosed.length > 0) {
+    const key = createHash('sha256').update([...missingIds].sort().join('|')).digest('hex').slice(0, 16);
+    const lines = missingClosed.map((m) => `${m.page.pageId} ${m.page.name}`);
+    try {
+      deps.notifyReview?.(
+        `Closed-row reconcile: ${missingClosed.length} list page${missingClosed.length === 1 ? '' : 's'} with no stored row`,
+        `${lines.slice(0, MAX_REVIEW_IN_ALERT).join('\n')}${lines.length > MAX_REVIEW_IN_ALERT ? `\n... and ${lines.length - MAX_REVIEW_IN_ALERT} more (see the scraper log)` : ''}`,
+        `closed-row-reconcile-missing:${key}`
+      );
+    } catch (e) {
+      deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
+    }
+  }
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review, missingPages: missingIds };
 }

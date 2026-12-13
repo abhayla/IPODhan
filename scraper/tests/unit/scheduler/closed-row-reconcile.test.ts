@@ -22,7 +22,7 @@ import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconci
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
-const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
+const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], missing: [], ...over });
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
@@ -172,5 +172,25 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const r = await runClosedRowReconcile(deps({ notifyReview }));
     expect(r.review).toEqual([]);
     expect(notifyReview).not.toHaveBeenCalled();
+  });
+
+  it('names list pages that have no stored row: warn log by page id, a review item for each closed one', async () => {
+    logger.warn.mockReset();
+    pass.mockResolvedValue(linkResult({ missing: [
+      { page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' },
+      { page: { pageId: '78', name: 'Eta Ltd', url: 'u', openDate: '2027-01-01', closeDate: '2027-01-03' }, verdict: 'NOT_YET_CLOSED' },
+    ] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const notify = vi.fn();
+    const r = await runClosedRowReconcile(deps({ notifyReview: notify }));
+    expect(r.success).toBe(true);
+    expect(r.review).toEqual([]);
+    expect(r.missingPages).toEqual(['page-77']);
+    const calls = (notify as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][2]).toMatch(/^closed-row-reconcile-missing:[0-9a-f]{16}$/);
+    expect(calls[0][1]).toContain('77 Zeta Ltd');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('77:Zeta Ltd:MISSING_CLOSED');
+    expect(pass.mock.calls.at(-1)?.[0]).toMatchObject({ today: '2026-12-13' });
   });
 });
