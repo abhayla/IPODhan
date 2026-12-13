@@ -1,0 +1,116 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * OD-182 on real Postgres (ipodhan_test), driving the REAL tool as a process with saved report rows
+ * (--report-file: no network) and decisions limited to this file's own rows (--ipo).
+ * Run: DATABASE_URL=... npx vitest run -c vitest.integration.config.ts tests/integration/link-chittorgarh-page-report82.integration.test.ts
+ */
+const DATABASE_URL = process.env.DATABASE_URL;
+const SCRAPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const url = (id: string) => `https://www.chittorgarh.com/ipo/od182-ipo/${id}/`;
+
+// slug -> [company name, status, open date, stored link]
+const FIXTURES: Record<string, [string, string, string, string | null]> = {
+  'od182-match': ['Od182 Alpha Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-date-off': ['Od182 Beta Widgets Limited', 'LISTED', '2025-12-07', null],
+  'od182-no-name': ['Od182 Gamma Widgets Limited', 'CLOSED', '2025-12-16', null],
+  'od182-held': ['Od182 Delta Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-taken': ['Od182 Epsilon Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-owner': ['Od182 Unrelated Owner Limited', 'LISTED', '2025-12-16', url('928205')],
+  'od182-key-taken': ['Od182 Zeta Widgets Limited', 'LISTED', '2025-12-16', null],
+};
+const REPORT = [
+  ['Od182 Alpha Widgets IPO', '928201', '2025-12-16'],
+  ['Od182 Beta Widgets IPO', '928202', '2025-12-08'],
+  ['Od182 Delta Widgets IPO', '928204', '2025-12-16'],
+  ['Od182 Epsilon Widgets IPO', '928205', '2025-12-16'],
+  ['Od182 Zeta Widgets IPO', '928206', '2025-12-16'],
+].map(([name, id, open]) => ({ Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`, '~Issue_Open_Date': `${open}T00:00:00` }));
+
+let db: Awaited<ReturnType<typeof getTestDb>>;
+const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
+const idOf: Record<string, string> = {};
+let reportFile = '';
+
+function run(args: string[]) {
+  const r = spawnSync('npx', ['tsx', 'scripts/link-chittorgarh-page-from-report82.ts', '--report-file', reportFile, '--ipo', Object.values(idOf).join(','), ...args], {
+    cwd: SCRAPER,
+    env: { ...process.env, REDIS_URL: '' },
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    timeout: 120_000,
+  });
+  return { code: r.status, out: `${r.stdout}\n${r.stderr}` };
+}
+
+async function snapshot() {
+  const rows = await q(sql`SELECT i.slug, i.verifier_url AS link,
+      (SELECT string_agg(k.key_value || ':' || k.state::text || ':' || k.bound_via, ',') FROM ipo_source_keys k
+        WHERE k.ipo_id = i.id AND k.key_type = 'CG_PAGE_ID') AS keys
+    FROM ipos i WHERE i.slug LIKE 'od182-%'`);
+  return Object.fromEntries(rows.map((r) => [r.slug, r]));
+}
+const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od182-%'`);
+
+describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on real Postgres', () => {
+  beforeAll(async () => {
+    db = await getTestDb();
+    await cleanup();
+    for (const [slug, [name, status, open, link]] of Object.entries(FIXTURES)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, verifier_url)
+        VALUES (${name}, ${slug}, ${status}::ipo_status, 'IPO', ${open}::date, ${link}) RETURNING id`);
+      idOf[slug] = rows[0].id;
+    }
+    await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'verifierUrl', ${idOf['od182-held']}, true)`);
+    await q(sql`INSERT INTO ipo_source_keys (ipo_id, source, key_type, key_value, binding_value, state, bound_via, bound_by)
+      VALUES (${idOf['od182-owner']}, 'CHITTORGARH', 'CG_PAGE_ID', '928206', '928206', 'ACTIVE', 'BACKFILL', 'test')`);
+    reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od182-')), 'report.json');
+    fs.writeFileSync(reportFile, JSON.stringify(REPORT));
+  });
+
+  afterAll(async () => {
+    await cleanup();
+    await cleanupTestDb();
+  });
+
+  it('a dry run prints each verdict and writes nothing', async () => {
+    const before = await snapshot();
+    const r = run([]);
+    expect(r.code, r.out).toBe(0);
+    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'NO_NAME_MATCH     od182-no-name',
+      'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken']) {
+      expect(r.out).toContain(line);
+    }
+    expect(r.out).not.toContain('od182-owner [');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('apply links the one proven row, binds its page id, and leaves every other row as it was', async () => {
+    const before = await snapshot();
+    const r = run(['--apply', '--expect-db', 'ipodhan_test']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('linked 1;');
+    const after = await snapshot();
+    expect(after['od182-match']).toMatchObject({ link: url('928201'), keys: '928201:ACTIVE:NAME' });
+    for (const slug of Object.keys(FIXTURES).filter((s) => s !== 'od182-match')) expect(after[slug]).toEqual(before[slug]);
+  });
+
+  it('a second apply writes nothing', async () => {
+    const before = await snapshot();
+    const r = run(['--apply', '--expect-db', 'ipodhan_test']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('linked 0;');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('apply without --expect-db is refused', () => {
+    expect(run(['--apply']).code).toBe(1);
+  });
+});

@@ -115,7 +115,7 @@ interface ChittorgarhAPIRecord {
  * same host check, and a link that is not a Chittorgarh page is simply dropped —
  * the verifier rung then records `no_verifier_url`, which is the truth.
  */
-function extractHrefFromAnchor(html: string): string | undefined {
+export function extractHrefFromAnchor(html: string): string | undefined {
   if (!html) return undefined;
   const m = html.match(/href\s*=\s*['"]([^'"]+)['"]/i);
   if (!m) return undefined;
