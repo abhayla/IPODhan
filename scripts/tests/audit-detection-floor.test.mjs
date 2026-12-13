@@ -36,6 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
+  checkClosedPastListingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2889,4 +2890,13 @@ test("(prospectus_promoters_peers_yield) another document's stated absence on th
   assert.match(sql, /fef\.document_id = d\.id AND fef\.table_name = 'promoters'/);
   // the SQL gives the sibling document promoters_stated_none=false, so it is judged a miss
   assert.match(judgePromotersPeersYield(yRow({ document_id: 'bbbbbbbb-2', promoters_stated_none: false }))[0], /0 promoters/);
+});
+
+test('d_closed_past_listing_date: CLOSED 3+ days past listing date with no listing price fails, names the days', () => {
+  const base = { status: 'CLOSED', listingDate: '2026-12-01', hasListingPrice: false, todayIst: '2026-12-12' };
+  assert.match(checkClosedPastListingDate(base), /11 days after listing_date 2026-12-01/);
+  assert.equal(checkClosedPastListingDate({ ...base, hasListingPrice: true }), null);
+  assert.equal(checkClosedPastListingDate({ ...base, listingDate: '2026-12-10' }), null);
+  assert.equal(checkClosedPastListingDate({ ...base, status: 'LISTED' }), null);
+  assert.equal(checkClosedPastListingDate({ ...base, listingDate: null }), null);
 });

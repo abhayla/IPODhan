@@ -401,6 +401,19 @@ export function checkClosedWithoutListingDate(row) {
   return `status is CLOSED with no listing_date ${days} days after close_date ${row.closeDate} (limit ${STUCK_CLOSED_NIGHTLY_DAYS}) — run scraper/scripts/reconcile-stuck-closed.ts`;
 }
 
+// ---- (d, OD-190): CLOSED long past its listing date with no listing price -----------------------------
+//
+// An IPO becomes LISTED only on a listing price or an exchange-confirmed date (OD-190), so a row whose
+// tentative date passed stays CLOSED until that evidence arrives. This is the nightly catch for the row
+// that never gets it (the price job failed, the list never printed it): named by slug, never a bare count.
+export const CLOSED_PAST_LISTING_DAYS = 3;
+export function checkClosedPastListingDate(row) {
+  if (!row || row.status !== 'CLOSED' || !row.listingDate || !row.todayIst || row.hasListingPrice) return null;
+  const days = Math.floor((Date.parse(`${row.todayIst}T00:00:00Z`) - Date.parse(`${row.listingDate}T00:00:00Z`)) / 86_400_000);
+  if (!Number.isFinite(days) || days < CLOSED_PAST_LISTING_DAYS) return null;
+  return `status is CLOSED ${days} days after listing_date ${row.listingDate} with no listing price (limit ${CLOSED_PAST_LISTING_DAYS}) — the listing price job has not found it, or the date is tentative`;
+}
+
 // ---- (h): pm2 env TZ + log size ---------------------------------------------
 //
 // Scope (owner decision 2026-09-29, closes #1115's scope question): h_pm2_env_tz
