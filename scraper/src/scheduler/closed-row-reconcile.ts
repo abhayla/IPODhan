@@ -67,7 +67,10 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const errors: string[] = [];
   // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
   const review: string[] = [];
+  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
+  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const link = await runPageLinkPass({
+    today,
     db: deps.db,
     redis: deps.redis,
     records,
@@ -86,12 +89,16 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   });
   const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
+  // List pages with no stored row: named by page id and name, and a closed one is a review item until rows are created.
+  const missingClosed = link.missing.filter((m) => m.verdict === 'MISSING_CLOSED');
+  for (const m of missingClosed) review.push(`page-${m.page.pageId}:missingRow:${m.page.name}`);
+  if (link.missing.length > 0) {
+    deps.logger.warn({ missing: link.missing.map((m) => `${m.page.pageId}:${m.page.name}:${m.verdict}`) }, 'Closed-row reconcile: list pages with no stored row');
+  }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
-  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
-  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const dated = await runTimetableDatesPass({
     db: deps.db,
     redis: deps.redis,
