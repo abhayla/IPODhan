@@ -15,8 +15,11 @@ import { runChittorgarhScraper } from './scrapers/chittorgarh-orchestrator-v2.js
 import {
   runIssueTypeFillJob,
   makeIssueTypeJobDeps,
+  fetchReport82,
+  REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
+import { runClosedRowReconcile } from './scheduler/closed-row-reconcile.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -359,6 +362,13 @@ const AGGREGATOR_CADENCE_KEY = 'due-step-aggregators';
  * scrape stamps on its own result, the fill stamps on its own.
  */
 const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
+
+/**
+ * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`) has its own key. It
+ * runs for every status, so it must not hang off the aggregator branch, which is skipped on a day
+ * with zero UPCOMING/OPEN IPOs and stamped only when the Chittorgarh scrape succeeds.
+ */
+const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -1156,6 +1166,21 @@ async function runDueStepCycle(
   // `--job=live` wake under their own `scraper:live` lock (runLiveFiguresJob),
   // so a data job holding `scraper:cycle` for hours can never stand them still.
   // The data job must not fetch them as well, or every live figure is read twice.
+
+  // (c2) OD-187: closed-row reconcile against Chittorgarh's list, every status, at most once/day.
+  // Before (d) on purpose: the page link it writes is the identity the fills in (d) match on.
+  if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE) {
+    const reconcileDue = await isCatchUpCadenceDue(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
+    if (!reconcileDue) {
+      logger.info('Due-step cycle: closed-row reconcile not due yet (< 24h since last run) — skipped');
+    } else {
+      const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
+        runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, logger })
+      );
+      // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.
+      if (reconcileOk) await markCatchUpCadenceRan(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+    }
+  }
 
   // (d) aggregators — UPCOMING/OPEN only, at most once/day.
   // Round-3 M2: read-only due check here, explicit stamp AFTER the work

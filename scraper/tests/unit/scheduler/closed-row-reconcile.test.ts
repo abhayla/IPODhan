@@ -1,0 +1,63 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const pass = vi.fn();
+vi.mock('../../../src/services/chittorgarh-page-link.js', () => ({ runPageLinkPass: (...a: unknown[]) => pass(...a) }));
+
+import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
+
+const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
+const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
+const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, logger, ...over });
+
+describe('OD-187 closed-row reconcile step', () => {
+  beforeEach(() => { pass.mockReset(); logger.info.mockReset(); logger.error.mockReset(); });
+
+  it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
+    pass.mockResolvedValue(linkResult());
+    const r = await runClosedRowReconcile(deps());
+    expect(pass).toHaveBeenCalledTimes(1);
+    expect(pass.mock.calls[0][0]).toMatchObject({ apply: true, records });
+    expect(pass.mock.calls[0][0].onlyIpoIds).toBeUndefined();
+    expect(r).toMatchObject({ success: true, errors: [], pageLink: { linked: 1, linkedSlugs: ['a-ltd'] } });
+    expect(logger.info.mock.calls[0][0]).toMatchObject({ reportRows: 60, linkedSlugs: ['a-ltd'] });
+  });
+
+  it('judges nothing against a short read of the list', async () => {
+    const r = await runClosedRowReconcile(deps({ fetchReport: async () => records.slice(0, 10) }));
+    expect(pass).not.toHaveBeenCalled();
+    expect(r.success).toBe(false);
+    expect(r.errors[0]).toContain('10 rows (floor 50)');
+  });
+
+  it('fails the step and names the rows when a write threw, so the cadence stamp is withheld', async () => {
+    pass.mockResolvedValue(linkResult({ linked: 0, linkedSlugs: [], failed: 2, failedSlugs: ['b-ltd', 'c-ltd'] }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors).toEqual(['closed-row reconcile: page link write failed for b-ltd, c-ltd']);
+  });
+
+  it('a list read that throws fails the step with its cause (never a silent skip)', async () => {
+    await expect(runClosedRowReconcile(deps({ fetchReport: async () => { throw new Error('HTTP 503'); } }))).rejects.toThrow('HTTP 503');
+  });
+});
+
+describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
+  const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/index.ts'), 'utf8');
+  const flags = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/config/feature-flags.ts'), 'utf8');
+
+  it('runs before the aggregator branch, outside its zero-UPCOMING/OPEN skip, on its own cadence key', () => {
+    const step = src.indexOf("'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE'");
+    const aggregators = src.indexOf('const aggregatorsDue = await isCatchUpCadenceDue');
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThan(aggregators);
+    expect(src).toMatch(/if \(reconcileOk\) await markCatchUpCadenceRan\(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY/);
+  });
+
+  it('is on by default on every slot and has a kill switch (not a slot-aware default)', () => {
+    expect(flags).toMatch(/ENABLE_CLOSED_ROW_RECONCILE: process\.env\.ENABLE_CLOSED_ROW_RECONCILE !== 'false'/);
+  });
+});

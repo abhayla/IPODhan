@@ -113,6 +113,15 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
+   * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the
+   * later steps added to it, for rows of every status. ON by default on every slot, because it is
+   * the root fix for values that were otherwise correct only after a hand-started tool; set
+   * `ENABLE_CLOSED_ROW_RECONCILE=false` to switch it off. Deliberately NOT `slotAwareFlagDefault`:
+   * a fix that is on for staging and silently off for production is the gap OD-187 closes.
+   */
+  ENABLE_CLOSED_ROW_RECONCILE: process.env.ENABLE_CLOSED_ROW_RECONCILE !== 'false',
+
+  /**
    * OD-176: the final-subscription pass (`scheduler/final-subscription-pass.ts`) — after an IPO
    * closes, read the exchange's final consolidated subscription figure from the live wake. Writes
    * `subscriptions` through the usual snapshot guard. Default OFF everywhere (unproven against
