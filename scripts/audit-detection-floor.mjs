@@ -99,6 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
+  checkClosedPastListingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -771,6 +772,28 @@ async function checkD_closedWithoutListingDate() {
     }
   }
   record('d_closed_without_listing_date', 'no visible CLOSED IPO is still without a listing_date 30+ days after close_date', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// OD-190: CLOSED with a passed listing date and no listing price. Names each IPO (signal-ownership.md R1).
+async function checkD_closedPastListingDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status,
+            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            (COALESCE(i.listing_price_historical, 0) > 0
+             OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice"
+       FROM ipos i
+      WHERE i.status = 'CLOSED' AND i.listing_date IS NOT NULL AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkClosedPastListingDate({ status: r.status, listingDate: r.listingDate, hasListingPrice: r.hasListingPrice, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, listing_date=${r.listingDate}) — ${v}`);
+      notify('d_closed_past_listing_date', 'P2', r.id, `CLOSED past its listing date with no listing price: ${r.company_name}`, v);
+    }
+  }
+  record('d_closed_past_listing_date', 'no visible CLOSED IPO is 3+ days past its listing_date without a listing price (OD-190)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4242,6 +4265,7 @@ async function main() {
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
+  await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
