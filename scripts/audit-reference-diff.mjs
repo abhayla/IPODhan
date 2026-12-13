@@ -6,12 +6,17 @@
 //   node scripts/audit-reference-diff.mjs --base https://ipodhan.com --since-days 90 --json out.json
 //   --gate   exit 1 when an IPO is missing, a value differs, a value the reference states is
 //            blank on the site, a detail read failed, or a whole-site invariant is broken
+//   --baseline <json>        compare with the last accepted run of the SAME slot; print NEW / GONE /
+//                            SAME by IPO and field, exit 1 when anything is NEW (OD-187 guard)
+//   --no-worse-than <json>   compare with a run of ANOTHER slot (staging against production); exit 1
+//                            when a field holds more failures or breaks an invariant the other does not
+//                            (OD-186 condition 1)
 //
 // GMP is never read (OD-172). Needs outbound access to webnodejs.chittorgarh.com; behind a
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, worseThan } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -131,11 +136,35 @@ async function main() {
   for (const d of summary.detailReadFailed) console.log(`  FAILED ${d.name} (${d.slug}): ${d.cause}`);
   console.log(`\nWhole-site invariants broken (${invariants.length}):`);
   for (const v of invariants) console.log(`  ${v.check} ${v.slug}: ${v.detail}`);
+  let guardFailed = false;
+  const baselinePath = arg('baseline', null);
+  if (baselinePath) {
+    const d = diffAgainstBaseline(report, JSON.parse(readFileSync(baselinePath, 'utf8')));
+    console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.gone.length} GONE, ${d.same} SAME`);
+    for (const k of d.added) console.log(`  NEW  ${k}`);
+    for (const k of d.gone) console.log(`  GONE ${k}`);
+    if (d.added.length > 0) {
+      console.error(`BASELINE FAIL: ${d.added.length} failing item(s) were not in the last accepted run (each named above)`);
+      guardFailed = true;
+    }
+  }
+  const otherPath = arg('no-worse-than', null);
+  if (otherPath) {
+    const other = JSON.parse(readFileSync(otherPath, 'utf8'));
+    const worse = worseThan(report, other);
+    console.log(`\nAgainst ${other.base ?? otherPath} (measured ${other.measuredAt ?? 'unknown'}): ${worse.length} group(s) worse`);
+    for (const w of worse) console.log(`  WORSE ${w}`);
+    if (worse.length > 0) {
+      console.error(`NO-WORSE FAIL: ${base} is worse than ${other.base ?? otherPath} on ${worse.length} group(s) (each named above)`);
+      guardFailed = true;
+    }
+  }
   const failures = summary.missingOnSite.length + differing + blank + summary.detailReadFailed.length + invariants.length;
   if (gate && failures > 0) {
     console.error(`\nGATE FAIL: ${summary.missingOnSite.length} missing, ${differing} differing, ${blank} blank on site, ${summary.detailReadFailed.length} unread, ${invariants.length} invariants broken (each named above)`);
     process.exit(1);
   }
+  if (guardFailed) process.exit(1);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

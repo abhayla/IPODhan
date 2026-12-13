@@ -202,3 +202,61 @@ export function summarize(results) {
     byField,
   };
 }
+
+/**
+ * Every failing statement of a report as a stable identity: one per missing IPO, per differing or
+ * blank field of an IPO, per unread detail, per broken invariant. Values are left out of the key, so
+ * a difference that changes its numbers is still the same open item.
+ */
+export function failureKeys(report) {
+  const keys = new Set();
+  const summary = report?.summary ?? {};
+  for (const name of summary.missingOnSite ?? []) keys.add(`missing | ${name}`);
+  for (const d of summary.detailReadFailed ?? []) keys.add(`unread | ${d.name}`);
+  for (const [field, s] of Object.entries(summary.byField ?? {})) {
+    for (const d of s.differ ?? []) keys.add(`${field} differ | ${d.name}`);
+    for (const d of s.blank_on_site ?? []) keys.add(`${field} blank | ${d.name}`);
+  }
+  for (const v of report?.invariants ?? []) keys.add(`invariant ${v.check} | ${v.slug}`);
+  return keys;
+}
+
+/** NEW / GONE / SAME against the last accepted run of the same slot (signal-ownership R3, OD-187). */
+export function diffAgainstBaseline(current, baseline) {
+  const now = failureKeys(current);
+  const before = failureKeys(baseline);
+  return {
+    added: [...now].filter((k) => !before.has(k)).sort(),
+    gone: [...before].filter((k) => !now.has(k)).sort(),
+    same: [...now].filter((k) => before.has(k)).length,
+  };
+}
+
+/** Count of failing statements per group: `missing`, `unread`, `invariants`, and each compared field. */
+export function failureCounts(report) {
+  const counts = {};
+  for (const key of failureKeys(report)) {
+    const head = key.split(' | ')[0];
+    const group = head.startsWith('invariant ') ? 'invariants' : head.replace(/ (differ|blank)$/, '');
+    counts[group] = (counts[group] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/**
+ * OD-186 condition 1: the candidate slot is no worse than the other slot. A group is worse when it
+ * holds more failing statements; an invariant is worse when the other slot does not break it too.
+ */
+export function worseThan(candidate, other) {
+  const mine = failureCounts(candidate);
+  const theirs = failureCounts(other);
+  const worse = [];
+  for (const [group, n] of Object.entries(mine)) {
+    if (group !== 'invariants' && n > (theirs[group] ?? 0)) worse.push(`${group}: ${n} here, ${theirs[group] ?? 0} there`);
+  }
+  const theirInvariants = failureKeys(other);
+  for (const key of failureKeys(candidate)) {
+    if (key.startsWith('invariant ') && !theirInvariants.has(key)) worse.push(`${key}: broken here, not there`);
+  }
+  return worse.sort();
+}

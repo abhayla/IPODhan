@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, failureKeys, diffAgainstBaseline, failureCounts, worseThan } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -127,4 +127,52 @@ test('summary names the IPOs, never a bare count', () => {
   ]);
   assert.deepEqual(s.missingOnSite, ['A IPO']);
   assert.deepEqual(s.byField.openDate.differ, [{ name: 'B IPO', reference: '2026-12-16', site: '2027-03-19' }]);
+});
+
+const report = (over = {}) => ({
+  summary: {
+    missingOnSite: ['Alpha IPO'],
+    detailReadFailed: [],
+    byField: {
+      issueSizeCr: { match: 5, differ: [{ name: 'Beta IPO', reference: 10, site: 12 }], blank_on_site: [], blank_on_reference: 0 },
+      issueType: { match: 5, differ: [], blank_on_site: [{ name: 'Gamma IPO', reference: 'FIXED_PRICE' }], blank_on_reference: 0 },
+    },
+  },
+  invariants: [{ check: 'listed_without_listing_date', slug: 'delta-ltd', detail: 'status LISTED' }],
+  ...over,
+});
+
+test('baseline: an item that was already failing is SAME even when its numbers moved; a fixed one is GONE', () => {
+  const now = report();
+  now.summary.byField.issueSizeCr.differ[0].site = 14;
+  now.summary.missingOnSite = [];
+  const d = diffAgainstBaseline(now, report());
+  assert.deepEqual(d.added, []);
+  assert.deepEqual(d.gone, ['missing | Alpha IPO']);
+  assert.equal(d.same, 3);
+});
+
+test('baseline: a new missing IPO, field difference, blank and broken invariant are each NEW by name', () => {
+  const now = report();
+  now.summary.missingOnSite.push('Epsilon IPO');
+  now.summary.byField.issueSizeCr.differ.push({ name: 'Gamma IPO', reference: 1, site: 2 });
+  now.summary.byField.openDate = { match: 0, differ: [], blank_on_site: [{ name: 'Beta IPO', reference: '2026-12-01' }], blank_on_reference: 0 };
+  now.invariants.push({ check: 'listing_not_after_close', slug: 'zeta-ltd', detail: 'x' });
+  assert.deepEqual(diffAgainstBaseline(now, report()).added, [
+    'invariant listing_not_after_close | zeta-ltd', 'issueSizeCr differ | Gamma IPO', 'missing | Epsilon IPO', 'openDate blank | Beta IPO',
+  ]);
+});
+
+test('baseline: an empty or older-shaped baseline makes every failing item NEW, never a crash', () => {
+  assert.equal(diffAgainstBaseline(report(), {}).added.length, failureKeys(report()).size);
+  assert.deepEqual(diffAgainstBaseline({}, report()).added, []);
+});
+
+test('no-worse-than: more failures in a group, or an invariant the other slot does not break, is worse', () => {
+  assert.deepEqual(failureCounts(report()), { missing: 1, issueSizeCr: 1, issueType: 1, invariants: 1 });
+  assert.deepEqual(worseThan(report(), report()), []);
+  const prod = report({ invariants: [{ check: 'listing_not_after_close', slug: 'other-ltd', detail: 'x' }] });
+  prod.summary.missingOnSite = ['Alpha IPO', 'Eta IPO'];
+  prod.summary.byField.issueType.blank_on_site = [];
+  assert.deepEqual(worseThan(report(), prod), ['invariant listed_without_listing_date | delta-ltd: broken here, not there', 'issueType: 1 here, 0 there']);
 });
