@@ -29,10 +29,7 @@ export const ON_DEMAND_STAMP_KEYS: Readonly<Record<string, readonly string[]>> =
     'scheduler:last-run:due-step-aggregators',
     'scheduler:last-run:due-step-issue-type-fill',
   ],
-  // The closed job READS 'catch-up-cadence:closed-ipo-job' (index.ts) but its stamp is WRITTEN under
-  // 'scheduler:last-run:' (catch-up-cadence.ts), so today it is due on every closed wake. Both are
-  // cleared, so an on-demand closed wake stays due once that mismatch is fixed.
-  closed: ['scheduler:last-run:closed-ipo-job', 'catch-up-cadence:closed-ipo-job'],
+  closed: ['scheduler:last-run:closed-ipo-job'],
 };
 
 export interface OnDemandRedis {

@@ -125,6 +125,17 @@ export async function isCatchUpCadenceDue(
   }
 }
 
+/**
+ * When `jobName` last ran, as markCatchUpCadenceRan stamped it; null when never or unreadable.
+ * The one reader of the stamp for callers with their own due rule: the closed-IPO job once read
+ * a key of its own spelling ('catch-up-cadence:<job>') that nothing wrote, so it was due on every wake.
+ */
+export async function readCatchUpCadenceLastRun(redis: Pick<Redis, 'get'>, jobName: string): Promise<Date | null> {
+  const raw = await redis.get(`${KEY_PREFIX}${jobName}`);
+  const ms = Number(raw);
+  return raw && Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
+}
+
 /** Stamp `jobName` as having run at `now`. Call only AFTER the work succeeded. */
 export async function markCatchUpCadenceRan(
   redis: Redis,

@@ -23,7 +23,7 @@ describe('on-demand wake', () => {
   it('clears only the closed job stamp for the closed job', async () => {
     const del = vi.fn().mockResolvedValue(1);
     await clearStampsForOnDemandWake({ del }, 'closed', { SCRAPER_ON_DEMAND: '1', DEPLOY_SLOT: 'staging' });
-    expect(del).toHaveBeenCalledWith('scheduler:last-run:closed-ipo-job', 'catch-up-cadence:closed-ipo-job');
+    expect(del).toHaveBeenCalledWith('scheduler:last-run:closed-ipo-job');
   });
 
   it.each([
@@ -59,8 +59,7 @@ describe('on-demand wake', () => {
       `${prefix}${constant('AGGREGATOR_CADENCE_KEY')}`,
       `${prefix}${constant('ISSUE_TYPE_FILL_CADENCE_KEY')}`,
     ]);
-    expect(ON_DEMAND_STAMP_KEYS.closed).toEqual([`${prefix}${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`, `catch-up-cadence:${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`]);
-    expect(index).toContain(`redis.get(\`catch-up-cadence:\${CLOSED_IPO_JOB_CADENCE_KEY}\`)`);
+    expect(ON_DEMAND_STAMP_KEYS.closed).toEqual([`${prefix}${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`]);
   });
 
   it('marks the run as on-demand from its start moment, so rows tried earlier are tried once more', async () => {

@@ -7,9 +7,13 @@
  * it succeeds.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import {
   isCatchUpCadenceDue,
   markCatchUpCadenceRan,
+  readCatchUpCadenceLastRun,
   shouldRunOnCatchUpCadence,
 } from '../../../src/scheduler/catch-up-cadence.js';
 
@@ -83,5 +87,21 @@ describe('round-3 M2: isDue is read-only; markRan is the explicit stamp', () => 
 
     expect(await isCatchUpCadenceDue(brokenRedis, 'due-step-aggregators', DAY_MINUTES)).toBe(true);
     await expect(markCatchUpCadenceRan(brokenRedis, 'due-step-aggregators', DAY_MINUTES)).resolves.toBeUndefined();
+  });
+});
+
+describe('the closed-IPO job reads the stamp it writes (was due on every wake)', () => {
+  it('readCatchUpCadenceLastRun returns the moment markCatchUpCadenceRan stamped, and null when never run', async () => {
+    const redis = makeRedis();
+    expect(await readCatchUpCadenceLastRun(redis, 'closed-ipo-job')).toBeNull();
+    const ranAt = new Date('2026-12-12T16:35:00.000Z');
+    await markCatchUpCadenceRan(redis, 'closed-ipo-job', 60, ranAt);
+    expect(await readCatchUpCadenceLastRun(redis, 'closed-ipo-job')).toEqual(ranAt);
+  });
+
+  it('index.ts spells no cadence key of its own: every read goes through catch-up-cadence.ts', () => {
+    const index = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../../src/index.ts'), 'utf8');
+    expect(index).not.toMatch(/catch-up-cadence:|scheduler:last-run:/);
+    expect(index).toContain('readCatchUpCadenceLastRun(redis, CLOSED_IPO_JOB_CADENCE_KEY)');
   });
 });
