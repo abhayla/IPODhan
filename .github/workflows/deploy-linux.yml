@@ -148,6 +148,7 @@ jobs:
           # A rollback (deploy-and-watch.sh) or redeploy of what prod already serves goes backwards, so
           # there is no upgrade to rehearse: the sha is the served sha or one of its ancestors.
           PROD_SHA="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "https://ipodhan.com/api/version?cb=$GITHUB_RUN_ID" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(String((j.data&&j.data.sha)||j.sha||""))}catch{console.log("")}})' || true)"
+          [ -n "$PROD_SHA" ] || PROD_SHA="$(git rev-list -n1 "$(git tag --list 'prod-*' --sort=-creatordate | head -n1)" 2>/dev/null || true)"
           if [ -n "$PROD_SHA" ] && git cat-file -e "${PROD_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$SHA" "$PROD_SHA"; then
             echo "$SHA is prod's served sha $PROD_SHA or an ancestor of it (a rollback or redeploy): no upgrade to rehearse, pre-flight not required."
             exit 0
@@ -155,7 +156,7 @@ jobs:
           gh api "repos/$REPO/actions/workflows/release-preflight.yml/runs?per_page=50&head_sha=$SHA" > "$RUNNER_TEMP/preflight-runs.json" \
             || { echo "REFUSED: cannot list release-preflight runs (see the gh error above)"; exit 1; }
           node scripts/deploy/preflight-gate.mjs "$RUNNER_TEMP/preflight-runs.json" "$SHA" 24 || {
-            echo "Run release-preflight.yml with --ref <the release branch> and release_ref=<same branch>, slot=prod, then dispatch this deploy again."
+            echo "Run release-preflight.yml with --ref <the release branch>, slot=prod, then dispatch this deploy again."
             exit 1
           }
 

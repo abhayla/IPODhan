@@ -1,4 +1,5 @@
 name: Release pre-flight (R0b, read-only on the slot)
+run-name: Release pre-flight slot=${{ inputs.slot }}
 
 # Pre-flight for a release candidate, run BEFORE the deploy and required by deploy-linux.yml for
 # slot=prod (staging-is-the-release-gate.md R0b). Nothing here writes to the slot's database:
@@ -10,14 +11,11 @@ name: Release pre-flight (R0b, read-only on the slot)
 # Why: on 2026-12-13 three prod deploys were refused or broke for reasons only the slot's own history
 # showed (missing flag lines, a ledger that made migrate skip 3 entries, a missing idx_ipos_slug).
 # Rows are not copied. Row-dependent checks (would-be duplicates) stay with schema-readings.yml Reading 3.
-# The structure artifact lives 1 day. Manual only; the run's head sha must be the sha that is deployed.
+# The structure artifact lives 1 day. Manual only. Dispatch with --ref release/prod-<date>: the code checked and
+# replayed is that ref's head, and deploy-linux.yml matches the run by that head sha and by slot (run-name).
 on:
   workflow_dispatch:
     inputs:
-      release_ref:
-        description: 'Release branch or sha to check (dispatch with --ref release/prod-<date> so the run sha equals the deploy sha)'
-        type: string
-        required: true
       slot:
         description: 'Slot whose database structure and settings are read'
         type: choice
@@ -40,8 +38,6 @@ jobs:
     steps:
       - name: Checkout the release candidate
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_ref }}
 
       - name: Settings (R0b step 1), names only, values are never printed
         shell: bash
@@ -64,7 +60,7 @@ jobs:
           echo "::endgroup::"
           [ "$RC" -eq 0 ] || { echo "PREFLIGHT FAILED: settings (assert-env-keys.sh exit $RC)"; exit 1; }
           # A missing flag is a finding the brief must accept or fix, so it fails the run.
-          [ -z "$MISSING" ] || [ "$SLOT" = "staging" ] || { echo "PREFLIGHT FAILED: $SLOT lacks the ENABLE_ flags above that staging sets (set them, or list them as accepted-off in the brief and re-run with that flag removed from staging)"; exit 1; }
+          [ -z "$MISSING" ] || [ "$SLOT" = "staging" ] || { echo "PREFLIGHT FAILED: $SLOT lacks the ENABLE_ flags above that staging sets (set them on the server; to ship with a flag off on purpose, deploy with preflight_waiver naming it)"; exit 1; }
 
       - name: Dump the slot structure and migration ledger (read only)
         shell: bash
@@ -82,12 +78,12 @@ jobs:
             SRV="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)" || { echo "REFUSED: cannot read the server version"; exit 1; }
             CLI="$(pg_dump --version | grep -oE '[0-9]+' | head -n1)"
             echo "server major=$SRV pg_dump major=$CLI"
-            [ "$CLI" -ge "$SRV" ] || { echo "REFUSED: pg_dump $CLI is older than server $SRV; install postgresql-client-$SRV on the runner"; exit 1; }
+            [ "$CLI" -eq "$SRV" ] || { echo "REFUSED: pg_dump $CLI must equal the server major $SRV (the replay restores into postgres:$SRV); install postgresql-client-$SRV on the runner"; exit 1; }
             pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges --no-publications --no-subscriptions --file dump/structure.sql || { echo "PREFLIGHT FAILED: pg_dump structure"; exit 1; }
             pg_dump "$DATABASE_URL" --data-only --no-owner --table 'drizzle.__drizzle_migrations' --file dump/ledger.sql || { echo "PREFLIGHT FAILED: pg_dump ledger"; exit 1; }
           ) || exit 1
           echo "structure.sql: $(wc -l < dump/structure.sql) lines; ledger.sql: $(grep -c '^COPY\|^INSERT' dump/ledger.sql) statements"
-          echo "dumped_at_utc=$(date -u +%FT%TZ) slot=$SLOT served_candidate=$(git rev-parse HEAD)" > dump/MANIFEST.txt
+          echo "dumped_at_utc=$(date -u +%FT%TZ) slot=$SLOT candidate=$(git rev-parse HEAD) ledger_rows=$(grep -c '^[0-9]' dump/ledger.sql || true)" > dump/MANIFEST.txt
 
       - name: Keep the dump for the replay job
         uses: actions/upload-artifact@v4
@@ -116,8 +112,6 @@ jobs:
     steps:
       - name: Checkout the release candidate
         uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

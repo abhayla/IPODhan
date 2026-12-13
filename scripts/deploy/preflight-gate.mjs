@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // Decides whether a production deploy of <sha> has a passing release-preflight run behind it (R0b).
 //
-//   preflight-gate.mjs <runs.json> <sha> [maxAgeHours=24] [nowMs]
+//   preflight-gate.mjs <runs.json> <sha> [maxAgeHours=24] [nowMs]   (slot is always prod here; a run counts only if its
+//   run-name is `Release pre-flight slot=prod`)
 //   runs.json = the `workflow_runs` array (or the whole response) of
 //   GET /repos/{repo}/actions/workflows/release-preflight.yml/runs
 // Exit 0 and prints the run url on a pass; exit 1 and prints the reason otherwise.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export function findPassingPreflight(runs, sha, maxAgeHours, nowMs) {
+export function findPassingPreflight(runs, sha, maxAgeHours, nowMs, slot = 'prod') {
   const list = Array.isArray(runs) ? runs : (runs && runs.workflow_runs) || [];
-  const forSha = list.filter((r) => r.head_sha === sha);
-  if (forSha.length === 0) return { ok: false, reason: `no release-preflight run exists for ${sha} (runs seen: ${list.length})` };
+  const title = `Release pre-flight slot=${slot}`;
+  const forSha = list.filter((r) => r.head_sha === sha && r.display_title === title);
+  if (forSha.length === 0) return { ok: false, reason: `no release-preflight run for slot=${slot} exists for ${sha} (runs seen: ${list.length})` };
   const passed = forSha.filter((r) => r.status === 'completed' && r.conclusion === 'success');
   if (passed.length === 0) {
     const last = forSha[0];

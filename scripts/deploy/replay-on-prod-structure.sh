@@ -32,6 +32,7 @@ echo "==> 1/7 restore the slot's structure and migration ledger into $DB"
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS \"$DB\"" -c "CREATE DATABASE \"$DB\""
 psql "$URL" -v ON_ERROR_STOP=1 -q -f "$DUMP/structure.sql" >"$WORK/restore.log" 2>&1 || { tail -n 20 "$WORK/restore.log"; echo "PREFLIGHT FAILED: the structure dump did not restore" >&2; exit 1; }
 psql "$URL" -v ON_ERROR_STOP=1 -q -f "$DUMP/ledger.sql" >>"$WORK/restore.log" 2>&1 || { tail -n 20 "$WORK/restore.log"; echo "PREFLIGHT FAILED: the ledger rows did not restore" >&2; exit 1; }
+psql "$URL" -v ON_ERROR_STOP=1 -qAt -c "SELECT setval(pg_get_serial_sequence('drizzle.__drizzle_migrations','id'), COALESCE(MAX(id),1)) FROM drizzle.__drizzle_migrations" >/dev/null
 echo "    ledger rows: $(psql "$URL" -Atc 'SELECT count(*) FROM drizzle.__drizzle_migrations')"
 
 echo "==> 2/7 journal entries migrate() would skip on this ledger"
