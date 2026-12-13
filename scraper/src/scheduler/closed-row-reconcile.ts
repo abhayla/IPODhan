@@ -13,6 +13,9 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 
+/** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
+export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
+
 export interface ClosedRowReconcileDeps {
   db: NodePgDatabase<typeof schema>;
   redis: unknown;
@@ -40,6 +43,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     redis: deps.redis,
     records,
     apply: true,
+    boundBy: CLOSED_ROW_RECONCILE_JOB,
     onError: (d, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
       deps.logger.error(

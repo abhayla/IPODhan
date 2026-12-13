@@ -114,12 +114,15 @@ export const FEATURE_FLAGS = {
 
   /**
    * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the
-   * later steps added to it, for rows of every status. ON by default on every slot, because it is
-   * the root fix for values that were otherwise correct only after a hand-started tool; set
-   * `ENABLE_CLOSED_ROW_RECONCILE=false` to switch it off. Deliberately NOT `slotAwareFlagDefault`:
-   * a fix that is on for staging and silently off for production is the gap OD-187 closes.
+   * later steps added to it, for rows of every status. It is the root fix for values that were
+   * otherwise correct only after a hand-started tool.
+   *
+   * Uses `slotAwareFlagDefault` (the reviewed exception in owner-gated-feature-flags.md): ON for
+   * staging when unset, OFF for production until the owner sets `ENABLE_CLOSED_ROW_RECONCILE=true`
+   * on the server. Until that is set, production still needs the hand-run tools, so the flip is a
+   * named line of every release brief that carries this job (OD-186 check 4).
    */
-  ENABLE_CLOSED_ROW_RECONCILE: process.env.ENABLE_CLOSED_ROW_RECONCILE !== 'false',
+  ENABLE_CLOSED_ROW_RECONCILE: slotAwareFlagDefault('ENABLE_CLOSED_ROW_RECONCILE'),
 
   /**
    * OD-176: the final-subscription pass (`scheduler/final-subscription-pass.ts`) — after an IPO

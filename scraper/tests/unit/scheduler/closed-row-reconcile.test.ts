@@ -20,7 +20,7 @@ describe('OD-187 closed-row reconcile step', () => {
     pass.mockResolvedValue(linkResult());
     const r = await runClosedRowReconcile(deps());
     expect(pass).toHaveBeenCalledTimes(1);
-    expect(pass.mock.calls[0][0]).toMatchObject({ apply: true, records });
+    expect(pass.mock.calls[0][0]).toMatchObject({ apply: true, records, boundBy: 'closed-row-reconcile' });
     expect(pass.mock.calls[0][0].onlyIpoIds).toBeUndefined();
     expect(r).toMatchObject({ success: true, errors: [], pageLink: { linked: 1, linkedSlugs: ['a-ltd'] } });
     expect(logger.info.mock.calls[0][0]).toMatchObject({ reportRows: 60, linkedSlugs: ['a-ltd'] });
@@ -57,7 +57,10 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(src).toMatch(/if \(reconcileOk\) await markCatchUpCadenceRan\(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY/);
   });
 
-  it('is on by default on every slot and has a kill switch (not a slot-aware default)', () => {
-    expect(flags).toMatch(/ENABLE_CLOSED_ROW_RECONCILE: process\.env\.ENABLE_CLOSED_ROW_RECONCILE !== 'false'/);
+  it('is gated by its flag, which is off for production until the owner sets it (owner-gated-feature-flags)', () => {
+    expect(flags).toMatch(/ENABLE_CLOSED_ROW_RECONCILE: slotAwareFlagDefault\('ENABLE_CLOSED_ROW_RECONCILE'\)/);
+    const gate = src.indexOf('if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE)');
+    expect(gate).toBeGreaterThan(0);
+    expect(src.indexOf("'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE'")).toBeGreaterThan(gate);
   });
 });

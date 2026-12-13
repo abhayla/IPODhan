@@ -19,6 +19,7 @@ import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { openDateFromRecord } from '../scrapers/chittorgarh-report82-fields.js';
+import { recordDocumentSourceHints } from './data-persister.js';
 import {
   PAGE_LINK_TOOL, collectReportPages, planPageLinks, windowAgreement,
   type PageLinkDecision, type ReportPage, type StoredRow,
@@ -72,8 +73,35 @@ export async function loadPageLinkKeys(db: Db): Promise<{ bound: Map<string, str
   };
 }
 
-/** One row, one transaction: re-read under lock, bind the key (refuses a page another row holds), write the link. */
-export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, redis: unknown): Promise<PageLinkChange[] | null> {
+/** Stands in for the cache client inside the transaction, where nothing may be dropped yet. */
+const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] };
+
+/** Thrown inside the transaction to undo the key when the link itself was refused or dropped. */
+class LinkNotStored extends Error {}
+
+/**
+ * One row, one transaction: re-read under lock, bind the key (refuses a page another row holds), write
+ * the link through the shared hint writer (https chittorgarh.com only; admin hold honoured). A link
+ * that the writer refused or an admin hold dropped undoes the key and returns null: not an error.
+ */
+export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, redis: unknown, boundBy: string = PAGE_LINK_TOOL): Promise<PageLinkChange[] | null> {
+  let changes: PageLinkChange[] | null;
+  try {
+    changes = await applyPageLinkTx(db, row, page, boundBy);
+  } catch (e) {
+    if (e instanceof LinkNotStored) return null;
+    throw e;
+  }
+  // After the commit, never inside it: a reader could re-cache the old row before the commit lands.
+  if (changes && redis) {
+    await new IPORepository(db as never, redis as never).invalidateIpoCache(row.id, row.slug);
+    // The detail page's own key is not in that set; a cache failure never fails the committed write.
+    await (redis as { del: (key: string) => Promise<unknown> }).del(`ipo:detail:${row.slug}`).catch(() => undefined);
+  }
+  return changes;
+}
+
+async function applyPageLinkTx(db: Db, row: StoredRow, page: ReportPage, boundBy: string): Promise<PageLinkChange[] | null> {
   return db.transaction(async (tx) => {
     const cur = rowsOf<{ verifierUrl: string | null; openDate: string | null; closeDate: string | null; status: string; live: boolean }>(
       await tx.execute(sql`SELECT verifier_url AS "verifierUrl", open_date::text AS "openDate", close_date::text AS "closeDate", status::text AS status,
@@ -94,12 +122,13 @@ export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, re
       tx as never,
       row.id,
       [{ source: 'CHITTORGARH', keyType: 'CG_PAGE_ID', keyValue: page.pageId, recordOpenDate: page.openDate }],
-      { boundVia: 'NAME', boundBy: PAGE_LINK_TOOL }
+      { boundVia: 'NAME', boundBy }
     );
-    await new IPORepository(tx as never, redis as never).updateDocumentSourceHints(row.id, { verifierUrl: page.url });
+    // No cache client inside the transaction: the cache is dropped once, after the commit.
+    await recordDocumentSourceHints(new IPORepository(tx as never, NO_CACHE as never), row.id, { verifierUrl: page.url });
     const now = rowsOf<{ verifierUrl: string | null }>(await tx.execute(sql`SELECT verifier_url AS "verifierUrl" FROM ipos WHERE id = ${row.id}`))[0];
-    // An admin hold drops the link silently; the key must not stay bound without it.
-    if (now?.verifierUrl !== page.url) throw new Error(`page link of ${row.slug} was not stored (held by an admin); nothing written`);
+    // A refused link (not https chittorgarh.com) or an admin hold placed since the plan: the key must not stay bound without it.
+    if (now?.verifierUrl !== page.url) throw new LinkNotStored(row.slug);
     return [
       { table: 'ipos', rowKey: row.id, field: 'verifier_url', before: cur.verifierUrl, after: page.url },
       ...keys.insertedIds.map((id) => ({ table: 'ipo_source_keys', rowKey: id, field: '(row)', before: null, after: `CHITTORGARH CG_PAGE_ID ${page.pageId}` })),
@@ -114,6 +143,8 @@ export interface PageLinkPassDeps {
   records: ReadonlyArray<Record<string, unknown>>;
   /** False = decide and report only. */
   apply: boolean;
+  /** Who binds the page id in `ipo_source_keys.bound_by` (the hand-run tool by default). */
+  boundBy?: string;
   /** Limits the DECISIONS to these rows; every stored row still counts as an owner or a claimant. */
   onlyIpoIds?: ReadonlySet<string>;
   onDecision?: (d: PageLinkDecision) => void;
@@ -152,7 +183,7 @@ export async function runPageLinkPass(deps: PageLinkPassDeps): Promise<PageLinkP
       continue;
     }
     try {
-      const done = await applyPageLink(deps.db, d.row, d.page, deps.redis);
+      const done = await applyPageLink(deps.db, d.row, d.page, deps.redis, deps.boundBy);
       if (!done) { out.changedSinceRead++; continue; }
       out.changes.push(...done);
       out.linked++;
