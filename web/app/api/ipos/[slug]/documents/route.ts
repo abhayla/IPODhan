@@ -115,7 +115,7 @@ export async function GET(
       'Documents fetched successfully'
     );
 
-    // Shared caches hold the answer 5 minutes so a corrected value reaches readers (the server cache is invalidated on write)
+    // Shared caches (CDN) hold the answer 5 minutes, so a corrected value is not kept there for days
     return NextResponse.json(
       {
         success: true,
