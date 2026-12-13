@@ -35,5 +35,5 @@ echo "==> 3/5 drizzle-kit migrate (this checkout)"
 echo "==> 4/5 every journal entry recorded"
 node "$ROOT/scripts/deploy/skipped-migrations.mjs" verify "$URL" "$ROOT/web/drizzle/migrations"
 echo "==> 5/5 schema drift"
-( cd "$ROOT" && SCHEMA_DRIFT_IGNORE_GATED=1 npx tsx scripts/assert-schema-drift.ts "$URL" ) | tail -n 1
+( cd "$ROOT" && SCHEMA_DRIFT_IGNORE_GATED=1 npx tsx scripts/assert-schema-drift.ts "$URL" ) | grep -v '^alias-preflight' 
 echo "REHEARSAL PASSED: $OLD_REF -> $(git -C "$ROOT" rev-parse --short HEAD)"

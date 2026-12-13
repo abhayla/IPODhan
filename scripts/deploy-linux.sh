@@ -1205,6 +1205,7 @@ resume_scraper() {
   if [ ! -f "$target_dir/scripts/scraper-wake.sh" ]; then
     local legacy_tsx="" legacy_base legacy_cron="15,45 * * * *"
     [ "$SLOT" = "prod" ] && legacy_cron="*/30 * * * *"
+    legacy_cron="${SCRAPER_CRON_OVERRIDE:-$legacy_cron}"
     for legacy_base in "$target_dir/web/node_modules" "$target_dir/scraper/node_modules" "$target_dir/node_modules"; do
       if [ -f "$legacy_base/tsx/dist/cli.mjs" ]; then legacy_tsx="$legacy_base/tsx/dist/cli.mjs"; break; fi
     done
@@ -1217,6 +1218,7 @@ resume_scraper() {
     ( cd "$target_dir/scraper" && TZ=UTC PYTHON_BIN="$PYTHON_BIN_PATH" pm2 start "$legacy_tsx" --name "$PM2_SCRAPER_APP" \
         --no-autorestart --cron-restart="$legacy_cron" -- src/index.ts --source=all ) \
       || warn "resume_scraper: pm2 start failed for $PM2_SCRAPER_APP (pre-wrapper start) - investigate manually, do not assume it is running."
+    warn "resume_scraper: any '# ipodhan-scraper-wake:$SLOT' crontab line now points at a release with no wake wrapper and will fail on each fire; the pm2 cron-restart above is what runs the scraper until the next successful deploy."
     return 0
   fi
   if declare -F preflight_scraper_wake >/dev/null; then
@@ -2321,6 +2323,21 @@ CFG
   return 0
 }
 
+# drizzle-kit migrate applies an entry only when its journal date is above the newest record in
+# the database, so an entry dated below a wrongly dated record is skipped for good (prod,
+# 2026-12-13, run 49115672039: normalized_name and row_key never arrived, and the next entry
+# failed on row_key). Entries in that state are applied in one transaction before any migrate,
+# and after the migrate every journal entry must be recorded, not only the newest date.
+# Run from the release dir: only the release has node_modules (pg).
+apply_skipped_journal_entries() {
+  log "Applying journal entries drizzle-kit migrate would skip on slot '$SLOT' (none on a database with an honest ledger)"
+  node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" apply "$1" "$RELEASE_DIR/web/drizzle/migrations"
+}
+assert_journal_recorded() {
+  log "Asserting every journal entry is recorded in the target DB (not only the newest date)"
+  node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" verify "$1" "$RELEASE_DIR/web/drizzle/migrations"
+}
+
 # ------------------------------- 7. apply + assert DB migrations BEFORE the flip
 apply_migrations() {
   if (( DRY_RUN )); then
@@ -2339,13 +2356,7 @@ apply_migrations() {
   fi
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
 
-  # drizzle-kit migrate applies an entry only when its journal date is above the newest record in
-  # the database, so an entry dated below a wrongly dated record is skipped for good (prod,
-  # 2026-12-13: normalized_name and row_key never arrived, and the next entry failed on row_key).
-  # Entries in that state are applied here, in one transaction, before any migrate.
-  local skipped_helper="$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs"
-  log "Applying journal entries drizzle-kit migrate would skip on slot '$SLOT' (none on a database with an honest ledger)"
-  if ! node "$skipped_helper" apply "$database_url" "$RELEASE_DIR/web/drizzle/migrations"; then
+  if ! apply_skipped_journal_entries "$database_url"; then
     echo "FATAL: could not apply the skipped journal entries for $RELEASE_NAME; the database is unchanged by this step." >&2
     return 1
   fi
@@ -2367,8 +2378,7 @@ apply_migrations() {
     return 1
   fi
 
-  log "Asserting every journal entry is recorded in the target DB (not only the newest date)"
-  if ! node "$skipped_helper" verify "$database_url" "$RELEASE_DIR/web/drizzle/migrations"; then
+  if ! assert_journal_recorded "$database_url"; then
     echo "FATAL: a journaled migration is not recorded in the database for $RELEASE_NAME (see SKIPPED_ENTRY lines above)." >&2
     return 1
   fi

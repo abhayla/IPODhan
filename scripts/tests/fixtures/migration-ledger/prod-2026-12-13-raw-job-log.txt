@@ -1,0 +1,85 @@
+2026-12-13T13:39:12.2892774Z [36;1m  echo "::group::Reading 4: migration ledger (READ ONLY; which journaled migrations this database recorded)"[0m
+2026-12-13T13:39:12.2893670Z [36;1m  # drizzle's migrate() applies an entry only when its journal date is above the newest[0m
+2026-12-13T13:39:12.2894481Z [36;1m  # created_at recorded here, so an entry dated below a wrongly dated record is skipped[0m
+2026-12-13T13:39:12.2895291Z [36;1m  # for good (prod, 2026-12-13: normalized_name and row_key never arrived). The rows are[0m
+2026-12-13T13:39:12.2896137Z [36;1m  # compared with the journal by scripts/deploy/skipped-migrations.mjs before a release cut.[0m
+2026-12-13T13:39:12.2896887Z [36;1m  LJS="$(mktemp)"[0m
+2026-12-13T13:39:12.2897249Z [36;1m  cat > "$LJS" <<'JS'[0m
+2026-12-13T13:39:12.2897629Z [36;1mimport pg from 'pg';[0m
+2026-12-13T13:39:12.2898037Z [36;1mconst expectDb = process.env.EXPECT_DB;[0m
+2026-12-13T13:39:12.2898656Z [36;1mconst client = new pg.Client({ connectionString: process.env.DATABASE_URL });[0m
+2026-12-13T13:39:12.2899348Z [36;1mlet rc = 0;[0m
+2026-12-13T13:39:12.2899687Z [36;1mtry {[0m
+2026-12-13T13:39:12.2900018Z [36;1m  await client.connect();[0m
+2026-12-13T13:39:12.2900487Z [36;1m  await client.query('BEGIN TRANSACTION READ ONLY');[0m
+2026-12-13T13:39:12.2901129Z [36;1m  const db = (await client.query('SELECT current_database() AS d')).rows[0].d;[0m
+2026-12-13T13:39:12.2902031Z [36;1m  if (db !== expectDb) { console.log(`REFUSED: connected to ${db}, expected ${expectDb}`); process.exit(1); }[0m
+2026-12-13T13:39:12.2902992Z [36;1m  const t = (await client.query(`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`)).rows[0].t;[0m
+2026-12-13T13:39:12.2903828Z [36;1m  if (!t) { console.log('LEDGER_ROWS=0 (no drizzle.__drizzle_migrations table)'); }[0m
+2026-12-13T13:39:12.2904393Z [36;1m  else {[0m
+2026-12-13T13:39:12.2905157Z [36;1m    const rows = (await client.query('SELECT hash, created_at::text AS created_at FROM drizzle.__drizzle_migrations ORDER BY created_at, id')).rows;[0m
+2026-12-13T13:39:12.2906046Z [36;1m    console.log(`LEDGER_ROWS=${rows.length}`);[0m
+2026-12-13T13:39:12.2906748Z [36;1m    for (const r of rows) console.log(`LEDGER_ROW ${r.created_at} ${r.hash}`);[0m
+2026-12-13T13:39:12.2907463Z [36;1m  }[0m
+2026-12-13T13:39:12.2908152Z [36;1m  const cols = (await client.query(`SELECT table_name, column_name, data_type, numeric_precision FROM information_schema.columns[0m
+2026-12-13T13:39:12.2909177Z [36;1m    WHERE table_schema = 'public' AND (column_name IN ('normalized_name', 'row_key', 'heading_hash')[0m
+2026-12-13T13:39:12.2909978Z [36;1m      OR (table_name = 'ipos' AND column_name IN ('issue_size', 'hidden_at')))[0m
+2026-12-13T13:39:12.2910536Z [36;1m    ORDER BY 1, 2`)).rows;[0m
+2026-12-13T13:39:12.2911528Z [36;1m  for (const c of cols) console.log(`LEDGER_COLUMN ${c.table_name}.${c.column_name} ${c.data_type}${c.numeric_precision ? `(${c.numeric_precision})` : ''}`);[0m
+2026-12-13T13:39:12.2912715Z [36;1m  const idx = (await client.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'[0m
+2026-12-13T13:39:12.2913651Z [36;1m    AND indexname IN ('idx_field_sources_ipo_table_field', 'unique_field_source_per_ipo') ORDER BY 1`)).rows;[0m
+2026-12-13T13:39:12.2914534Z [36;1m  console.log(`LEDGER_INDEXES ${idx.map((i) => i.indexname).join(',') || 'none'}`);[0m
+2026-12-13T13:39:12.2915146Z [36;1m  await client.query('ROLLBACK');[0m
+2026-12-13T13:39:12.2915557Z [36;1m} catch (e) {[0m
+2026-12-13T13:39:12.2915969Z [36;1m  console.log(`LEDGER_FAILED ${e?.message ?? e}`);[0m
+2026-12-13T13:39:12.2916423Z [36;1m  rc = 1;[0m
+2026-12-13T13:39:12.2916842Z [36;1m} finally {[0m
+2026-12-13T13:39:12.2917202Z [36;1m  await client.end().catch(() => {});[0m
+2026-12-13T13:39:12.2917611Z [36;1m}[0m
+2026-12-13T13:39:12.2917920Z [36;1mprocess.exit(rc);[0m
+2026-12-13T13:39:12.2918270Z [36;1mJS[0m
+2026-12-13T13:39:12.2918639Z [36;1m  node --input-type=module -e "$(cat "$LJS")"[0m
+2026-12-13T13:39:12.2919088Z [36;1m  LEDGER_RC=$?[0m
+2026-12-13T13:39:12.2919435Z [36;1m  rm -f "$LJS"[0m
+2026-12-13T13:39:12.2919790Z [36;1m  echo "::endgroup::"[0m
+2026-12-13T13:39:12.2920180Z [36;1m  echo "LEDGER_EXIT=$LEDGER_RC"[0m
+2026-12-13T13:39:15.8495413Z ##[group]Reading 4: migration ledger (READ ONLY; which journaled migrations this database recorded)
+2026-12-13T13:39:15.9968109Z LEDGER_ROWS=34
+2026-12-13T13:39:15.9968933Z LEDGER_ROW 1729930000000 baseline:0021_add_promoter_holding_fields
+2026-12-13T13:39:15.9969566Z LEDGER_ROW 1759688075682 baseline:0000_initial_schema
+2026-12-13T13:39:15.9970130Z LEDGER_ROW 1759838892557 baseline:0001_whole_doctor_octopus
+2026-12-13T13:39:15.9970718Z LEDGER_ROW 1759843736695 baseline:0002_wet_chimera
+2026-12-13T13:39:15.9971213Z LEDGER_ROW 1759860444398 baseline:0003_dark_dorian_gray
+2026-12-13T13:39:15.9971869Z LEDGER_ROW 1759985418678 baseline:0004_tired_quasar
+2026-12-13T13:39:15.9973062Z LEDGER_ROW 1760253198826 baseline:0005_short_the_initiative
+2026-12-13T13:39:15.9973723Z LEDGER_ROW 1760288836584 baseline:0006_secret_supreme_intelligence
+2026-12-13T13:39:15.9977699Z LEDGER_ROW 1760465685716 baseline:0007_ancient_roulette
+2026-12-13T13:39:15.9987590Z LEDGER_ROW 1760507421223 baseline:0008_empty_redwing
+2026-12-13T13:39:15.9988271Z LEDGER_ROW 1760714842531 baseline:0009_far_northstar
+2026-12-13T13:39:15.9988824Z LEDGER_ROW 1760777063408 baseline:0010_medical_viper
+2026-12-13T13:39:15.9989358Z LEDGER_ROW 1760849220186 baseline:0011_naive_fixer
+2026-12-13T13:39:15.9989926Z LEDGER_ROW 1761833097516 baseline:0013_square_zaran
+2026-12-13T13:39:15.9990435Z LEDGER_ROW 1787422532380 baseline:0031_add_ipo_slug_redirects
+2026-12-13T13:39:15.9991186Z LEDGER_ROW 1787501789375 c9f1a851f1ced4a36dc36608be684fa11f2d846c1ecb2aa8d1d87c6c0e1713d3
+2026-12-13T13:39:15.9992288Z LEDGER_ROW 1787736995397 048a3d6b1fb3c659ea780bc67fd0d216fa5912c981b5c12536584af7df1c46ba
+2026-12-13T13:39:15.9993246Z LEDGER_ROW 1787777931006 dd8af13537787edafed8c72ec3c9fe622d64dc79d4e5bd4005c7e6df0c035e49
+2026-12-13T13:39:15.9994149Z LEDGER_ROW 1787900823643 fb76860b8b726470f99a190cbf62d25d66377cb6cdadf2c24398876e56daabd2
+2026-12-13T13:39:15.9995022Z LEDGER_ROW 1787916406450 f28ef6e8d0de4eeec9fb03ffddb217b8b6fd80ebdf8cde15ac6733446a980c47
+2026-12-13T13:39:15.9995918Z LEDGER_ROW 1787916407450 2a716c83ea670b9a975dc288ed1655d5c7b7a2c1d6d7a65f9b746a1079adaf73
+2026-12-13T13:39:15.9996974Z LEDGER_ROW 1787916408450 4337728c2d35e7b15525e1695f57afcb544688a5cdefcf7c02e24ac2c2815156
+2026-12-13T13:39:15.9998087Z LEDGER_ROW 1787916409450 b1197edf580c23daba6323ba4452f379c0df70db3401660e55701b2c449530ae
+2026-12-13T13:39:15.9999151Z LEDGER_ROW 1787916410450 5fd76709a8c3fb5d78d757ea5777346105edac823296bdca60da6418b8a56a8b
+2026-12-13T13:39:16.0000147Z LEDGER_ROW 1787916411450 dfc6e5335d7eed13974e8eac88b53a4bf5be8c31eb685238bae6e0685e73caf9
+2026-12-13T13:39:16.0001024Z LEDGER_ROW 1788427200000 f8d184bf05e9e5b0acb0b237b651bc31a6c2ff9f669830e682e4a4c3b2c946ca
+2026-12-13T13:39:16.0002006Z LEDGER_ROW 1788513600000 37a5e6ad2e72cd496703767efe6428ffa6f6188bfb07fbfc9e7444ba2754edea
+2026-12-13T13:39:16.0002837Z LEDGER_ROW 1788600000000 4e81b7ae46a427c0374fe2a7a2b151ae801ef6587483e5def45ce678fc06f081
+2026-12-13T13:39:16.0003639Z LEDGER_ROW 1788686400000 81e4aa97fe727feee0cc60610dab22df0f4f8661b981e6a9e6600118295aac69
+2026-12-13T13:39:16.0004603Z LEDGER_ROW 1788772800000 ecfeb222c83c64aedd936f3be08f5f4802bf203b1329cba806381e8e27c73f6a
+2026-12-13T13:39:16.0005507Z LEDGER_ROW 1788859200000 611fbb1fb12aab6b2f4ea4d9551b8916c5c45ae05e81fb3392710ab9e9832778
+2026-12-13T13:39:16.0006353Z LEDGER_ROW 1788945600000 4b14f0621d8014fd08300a633252a8d65177d469e70ac7463f9a9108f7bac13f
+2026-12-13T13:39:16.0007369Z LEDGER_ROW 1789031999000 ed1d1e861d46c8432de8d34ba3c61727435397662c80de50dd076a3a27e0b15a
+2026-12-13T13:39:16.0008263Z LEDGER_ROW 1789032000000 960b4f239e810fbf34523fc6550bdb8e2f6cff9fc4a1c3c12f27e8a290f7be28
+2026-12-13T13:39:16.0068153Z LEDGER_COLUMN ipos.issue_size numeric(15)
+2026-12-13T13:39:16.0112979Z LEDGER_INDEXES idx_field_sources_ipo_table_field,unique_field_source_per_ipo
+2026-12-13T13:39:16.0233384Z ##[endgroup]
+2026-12-13T13:39:16.0233935Z LEDGER_EXIT=0

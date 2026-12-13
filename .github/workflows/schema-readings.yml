@@ -395,13 +395,14 @@ jobs:
             echo "::endgroup::"
             echo "LEDGER_EXIT=$LEDGER_RC"
 
-            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC (0 = clean)"
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC ledger_exit=$LEDGER_RC (0 = clean)"
             {
               echo "### Schema readings: $SLOT"
               echo "- audit:schema-drift exit: $DRIFT_RC"
               echo "- row-key collisions exit: $COLL_RC"
               echo "- would-be row-key collisions exit: $WOULD_RC"
+              echo "- migration ledger reading exit: $LEDGER_RC"
               echo "- 0 means clean. Counts and samples are in the step log."
             } >> "$GITHUB_STEP_SUMMARY"
-            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ]
+            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ] && [ "$LEDGER_RC" -eq 0 ]
           )

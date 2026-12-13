@@ -56,8 +56,14 @@ test('an empty ledger skips nothing: every entry is pending for migrate() itself
   assert.equal(r.pending.length, entries.length);
 });
 
+test('a raw Actions job log (timestamps, the echoed step script) parses to the same ledger', () => {
+  const raw = ledger('prod-2026-12-13-raw-job-log.txt');
+  assert.deepEqual(raw, ledger('prod-2026-12-13.txt'));
+  assert.equal(raw.length, 34);
+});
+
 test('a truncated reading log is an error, not a short ledger', () => {
-  assert.throws(() => parseReadingLog('LEDGER_ROWS=2\nLEDGER_ROW 10 abc\n'), /2 but 1/);
+  assert.throws(() => parseReadingLog(`LEDGER_ROWS=2\nLEDGER_ROW 10 ${'a'.repeat(64)}\n`), /2 but 1/);
   assert.throws(() => parseReadingLog('nothing here'), /not a Reading 4 log/);
 });
 

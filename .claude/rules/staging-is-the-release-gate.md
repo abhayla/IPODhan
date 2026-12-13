@@ -2,7 +2,7 @@
 
 # Staging is the release gate: nothing targets production until staging is feature-complete
 
-version: "1.2.0" (1.2.0 owner 2026-12-13, OD-186: R0 replaced by a measured gate and small releases; 1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
+version: "1.3.0" (1.3.0 owner 2026-12-13: R0b pre-flight before a release cut; 1.2.0 owner 2026-12-13, OD-186: R0 replaced by a measured gate and small releases; 1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
 (1.0.0 owner directive 2026-09-20 ~10:5x IST: "I want to implement everything before I decide
 to do the production deployment. If everything works perfectly in the staging environment, then it will
 work in production as well. So I will not target for production until staging is final."
@@ -32,7 +32,8 @@ third defect left the production scraper deleted from pm2 for four minutes. Befo
    `node scripts/deploy/skipped-migrations.mjs from-log <Reading 4 log> web/drizzle/migrations`. `WOULD_REFUSE` blocks
    the cut. `SKIPPED_ENTRY` lines are expected only where the deploy's own step applies them.
 3. **Rehearsal.** `scripts/deploy/rehearse-upgrade-path.sh <sha production serves> <scratch DATABASE_URL>` ends in
-   `REHEARSAL PASSED`.
+   `REHEARSAL PASSED`. It proves the migration chain on an empty database; the staged backfills and dedupes are
+   covered by step 4, not by this.
 4. **Rows.** Reading 3 of the same run prints `RELEASE_BLOCKERS not_collapsible_or_odd=0 failed_queries=0`.
 
 A release cut without these four read on the same day is a defect of the cut, whatever the deploy then does.

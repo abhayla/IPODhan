@@ -18,7 +18,7 @@
 //                                            under its own journal `when`
 //   verify   <DATABASE_URL> <migrationsDir>   exit 1 unless every journal entry is recorded
 //   from-log <readingLog>   <migrationsDir>   `status` from a schema-readings.yml
-//                                            Reading 4 log (pre-flight, no database)
+//                                            Reading 4 log (pre-flight, no database); exit 1 on WOULD_REFUSE
 // Exit codes: 0 ok, 1 failure or refusal with its reason on stderr, 2 usage.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -56,15 +56,20 @@ export function classifyJournal(entries, ledger) {
   };
 }
 
+// Accepts a raw Actions job log: every line may carry a timestamp prefix, and the log echoes the
+// step's own script (which contains these same words inside console.log calls), so only lines
+// that END in the printed shape count.
 export function parseReadingLog(text) {
   const rows = [];
+  let count = null;
   for (const line of text.split('\n')) {
-    const m = line.match(/LEDGER_ROW (\d+) (\S+)\s*$/);
-    if (m) rows.push({ createdAt: Number(m[1]), hash: m[2] });
+    const row = line.match(/(?:^|\s)LEDGER_ROW (\d+) ([0-9a-f]{64}|baseline:\S+)\s*$/);
+    if (row) rows.push({ createdAt: Number(row[1]), hash: row[2] });
+    const total = line.match(/(?:^|\s)LEDGER_ROWS=(\d+)(?: \(no drizzle\.__drizzle_migrations table\))?\s*$/);
+    if (total) count = Number(total[1]);
   }
-  const count = text.match(/LEDGER_ROWS=(\d+)/);
-  if (!count) throw new Error('no LEDGER_ROWS line: not a Reading 4 log');
-  if (Number(count[1]) !== rows.length) throw new Error(`LEDGER_ROWS=${count[1]} but ${rows.length} LEDGER_ROW lines parsed`);
+  if (count === null) throw new Error('no LEDGER_ROWS line: not a Reading 4 log');
+  if (count !== rows.length) throw new Error(`LEDGER_ROWS=${count} but ${rows.length} LEDGER_ROW lines parsed`);
   return rows;
 }
 
@@ -82,7 +87,7 @@ export function report(result) {
 export function refusalReason(result) {
   if (result.skipped.length > 0 && result.unknownRecords.length > 0) {
     return `${result.skipped.length} skipped entr(ies) AND ${result.unknownRecords.length} ledger record(s) that match no journal entry: ` +
-      'cannot tell a never-applied migration from an edited one. Resolve by hand (docs/ops/prod-ops-recipes.md 8a).';
+      'cannot tell a never-applied migration from an edited one. Compare the named files with git history and the live schema by hand before any redeploy.';
   }
   return null;
 }
@@ -118,7 +123,7 @@ async function main(argv) {
     console.log(report(result));
     const refusal = refusalReason(result);
     if (refusal) console.log(`WOULD_REFUSE ${refusal}`);
-    return 0;
+    return refusal ? 1 : 0;
   }
   return withClient(a, async (client) => {
     if (cmd === 'status') {
@@ -134,6 +139,8 @@ async function main(argv) {
       }
       return 0;
     }
+    // The session runs with timezone=UTC (pg-utc); drizzle-kit uses the database default. No
+    // difference for DDL like today's three entries; a skipped entry with a timestamp cast needs a look.
     await client.query('BEGIN');
     try {
       // Same lock for every deploy of this database, so two cannot both read "skipped" and run it twice.

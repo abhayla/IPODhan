@@ -1148,7 +1148,7 @@ else
   mkdir -p "$REL9C/scraper/node_modules/tsx/dist"
   : > "$REL9C/scraper/node_modules/tsx/dist/cli.mjs"
   mkdir -p "$REL9C/scripts"
-  : > "$REL9C/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9h covers one without
+  : > "$REL9C/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9i covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -1247,7 +1247,7 @@ else
   mkdir -p "$REL9E/scraper/node_modules/tsx/dist"
   : > "$REL9E/scraper/node_modules/tsx/dist/cli.mjs"
   mkdir -p "$REL9E/scripts"
-  : > "$REL9E/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9h covers one without
+  : > "$REL9E/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9i covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -1328,14 +1328,14 @@ else
     export PM2_CALL_LOG="$CALLLOG9F"
     resume_scraper
     echo "RESUME_SCRAPER_EXIT=$?"
-  ) >/tmp/deploy-test-9i.log 2>&1
+  ) >/tmp/deploy-test-9h.log 2>&1
 
-  if ! grep -q 'RESUME_SCRAPER_EXIT=0' /tmp/deploy-test-9i.log; then
-    fail "case 9h: resume_scraper() did not return 0 when preflight_scraper_wake() hit its fatal() branch (#804 — the soft-failure wrapper is not actually soft); see /tmp/deploy-test-9i.log"
-    cat /tmp/deploy-test-9i.log
-  elif ! grep -q 'the wake wrapper cannot run from' /tmp/deploy-test-9i.log; then
-    fail "case 9h: resume_scraper() did not print its intended WARN when preflight_scraper_wake() failed; see /tmp/deploy-test-9i.log"
-    cat /tmp/deploy-test-9i.log
+  if ! grep -q 'RESUME_SCRAPER_EXIT=0' /tmp/deploy-test-9h.log; then
+    fail "case 9h: resume_scraper() did not return 0 when preflight_scraper_wake() hit its fatal() branch (#804 — the soft-failure wrapper is not actually soft); see /tmp/deploy-test-9h.log"
+    cat /tmp/deploy-test-9h.log
+  elif ! grep -q 'the wake wrapper cannot run from' /tmp/deploy-test-9h.log; then
+    fail "case 9h: resume_scraper() did not print its intended WARN when preflight_scraper_wake() failed; see /tmp/deploy-test-9h.log"
+    cat /tmp/deploy-test-9h.log
   else
     pass "case 9h: resume_scraper() stays a soft failure (warns, returns 0) when preflight_scraper_wake() hits its fatal() branch, instead of that exit replacing the deploy's real exit code (#804)"
   fi
@@ -4842,6 +4842,7 @@ else
   mkdir -p "$REL42/web/node_modules/next/dist/bin" "$REL42/scraper/node_modules/tsx/dist" "$REL42/packages/shared" "$REL42/scripts"
   : > "$REL42/web/node_modules/next/dist/bin/next"
   : > "$REL42/scraper/node_modules/tsx/dist/cli.mjs"
+  : > "$REL42/scripts/scraper-wake.sh"
   # Fake values only (standing rule: never a real secret in a test).
   printf 'C4_FAKE_SECRET=fake-not-a-secret-1308\nDATABASE_URL=postgresql://fake-1308/db\nPORT=4123\n' > "$ENV42/web.env"
   printf 'C4_FAKE_SCRAPER_ONLY=fake-scraper-1308\n' > "$ENV42/scraper.env"
@@ -4865,6 +4866,7 @@ EOSCRIPT
     eval "$RESTART42_FN"; eval "$ROLLBACK42_FN"; eval "$RESUME42_FN"
     # The staged row-key upgrade has its own helper tests; this case only proves env isolation.
     stage_promotion_prereqs() { return 0; }
+    apply_skipped_journal_entries() { return 0; }; assert_journal_recorded() { return 0; }
     log() { echo "==> $*"; }
     warn() { echo "WARN: $*" >&2; }
     preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; install_staging_window_cron() { :; }
