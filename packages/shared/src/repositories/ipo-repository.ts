@@ -36,6 +36,7 @@ import {
   getIPOListKey,
   getIPOSearchKey,
   getHistoricalIPOsKey,
+  IPO_LIST_CACHE_PATTERNS,
 } from '../cache/cache-keys';
 import { EntityNotFoundError, DatabaseError, ProdWriteRefusedError, IdentityHeldForReviewError } from '../errors/repository-errors';
 import { strictIdentityCompanyName } from '../utils/identity-decoration';
@@ -381,19 +382,6 @@ export type IposWriteTxHook = (
   tx: unknown,
   before: { segment: string | null; listingExchanges: string[] | null; offeringType: string | null }
 ) => Promise<void>;
-
-/**
- * Every reader cache that holds a LIST of IPO rows. A write to an `ipos` row can change the
- * membership or the values of all of them, so they are cleared together. Before 2026-12-13 only the
- * first two were cleared here, and a listing date written by the daily closed-row job left the
- * history list (24 h) and the listings cache stale.
- */
-export const IPO_LIST_CACHE_PATTERNS: readonly string[] = [
-  'ipo:list:*',
-  'ipo:search:*',
-  'ipos:history:*',
-  'ipo:listings:*',
-];
 
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {

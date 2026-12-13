@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { IPO_LIST_CACHE_PATTERNS } from '@ipodhan/shared/cache/cache-keys';
 import { join } from 'node:path';
 
 import { getHistoricalIPOsKey } from '@/lib/cache/cache-keys';
@@ -75,17 +76,25 @@ describe('list caches cleared after a status change', () => {
     expect(after.startsWith('ipos:history:')).toBe(true);
   });
 
-  it('every ipos write in the shared repository clears the history and listings lists', () => {
-    const source = readFileSync(
-      join(__dirname, '../../../../packages/shared/src/repositories/ipo-repository.ts'),
-      'utf8'
-    );
-    const block = source.slice(source.indexOf('export const IPO_LIST_CACHE_PATTERNS'));
-    const patterns = block.slice(0, block.indexOf('];'));
+  it('every ipos write in both repositories clears the history and listings lists', () => {
     for (const expected of ['ipo:list:*', 'ipo:search:*', 'ipos:history:*', 'ipo:listings:*']) {
-      expect(patterns).toContain(`'${expected}'`);
+      expect(IPO_LIST_CACHE_PATTERNS).toContain(expected);
     }
-    expect(source).not.toMatch(/\['ipo:list:\*', 'ipo:search:\*'/);
-    expect(source).not.toMatch(/deleteCachePattern\('ipo:list:\*'\)/);
+    for (const file of [
+      '../../../../packages/shared/src/repositories/ipo-repository.ts',
+      '../../../lib/repositories/ipo-repository.ts',
+    ]) {
+      const source = readFileSync(join(__dirname, file), 'utf8');
+      expect(source).toContain('IPO_LIST_CACHE_PATTERNS');
+      expect(source).not.toMatch(/\['ipo:list:\*', 'ipo:search:\*'/);
+      expect(source).not.toMatch(/deleteCachePattern\('ipo:list:\*'\)/);
+    }
+  });
+
+  it('a searched history list bypasses the cache, whose key has no search term', () => {
+    const source = readFileSync(join(__dirname, '../../../lib/repositories/ipo-repository.ts'), 'utf8');
+    const body = source.slice(source.indexOf('async findHistorical('));
+    expect(body.slice(0, body.indexOf('\n  }\n'))).toMatch(/if \(search && search\.trim\(\) !== ''\) return load\(\);/);
+    expect(body).not.toMatch(/listingDate\} < CURRENT_DATE/);
   });
 });

@@ -34,6 +34,7 @@ import {
 } from '../db';
 import * as schema from '@ipodhan/shared/db/schema';
 import { REAL_IPO_OFFERING_TYPES } from '@ipodhan/shared/utils/offering-type';
+import { IPO_LIST_CACHE_PATTERNS } from '@ipodhan/shared/cache/cache-keys';
 import {
   CacheTTL,
   getIPOBySlugKey,
@@ -41,6 +42,7 @@ import {
   getIPOListKey,
   getIPOSearchKey,
   getHistoricalIPOsKey,
+  historyCacheDay,
   getFuzzySearchKey,
   getSlugRedirectKey,
   getSlugFallbackMissKey,
@@ -608,9 +610,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .returning(PUBLIC_IPO_COLUMNS);
 
       // Invalidate list cache (including listings cache for new LISTED IPOs)
-      await this.deleteCachePattern('ipo:list:*');
-      await this.deleteCachePattern('ipo:search:*');
-      await this.deleteCachePattern('ipo:listings:*');
+      for (const pattern of IPO_LIST_CACHE_PATTERNS) await this.deleteCachePattern(pattern);
 
       return ipo;
     } catch (error) {
@@ -636,7 +636,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Invalidate cache (including listings cache for LISTED IPOs)
       await this.invalidateCache(
         [getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)],
-        ['ipo:list:*', 'ipo:search:*', 'ipo:listings:*']
+        [...IPO_LIST_CACHE_PATTERNS]
       );
 
       return ipo;
@@ -669,7 +669,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Invalidate cache (including listings cache for LISTED IPOs)
       await this.invalidateCache(
         [getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)],
-        ['ipo:list:*', 'ipo:search:*', 'ipo:listings:*']
+        [...IPO_LIST_CACHE_PATTERNS]
       );
     } catch (error) {
       if (error instanceof EntityNotFoundError) {
@@ -762,7 +762,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Invalidate cache for this IPO
       await this.invalidateCache(
         [getIPOByIdKey(ipoId), getIPOBySlugKey(ipo.slug)],
-        ['ipo:list:*', 'ipo:search:*', `ipo:detail:${ipo.slug}`]
+        [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${ipo.slug}`]
       );
 
       return ipo;
@@ -1049,11 +1049,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       limit = 20,
     } = filters;
 
-    const cacheKey = getHistoricalIPOsKey(filters);
+    // One clock for the key and the cutoff: the cached list can never belong to another day than its key.
+    const now = new Date();
+    const cutoffDay = historyCacheDay(now);
 
-    return this.getFromCache(
-      cacheKey,
-      async () => {
+    const load = async (): Promise<PaginatedResponse<HistoricalIPO>> => {
         try {
           // Build base conditions: status='LISTED' AND listing_date IS NOT NULL AND listing_date < CURRENT_DATE
           // AND offeringType is a genuine IPO (T-277F checker finding #3). This
@@ -1065,7 +1065,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const conditions = [
             eq(ipos.status, 'LISTED'),
             sql`${ipos.listingDate} IS NOT NULL`,
-            sql`${ipos.listingDate} < CURRENT_DATE`, // Only past listings, not future dates
+            sql`${ipos.listingDate} < ${cutoffDay}::date`, // Only past listings, not future dates
             inArray(ipos.offeringType, REAL_IPO_TYPE_FILTER),
             publicIpoVisible(),
           ];
@@ -1210,9 +1210,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             error
           );
         }
-      },
-      CacheTTL.HISTORICAL_IPOS
-    );
+    };
+
+    // The key has no search term, so a searched list is never stored under (or read from) it.
+    if (search && search.trim() !== '') return load();
+    return this.getFromCache(getHistoricalIPOsKey(filters, now), load, CacheTTL.HISTORICAL_IPOS);
   }
 
   /**

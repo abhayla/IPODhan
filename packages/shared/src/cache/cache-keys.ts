@@ -168,6 +168,19 @@ export function getGMPInvalidationKeys(ipoId: string): string[] {
 }
 
 /**
+ * Every reader cache that holds a LIST of IPO rows. A write to an `ipos` row can change the
+ * membership or the values of all of them, so they are cleared together. Before 2026-12-13 only the
+ * first two were cleared here, and a listing date written by the daily closed-row job left the
+ * history list (24 h) and the listings cache stale.
+ */
+export const IPO_LIST_CACHE_PATTERNS: readonly string[] = [
+  'ipo:list:*',
+  'ipo:search:*',
+  'ipos:history:*',
+  'ipo:listings:*',
+];
+
+/**
  * Generate cache key for historical IPOs with filters
  * Pattern: ipos:history:{day}:{year}:{sector}:{performance}:{sort}:{sortOrder}:{page}:{limit}
  *

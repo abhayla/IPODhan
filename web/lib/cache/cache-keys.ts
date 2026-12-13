@@ -270,13 +270,13 @@ export function historyCacheDay(now: Date = new Date()): string {
  */
 export function getHistoricalIPOsKey(
   filters: {
-  year?: string;
-  sector?: string;
-  performance?: string;
-  sort?: string;
-  sortOrder?: string;
-  page?: number;
-  limit?: number;
+    year?: string;
+    sector?: string;
+    performance?: string;
+    sort?: string;
+    sortOrder?: string;
+    page?: number;
+    limit?: number;
   },
   now: Date = new Date()
 ): string {
