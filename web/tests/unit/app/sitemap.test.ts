@@ -47,12 +47,12 @@ describe('sitemap', () => {
     vi.clearAllMocks();
     mockFindAll.mockResolvedValue({
       data: [
-        { slug: 'good-company-ltd', updatedAt: new Date('2025-01-01') },
-        { slug: 'ic-electricals-co-ltd', updatedAt: new Date('2024-01-01') }, // stale/duplicate row sharing a retired slug
+        { id: 'ipo-good', slug: 'good-company-ltd', updatedAt: new Date('2025-01-01') },
+        { id: 'ipo-stale', slug: 'ic-electricals-co-ltd', updatedAt: new Date('2024-01-01') }, // stale/duplicate row sharing a retired slug
       ],
     });
     mockSelect.mockReturnValue({
-      from: vi.fn().mockResolvedValue([{ oldSlug: 'ic-electricals-co-ltd' }]),
+      from: vi.fn().mockResolvedValue([{ oldSlug: 'ic-electricals-co-ltd', ipoId: 'ipo-canonical' }]),
     });
   });
 
@@ -63,6 +63,35 @@ describe('sitemap', () => {
     const urls = entries.map((e) => e.url);
     expect(urls.some((u) => u.includes('/ipos/ic-electricals-co-ltd'))).toBe(false);
     expect(urls.some((u) => u.includes('/ipos/good-company-ltd'))).toBe(true);
+  });
+
+  it('A29: keeps a live page whose own redirect row names its current slug', async () => {
+    // Staging 2026-12-14: gulf-lloyds-india-ltd and h-r-hygiene-products-ltd each had a
+    // DUPLICATE_MERGE redirect whose old_slug was the surviving row's own slug.
+    mockFindAll.mockResolvedValue({
+      data: [
+        { id: 'ipo-gulf', slug: 'gulf-lloyds-india-ltd', updatedAt: new Date('2026-12-01') },
+        { id: 'ipo-stale', slug: 'ic-electricals-co-ltd', updatedAt: new Date('2024-01-01') },
+      ],
+    });
+    mockSelect.mockReturnValue({
+      from: vi.fn().mockResolvedValue([
+        { oldSlug: 'gulf-lloyds-india-ltd', ipoId: 'ipo-gulf' },
+        { oldSlug: 'ic-electricals-co-ltd', ipoId: 'ipo-canonical' },
+      ]),
+    });
+
+    const sitemap = (await import('@/app/sitemap')).default;
+    const urls = (await sitemap()).map((e) => e.url);
+    expect(urls.some((u) => u.endsWith('/ipos/gulf-lloyds-india-ltd'))).toBe(true);
+    expect(urls.some((u) => u.includes('/ipos/ic-electricals-co-ltd'))).toBe(false);
+  });
+
+  it('A29: a redirect row with no target still retires the slug', async () => {
+    const { isRetiredSlug } = await import('@/app/sitemap');
+    expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map([['s', null]]))).toBe(true);
+    expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map([['s', 'a']]))).toBe(false);
+    expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map())).toBe(false);
   });
 
   it('F2: revalidates on the IPO-list cache cadence instead of only at build time', async () => {
