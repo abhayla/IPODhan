@@ -1,0 +1,123 @@
+name: Reference comparison guard (baseline)
+
+# OD-187 guard: the 400-day comparison of a slot against the reference list, compared with the
+# last accepted run of the same slot. Anything failing now that was not failing then is NEW and
+# fails the run, each item named (IPO and field). READ-ONLY: public API of the slot and the
+# reference list only; no database, no write to the site.
+#
+# Runs after every deploy (staging only; prod is checked by the nightly run or on demand), every night
+# (prod, then staging), and on demand. The first run of a slot needs accept_new=true.
+# The script is run from the release staging serves, so it is always main's copy.
+# State (last accepted run per slot) lives on the runner in $HOME/ipodhan-reference-diff.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose public site is compared'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      accept_new:
+        description: 'Accept this run as the new baseline even when it has NEW items (say why in the run notes)'
+        type: boolean
+        default: false
+      release_gate:
+        description: 'staging only: also fail when staging fails on an item the last stored prod run does not (OD-186 condition 1); run slot=prod first'
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: ['Deploy Linux (Migration M3)']
+    types: [completed]
+  schedule:
+    # 22:15 UTC = 03:45 IST, after the 00:00 IST data run and the 02:00 IST backup, outside deploy windows.
+    - cron: '15 22 * * *'
+
+concurrency:
+  group: reference-diff-guard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Reference comparison guard (${{ matrix.slot }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        slot: ${{ fromJSON(github.event_name == 'schedule' && '["prod","staging"]' || github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.slot) || '["staging"]') }}
+    steps:
+      - name: Compare the slot with the reference list and with its baseline
+        shell: bash
+        env:
+          SLOT: ${{ matrix.slot }}
+          ACCEPT_NEW: ${{ inputs.accept_new || false }}
+          RELEASE_GATE: ${{ inputs.release_gate || false }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            staging) BASE="https://staging.ipodhan.com" ;;
+            prod) BASE="https://ipodhan.com" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$ROOT/current-staging")"
+          SCRIPT="$RELEASE/scripts/audit-reference-diff.mjs"
+          [ -f "$SCRIPT" ] || { echo "REFUSED: $SCRIPT not found in the release staging serves"; exit 1; }
+          grep -q -- '--baseline' "$SCRIPT" || { echo "REFUSED: the release staging serves has no baseline support yet (deploy main to staging first)"; exit 1; }
+          STATE="$HOME/ipodhan-reference-diff"
+          mkdir -p "$STATE"
+          CURRENT="$STATE/$SLOT-current.json"
+          BASELINE="$STATE/$SLOT-baseline.json"
+          ARGS=(--base "$BASE" --since-days 400 --json "$CURRENT")
+          if [ -f "$BASELINE" ]; then
+            ARGS+=(--baseline "$BASELINE")
+          elif [ "$ACCEPT_NEW" = "true" ]; then
+            echo "No baseline for $SLOT: accept_new=true, so this run becomes the first baseline."
+          else
+            echo "REFUSED: no baseline for $SLOT in $STATE (first run, or the runner state was lost)."
+            echo "         Rerun with accept_new=true to accept the current state as the baseline."
+            exit 2
+          fi
+          if [ "$SLOT" = "staging" ] && [ "$RELEASE_GATE" = "true" ]; then
+            [ -f "$STATE/prod-current.json" ] || { echo "REFUSED: no prod run stored; run this workflow with slot=prod first"; exit 2; }
+            ARGS+=(--no-worse-than "$STATE/prod-current.json")
+          fi
+          echo "slot=$SLOT base=$BASE release=$RELEASE"
+          rm -f "$CURRENT"
+          LOG="$STATE/$SLOT-last.log"
+          node "$SCRIPT" "${ARGS[@]}" 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          # Exit codes of the script: 0 clean, 1 NEW against the baseline, 3 worse than prod, 4 both, 2 error.
+          case "$RC" in
+            0|1|3|4) ;;
+            *) echo "GUARD ERROR: the comparison did not finish (exit $RC); the baseline is kept"; exit 2 ;;
+          esac
+          [ -f "$CURRENT" ] || { echo "GUARD ERROR: the comparison wrote no result (exit $RC); the baseline is kept"; exit 2; }
+          BASELINE_NEW=0; WORSE=0
+          case "$RC" in 1) BASELINE_NEW=1 ;; 3) WORSE=1 ;; 4) BASELINE_NEW=1; WORSE=1 ;; esac
+          # accept_new forgives NEW items against the baseline only, never a worse-than-prod result.
+          if [ "$BASELINE_NEW" -eq 0 ] || [ "$ACCEPT_NEW" = "true" ]; then
+            cp "$CURRENT" "$BASELINE" || { echo "GUARD ERROR: could not store the baseline"; exit 2; }
+            cp "$CURRENT" "$STATE/$SLOT-accepted-$(date -u +%Y%m%dT%H%M%SZ).json" || true
+            find "$STATE" -name "$SLOT-accepted-*.json" -mtime +30 -delete || true
+            echo "Baseline for $SLOT is now this run."
+            BASELINE_NEW=0
+          else
+            echo "Baseline for $SLOT kept: fix the NEW items, or rerun with accept_new=true and a reason."
+          fi
+          FINAL=0
+          [ "$BASELINE_NEW" -eq 1 ] && FINAL=1
+          [ "$WORSE" -eq 1 ] && FINAL=3
+          {
+            echo "### Reference comparison guard: $SLOT"
+            echo "- exit: $FINAL (0 = nothing got worse, 1 = NEW items against the baseline, 3 = worse than prod)"
+            echo '```'
+            grep -E '^(Against |  (NEW|CHANGED|WORSE|NOT-COMPARED) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL)' "$LOG" | head -200 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$FINAL"
