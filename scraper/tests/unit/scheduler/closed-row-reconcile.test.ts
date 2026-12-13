@@ -15,6 +15,9 @@ vi.mock('../../../src/services/timetable-dates-pass.js', () => ({
 const sized = vi.fn();
 vi.mock('../../../src/services/issue-size-report82-pass.js', () => ({ runIssueSizePass: (...a: unknown[]) => sized(...a) }));
 
+const banded = vi.fn();
+vi.mock('../../../src/services/price-band-pass.js', () => ({ runPriceBandPass: (...a: unknown[]) => banded(...a) }));
+
 import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -22,10 +25,11 @@ const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/
 const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
-const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', logger, ...over });
+const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
+const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageGapMs: 0, logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
-  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
 
   it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
     pass.mockResolvedValue(linkResult());
@@ -114,5 +118,35 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const gate = src.indexOf('if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE)');
     expect(gate).toBeGreaterThan(0);
     expect(src.indexOf("'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE'")).toBeGreaterThan(gate);
+  });
+  it('step 4 runs the price band pass in apply mode with the caller, the page reader and the flag, and reports it', async () => {
+    pass.mockResolvedValue(linkResult());
+    banded.mockReset(); banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps({ recorrectListed: true }));
+    expect(banded).toHaveBeenCalledTimes(1);
+    expect(banded.mock.calls[0][0]).toMatchObject({ apply: true, records, caller: 'closed-row-reconcile', includeListed: true, today: '2026-12-13' });
+    expect(typeof banded.mock.calls[0][0].fetchDetailHtml).toBe('function');
+    expect(r).toMatchObject({ success: true, priceBand: { written: 1, pagesRead: 2, writtenSlugs: ['a-ltd'] } });
+  });
+
+  it('a failed price band write fails the run by slug and review verdicts are collected for the log', async () => {
+    pass.mockResolvedValue(linkResult());
+    logger.info.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    banded.mockImplementation(async (d: { onDecision: (row: { slug: string }, v: { field: string; verdict: string; reference: number }) => void }) => {
+      d.onDecision({ slug: 'b-ltd' }, { field: 'priceRangeMax', verdict: 'REVIEW_IMPLAUSIBLE', reference: 99 });
+      return bandResult({ failed: 1, failedSlugs: ['b-ltd'] });
+    });
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors).toContain('closed-row reconcile: price band write failed for b-ltd');
+    expect(JSON.stringify(logger.info.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
+  });
+  it('a price band pass that stopped on failed page reads fails the run and names the slugs and the unread count', async () => {
+    pass.mockResolvedValue(linkResult());
+    logger.info.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    banded.mockReset(); banded.mockResolvedValue(bandResult({ fetchAborted: true, fetchFailed: 3, fetchFailedSlugs: ['a-ltd', 'b-ltd', 'c-ltd'], unreadCandidates: 40 }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors.join(' ')).toContain('stopped after 3 failed page reads (a-ltd, b-ltd, c-ltd); 40 candidates unread');
   });
 });
