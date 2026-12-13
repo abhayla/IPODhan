@@ -82,13 +82,14 @@ async function applyRow(deps: IssueSizePassDeps, row: IssueSizePassRow, referenc
     )[0];
     const again = decideIssueSizeCatchUp({ stored: Number(cur.issueSize), source: fsNow?.source ?? null, lineage: fsNow?.lineage, hasPageId: true, reference, recorrect: true });
     if (again.verdict !== 'WRITE' || (fsNow?.source ?? null) !== row.source) return false;
-    assertNotHeld(await new IPORepository(tx as never, NO_CACHE).applyIssueSizeRepair(row.id, String(reference)), row.id);
+    assertNotHeld(await new IPORepository(tx, NO_CACHE).applyIssueSizeRepair(row.id, String(reference)), row.id);
+    // app-clock-ok: readAt is a lineage note, not an ordering timestamp
     const lineage = { tool: CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_REPORT_82', field: REPORT82_TOTAL_COL, pageId, readAt, replacedSource: row.source };
     if (row.source === 'ADMIN') {
       // A T-452 repair value is a tool's Chittorgarh figure filed at ADMIN rank; only that exact row is relabelled.
       const relabelled = await tx
         .update(tables.fieldSources)
-        .set({ source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE, previousValue: row.issueSize, previousSource: 'ADMIN', dataLineage: lineage, updatedAt: new Date(), updatedBy: deps.caller })
+        .set({ source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE, previousValue: row.issueSize, previousSource: 'ADMIN', dataLineage: lineage, updatedAt: sql`now()`, updatedBy: deps.caller })
         .where(sql`${tables.fieldSources.ipoId} = ${row.id} AND ${tables.fieldSources.tableName} = 'ipos' AND ${tables.fieldSources.fieldName} = 'issueSize'
           AND ${tables.fieldSources.rowKey} = '' AND ${tables.fieldSources.source} = 'ADMIN'
           AND ${tables.fieldSources.dataLineage}->>'note' LIKE ${T452_REPAIR_NOTE_PREFIX + '%'}
