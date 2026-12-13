@@ -139,7 +139,7 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const r = await runClosedRowReconcile(deps());
     expect(r.success).toBe(false);
     expect(r.errors).toContain('closed-row reconcile: price band write failed for b-ltd');
-    expect(JSON.stringify(logger.info.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
   });
   it('a price band pass that stopped on failed page reads fails the run and names the slugs and the unread count', async () => {
     pass.mockResolvedValue(linkResult());
