@@ -101,7 +101,7 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
   const empty: IssueTypeFillSummary = {
     candidates: 0, matched: 0, filled: 0, alreadySet: 0, unmatched: 0, rowsCreated: 0,
     blockedByAdmin: 0, reportAmbiguous: 0, duplicateResolved: 0, noReportDate: 0,
-    dateMismatch: 0, failed: 0,
+    dateMismatch: 0, dateUnknown: 0, failed: 0,
   };
 
   const records = await deps.fetchReport();

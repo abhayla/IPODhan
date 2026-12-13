@@ -1273,7 +1273,7 @@ async function runDueStepCycle(
     if (!result.abortedReason && result.matched > 0 && result.filled === 0 && result.alreadySet === 0) {
       reasons.push(
         `${result.matched} row(s) matched but NONE were written or already set ` +
-        `(dateMismatch=${result.dateMismatch}, blockedByAdmin=${result.blockedByAdmin})`
+        `(dateMismatch=${result.dateMismatch}, dateUnknown=${result.dateUnknown}, blockedByAdmin=${result.blockedByAdmin})`
       );
     }
     const splitReasons: string[] = [];
@@ -1287,7 +1287,7 @@ async function runDueStepCycle(
       splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
     }
     if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
-      splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
+      splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, dateUnknown=${split.dateUnknown}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
     }
     reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
     if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
