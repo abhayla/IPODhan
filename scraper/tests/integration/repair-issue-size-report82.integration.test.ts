@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import { sql } from 'drizzle-orm';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,13 +27,13 @@ const FIXTURES: Record<string, [string, number, string, object | null]> = {
   'od181-dup-a': ['918106', 111_000_000, 'CHITTORGARH', null],
   'od181-dup-b': ['918106', 111_000_000, 'CHITTORGARH', null],
 };
-const SLUGS = Object.keys(FIXTURES);
 const REPORT = [...new Set(Object.values(FIXTURES).map((f) => f[0]))].map((id) => ({
   Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">X Ltd.</a>`,
   [TOTAL_COL]: id === '918101' ? '414.00' : '47.24',
 }));
 
-let pool: Pool | null = null;
+let db: Awaited<ReturnType<typeof getTestDb>>;
+const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
 let ids: string[] = [];
 let reportFile = '';
 
@@ -48,35 +49,28 @@ function run(args: string[]) {
 }
 
 async function snapshot() {
-  const { rows } = await pool!.query(
-    `SELECT i.slug, i.issue_size::text AS size, fs.source::text AS src, fs.previous_source::text AS prev, fs.previous_value AS "prevValue",
+  const rows = await q(
+    sql`SELECT i.slug, i.issue_size::text AS size, fs.source::text AS src, fs.previous_source::text AS prev, fs.previous_value AS "prevValue",
             fs.data_lineage->>'tool' AS tool
        FROM ipos i JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'issueSize' AND fs.row_key = ''
-      WHERE i.slug = ANY($1::text[])`,
-    [SLUGS]
+      WHERE i.slug LIKE 'od181-%'`
   );
   return Object.fromEntries(rows.map((r) => [r.slug, r]));
 }
 
-const cleanup = () => pool!.query(`DELETE FROM ipos WHERE slug = ANY($1::text[])`, [SLUGS]);
+const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od181-%'`);
 
 describe.skipIf(!DATABASE_URL)('repair-issue-size-from-report82 (OD-181) on real Postgres', () => {
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    db = await getTestDb();
     await cleanup();
     for (const [slug, [pageId, size, source, lineage]] of Object.entries(FIXTURES)) {
-      const { rows } = await pool.query(
-        `INSERT INTO ipos (company_name, slug, status, offering_type, issue_size, verifier_url)
-         VALUES ($1, $1, 'LISTED', 'IPO', $2, $3) RETURNING id`,
-        [slug, size, `https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`]
-      );
-      await pool.query(
-        `INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, data_lineage)
-         VALUES ($1, 'ipos', 'issueSize', $2::scraper_source, 100, $3::jsonb)`,
-        [rows[0].id, source, lineage === null ? null : JSON.stringify(lineage)]
-      );
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, issue_size, verifier_url)
+        VALUES (${slug}, ${slug}, 'LISTED', 'IPO', ${size}, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`}) RETURNING id`);
+      await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, data_lineage)
+        VALUES (${rows[0].id}, 'ipos', 'issueSize', ${source}::scraper_source, 100, ${lineage === null ? null : JSON.stringify(lineage)}::jsonb)`);
       if (slug === 'od181-held') {
-        await pool.query(`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'issueSize', $1, true)`, [rows[0].id]);
+        await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'issueSize', ${rows[0].id}, true)`);
       }
       ids.push(rows[0].id);
     }
@@ -86,7 +80,7 @@ describe.skipIf(!DATABASE_URL)('repair-issue-size-from-report82 (OD-181) on real
 
   afterAll(async () => {
     await cleanup();
-    await pool?.end();
+    await cleanupTestDb();
   });
 
   it('a dry run prints each verdict and writes nothing', async () => {
