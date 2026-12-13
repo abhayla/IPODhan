@@ -55,7 +55,7 @@ import {
   getWakeBudgetMs,
 } from './services/document-cycle.js';
 import { raceWithTimeout, DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS } from './utils/race-with-timeout.js';
-import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan } from './scheduler/catch-up-cadence.js';
+import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import {
   isDiscoveryDue,
   isBiddingHoursIST,
@@ -736,9 +736,7 @@ async function runClosedIpoWake(): Promise<number> {
     const now = new Date();
     let lastRunAt: Date | null = null;
     try {
-      const raw = await redis.get(`catch-up-cadence:${CLOSED_IPO_JOB_CADENCE_KEY}`);
-      const ms = Number(raw);
-      if (raw && Number.isFinite(ms) && ms > 0) lastRunAt = new Date(ms);
+      lastRunAt = await readCatchUpCadenceLastRun(redis, CLOSED_IPO_JOB_CADENCE_KEY);
     } catch (error) {
       logger.warn(
         { error: error instanceof Error ? error.message : String(error) },
