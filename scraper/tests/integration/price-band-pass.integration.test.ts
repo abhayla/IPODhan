@@ -54,6 +54,12 @@ describe.skipIf(!process.env.DATABASE_URL)('daily price band pass (OD-187) on re
     expect((await band())['od184-own']).toEqual([100, 100]);
   });
 
+  it('stops reading after three failed page reads in a row, writes nothing and counts the rest as unread', async () => {
+    const r = await run({ apply: true, fetchDetailHtml: async () => { throw new Error('HTTP 403'); } });
+    expect(r).toMatchObject({ written: 0, fetchFailed: 3, fetchAborted: true, unreadCandidates: 1, pagesRead: 3 });
+    expect((await band())['od184-blank']).toEqual([null, null]);
+  });
+
   it('fills a blank, replaces Chittorgarh own figures again on a later day, keeps an exchange value', async () => {
     const r = await run();
     expect(r.writtenSlugs.sort()).toEqual(['od184-again', 'od184-blank', 'od184-own']);

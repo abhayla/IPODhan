@@ -159,5 +159,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const { rows: bandedRows, ...priceBand } = banded;
   deps.logger.info({ rows: bandedRows, ...priceBand, review }, 'Closed-row reconcile: price band pass complete');
   if (banded.failed > 0) errors.push(`closed-row reconcile: price band write failed for ${banded.failedSlugs.join(', ')}`);
+  // A page source that refused or failed is a result, not a quiet night: the run is reported failed so it retries.
+  if (banded.fetchAborted) errors.push(`closed-row reconcile: price band pass stopped after ${banded.fetchFailed} failed page reads (${banded.fetchFailedSlugs.join(', ')}); ${banded.unreadCandidates} candidates unread`);
+  if (banded.readCapReached) deps.logger.warn({ unreadCandidates: banded.unreadCandidates }, 'Closed-row reconcile: price band read cap reached; the rest are read on the next runs');
   return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand };
 }

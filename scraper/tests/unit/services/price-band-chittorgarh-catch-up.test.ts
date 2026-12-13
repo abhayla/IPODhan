@@ -8,6 +8,7 @@ import {
   decidePriceBandCatchUp,
   extractPriceBandFromDetailHtml,
   isPriceBandCandidate,
+  priceBandNeedRank,
   type PriceBandInput,
   type PriceFieldInput,
 } from '../../../src/services/price-band-chittorgarh-catch-up.js';
@@ -64,7 +65,7 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
     }
   });
   it('keeps a stored cap that already equals the page cap when the list prints a lower final price', () => {
-    expect(verdicts(input({ listPrice: 110, min: own(104), max: own(111), page: { kind: 'BAND', min: 104, max: 111 } })))
+    expect(verdicts(input({ listPrice: 103, min: own(104), max: own(111), page: { kind: 'BAND', min: 104, max: 111 } })))
       .toEqual(['priceRangeMin:NOOP_SAME:104', 'priceRangeMax:NOOP_SAME:111']);
   });
   it('keeps every value that is not Chittorgarh\'s alone', () => {
@@ -135,6 +136,7 @@ describe('isPriceBandCandidate', () => {
     expect(c({ min: own(227), max: own(227), listPrice: 227 })).toBe(true);
     expect(c({ min: own(227), max: own(230), listPrice: 239 })).toBe(true);
     expect(c({ min: own(227), max: own(239), listPrice: 239 })).toBe(false);
+    expect(c({ min: own(227), max: own(239), listPrice: 233 })).toBe(false);
     expect(c({ min: own(227), max: own(239), listPrice: null })).toBe(false);
     expect(c({ issueType: 'FIXED_PRICE', min: own(203), max: own(203), listPrice: 203 })).toBe(false);
   });
@@ -146,5 +148,28 @@ describe('collectListPriceByPageId', () => {
   it('takes the last price of a cell and gives null when two rows of one page disagree', () => {
     const m = collectListPriceByPageId([row('1', '239.00'), row('2', '120.00 to 125.00'), row('3', '50.00'), row('3', '55.00'), row('4', '')], pageIdOf);
     expect([m.get('1'), m.get('2'), m.get('3'), m.get('4')]).toEqual([239, 125, null, null]);
+  });
+});
+
+describe('daily job inputs (OD-187)', () => {
+  const page: PriceBandInput['page'] = { kind: 'BAND', min: 227, max: 239 };
+  it('recorrect lets a Chittorgarh figure the one-time tool already corrected be corrected again; the tool still freezes', () => {
+    const lineage = { tool: 'repair-price-band-from-chittorgarh-detail' };
+    const base = { page, min: own(227), max: own(230, { lineage }) };
+    expect(decidePriceBandCatchUp(input(base))[1].verdict).toBe('ALREADY_CAUGHT_UP');
+    expect(decidePriceBandCatchUp(input({ ...base, recorrect: true }))[1].verdict).toBe('WRITE');
+  });
+  it('recorrect never lets a website replace an exchange value', () => {
+    const d = decidePriceBandCatchUp(input({ page, recorrect: true, min: own(227, { source: 'NSE' }), max: own(230, { source: 'NSE' }) }));
+    expect(d.map((x) => x.verdict)).toEqual(['NOOP_SAME', 'KEEP_EXCHANGE']);
+  });
+  it('a written end beside a kept end that disagrees with the page goes to review (no mixed band)', () => {
+    const d = decidePriceBandCatchUp(input({ page: { kind: 'BAND', min: 100, max: 110 }, min: own(105, { source: 'BSE' }), max: own(108) }));
+    expect(d.map((x) => x.verdict)).toEqual(['KEEP_EXCHANGE', 'REVIEW_IMPLAUSIBLE']);
+  });
+  it('orders blanks before collapsed bands before list mismatches', () => {
+    expect(priceBandNeedRank(input({ min: own(null), max: own(null) }))).toBe(0);
+    expect(priceBandNeedRank(input({ min: own(227), max: own(227) }))).toBe(1);
+    expect(priceBandNeedRank(input({ min: own(227), max: own(230), listPrice: 239 }))).toBe(2);
   });
 });

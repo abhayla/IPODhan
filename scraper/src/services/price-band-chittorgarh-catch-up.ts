@@ -103,7 +103,16 @@ export interface PriceDecision { field: PriceField; verdict: PriceVerdict; reaso
 export function isPriceBandCandidate(input: Pick<PriceBandInput, 'issueType' | 'listPrice' | 'min' | 'max'>): boolean {
   if (input.min.stored === null || input.max.stored === null) return true;
   if (input.issueType !== 'FIXED_PRICE' && input.min.stored === input.max.stored) return true;
-  return input.listPrice !== null && input.listPrice !== input.max.stored;
+  // The list prints the FINAL price, which for a book-built issue may sit anywhere inside the band. Only a price
+  // outside the stored band says the stored band is wrong; one inside it is consistent and needs no page read.
+  return input.listPrice !== null && (input.listPrice < input.min.stored || input.listPrice > input.max.stored);
+}
+
+/** Why a row is read, most urgent first; the pass reads in this order so a read cap never starves the blanks. */
+export function priceBandNeedRank(input: Pick<PriceBandInput, 'issueType' | 'listPrice' | 'min' | 'max'>): number {
+  if (input.min.stored === null || input.max.stored === null) return 0;
+  if (input.issueType !== 'FIXED_PRICE' && input.min.stored === input.max.stored) return 1;
+  return 2;
 }
 
 const toolOf = (lineage: unknown) =>
@@ -181,6 +190,11 @@ export function decidePriceBandCatchUp(input: PriceBandInput): PriceDecision[] {
   if (min === null || max === null) problem = 'one end of the band would stay blank';
   else if (min > max) problem = `floor ${min} would sit above cap ${max}`;
   else if (max > min * MAX_CAP_TO_FLOOR) problem = `band ${min} to ${max} would be wider than ${MAX_CAP_TO_FLOOR} times the floor`;
+  // A written end beside a KEPT end that disagrees with the page would leave a band neither source states.
+  const keptDisagrees = [[out[0], input.min, refMin], [out[1], input.max, refMax]].some(
+    ([d, f, ref]) => !isWrite(d as PriceDecision) && (d as PriceDecision).verdict !== 'NOOP_SAME' && (f as PriceFieldInput).stored !== ref
+  );
+  if (!problem && keptDisagrees) problem = 'the page disagrees with an end that is kept';
   if (!problem) return out;
   return out.map((d) => (isWrite(d) ? { ...d, verdict: 'REVIEW_IMPLAUSIBLE' as const, reason: `${problem}; left for review` } : d));
 }

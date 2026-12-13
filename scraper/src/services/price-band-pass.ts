@@ -22,7 +22,7 @@ import logger from '../utils/logger.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
 import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
 import {
-  PRICE_BAND_CATCH_UP_TOOL, collectListPriceByPageId, decidePriceBandCatchUp, extractPriceBandFromDetailHtml, isPriceBandCandidate,
+  PRICE_BAND_CATCH_UP_TOOL, collectListPriceByPageId, decidePriceBandCatchUp, extractPriceBandFromDetailHtml, isPriceBandCandidate, priceBandNeedRank,
   type PageBand, type PriceBandInput, type PriceDecision,
 } from './price-band-chittorgarh-catch-up.js';
 
@@ -33,6 +33,8 @@ const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 /** The detail page is Chittorgarh's own statement; the same trust as its list. */
 const DETAIL_CONFIDENCE = 60;
 export const MAX_PAGE_READS = 60;
+/** After this many page reads fail in a row the pass stops reading: the source is refusing or down. */
+export const MAX_CONSECUTIVE_FETCH_FAILURES = 3;
 const PAGE_READ_GAP_MS = 1500;
 const isWrite = (d: PriceDecision) => d.verdict === 'WRITE' || d.verdict === 'FILL';
 
@@ -60,7 +62,8 @@ export interface PriceBandPassDeps {
 }
 export interface PriceBandPassResult {
   rows: number; counts: Record<string, number>; pagesRead: number; written: number; writtenSlugs: string[];
-  changedSinceRead: number; failed: number; failedSlugs: string[]; readCapReached: boolean;
+  changedSinceRead: number; failed: number; failedSlugs: string[]; readCapReached: boolean; unreadCandidates: number;
+  fetchFailed: number; fetchFailedSlugs: string[]; fetchAborted: boolean;
 }
 
 const provenanceJoin = (alias: string, field: string) => sql.raw(
@@ -149,19 +152,44 @@ export async function runPriceBandPass(deps: PriceBandPassDeps): Promise<PriceBa
   const rows = await loadRows(deps.db, deps.today, deps.includeListed);
   // app-clock-ok: a lineage note of when the list was read, never ordered against a database time
   const readAt = new Date().toISOString();
-  const out: PriceBandPassResult = { rows: rows.length, counts: {}, pagesRead: 0, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false };
-  for (const row of rows) {
+  const out: PriceBandPassResult = {
+    rows: rows.length, counts: {}, pagesRead: 0, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [],
+    readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false,
+  };
+  // Most urgent first (blank, then collapsed, then list mismatch); inside a tier the start moves by one row a day,
+  // so a read cap cannot pin the same slice of rows every night.
+  const dayNumber = Math.floor(Date.parse(`${deps.today}T00:00:00Z`) / 86_400_000);
+  const rankOf = (r: PriceBandPassRow) => priceBandNeedRank(inputOf(r, null, false, undefined));
+  const tiers = new Map<number, PriceBandPassRow[]>();
+  for (const r of rows) {
+    const list = tiers.get(rankOf(r)) ?? [];
+    list.push(r);
+    tiers.set(rankOf(r), list);
+  }
+  const ordered = [...tiers.keys()].sort((a, b) => a - b).flatMap((k) => {
+    const list = tiers.get(k) as PriceBandPassRow[];
+    const shift = list.length > 0 ? dayNumber % list.length : 0;
+    return [...list.slice(shift), ...list.slice(0, shift)];
+  });
+  let consecutiveFailures = 0;
+  for (const row of ordered) {
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const listPrice = pageId ? prices.get(pageId) ?? null : null;
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;
     let page: PriceBandInput['page'];
     if (pageId && !duplicate && isPriceBandCandidate(inputOf(row, listPrice, duplicate, undefined))) {
-      if (out.pagesRead >= MAX_PAGE_READS) { out.readCapReached = true; continue; }
+      if (out.pagesRead >= MAX_PAGE_READS) { out.readCapReached = true; out.unreadCandidates++; continue; }
+      if (out.fetchAborted) { out.unreadCandidates++; continue; }
       if (out.pagesRead > 0) await sleep(deps.pageGapMs ?? PAGE_READ_GAP_MS);
       out.pagesRead++;
       try {
         page = extractPriceBandFromDetailHtml(await deps.fetchDetailHtml(String(row.verifierUrl)));
+        consecutiveFailures = 0;
       } catch (e) {
+        consecutiveFailures++;
+        out.fetchFailed++;
+        out.fetchFailedSlugs.push(row.slug);
+        if (consecutiveFailures >= MAX_CONSECUTIVE_FETCH_FAILURES) out.fetchAborted = true;
         logger.warn({ slug: row.slug, ipoId: row.id, pageId, source: 'CHITTORGARH', error: e instanceof Error ? e.message : String(e) }, 'Price band pass: detail page read failed');
         page = 'FETCH_FAILED';
       }

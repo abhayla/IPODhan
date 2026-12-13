@@ -25,7 +25,7 @@ const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/
 const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
-const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, ...over });
+const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
 const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageGapMs: 0, logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
@@ -140,5 +140,13 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(r.success).toBe(false);
     expect(r.errors).toContain('closed-row reconcile: price band write failed for b-ltd');
     expect(JSON.stringify(logger.info.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
+  });
+  it('a price band pass that stopped on failed page reads fails the run and names the slugs and the unread count', async () => {
+    pass.mockResolvedValue(linkResult());
+    logger.info.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    banded.mockReset(); banded.mockResolvedValue(bandResult({ fetchAborted: true, fetchFailed: 3, fetchFailedSlugs: ['a-ltd', 'b-ltd', 'c-ltd'], unreadCandidates: 40 }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors.join(' ')).toContain('stopped after 3 failed page reads (a-ltd, b-ltd, c-ltd); 40 candidates unread');
   });
 });
