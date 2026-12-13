@@ -204,59 +204,91 @@ export function summarize(results) {
 }
 
 /**
- * Every failing statement of a report as a stable identity: one per missing IPO, per differing or
- * blank field of an IPO, per unread detail, per broken invariant. Values are left out of the key, so
- * a difference that changes its numbers is still the same open item.
+ * Every failing statement of a report under a stable identity: one per missing IPO, per differing or
+ * blank field of an IPO, per unread detail, per broken invariant. The IPO is identified by the
+ * reference's own slug (a display name can be reworded, and two issues can share one); the value is
+ * kept beside the key, never in it, so a difference that changes its numbers is the same open item.
  */
-export function failureKeys(report) {
-  const keys = new Set();
-  const summary = report?.summary ?? {};
-  for (const name of summary.missingOnSite ?? []) keys.add(`missing | ${name}`);
-  for (const d of summary.detailReadFailed ?? []) keys.add(`unread | ${d.name}`);
-  for (const [field, s] of Object.entries(summary.byField ?? {})) {
-    for (const d of s.differ ?? []) keys.add(`${field} differ | ${d.name}`);
-    for (const d of s.blank_on_site ?? []) keys.add(`${field} blank | ${d.name}`);
+export function failureItems(report) {
+  const items = new Map();
+  for (const r of report?.results ?? []) {
+    const id = r.refSlug ?? r.name;
+    if (!r.siteSlug) items.set(`missing | ${id}`, { label: r.name });
+    if (r.detailError) items.set(`unread | ${id}`, { label: r.name });
+    for (const f of r.fields ?? []) {
+      if (f.verdict === 'differ') items.set(`${f.field} differ | ${id}`, { label: r.name, reference: f.reference, site: f.site });
+      else if (f.verdict === 'blank_on_site') items.set(`${f.field} blank | ${id}`, { label: r.name, reference: f.reference, site: null });
+    }
   }
-  for (const v of report?.invariants ?? []) keys.add(`invariant ${v.check} | ${v.slug}`);
-  return keys;
+  for (const v of report?.invariants ?? []) {
+    // The duplicate check names whichever row the list returned second; the page is the identity.
+    const page = v.check === 'duplicate_reference_page' ? /page (\d+)/.exec(String(v.detail ?? ''))?.[1] : null;
+    items.set(`invariant ${v.check} | ${page ? `page ${page}` : v.slug}`, { label: v.slug });
+  }
+  return items;
 }
 
-/** NEW / GONE / SAME against the last accepted run of the same slot (signal-ownership R3, OD-187). */
+const comparedIds = (report) => new Set((report?.results ?? []).map((r) => r.refSlug ?? r.name));
+const ipoOf = (key) => key.slice(key.indexOf(' | ') + 3);
+
+/**
+ * NEW / GONE / SAME against the last accepted run of the same slot (signal-ownership R3, OD-187).
+ * GONE is split: `fixed` (the IPO is still compared and no longer fails) and `notCompared` (the IPO
+ * left the comparison, which is not a fix). `changed` = still failing against the same reference
+ * value, but the site value moved.
+ */
 export function diffAgainstBaseline(current, baseline) {
-  const now = failureKeys(current);
-  const before = failureKeys(baseline);
+  const now = failureItems(current);
+  const before = failureItems(baseline);
+  const stillCompared = comparedIds(current);
+  const gone = [...before.keys()].filter((k) => !now.has(k)).sort();
+  const changed = [];
+  for (const [k, v] of now) {
+    const b = before.get(k);
+    if (b && 'site' in v && String(b.reference) === String(v.reference) && String(b.site) !== String(v.site)) changed.push(`${k}: site value was ${b.site}, now ${v.site}`);
+  }
   return {
-    added: [...now].filter((k) => !before.has(k)).sort(),
-    gone: [...before].filter((k) => !now.has(k)).sort(),
-    same: [...now].filter((k) => before.has(k)).length,
+    added: [...now.keys()].filter((k) => !before.has(k)).sort(),
+    fixed: gone.filter((k) => k.startsWith('invariant ') || stillCompared.has(ipoOf(k))),
+    notCompared: gone.filter((k) => !k.startsWith('invariant ') && !stillCompared.has(ipoOf(k))),
+    changed: changed.sort(),
+    same: [...now.keys()].filter((k) => before.has(k)).length,
   };
 }
 
-/** Count of failing statements per group: `missing`, `unread`, `invariants`, and each compared field. */
-export function failureCounts(report) {
-  const counts = {};
-  for (const key of failureKeys(report)) {
-    const head = key.split(' | ')[0];
-    const group = head.startsWith('invariant ') ? 'invariants' : head.replace(/ (differ|blank)$/, '');
-    counts[group] = (counts[group] ?? 0) + 1;
+/** Rows read on each side; a run that read far fewer than the accepted one compared less, it did not fix more. */
+export function coverageShrank(current, baseline) {
+  const out = [];
+  const pairs = [['referenceRows', 0.9], ['siteRows', 0.95]];
+  for (const [name, floor] of pairs) {
+    const was = baseline?.coverage?.[name];
+    const is = current?.coverage?.[name];
+    if (typeof was === 'number' && was > 0 && (typeof is !== 'number' || is < was * floor)) out.push(`${name}: ${is ?? 'unread'} now, ${was} in the accepted run`);
   }
-  return counts;
+  return out;
 }
 
 /**
- * OD-186 condition 1: the candidate slot is no worse than the other slot. A group is worse when it
- * holds more failing statements; an invariant is worse when the other slot does not break it too.
+ * OD-186 condition 1, by identity: every item that fails on the candidate slot and does not fail on
+ * the other. A field of an IPO the other slot does not have at all is not counted against the
+ * candidate (having the IPO with one wrong field is not worse than not having it).
  */
 export function worseThan(candidate, other) {
-  const mine = failureCounts(candidate);
-  const theirs = failureCounts(other);
+  const theirs = failureItems(other);
   const worse = [];
-  for (const [group, n] of Object.entries(mine)) {
-    if (group !== 'invariants' && n > (theirs[group] ?? 0)) worse.push(`${group}: ${n} here, ${theirs[group] ?? 0} there`);
-  }
-  const theirInvariants = failureKeys(other);
-  for (const key of failureKeys(candidate)) {
-    if (key.startsWith('invariant ') && !theirInvariants.has(key)) worse.push(`${key}: broken here, not there`);
+  for (const [key, v] of failureItems(candidate)) {
+    if (theirs.has(key)) continue;
+    const isField = !key.startsWith('invariant ') && !key.startsWith('missing | ');
+    if (isField && theirs.has(`missing | ${ipoOf(key)}`)) continue;
+    if (isField && !comparedIds(other).has(ipoOf(key))) continue;
+    worse.push(`${key} (${v.label})`);
   }
   return worse.sort();
+}
+
+/** Exit code of the guard: 0 clean, 1 NEW against the baseline, 3 worse than the other slot, 4 both. */
+export function guardExitCode({ baselineNew, worse }) {
+  if (baselineNew > 0 && worse > 0) return 4;
+  if (baselineNew > 0) return 1;
+  return worse > 0 ? 3 : 0;
 }

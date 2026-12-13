@@ -7,16 +7,17 @@
 //   --gate   exit 1 when an IPO is missing, a value differs, a value the reference states is
 //            blank on the site, a detail read failed, or a whole-site invariant is broken
 //   --baseline <json>        compare with the last accepted run of the SAME slot; print NEW / GONE /
-//                            SAME by IPO and field, exit 1 when anything is NEW (OD-187 guard)
+//                            SAME by IPO and field, exit 1 when anything is NEW (OD-187 guard);
+//                            exit 2 when this run read far fewer rows than the accepted one
 //   --no-worse-than <json>   compare with a run of ANOTHER slot (staging against production); exit 1
-//                            when a field holds more failures or breaks an invariant the other does not
-//                            (OD-186 condition 1)
+//                            when an item fails here that does not fail there
+//                            (OD-186 condition 1); exit 3 (4 when the baseline also has NEW items)
 //
 // GMP is never read (OD-172). Needs outbound access to webnodejs.chittorgarh.com; behind a
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, worseThan } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -117,7 +118,7 @@ async function main() {
 
   const summary = summarize(results);
   const version = await getJson(`${base}/api/version`).catch(() => null);
-  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, summary, invariants, results };
+  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, results };
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(report, null, 2));
 
   console.log(`Reference diff: Chittorgarh report 82 vs ${base} (sha ${report.sha ?? 'unread'}), IPOs opened since ${cutoff} or upcoming`);
@@ -136,35 +137,41 @@ async function main() {
   for (const d of summary.detailReadFailed) console.log(`  FAILED ${d.name} (${d.slug}): ${d.cause}`);
   console.log(`\nWhole-site invariants broken (${invariants.length}):`);
   for (const v of invariants) console.log(`  ${v.check} ${v.slug}: ${v.detail}`);
-  let guardFailed = false;
+  let baselineNew = 0;
+  let worseCount = 0;
   const baselinePath = arg('baseline', null);
   if (baselinePath) {
-    const d = diffAgainstBaseline(report, JSON.parse(readFileSync(baselinePath, 'utf8')));
-    console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.gone.length} GONE, ${d.same} SAME`);
-    for (const k of d.added) console.log(`  NEW  ${k}`);
-    for (const k of d.gone) console.log(`  GONE ${k}`);
-    if (d.added.length > 0) {
-      console.error(`BASELINE FAIL: ${d.added.length} failing item(s) were not in the last accepted run (each named above)`);
-      guardFailed = true;
+    const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+    const shrank = coverageShrank(report, baseline);
+    if (shrank.length > 0) {
+      console.error(`\nCOVERAGE FAIL: this run compared less than the accepted run, so it proves nothing (${shrank.join('; ')})`);
+      process.exit(2);
     }
+    const d = diffAgainstBaseline(report, baseline);
+    console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.fixed.length} FIXED, ${d.notCompared.length} no longer compared, ${d.changed.length} CHANGED, ${d.same} SAME`);
+    for (const k of d.added) console.log(`  NEW  ${k}`);
+    for (const k of d.changed) console.log(`  CHANGED ${k}`);
+    for (const k of d.fixed) console.log(`  FIXED ${k}`);
+    for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
+    baselineNew = d.added.length;
+    if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) were not in the last accepted run (each named above)`);
   }
   const otherPath = arg('no-worse-than', null);
   if (otherPath) {
     const other = JSON.parse(readFileSync(otherPath, 'utf8'));
     const worse = worseThan(report, other);
-    console.log(`\nAgainst ${other.base ?? otherPath} (measured ${other.measuredAt ?? 'unknown'}): ${worse.length} group(s) worse`);
+    console.log(`\nAgainst ${other.base ?? otherPath} (measured ${other.measuredAt ?? 'unknown'}): ${worse.length} item(s) worse`);
     for (const w of worse) console.log(`  WORSE ${w}`);
-    if (worse.length > 0) {
-      console.error(`NO-WORSE FAIL: ${base} is worse than ${other.base ?? otherPath} on ${worse.length} group(s) (each named above)`);
-      guardFailed = true;
-    }
+    worseCount = worse.length;
+    if (worseCount > 0) console.error(`NO-WORSE FAIL: ${base} fails on ${worseCount} item(s) that ${other.base ?? otherPath} does not (each named above)`);
   }
   const failures = summary.missingOnSite.length + differing + blank + summary.detailReadFailed.length + invariants.length;
   if (gate && failures > 0) {
     console.error(`\nGATE FAIL: ${summary.missingOnSite.length} missing, ${differing} differing, ${blank} blank on site, ${summary.detailReadFailed.length} unread, ${invariants.length} invariants broken (each named above)`);
     process.exit(1);
   }
-  if (guardFailed) process.exit(1);
+  const code = guardExitCode({ baselineNew, worse: worseCount });
+  if (code !== 0) process.exit(code);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
