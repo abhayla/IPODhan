@@ -59,6 +59,8 @@ jobs:
           RELEASE_GATE: ${{ inputs.release_gate || false }}
           ROOT: /var/www/ipodhan
         run: |
+          # GitHub starts bash with -e; the script's exit code is read below, so -e is switched off.
+          set +e
           set -uo pipefail
           case "$SLOT" in
             staging) BASE="https://staging.ipodhan.com" ;;
