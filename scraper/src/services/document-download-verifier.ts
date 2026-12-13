@@ -53,8 +53,6 @@ export function getMaxDocumentBytes(env: NodeJS.ProcessEnv = process.env): numbe
 }
 
 
-/** Fuzzy threshold for the cover-page company-name check (matrix §3 step 4). */
-export const COVER_NAME_MIN_TOKEN_RATIO = 0.6;
 
 export type VerifyFailureReason =
   | 'http_error'
@@ -244,37 +242,42 @@ export function isAcceptableContentType(contentType: string | null | undefined):
   );
 }
 
-/** Alphanumeric word tokens, lower-cased, with legal-suffix noise removed. */
-function nameTokens(name: string): string[] {
-  const STOP = new Set([
-    'limited', 'ltd', 'private', 'pvt', 'the', 'and', 'of', 'company', 'co', 'india',
-  ]);
-  return String(name || '')
+/** Corporate-form words a cover may print differently from the stored name ("Pvt Ltd" / "Private Limited"). */
+const FORM_WORDS = new Set(['limited', 'ltd', 'private', 'pvt', 'public']);
+
+/** Below this folded length a substring match proves nothing ("om" sits inside any "company"), so the check does not judge. */
+const MIN_FOLDED_NAME_LENGTH = 6;
+
+/**
+ * A company name folded for a cover match: lower-case, "&" read as "and", every non-alphanumeric
+ * character and all spacing removed, corporate-form words and a leading "the" dropped. Spacing is
+ * removed because a scanned or oddly-kerned text layer breaks a name across spaces and lines.
+ */
+function foldCoverName(name: string, dropForm: boolean): string {
+  const words = String(name || '')
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 2 && !STOP.has(t));
+    .replace(/&/g, ' and ')
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w !== '');
+  if (dropForm && words[0] === 'the') words.shift();
+  return words.filter((w) => !(dropForm && FORM_WORDS.has(w))).join('');
 }
 
 /**
- * Matrix §3 step 4 — does the cover plausibly name this company?
+ * Matrix §3 step 4 (OD-177 as amended by OD-196) - does the cover print this company's name?
  *
- * Deliberately token-overlap rather than an exact string match: a PDF text layer
- * extracted from a scanned or oddly-kerned cover breaks the name across spaces
- * and line breaks, so an exact match would reject good documents. Requiring
- * MOST significant tokens to appear still rejects another company's filing,
- * which is the failure being guarded (F8).
+ * EXACT after folding: the stored name, minus corporate-form words, must appear whole in the cover
+ * text. It was a 60% token overlap, so a cover naming a near-twin ("Shree Ram Industries" for
+ * "Shree Ram Infra Industries", 3 of 4 words) passed for any document with no printed CIN. Folding
+ * removes only spacing, case, punctuation and form words, so a good cover whose text layer breaks
+ * the name across lines still matches.
  *
- * A company name with no significant tokens left (e.g. "The India Company")
- * returns TRUE — refusing to judge is correct there; a false reject would drop
- * a legitimate filing on a technicality.
+ * A name with nothing left after folding returns TRUE: refusing to judge is correct there.
  */
 export function coverNamesCompany(coverText: string, companyName: string): boolean {
-  const wanted = nameTokens(companyName);
-  if (wanted.length === 0) return true;
-  const haystack = String(coverText || '').toLowerCase();
-  const hits = wanted.filter((t) => haystack.includes(t)).length;
-  return hits / wanted.length >= COVER_NAME_MIN_TOKEN_RATIO;
+  const wanted = foldCoverName(companyName, true);
+  if (wanted.length < MIN_FOLDED_NAME_LENGTH) return true;
+  return foldCoverName(coverText, true).includes(wanted);
 }
 
 /**

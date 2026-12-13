@@ -256,9 +256,24 @@ describe('verifier predicates', () => {
     expect(isAcceptableContentType(null)).toBe(false);
   });
 
-  it('coverNamesCompany refuses to judge when the name has no significant tokens', () => {
-    // "The India Company" is all stop-words; a false reject would drop a good file.
-    expect(coverNamesCompany('anything at all', 'The India Company Limited')).toBe(true);
+  it('coverNamesCompany refuses to judge when the name is only corporate-form words', () => {
+    expect(coverNamesCompany('anything at all', 'The Private Limited')).toBe(true);
+  });
+
+  it('coverNamesCompany is exact: a similar company with most words shared is refused (OD-196)', () => {
+    expect(coverNamesCompany('RED HERRING PROSPECTUS\nShree Ram Industries Limited', 'Shree Ram Infra Industries Limited')).toBe(false);
+    expect(coverNamesCompany('Skyways Air Services Limited', 'Skyways Air Services Private Limited')).toBe(true);
+  });
+
+  it('coverNamesCompany tolerates a form word inside the name and does not judge a very short name', () => {
+    expect(coverNamesCompany('XYZ PUBLIC SERVICES LIMITED', 'Xyz Public Services Ltd')).toBe(true);
+    expect(coverNamesCompany('Some Other Company', 'Om Ltd')).toBe(true);
+  });
+
+  it('coverNamesCompany survives spacing, line breaks, case, "&" and punctuation in the text layer', () => {
+    expect(coverNamesCompany('SKY WAYS AIR\nSERVICES  LTD.', 'Skyways Air Services Limited')).toBe(true);
+    expect(coverNamesCompany('Tata & Sons Pvt. Ltd.', 'Tata and Sons Limited')).toBe(true);
+    expect(coverNamesCompany('Madhur Knit Crafts Limited', 'Skyways Air Services Limited')).toBe(false);
   });
 });
 

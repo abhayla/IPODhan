@@ -55,6 +55,28 @@ describe('dedupe-ipo-intermediaries planDedupe', () => {
     expect(plan.groups).toHaveLength(1);
   });
 
+  it('a sole phone or email held only by the row that would be deleted is carried onto the survivor (OD-196)', () => {
+    const plan = planDedupe([
+      row({ id: '31f52360', name: 'Axis Capital' , phone: '022-1234', email: 'ipo@axis.in' }),
+      row({ id: '8476dd01', name: 'Axis Capital Limited' }),
+    ]);
+    expect(plan.groups[0]!.keep.id).toBe('8476dd01');
+    expect(plan.groups[0]!.carry).toEqual({ phone: '022-1234', email: 'ipo@axis.in' });
+    const ledger = ledgerChanges(plan, new Set(['31f52360']));
+    expect(ledger.filter((c) => c.field === 'phone' || c.field === 'email').map((c) => [c.rowKey, c.field, c.after])).toEqual([
+      ['8476dd01', 'phone', '022-1234'],
+      ['8476dd01', 'email', 'ipo@axis.in'],
+    ]);
+  });
+
+  it('a field the survivor already holds is never overwritten by a victim', () => {
+    const plan = planDedupe([
+      row({ id: '1', name: 'Axis Capital Limited', phone: '1' }),
+      row({ id: '2', name: 'Axis Capital', phone: '1', email: 'x@y.in' }),
+    ]);
+    expect(plan.groups[0]!.carry).toEqual({ email: 'x@y.in' });
+  });
+
   it('three rows in one group delete two; ledger lists only deleted ids when applying', () => {
     const plan = planDedupe([row({ id: '1' }), row({ id: '2' }), row({ id: '3' })]);
     expect(plan.groups[0]!.victims).toHaveLength(2);
