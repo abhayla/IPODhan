@@ -20,6 +20,10 @@ import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
 export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
 const IST_OFFSET_MS = 330 * 60_000;
+/** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
+const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
+/** Longest list of slugs put into one owner alert. */
+const MAX_REVIEW_IN_ALERT = 25;
 
 export interface ClosedRowReconcileDeps {
   db: NodePgDatabase<typeof schema>;
@@ -36,6 +40,8 @@ export interface ClosedRowReconcileDeps {
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between detail page reads (tests pass 0). */
   pageGapMs?: number;
+  /** Announces the review list once per run (the Notifier in the scraper). Optional so tests need none. */
+  notifyReview?: (title: string, body: string, dedupeKey: string) => void;
   logger: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
 
@@ -46,6 +52,8 @@ export interface ClosedRowReconcileResult {
   dates?: Pick<DatesPassResult, 'counts' | 'written' | 'writtenSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
+  /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
+  review?: string[];
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -54,12 +62,17 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     return { success: false, errors: [`closed-row reconcile: report 82 returned ${records.length} rows (floor ${deps.minReportRows}); nothing judged against a short list`] };
   }
   const errors: string[] = [];
+  // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
+  const review: string[] = [];
   const link = await runPageLinkPass({
     db: deps.db,
     redis: deps.redis,
     records,
     apply: true,
     boundBy: CLOSED_ROW_RECONCILE_JOB,
+    onDecision: (d) => {
+      if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
+    },
     onError: (d, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
       deps.logger.error(
@@ -74,7 +87,6 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
-  const review: string[] = [];
   const dated = await runTimetableDatesPass({
     db: deps.db,
     redis: deps.redis,
@@ -162,5 +174,14 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // A page source that refused or failed is a result, not a quiet night: the run is reported failed so it retries.
   if (banded.fetchAborted) errors.push(`closed-row reconcile: price band pass stopped after ${banded.fetchFailed} failed page reads (${banded.fetchFailedSlugs.join(', ')}); ${banded.unreadCandidates} candidates unread`);
   if (banded.readCapReached) deps.logger.warn({ unreadCandidates: banded.unreadCandidates }, 'Closed-row reconcile: price band read cap reached; the rest are read on the next runs');
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand };
+  if (review.length > 0) {
+    const shown = review.slice(0, MAX_REVIEW_IN_ALERT).join('\n');
+    deps.logger.warn({ reviewCount: review.length, review }, 'Closed-row reconcile: rows need review');
+    deps.notifyReview?.(
+      `Closed-row reconcile: ${review.length} row${review.length === 1 ? '' : 's'} need review`,
+      `${shown}${review.length > MAX_REVIEW_IN_ALERT ? `\n... and ${review.length - MAX_REVIEW_IN_ALERT} more (see the scraper log)` : ''}`,
+      `closed-row-reconcile-review:${review.length}`
+    );
+  }
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review };
 }

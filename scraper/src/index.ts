@@ -125,7 +125,7 @@ import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/d
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import logger from './utils/logger.js';
-import { heartbeat, flushOwnerNotify } from './services/owner-notify.js';
+import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
 import { checkDeployDrift, getMainShaFromOrigin, getServedShaForSlot } from './services/deploy-drift-monitor.js';
 import { checkCrossSourceDisagreements } from './services/cross-source-disagreement-monitor.js';
@@ -1176,7 +1176,8 @@ async function runDueStepCycle(
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
-        runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml, logger })
+        runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml,
+          notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
       // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.
       if (reconcileOk) await markCatchUpCadenceRan(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
