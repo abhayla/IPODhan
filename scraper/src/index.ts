@@ -65,6 +65,7 @@ import {
 import { mostRecentDataJobSlotBoundary } from '@ipodhan/shared/scheduler/data-job-slots';
 import { runDemandBackfill } from './scripts/backfill-demand-graph.js';
 import { DistributedLock } from './utils/distributed-lock.js';
+import { clearStampsForOnDemandWake, type OnDemandRedis } from './scheduler/on-demand-wake.js';
 import {
   runClosedIpoJob,
   isClosedIpoJobDue,
@@ -1495,6 +1496,9 @@ export async function main() {
     // Item 21 (OD-40): touched slugs survive a crash between the write and the
     // end-of-cycle revalidate - mirrored into Redis, drained by the next cycle.
     configureTouchedSlugStore(getRedisClient());
+
+    // Owner 2026-12-13: a staging wake started by hand (scraper-run-now.yml) runs its job now.
+    await clearStampsForOnDemandWake(getRedisClient() as unknown as OnDemandRedis, job);
 
     // T-327 P2-7: make the process TZ observable at every run — this is what
     // let NSE dates land a day early for months (local-TZ new Date() parsing

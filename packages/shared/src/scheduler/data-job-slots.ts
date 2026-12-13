@@ -114,3 +114,18 @@ export function parseDataJobSlotsFromSource(source: string): number[] {
   }
   return slots;
 }
+
+/**
+ * OD-178: a staging wake started by hand. While it is set, "has a new slot begun since this row was
+ * last tried" is answered against the moment THIS run started, not the last slot boundary, so a row
+ * tried earlier in the slot is tried once more, and a row this run has already tried is not tried
+ * twice. Set only by scraper/src/scheduler/on-demand-wake.ts (staging only); null on every
+ * scheduled wake, where nothing changes.
+ */
+let onDemandRunStart: Date | null = null;
+export function setOnDemandRunStart(at: Date | null): void {
+  onDemandRunStart = at;
+}
+export function getOnDemandRunStart(): Date | null {
+  return onDemandRunStart;
+}

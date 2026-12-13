@@ -18,7 +18,7 @@ import {
   type StateRow,
   type DocumentFetchStateValue,
 } from '../../../src/services/document-state-machine.js';
-import { nextDataJobSlotBoundary } from '@ipodhan/shared/scheduler/data-job-slots';
+import { nextDataJobSlotBoundary, setOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import type { DocumentType } from '../../../src/services/document-types.js';
 
 const MIN = 60_000;
@@ -139,5 +139,22 @@ describe('F-151: one attempt per data slot, no elapsed-time retry', () => {
     }
     expect(states).toEqual([...Array(NOT_FOUND_MAX_ATTEMPTS - 1).fill('NOT_FOUND'), 'BLOCKED_ALL']);
     expect(r.attempts).toBe(NOT_FOUND_MAX_ATTEMPTS);
+  });
+});
+
+describe('OD-178: a staging wake started by hand tries an open document once more', () => {
+  it('a row tried earlier in the slot is due on the on-demand run, and not due again after that run tried it', () => {
+    const tried = attempt(row('RHP', 'WANTED'), 'no_link', SLOT_WAKE);
+    const runStart = new Date(SLOT_WAKE.getTime() + 30 * MIN);
+    expect(isDue(tried, runStart)).toBe(false);
+    setOnDemandRunStart(runStart);
+    try {
+      expect(isDue(tried, new Date(runStart.getTime() + MIN))).toBe(true);
+      const triedAgain = attempt(tried, 'no_link', new Date(runStart.getTime() + 2 * MIN));
+      expect(isDue(triedAgain, new Date(runStart.getTime() + 3 * MIN))).toBe(false);
+    } finally {
+      setOnDemandRunStart(null);
+    }
+    expect(isDue(tried, new Date(runStart.getTime() + MIN))).toBe(false);
   });
 });

@@ -16,6 +16,7 @@
  */
 import { istWeekday, istDateIso } from '../scheduler/due-step-cycle.js';
 import { db, getRedisClient } from '@ipodhan/shared';
+import { getOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
 
@@ -60,6 +61,8 @@ export async function computeCalendarGate(
   now: Date,
   holidayLookup: HolidayLookup = defaultHolidayLookup
 ): Promise<CalendarGate> {
+  // OD-178: a staging wake started by hand proves a fix now, weekend or not.
+  if (getOnDemandRunStart() !== null) return { gated: false, reason: null };
   const weekendReason = weekendGateReason(now);
   if (weekendReason) return { gated: true, reason: weekendReason };
 

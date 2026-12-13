@@ -40,7 +40,7 @@ import {
   isFixedPriceIssue as sharedIsFixedPrice,
   NON_REOPENING_TYPES as SHARED_NON_REOPENING_TYPES,
 } from '../../config/plan-supersession-rule.mjs';
-import { isDataJobSlotBoundary, nextDataJobSlotBoundary } from '@ipodhan/shared/scheduler/data-job-slots';
+import { isDataJobSlotBoundary, nextDataJobSlotBoundary, getOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 
 export type DocumentFetchStateValue =
   | 'WANTED'
@@ -506,7 +506,10 @@ export function planIpoCycle(params: {
 
     // Still open — but was it already attempted in THIS data slot? (F-151,
     // spec §2.1 "The timed backoff retry is removed", OD-21, OD-33.)
-    if (attemptedThisSlot(row, now)) continue;
+    // OD-178: a staging wake started by hand tries it once more, unless this run already did.
+    const onDemandStart = getOnDemandRunStart();
+    const retriedOnDemand = onDemandStart !== null && (!row.lastAttemptAt || row.lastAttemptAt.getTime() < onDemandStart.getTime());
+    if (attemptedThisSlot(row, now) && !retriedOnDemand) continue;
 
     // Round 2 (OD-56 "once per STAGE CHANGE, never more", §2.5.1 "never on a
     // backoff timer", OD-81): a LISTED IPO's open row is attempted ONCE after
