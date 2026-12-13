@@ -333,6 +333,7 @@ export const EXTRACTOR_MEMORY_CEILING_EXIT = 3;
  */
 import { isMemoryAbortStderr } from './memory-abort-stderr.js';
 import { withLowPriority, EXTRACTOR_BUSY_EXIT_CODE } from '../utils/low-priority-spawn.js';
+import { readerNeverStarted, READER_NEVER_STARTED_CAP } from '../utils/python-bin.js';
 import { classifySpawnErrorCode, type SpawnFailureKind } from '../utils/transient-spawn-error.js';
 export {
   MEMORY_ABORT_STDERR_RE,
@@ -707,6 +708,9 @@ export function documentExtractionBlocked(
         reason: `${facts.count} unfinished read(s) of these bytes at ${version}, cap ${facts.cap} for ${facts.cause}: ${UNFINISHED_READS_EXHAUSTED_REASON} (#959)`,
       };
     }
+    // OD-194: the reader's program never started, so these bytes were never read. Re-admitted at the
+    // next pass, bounded by a count (no clock); at the cap the row waits like any structural failure.
+    if (readerNeverStarted(body) && doc.retryCount < READER_NEVER_STARTED_CAP) return { blocked: false };
     const failedAt = parseFailedVersion(doc.extractionError) ?? UNTAGGED_FAILURE_VERSION;
     if (failedAt !== version) return { blocked: false };
     const failedSha = parseFailedSha(doc.extractionError);

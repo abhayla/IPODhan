@@ -158,6 +158,23 @@ describe('#959 gate — the version and bytes are the triggers, elapsed time is 
     expect(documentExtractionBlocked({ ...row, sha256: 'd'.repeat(64) }, V)).toEqual({ blocked: false });
   });
 
+  it('OD-194: a read whose program never started is re-admitted by count, then waits; elapsed time plays no part', () => {
+    // Production 2026-12-13: the anchor reader was started as `python`, which the server does not have.
+    const err = withFailedVersion(
+      "anchor: text sidecar produced no output: nice: \u2018python\u2019: No such file or directory\n",
+      V,
+      'c'.repeat(64)
+    );
+    const row = { extractionStatus: 'FAILED', extractionError: err, sha256: 'c'.repeat(64), updatedAt: new Date() };
+    expect(documentExtractionBlocked({ ...row, retryCount: 1 }, V)).toEqual({ blocked: false });
+    expect(documentExtractionBlocked({ ...row, retryCount: 2 }, V)).toEqual({ blocked: false });
+    expect(documentExtractionBlocked({ ...row, retryCount: 3 }, V).blocked).toBe(true);
+    expect(documentExtractionBlocked({ ...row, retryCount: 3, updatedAt: thirtyDaysAgo }, V).blocked).toBe(true);
+    // A document's own missing file is a verdict on the read, not a reader that never started.
+    const own = withFailedVersion("extractor: FileNotFoundError: No such file or directory: 'x.pdf'", V);
+    expect(documentExtractionBlocked({ extractionStatus: 'FAILED', extractionError: own, retryCount: 1, updatedAt: new Date() }, V).blocked).toBe(true);
+  });
+
   it('a new document (the sha changed on the row) is re-extracted through processPendingFilings', async () => {
     const d = deps({
       loadDocuments: vi.fn(async () => [
