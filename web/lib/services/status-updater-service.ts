@@ -27,6 +27,7 @@ import {
 } from '@ipodhan/shared/utils/ipo-status-ladder';
 import { isBehaviourConflict } from '@ipodhan/shared/utils/conflict-reasons';
 import { revalidateForSlugs } from './page-revalidation-service';
+import { clearListCachesAfterStatusChange } from './status-change-list-caches';
 import { istDateIso } from '@/lib/utils/ist-date';
 
 export type IPOStatus = 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED' | 'WITHDRAWN' | 'POSTPONED' | 'DELISTED';
@@ -335,12 +336,7 @@ export async function updateIPOStatuses(
         console.error(`[Status Updater] Cache invalidation failed for ${slug}:`, error);
       }
     }
-    try {
-      const keys = await redis.keys('ipo:list:*');
-      if (keys.length > 0) await redis.del(...keys);
-    } catch (error) {
-      console.error('[Status Updater] List cache invalidation failed:', error);
-    }
+    await clearListCachesAfterStatusChange(redis);
 
     // Item 21: clearing Redis is the DATA layer only. The pages are statically
     // generated on a timer (CacheTTL.IPO_LISTINGS is commented "matches page

@@ -372,9 +372,8 @@ describe('GET /api/ipos/history', () => {
       const data1 = await response1.json();
 
       // Check cache
-      const cacheKey = 'ipos:history:2024:All:All:listing_date:desc:1:20';
-      const cachedData = await redis.get(cacheKey);
-      expect(cachedData).not.toBeNull();
+      const cachedKeys = await redis.keys('ipos:history:*:2024:All:All:listing_date:desc:1:20');
+      expect(cachedKeys).toHaveLength(1);
 
       // Second request should hit cache
       const request2 = new NextRequest(url);

@@ -254,19 +254,32 @@ export function getIPOScoreInvalidationKeys(ipoId: string): string[] {
   ];
 }
 
+/** The database's calendar day (pools run with timezone=UTC), as CURRENT_DATE reads it. */
+export function historyCacheDay(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
 /**
  * Generate cache key for historical IPOs with filters
- * Pattern: ipos:history:{year}:{sector}:{performance}:{sort}:{sortOrder}:{page}:{limit}
+ * Pattern: ipos:history:{day}:{year}:{sector}:{performance}:{sort}:{sortOrder}:{page}:{limit}
+ *
+ * The day is part of the key because the list itself depends on it: an IPO enters history when
+ * `listing_date < CURRENT_DATE` turns true, at midnight, with no write that could clear a cache.
+ * Without the day, a page cached on listing day kept the old list for up to 24 hours (staging,
+ * 2026-12-13: total 370 at limit=20, 371 at every other limit).
  */
-export function getHistoricalIPOsKey(filters: {
-  year?: string;
-  sector?: string;
-  performance?: string;
-  sort?: string;
-  sortOrder?: string;
-  page?: number;
-  limit?: number;
-}): string {
+export function getHistoricalIPOsKey(
+  filters: {
+    year?: string;
+    sector?: string;
+    performance?: string;
+    sort?: string;
+    sortOrder?: string;
+    page?: number;
+    limit?: number;
+  },
+  now: Date = new Date()
+): string {
   const {
     year = 'All',
     sector = 'All',
@@ -277,7 +290,7 @@ export function getHistoricalIPOsKey(filters: {
     limit = 20,
   } = filters;
 
-  return `ipos:history:${year}:${sector}:${performance}:${sort}:${sortOrder}:${page}:${limit}`;
+  return `ipos:history:${historyCacheDay(now)}:${year}:${sector}:${performance}:${sort}:${sortOrder}:${page}:${limit}`;
 }
 
 /**
