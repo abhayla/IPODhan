@@ -119,7 +119,7 @@ describe('updateIPOStatuses never downgrades a terminal status', () => {
 
   it.each([...TERMINAL_STATUSES])('leaves a %s row completely untouched', async (status) => {
     queryRows = [row({ status })];
-    const result = await updateIPOStatuses();
+    const result = await updateIPOStatuses({ loadListingEvidence: async () => true });
     expect(updatedRows).toEqual([]);
     expect(result.total).toBe(0);
     expect(result.updatedIPOs).toEqual([]);
@@ -132,10 +132,10 @@ describe('updateIPOStatuses never downgrades a terminal status', () => {
   it('leaves a DELISTED row with a past listing date untouched (#983)', async () => {
     expect(isTerminalStatus('DELISTED')).toBe(true);
     queryRows = [row({ id: 'delisted', status: 'DELISTED', listingDate: '2020-01-10' })];
-    const result = await updateIPOStatuses();
+    const result = await updateIPOStatuses({ loadListingEvidence: async () => true });
     expect(updatedRows).toEqual([]);
     expect(result.total).toBe(0);
-    await expect(getOutdatedStatusCount()).resolves.toMatchObject({ total: 0 });
+    await expect(getOutdatedStatusCount(undefined, { loadListingEvidence: async () => true })).resolves.toMatchObject({ total: 0 });
   });
 
   it('still updates a non-terminal row in the same batch', async () => {
@@ -143,7 +143,7 @@ describe('updateIPOStatuses never downgrades a terminal status', () => {
       row({ id: 'dead', status: 'WITHDRAWN' }),
       row({ id: 'live', status: 'CLOSED' }),
     ];
-    const result = await updateIPOStatuses();
+    const result = await updateIPOStatuses({ loadListingEvidence: async () => true });
     expect(updatedRows.map((u) => u.id)).toEqual(['live']);
     expect(updatedRows[0].set.status).toBe('LISTED');
     expect(result.updatedIPOs.map((u) => u.id)).toEqual(['live']);
@@ -153,12 +153,12 @@ describe('updateIPOStatuses never downgrades a terminal status', () => {
 describe('getOutdatedStatusCount does not count terminal rows as outdated', () => {
   it.each([...TERMINAL_STATUSES])('%s row is not "outdated"', async (status) => {
     queryRows = [row({ status })];
-    await expect(getOutdatedStatusCount()).resolves.toMatchObject({ total: 0 });
+    await expect(getOutdatedStatusCount(undefined, { loadListingEvidence: async () => true })).resolves.toMatchObject({ total: 0 });
   });
 
   it('a genuinely outdated non-terminal row is still counted', async () => {
     queryRows = [row({ status: 'CLOSED' })];
-    await expect(getOutdatedStatusCount()).resolves.toMatchObject({
+    await expect(getOutdatedStatusCount(undefined, { loadListingEvidence: async () => true })).resolves.toMatchObject({
       total: 1,
       closedToListed: 1,
     });

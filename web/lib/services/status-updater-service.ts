@@ -12,7 +12,7 @@
 import { scraperWriteBlockColumns, scraperWriteBlocked } from '@ipodhan/shared/services/scraper-write-block';
 import { getDb } from '@/lib/db';
 import { ipos, fieldSources } from '@/lib/db';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { getIPOBySlugKey, getIPOByIdKey } from '@/lib/cache/cache-keys';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories/data-conflicts-repository';
@@ -21,6 +21,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   isBackwardMove,
   decideBackwardMove,
+  hasListingEvidence,
   type StatusEvidence,
   type BackwardDecision,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
@@ -93,6 +94,26 @@ export { LADDER_RANK, isBackwardMove, decideBackwardMove };
 export type { StatusEvidence, BackwardDecision };
 
 export type StatusEvidenceLoader = (ipoId: string) => Promise<StatusEvidence[]>;
+export type ListingEvidenceLoader = (ipoId: string, listingDate: string | null) => Promise<boolean>;
+
+/** OD-190: the listing price and the listing date's provenance for one IPO, read only when LISTED is on the table. */
+function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): ListingEvidenceLoader {
+  return async (ipoId, listingDate) => {
+    const res = await db.execute(sql`
+      SELECT i.listing_price_historical::text AS "historical", lp.listing_price::text AS "performance",
+             fs.source::text AS "source", fs.witnesses AS "witnesses"
+        FROM ipos i
+        LEFT JOIN listing_performance lp ON lp.ipo_id = i.id
+        LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
+       WHERE i.id = ${ipoId}`);
+    const row = ((res as { rows?: Array<Record<string, any>> }).rows ?? (res as unknown as Array<Record<string, any>>))[0];
+    if (!row) return false;
+    return hasListingEvidence({
+      listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
+      listingPrice: Number(row.performance) > 0 ? row.performance : row.historical ?? null,
+    });
+  };
+}
 
 function dbEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): StatusEvidenceLoader {
   return async (ipoId) => {
@@ -165,11 +186,13 @@ export interface StatusUpdateResult {
  */
 export function computeTargetStatus(
   dates: { openDate: string | null; closeDate: string | null; listingDate: string | null },
-  today: string
+  today: string,
+  listingEvidence = true
 ): IPOStatus | null {
   const { openDate, closeDate, listingDate } = dates;
 
-  if (listingDate && listingDate <= today) return 'LISTED';
+  // OD-190: a listing date alone (a website's tentative date) never makes an IPO LISTED.
+  if (listingDate && listingDate <= today && listingEvidence) return 'LISTED';
   if (closeDate && closeDate < today) return 'CLOSED';
   if (openDate && openDate <= today && (!closeDate || closeDate >= today)) return 'OPEN';
   if (openDate && openDate > today) return 'UPCOMING';
@@ -205,8 +228,22 @@ export async function revalidateAfterStatusChange(
   }
 }
 
+/** OD-190: the target status, with LISTED only where the listing date has evidence behind it. */
+async function resolveTargetStatus(
+  r: { id: string; status: unknown; openDate: string | null; closeDate: string | null; listingDate: string | null },
+  today: string,
+  loadListingEvidence: ListingEvidenceLoader
+): Promise<IPOStatus | null> {
+  const dates = { openDate: r.openDate, closeDate: r.closeDate, listingDate: r.listingDate };
+  const target = computeTargetStatus(dates, today);
+  if (target === 'LISTED' && r.status !== 'LISTED' && !(await loadListingEvidence(r.id, r.listingDate))) {
+    return computeTargetStatus(dates, today, false);
+  }
+  return target;
+}
+
 export async function updateIPOStatuses(
-  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader }
+  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader; loadListingEvidence?: ListingEvidenceLoader }
 ): Promise<StatusUpdateResult> {
   console.log('[Status Updater] Starting status update...');
 
@@ -218,6 +255,7 @@ export async function updateIPOStatuses(
   // the UTC calendar day was wrong for up to 5h30m a day (00:00-05:30 IST).
   const today = istDateIso(now);
   const loadEvidence = deps?.loadEvidence ?? dbEvidenceLoader(db);
+  const loadListingEvidence = deps?.loadListingEvidence ?? dbListingEvidenceLoader(db);
 
   const rows = await db
     .select({
@@ -240,10 +278,8 @@ export async function updateIPOStatuses(
   for (const r of rows) {
     if (scraperWriteBlocked(r)) continue; // respect manual lock and a hidden row (§9.2 item 23)
     if (isTerminalStatus(r.status)) continue; // W-41: never downgrade WITHDRAWN/POSTPONED
-    const target = computeTargetStatus(
-      { openDate: r.openDate, closeDate: r.closeDate, listingDate: r.listingDate },
-      today
-    );
+    const target = await resolveTargetStatus(r, today, loadListingEvidence);
+    if (r.status === 'LISTED' && r.listingDate && r.listingDate <= today) continue; // a lost witness never walks a LISTED row back
     if (!target || target === r.status) continue;
 
     // #1256: spec row 8 — never regress without a newer exchange window (OD-83) or an ADMIN row.
@@ -351,7 +387,7 @@ export async function updateIPOStatuses(
  * Count IPOs whose stored status differs from their computed target status
  * (i.e. how many updateIPOStatuses would change), for monitoring. Read-only.
  */
-export async function getOutdatedStatusCount(now: Date = new Date()): Promise<{
+export async function getOutdatedStatusCount(now: Date = new Date(), deps?: { loadListingEvidence?: ListingEvidenceLoader }): Promise<{
   upcomingToOpen: number;
   openToClosed: number;
   closedToListed: number;
@@ -362,8 +398,10 @@ export async function getOutdatedStatusCount(now: Date = new Date()): Promise<{
   // it or the monitor and the writer disagree about what's "outdated".
   const today = istDateIso(now);
 
+  const loadListingEvidence = deps?.loadListingEvidence ?? dbListingEvidenceLoader(db);
   const rows = await db
     .select({
+      id: ipos.id,
       status: ipos.status,
       openDate: ipos.openDate,
       closeDate: ipos.closeDate,
@@ -380,10 +418,8 @@ export async function getOutdatedStatusCount(now: Date = new Date()): Promise<{
   for (const r of rows) {
     if (scraperWriteBlocked(r)) continue;
     if (isTerminalStatus(r.status)) continue; // W-41: terminal rows are not "outdated"
-    const target = computeTargetStatus(
-      { openDate: r.openDate, closeDate: r.closeDate, listingDate: r.listingDate },
-      today
-    );
+    const target = await resolveTargetStatus(r, today, loadListingEvidence);
+    if (r.status === 'LISTED' && r.listingDate && r.listingDate <= today) continue; // a lost witness never walks a LISTED row back
     if (!target || target === r.status) continue;
     total++;
     if (r.status === 'UPCOMING' && target === 'OPEN') upcomingToOpen++;

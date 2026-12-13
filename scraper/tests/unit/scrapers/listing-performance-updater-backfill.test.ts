@@ -66,11 +66,14 @@ vi.mock('@ipodhan/shared/db', () => ({
 }));
 
 vi.mock('@ipodhan/shared/db/schema', () => ({
-  ipos: { status: 'status' },
+  ipos: { status: 'status', listingDate: 'listingDate' },
 }));
 
 vi.mock('drizzle-orm', () => ({
   eq: (a: unknown, b: unknown) => ({ a, b }),
+  and: (...x: unknown[]) => ({ and: x }),
+  or: (...x: unknown[]) => ({ or: x }),
+  sql: (..._x: unknown[]) => ({ sql: true }),
 }));
 
 const missingRowIpo = {

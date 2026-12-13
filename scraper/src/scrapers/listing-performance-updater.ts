@@ -39,7 +39,7 @@
  */
 
 import { pathToFileURL } from 'node:url';
-import { eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { db } from '@ipodhan/shared/db';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
@@ -108,7 +108,12 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     // Step 1: every LISTED IPO, with the fields the matcher needs
     // (ISIN > symbol > slug > normalized name).
     const listedIPOsResult = await db.query.ipos.findMany({
-      where: eq(schema.ipos.status, 'LISTED'),
+      // OD-190: a CLOSED IPO whose listing date has passed is read too. Its listing price is the evidence
+      // that flips it to LISTED (the web status updater), so a tentative Chittorgarh date cannot strand it.
+      where: or(
+        eq(schema.ipos.status, 'LISTED'),
+        and(eq(schema.ipos.status, 'CLOSED'), sql`${schema.ipos.listingDate} <= (now() AT TIME ZONE 'Asia/Kolkata')::date`)
+      ),
       columns: {
         id: true,
         companyName: true,

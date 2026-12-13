@@ -134,3 +134,12 @@ describe('isTransitionHeld', () => {
     expect(isTransitionHeld(drivingField, unresolved)).toBe(true);
   });
 });
+
+describe('OD-190: LISTED only on evidence', () => {
+  const dates = { openDate: '2026-12-01', closeDate: '2026-12-04', listingDate: '2026-12-09' };
+  it('a passed listing date without evidence reads CLOSED, with evidence LISTED', () => {
+    expect(computeTargetStatus(dates, '2026-12-13', false)).toBe('CLOSED');
+    expect(computeTargetStatus(dates, '2026-12-13', true)).toBe('LISTED');
+    expect(computeTargetStatus(dates, '2026-12-13')).toBe('LISTED');
+  });
+});

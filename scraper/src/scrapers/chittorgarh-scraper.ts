@@ -326,8 +326,10 @@ function determineStatus(
   // UPCOMING. Checking this first means a missing close date never hides a
   // status that is derivable from listingDate alone (this function does not
   // read allotment dates at all).
+  // OD-190: a listing date Chittorgarh prints is tentative; LISTED comes only from the status updater, on
+  // an exchange-confirmed date or a listing price. A passed date therefore reads CLOSED here.
   if (listing && now > listing) {
-    return 'LISTED';
+    return 'CLOSED';
   }
 
   // OPEN/CLOSED both need a real open AND close date - if either is absent,
