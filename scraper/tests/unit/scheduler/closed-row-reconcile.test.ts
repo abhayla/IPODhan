@@ -12,16 +12,20 @@ vi.mock('../../../src/services/timetable-dates-pass.js', () => ({
   trackedProvenanceWriter: (by: string) => `writer:${by}`,
 }));
 
+const sized = vi.fn();
+vi.mock('../../../src/services/issue-size-report82-pass.js', () => ({ runIssueSizePass: (...a: unknown[]) => sized(...a) }));
+
 import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
 const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
+const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
-  beforeEach(() => { pass.mockReset(); dates.mockReset(); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
 
   it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
     pass.mockResolvedValue(linkResult());
@@ -53,7 +57,7 @@ describe('OD-187 closed-row reconcile step', () => {
 });
 
 describe('OD-187 closed-row reconcile, dates step (OD-183, OD-188)', () => {
-  beforeEach(() => { pass.mockReset(); dates.mockReset(); logger.info.mockReset(); logger.error.mockReset(); pass.mockResolvedValue(linkResult()); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); logger.info.mockReset(); logger.error.mockReset(); pass.mockResolvedValue(linkResult()); });
 
   it('runs after the link step, in apply mode, as the job, with retired-website dates replaceable (owner 2026-12-13)', async () => {
     dates.mockResolvedValue(datesResult());
@@ -69,6 +73,27 @@ describe('OD-187 closed-row reconcile, dates step (OD-183, OD-188)', () => {
     const r = await runClosedRowReconcile(deps());
     expect(r.success).toBe(false);
     expect(r.errors).toEqual(['closed-row reconcile: date write failed for d-ltd']);
+  });
+});
+
+describe('OD-187 closed-row reconcile, issue size step (OD-181)', () => {
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); logger.info.mockReset(); logger.error.mockReset(); pass.mockResolvedValue(linkResult()); dates.mockResolvedValue(datesResult()); });
+
+  it('runs after the dates step, as the job, CLOSED rows only unless the listed flag is on', async () => {
+    sized.mockResolvedValue(sizeResult());
+    const r = await runClosedRowReconcile(deps());
+    expect(dates.mock.invocationCallOrder[0]).toBeLessThan(sized.mock.invocationCallOrder[0]);
+    expect(sized.mock.calls[0][0]).toMatchObject({ apply: true, records, today: '2026-12-13', caller: 'closed-row-reconcile', includeListed: false });
+    expect(r).toMatchObject({ success: true, issueSize: { written: 1, writtenSlugs: ['a-ltd'] } });
+    await runClosedRowReconcile(deps({ recorrectListed: true }));
+    expect(sized.mock.calls[1][0]).toMatchObject({ includeListed: true });
+  });
+
+  it('a failed issue size write fails the step and names the rows', async () => {
+    sized.mockResolvedValue(sizeResult({ written: 0, writtenSlugs: [], failed: 1, failedSlugs: ['e-ltd'] }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors).toEqual(['closed-row reconcile: issue size write failed for e-ltd']);
   });
 });
 

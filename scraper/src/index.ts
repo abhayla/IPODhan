@@ -1175,7 +1175,7 @@ async function runDueStepCycle(
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
-        runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, logger })
+        runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, logger })
       );
       // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.
       if (reconcileOk) await markCatchUpCadenceRan(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);

@@ -125,6 +125,12 @@ export const FEATURE_FLAGS = {
   ENABLE_CLOSED_ROW_RECONCILE: slotAwareFlagDefault('ENABLE_CLOSED_ROW_RECONCILE'),
 
   /**
+   * OD-187 (owner, 2026-12-13): the daily reconcile also re-corrects value fields (issue size first) of
+   * IPOs listed under 30 days ago, not only CLOSED ones. Same slot-aware default as the reconcile itself.
+   */
+  ENABLE_LISTED_RECORRECT: slotAwareFlagDefault('ENABLE_LISTED_RECORRECT'),
+
+  /**
    * OD-176: the final-subscription pass (`scheduler/final-subscription-pass.ts`) — after an IPO
    * closes, read the exchange's final consolidated subscription figure from the live wake. Writes
    * `subscriptions` through the usual snapshot guard. Default OFF everywhere (unproven against
