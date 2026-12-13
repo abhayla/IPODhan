@@ -53,8 +53,37 @@ describe('listing report address (A38)', () => {
     await vi.runAllTimersAsync();
     const rows = await pending;
     expect(rows).toHaveLength(3);
-    // mainboard: page 1 (3 new) + page 2 (0 new, stop); sme: page 1 (0 new, stop).
-    expect(calls).toHaveLength(3);
+    // Each category: page 1 (3 rows) + page 2 (the same 3, stop). Never 40 pages.
+    expect(calls).toHaveLength(4);
     expect(calls.every((u) => u.includes('/all?'))).toBe(true);
+  });
+
+  it('a window whose first page is already known from an overlapping window still reads its later pages', async () => {
+    vi.useFakeTimers();
+    const [a, b, c] = fixture.reportTableData;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const u = String(url);
+        calls.push(u);
+        const page = Number(u.split('/data-read/25/')[1].split('/')[0]);
+        const sme = u.includes('/sme/');
+        const second = u.includes('/2025-26/');
+        // window 1 (2026-27): one page [a]. Window 2 (2025-26): real paging, [a] then [b] then [c].
+        let rows: unknown[] = [];
+        if (!sme && !second) rows = page === 1 ? [a] : [];
+        if (!sme && second) rows = page === 1 ? [a] : page === 2 ? [b] : page === 3 ? [c] : [];
+        return { ok: true, status: 200, json: async () => ({ reportTableData: rows }) };
+      })
+    );
+    const pending = fetchChittorgarhListingRows([
+      { year: 2026, range: '2026-27' },
+      { year: 2026, range: '2025-26' },
+    ]);
+    await vi.runAllTimersAsync();
+    expect((await pending).map((r) => r.slug).sort()).toEqual(
+      [a, b, c].map((r: Record<string, string>) => r['~urlrewrite_folder_name']).sort()
+    );
   });
 });

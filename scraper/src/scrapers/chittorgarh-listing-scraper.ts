@@ -114,13 +114,15 @@ export async function fetchChittorgarhListingRows(
 ): Promise<ChittorgarhListingRow[]> {
   const seen = new Set<string>();
   const all: ChittorgarhListingRow[] = [];
-  const MAX_PAGES = 40; // safety cap (report-25 ignores perPage>10 but paginates via the page param)
+  const MAX_PAGES = 40; // safety cap, for the day the site pages for real again
   for (const cat of ['mainboard', 'sme']) {
     for (const fy of fiscalYears) {
       let fetchedForFy = 0;
-      // Paginate: report-25 honours only small perPage but pages correctly; walk
-      // pages until one returns no rows. (page=1 alone misses everything but the
-      // most-recent ~5 listings — the gap behind #36/#70's "0 matches".)
+      // Keys this year x category has returned so far. The stop decision reads this, not the
+      // cross-window `seen`, so a first page already known from an overlapping window does not
+      // end the window if the site ever pages for real again.
+      const seenInWindow = new Set<string>();
+      // Walk pages until one returns no rows or only rows this window already returned.
       for (let page = 1; page <= MAX_PAGES; page++) {
         let rows: any[];
         try {
@@ -134,15 +136,18 @@ export async function fetchChittorgarhListingRows(
         let newOnPage = 0;
         for (const r of parsed) {
           const key = (r.isin || r.slug || `${r.companyName}|${r.listingClose}`).toUpperCase();
+          if (!seenInWindow.has(key)) {
+            seenInWindow.add(key);
+            newOnPage++;
+          }
           if (seen.has(key)) continue;
           seen.add(key);
           all.push(r);
           fetchedForFy++;
-          newOnPage++;
         }
         // The report now answers a whole year on every page number (page 2 repeats page 1),
-        // so "a page with rows" no longer means "more to read". A page that adds nothing new
-        // ends this year x category; without this the loop asks for the same year 40 times.
+        // so "a page with rows" no longer means "more to read". A page that repeats this window's
+        // own rows ends this year x category; without this the loop asks for the same year 40 times.
         if (newOnPage === 0) break;
         await new Promise((r) => setTimeout(r, 400));
       }

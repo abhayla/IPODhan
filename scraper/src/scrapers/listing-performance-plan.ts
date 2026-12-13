@@ -32,6 +32,8 @@ import type { ListingPerformanceInsert } from '@ipodhan/shared/repositories/type
 export type SkipReason =
   | 'no-listing-source-match'
   | 'no-listing-price'
+  | 'kept-exchange-or-admin-price'
+  | 'not-an-ipo'
   | 'implausible-listing-gain';
 
 export interface PlannedRecord {
@@ -51,18 +53,47 @@ export interface ListingPerformancePlan {
   skipped: SkippedIpo[];
 }
 
+/** What the database already holds for one IPO's listing price, and who wrote it. */
+export interface StoredListingPrice {
+  dataSource: string | null;
+  listingPrice: number | string | null;
+}
+
+/**
+ * True when the stored listing price came from an exchange read (`NSE_PAST_API`) or an
+ * admin (`MANUAL`) and is a real price. The report's own rows are stamped `SCRAPER`.
+ */
+export function holdsExchangeOrAdminListingPrice(row: StoredListingPrice | undefined): boolean {
+  if (!row) return false;
+  if (row.dataSource !== 'NSE_PAST_API' && row.dataSource !== 'MANUAL') return false;
+  return Number(row.listingPrice) > 0;
+}
+
 /**
  * Decide what to write for each LISTED IPO given the listing rows we fetched.
  * Pure: no DB, no network, no clock — so the 243/243 regression is unit-testable.
  */
 export function planListingPerformanceUpdates(
   ipos: StuckIpo[],
-  listingRows: ChittorgarhListingRow[]
+  listingRows: ChittorgarhListingRow[],
+  stored: ReadonlyMap<string, StoredListingPrice> = new Map()
 ): ListingPerformancePlan {
   const records: PlannedRecord[] = [];
   const skipped: SkippedIpo[] = [];
 
   for (const ipo of ipos) {
+    // Report 25 lists IPOs only. An FPO or rights row of the same company shares its ISIN and
+    // name and would take the IPO's day-1 close.
+    if (ipo.offeringType && ipo.offeringType !== 'IPO') {
+      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'not-an-ipo' });
+      continue;
+    }
+    // Owner rule 2026-12-13: a website may fill a blank and correct its own figure, never
+    // replace one that came from an exchange or an admin.
+    if (holdsExchangeOrAdminListingPrice(stored.get(ipo.id))) {
+      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'kept-exchange-or-admin-price' });
+      continue;
+    }
     const match = findBestListingMatch(ipo, listingRows);
     if (!match) {
       skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'no-listing-source-match' });

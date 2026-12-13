@@ -164,13 +164,16 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
 
     // Step 3: which IPOs already have a record (for the created/updated split).
     const existingPerformanceRecords = await db.query.listingPerformance.findMany({
-      columns: { ipoId: true },
+      columns: { ipoId: true, dataSource: true, listingPrice: true },
     });
     const existingIPOIds = new Set(existingPerformanceRecords.map((r) => r.ipoId));
+    const storedByIpo = new Map(
+      existingPerformanceRecords.map((r) => [r.ipoId, { dataSource: r.dataSource ?? null, listingPrice: r.listingPrice ?? null }])
+    );
     existingRecords = existingPerformanceRecords.length;
 
     // Step 4: decide what to write (pure, unit-tested).
-    const plan = planListingPerformanceUpdates(ipos, listingRows);
+    const plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
     skipped = plan.skipped.length;
 
     skipReasons = plan.skipped.reduce<Record<string, number>>((acc, s) => {
