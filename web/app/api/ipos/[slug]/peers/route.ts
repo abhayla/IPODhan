@@ -117,7 +117,7 @@ export async function GET(
       'Peer companies fetched successfully'
     );
 
-    // Return response with cache headers (7 days - peer data rarely changes)
+    // Shared caches (CDN) hold the answer 5 minutes, so a corrected value is not kept there for days
     return NextResponse.json(
       {
         success: true,
@@ -132,8 +132,8 @@ export async function GET(
       {
         status: 200,
         headers: {
-          'Cache-Control': 'public, s-maxage=604800, stale-while-revalidate=1209600',
-          'CDN-Cache-Control': 'public, s-maxage=604800',
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'CDN-Cache-Control': 'public, s-maxage=300',
         },
       }
     );
