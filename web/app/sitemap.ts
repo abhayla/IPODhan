@@ -1,3 +1,4 @@
+import { isRetiredSlug } from '@/lib/seo/retired-slug';
 import path from 'path';
 import { MetadataRoute } from 'next';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
@@ -55,19 +56,6 @@ const DEFAULT_WEIGHT: { changeFrequency: MetadataRoute.Sitemap[number]['changeFr
   priority: 0.6,
 };
 
-/**
- * A slug is retired only when a redirect row names it as an old slug AND sends
- * it to a different row. A redirect whose target is the row itself is a
- * leftover and must not hide a live page (A29).
- */
-export function isRetiredSlug(
-  ipo: { id: string; slug: string },
-  redirectTargetByOldSlug: Map<string, string | null>
-): boolean {
-  if (!redirectTargetByOldSlug.has(ipo.slug)) return false;
-  return redirectTargetByOldSlug.get(ipo.slug) !== ipo.id;
-}
-
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 
@@ -98,12 +86,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // A redirect row that points at the row itself (its old_slug is that row's
   // own current slug, left behind when a merged row took the dropped slug
   // back) retires nothing: the page answers 200 and stays in the sitemap.
-  let redirectTargetByOldSlug = new Map<string, string | null>();
+  let redirectTargetByOldSlug = new Map<string, string>();
   try {
     const redirectRows = await db
       .select({ oldSlug: schema.ipoSlugRedirects.oldSlug, ipoId: schema.ipoSlugRedirects.ipoId })
       .from(schema.ipoSlugRedirects);
-    redirectTargetByOldSlug = new Map(redirectRows.map((r) => [r.oldSlug, r.ipoId ?? null]));
+    redirectTargetByOldSlug = new Map(redirectRows.map((r) => [r.oldSlug, r.ipoId]));
   } catch (error) {
     console.error('Error fetching IPO slug redirects for sitemap:', error);
     // Continue with an empty exclusion set if the redirects table can't be read

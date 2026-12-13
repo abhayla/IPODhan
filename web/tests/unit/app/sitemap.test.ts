@@ -87,9 +87,9 @@ describe('sitemap', () => {
     expect(urls.some((u) => u.includes('/ipos/ic-electricals-co-ltd'))).toBe(false);
   });
 
-  it('A29: a redirect row with no target still retires the slug', async () => {
-    const { isRetiredSlug } = await import('@/app/sitemap');
-    expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map([['s', null]]))).toBe(true);
+  it('A29: a slug is retired only when its redirect targets another row', async () => {
+    const { isRetiredSlug } = await import('@/lib/seo/retired-slug');
+    expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map([['s', 'b']]))).toBe(true);
     expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map([['s', 'a']]))).toBe(false);
     expect(isRetiredSlug({ id: 'a', slug: 's' }, new Map())).toBe(false);
   });
