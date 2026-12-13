@@ -1200,25 +1200,15 @@ resume_scraper() {
   # the warn branch the comment above always intended.
   # A release built before the wake wrapper existed (prod ea16ccca, 2026-12-13, run 49115672039:
   # the failed deploy deleted the pm2 app, then "Script not found: .../scripts/scraper-wake.sh",
-  # and production data stopped refreshing). Such a release is resumed the way its own deploy
-  # script started it: tsx under pm2's cron-restart. No wake cron is installed for it.
+  # and production data stopped refreshing until the app was started again by hand). Such a
+  # release registered its scraper in pm2 with its own schedule, and pm2 starts a stopped app
+  # on that schedule. So the app is left exactly as it is: not deleted, not started here.
   if [ ! -f "$target_dir/scripts/scraper-wake.sh" ]; then
-    local legacy_tsx="" legacy_base legacy_cron="15,45 * * * *"
-    [ "$SLOT" = "prod" ] && legacy_cron="*/30 * * * *"
-    legacy_cron="${SCRAPER_CRON_OVERRIDE:-$legacy_cron}"
-    for legacy_base in "$target_dir/web/node_modules" "$target_dir/scraper/node_modules" "$target_dir/node_modules"; do
-      if [ -f "$legacy_base/tsx/dist/cli.mjs" ]; then legacy_tsx="$legacy_base/tsx/dist/cli.mjs"; break; fi
-    done
-    if [ -z "$legacy_tsx" ]; then
-      warn "resume_scraper: $target_dir has neither scripts/scraper-wake.sh nor tsx - the scraper app is left as it is; investigate."
-      return 0
+    if pm2 describe "$PM2_SCRAPER_APP" >/dev/null 2>&1; then
+      log "Scraper ($PM2_SCRAPER_APP) left as registered: $target_dir has no scripts/scraper-wake.sh, so its own pm2 schedule starts the next cycle"
+    else
+      warn "resume_scraper: $target_dir has no scripts/scraper-wake.sh and $PM2_SCRAPER_APP is not registered in pm2 - the scraper is NOT scheduled. Register it the way that release's own scripts/deploy-linux.sh resume_scraper() does."
     fi
-    log "Resuming scraper ($PM2_SCRAPER_APP) the pre-wrapper way: pm2 cron-restart '$legacy_cron' ($target_dir has no scripts/scraper-wake.sh)"
-    pm2 delete "$PM2_SCRAPER_APP" >/dev/null 2>&1 || true
-    ( cd "$target_dir/scraper" && TZ=UTC PYTHON_BIN="$PYTHON_BIN_PATH" pm2 start "$legacy_tsx" --name "$PM2_SCRAPER_APP" \
-        --no-autorestart --cron-restart="$legacy_cron" -- src/index.ts --source=all ) \
-      || warn "resume_scraper: pm2 start failed for $PM2_SCRAPER_APP (pre-wrapper start) - investigate manually, do not assume it is running."
-    warn "resume_scraper: any '# ipodhan-scraper-wake:$SLOT' crontab line now points at a release with no wake wrapper and will fail on each fire; the pm2 cron-restart above is what runs the scraper until the next successful deploy."
     return 0
   fi
   if declare -F preflight_scraper_wake >/dev/null; then

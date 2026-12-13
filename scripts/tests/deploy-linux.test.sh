@@ -1183,49 +1183,50 @@ fi
 # --- Case 9i (prod deploy 2026-12-13, run 49115672039): the release being ----
 # --- resumed predates scripts/scraper-wake.sh. The failed deploy deleted the
 # --- pm2 app, then "Script not found", and production data stopped. Such a
-# --- release must be started the way its own deploy script did: tsx under
-# --- pm2 cron-restart, and no wake-wrapper start.
-if [ -z "$RESUME_FN" ] || [ -z "$RESOLVE_BIN_FN" ]; then
-  fail "case 9i: could not extract resume_scraper()/resolve_bin() from $DEPLOY_SCRIPT"
+# --- release keeps its own pm2 registration: nothing is deleted or started.
+if [ -z "$RESUME_FN" ]; then
+  fail "case 9i: could not extract resume_scraper() from $DEPLOY_SCRIPT"
 else
-  FAKEBIN9H="$(mktemp -d)"
-  fake_pm2_recorder "$FAKEBIN9H"
-  CALLLOG9H="$(mktemp)"
-  ROOT9H="$(mktemp -d)"
-  REL9H="$ROOT9H/releases/old"
-  mkdir -p "$REL9H/node_modules/tsx/dist" "$REL9H/scraper"
-  : > "$REL9H/node_modules/tsx/dist/cli.mjs"
-  ln -s "$REL9H" "$ROOT9H/current"
-
-  (
-    eval "$RESOLVE_BIN_FN"
-    eval "$RESUME_FN"
-    log() { echo "==> $*"; }
-    warn() { echo "WARN: $*" >&2; }
-    read_current_link() { readlink -f "$ROOT9H/current"; }
-    DRY_RUN=0
-    RELEASE_DIR="$ROOT9H/releases/new-that-failed"
-    SCRAPER_RESUME_TARGET="current"
-    PM2_SCRAPER_APP="ipodhan-scraper"
-    PYTHON_BIN_PATH="/tmp/fake-venv-9h/bin/python"
-    SLOT="prod"
-    PATH="$FAKEBIN9H:$PATH"
-    export PM2_CALL_LOG="$CALLLOG9H"
-    resume_scraper
-  ) >/tmp/deploy-test-9i.log 2>&1
-  RC9H=$?
-
-  if [ "$RC9H" = "0" ] && grep -q -- '--cron-restart=\*/30 \* \* \* \*' "$CALLLOG9H" \
-     && grep -q -- 'src/index.ts --source=all' "$CALLLOG9H" && grep -q 'tsx/dist/cli.mjs' "$CALLLOG9H" \
-     && ! grep -q 'scraper-wake.sh' "$CALLLOG9H" && ! grep -q 'pm2 start failed' /tmp/deploy-test-9i.log; then
-    pass "case 9i: a release without scripts/scraper-wake.sh is resumed with tsx under pm2 cron-restart '*/30 * * * *'"
-  else
-    fail "case 9i: pre-wrapper release was not resumed the old way (rc=$RC9H)"
-    cat "$CALLLOG9H" 2>/dev/null
-    cat /tmp/deploy-test-9i.log
-  fi
-  rm -rf "$FAKEBIN9H" "$ROOT9H"
-  rm -f "$CALLLOG9H"
+  for REGISTERED9I in yes no; do
+    FAKEBIN9I="$(mktemp -d)"; CALLLOG9I="$(mktemp)"; ROOT9I="$(mktemp -d)"
+    mkdir -p "$ROOT9I/releases/old/scraper"
+    cat > "$FAKEBIN9I/pm2" <<EOSCRIPT
+#!/usr/bin/env bash
+printf 'PM2: %s\n' "\$*" >> "\$PM2_CALL_LOG"
+[ "\$1" = "describe" ] && [ "$REGISTERED9I" = "no" ] && exit 1
+exit 0
+EOSCRIPT
+    chmod +x "$FAKEBIN9I/pm2"
+    (
+      eval "$RESUME_FN"
+      log() { echo "==> $*"; }
+      warn() { echo "WARN: $*" >&2; }
+      read_current_link() { printf '%s' "$ROOT9I/releases/old"; }
+      DRY_RUN=0
+      RELEASE_DIR="$ROOT9I/releases/new-that-failed"
+      SCRAPER_RESUME_TARGET="current"
+      PM2_SCRAPER_APP="ipodhan-scraper"
+      PYTHON_BIN_PATH="/tmp/fake-venv-9i/bin/python"
+      SLOT="prod"
+      PATH="$FAKEBIN9I:$PATH"
+      export PM2_CALL_LOG="$CALLLOG9I"
+      resume_scraper; echo "RC=$?"
+    ) >/tmp/deploy-test-9i.log 2>&1
+    if grep -q '^RC=0$' /tmp/deploy-test-9i.log && grep -q '^PM2: describe ipodhan-scraper$' "$CALLLOG9I" \
+       && ! grep -q -E '^PM2: (delete|start|stop)' "$CALLLOG9I"; then
+      if [ "$REGISTERED9I" = "yes" ] && grep -q 'left as registered' /tmp/deploy-test-9i.log && ! grep -q 'is NOT scheduled' /tmp/deploy-test-9i.log; then
+        pass "case 9i: a registered scraper of a release without scripts/scraper-wake.sh is left as it is (no delete, no start)"
+      elif [ "$REGISTERED9I" = "no" ] && grep -q 'WARN: resume_scraper: .*is NOT scheduled' /tmp/deploy-test-9i.log; then
+        pass "case 9i: an unregistered scraper of such a release is named in a WARN, and nothing is started"
+      else
+        fail "case 9i: wrong message for registered=$REGISTERED9I"; cat /tmp/deploy-test-9i.log
+      fi
+    else
+      fail "case 9i: pre-wrapper release (registered=$REGISTERED9I) was deleted or started, or resume did not return 0"
+      cat "$CALLLOG9I" 2>/dev/null; cat /tmp/deploy-test-9i.log
+    fi
+    rm -rf "$FAKEBIN9I" "$ROOT9I"; rm -f "$CALLLOG9I"
+  done
 fi
 
 # --- Case 9g (#1007): resume_scraper() fires from the EXIT trap BEFORE the --
