@@ -5,9 +5,9 @@
  * Class (by rule, never a slug list): offering_type = 'IPO', not hidden, status CLOSED or LISTED,
  * the row carries a Chittorgarh page id, and the stored issue size differs from the total report 82
  * states for that page id. Who owns the stored value decides the outcome
- * (`lib/issue-size-report82-catch-up.ts`): a CHITTORGARH value, a lower-ranked source's value and a
- * T-452 repair value held at ADMIN rank are replaced; a document value, a real admin value and a
- * value with no provenance row are kept and counted. A row this tool wrote is never written again.
+ * (`lib/issue-size-report82-catch-up.ts`): a CHITTORGARH value and a T-452 repair value held
+ * at ADMIN rank are replaced; an exchange value, a document value, a real admin value and a value
+ * with no provenance row are kept and counted (only Chittorgarh's own figures are ever corrected). A row this tool wrote is never written again.
  *
  * The write goes through `IPORepository.applyIssueSizeRepair` (admin hold honoured) and stamps
  * CHITTORGARH provenance with the previous value and source. Never written at ADMIN rank.
@@ -20,6 +20,7 @@
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, IPORepository, configureUtcTimestampParsing } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { HeldByAdminError, assertNotHeld } from '@ipodhan/shared/services/field-hold';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
@@ -69,7 +70,9 @@ interface DbRow {
   verifierUrl: string | null;
   source: string | null;
   lineage: unknown;
-  held: boolean;
+  protected: boolean;
+  /** Lock facts, read only through the shared predicate. */
+  [lockFact: string]: unknown;
 }
 
 export function report82Years(now: Date = new Date()): number[] {
@@ -98,9 +101,9 @@ async function loadRows(ipoIds: readonly string[]): Promise<DbRow[]> {
     await db.execute(sql`
       SELECT i.id, i.slug, i.status::text AS status, i.issue_size::text AS "issueSize", i.verifier_url AS "verifierUrl",
              fs.source::text AS source, fs.data_lineage AS lineage,
-             (COALESCE(i.scraper_locked, false) OR EXISTS (
-                SELECT 1 FROM field_protection_metadata p
-                 WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'issueSize' AND p.is_protected)) AS held
+             ${scraperWriteBlockSqlColumns()},
+             EXISTS (SELECT 1 FROM field_protection_metadata p
+                      WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'issueSize' AND p.is_protected) AS protected
         FROM ipos i
         LEFT JOIN field_sources fs
           ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'issueSize' AND fs.row_key = ''
@@ -200,7 +203,7 @@ async function main(): Promise<number> {
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const stored = row.issueSize === null ? null : Number(row.issueSize);
     const reference = pageId ? totals.get(pageId) : undefined;
-    const d = decideIssueSizeCatchUp({ stored, source: row.source, lineage: row.lineage, hasPageId: !!pageId, reference, held: row.held, duplicatePageId: !!pageId && (pageIdCount.get(pageId) ?? 0) > 1 });
+    const d = decideIssueSizeCatchUp({ stored, source: row.source, lineage: row.lineage, hasPageId: !!pageId, reference, held: row.protected || scraperWriteBlockedRaw(row as never).blocked, duplicatePageId: !!pageId && (pageIdCount.get(pageId) ?? 0) > 1 });
     counts[d.verdict] = (counts[d.verdict] ?? 0) + 1;
     if (d.verdict === 'NOOP_SAME') continue;
     const refText = typeof reference === 'number' ? crore(reference) : String(reference ?? 'none');

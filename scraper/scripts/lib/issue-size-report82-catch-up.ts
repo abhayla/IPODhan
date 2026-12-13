@@ -10,7 +10,6 @@
  * A name is never used: a refile of the same company folds to the same name.
  */
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
-import { getFieldRules } from '../../src/config/field-priority-matrix.js';
 
 export const CATCH_UP_TOOL = 'repair-issue-size-from-report82';
 /** The total at the issue price, reservations included: the figure the site shows as issue size. */
@@ -59,7 +58,7 @@ export type CatchUpVerdict =
   | 'KEEP_UNTRACKED'
   | 'KEEP_DOCUMENT'
   | 'KEEP_ADMIN'
-  | 'KEEP_HIGHER_RANK';
+  | 'KEEP_OTHER_SOURCE';
 
 export interface CatchUpInput {
   /** Stored `ipos.issue_size` in rupees, or null. */
@@ -126,12 +125,8 @@ export function decideIssueSizeCatchUp(input: CatchUpInput): { verdict: CatchUpV
       : { verdict: 'KEEP_ADMIN', reason: 'an admin value is never replaced' };
   }
   if (input.source === 'CHITTORGARH') return { verdict: 'WRITE', reason: "Chittorgarh's early figure, replaced by its own stated total" };
-  const order = getFieldRules('issueSize').sources as readonly string[];
-  const rank = order.indexOf(input.source);
-  if (rank !== -1 && rank < order.indexOf('CHITTORGARH')) {
-    return input.source === 'DRHP'
-      ? { verdict: 'KEEP_DOCUMENT', reason: 'document-backed value outranks Chittorgarh' }
-      : { verdict: 'KEEP_HIGHER_RANK', reason: `${input.source} outranks Chittorgarh for issue size` };
-  }
-  return { verdict: 'WRITE', reason: `Chittorgarh outranks ${input.source} for issue size (OD-73)` };
+  if (input.source === 'DRHP') return { verdict: 'KEEP_DOCUMENT', reason: "the IPO's own document stated this value" };
+  // Owner, 2026-12-13: only BSE, NSE or the IPO's own documents may overrule a stored value. Chittorgarh
+  // corrects Chittorgarh's own figures and nothing else.
+  return { verdict: 'KEEP_OTHER_SOURCE', reason: `${input.source} set this value; a website never replaces another source's value` };
 }

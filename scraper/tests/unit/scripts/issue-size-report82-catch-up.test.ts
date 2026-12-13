@@ -56,11 +56,9 @@ describe('decideIssueSizeCatchUp answer states (OD-181)', () => {
     expect(verdict({ source: 'ADMIN', lineage: { note: 'admin edit' } })).toBe('KEEP_ADMIN');
   });
 
-  it('keeps a document-backed value and replaces a lower-ranked or unranked source', () => {
+  it("never replaces a document, exchange or any other source's value: only Chittorgarh's own", () => {
     expect(verdict({ source: 'DRHP' })).toBe('KEEP_DOCUMENT');
-    expect(verdict({ source: 'BSE' })).toBe('WRITE');
-    expect(verdict({ source: 'NSE' })).toBe('WRITE');
-    expect(verdict({ source: 'INVESTORGAIN_GMP' })).toBe('WRITE');
+    for (const source of ['BSE', 'NSE', 'MONEYCONTROL', 'API_FALLBACK']) expect(verdict({ source })).toBe('KEEP_OTHER_SOURCE');
   });
 
   it('never replaces a T-452 value an admin has saved since (the note survives an admin save)', () => {
