@@ -52,6 +52,29 @@ describe('OD-182 page link plan', () => {
     expect(verdicts(plan([row({}), twin], [page({})]))).toEqual(['r1:STORED_AMBIGUOUS', 'r2:STORED_AMBIGUOUS']);
   });
 
+  it('a held, ended or hidden twin still makes the page ambiguous (review finding 1)', () => {
+    const twin = (over: Partial<StoredRow>) => row({ id: 'r2', slug: 'ksh-international', companyName: 'KSH INTERNATIONAL LTD', ...over });
+    expect(verdicts(plan([row({ held: true }), twin({})], [page({})]))).toEqual(['r1:KEEP_HELD', 'r2:STORED_AMBIGUOUS']);
+    expect(verdicts(plan([row({ status: 'WITHDRAWN' }), twin({})], [page({})]))).toEqual(['r1:ENDED', 'r2:STORED_AMBIGUOUS']);
+    expect(verdicts(plan([row({ inScope: false }), twin({})], [page({})]))).toEqual(['r2:STORED_AMBIGUOUS']);
+  });
+
+  it('a row with a non-Chittorgarh link or with a page key in any state is left for review', () => {
+    expect(verdicts(plan([row({ verifierUrl: 'https://example.com/x' })], [page({})]))).toEqual(['r1:OTHER_LINK']);
+    expect(verdicts(planPageLinks([row({})], [page({})], new Map(), foldCompanyIdentity, new Set(['r1'])))).toEqual(['r1:KEY_ON_ROW']);
+  });
+
+  it('two list rows for one page that disagree on the open date link nothing', () => {
+    const pages = collectReportPages(
+      [
+        { Company: '<a href="/ipo/ksh-international-ipo/2454/">KSH International IPO</a>', '~Issue_Open_Date': '2025-12-16' },
+        { Company: '<a href="/ipo/ksh-international-ipo/2454/">KSH International IPO</a>', '~Issue_Open_Date': '2025-12-17' },
+      ],
+      { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord }
+    );
+    expect(verdicts(plan([row({})], pages))).toEqual(['r1:OPEN_DATE_DIFFERS']);
+  });
+
   it('a row that already holds a chittorgarh.com page id gets no decision; a foreign host does not count', () => {
     expect(plan([row({ verifierUrl: 'https://www.chittorgarh.com/ipo/a-ipo/77/' })], [page({})])).toEqual([]);
     expect(pageIdOfLink('https://evil.example/ipo/a-ipo/77/')).toBeNull();

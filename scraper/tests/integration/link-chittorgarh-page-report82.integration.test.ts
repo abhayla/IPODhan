@@ -25,6 +25,11 @@ const FIXTURES: Record<string, [string, string, string, string | null]> = {
   'od182-taken': ['Od182 Epsilon Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-owner': ['Od182 Unrelated Owner Limited', 'LISTED', '2025-12-16', url('928205')],
   'od182-key-taken': ['Od182 Zeta Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-locked': ['Od182 Eta Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-own-key': ['Od182 Theta Widgets Limited', 'LISTED', '2025-12-16', null],
+  // Twins: one free, one locked. The locked one is never written, yet it still makes the page ambiguous.
+  'od182-twin-free': ['Od182 Iota Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-twin-locked': ['Od182 Iota Widgets Ltd', 'LISTED', '2025-12-16', null],
 };
 const REPORT = [
   ['Od182 Alpha Widgets IPO', '928201', '2025-12-16'],
@@ -32,6 +37,9 @@ const REPORT = [
   ['Od182 Delta Widgets IPO', '928204', '2025-12-16'],
   ['Od182 Epsilon Widgets IPO', '928205', '2025-12-16'],
   ['Od182 Zeta Widgets IPO', '928206', '2025-12-16'],
+  ['Od182 Eta Widgets IPO', '928207', '2025-12-16'],
+  ['Od182 Theta Widgets IPO', '928208', '2025-12-16'],
+  ['Od182 Iota Widgets IPO', '928209', '2025-12-16'],
 ].map(([name, id, open]) => ({ Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`, '~Issue_Open_Date': `${open}T00:00:00` }));
 
 let db: Awaited<ReturnType<typeof getTestDb>>;
@@ -71,6 +79,9 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'verifierUrl', ${idOf['od182-held']}, true)`);
     await q(sql`INSERT INTO ipo_source_keys (ipo_id, source, key_type, key_value, binding_value, state, bound_via, bound_by)
       VALUES (${idOf['od182-owner']}, 'CHITTORGARH', 'CG_PAGE_ID', '928206', '928206', 'ACTIVE', 'BACKFILL', 'test')`);
+    await q(sql`UPDATE ipos SET scraper_locked = true WHERE id IN (${idOf['od182-locked']}, ${idOf['od182-twin-locked']})`);
+    await q(sql`INSERT INTO ipo_source_keys (ipo_id, source, key_type, key_value, binding_value, state, bound_via, bound_by, state_reason)
+      VALUES (${idOf['od182-own-key']}, 'CHITTORGARH', 'CG_PAGE_ID', '928208', NULL, 'DISPUTED', 'NAME', 'test', 'test dispute')`);
     reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od182-')), 'report.json');
     fs.writeFileSync(reportFile, JSON.stringify(REPORT));
   });
@@ -85,7 +96,8 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     const r = run([]);
     expect(r.code, r.out).toBe(0);
     for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'NO_NAME_MATCH     od182-no-name',
-      'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken']) {
+      'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken',
+      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked']) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od182-owner [');

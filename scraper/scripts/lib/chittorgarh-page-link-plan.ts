@@ -17,6 +17,8 @@ export interface StoredRow {
   openDate: string | null;
   verifierUrl: string | null;
   held: boolean;
+  /** False for a hidden or non-IPO row: it gets no decision but still owns pages and counts as a claimant. */
+  inScope?: boolean;
 }
 
 export interface ReportPage {
@@ -30,6 +32,8 @@ export type PageLinkVerdict =
   | 'LINK'
   | 'ENDED'
   | 'KEEP_HELD'
+  | 'OTHER_LINK'
+  | 'KEY_ON_ROW'
   | 'NO_NAME_MATCH'
   | 'NO_OPEN_DATE'
   | 'OPEN_DATE_DIFFERS'
@@ -68,7 +72,11 @@ export function collectReportPages(
     const pageId = pageIdOfLink(url);
     const name = read.text(html).replace(/\s+IPO\s*$/i, '').trim();
     if (!url || !pageId || !name) continue;
-    if (!byId.has(pageId)) byId.set(pageId, { pageId, url, name, openDate: read.openDate(r) });
+    const openDate = read.openDate(r);
+    const seen = byId.get(pageId);
+    if (!seen) byId.set(pageId, { pageId, url, name, openDate });
+    // Two list rows for one page that disagree on the open date: the date is not a fact, so it links nothing.
+    else if (seen.openDate !== openDate) seen.openDate = null;
   }
   return [...byId.values()];
 }
@@ -81,7 +89,9 @@ export function planPageLinks(
   rows: readonly StoredRow[],
   pages: readonly ReportPage[],
   boundElsewhere: ReadonlyMap<string, string>,
-  fold: (name: string) => string
+  fold: (name: string) => string,
+  /** Rows that already carry a CG_PAGE_ID key in ANY state (a disputed or admin-removed key is a decision, not a gap). */
+  rowsWithKey: ReadonlySet<string> = new Set()
 ): PageLinkDecision[] {
   const pagesByFold = new Map<string, ReportPage[]>();
   for (const p of pages) {
@@ -94,12 +104,23 @@ export function planPageLinks(
     if (id) linkedPageOwner.set(id, r.id);
   }
 
+  // Every unlinked row that reaches a page by name and open date is a claimant, whatever its own verdict
+  // (held, locked, ended, hidden): a twin the tool will not write still makes the page ambiguous.
+  const claims = new Map<string, number>();
+  for (const r of rows) {
+    if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
+    const k = fold(r.companyName);
+    for (const p of k ? pagesByFold.get(k) ?? [] : []) if (p.openDate === r.openDate) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+  }
+
   const first: PageLinkDecision[] = [];
   for (const row of rows) {
-    if (pageIdOfLink(row.verifierUrl)) continue;
+    if (pageIdOfLink(row.verifierUrl) || row.inScope === false) continue;
     const say = (verdict: PageLinkVerdict, reason: string, page?: ReportPage) => first.push({ row, verdict, reason, page });
     if (ENDED_STATUSES.includes(row.status)) { say('ENDED', 'offering ended; its keys would be released'); continue; }
     if (row.held) { say('KEEP_HELD', 'row is locked or its page link is held by an admin'); continue; }
+    if (row.verifierUrl) { say('OTHER_LINK', 'row holds a link that is not a Chittorgarh IPO page; left for review'); continue; }
+    if (rowsWithKey.has(row.id)) { say('KEY_ON_ROW', 'row already carries a Chittorgarh page key (any state); left for review'); continue; }
     const key = fold(row.companyName);
     const named = key ? pagesByFold.get(key) ?? [] : [];
     if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name'); continue; }
@@ -117,8 +138,6 @@ export function planPageLinks(
   }
 
   // Two unlinked rows reaching one page: the list cannot tell them apart, so neither is linked.
-  const claims = new Map<string, number>();
-  for (const d of first) if (d.verdict === 'LINK' && d.page) claims.set(d.page.pageId, (claims.get(d.page.pageId) ?? 0) + 1);
   return first.map((d) =>
     d.verdict === 'LINK' && d.page && (claims.get(d.page.pageId) ?? 0) > 1
       ? { ...d, verdict: 'STORED_AMBIGUOUS' as const, reason: `${claims.get(d.page.pageId)} stored rows reach page ${d.page.pageId}; neither is linked` }

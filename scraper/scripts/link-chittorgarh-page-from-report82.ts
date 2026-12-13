@@ -62,7 +62,7 @@ async function loadPages(reportFile: string | undefined): Promise<{ pages: Repor
   return { pages: collectReportPages(all, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord }), reportRows: all.length };
 }
 
-/** Every stored IPO row (linked ones too: they say which pages are taken). `--ipo` narrows decisions only. */
+/** Every stored row (linked, hidden and non-IPO too: they say which pages are taken or contested). `--ipo` narrows decisions only. */
 async function loadRows(): Promise<StoredRow[]> {
   const raw = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
@@ -70,9 +70,9 @@ async function loadRows(): Promise<StoredRow[]> {
              i.open_date::text AS "openDate", i.verifier_url AS "verifierUrl",
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM field_protection_metadata p
-                      WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected
+                      WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
+             (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope"
         FROM ipos i
-       WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL
        ORDER BY i.slug`)
   );
   return raw.map((r) => ({
@@ -83,28 +83,37 @@ async function loadRows(): Promise<StoredRow[]> {
     openDate: r.openDate ? String(r.openDate).slice(0, 10) : null,
     verifierUrl: (r.verifierUrl as string | null) ?? null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
+    inScope: Boolean(r.inScope),
   }));
 }
 
-async function loadBoundPages(): Promise<Map<string, string>> {
-  const res = rowsOf<{ ipoId: string; value: string }>(
+async function loadKeys(): Promise<{ bound: Map<string, string>; rowsWithKey: Set<string> }> {
+  const res = rowsOf<{ ipoId: string; value: string | null }>(
     await db.execute(sql`SELECT ipo_id::text AS "ipoId", binding_value AS value FROM ipo_source_keys
-      WHERE source = 'CHITTORGARH' AND key_type = 'CG_PAGE_ID' AND binding_value IS NOT NULL`)
+      WHERE source = 'CHITTORGARH' AND key_type = 'CG_PAGE_ID'`)
   );
-  return new Map(res.map((r) => [r.value, r.ipoId]));
+  return {
+    bound: new Map(res.filter((r) => r.value).map((r) => [r.value as string, r.ipoId])),
+    rowsWithKey: new Set(res.map((r) => r.ipoId)),
+  };
 }
 
 /** One row, one transaction: re-read under lock, bind the key (refuses a page another row holds), write the link. */
 export async function applyLink(row: StoredRow, page: ReportPage, redis: unknown): Promise<RepairLedgerFieldChange[] | null> {
   return db.transaction(async (tx) => {
-    const cur = rowsOf<{ verifierUrl: string | null; openDate: string | null }>(
-      await tx.execute(sql`SELECT verifier_url AS "verifierUrl", open_date::text AS "openDate" FROM ipos WHERE id = ${row.id} FOR UPDATE`)
+    const cur = rowsOf<{ verifierUrl: string | null; openDate: string | null; status: string; live: boolean }>(
+      await tx.execute(sql`SELECT verifier_url AS "verifierUrl", open_date::text AS "openDate", status::text AS status,
+        (offering_type = 'IPO' AND hidden_at IS NULL) AS live FROM ipos WHERE id = ${row.id} FOR UPDATE`)
     )[0];
-    if (!cur || pageIdOfLink(cur.verifierUrl) || (cur.openDate ?? '').slice(0, 10) !== row.openDate) return null;
+    if (!cur || !cur.live || cur.verifierUrl || cur.status !== row.status || (cur.openDate ?? '').slice(0, 10) !== row.openDate) return null;
+    // Same shapes `chittorgarhPageId` accepts: the id may end the URL or be followed by / ? #.
     const taken = rowsOf<{ id: string }>(
-      await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id <> ${row.id} AND verifier_url LIKE ${`%chittorgarh.com/%/${page.pageId}/%`} LIMIT 1`)
+      await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id <> ${row.id} AND verifier_url ~* ${`chittorgarh\\.com/ipo/[^/?#]+/${page.pageId}([/?#]|$)`} LIMIT 1`)
     );
-    if (taken.length > 0) return null;
+    const ownKey = rowsOf<{ id: string }>(
+      await tx.execute(sql`SELECT id::text AS id FROM ipo_source_keys WHERE ipo_id = ${row.id} AND source = 'CHITTORGARH' AND key_type = 'CG_PAGE_ID' LIMIT 1`)
+    );
+    if (taken.length > 0 || ownKey.length > 0) return null;
     const keys = await recordSourceKeys(
       tx as never,
       row.id,
@@ -143,9 +152,10 @@ async function main(): Promise<number> {
   if (pages.length === 0) throw new Error('report 82 gave no usable page; refusing to judge any row against an empty list');
   const rows = await loadRows();
   const only = new Set(ipoScope.ipoIds);
-  const decisions = planPageLinks(rows, pages, await loadBoundPages(), foldCompanyIdentity).filter((d) => only.size === 0 || only.has(d.row.id));
+  const keys = await loadKeys();
+  const decisions = planPageLinks(rows, pages, keys.bound, foldCompanyIdentity, keys.rowsWithKey).filter((d) => only.size === 0 || only.has(d.row.id));
   console.log(`scope = ${describeIpoScope(ipoScope.ipoIds)}`);
-  console.log(`db=${dbName} stored IPO rows=${rows.length} without a page link=${decisions.length} report rows=${reportRows} list pages=${pages.length}`);
+  console.log(`db=${dbName} stored rows=${rows.length} without a page link=${decisions.length} report rows=${reportRows} list pages=${pages.length}`);
 
   const guard = APPLY ? guardCacheInvalidation({ dbName, toolName: PAGE_LINK_TOOL, keys: ['ipo:detail:*'] }) : { blocked: true };
   const redis = guard.blocked ? createNoopRedisClient() : getRedisClient();
