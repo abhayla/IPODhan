@@ -7,7 +7,8 @@
  *
  * Class (by rule, never a slug list): offering_type = 'IPO', not hidden, offering not ended, no
  * chittorgarh.com page id in `verifier_url`. Linked only when the folded company name AND the open
- * date agree with exactly one list row, and that page belongs to no other row
+ * date agree with exactly one list row (or, OD-185, the stored open AND close dates are both exactly
+ * one day before that row's), and that page belongs to no other row
  * (`lib/chittorgarh-page-link-plan.ts`). Writes the link through
  * `IPORepository.updateDocumentSourceHints` (admin hold honoured) and the CG_PAGE_ID source key
  * through `recordSourceKeys` (OD-85), in one transaction per row. Writes no field value.
@@ -138,7 +139,7 @@ export async function applyLink(row: StoredRow, page: ReportPage, redis: unknown
 async function main(): Promise<number> {
   const APPLY = process.argv.includes('--apply');
   const expectDb = readExpectDbFlag(process.argv);
-  console.log(`${PAGE_LINK_TOOL} (OD-182) ${APPLY ? 'APPLY' : 'DRY-RUN'}`);
+  console.log(`${PAGE_LINK_TOOL} (OD-182, OD-185) ${APPLY ? 'APPLY' : 'DRY-RUN'}`);
   if (APPLY && !expectDb) {
     console.error(`${PAGE_LINK_TOOL}: --apply needs --expect-db <name>; refusing.`);
     return 1;

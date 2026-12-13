@@ -141,7 +141,10 @@ export function planPageLinks(
   for (const r of rows) {
     if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
     const k = fold(r.companyName);
-    for (const p of k ? pagesByFold.get(k) ?? [] : []) if (windowAgreement(r, p)) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+    // A claim needs the open date only (same day, or one day early): a twin with no close date still claims.
+    for (const p of k ? pagesByFold.get(k) ?? [] : []) {
+      if (p.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+    }
   }
 
   const first: PageLinkDecision[] = [];
@@ -162,6 +165,8 @@ export function planPageLinks(
       // No page opens on the stored day: a page whose whole window is the stored one plus a day agrees too.
       sameDay = named.filter((p) => windowAgreement(row, p) === 'ONE_DAY_EARLY');
       shifted = sameDay.length > 0;
+      // A namesake page whose open date is not a fact could be the true page: the shifted reading is refused.
+      if (shifted && named.some((p) => !p.openDate)) { say('REPORT_AMBIGUOUS', `a page of this name has no usable open date (${named.filter((p) => !p.openDate).map((p) => p.pageId).join(', ')}); no shifted link`); continue; }
     }
     if (sameDay.length === 0) {
       say('OPEN_DATE_DIFFERS', `list says ${named.map((p) => `${p.openDate ?? 'no date'} (#${p.pageId})`).join(', ')}, stored ${row.openDate}`);

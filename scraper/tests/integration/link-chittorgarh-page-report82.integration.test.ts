@@ -114,7 +114,21 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(await snapshot()).toEqual(before);
   });
 
-  it('apply links the one proven row, binds its page id, and leaves every other row as it was', async () => {
+  it('a stored window that moved between the plan and the write is skipped, nothing written (OD-185)', async () => {
+    const { applyLink } = await import('../../scripts/link-chittorgarh-page-from-report82');
+    const before = await snapshot();
+    await q(sql`UPDATE ipos SET close_date = '2025-12-10' WHERE id = ${idOf['od182-shifted']}`);
+    try {
+      const planned = { id: idOf['od182-shifted'], slug: 'od182-shifted', companyName: FIXTURES['od182-shifted'][0], status: 'LISTED', openDate: '2025-12-07', closeDate: '2025-12-09', verifierUrl: null, held: false };
+      const page = { pageId: '928210', url: url('928210'), name: 'Od182 Kappa Widgets', openDate: '2025-12-08', closeDate: '2025-12-10' };
+      expect(await applyLink(planned, page, null)).toBeNull();
+    } finally {
+      await q(sql`UPDATE ipos SET close_date = '2025-12-09' WHERE id = ${idOf['od182-shifted']}`);
+    }
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('apply links the two proven rows, binds its page id, and leaves every other row as it was', async () => {
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);

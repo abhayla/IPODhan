@@ -20,7 +20,7 @@ describe('OD-182 page link plan', () => {
     expect(d[0].page?.pageId).toBe('2454');
   });
 
-  it('never links on a name alone: a one-day open date difference is refused (real: K.V.Toys 2025-12-07 vs 12-08)', () => {
+  it('never links on a name alone: a one-day open date difference with no close date to confirm the window is refused', () => {
     expect(verdicts(plan([row({ openDate: '2025-12-15' })], [page({})]))).toEqual(['r1:OPEN_DATE_DIFFERS']);
     expect(verdicts(plan([row({ openDate: null })], [page({})]))).toEqual(['r1:NO_OPEN_DATE']);
     expect(verdicts(plan([row({})], [page({ openDate: null })]))).toEqual(['r1:OPEN_DATE_DIFFERS']);
@@ -125,7 +125,36 @@ describe('OD-185 a window stored one day early still identifies the page', () =>
     const second = page({ pageId: '9002', url: 'https://www.chittorgarh.com/ipo/ksh-international-ipo/9002/', openDate: '2025-12-08', closeDate: '2025-12-10' });
     expect(verdicts(plan([early], [listed, second]))).toEqual(['r1:REPORT_AMBIGUOUS']);
   });
+  it('a twin that shares only the early open date (no close date, or another close date; held or hidden) still blocks the link', () => {
+    for (const twin of [
+      row({ id: 'r2', slug: 'twin', closeDate: null, openDate: '2025-12-07', held: true }),
+      row({ id: 'r2', slug: 'twin', closeDate: '2025-12-10', openDate: '2025-12-07', inScope: false }),
+      row({ id: 'r2', slug: 'twin', closeDate: null, openDate: '2025-12-07', status: 'WITHDRAWN' }),
+    ]) {
+      expect(verdicts(plan([early, twin], [listed])).find((v) => v.startsWith('r1:'))).toBe('r1:STORED_AMBIGUOUS');
+    }
+  });
+  it('a shifted page that another row holds is refused, by link and by key', () => {
+    const owner = row({ id: 'r9', slug: 'owner', companyName: 'Other Limited', verifierUrl: listed.url });
+    expect(verdicts(plan([early, owner], [listed]))).toEqual(['r1:PAGE_TAKEN']);
+    expect(verdicts(plan([early], [listed], new Map([['2454', 'r9']])))).toEqual(['r1:PAGE_TAKEN']);
+  });
+  it('an exact page that is taken never falls through to a shifted namesake page', () => {
+    const exact = page({ pageId: '9001', url: 'https://www.chittorgarh.com/ipo/ksh-international-ipo/9001/', openDate: '2025-12-07', closeDate: '2025-12-09' });
+    expect(verdicts(plan([early], [listed, exact], new Map([['9001', 'r9']])))).toEqual(['r1:PAGE_TAKEN']);
+  });
+  it('a namesake page with no usable open date refuses the shifted reading', () => {
+    const undated = page({ pageId: '9003', url: 'https://www.chittorgarh.com/ipo/ksh-international-ipo/9003/', openDate: null });
+    expect(verdicts(plan([early], [listed, undated]))).toEqual(['r1:REPORT_AMBIGUOUS']);
+  });
+  it('two list rows for one page that disagree on the close date give no shifted link', () => {
+    const rec = (close: string) => ({ Company: '<a href="/ipo/ksh-international-ipo/2454/">KSH International IPO</a>', open: '2025-12-08', close });
+    const pages = collectReportPages([rec('2025-12-10'), rec('2025-12-11')], { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: (r) => r.open as string, closeDate: (r) => r.close as string });
+    expect(pages[0].closeDate).toBeNull();
+    expect(verdicts(plan([early], pages))).toEqual(['r1:OPEN_DATE_DIFFERS']);
+  });
   it('reads the day before across a month and a year without a local-time parse', () => {
+    expect(dayBefore('2024-03-01')).toBe('2024-02-29');
     expect([dayBefore('2026-01-01'), dayBefore('2026-03-01'), dayBefore('bad'), dayBefore(null)]).toEqual(['2025-12-31', '2026-02-28', null, null]);
     expect(windowAgreement({ openDate: '2025-12-31', closeDate: '2026-01-02' }, { openDate: '2026-01-01', closeDate: '2026-01-03' })).toBe('ONE_DAY_EARLY');
   });
