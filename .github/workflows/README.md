@@ -38,6 +38,13 @@ needs `expect_db` to equal the connected database and `slugs` (the IPOs whose dr
 kept), reopens their plan rows so the next cycle re-asks, removes the document's receipts and
 detaches the document. A prod apply runs only from a `release/prod-*` branch.
 
+### Scraper run now (`scraper-run-now.yml`)
+
+Manual, **staging only** (OD-178). Starts one scraper wake now for the chosen job (`data`,
+`closed`, `live`, `price`, `opening`) with the same command cron runs, plus `SCRAPER_ON_DEMAND=1`
+so every step of that job is due for this one cycle. If a cycle of that job is already running it
+is skipped, never queued. The cycle runs detached; read it with `scraper-log-readings.yml`.
+
 ### Scraper log readings (`scraper-log-readings.yml`)
 
 Manual, **read-only**. Prints the newest lines of a slot's scraper wake log

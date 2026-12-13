@@ -1,0 +1,65 @@
+name: Scraper run now (manual, staging)
+
+# Starts one scraper wake on the STAGING slot now, without waiting for its slot, so a fix can be
+# proven on staging as soon as it is deployed (owner, 2026-12-13). Manual only. Staging only:
+# production keeps its slots, and the scraper itself refuses an on-demand wake on any other slot
+# (scraper/src/scheduler/on-demand-wake.ts).
+#
+# It runs the same command cron runs (scripts/scraper-wake.sh <job>, output appended to the slot's
+# wake log) with SCRAPER_ON_DEMAND=1, which clears that job's "last ran" stamps so every step is
+# due for this one cycle. The wake keeps its own rules: if a cycle is already running it logs
+# wake-skipped and does nothing; the 2-hour ceiling applies.
+#
+# The cycle runs detached and can take long; this job returns after it has started. Read the
+# outcome with scraper-log-readings.yml (topic tail / errors / fills / ocr).
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Which job to wake: data (discovery, documents, field walk, Chittorgarh), closed (closed and listed IPOs), live, price, opening'
+        type: choice
+        options: [data, closed, live, price, opening]
+        default: data
+
+# Same group as a staging deploy: a wake never starts in the middle of one.
+concurrency:
+  group: deploy-linux-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  wake:
+    name: Wake the staging scraper now (${{ inputs.job }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 5
+    steps:
+      - name: Start one wake, detached
+        shell: bash
+        env:
+          JOB: ${{ inputs.job }}
+          LINK: /var/www/ipodhan/current-staging
+          LOG: /var/log/ipodhan-scraper-wake-staging.log
+        run: |
+          set -euo pipefail
+          case "$JOB" in data|closed|live|price|opening) ;; *) echo "REFUSED: unknown job"; exit 1 ;; esac
+          WAKE="$LINK/scripts/scraper-wake.sh"
+          [ -x "$WAKE" ] || { echo "REFUSED: $WAKE missing or not executable"; exit 1; }
+          grep -q "on-demand-wake" "$LINK/scraper/src/index.ts" \
+            || { echo "REFUSED: the served release does not know on-demand wakes (deploy main to staging first)"; exit 1; }
+          [ -w "$LOG" ] || { echo "REFUSED: $LOG is not writable by this runner"; exit 1; }
+          echo "release=$(readlink -f "$LINK") job=$JOB"
+          BEFORE="$(wc -l < "$LOG")"
+          # RUNNER_TRACKING_ID is cleared so the runner does not kill the cycle when this job ends.
+          RUNNER_TRACKING_ID="" SCRAPER_ON_DEMAND=1 setsid nohup "$WAKE" "$JOB" >> "$LOG" 2>&1 < /dev/null &
+          sleep 25
+          echo "--- wake log lines written since the start ---"
+          tail -n "+$((BEFORE + 1))" "$LOG" | cut -c1-400 | head -n 60
+          if tail -n "+$((BEFORE + 1))" "$LOG" | grep -q "wake-skipped"; then
+            echo "RESULT: skipped, a cycle of this job is already running (its lock is held). Nothing was started."
+          elif tail -n "+$((BEFORE + 1))" "$LOG" | grep -q "wake-starting"; then
+            echo "RESULT: started. Read progress with scraper-log-readings.yml."
+          else
+            echo "RESULT: no wake-starting or wake-skipped line after 25 seconds"; exit 1
+          fi
