@@ -575,6 +575,7 @@ jobs:
             scripts/tests/audit-alert-drill.test.mjs \
             scripts/tests/audit-reverse-sweep.test.mjs \
             scripts/tests/cache-poison-bisect.test.mjs \
+            scripts/tests/listing-price-coverage.test.mjs \
             scripts/tests/check-ledger-rows-for-done-cards.test.mjs \
             scripts/tests/details-row-coverage.test.mjs \
             scripts/tests/document-state-checks-name-their-entity.test.mjs \

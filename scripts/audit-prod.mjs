@@ -25,6 +25,7 @@ import {
   nextIpoSlugsPage,
 } from './lib/seo-surface-checks.mjs';
 import { bisectDefaultParameter, buildSample } from './lib/cache-poison-bisect.mjs';
+import { listingPriceCoverage } from './lib/listing-price-coverage.mjs';
 import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -341,6 +342,28 @@ async function run() {
       const violation = bisectDefaultParameter(below, at, above);
       record('cache-poison bisect /api/ipos/history (N-1/N/N+1 agree)', violation === null,
         violation || `N-1=${below.total} N=${at.total} N+1=${above.total}, null-rates within tolerance`);
+    }
+  }
+
+  // 6d. Recently listed IPOs carry a listing price (A38). The listing-price source answered
+  // zero rows for 12 weeks in 2026 and only an unread log line said so.
+  {
+    const rows = [];
+    let failed = null;
+    for (let page = 1; page <= 3; page++) {
+      const res = await get(`/api/ipos/history?limit=100&page=${page}`);
+      if (res.status !== 200 || !Array.isArray(res.json?.data)) {
+        failed = `page ${page}: HTTP ${res.status}`;
+        break;
+      }
+      rows.push(...res.json.data);
+      if (!res.json?.pagination?.hasMore) break;
+    }
+    if (failed) {
+      record('recently listed IPOs carry a listing price', false, `history list unreadable (${failed})`);
+    } else {
+      const verdict = listingPriceCoverage(rows, new Date());
+      record('recently listed IPOs carry a listing price', verdict.pass, verdict.detail);
     }
   }
 
