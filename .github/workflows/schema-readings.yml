@@ -248,6 +248,8 @@ jobs:
           const expectDb = process.env.EXPECT_DB;
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
           let bad = 0;
+          let stuckTotal = 0;
+          let failed = 0;
           try {
             await client.connect();
             await client.query('BEGIN READ ONLY');
@@ -268,23 +270,56 @@ jobs:
                   for (const row of sample.rows) console.log(`  group ${table}: ${JSON.stringify(row)}`);
                   if (conflict === null) {
                     console.log(`NOT_COLLAPSIBLE ${table}: groups=${key_groups} (the deploy has no dedupe tool for this table)`);
+                    stuckTotal += key_groups;
                   } else {
-                    const stuck = await client.query(`SELECT i.slug, d.* FROM (SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1 AND (${conflict})) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY i.slug`);
-                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${stuck.rows.length} (rows differ in content; the deploy's dedupe would refuse these)`);
+                    const stuck = await client.query(`SELECT i.slug, d.* FROM (SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1 AND ((${conflict}) OR (${key}) = '')) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY i.slug`);
+                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${stuck.rows.length} (rows differ in content, or the key is blank and no tool collapses it; the deploy would stop on these)`);
                     for (const row of stuck.rows) console.log(`  stuck ${table}: ${JSON.stringify(row)}`);
+                    stuckTotal += stuck.rows.length;
                   }
                 }
               } catch (err) {
                 await client.query('ROLLBACK TO SAVEPOINT q');
                 bad++;
+                failed++;
                 console.log(`WOULD_BE_COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
               }
+            }
+            // Edge reads (review of PR 1597). JS folds every Unicode space and trims before keying; this SQL
+            // does not, so a name or heading with such characters could hide a duplicate from the counts above.
+            for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name'], ['ipo_risk_factors', 'heading']]) {
+              try {
+                await client.query('SAVEPOINT e');
+                const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${col} <> btrim(${col}) OR ${col} ~ '[\\t\\n\\r\\u00A0\\u2000-\\u200B\\u202F\\u3000]'`);
+                console.log(`ODD_WHITESPACE ${table}.${col}: rows=${r.rows[0].n}`);
+                if (r.rows[0].n > 0) stuckTotal += r.rows[0].n;
+              } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT e');
+                failed++;
+                console.log(`ODD_WHITESPACE ${table}.${col}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+              }
+            }
+            // An admin-owned list is skipped by both tools, so its rows keep a blank key.
+            try {
+              await client.query('SAVEPOINT h');
+              const t = await client.query(`SELECT to_regclass('public.field_protection_metadata') AS t`);
+              if (!t.rows[0].t) console.log('ADMIN_LIST_HOLDS: table field_protection_metadata does not exist (0 holds)');
+              else {
+                const h = await client.query(`SELECT table_name, count(*)::int AS n FROM field_protection_metadata WHERE field_name = '*' AND is_protected GROUP BY 1`);
+                console.log(`ADMIN_LIST_HOLDS: ${h.rows.length === 0 ? '0 holds' : JSON.stringify(h.rows)}`);
+                for (const row of h.rows) if (['ipo_intermediaries', 'ipo_risk_factors', 'promoters', 'peer_companies'].includes(row.table_name)) stuckTotal += row.n;
+              }
+            } catch (err) {
+              await client.query('ROLLBACK TO SAVEPOINT h');
+              failed++;
+              console.log(`ADMIN_LIST_HOLDS: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
             }
             await client.query('ROLLBACK');
           } finally {
             await client.end().catch(() => {});
           }
           console.log(`WOULD_BE_COLLISION_PROBLEMS=${bad}`);
+          console.log(`RELEASE_BLOCKERS not_collapsible_or_odd=${stuckTotal} failed_queries=${failed} (both 0 = the deploy's own dedupe can finish; OD-192)`);
           process.exit(bad > 0 ? 1 : 0);
           JS
             node --input-type=module -e "$(cat "$WJS")"

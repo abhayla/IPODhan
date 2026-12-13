@@ -2186,7 +2186,7 @@ fi
 # refuses the first IPO with two of them. When the promotion is still pending
 # for THIS database, migrate to the step before it, backfill the keys with the
 # repair tools (docs/ops/prod-ops-recipes.md 8c/8d), collapse surplus duplicate
-# rows (OD-190; refuse on a group whose rows differ in content), and let the
+# rows (OD-192; refuse on a group whose rows differ in content), and let the
 # normal migrate below apply the promotion.
 # A database that already has the promotion (every staging window) takes the
 # "applied" branch and this function does nothing.
@@ -2242,25 +2242,61 @@ CFG
     echo "FATAL: heading_hash backfill failed." >&2
     return 1
   fi
-  # Owner, 2026-12-13 (OD-190): the deploy removes surplus duplicate rows itself. A dry run that
+  # Owner, 2026-12-13 (OD-192): the deploy removes surplus duplicate rows itself. A dry run that
   # only reports them let the real migrate reach the promotion's precheck and stop there, with
   # stage 1 already committed (measured on prod 2026-12-13: 1 intermediary group, 26 risk-factor
   # groups). Each tool keeps the fullest row, writes every deleted row to its ledger, and exits
   # non-zero on a group it will not collapse (rows that differ in content, or an admin-owned list).
+  # Order: BOTH dry runs first, so a group neither tool will collapse stops the deploy before
+  # anything is deleted; then both applies. The ledgers are copied out of the release dir after
+  # every step, because a failed deploy removes the release dir.
+  local ledger_dir="$ROOT/shared/repair-ledgers/$SLOT/$RELEASE_NAME"
+  keep_repair_ledgers() {
+    mkdir -p "$ledger_dir" 2>/dev/null || { log "WARN: could not create $ledger_dir; repair ledgers stay in the release dir only"; return 0; }
+    cp -f "$RELEASE_DIR"/scraper/logs/*.json "$RELEASE_DIR"/scraper/scripts/state/*.json "$ledger_dir"/ 2>/dev/null || true
+  }
+  stage2_state() {
+    echo "       STATE: the database is at the step before the promotion (stage-1 migrations are committed), keys are backfilled," >&2
+    echo "       'current' still serves the old release. Surplus rows deleted so far are in the ledgers under $ledger_dir." >&2
+    echo "       A redeploy is safe: the staged migrate, the backfills and the dedupes are all re-runnable." >&2
+  }
+  keep_repair_ledgers
+  log "Stage 2: dry run of both dedupes (nothing is deleted unless both can collapse every group)"
+  # shellcheck disable=SC2086
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/dedupe-ipo-intermediaries.ts $allow_prod ); then
+    keep_repair_ledgers
+    echo "FATAL: ipo_intermediaries has a duplicate group the tool will not collapse (rows differ in a contact field, or an admin-owned list), or the tool failed (see above). Nothing was deleted." >&2
+    echo "       Resolve the named groups with scraper/scripts/dedupe-ipo-intermediaries.ts (docs/ops/prod-ops-recipes.md 8c), then redeploy." >&2
+    stage2_state
+    return 1
+  fi
+  # shellcheck disable=SC2086
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --dedupe $allow_prod ); then
+    keep_repair_ledgers
+    echo "FATAL: ipo_risk_factors has a duplicate group the tool will not collapse (rows differ in content), or the tool failed (see above). Nothing was deleted." >&2
+    echo "       Resolve the named groups (docs/ops/prod-ops-recipes.md 8d), then redeploy." >&2
+    stage2_state
+    return 1
+  fi
   log "Stage 2: collapse duplicate ipo_intermediaries rows sharing (ipo_id, role, normalized_name)"
   # shellcheck disable=SC2086
   if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/dedupe-ipo-intermediaries.ts --apply $allow_prod ); then
-    echo "FATAL: ipo_intermediaries rows still share (ipo_id, role, normalized_name) and differ in a contact field, or the tool failed (see above)." >&2
-    echo "       Resolve the named groups (docs/ops/prod-ops-recipes.md 8c), then redeploy." >&2
+    keep_repair_ledgers
+    echo "FATAL: dedupe-ipo-intermediaries --apply failed after a clean dry run (see above)." >&2
+    stage2_state
     return 1
   fi
+  keep_repair_ledgers
   log "Stage 2: collapse duplicate risk-factor rows sharing (ipo_id, heading_hash)"
   # shellcheck disable=SC2086
   if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --dedupe --apply $allow_prod ); then
-    echo "FATAL: risk-factor rows still share (ipo_id, heading_hash) and differ in content, or the tool failed (see above)." >&2
-    echo "       Resolve the named groups (docs/ops/prod-ops-recipes.md 8d), then redeploy." >&2
+    keep_repair_ledgers
+    echo "FATAL: repair-risk-factor-heading-hash --dedupe --apply failed after a clean dry run (see above)." >&2
+    stage2_state
     return 1
   fi
+  keep_repair_ledgers
+  log "Stage 2: repair ledgers kept in $ledger_dir"
   return 0
 }
 
@@ -2283,7 +2319,7 @@ apply_migrations() {
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
 
   if ! stage_promotion_prereqs "$database_url" "$journal_path"; then
-    echo "FATAL: staged upgrade before the row-key promotion migration failed for $RELEASE_NAME; nothing was flipped." >&2
+    echo "FATAL: staged upgrade before the row-key promotion migration failed for $RELEASE_NAME; 'current' was not flipped (the lines above say what the database holds now)." >&2
     return 1
   fi
 
