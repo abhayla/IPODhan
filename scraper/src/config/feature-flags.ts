@@ -131,6 +131,14 @@ export const FEATURE_FLAGS = {
   ENABLE_LISTED_RECORRECT: slotAwareFlagDefault('ENABLE_LISTED_RECORRECT'),
 
   /**
+   * OD-187 (tracker B5): when the daily reconcile finds list pages with no stored row, one Chittorgarh run writes
+   * them through the normal write door as CLOSED (OD-190: LISTED only on evidence, from the status updater).
+   * Existing rows are skipped before the write door by that run. Slot-aware: ON for staging when unset, OFF for production until
+   * the owner sets `ENABLE_CREATE_MISSING_ROWS=true` (server-only list).
+   */
+  ENABLE_CREATE_MISSING_ROWS: slotAwareFlagDefault('ENABLE_CREATE_MISSING_ROWS'),
+
+  /**
    * OD-176: the final-subscription pass (`scheduler/final-subscription-pass.ts`) — after an IPO
    * closes, read the exchange's final consolidated subscription figure from the live wake. Writes
    * `subscriptions` through the usual snapshot guard. Default OFF everywhere (unproven against

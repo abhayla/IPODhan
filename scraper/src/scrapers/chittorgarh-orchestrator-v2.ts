@@ -18,6 +18,7 @@
 
 import { BaseScraperOrchestrator, ScraperResult, ScrapedData } from '../base/BaseScraperOrchestrator.js';
 import { scrapeChittorgarhIPOs } from './chittorgarh-scraper.js';
+import { recordsOfPages } from '../services/missing-row-plan.js';
 import { validateChittorgarhIPOData } from '../utils/validators.js';
 import { DataValidationPipeline, PipelineFactory } from '../pipelines/data-validation-pipeline.js';
 import { db } from '@ipodhan/shared';
@@ -61,6 +62,13 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
   private smeCount: number = 0;
   private mainboardCount: number = 0;
   private validationPipeline: DataValidationPipeline;
+  /** When set, only records of these Chittorgarh page ids are processed (the create-missing run: exactly the pages the reconcile named). */
+  private onlyPageIds?: Set<string>;
+
+  public restrictToPageIds(ids: readonly string[]): this {
+    this.onlyPageIds = new Set(ids);
+    return this;
+  }
 
   constructor() {
     super();
@@ -79,7 +87,9 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
    * Scrape IPO data from Chittorgarh
    */
   protected async scrapeData(): Promise<ScrapedData<any, never>> {
-    const { ipos, errors } = await scrapeChittorgarhIPOs();
+    const scraped = await scrapeChittorgarhIPOs();
+    const errors = scraped.errors;
+    const ipos = this.onlyPageIds ? recordsOfPages(scraped.ipos, this.onlyPageIds) : scraped.ipos;
 
     // T-309: tally segment counts (each scraped IPO already carries `segment`).
     this.smeCount = ipos.filter((ipo: any) => ipo.segment === 'SME').length;
@@ -226,10 +236,12 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
  * Run Chittorgarh scraper with protection checks
  */
 export async function runChittorgarhScraper(
-  opts: { allowedStatuses?: readonly string[] } = {}
+  opts: { allowedStatuses?: readonly string[]; createMissingStatuses?: readonly string[]; onlyPageIds?: readonly string[] } = {}
 ): Promise<ChittorgarhScraperResult> {
   const orchestrator = new ChittorgarhScraperOrchestratorV2();
   if (opts.allowedStatuses) orchestrator.restrictToStatuses(opts.allowedStatuses);
+  if (opts.createMissingStatuses) orchestrator.allowCreatingStatuses(opts.createMissingStatuses);
+  if (opts.onlyPageIds) orchestrator.restrictToPageIds(opts.onlyPageIds);
   const baseResult = await orchestrator.run();
   return {
     ...baseResult,

@@ -42,3 +42,11 @@ export function planMissingRows(
   }
   return out;
 }
+
+/** Keeps only the scraped records whose Chittorgarh page id is in `ids` (a record with no page link is dropped). */
+export function recordsOfPages<T extends { verifierUrl?: string | null }>(ipos: readonly T[], ids: ReadonlySet<string>): T[] {
+  return ipos.filter((ipo) => {
+    const id = pageIdOfLink(ipo.verifierUrl);
+    return !!id && ids.has(id);
+  });
+}

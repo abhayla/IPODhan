@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planMissingRows } from '../../../src/services/missing-row-plan.js';
+import { planMissingRows, recordsOfPages } from '../../../src/services/missing-row-plan.js';
 
 const fold = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
 const row = (over: Record<string, unknown>) => ({ id: 'r1', slug: 's', companyName: 'Alpha Ltd', status: 'CLOSED', openDate: '2026-05-04', verifierUrl: null, held: false, ...over }) as never;
@@ -37,5 +37,15 @@ describe('planMissingRows', () => {
   });
   it('a same-name row opening a day after the page does not count as stored', () => {
     expect(planMissingRows([row({ openDate: '2026-05-05' })], [page({})], fold, '2026-12-13')[0].verdict).toBe('MISSING_CLOSED');
+  });
+  it('recordsOfPages keeps only the named pages and drops records with no page link', () => {
+    const recs = [
+      { verifierUrl: 'https://www.chittorgarh.com/ipo/a/100/' },
+      { verifierUrl: 'https://www.chittorgarh.com/ipo/b/200/' },
+      { verifierUrl: undefined },
+      { verifierUrl: 'https://example.com/ipo/c/100/' },
+    ];
+    expect(recordsOfPages(recs, new Set(['100']))).toEqual([recs[0]]);
+    expect(recordsOfPages(recs, new Set())).toEqual([]);
   });
 });
