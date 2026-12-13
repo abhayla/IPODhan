@@ -39,6 +39,7 @@ import { parseAnchorReport } from './anchor-report-parser';
 import { isMemoryAbortStderr } from '../services/memory-abort-stderr.js';
 import { classifySpawnErrorCode } from '../utils/transient-spawn-error.js';
 import { withLowPriority, EXTRACTOR_BUSY_EXIT_CODE } from '../utils/low-priority-spawn.js';
+import { pythonBin } from '../utils/python-bin.js';
 
 /**
  * Individual anchor investor data
@@ -420,16 +421,15 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
   // for CPU at nice-0 against nginx/Next on the VPS — see
   // `low-priority-spawn.ts`'s module comment (nice wraps the OUTSIDE of the
   // spawn; `memory_guard.py`'s RLIMIT_AS ceiling inside the python process
-  // is unaffected either way). This site has no PYTHON_BIN/ENOENT-retry to
-  // preserve (unlike `filing-auto-persist.ts`'s `spawnExtractor`) — it
-  // always spawns plain `'python'`.
+  // is unaffected either way). The binary comes from `pythonBin()` (PYTHON_BIN, the
+  // slot's virtualenv Python on the server); a bare `python` does not exist there.
   // W-178c round 2: the box lock now lives INSIDE `anchor_report_text.py`
   // (`box_lock.acquire`, `fcntl.flock`) — no outer `flock` wrapper anymore.
   // See `low-priority-spawn.ts`'s `EXTRACTOR_BUSY_EXIT_CODE` doc comment and
   // `scripts/box_lock.py`'s module comment for why moving the lock into the
   // process fixes the orphan-holder / dual-timeout / opaque-exit-code gaps
   // the outer-wrap design had.
-  const wrapped = withLowPriority('python', [SIDECAR, pdfPath]);
+  const wrapped = withLowPriority(pythonBin(), [SIDECAR, pdfPath]);
   const res = spawnSync(wrapped.bin, wrapped.args, {
     encoding: 'utf8',
     timeout: SIDECAR_TIMEOUT_MS,

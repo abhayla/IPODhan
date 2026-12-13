@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { db, recordCorrigendumSuggestions, type CorrigendumPage, type RecordResult } from '@ipodhan/shared';
 import logger from '../utils/logger.js';
 import { EXTRACTOR_BUSY_EXIT_CODE, withLowPriority } from '../utils/low-priority-spawn.js';
+import { pythonBin } from '../utils/python-bin.js';
 
 export const CORRIGENDUM_DOC_TYPE = 'CORRIGENDUM';
 export const CORRIGENDUM_READER_VERSION = 'read_corrigendum_pages.py@2026-09-24';
@@ -49,8 +50,7 @@ export function isCorrigendumReaderBusy(error: unknown): error is CorrigendumRea
  * (`scripts/box_lock.py`); exit 75 becomes CorrigendumReaderBusyError.
  */
 export const defaultCorrigendumPageReader: CorrigendumPageReader = async (pdfPath) => {
-  const bin = process.env.PYTHON_BIN?.trim() || 'python';
-  const wrapped = withLowPriority(bin, [corrigendumReaderScriptPath(), pdfPath]);
+  const wrapped = withLowPriority(pythonBin(), [corrigendumReaderScriptPath(), pdfPath]);
   const run = spawnSync(wrapped.bin, wrapped.args, {
     encoding: 'utf8',
     env: { ...process.env, PYTHONIOENCODING: 'utf-8' },

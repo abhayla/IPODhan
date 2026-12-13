@@ -23,9 +23,11 @@ describe('extractPageTexts — W-178 nice-wrapped sidecar spawn', () => {
     spawnSyncMock.mockReset();
     lowPrioritySpawnMock.mockClear();
     lowPrioritySpawnMock.mockImplementation((bin: string, args: string[]) => ({ bin, args }));
+    vi.stubEnv('PYTHON_BIN', '');
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     lowPrioritySpawnMock.mockImplementation((bin: string, args: string[]) => ({ bin, args }));
   });
 
@@ -63,6 +65,16 @@ describe('extractPageTexts — W-178 nice-wrapped sidecar spawn', () => {
     extractPageTexts('anchor-report.pdf');
 
     expect(spawnSyncMock.mock.calls[0][0]).toBe('python');
+  });
+
+  it('spawns PYTHON_BIN when the deploy sets it (the server has no bare python; production 2026-12-13)', () => {
+    vi.stubEnv('PYTHON_BIN', ' /srv/venv/bin/python ');
+    spawnSyncMock.mockReturnValueOnce({ status: 0, stdout: JSON.stringify(['page one']), stderr: '' });
+
+    extractPageTexts('anchor-report.pdf');
+
+    expect(lowPrioritySpawnMock.mock.calls[0][0]).toBe('/srv/venv/bin/python');
+    expect(spawnSyncMock.mock.calls[0][0]).toBe('/srv/venv/bin/python');
   });
 
   it('W-178c round 2: EXTRACTOR_BUSY_EXIT_CODE (box_lock.py exits this on a timed-out lock) is classified as busy — a non-failure, non-deterministic outcome', () => {
