@@ -2,7 +2,7 @@
 
 # Staging is the release gate: nothing targets production until staging is feature-complete
 
-version: "1.2.0" (1.2.0 owner 2026-12-13, OD-186: R0 replaced by a measured gate and small releases; 1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
+version: "1.3.0" (1.3.0 owner 2026-12-13: R0b pre-flight before a release cut; 1.2.0 owner 2026-12-13, OD-186: R0 replaced by a measured gate and small releases; 1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
 (1.0.0 owner directive 2026-09-20 ~10:5x IST: "I want to implement everything before I decide
 to do the production deployment. If everything works perfectly in the staging environment, then it will
 work in production as well. So I will not target for production until staging is final."
@@ -18,6 +18,25 @@ Staging proof before production stands. **Amended by OD-193 (owner, 2026-12-13 1
 and no one-a-day cap; a release goes out as soon as its gate passes, at any hour, migrations included. Temporary:
 the owner restores a window once the data is correct and the app is stable.**
 R0, R1 and R2 below are kept as history where they say otherwise.
+
+## R0b - Pre-flight before a release branch is cut (owner, 2026-12-13, after two refused production deploys)
+
+Staging proves the code. It does not prove the upgrade of the PRODUCTION server and database, which have their own
+history. On 2026-12-13 a production deploy was refused twice for reasons staging could not show: flag lines missing
+from production's settings file, and three migrations `drizzle-kit migrate` silently skips on production's ledger. A
+third defect left the production scraper deleted from pm2 for four minutes. Before `release/prod-<date>` is cut:
+
+1. **Settings.** `scripts/assert-env-keys.sh` passes against production's env files, and every `ENABLE_` flag staging
+   sets is set on production or listed as accepted-off in the brief.
+2. **Migration ledger.** `schema-readings.yml` for slot=prod, then
+   `node scripts/deploy/skipped-migrations.mjs from-log <Reading 4 log> web/drizzle/migrations`. `WOULD_REFUSE` blocks
+   the cut. `SKIPPED_ENTRY` lines are expected only where the deploy's own step applies them.
+3. **Rehearsal.** `scripts/deploy/rehearse-upgrade-path.sh <sha production serves> <scratch DATABASE_URL>` ends in
+   `REHEARSAL PASSED`. It proves the migration chain on an empty database; the staged backfills and dedupes are
+   covered by step 4, not by this.
+4. **Rows.** Reading 3 of the same run prints `RELEASE_BLOCKERS not_collapsible_or_odd=0 failed_queries=0`.
+
+A release cut without these four read on the same day is a defect of the cut, whatever the deploy then does.
 
 ## R0 — Everything first: finish all the work, prove all of it on staging, deploy production once
 

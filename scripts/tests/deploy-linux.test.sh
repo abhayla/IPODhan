@@ -1147,6 +1147,8 @@ else
   REL9C="$(mktemp -d)"
   mkdir -p "$REL9C/scraper/node_modules/tsx/dist"
   : > "$REL9C/scraper/node_modules/tsx/dist/cli.mjs"
+  mkdir -p "$REL9C/scripts"
+  : > "$REL9C/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9i covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -1178,6 +1180,55 @@ else
   rm -f "$CALLLOG9C"
 fi
 
+# --- Case 9i (prod deploy 2026-12-13, run 49115672039): the release being ----
+# --- resumed predates scripts/scraper-wake.sh. The failed deploy deleted the
+# --- pm2 app, then "Script not found", and production data stopped. Such a
+# --- release keeps its own pm2 registration: nothing is deleted or started.
+if [ -z "$RESUME_FN" ]; then
+  fail "case 9i: could not extract resume_scraper() from $DEPLOY_SCRIPT"
+else
+  for REGISTERED9I in yes no; do
+    FAKEBIN9I="$(mktemp -d)"; CALLLOG9I="$(mktemp)"; ROOT9I="$(mktemp -d)"
+    mkdir -p "$ROOT9I/releases/old/scraper"
+    cat > "$FAKEBIN9I/pm2" <<EOSCRIPT
+#!/usr/bin/env bash
+printf 'PM2: %s\n' "\$*" >> "\$PM2_CALL_LOG"
+[ "\$1" = "describe" ] && [ "$REGISTERED9I" = "no" ] && exit 1
+exit 0
+EOSCRIPT
+    chmod +x "$FAKEBIN9I/pm2"
+    (
+      eval "$RESUME_FN"
+      log() { echo "==> $*"; }
+      warn() { echo "WARN: $*" >&2; }
+      read_current_link() { printf '%s' "$ROOT9I/releases/old"; }
+      DRY_RUN=0
+      RELEASE_DIR="$ROOT9I/releases/new-that-failed"
+      SCRAPER_RESUME_TARGET="current"
+      PM2_SCRAPER_APP="ipodhan-scraper"
+      PYTHON_BIN_PATH="/tmp/fake-venv-9i/bin/python"
+      SLOT="prod"
+      PATH="$FAKEBIN9I:$PATH"
+      export PM2_CALL_LOG="$CALLLOG9I"
+      resume_scraper; echo "RC=$?"
+    ) >/tmp/deploy-test-9i.log 2>&1
+    if grep -q '^RC=0$' /tmp/deploy-test-9i.log && grep -q '^PM2: describe ipodhan-scraper$' "$CALLLOG9I" \
+       && ! grep -q -E '^PM2: (delete|start|stop)' "$CALLLOG9I"; then
+      if [ "$REGISTERED9I" = "yes" ] && grep -q 'left as registered' /tmp/deploy-test-9i.log && ! grep -q 'is NOT scheduled' /tmp/deploy-test-9i.log; then
+        pass "case 9i: a registered scraper of a release without scripts/scraper-wake.sh is left as it is (no delete, no start)"
+      elif [ "$REGISTERED9I" = "no" ] && grep -q 'WARN: resume_scraper: .*is NOT scheduled' /tmp/deploy-test-9i.log; then
+        pass "case 9i: an unregistered scraper of such a release is named in a WARN, and nothing is started"
+      else
+        fail "case 9i: wrong message for registered=$REGISTERED9I"; cat /tmp/deploy-test-9i.log
+      fi
+    else
+      fail "case 9i: pre-wrapper release (registered=$REGISTERED9I) was deleted or started, or resume did not return 0"
+      cat "$CALLLOG9I" 2>/dev/null; cat /tmp/deploy-test-9i.log
+    fi
+    rm -rf "$FAKEBIN9I" "$ROOT9I"; rm -f "$CALLLOG9I"
+  done
+fi
+
 # --- Case 9g (#1007): resume_scraper() fires from the EXIT trap BEFORE the --
 # --- script has been read down to preflight_scraper_wake()/install_scraper_-
 # --- cron()/install_staging_window_cron()'s own definitions — a build failure
@@ -1196,6 +1247,8 @@ else
   REL9E="$(mktemp -d)"
   mkdir -p "$REL9E/scraper/node_modules/tsx/dist"
   : > "$REL9E/scraper/node_modules/tsx/dist/cli.mjs"
+  mkdir -p "$REL9E/scripts"
+  : > "$REL9E/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9i covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -4790,6 +4843,7 @@ else
   mkdir -p "$REL42/web/node_modules/next/dist/bin" "$REL42/scraper/node_modules/tsx/dist" "$REL42/packages/shared" "$REL42/scripts"
   : > "$REL42/web/node_modules/next/dist/bin/next"
   : > "$REL42/scraper/node_modules/tsx/dist/cli.mjs"
+  : > "$REL42/scripts/scraper-wake.sh"
   # Fake values only (standing rule: never a real secret in a test).
   printf 'C4_FAKE_SECRET=fake-not-a-secret-1308\nDATABASE_URL=postgresql://fake-1308/db\nPORT=4123\n' > "$ENV42/web.env"
   printf 'C4_FAKE_SCRAPER_ONLY=fake-scraper-1308\n' > "$ENV42/scraper.env"
@@ -4813,6 +4867,7 @@ EOSCRIPT
     eval "$RESTART42_FN"; eval "$ROLLBACK42_FN"; eval "$RESUME42_FN"
     # The staged row-key upgrade has its own helper tests; this case only proves env isolation.
     stage_promotion_prereqs() { return 0; }
+    apply_skipped_journal_entries() { return 0; }; assert_journal_recorded() { return 0; }
     log() { echo "==> $*"; }
     warn() { echo "WARN: $*" >&2; }
     preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; install_staging_window_cron() { :; }

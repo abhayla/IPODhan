@@ -349,13 +349,60 @@ jobs:
             rm -f "$WJS"
             echo "::endgroup::"
 
-            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC (0 = clean)"
+            echo "::group::Reading 4: migration ledger (READ ONLY; which journaled migrations this database recorded)"
+            # drizzle's migrate() applies an entry only when its journal date is above the newest
+            # created_at recorded here, so an entry dated below a wrongly dated record is skipped
+            # for good (prod, 2026-12-13: normalized_name and row_key never arrived). The rows are
+            # compared with the journal by scripts/deploy/skipped-migrations.mjs before a release cut.
+            LJS="$(mktemp)"
+            cat > "$LJS" <<'JS'
+          import pg from 'pg';
+          const expectDb = process.env.EXPECT_DB;
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          let rc = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN TRANSACTION READ ONLY');
+            const db = (await client.query('SELECT current_database() AS d')).rows[0].d;
+            if (db !== expectDb) { console.log(`REFUSED: connected to ${db}, expected ${expectDb}`); process.exit(1); }
+            const t = (await client.query(`SELECT to_regclass('drizzle.__drizzle_migrations') AS t`)).rows[0].t;
+            if (!t) { console.log('LEDGER_ROWS=0 (no drizzle.__drizzle_migrations table)'); }
+            else {
+              const rows = (await client.query('SELECT hash, created_at::text AS created_at FROM drizzle.__drizzle_migrations ORDER BY created_at, id')).rows;
+              console.log(`LEDGER_ROWS=${rows.length}`);
+              for (const r of rows) console.log(`LEDGER_ROW ${r.created_at} ${r.hash}`);
+            }
+            const cols = (await client.query(`SELECT table_name, column_name, data_type, numeric_precision FROM information_schema.columns
+              WHERE table_schema = 'public' AND (column_name IN ('normalized_name', 'row_key', 'heading_hash')
+                OR (table_name = 'ipos' AND column_name IN ('issue_size', 'hidden_at')))
+              ORDER BY 1, 2`)).rows;
+            for (const c of cols) console.log(`LEDGER_COLUMN ${c.table_name}.${c.column_name} ${c.data_type}${c.numeric_precision ? `(${c.numeric_precision})` : ''}`);
+            const idx = (await client.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
+              AND indexname IN ('idx_field_sources_ipo_table_field', 'unique_field_source_per_ipo') ORDER BY 1`)).rows;
+            console.log(`LEDGER_INDEXES ${idx.map((i) => i.indexname).join(',') || 'none'}`);
+            await client.query('ROLLBACK');
+          } catch (e) {
+            console.log(`LEDGER_FAILED ${e?.message ?? e}`);
+            rc = 1;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          process.exit(rc);
+          JS
+            node --input-type=module -e "$(cat "$LJS")"
+            LEDGER_RC=$?
+            rm -f "$LJS"
+            echo "::endgroup::"
+            echo "LEDGER_EXIT=$LEDGER_RC"
+
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC ledger_exit=$LEDGER_RC (0 = clean)"
             {
               echo "### Schema readings: $SLOT"
               echo "- audit:schema-drift exit: $DRIFT_RC"
               echo "- row-key collisions exit: $COLL_RC"
               echo "- would-be row-key collisions exit: $WOULD_RC"
+              echo "- migration ledger reading exit: $LEDGER_RC"
               echo "- 0 means clean. Counts and samples are in the step log."
             } >> "$GITHUB_STEP_SUMMARY"
-            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ]
+            [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ] && [ "$LEDGER_RC" -eq 0 ]
           )

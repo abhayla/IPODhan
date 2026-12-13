@@ -1198,6 +1198,19 @@ resume_scraper() {
   # the deploy's real exit code with 1 (#804). The subshell contains that
   # exit to just the subshell; `if !` then sees its non-zero return and takes
   # the warn branch the comment above always intended.
+  # A release built before the wake wrapper existed (prod ea16ccca, 2026-12-13, run 49115672039:
+  # the failed deploy deleted the pm2 app, then "Script not found: .../scripts/scraper-wake.sh",
+  # and production data stopped refreshing until the app was started again by hand). Such a
+  # release registered its scraper in pm2 with its own schedule, and pm2 starts a stopped app
+  # on that schedule. So the app is left exactly as it is: not deleted, not started here.
+  if [ ! -f "$target_dir/scripts/scraper-wake.sh" ]; then
+    if pm2 describe "$PM2_SCRAPER_APP" >/dev/null 2>&1; then
+      log "Scraper ($PM2_SCRAPER_APP) left as registered: $target_dir has no scripts/scraper-wake.sh, so its own pm2 schedule starts the next cycle"
+    else
+      warn "resume_scraper: $target_dir has no scripts/scraper-wake.sh and $PM2_SCRAPER_APP is not registered in pm2 - the scraper is NOT scheduled. Register it the way that release's own scripts/deploy-linux.sh resume_scraper() does."
+    fi
+    return 0
+  fi
   if declare -F preflight_scraper_wake >/dev/null; then
     if ! ( preflight_scraper_wake "$target_dir/scripts/scraper-wake.sh" ) 2>&1; then
       warn "resume_scraper: the wake wrapper cannot run from $target_dir — the scraper will NOT wake. See the FATAL line above; fix the box before relying on this release."
@@ -2300,6 +2313,21 @@ CFG
   return 0
 }
 
+# drizzle-kit migrate applies an entry only when its journal date is above the newest record in
+# the database, so an entry dated below a wrongly dated record is skipped for good (prod,
+# 2026-12-13, run 49115672039: normalized_name and row_key never arrived, and the next entry
+# failed on row_key). Entries in that state are applied in one transaction before any migrate,
+# and after the migrate every journal entry must be recorded, not only the newest date.
+# Run from the release dir: only the release has node_modules (pg).
+apply_skipped_journal_entries() {
+  log "Applying journal entries drizzle-kit migrate would skip on slot '$SLOT' (none on a database with an honest ledger)"
+  node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" apply "$1" "$RELEASE_DIR/web/drizzle/migrations"
+}
+assert_journal_recorded() {
+  log "Asserting every journal entry is recorded in the target DB (not only the newest date)"
+  node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" verify "$1" "$RELEASE_DIR/web/drizzle/migrations"
+}
+
 # ------------------------------- 7. apply + assert DB migrations BEFORE the flip
 apply_migrations() {
   if (( DRY_RUN )); then
@@ -2318,6 +2346,11 @@ apply_migrations() {
   fi
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
 
+  if ! apply_skipped_journal_entries "$database_url"; then
+    echo "FATAL: could not apply the skipped journal entries for $RELEASE_NAME; the database is unchanged by this step." >&2
+    return 1
+  fi
+
   if ! stage_promotion_prereqs "$database_url" "$journal_path"; then
     echo "FATAL: staged upgrade before the row-key promotion migration failed for $RELEASE_NAME; 'current' was not flipped (the lines above say what the database holds now)." >&2
     return 1
@@ -2332,6 +2365,11 @@ apply_migrations() {
   log "Asserting the target DB is current with the journaled migration chain"
   if ! bash "$SCRIPT_DIR/assert-migrations-applied.sh" "$database_url" "$journal_path"; then
     echo "FATAL: migrations-applied assert failed for $RELEASE_NAME (T-267)." >&2
+    return 1
+  fi
+
+  if ! assert_journal_recorded "$database_url"; then
+    echo "FATAL: a journaled migration is not recorded in the database for $RELEASE_NAME (see SKIPPED_ENTRY lines above)." >&2
     return 1
   fi
 
