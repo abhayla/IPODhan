@@ -17,7 +17,7 @@
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -116,6 +116,12 @@ async function main() {
     await sleep(350);
   }
 
+  const exceptionsPath = arg('exceptions', 'docs/reviews/reference-diff-exceptions.json');
+  let exceptionList = [];
+  try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
+  const today = now.toISOString().slice(0, 10);
+  const excepted = applyExceptions(results, exceptionList, today);
+  results.splice(0, results.length, ...excepted.results);
   const summary = summarize(results);
   const version = await getJson(`${base}/api/version`).catch(() => null);
   const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, results };
@@ -133,6 +139,8 @@ async function main() {
     for (const d of s.differ) console.log(`  DIFFER ${d.name}: reference ${d.reference} vs site ${d.site}`);
     for (const d of s.blank_on_site) console.log(`  BLANK  ${d.name}: reference ${d.reference}`);
   }
+  for (const u of excepted.used) console.log(`  EXCEPTED ${u}`);
+  for (const b of excepted.bad) console.error(`  BAD EXCEPTION (missing ipo, field, site, reason, evidence or expires; ignored): ${b}`);
   console.log(`\nDetail reads failed (${summary.detailReadFailed.length}):`);
   for (const d of summary.detailReadFailed) console.log(`  FAILED ${d.name} (${d.slug}): ${d.cause}`);
   console.log(`\nWhole-site invariants broken (${invariants.length}):`);
@@ -153,8 +161,8 @@ async function main() {
     for (const k of d.changed) console.log(`  CHANGED ${k}`);
     for (const k of d.fixed) console.log(`  FIXED ${k}`);
     for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
-    baselineNew = d.added.length;
-    if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) were not in the last accepted run (each named above)`);
+    baselineNew = d.added.length + d.changed.length;
+    if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) are NEW or CHANGED since the last accepted run (each named above)`);
   }
   const otherPath = arg('no-worse-than', null);
   if (otherPath) {

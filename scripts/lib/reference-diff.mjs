@@ -184,6 +184,33 @@ export function siteInvariants(siteRows) {
   return out;
 }
 
+/**
+ * Exceptions (B7): a difference the reference gets wrong, backed by evidence, is not a failure. Each entry is
+ * { ipo (reference slug), field, site (the site value it excuses), reason, evidence (a document or exchange
+ * source, never "Chittorgarh is wrong"), expires (YYYY-MM-DD) }. It excuses ONLY a 'differ' of that field while
+ * the site value is still the recorded one and the entry has not expired: a changed site value, a blank, or a
+ * lapsed date fails again. Returns the results with excused fields set to 'excepted', plus the list used.
+ */
+export function applyExceptions(results, exceptions, today) {
+  const used = [];
+  const bad = [];
+  const valid = (exceptions ?? []).filter((e) => {
+    const ok = e && e.ipo && e.field && e.site !== undefined && e.reason && e.evidence && /^\d{4}-\d{2}-\d{2}$/.test(String(e.expires ?? ''));
+    if (!ok) bad.push(JSON.stringify(e));
+    return ok;
+  });
+  const out = results.map((r) => ({
+    ...r,
+    fields: (r.fields ?? []).map((f) => {
+      const e = valid.find((x) => x.ipo === (r.refSlug ?? r.name) && x.field === f.field);
+      if (!e || f.verdict !== 'differ' || String(e.site) !== String(f.site) || e.expires < today) return f;
+      used.push(`${e.ipo} ${e.field} site ${e.site}: ${e.reason} [${e.evidence}] until ${e.expires}`);
+      return { ...f, verdict: 'excepted' };
+    }),
+  }));
+  return { results: out, used, bad };
+}
+
 /** Roll per-row results up to counts per field and per verdict, keeping identities. */
 export function summarize(results) {
   const byField = {};
@@ -192,6 +219,7 @@ export function summarize(results) {
       const slot = (byField[f.field] ??= { match: 0, differ: [], blank_on_site: [], blank_on_reference: 0 });
       if (f.verdict === 'match') slot.match += 1;
       else if (f.verdict === 'blank_on_reference') slot.blank_on_reference += 1;
+      else if (f.verdict === 'excepted') slot.match += 0;
       else slot[f.verdict].push({ name: r.name, reference: f.reference, site: f.site });
     }
   }
@@ -288,6 +316,7 @@ export function worseThan(candidate, other) {
 
 /** Exit code of the guard: 0 clean, 1 NEW against the baseline, 3 worse than the other slot, 4 both. */
 export function guardExitCode({ baselineNew, worse }) {
+  // CHANGED items are counted by the caller into baselineNew: a moved wrong value is a new problem.
   if (baselineNew > 0 && worse > 0) return 4;
   if (baselineNew > 0) return 1;
   return worse > 0 ? 3 : 0;

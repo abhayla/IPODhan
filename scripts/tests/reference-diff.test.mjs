@@ -220,3 +220,15 @@ test('the duplicate-page invariant is keyed by page, whichever row the list retu
 test('guard exit code tells a baseline failure from a worse-than failure', () => {
   assert.deepEqual([[0, 0], [2, 0], [0, 5], [1, 1]].map(([baselineNew, worse]) => guardExitCode({ baselineNew, worse })), [0, 1, 3, 4]);
 });
+
+import { applyExceptions } from '../lib/reference-diff.mjs';
+test('an exception excuses only the recorded site value, before it expires, with evidence', () => {
+  const res = [{ name: 'A', refSlug: 'a-ipo', siteSlug: 'a', fields: [{ field: 'issueSizeCr', reference: 100, site: 90, verdict: 'differ' }] }];
+  const ex = { ipo: 'a-ipo', field: 'issueSizeCr', site: 90, reason: 'prospectus states 90', evidence: 'DOC prospectus p.4', expires: '2027-01-31' };
+  assert.equal(applyExceptions(res, [ex], '2026-12-13').results[0].fields[0].verdict, 'excepted');
+  assert.equal(applyExceptions(res, [{ ...ex, site: 91 }], '2026-12-13').results[0].fields[0].verdict, 'differ');
+  assert.equal(applyExceptions(res, [{ ...ex, expires: '2026-12-01' }], '2026-12-13').results[0].fields[0].verdict, 'differ');
+  const noEvidence = applyExceptions(res, [{ ...ex, evidence: '' }], '2026-12-13');
+  assert.equal(noEvidence.results[0].fields[0].verdict, 'differ');
+  assert.equal(noEvidence.bad.length, 1);
+});
