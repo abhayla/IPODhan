@@ -547,6 +547,13 @@
       "when": 1797071932771,
       "tag": "20261212103852_reassert_left_loners_widening",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797175077332,
+      "tag": "20261213151757_reassert_idx_ipos_slug",
+      "breakpoints": true
     }
   ]
 }
