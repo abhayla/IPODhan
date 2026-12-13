@@ -162,3 +162,21 @@ describe('OD-188 listing date catch-up (pure)', () => {
     expect(collectWindowsByPageId([row('2026-11-10'), row('2026-11-11')]).get('77')).toBe('AMBIGUOUS');
   });
 });
+
+describe('OD-189 daily dates follow the list (recorrect)', () => {
+  const win = { openDate: '2026-11-03', closeDate: '2026-11-05', listingDate: '2026-11-10' };
+  const base = (over: Partial<DatesInput> = {}): DatesInput => ({
+    hasPageId: true, reference: win, today: '2026-12-13', replaceRetiredWebsite: false, listingDate: '2026-11-10',
+    open: { stored: '2026-11-02', source: 'CHITTORGARH', lineage: { tool: DATES_CATCH_UP_TOOL }, held: false },
+    close: { stored: '2026-11-05', source: 'CHITTORGARH', lineage: null, held: false },
+    ...over,
+  });
+  it('the one-time tool freezes a date it already corrected; the daily job corrects it again', () => {
+    expect(v(base())[0]).toBe('ALREADY_CAUGHT_UP');
+    expect(v(base({ recorrect: true }))[0]).toBe('WRITE');
+  });
+  it('recorrect never lets a website replace an exchange date', () => {
+    const open = { stored: '2026-11-02', source: 'NSE', lineage: { tool: DATES_CATCH_UP_TOOL }, held: false };
+    expect(v(base({ recorrect: true, open }))[0]).toBe('KEEP_EXCHANGE');
+  });
+});
