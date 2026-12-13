@@ -7,7 +7,7 @@
  * at any other. The patterns come from `getIPOInvalidationKeys`, the one list every other write
  * path already uses, so a new reader cache added there is cleared here too.
  */
-import { getIPOInvalidationKeys } from '@/lib/cache/cache-keys';
+import { getIPOInvalidationKeys } from '../cache/cache-keys';
 
 export interface PatternRedis {
   keys(pattern: string): Promise<string[]>;
