@@ -230,7 +230,11 @@ jobs:
             return `CASE WHEN btrim(coalesce(${col}, '')) = '' THEN '' WHEN (${n}) = '' THEN 'junk:' || md5(btrim(${col})) ELSE (${n}) END`;
           };
           const NH = String.raw`btrim(regexp_replace(regexp_replace(lower(heading), '[^a-z0-9 ]', '', 'g'), '\s+', ' ', 'g'))`;
-          const headingKey = `CASE WHEN btrim(coalesce(heading, '')) = '' THEN '' ELSE substr(encode(sha256(convert_to(CASE WHEN ${NH} = '' THEN btrim(heading) ELSE ${NH} END, 'UTF8')), 'hex'), 1, 16) END`;
+          // JS trim() strips every Unicode space; btrim() strips U+0020 only. HT is the heading trimmed the JS way,
+          // so a heading made only of tabs, newlines or no-break spaces reads as blank here too (review of PR 1597).
+          const WS = String.raw`[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]`;
+          const HT = `regexp_replace(coalesce(heading, ''), '^${WS}+|${WS}+$', '', 'g')`;
+          const headingKey = `CASE WHEN ${HT} = '' THEN '' ELSE substr(encode(sha256(convert_to(CASE WHEN ${NH} = '' THEN ${HT} ELSE ${NH} END, 'UTF8')), 'hex'), 1, 16) END`;
           // The deploy's dedupe tools refuse a group whose rows differ in content. The same rule, in SQL,
           // so a group the deploy cannot collapse is known before the cut (null = no dedupe tool exists).
           const distinctMany = (expr) => `count(DISTINCT ${expr}) > 1`;
@@ -287,7 +291,9 @@ jobs:
             }
             // Edge reads (review of PR 1597). JS folds every Unicode space and trims before keying; this SQL
             // does not, so a name or heading with such characters could hide a duplicate from the counts above.
-            for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name'], ['ipo_risk_factors', 'heading']]) {
+            // Headings are not in this list: their key drops every character outside a-z, 0-9 and space, and the
+            // blank check above trims the JS way, so odd whitespace cannot change a heading key.
+            for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name']]) {
               try {
                 await client.query('SAVEPOINT e');
                 const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${col} <> btrim(${col}) OR ${col} ~ '[\\t\\n\\r\\u00A0\\u2000-\\u200B\\u202F\\u3000]'`);
@@ -298,6 +304,15 @@ jobs:
                 failed++;
                 console.log(`ODD_WHITESPACE ${table}.${col}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
               }
+            }
+            try {
+              await client.query('SAVEPOINT j');
+              const j = await client.query(`SELECT count(*)::int AS junk_or_blank, count(*) FILTER (WHERE ${HT} = '')::int AS blank FROM ipo_risk_factors WHERE ${NH} = ''`);
+              console.log(`HEADINGS_WITHOUT_LETTERS ipo_risk_factors: rows=${j.rows[0].junk_or_blank} blank=${j.rows[0].blank} (already inside the counts above)`);
+            } catch (err) {
+              await client.query('ROLLBACK TO SAVEPOINT j');
+              failed++;
+              console.log(`HEADINGS_WITHOUT_LETTERS: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
             }
             // An admin-owned list is skipped by both tools, so its rows keep a blank key.
             try {
