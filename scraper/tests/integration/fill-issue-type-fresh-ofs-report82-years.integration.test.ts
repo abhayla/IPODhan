@@ -22,16 +22,22 @@ const FIXTURES: Record<string, [string, string]> = {
   'yr82-date-off': ['Yr82 Gamma Gadgets Limited', '2025-12-15'],
   'yr82-locked': ['Yr82 Delta Gadgets Limited', '2025-12-16'],
 };
-const listRow = (name: string, open: string) => ({
-  Company: `<a href="/ipo/yr82-ipo/0/">${name} IPO</a>`,
+// A stored row with NO open date (a draft-stage relaunch) and the same company's older list row.
+const NO_DATE_SLUG = 'yr82-no-open-date';
+let nextPage = 938000;
+const listRow = (name: string, open: string | null) => ({
+  // A distinct page id per row: rows sharing one id are grouped as one issue by the fresh/OFS fill.
+  Company: `<a href="/ipo/yr82-ipo/${nextPage++}/">${name} IPO</a>`,
   'Pricing Method': 'Bookbuilding',
   'Fresh Capital (Rs.cr.)': '300.00',
   'Offer for sale (Rs.cr.)': '100.00',
   'Issue Amount (Rs.cr.)': '400.00',
-  '~Issue_Open_Date': `${open}T00:00:00`,
+  '~Issue_Open_Date': open ? `${open}T00:00:00` : '',
 });
 const REPORT = [
   ...['Alpha', 'Beta', 'Gamma', 'Delta'].map((n) => listRow(`Yr82 ${n} Gadgets`, '2025-12-16')),
+  listRow('Yr82 Epsilon Gadgets', '2024-05-06'),
+  listRow('Yr82 Alpha Gadgets Undated', null),
   // The fill refuses a list shorter than 50 rows (a short read), so pad with rows that match nothing.
   ...Array.from({ length: 50 }, (_, i) => listRow(`Yr82 Filler Number ${i} Unmatched`, '2025-01-06')),
 ];
@@ -70,6 +76,8 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
         VALUES (${name}, ${slug}, 'LISTED', 'IPO', ${open}::date) RETURNING id`);
       idOf[slug] = rows[0].id;
     }
+    const nd = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type) VALUES ('Yr82 Epsilon Gadgets Limited', ${NO_DATE_SLUG}, 'UPCOMING', 'IPO') RETURNING id`);
+    idOf[NO_DATE_SLUG] = nd[0].id;
     await q(sql`INSERT INTO ipo_details (ipo_id, issue_type, fresh_issue, ofs_issue, data_source) VALUES (${idOf['yr82-has-value']}, 'FIXED_PRICE', 1000000000, 0, 'DRHP')`);
     await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${idOf['yr82-locked']}`);
     reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'yr82-')), 'report.json');
@@ -88,7 +96,9 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     expect(r.out).toContain(`WOULD_FILL ${idOf['yr82-old-blank']} issue_type = BOOK_BUILDING`);
     expect(r.out).toContain(`WOULD_FILL ${idOf['yr82-old-blank']} fresh_issue = 3000000000`);
     expect(r.out).not.toContain(idOf['yr82-has-value']);
-    expect(r.out).not.toContain(`WOULD_FILL ${idOf['yr82-date-off']}`);
+    for (const slug of ['yr82-date-off', 'yr82-locked', NO_DATE_SLUG]) expect(r.out).not.toContain(`WOULD_FILL ${idOf[slug]}`);
+    expect(r.out).toContain('dropped 1 list rows with no open date');
+    expect(r.out).toMatch(/fresh\/OFS: .*"blockedByAdmin":2.*"dateMismatch":1/);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -99,7 +109,8 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     const after = await snapshot();
     expect(after['yr82-old-blank']).toMatchObject({ type: 'BOOK_BUILDING', fresh: '3000000000.00', ofs: '1000000000.00' });
     expect(after['yr82-old-blank'].prov).toBe('freshIssue:CHITTORGARH,issueType:CHITTORGARH,ofsIssue:CHITTORGARH');
-    for (const slug of ['yr82-has-value', 'yr82-date-off', 'yr82-locked']) expect(after[slug]).toEqual(before[slug]);
+    for (const slug of ['yr82-has-value', 'yr82-date-off', 'yr82-locked', NO_DATE_SLUG]) expect(after[slug]).toEqual(before[slug]);
+    expect(r.out).toMatch(/fresh\/OFS: .*"filled":1.*"blockedByAdmin":2.*"dateMismatch":1/);
   });
 
   it('a second apply fills nothing', async () => {

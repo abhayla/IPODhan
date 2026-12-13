@@ -12,10 +12,11 @@
  * open date, a split that does not reconcile is withheld. Class, by rule: every stored IPO whose
  * column is blank and whose list row is in those three years.
  *
- * DRY-RUN by default (admin holds are not probed in a dry run, because a probe files an admin
- * notification). `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
+ * DRY-RUN by default (the dry run reads holds and locks itself, because the live probe files an
+ * admin notification). `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/fill-issue-type-fresh-ofs-from-report82-years.ts
  *   npx tsx scripts/fill-issue-type-fresh-ofs-from-report82-years.ts --apply --expect-db ipodhan_staging
+ * A stored row with no open date is never written (its identity against an older list row is unproven).
  * Option: --report-file <json> reads saved report rows, no network.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
@@ -38,6 +39,8 @@ import {
   writeLedgerFile,
   type RepairLedgerFieldChange,
 } from './lib/repair-tool.js';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
+import { openDateFromRecord } from '../src/scrapers/chittorgarh-report82-fields.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { report82Years } from './repair-issue-size-from-report82.js';
 
@@ -47,12 +50,38 @@ export const YEARS_FILL_TOOL = 'fill-issue-type-fresh-ofs-from-report82-years';
 const CATEGORIES = ['mainboard', 'sme'] as const;
 
 async function loadReport(reportFile: string | undefined): Promise<Array<Record<string, unknown>>> {
-  if (reportFile) return JSON.parse(fs.readFileSync(reportFile, 'utf8')) as Array<Record<string, unknown>>;
-  const all: Array<Record<string, unknown>> = [];
-  for (const year of report82Years()) {
-    for (const category of CATEGORIES) all.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
+  let all: Array<Record<string, unknown>> = [];
+  if (reportFile) {
+    all = JSON.parse(fs.readFileSync(reportFile, 'utf8')) as Array<Record<string, unknown>>;
+  } else {
+    for (const year of report82Years()) {
+      for (const category of CATEGORIES) {
+        const rows = (await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>;
+        console.log(`list ${year} ${category}: ${rows.length} rows`);
+        // Each year lists dozens of issues per segment: an empty read is a broken call, never a quiet year.
+        if (rows.length === 0) throw new Error(`report 82 ${year} ${category} returned no rows; refusing a partial list`);
+        all.push(...rows);
+      }
+    }
   }
-  return all;
+  // An earlier year is only safe to match with BOTH open dates known: with one missing, the fill jobs
+  // skip their date check, and a stored row could take the values of the same company's older issue.
+  const dated = all.filter((r) => openDateFromRecord(r) !== null);
+  if (dated.length !== all.length) console.log(`dropped ${all.length - dated.length} list rows with no open date`);
+  return dated;
+}
+
+/** Stored rows the tool must not write: no open date (identity unproven), and, for the dry run, held or locked. */
+async function loadRefusals(): Promise<{ noOpenDate: Set<string>; held: Set<string> }> {
+  const res = (await db.execute(sql`
+    SELECT i.id::text AS id, (i.open_date IS NULL) AS "noOpenDate", ${scraperWriteBlockSqlColumns()},
+           EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipo_details'
+                    AND p.field_name IN ('issueType', 'freshIssue', 'ofsIssue') AND p.is_protected) AS protected
+      FROM ipos i`)) as unknown as { rows: Array<Record<string, unknown>> };
+  return {
+    noOpenDate: new Set(res.rows.filter((r) => r.noOpenDate).map((r) => String(r.id))),
+    held: new Set(res.rows.filter((r) => r.protected || scraperWriteBlockedRaw(r as never).blocked).map((r) => String(r.id))),
+  };
 }
 
 async function main(): Promise<number> {
@@ -81,10 +110,13 @@ async function main(): Promise<number> {
     console.log(`${APPLY ? 'FILLED' : 'WOULD_FILL'} ${ipoId} ${field} = ${after}`);
   };
 
+  const refuse = await loadRefusals();
+  console.log(`stored rows with no open date (never written by this tool)=${refuse.noOpenDate.size}`);
   const base = makeIssueTypeJobDeps(db as never, writer, new FieldSourcesRepository(db, redis) as never, protect, logger as never);
   base.fetchReport = async () => records;
   const liveFillIssueType = base.fillIssueTypeIfNull;
   base.fillIssueTypeIfNull = async (ipoId, issueType) => {
+    if (refuse.noOpenDate.has(ipoId)) return false;
     // The dry run cannot ask the guarded writer whether the column is blank, so it reads it.
     const wrote = APPLY ? await liveFillIssueType(ipoId, issueType) : await isBlank(ipoId, ['issue_type']);
     if (wrote) note(ipoId, 'issue_type', issueType);
@@ -93,6 +125,7 @@ async function main(): Promise<number> {
   const split = makeFreshOfsJobDeps(base, writer, protect);
   const liveFillSplit = split.fillFreshOfsIfNull;
   split.fillFreshOfsIfNull = async (ipoId, values) => {
+    if (refuse.noOpenDate.has(ipoId)) return { fresh: false, ofs: false };
     const wrote = APPLY
       ? await liveFillSplit(ipoId, values)
       : { fresh: await isBlank(ipoId, ['fresh_issue']), ofs: await isBlank(ipoId, ['ofs_issue']) };
@@ -100,17 +133,28 @@ async function main(): Promise<number> {
     if (wrote.ofs) note(ipoId, 'ofs_issue', values.ofsIssue);
     return wrote;
   };
-  if (!APPLY) {
-    for (const d of [base, split]) {
-      d.isWriteAllowed = async () => true;
+  for (const d of [base, split] as Array<typeof base>) {
+    const liveAllowed = d.isWriteAllowed.bind(d);
+    // No probe for a row this tool refuses (a probe of a held IPO files an admin notification). A refused
+    // no-open-date row is counted under blockedByAdmin by the jobs, beside held and locked rows.
+    d.isWriteAllowed = async (ipoId: string, value: never) =>
+      refuse.noOpenDate.has(ipoId) ? false : APPLY ? liveAllowed(ipoId, value) : !refuse.held.has(ipoId);
+    if (!APPLY) {
       d.ensureDetailsRow = async () => false;
       d.trackFieldUpdate = async () => undefined;
     }
   }
 
-  const issueType = await runIssueTypeFillJob(base);
-  const freshOfs = await runFreshOfsFillJob(split);
   const here = path.dirname(fileURLToPath(import.meta.url));
+  let issueType: Awaited<ReturnType<typeof runIssueTypeFillJob>> | undefined;
+  let freshOfs: Awaited<ReturnType<typeof runFreshOfsFillJob>> | undefined;
+  try {
+    issueType = await runIssueTypeFillJob(base);
+    freshOfs = await runFreshOfsFillJob(split);
+  } finally {
+    // Written even when a job throws: values already filled must be on record.
+    if (!issueType || !freshOfs) writeLedgerFile(path.join(here, 'state', `${YEARS_FILL_TOOL}-${dbName}-partial-${Date.now()}.json`), { tool: YEARS_FILL_TOOL, mode: APPLY ? 'apply' : 'dry-run', generatedAt: readAt, changes, dbName });
+  }
   const ledger = writeLedgerFile(path.join(here, 'state', `${YEARS_FILL_TOOL}-${dbName}-${APPLY ? 'apply' : 'dryrun'}-${Date.now()}.json`), {
     tool: YEARS_FILL_TOOL,
     mode: APPLY ? 'apply' : 'dry-run',
