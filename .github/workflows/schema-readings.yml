@@ -231,11 +231,19 @@ jobs:
           };
           const NH = String.raw`btrim(regexp_replace(regexp_replace(lower(heading), '[^a-z0-9 ]', '', 'g'), '\s+', ' ', 'g'))`;
           const headingKey = `CASE WHEN btrim(coalesce(heading, '')) = '' THEN '' ELSE substr(encode(sha256(convert_to(CASE WHEN ${NH} = '' THEN btrim(heading) ELSE ${NH} END, 'UTF8')), 'hex'), 1, 16) END`;
+          // The deploy's dedupe tools refuse a group whose rows differ in content. The same rule, in SQL,
+          // so a group the deploy cannot collapse is known before the cut (null = no dedupe tool exists).
+          const distinctMany = (expr) => `count(DISTINCT ${expr}) > 1`;
+          const intermediaryConflict = ['sebi_reg_no', 'contact_person', 'phone', 'email', 'grievance_email']
+            .map((c) => distinctMany(`nullif(${c}, '')`)).join(' OR ');
+          const K = `(kpis IS NOT NULL AND kpis <> 'null'::jsonb)`;
+          const riskConflict = `${distinctMany('body')} OR ${distinctMany(`CASE WHEN ${K} THEN kpis::text END`)} OR ` +
+            `max((body IS NOT NULL)::int + ${K}::int) < (count(body) > 0)::int + (count(*) FILTER (WHERE ${K}) > 0)::int`;
           const checks = [
-            ['promoters', 'ipo_id', nameKey('name')],
-            ['peer_companies', 'ipo_id', nameKey('company_name')],
-            ['ipo_intermediaries', 'ipo_id, role', nameKey('name')],
-            ['ipo_risk_factors', 'ipo_id', headingKey],
+            ['promoters', 'ipo_id', nameKey('name'), null],
+            ['peer_companies', 'ipo_id', nameKey('company_name'), null],
+            ['ipo_intermediaries', 'ipo_id, role', nameKey('name'), intermediaryConflict],
+            ['ipo_risk_factors', 'ipo_id', headingKey, riskConflict],
           ];
           const expectDb = process.env.EXPECT_DB;
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
@@ -247,7 +255,7 @@ jobs:
             const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
             console.log(`connected database: ${db}`);
             if (db !== expectDb) { console.log(`REFUSED: expected database ${expectDb}, got ${db}`); process.exit(2); }
-            for (const [table, scope, key] of checks) {
+            for (const [table, scope, key, conflict] of checks) {
               try {
                 await client.query('SAVEPOINT q');
                 const grouped = `SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1`;
@@ -258,6 +266,13 @@ jobs:
                   bad++;
                   const sample = await client.query(`SELECT i.slug, d.* FROM (${grouped}) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY d.n DESC, i.slug LIMIT 40`);
                   for (const row of sample.rows) console.log(`  group ${table}: ${JSON.stringify(row)}`);
+                  if (conflict === null) {
+                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${key_groups} (the deploy has no dedupe tool for this table)`);
+                  } else {
+                    const stuck = await client.query(`SELECT i.slug, d.* FROM (SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1 AND (${conflict})) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY i.slug`);
+                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${stuck.rows.length} (rows differ in content; the deploy's dedupe would refuse these)`);
+                    for (const row of stuck.rows) console.log(`  stuck ${table}: ${JSON.stringify(row)}`);
+                  }
                 }
               } catch (err) {
                 await client.query('ROLLBACK TO SAVEPOINT q');

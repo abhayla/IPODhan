@@ -230,7 +230,9 @@ export async function GET(request: NextRequest) {
 ## Production & Deployment
 
 - **Release rule amended 2026-12-13 (OD-186):** a fix is released to production once proven on staging under the
-  measured gate in OD-186 (comparison no worse than production, audits clean, one release a day, 21:00-23:30 IST).
+  measured gate in OD-186 (comparison no worse than production, audits clean). OD-191 (2026-12-13) removed the fixed
+  window and the one-a-day cap: release as soon as the gate passes; a release with a database migration does not start
+  09:00-16:00 IST on a market day.
   The text below is the earlier rule, kept as history where it says "once".
 - **Release rule (owner, 2026-09-30, OD-146):** finish ALL implementation work, merge it, deploy it to staging and test
   everything there; deploy production ONCE, with everything together, only after everything works on staging. No

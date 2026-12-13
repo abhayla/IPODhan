@@ -13,8 +13,10 @@ And, on sequencing: "lets focus on completing all work before perfecting one iss
 Owner, verbatim: "How about as and when we fix an issue and verify it on staging, we deploy it on production."
 R0's "deploy production ONCE, with everything together" no longer holds. The catch-up release goes out when the
 five conditions of OD-186 step 1 hold; every later fix is released once it meets OD-186 step 2 (one staging data
-cycle, comparison no worse than production, audits and no-GMP clean, at most one release a day in the
-21:00-23:30 IST window, from a frozen `release/prod-<date>` branch). Staging proof before production stands.
+cycle, comparison no worse than production, audits and no-GMP clean, from a frozen `release/prod-<date>` branch).
+Staging proof before production stands. **Amended by OD-191 (owner, 2026-12-13 17:31 IST): no fixed release window
+and no one-a-day cap; a release goes out as soon as its gate passes. A release with a database migration does not
+start between 09:00 and 16:00 IST on a market day.**
 R0, R1 and R2 below are kept as history where they say otherwise.
 
 ## R0 — Everything first: finish all the work, prove all of it on staging, deploy production once

@@ -2185,8 +2185,9 @@ fi
 # every existing child row is '' at that point and the promotion's precheck
 # refuses the first IPO with two of them. When the promotion is still pending
 # for THIS database, migrate to the step before it, backfill the keys with the
-# repair tools (docs/ops/prod-ops-recipes.md 8c/8d), refuse if risk-factor
-# duplicates remain, and let the normal migrate below apply the promotion.
+# repair tools (docs/ops/prod-ops-recipes.md 8c/8d), collapse surplus duplicate
+# rows (OD-190; refuse on a group whose rows differ in content), and let the
+# normal migrate below apply the promotion.
 # A database that already has the promotion (every staging window) takes the
 # "applied" branch and this function does nothing.
 PROMOTION_TAG="20261206190738_promote_gated_c3_e1_e2"
@@ -2241,11 +2242,23 @@ CFG
     echo "FATAL: heading_hash backfill failed." >&2
     return 1
   fi
-  log "Stage 2: risk-factor duplicate check (dry run; exits non-zero when duplicates remain)"
+  # Owner, 2026-12-13 (OD-190): the deploy removes surplus duplicate rows itself. A dry run that
+  # only reports them let the real migrate reach the promotion's precheck and stop there, with
+  # stage 1 already committed (measured on prod 2026-12-13: 1 intermediary group, 26 risk-factor
+  # groups). Each tool keeps the fullest row, writes every deleted row to its ledger, and exits
+  # non-zero on a group it will not collapse (rows that differ in content, or an admin-owned list).
+  log "Stage 2: collapse duplicate ipo_intermediaries rows sharing (ipo_id, role, normalized_name)"
   # shellcheck disable=SC2086
-  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --dedupe $allow_prod ); then
-    echo "FATAL: risk-factor rows still share (ipo_id, heading_hash). The deploy refuses rather than delete rows on its own." >&2
-    echo "       Review with --dedupe, apply with --dedupe --apply (docs/ops/prod-ops-recipes.md 8d), then redeploy." >&2
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/dedupe-ipo-intermediaries.ts --apply $allow_prod ); then
+    echo "FATAL: ipo_intermediaries rows still share (ipo_id, role, normalized_name) and differ in a contact field, or the tool failed (see above)." >&2
+    echo "       Resolve the named groups (docs/ops/prod-ops-recipes.md 8c), then redeploy." >&2
+    return 1
+  fi
+  log "Stage 2: collapse duplicate risk-factor rows sharing (ipo_id, heading_hash)"
+  # shellcheck disable=SC2086
+  if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/repair-risk-factor-heading-hash.ts --dedupe --apply $allow_prod ); then
+    echo "FATAL: risk-factor rows still share (ipo_id, heading_hash) and differ in content, or the tool failed (see above)." >&2
+    echo "       Resolve the named groups (docs/ops/prod-ops-recipes.md 8d), then redeploy." >&2
     return 1
   fi
   return 0
