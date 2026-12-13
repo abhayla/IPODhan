@@ -30,6 +30,10 @@ unit of work. Every defect fix (worker brief, PR body, ledger line) MUST carry t
    class, named (check id) or an explicit `No detection change: <reason>` (the recurrence gate enforces this for
    scraper write paths; for everything else the reviewer checks it).
 
+Root first (owner, 2026-12-13, OD-187; `root-cause-first.md`): item 4's class-level fix is the LIVE path. A repair
+tool alone is an output-only fix and fails review. Reviews MUST also verdict: "A new IPO opening next week gets the
+right value with no tool run: yes/no + the code path".
+
 Worker briefs for fix tasks MUST carry `Class:` and `Proof:` lines (the user-level hook
 `agent-fix-contract-required.py` refuses a fix brief without them, fail-open). Reviews (Tier A/B) MUST verdict
 on item 2 explicitly, and any change to scheduling, budgets, cron cadence or wake logic MUST be checked against the
