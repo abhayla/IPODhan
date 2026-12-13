@@ -63,6 +63,8 @@ export interface DatesInput {
   today: string;
   /** True only when the owner allowed a retired website's date to be replaced. */
   replaceRetiredWebsite: boolean;
+  /** The daily job follows the list each run; the one-time tool freezes a date after one correction. */
+  recorrect?: boolean;
 }
 export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null }
 
@@ -122,12 +124,12 @@ export function credibleWitness(witnesses: unknown): string | null {
   return credibleWitnessValues(witnesses)[0]?.source ?? null;
 }
 
-function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {
+function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean, recorrect = false): DateDecision {
   const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
   if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
   if (!f.stored) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
   if (f.stored === ref) return say('NOOP_SAME', 'same date');
-  if (toolOf(f.lineage) === DATES_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
+  if (!recorrect && toolOf(f.lineage) === DATES_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
   if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
   if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
     return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
@@ -157,8 +159,8 @@ export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
   if (input.reference === undefined) return both('NO_REFERENCE', 'the list has no row for this page id');
   const ref = input.reference;
   const out = [
-    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite),
-    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite),
+    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite, input.recorrect),
+    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite, input.recorrect),
   ];
   if (!out.some((d) => d.verdict === 'WRITE')) return out;
 

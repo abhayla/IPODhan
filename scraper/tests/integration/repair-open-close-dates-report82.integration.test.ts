@@ -195,3 +195,56 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, listing date (OD-188) on r
     expect(await state()).toEqual(before);
   });
 });
+
+/**
+ * OD-189 on real Postgres: the daily job follows the list on every run, where the one-time tool freezes.
+ */
+describe.skipIf(!DATABASE_URL)('timetable dates pass, daily recorrect (OD-189) on real Postgres', () => {
+  const LISTED_NEW = '2026-12-01';
+  // slug -> [page id, status, listing date, stored close, lineage tool]
+  const ROWS: Record<string, [string, string, string, string, string | null]> = {
+    'od189-frozen': ['948501', 'CLOSED', '2026-08-26', '2026-08-20', 'repair-open-close-dates-from-report82'],
+    'od189-listed-new': ['948502', 'LISTED', LISTED_NEW, '2026-08-20', 'repair-open-close-dates-from-report82'],
+    'od189-listed-old': ['948503', 'LISTED', '2026-08-26', '2026-08-20', 'repair-open-close-dates-from-report82'],
+  };
+  const records = Object.values(ROWS).map(([id]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/z-ipo/${id}/">Z IPO</a>`,
+    '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null,
+  }));
+  const own: string[] = [];
+  const closes = async () => Object.fromEntries((await q(sql`SELECT slug, close_date::text AS close FROM ipos WHERE slug LIKE 'od189-%'`)).map((r) => [r.slug, r.close]));
+  const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od189-%'`);
+  const pass = async (recorrect?: { listed: boolean }) => {
+    const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
+    return runTimetableDatesPass({
+      db: db as never, redis: null, records, apply: true, today: '2026-12-13', replaceRetiredWebsite: true, recorrect,
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+    });
+  };
+
+  beforeAll(async () => {
+    db = await getTestDb();
+    await drop();
+    for (const [slug, [pageId, status, listing, close, tool]] of Object.entries(ROWS)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
+        VALUES (${slug}, ${slug}, ${status}::ipo_status, 'IPO', ${LIST.open}::date, ${close}::date, ${listing}::date, ${`https://www.chittorgarh.com/ipo/z-ipo/${pageId}/`}) RETURNING id`);
+      await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, data_lineage)
+        VALUES (${rows[0].id}, 'ipos', 'closeDate', 'CHITTORGARH'::scraper_source, 100, ${JSON.stringify({ tool })}::jsonb)`);
+      own.push(rows[0].id);
+    }
+  });
+  afterAll(async () => { await drop(); await cleanupTestDb(); });
+
+  it('without recorrect nothing already corrected moves', async () => {
+    expect(await pass()).toMatchObject({ written: 0, failed: 0 });
+  });
+
+  it('with recorrect a CLOSED row follows the list again; LISTED rows wait for the listed flag and only the recent one moves', async () => {
+    expect((await pass({ listed: false })).writtenSlugs).toEqual(['od189-frozen']);
+    expect((await closes())['od189-listed-new']).toBe('2026-08-20');
+    const r = await pass({ listed: true });
+    expect(r.failed).toBe(0);
+    // listing dates are 2026-12-01 (13 days ago, inside the window) and 2026-08-26 (older than 30 days).
+    expect((await closes())['od189-listed-old']).toBe('2026-08-20');
+  });
+});

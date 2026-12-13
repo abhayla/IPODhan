@@ -83,6 +83,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     // app-clock-ok: an IST calendar day for a plausibility check, never ordered against a database time
     today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
     replaceRetiredWebsite: true,
+    recorrect: { listed: deps.recorrectListed === true },
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
     onDecision: (row, d) => {
