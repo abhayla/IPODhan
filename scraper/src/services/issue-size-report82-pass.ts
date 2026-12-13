@@ -18,6 +18,7 @@ import * as tables from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
 import { HeldByAdminError, assertNotHeld } from '@ipodhan/shared/services/field-hold';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
+import logger from '../utils/logger.js';
 import { REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
 import {
   CATCH_UP_TOOL, REPORT82_TOTAL_COL, T452_REPAIR_NOTE_PREFIX, chittorgarhPageIdOf, collectIssueTotalsByPageId, decideIssueSizeCatchUp,
@@ -107,8 +108,10 @@ async function applyRow(deps: IssueSizePassDeps, row: IssueSizePassRow, referenc
     throw e;
   });
   if (changed && deps.redis) {
-    await new IPORepository(deps.db, deps.redis).invalidateIpoCache(row.id, row.slug);
-    await deps.redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
+    // Best effort after the commit (non-fatal): a Redis error must not turn a stored write into a failed row.
+    await new IPORepository(deps.db, deps.redis).invalidateIpoCache(row.id, row.slug).catch((e) =>
+      logger.warn({ slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e) }, 'Issue size pass: cache invalidation failed (non-fatal)')
+    );
   }
   return changed;
 }

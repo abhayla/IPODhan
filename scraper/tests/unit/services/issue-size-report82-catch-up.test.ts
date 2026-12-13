@@ -7,7 +7,7 @@ import {
   croreTextToRupees,
   decideIssueSizeCatchUp,
   type CatchUpInput,
-} from '../../../scripts/lib/issue-size-report82-catch-up';
+} from '../../../src/services/issue-size-report82-catch-up';
 
 const row = (id: string, total: string) => ({
   Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/" title="X IPO">X Ltd.</a>`,
