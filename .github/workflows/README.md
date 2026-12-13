@@ -42,7 +42,8 @@ detaches the document. A prod apply runs only from a `release/prod-*` branch.
 
 Manual, **staging only** (OD-178). Starts one scraper wake now for the chosen job (`data`,
 `closed`, `live`, `price`, `opening`) with the same command cron runs, plus `SCRAPER_ON_DEMAND=1`
-so every step of that job is due for this one cycle. If a cycle of that job is already running it
+so that job's slot gates open for this one cycle (rows already tried in the current slot still
+wait for their own next due time). If a cycle of that job is already running it
 is skipped, never queued. The cycle runs detached; read it with `scraper-log-readings.yml`.
 
 ### Scraper log readings (`scraper-log-readings.yml`)

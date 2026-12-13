@@ -6,6 +6,11 @@
  * job before the cycle reads them, so each gate answers "due" exactly once; the cycle then stamps
  * them again as usual and the scheduled cadence carries on unchanged.
  *
+ * What it does NOT open (OD-178): the per-row gates kept in the database. A document already attempted
+ * in the current slot waits for its next_retry_at, a plan row already tried waits for its
+ * next_due_at, and on a weekend or market holiday CLOSED / LISTED IPOs get no network work. New rows,
+ * rows a repair reopened (next_due_at = now) and never-tried documents are served.
+ *
  * Staging only. Production keeps its slots: a prod wake with the variable set is refused and runs
  * as an ordinary wake. Started by .github/workflows/scraper-run-now.yml.
  */
@@ -56,6 +61,6 @@ export async function clearStampsForOnDemandWake(
     logger.warn({ job, keys, error: error instanceof Error ? error.message : String(error) }, 'On-demand wake: clearing the slot stamps failed; this wake runs as a scheduled one');
     return { cleared: false, reason: 'redis_failed' };
   }
-  logger.info({ job, keys }, 'On-demand wake: slot stamps cleared, every step of this job is due for this one cycle');
+  logger.info({ job, keys }, 'On-demand wake: slot stamps cleared, this job runs now; rows already tried in the current slot still wait for their own next due time');
   return { cleared: true, keys };
 }

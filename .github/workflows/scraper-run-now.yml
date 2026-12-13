@@ -6,8 +6,10 @@ name: Scraper run now (manual, staging)
 # (scraper/src/scheduler/on-demand-wake.ts).
 #
 # It runs the same command cron runs (scripts/scraper-wake.sh <job>, output appended to the slot's
-# wake log) with SCRAPER_ON_DEMAND=1, which clears that job's "last ran" stamps so every step is
-# due for this one cycle. The wake keeps its own rules: if a cycle is already running it logs
+# wake log) with SCRAPER_ON_DEMAND=1, which clears that job's "last ran" slot stamps so the job
+# runs now. Per-row rules still apply: a document or field already tried in the current slot is not
+# tried again before its next due time, and on a weekend or market holiday closed and listed IPOs
+# get no network work. The wake keeps its own rules: if a cycle is already running it logs
 # wake-skipped and does nothing; the 2-hour ceiling applies.
 #
 # The cycle runs detached and can take long; this job returns after it has started. Read the
@@ -21,9 +23,10 @@ on:
         options: [data, closed, live, price, opening]
         default: data
 
-# Same group as a staging deploy: a wake never starts in the middle of one.
+# Its own group: sharing the deploy group could drop a pending window deploy (GitHub keeps one
+# pending run per group). The wake's own lock already stops two cycles overlapping.
 concurrency:
-  group: deploy-linux-staging
+  group: scraper-run-now-staging
   cancel-in-progress: false
 
 permissions:
@@ -54,12 +57,15 @@ jobs:
           # RUNNER_TRACKING_ID is cleared so the runner does not kill the cycle when this job ends.
           RUNNER_TRACKING_ID="" SCRAPER_ON_DEMAND=1 setsid nohup "$WAKE" "$JOB" >> "$LOG" 2>&1 < /dev/null &
           sleep 25
-          echo "--- wake log lines written since the start ---"
-          tail -n "+$((BEFORE + 1))" "$LOG" | cut -c1-400 | head -n 60
-          if tail -n "+$((BEFORE + 1))" "$LOG" | grep -q "wake-skipped"; then
+          NEW="$(mktemp)"
+          tail -n "+$((BEFORE + 1))" "$LOG" > "$NEW" || true
+          echo "--- first wake log lines written since the start ---"
+          sed -n '1,60p' "$NEW" | cut -c1-400
+          if grep -q "wake-skipped" "$NEW"; then
             echo "RESULT: skipped, a cycle of this job is already running (its lock is held). Nothing was started."
-          elif tail -n "+$((BEFORE + 1))" "$LOG" | grep -q "wake-starting"; then
+          elif grep -q "wake-starting" "$NEW"; then
             echo "RESULT: started. Read progress with scraper-log-readings.yml."
           else
-            echo "RESULT: no wake-starting or wake-skipped line after 25 seconds"; exit 1
+            echo "RESULT: no wake-starting or wake-skipped line after 25 seconds"; rm -f "$NEW"; exit 1
           fi
+          rm -f "$NEW"
