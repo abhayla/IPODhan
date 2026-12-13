@@ -104,3 +104,30 @@ describe('planListingPerformanceUpdates (#139)', () => {
     expect(skipped).toHaveLength(1);
   });
 });
+
+describe('planListingPerformanceUpdates: what the report may not touch (A38 review)', () => {
+  it('keeps a listing price an exchange read or an admin wrote', () => {
+    for (const dataSource of ['NSE_PAST_API', 'MANUAL']) {
+      const stored = new Map([['ipo-1', { dataSource, listingPrice: '120.00' }]]);
+      const plan = planListingPerformanceUpdates([ipo()], [cgRow()], stored);
+      expect(plan.records).toHaveLength(0);
+      expect(plan.skipped).toEqual([
+        { ipoId: 'ipo-1', companyName: 'Shiprocket Ltd.', reason: 'kept-exchange-or-admin-price' },
+      ]);
+    }
+  });
+
+  it('still corrects its own earlier figure and fills a blank', () => {
+    const own = new Map([['ipo-1', { dataSource: 'SCRAPER', listingPrice: '100.00' }]]);
+    expect(planListingPerformanceUpdates([ipo()], [cgRow()], own).records).toHaveLength(1);
+    const blankAdmin = new Map([['ipo-1', { dataSource: 'MANUAL', listingPrice: null }]]);
+    expect(planListingPerformanceUpdates([ipo()], [cgRow()], blankAdmin).records).toHaveLength(1);
+    expect(planListingPerformanceUpdates([ipo()], [cgRow()]).records).toHaveLength(1);
+  });
+
+  it('does not give an FPO or rights row the IPO listing price of the same company', () => {
+    const plan = planListingPerformanceUpdates([ipo({ offeringType: 'FPO' })], [cgRow()]);
+    expect(plan.records).toHaveLength(0);
+    expect(plan.skipped[0].reason).toBe('not-an-ipo');
+  });
+});

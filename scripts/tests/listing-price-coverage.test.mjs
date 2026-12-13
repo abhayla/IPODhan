@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { listingPriceCoverage } from '../lib/listing-price-coverage.mjs';
+
+const NOW = new Date('2026-12-14T00:00:00Z');
+const row = (slug, listingDate, listingClose) => ({ slug, listingDate, listingClose });
+
+test('production shape on 2026-12-14 fails and names the IPOs', () => {
+  const rows = [
+    row('integris-medtech-ltd', '2026-12-11', null), // inside the grace days: not judged
+    row('foodlink-f-b-holdings-india-ltd', '2026-12-03', null),
+    row('a', '2026-11-20', null),
+    row('b', '2026-11-10', null),
+    row('c', '2026-10-15', null),
+    row('d', '2026-10-01', null),
+    row('shakti-polytarp-ltd', '2026-09-22', 57.08),
+  ];
+  const v = listingPriceCoverage(rows, NOW);
+  assert.equal(v.pass, false);
+  assert.equal(v.total, 6);
+  assert.equal(v.blank, 5);
+  assert.match(v.detail, /5 of 6/);
+  assert.match(v.detail, /foodlink-f-b-holdings-india-ltd/);
+  assert.doesNotMatch(v.detail, /integris/);
+});
+
+test('a few unmatched rows are tolerated', () => {
+  const rows = Array.from({ length: 20 }, (_, i) => row(`ok-${i}`, '2026-11-01', 100 + i));
+  rows.push(row('never-matched', '2026-11-02', null));
+  const v = listingPriceCoverage(rows, NOW);
+  assert.equal(v.pass, true);
+  assert.equal(v.blank, 1);
+});
+
+test('rows older than the window and rows with no date are not judged', () => {
+  const rows = [row('old', '2026-01-01', null), row('nodate', null, null), row('zero', '2026-11-01', 0)];
+  const v = listingPriceCoverage(rows, NOW);
+  assert.equal(v.total, 1);
+  assert.equal(v.pass, true); // below the minimum sample
+  assert.match(v.detail, /too few/);
+});
+
+test('a zero or text price counts as blank; a numeric string counts as present', () => {
+  const rows = [
+    row('a', '2026-11-01', '0'), row('b', '2026-11-01', ''), row('c', '2026-11-01', '57.08'),
+    row('d', '2026-11-01', 10), row('e', '2026-11-01', 11),
+  ];
+  const v = listingPriceCoverage(rows, NOW);
+  assert.equal(v.blank, 2);
+  assert.equal(v.pass, false);
+});
+
+test('garbage input does not throw', () => {
+  assert.equal(listingPriceCoverage(null, NOW).pass, true);
+  assert.equal(listingPriceCoverage([null, 5, {}], NOW).total, 0);
+});

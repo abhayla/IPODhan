@@ -78,8 +78,21 @@ export function parseListingReportRows(rows: any[] | null | undefined): Chittorg
   return out;
 }
 
+/**
+ * The report's address. The last path segment is the sub-category and must be `all`.
+ * Until about 22 Sep 2026 the site also answered `0` there; since then `0` answers
+ * HTTP 200 with `reportTableData: []` and `totalRecords: 0` for every year and category,
+ * which left every newly listed IPO without a listing price (A38). Captured 2026-12-14:
+ * `.../25/1/10/2026/2026-27/0/mainboard/all` answers 119 rows, `.../mainboard/0` answers 0.
+ * `year` is the calendar year of the listing date. The fiscal range still narrows some years
+ * (2025 with 2025-26 answered 5 rows, with 2024-25 the rest), so callers keep asking both windows.
+ */
+export function listingReportUrl(cat: string, year: number, range: string, perPage: number, page = 1): string {
+  return `${API_BASE}/${REPORT_ID}/${page}/${perPage}/${year}/${range}/0/${cat}/all?search=&v=15-11`;
+}
+
 async function fetchPage(cat: string, year: number, range: string, perPage: number, page = 1): Promise<any[]> {
-  const url = `${API_BASE}/${REPORT_ID}/${page}/${perPage}/${year}/${range}/0/${cat}/0?search=&v=15-11`;
+  const url = listingReportUrl(cat, year, range, perPage, page);
   const res = await fetch(url, {
     headers: {
       'User-Agent':
@@ -101,13 +114,15 @@ export async function fetchChittorgarhListingRows(
 ): Promise<ChittorgarhListingRow[]> {
   const seen = new Set<string>();
   const all: ChittorgarhListingRow[] = [];
-  const MAX_PAGES = 40; // safety cap (report-25 ignores perPage>10 but paginates via the page param)
+  const MAX_PAGES = 40; // safety cap, for the day the site pages for real again
   for (const cat of ['mainboard', 'sme']) {
     for (const fy of fiscalYears) {
       let fetchedForFy = 0;
-      // Paginate: report-25 honours only small perPage but pages correctly; walk
-      // pages until one returns no rows. (page=1 alone misses everything but the
-      // most-recent ~5 listings — the gap behind #36/#70's "0 matches".)
+      // Keys this year x category has returned so far. The stop decision reads this, not the
+      // cross-window `seen`, so a first page already known from an overlapping window does not
+      // end the window if the site ever pages for real again.
+      const seenInWindow = new Set<string>();
+      // Walk pages until one returns no rows or only rows this window already returned.
       for (let page = 1; page <= MAX_PAGES; page++) {
         let rows: any[];
         try {
@@ -118,13 +133,22 @@ export async function fetchChittorgarhListingRows(
         }
         if (!rows.length) break; // end of this fiscal-year × category
         const parsed = parseListingReportRows(rows);
+        let newOnPage = 0;
         for (const r of parsed) {
           const key = (r.isin || r.slug || `${r.companyName}|${r.listingClose}`).toUpperCase();
+          if (!seenInWindow.has(key)) {
+            seenInWindow.add(key);
+            newOnPage++;
+          }
           if (seen.has(key)) continue;
           seen.add(key);
           all.push(r);
           fetchedForFy++;
         }
+        // The report now answers a whole year on every page number (page 2 repeats page 1),
+        // so "a page with rows" no longer means "more to read". A page that repeats this window's
+        // own rows ends this year x category; without this the loop asks for the same year 40 times.
+        if (newOnPage === 0) break;
         await new Promise((r) => setTimeout(r, 400));
       }
       logger.info({ cat, fy: fy.range, added: fetchedForFy }, 'Chittorgarh listing report fetched (paginated)');
