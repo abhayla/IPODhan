@@ -432,13 +432,16 @@ assert_rollout_flags_live() {
 # "true" (.claude/rules/admin-route-auth.md). 2026-12-13: production lacked the line, the release
 # went live, and every status update and page refresh answered 401.
 assert_admin_gate_open() {
-  local file="$1" value
-  value="$(get_value "$file" ADMIN_PANEL_ENABLED)" || value=""
-  value="${value%$'\r'}"
-  value="${value#\"}"; value="${value%\"}"
-  value="${value#\'}"; value="${value%\'}"
-  if [ "$value" != "true" ]; then
-    echo "FATAL: ADMIN_PANEL_ENABLED is '${value:-<missing>}' in $file, it must be true - deploy refused." >&2
+  local file="$1" switch
+  switch="$(get_value "$file" ADMIN_PANEL_ENABLED)" || switch=""
+  # One matching pair of quotes only, and no CR strip: the web process gets this file by shell
+  # sourcing, which keeps a trailing CR and nested quotes, and the app wants exactly "true".
+  case "$switch" in
+    \"*\") switch="${switch#\"}"; switch="${switch%\"}" ;;
+    \'*\') switch="${switch#\'}"; switch="${switch%\'}" ;;
+  esac
+  if [ "$switch" != "true" ]; then
+    echo "FATAL: ADMIN_PANEL_ENABLED is '${switch:-<missing or blank>}' in $file, it must be exactly true - deploy refused." >&2
     echo "  With it off the web app answers 401 to the scraper's status update and page refresh calls," >&2
     echo "  so IPO statuses stop advancing and corrected pages are not refreshed." >&2
     exit 1

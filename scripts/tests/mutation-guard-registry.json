@@ -29,6 +29,15 @@
       "description": "assert_slot_dsn: non-prod slot pointed at the production database"
     },
     {
+      "id": "admin-gate-switch-off",
+      "issue": 1604,
+      "file": "scripts/assert-env-keys.sh",
+      "pattern": "if [ \"$switch\" != \"true\" ]; then",
+      "mutation": "if false; then",
+      "suite": "bash scripts/tests/assert-env-keys.test.sh",
+      "description": "assert_admin_gate_open: ADMIN_PANEL_ENABLED missing, off or mistyped in web.env.local"
+    },
+    {
       "id": "guard-cache-invalidation-block",
       "issue": 715,
       "file": "scraper/scripts/lib/repair-tool.ts",
