@@ -10,7 +10,7 @@ import {
   isPriceBandCandidate,
   type PriceBandInput,
   type PriceFieldInput,
-} from '../../../scripts/lib/price-band-chittorgarh-catch-up.js';
+} from '../../../src/services/price-band-chittorgarh-catch-up.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = (name: string) => fs.readFileSync(path.join(here, '../../fixtures/chittorgarh/price-band', `${name}.html`), 'utf8');
