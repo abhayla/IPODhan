@@ -199,6 +199,7 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
     const r = await runClosedRowReconcile(deps({ createMissingRows: create }));
     expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(['77']);
     expect(r).toMatchObject({ success: true, createdMissing: { iposProcessed: 2, iposFailed: 0 } });
     create.mockClear();
     pass.mockResolvedValue(linkResult({ missing: [] }));
@@ -211,7 +212,13 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const bad = await runClosedRowReconcile(deps({ createMissingRows: async () => { throw new Error('boom'); } }));
     expect(bad.success).toBe(false);
     expect(bad.errors.join(' ')).toContain('create-missing-rows run failed: boom');
-    const partial = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposProcessed: 1, iposFailed: 1, errors: ['x'] }) }));
-    expect(partial.success).toBe(false);
+    // A row that cannot be written is named for a person but does not fail the run (it would rerun every wake).
+    const partial = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposProcessed: 1, iposInserted: 0, iposFailed: 1, errors: ['x'] }) }));
+    expect(partial.success).toBe(true);
+    expect(partial.review).toContain('create-missing:failed:1');
+    // More rows inserted than pages named is a defect and fails the run.
+    const over = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposInserted: 3, iposFailed: 0 }) }));
+    expect(over.success).toBe(false);
+    expect(over.errors.join(' ')).toContain('inserted 3 rows for 1 missing pages');
   });
 });
