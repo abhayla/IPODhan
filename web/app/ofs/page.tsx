@@ -26,7 +26,6 @@
 
 import type { Metadata } from 'next';
 import Script from 'next/script';
-import { Suspense } from 'react';
 import { OFSTable } from '@/components/ofs/OFSTable';
 import { getOFSIssues } from '@/lib/services/ofs-service';
 import {
@@ -121,22 +120,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
 
 // ==================== LOADING SKELETON (AC#8) ====================
 
-function OFSPageSkeleton() {
-  return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <div className="h-10 w-96 bg-gray-200 rounded animate-pulse mb-4"></div>
-        <div className="h-6 w-full max-w-2xl bg-gray-200 rounded animate-pulse"></div>
-      </div>
-      <div className="h-32 w-full bg-gray-200 rounded animate-pulse mb-8"></div>
-      <div className="space-y-4">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-16 w-full bg-gray-200 rounded animate-pulse"></div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // ==================== MAIN COMPONENT ====================
 
@@ -216,9 +199,7 @@ export default async function OFSPage() {
         </div>
 
         {/* OFS Table with DataTable (AC#2, AC#3, AC#4, AC#6, AC#7) */}
-        <Suspense fallback={<OFSPageSkeleton />}>
-          <OFSTable ofsIssues={ofsIssues} />
-        </Suspense>
+        <OFSTable ofsIssues={ofsIssues} />
 
         {/* Info Section */}
         <div className="mt-12 border-t pt-8">

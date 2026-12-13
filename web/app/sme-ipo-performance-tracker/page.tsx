@@ -40,7 +40,6 @@
 
 import type { Metadata } from 'next';
 import Script from 'next/script';
-import { Suspense } from 'react';
 import { SMEPerformanceTrackerClient } from '@/components/performance/SMEPerformanceTrackerClient';
 import { getSMEPerformanceData } from '@/lib/services/mainboard-performance-service';
 import {
@@ -129,21 +128,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
 
 // ==================== LOADING SKELETON (AC#14) ====================
 
-function PerformanceTrackerSkeleton() {
-  return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <div className="h-10 w-96 bg-gray-200 rounded animate-pulse mb-4"></div>
-        <div className="h-6 w-full max-w-2xl bg-gray-200 rounded animate-pulse"></div>
-      </div>
-      <div className="space-y-4">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-16 w-full bg-gray-200 rounded animate-pulse"></div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // ==================== MAIN COMPONENT ====================
 
@@ -198,9 +182,7 @@ export default async function SMEPerformanceTrackerPage({
 
       {/* Main Content - Delegated to Client Component for interactivity */}
       {/* AC#2, AC#3, AC#4, AC#5, AC#6, AC#7, AC#8, AC#9, AC#10, AC#12, AC#13, AC#17, AC#18 */}
-      <Suspense fallback={<PerformanceTrackerSkeleton />}>
-        <SMEPerformanceTrackerClient initialYear={year} initialData={initialData} />
-      </Suspense>
+      <SMEPerformanceTrackerClient initialYear={year} initialData={initialData} />
     </>
   );
 }

@@ -15,7 +15,6 @@
  */
 
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import { SMEIPOCalendarGrid } from '@/components/calendar/SMEIPOCalendarGrid';
 import MonthNavigation from '@/components/calendar/MonthNavigation';
 import EventSearch from '@/components/calendar/EventSearch';
@@ -161,35 +160,19 @@ export default async function SMECalendarPage({
       </div>
 
       {/* Month Navigation */}
-      <Suspense fallback={<div className="h-12 bg-gray-100 rounded animate-pulse" />}>
-        <MonthNavigation currentMonth={month} currentYear={year} />
-      </Suspense>
+      <MonthNavigation currentMonth={month} currentYear={year} />
 
       {/* Event Search */}
       <div className="mb-6">
-        <Suspense fallback={<div className="h-10 bg-gray-100 rounded animate-pulse" />}>
-          <EventSearch initialSearch={searchQuery} />
-        </Suspense>
+        <EventSearch initialSearch={searchQuery} />
       </div>
 
       {/* Calendar Grid */}
-      <Suspense
-        fallback={
-          <div className="space-y-4">
-            <div className="grid grid-cols-7 gap-1">
-              {Array.from({ length: 42 }).map((_, i) => (
-                <div key={i} className="h-24 bg-gray-100 rounded animate-pulse" />
-              ))}
-            </div>
-          </div>
-        }
-      >
-        <SMEIPOCalendarGrid
-          calendarDays={calendarDays}
-          currentMonth={month}
-          currentYear={year}
-        />
-      </Suspense>
+      <SMEIPOCalendarGrid
+        calendarDays={calendarDays}
+        currentMonth={month}
+        currentYear={year}
+      />
 
       {/* SEO Structured Data */}
       <script

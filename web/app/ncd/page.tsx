@@ -26,7 +26,6 @@
  */
 
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import { NCDTable } from '@/components/ncd/NCDTable';
 import { getNCDIssues } from '@/lib/services/ncd-service';
 
@@ -102,22 +101,6 @@ export const revalidate = 300;
 
 // ==================== LOADING SKELETON (AC#10) ====================
 
-function NCDPageSkeleton() {
-  return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <div className="h-10 w-96 bg-gray-200 rounded animate-pulse mb-4"></div>
-        <div className="h-6 w-full max-w-2xl bg-gray-200 rounded animate-pulse"></div>
-      </div>
-      <div className="h-32 w-full bg-gray-200 rounded animate-pulse mb-8"></div>
-      <div className="space-y-4">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-16 w-full bg-gray-200 rounded animate-pulse"></div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // ==================== MAIN COMPONENT ====================
 
@@ -151,9 +134,7 @@ export default async function NCDPage() {
       </div>
 
       {/* NCD Table with DataTable (AC#2, AC#4, AC#7, AC#8, AC#9) */}
-      <Suspense fallback={<NCDPageSkeleton />}>
-        <NCDTable ncdIssues={ncdIssues} />
-      </Suspense>
+      <NCDTable ncdIssues={ncdIssues} />
 
       {/* Info Section */}
       <div className="mt-12 border-t pt-8">
