@@ -201,7 +201,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       // Only the pages named above: the run cannot create a row the plan did not call missing.
       const r = await deps.createMissingRows(missingClosed.map((m) => m.page.pageId));
       created = { iposProcessed: r.iposProcessed, iposInserted: r.iposInserted, iposFailed: r.iposFailed };
-      deps.logger.info({ missing: missingClosed.length, ...created }, 'Closed-row reconcile: create-missing-rows run complete');
+      deps.logger.info({ missing: missingClosed.length, pageIds: missingClosed.map((m) => m.page.pageId), ...created }, 'Closed-row reconcile: create-missing-rows run complete');
       if ((r.iposInserted ?? 0) > missingClosed.length) errors.push(`closed-row reconcile: create-missing-rows inserted ${r.iposInserted} rows for ${missingClosed.length} missing pages`);
       if ((r.iposFailed ?? 0) > 0) {
         // A row that cannot be written is named for a person; it does not fail the run, or the whole reconcile would rerun every wake.
