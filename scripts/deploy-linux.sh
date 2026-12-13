@@ -1198,6 +1198,27 @@ resume_scraper() {
   # the deploy's real exit code with 1 (#804). The subshell contains that
   # exit to just the subshell; `if !` then sees its non-zero return and takes
   # the warn branch the comment above always intended.
+  # A release built before the wake wrapper existed (prod ea16ccca, 2026-12-13, run 49115672039:
+  # the failed deploy deleted the pm2 app, then "Script not found: .../scripts/scraper-wake.sh",
+  # and production data stopped refreshing). Such a release is resumed the way its own deploy
+  # script started it: tsx under pm2's cron-restart. No wake cron is installed for it.
+  if [ ! -f "$target_dir/scripts/scraper-wake.sh" ]; then
+    local legacy_tsx="" legacy_base legacy_cron="15,45 * * * *"
+    [ "$SLOT" = "prod" ] && legacy_cron="*/30 * * * *"
+    for legacy_base in "$target_dir/web/node_modules" "$target_dir/scraper/node_modules" "$target_dir/node_modules"; do
+      if [ -f "$legacy_base/tsx/dist/cli.mjs" ]; then legacy_tsx="$legacy_base/tsx/dist/cli.mjs"; break; fi
+    done
+    if [ -z "$legacy_tsx" ]; then
+      warn "resume_scraper: $target_dir has neither scripts/scraper-wake.sh nor tsx - the scraper app is left as it is; investigate."
+      return 0
+    fi
+    log "Resuming scraper ($PM2_SCRAPER_APP) the pre-wrapper way: pm2 cron-restart '$legacy_cron' ($target_dir has no scripts/scraper-wake.sh)"
+    pm2 delete "$PM2_SCRAPER_APP" >/dev/null 2>&1 || true
+    ( cd "$target_dir/scraper" && TZ=UTC PYTHON_BIN="$PYTHON_BIN_PATH" pm2 start "$legacy_tsx" --name "$PM2_SCRAPER_APP" \
+        --no-autorestart --cron-restart="$legacy_cron" -- src/index.ts --source=all ) \
+      || warn "resume_scraper: pm2 start failed for $PM2_SCRAPER_APP (pre-wrapper start) - investigate manually, do not assume it is running."
+    return 0
+  fi
   if declare -F preflight_scraper_wake >/dev/null; then
     if ! ( preflight_scraper_wake "$target_dir/scripts/scraper-wake.sh" ) 2>&1; then
       warn "resume_scraper: the wake wrapper cannot run from $target_dir — the scraper will NOT wake. See the FATAL line above; fix the box before relying on this release."
@@ -2318,6 +2339,17 @@ apply_migrations() {
   fi
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
 
+  # drizzle-kit migrate applies an entry only when its journal date is above the newest record in
+  # the database, so an entry dated below a wrongly dated record is skipped for good (prod,
+  # 2026-12-13: normalized_name and row_key never arrived, and the next entry failed on row_key).
+  # Entries in that state are applied here, in one transaction, before any migrate.
+  local skipped_helper="$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs"
+  log "Applying journal entries drizzle-kit migrate would skip on slot '$SLOT' (none on a database with an honest ledger)"
+  if ! node "$skipped_helper" apply "$database_url" "$RELEASE_DIR/web/drizzle/migrations"; then
+    echo "FATAL: could not apply the skipped journal entries for $RELEASE_NAME; the database is unchanged by this step." >&2
+    return 1
+  fi
+
   if ! stage_promotion_prereqs "$database_url" "$journal_path"; then
     echo "FATAL: staged upgrade before the row-key promotion migration failed for $RELEASE_NAME; 'current' was not flipped (the lines above say what the database holds now)." >&2
     return 1
@@ -2332,6 +2364,12 @@ apply_migrations() {
   log "Asserting the target DB is current with the journaled migration chain"
   if ! bash "$SCRIPT_DIR/assert-migrations-applied.sh" "$database_url" "$journal_path"; then
     echo "FATAL: migrations-applied assert failed for $RELEASE_NAME (T-267)." >&2
+    return 1
+  fi
+
+  log "Asserting every journal entry is recorded in the target DB (not only the newest date)"
+  if ! node "$skipped_helper" verify "$database_url" "$RELEASE_DIR/web/drizzle/migrations"; then
+    echo "FATAL: a journaled migration is not recorded in the database for $RELEASE_NAME (see SKIPPED_ENTRY lines above)." >&2
     return 1
   fi
 

@@ -19,6 +19,24 @@ and no one-a-day cap; a release goes out as soon as its gate passes, at any hour
 the owner restores a window once the data is correct and the app is stable.**
 R0, R1 and R2 below are kept as history where they say otherwise.
 
+## R0b - Pre-flight before a release branch is cut (owner, 2026-12-13, after two refused production deploys)
+
+Staging proves the code. It does not prove the upgrade of the PRODUCTION server and database, which have their own
+history. On 2026-12-13 a production deploy was refused twice for reasons staging could not show: flag lines missing
+from production's settings file, and three migrations `drizzle-kit migrate` silently skips on production's ledger. A
+third defect left the production scraper deleted from pm2 for four minutes. Before `release/prod-<date>` is cut:
+
+1. **Settings.** `scripts/assert-env-keys.sh` passes against production's env files, and every `ENABLE_` flag staging
+   sets is set on production or listed as accepted-off in the brief.
+2. **Migration ledger.** `schema-readings.yml` for slot=prod, then
+   `node scripts/deploy/skipped-migrations.mjs from-log <Reading 4 log> web/drizzle/migrations`. `WOULD_REFUSE` blocks
+   the cut. `SKIPPED_ENTRY` lines are expected only where the deploy's own step applies them.
+3. **Rehearsal.** `scripts/deploy/rehearse-upgrade-path.sh <sha production serves> <scratch DATABASE_URL>` ends in
+   `REHEARSAL PASSED`.
+4. **Rows.** Reading 3 of the same run prints `RELEASE_BLOCKERS not_collapsible_or_odd=0 failed_queries=0`.
+
+A release cut without these four read on the same day is a defect of the cut, whatever the deploy then does.
+
 ## R0 — Everything first: finish all the work, prove all of it on staging, deploy production once
 
 Owner, verbatim (2026-09-30): "See, my idea is to complete all the work, all the implementation and coding related work, release everything in staging, test everything there, and then deploy everything all together in production ... do not give me any other ideas ... focus first on completing everything and making everything work on staging. Only then, after everything properly works, we will deploy to production. This rule and clarity should always be there."

@@ -1147,6 +1147,8 @@ else
   REL9C="$(mktemp -d)"
   mkdir -p "$REL9C/scraper/node_modules/tsx/dist"
   : > "$REL9C/scraper/node_modules/tsx/dist/cli.mjs"
+  mkdir -p "$REL9C/scripts"
+  : > "$REL9C/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9h covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -1178,6 +1180,54 @@ else
   rm -f "$CALLLOG9C"
 fi
 
+# --- Case 9i (prod deploy 2026-12-13, run 49115672039): the release being ----
+# --- resumed predates scripts/scraper-wake.sh. The failed deploy deleted the
+# --- pm2 app, then "Script not found", and production data stopped. Such a
+# --- release must be started the way its own deploy script did: tsx under
+# --- pm2 cron-restart, and no wake-wrapper start.
+if [ -z "$RESUME_FN" ] || [ -z "$RESOLVE_BIN_FN" ]; then
+  fail "case 9i: could not extract resume_scraper()/resolve_bin() from $DEPLOY_SCRIPT"
+else
+  FAKEBIN9H="$(mktemp -d)"
+  fake_pm2_recorder "$FAKEBIN9H"
+  CALLLOG9H="$(mktemp)"
+  ROOT9H="$(mktemp -d)"
+  REL9H="$ROOT9H/releases/old"
+  mkdir -p "$REL9H/node_modules/tsx/dist" "$REL9H/scraper"
+  : > "$REL9H/node_modules/tsx/dist/cli.mjs"
+  ln -s "$REL9H" "$ROOT9H/current"
+
+  (
+    eval "$RESOLVE_BIN_FN"
+    eval "$RESUME_FN"
+    log() { echo "==> $*"; }
+    warn() { echo "WARN: $*" >&2; }
+    read_current_link() { readlink -f "$ROOT9H/current"; }
+    DRY_RUN=0
+    RELEASE_DIR="$ROOT9H/releases/new-that-failed"
+    SCRAPER_RESUME_TARGET="current"
+    PM2_SCRAPER_APP="ipodhan-scraper"
+    PYTHON_BIN_PATH="/tmp/fake-venv-9h/bin/python"
+    SLOT="prod"
+    PATH="$FAKEBIN9H:$PATH"
+    export PM2_CALL_LOG="$CALLLOG9H"
+    resume_scraper
+  ) >/tmp/deploy-test-9i.log 2>&1
+  RC9H=$?
+
+  if [ "$RC9H" = "0" ] && grep -q -- '--cron-restart=\*/30 \* \* \* \*' "$CALLLOG9H" \
+     && grep -q -- 'src/index.ts --source=all' "$CALLLOG9H" && grep -q 'tsx/dist/cli.mjs' "$CALLLOG9H" \
+     && ! grep -q 'scraper-wake.sh' "$CALLLOG9H" && ! grep -q 'pm2 start failed' /tmp/deploy-test-9i.log; then
+    pass "case 9i: a release without scripts/scraper-wake.sh is resumed with tsx under pm2 cron-restart '*/30 * * * *'"
+  else
+    fail "case 9i: pre-wrapper release was not resumed the old way (rc=$RC9H)"
+    cat "$CALLLOG9H" 2>/dev/null
+    cat /tmp/deploy-test-9i.log
+  fi
+  rm -rf "$FAKEBIN9H" "$ROOT9H"
+  rm -f "$CALLLOG9H"
+fi
+
 # --- Case 9g (#1007): resume_scraper() fires from the EXIT trap BEFORE the --
 # --- script has been read down to preflight_scraper_wake()/install_scraper_-
 # --- cron()/install_staging_window_cron()'s own definitions — a build failure
@@ -1196,6 +1246,8 @@ else
   REL9E="$(mktemp -d)"
   mkdir -p "$REL9E/scraper/node_modules/tsx/dist"
   : > "$REL9E/scraper/node_modules/tsx/dist/cli.mjs"
+  mkdir -p "$REL9E/scripts"
+  : > "$REL9E/scripts/scraper-wake.sh" # a release with the wake wrapper; case 9h covers one without
 
   (
     eval "$RESOLVE_BIN_FN"
@@ -1276,14 +1328,14 @@ else
     export PM2_CALL_LOG="$CALLLOG9F"
     resume_scraper
     echo "RESUME_SCRAPER_EXIT=$?"
-  ) >/tmp/deploy-test-9h.log 2>&1
+  ) >/tmp/deploy-test-9i.log 2>&1
 
-  if ! grep -q 'RESUME_SCRAPER_EXIT=0' /tmp/deploy-test-9h.log; then
-    fail "case 9h: resume_scraper() did not return 0 when preflight_scraper_wake() hit its fatal() branch (#804 — the soft-failure wrapper is not actually soft); see /tmp/deploy-test-9h.log"
-    cat /tmp/deploy-test-9h.log
-  elif ! grep -q 'the wake wrapper cannot run from' /tmp/deploy-test-9h.log; then
-    fail "case 9h: resume_scraper() did not print its intended WARN when preflight_scraper_wake() failed; see /tmp/deploy-test-9h.log"
-    cat /tmp/deploy-test-9h.log
+  if ! grep -q 'RESUME_SCRAPER_EXIT=0' /tmp/deploy-test-9i.log; then
+    fail "case 9h: resume_scraper() did not return 0 when preflight_scraper_wake() hit its fatal() branch (#804 — the soft-failure wrapper is not actually soft); see /tmp/deploy-test-9i.log"
+    cat /tmp/deploy-test-9i.log
+  elif ! grep -q 'the wake wrapper cannot run from' /tmp/deploy-test-9i.log; then
+    fail "case 9h: resume_scraper() did not print its intended WARN when preflight_scraper_wake() failed; see /tmp/deploy-test-9i.log"
+    cat /tmp/deploy-test-9i.log
   else
     pass "case 9h: resume_scraper() stays a soft failure (warns, returns 0) when preflight_scraper_wake() hits its fatal() branch, instead of that exit replacing the deploy's real exit code (#804)"
   fi
