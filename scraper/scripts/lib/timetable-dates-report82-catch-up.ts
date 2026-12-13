@@ -1,0 +1,163 @@
+/**
+ * OD-183 (pure): which stored open and close dates of a CLOSED or LISTED IPO may be corrected from
+ * the dates Chittorgarh's IPO list (report 82) states for the row's own page id.
+ *
+ * The bidding window of an issue that has closed is history: it can no longer move, the exchanges
+ * stop serving it, and the stored date is whatever a website wrote at the time. Who owns the stored
+ * value decides: Chittorgarh's own date is replaced by its final one; a date from a RETIRED website
+ * is replaced only when the caller says the owner allowed it; an exchange, a document, an admin and
+ * an untracked value are always kept.
+ */
+import { chittorgarhPageId } from '@ipodhan/shared/repositories';
+
+export const DATES_CATCH_UP_TOOL = 'repair-open-close-dates-from-report82';
+/** Websites the scraper no longer reads; none of them is BSE, NSE or the IPO's own document. */
+export const RETIRED_WEBSITE_SOURCES: readonly string[] = ['MONEYCONTROL', 'API_FALLBACK', 'INVESTORGAIN_GMP'];
+/** A correction moves a date by days. Further apart than this is another issue or a misprint. */
+export const MAX_DATE_SHIFT_DAYS = 30;
+/** The longest bidding window an Indian public issue keeps open, with room for an extension. */
+export const MAX_WINDOW_DAYS = 21;
+
+export type DateField = 'openDate' | 'closeDate';
+export interface ListWindow { openDate: string | null; closeDate: string | null }
+export type ReferenceWindow = ListWindow | 'AMBIGUOUS';
+
+export type DateVerdict =
+  | 'WRITE'
+  | 'NOOP_SAME'
+  | 'NO_PAGE_ID'
+  | 'DUPLICATE_PAGE_ID'
+  | 'REFERENCE_AMBIGUOUS'
+  | 'NO_REFERENCE'
+  | 'KEEP_EMPTY'
+  | 'ALREADY_CAUGHT_UP'
+  | 'KEEP_HELD'
+  | 'REVIEW_IMPLAUSIBLE'
+  | 'KEEP_UNTRACKED'
+  | 'KEEP_ADMIN'
+  | 'KEEP_DOCUMENT'
+  | 'KEEP_EXCHANGE'
+  | 'KEEP_CREDIBLE_WITNESS'
+  | 'KEEP_RETIRED_WEBSITE'
+  | 'KEEP_OTHER_SOURCE';
+
+export interface DateFieldInput {
+  stored: string | null;
+  source: string | null;
+  lineage: unknown;
+  held: boolean;
+  /** `field_sources.witnesses`: what each source answered when the field was last asked about. */
+  witnesses?: unknown;
+}
+export interface DatesInput {
+  hasPageId: boolean;
+  duplicatePageId?: boolean;
+  reference: ReferenceWindow | undefined;
+  open: DateFieldInput;
+  close: DateFieldInput;
+  listingDate: string | null;
+  /** Today in IST, yyyy-mm-dd. */
+  today: string;
+  /** True only when the owner allowed a retired website's date to be replaced. */
+  replaceRetiredWebsite: boolean;
+}
+export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null }
+
+const ISO = /^(\d{4}-\d{2}-\d{2})(?:[T ]|$)/;
+/** The date part of an ISO text, read literally (never through `new Date`, which shifts a day in IST). */
+export function isoDay(raw: unknown): string | null {
+  const m = typeof raw === 'string' ? ISO.exec(raw.trim()) : null;
+  return m ? m[1] : null;
+}
+const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000);
+export const daysBetween = (a: string, b: string) => dayNumber(b) - dayNumber(a);
+
+/** page id -> the window the list states; two list rows for one page that disagree are AMBIGUOUS. */
+export function collectWindowsByPageId(records: ReadonlyArray<Record<string, unknown>>): Map<string, ReferenceWindow> {
+  const out = new Map<string, ReferenceWindow>();
+  for (const r of records) {
+    const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(r.Company ?? ''))?.[1];
+    const id = chittorgarhPageId(href);
+    if (!id) continue;
+    const w: ListWindow = { openDate: isoDay(r['~Issue_Open_Date']), closeDate: isoDay(r['~IssueCloseDate']) };
+    const seen = out.get(id);
+    if (seen === undefined) out.set(id, w);
+    else if (seen !== 'AMBIGUOUS' && (seen.openDate !== w.openDate || seen.closeDate !== w.closeDate)) out.set(id, 'AMBIGUOUS');
+  }
+  return out;
+}
+
+const toolOf = (lineage: unknown) =>
+  lineage && typeof lineage === 'object' && typeof (lineage as Record<string, unknown>).tool === 'string' ? (lineage as Record<string, string>).tool : '';
+
+/** Sources the owner calls credible for overriding a stored value (2026-12-13), plus the admin. */
+const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DRHP', 'ADMIN'];
+
+/**
+ * A credible source that stated a date for this field, whatever the provenance label says. The
+ * consolidator does not re-stamp provenance when a second source repeats the stored value (OD-73), so
+ * a date labelled CHITTORGARH can be one an exchange has confirmed; such a date is not Chittorgarh's alone.
+ */
+export function credibleWitness(witnesses: unknown): string | null {
+  if (!Array.isArray(witnesses)) return null;
+  for (const w of witnesses) {
+    const source = w && typeof w === 'object' ? String((w as Record<string, unknown>).source ?? '') : '';
+    const value = w && typeof w === 'object' ? (w as Record<string, unknown>).value : null;
+    if (CREDIBLE_SOURCES.includes(source) && value !== null && value !== undefined && String(value).trim() !== '') return source;
+  }
+  return null;
+}
+
+function decideField(field: DateField, f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {
+  const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
+  if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
+  if (!f.stored) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
+  if (f.stored === ref) return say('NOOP_SAME', 'same date');
+  if (toolOf(f.lineage) === DATES_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
+  if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
+  if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
+    return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
+  }
+  if (f.source === null) return say('KEEP_UNTRACKED', 'stored date has no provenance row; left for review');
+  if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
+  if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this date");
+  if (f.source === 'NSE' || f.source === 'BSE') return say('KEEP_EXCHANGE', `${f.source} stated this date`);
+  const witness = credibleWitness(f.witnesses);
+  if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a date for this field; a website does not overrule it`);
+  if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier date, replaced by its own final date");
+  if (RETIRED_WEBSITE_SOURCES.includes(f.source)) {
+    return replaceRetired
+      ? say('WRITE', `date from the retired website ${f.source}, replaced by the list date`)
+      : say('KEEP_RETIRED_WEBSITE', `date from the retired website ${f.source}; kept until the owner allows its replacement`);
+  }
+  return say('KEEP_OTHER_SOURCE', `${f.source} set this date; a website never replaces another source's value`);
+}
+
+/** The OD-183 answer-state table for one IPO: one decision per date field, then the pair is checked as a window. */
+export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
+  const both = (verdict: DateVerdict, reason: string): DateDecision[] =>
+    (['openDate', 'closeDate'] as const).map((field) => ({ field, verdict, reason, reference: null }));
+  if (!input.hasPageId) return both('NO_PAGE_ID', 'no Chittorgarh page id on the row; a name is never used as identity');
+  if (input.duplicatePageId) return both('DUPLICATE_PAGE_ID', 'two stored rows carry this page id; neither is written');
+  if (input.reference === 'AMBIGUOUS') return both('REFERENCE_AMBIGUOUS', 'the list holds two rows for this page id with different dates');
+  if (input.reference === undefined) return both('NO_REFERENCE', 'the list has no row for this page id');
+  const ref = input.reference;
+  const out = [
+    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite),
+    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite),
+  ];
+  if (!out.some((d) => d.verdict === 'WRITE')) return out;
+
+  // The window as it would stand after the writes must be a real, finished bidding window.
+  const after = (d: DateDecision, f: DateFieldInput) => (d.verdict === 'WRITE' ? d.reference : f.stored);
+  const open = after(out[0], input.open);
+  const close = after(out[1], input.close);
+  let problem: string | null = null;
+  if (open && close && daysBetween(open, close) < 0) problem = `open ${open} would fall after close ${close}`;
+  else if (open && close && daysBetween(open, close) > MAX_WINDOW_DAYS) problem = `window ${open} to ${close} would be longer than ${MAX_WINDOW_DAYS} days`;
+  else if (close && daysBetween(close, input.today) <= 0) problem = `close ${close} would be today or later for an issue stored as closed`;
+  else if (open && daysBetween(open, input.today) <= 0) problem = `open ${open} would be today or later for an issue stored as closed`;
+  else if (close && input.listingDate && daysBetween(close, input.listingDate) <= 0) problem = `close ${close} would not be before the listing date ${input.listingDate}`;
+  if (!problem) return out;
+  return out.map((d) => (d.verdict === 'WRITE' ? { ...d, verdict: 'REVIEW_IMPLAUSIBLE' as const, reason: `${problem}; left for review` } : d));
+}
