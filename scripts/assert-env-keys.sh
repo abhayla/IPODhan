@@ -427,6 +427,25 @@ assert_rollout_flags_live() {
   fi
 }
 
+# The scraper's own calls to the web app (status update, page refresh) pass the admin gate, and
+# that gate refuses everyone, the scraper's token included, unless ADMIN_PANEL_ENABLED is exactly
+# "true" (.claude/rules/admin-route-auth.md). 2026-12-13: production lacked the line, the release
+# went live, and every status update and page refresh answered 401.
+assert_admin_gate_open() {
+  local file="$1" value
+  value="$(get_value "$file" ADMIN_PANEL_ENABLED)" || value=""
+  value="${value%$'\r'}"
+  value="${value#\"}"; value="${value%\"}"
+  value="${value#\'}"; value="${value%\'}"
+  if [ "$value" != "true" ]; then
+    echo "FATAL: ADMIN_PANEL_ENABLED is '${value:-<missing>}' in $file, it must be true - deploy refused." >&2
+    echo "  With it off the web app answers 401 to the scraper's status update and page refresh calls," >&2
+    echo "  so IPO statuses stop advancing and corrected pages are not refreshed." >&2
+    exit 1
+  fi
+  echo "OK: ADMIN_PANEL_ENABLED=true (the scraper's status update and page refresh calls can pass the admin gate)"
+}
+
 check_file "$WEB_ENV_FILE" "web.env.local" "${WEB_REQUIRED_KEYS[@]}"
 check_file "$SCRAPER_ENV_FILE" "scraper.env" "${SCRAPER_REQUIRED_KEYS[@]}"
 report_dead_flags "$SCRAPER_SRC_DIR"
@@ -448,6 +467,7 @@ if [ "${#MISSING[@]}" -gt 0 ] || [ "${#BLANK[@]}" -gt 0 ]; then
   exit 1
 fi
 
+assert_admin_gate_open "$WEB_ENV_FILE"
 assert_slot_dsn "$WEB_ENV_FILE" "web.env.local"
 assert_slot_dsn "$SCRAPER_ENV_FILE" "scraper.env"
 assert_slot_redis_db "$WEB_ENV_FILE" "web.env.local"

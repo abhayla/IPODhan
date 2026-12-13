@@ -69,6 +69,16 @@ run_case "DATABASE_HOST present -> fail (T-241 H5)" 1 \
 run_case "missing env file -> fail" 1 \
   "$FIXTURES/does-not-exist.env" "$FIXTURES/scraper.env.good"
 
+# --- 2026-12-13: production went live without ADMIN_PANEL_ENABLED and the scraper's status update
+# and page refresh calls answered 401. The deploy must refuse instead. ---
+run_case_grep "web.env.local without ADMIN_PANEL_ENABLED -> fail naming it" 1 \
+  "ADMIN_PANEL_ENABLED is '<missing>'" \
+  "$FIXTURES/web.env.local.admin-panel-missing" "$FIXTURES/scraper.env.good"
+
+run_case_grep "web.env.local with ADMIN_PANEL_ENABLED=false -> fail naming it" 1 \
+  "ADMIN_PANEL_ENABLED is 'false'" \
+  "$FIXTURES/web.env.local.admin-panel-off" "$FIXTURES/scraper.env.good"
+
 # --- T-327 P2-7: TZ is now a required key on both env files (belt-and-braces
 # alongside `TZ=UTC pm2 start` in deploy-linux.sh) -- a deploy MUST fail
 # loudly if either hand-provisioned env file drops it. ---
