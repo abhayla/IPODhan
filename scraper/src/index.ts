@@ -1226,13 +1226,10 @@ async function runDueStepCycle(
   // zero UPCOMING/OPEN IPOs (the scrape below is then skipped) must still fill closed and listed rows.
   // Own cadence key, stamped on its own result. Runs AFTER the scrape so a row the scrape just created or linked is
   // matched the same cycle (OD-187 order: link, dates, fill).
-  // Item 2 slice 7. Report 82 publishes Pricing Method as a first-class
-  // field; this fills `ipo_details.issue_type` where it is NULL and never
-  // overwrites. A SEPARATE step from the scrape above because it writes a
-  // different table under a different safety argument (a NULL guard, not a
-  // priority engine), and it runs regardless of the scrape result: the scrape writing
-  // `ipos` and the report publishing an issue type are independent, so a
-  // partial scrape is no reason to drop a field the same response carried.
+  // Item 2 slice 7. Report 82 publishes Pricing Method as a first-class field; this fills
+  // `ipo_details.issue_type` where it is NULL and never overwrites. A SEPARATE step from the scrape because it
+  // writes a different table under a different safety argument (a NULL guard, not a priority engine), and it
+  // runs whatever the scrape did, including when the scrape was skipped or failed.
   const fillDue = await isCatchUpCadenceDue(
     redis,
     ISSUE_TYPE_FILL_CADENCE_KEY,
