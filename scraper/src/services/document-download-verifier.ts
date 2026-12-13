@@ -245,6 +245,9 @@ export function isAcceptableContentType(contentType: string | null | undefined):
 /** Corporate-form words a cover may print differently from the stored name ("Pvt Ltd" / "Private Limited"). */
 const FORM_WORDS = new Set(['limited', 'ltd', 'private', 'pvt', 'public']);
 
+/** Below this folded length a substring match proves nothing ("om" sits inside any "company"), so the check does not judge. */
+const MIN_FOLDED_NAME_LENGTH = 6;
+
 /**
  * A company name folded for a cover match: lower-case, "&" read as "and", every non-alphanumeric
  * character and all spacing removed, corporate-form words and a leading "the" dropped. Spacing is
@@ -256,7 +259,7 @@ function foldCoverName(name: string, dropForm: boolean): string {
     .replace(/&/g, ' and ')
     .split(/[^a-z0-9]+/)
     .filter((w) => w !== '');
-  if (words[0] === 'the' && dropForm) words.shift();
+  if (dropForm && words[0] === 'the') words.shift();
   return words.filter((w) => !(dropForm && FORM_WORDS.has(w))).join('');
 }
 
@@ -273,8 +276,8 @@ function foldCoverName(name: string, dropForm: boolean): string {
  */
 export function coverNamesCompany(coverText: string, companyName: string): boolean {
   const wanted = foldCoverName(companyName, true);
-  if (wanted === '') return true;
-  return foldCoverName(coverText, false).includes(wanted);
+  if (wanted.length < MIN_FOLDED_NAME_LENGTH) return true;
+  return foldCoverName(coverText, true).includes(wanted);
 }
 
 /**

@@ -149,12 +149,12 @@ async function main(): Promise<void> {
           held += g.victims.length;
           continue;
         }
-        if (Object.keys(g.carry).length > 0) {
-          await tx.update(ipoIntermediaries).set({ ...g.carry, updatedAt: new Date() }).where(eq(ipoIntermediaries.id, g.keep.id));
-        }
         for (const v of g.victims) {
           const gone = await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.id, v.id)).returning({ id: ipoIntermediaries.id });
           if (gone.length === 1) deleted.add(v.id);
+        }
+        if (Object.keys(g.carry).length > 0 && g.victims.some((v) => deleted.has(v.id))) {
+          await tx.update(ipoIntermediaries).set({ ...g.carry, updatedAt: new Date() }).where(eq(ipoIntermediaries.id, g.keep.id));
         }
       }
     }

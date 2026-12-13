@@ -265,6 +265,11 @@ describe('verifier predicates', () => {
     expect(coverNamesCompany('Skyways Air Services Limited', 'Skyways Air Services Private Limited')).toBe(true);
   });
 
+  it('coverNamesCompany tolerates a form word inside the name and does not judge a very short name', () => {
+    expect(coverNamesCompany('XYZ PUBLIC SERVICES LIMITED', 'Xyz Public Services Ltd')).toBe(true);
+    expect(coverNamesCompany('Some Other Company', 'Om Ltd')).toBe(true);
+  });
+
   it('coverNamesCompany survives spacing, line breaks, case, "&" and punctuation in the text layer', () => {
     expect(coverNamesCompany('SKY WAYS AIR\nSERVICES  LTD.', 'Skyways Air Services Limited')).toBe(true);
     expect(coverNamesCompany('Tata & Sons Pvt. Ltd.', 'Tata and Sons Limited')).toBe(true);
