@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate,
+  checkClosedPastListingDate, checkBookBuiltBandCollapsed,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2890,6 +2890,16 @@ test("(prospectus_promoters_peers_yield) another document's stated absence on th
   assert.match(sql, /fef\.document_id = d\.id AND fef\.table_name = 'promoters'/);
   // the SQL gives the sibling document promoters_stated_none=false, so it is judged a miss
   assert.match(judgePromotersPeersYield(yRow({ document_id: 'bbbbbbbb-2', promoters_stated_none: false }))[0], /0 promoters/);
+});
+
+test('d_book_built_band_collapsed: floor equal to cap on a BOOK_BUILDING issue fails; fixed-price, untyped and real bands pass', () => {
+  const base = { issueType: 'BOOK_BUILDING', priceRangeMin: '240.00', priceRangeMax: 240 };
+  assert.match(checkBookBuiltBandCollapsed(base), /240 to 240 on a BOOK_BUILDING issue/);
+  assert.equal(checkBookBuiltBandCollapsed({ ...base, priceRangeMin: 225 }), null);
+  assert.equal(checkBookBuiltBandCollapsed({ ...base, issueType: 'FIXED_PRICE' }), null);
+  assert.equal(checkBookBuiltBandCollapsed({ ...base, issueType: null }), null);
+  assert.equal(checkBookBuiltBandCollapsed({ ...base, priceRangeMin: null }), null);
+  assert.equal(checkBookBuiltBandCollapsed({ ...base, priceRangeMin: 0, priceRangeMax: 0 }), null);
 });
 
 test('d_closed_past_listing_date: CLOSED 3+ days past listing date with no listing price fails, names the days', () => {

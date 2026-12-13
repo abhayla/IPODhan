@@ -1,0 +1,9 @@
+{
+  "id": "d_book_built_band_collapsed",
+  "findingClass": "a book-built IPO stored with price_range_min equal to price_range_max: one price (a final prospectus offer price, or an exchange issue price) replaced the band; invisible to the reference comparison after close because the reference list prints one price then (A35, 2026-12-14, mehta-hitech-industries-ltd). Differs from the retired all-status rule of substance check 9b (rewritten 2026-09-11 after it fired on 268 staging rows): OD-184 (2026-12-13) made the band of a closed issue a value that is corrected from the detail page, so a floor equal to cap after close is a defect again. Measured 2026-12-14 from the public API: 3 rows on production, 24 on staging, each named",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row whose ipo_details.issue_type is BOOK_BUILDING and whose price_range_min equals price_range_max (above zero)",
+  "severity": "P2",
+  "unverifiableWhen": "never \u2014 always runs against the ipos and ipo_details tables",
+  "section": "checks"
+}
