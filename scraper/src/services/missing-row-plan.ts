@@ -33,6 +33,8 @@ export function planMissingRows(
   for (const page of pages) {
     if (linked.has(page.pageId)) continue;
     const sameName = byName.get(fold(page.name)) ?? [];
+    // Deliberately conservative: a same-name row with no open date hides the page (it may be this very issue with a blank date).
+    // A truly missing re-listed twin is missed until that row has a date; a duplicate row would be worse (part 2 creates rows).
     const stored = sameName.some((r) => !r.openDate || !page.openDate || r.openDate === page.openDate || r.openDate === dayBefore(page.openDate));
     if (stored) continue;
     if (!page.openDate || !page.closeDate) out.push({ page, verdict: 'NO_DATES' });

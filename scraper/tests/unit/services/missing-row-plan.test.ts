@@ -25,4 +25,17 @@ describe('planMissingRows', () => {
     expect(planMissingRows([], [page({ closeDate: '2027-01-02' })], fold, '2026-12-13')[0].verdict).toBe('NOT_YET_CLOSED');
     expect(planMissingRows([], [page({ closeDate: undefined })], fold, '2026-12-13')[0].verdict).toBe('NO_DATES');
   });
+  it('a same-name row with no open date hides the page (conservative; documented)', () => {
+    expect(planMissingRows([row({ openDate: null })], [page({})], fold, '2026-12-13')).toEqual([]);
+  });
+  it('a page with no open date, or an explicit null close date, is NO_DATES when nothing stored matches', () => {
+    expect(planMissingRows([], [page({ openDate: null })], fold, '2026-12-13')[0].verdict).toBe('NO_DATES');
+    expect(planMissingRows([], [page({ closeDate: null })], fold, '2026-12-13')[0].verdict).toBe('NO_DATES');
+  });
+  it('the close day itself is not yet closed', () => {
+    expect(planMissingRows([], [page({ closeDate: '2026-12-13' })], fold, '2026-12-13')[0].verdict).toBe('NOT_YET_CLOSED');
+  });
+  it('a same-name row opening a day after the page does not count as stored', () => {
+    expect(planMissingRows([row({ openDate: '2026-05-05' })], [page({})], fold, '2026-12-13')[0].verdict).toBe('MISSING_CLOSED');
+  });
 });

@@ -181,9 +181,15 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
       { page: { pageId: '78', name: 'Eta Ltd', url: 'u', openDate: '2027-01-01', closeDate: '2027-01-03' }, verdict: 'NOT_YET_CLOSED' },
     ] }));
     banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
-    const r = await runClosedRowReconcile(deps());
+    const notify = vi.fn();
+    const r = await runClosedRowReconcile(deps({ notifyReview: notify }));
     expect(r.success).toBe(true);
-    expect(r.review).toEqual(['page-77:missingRow:Zeta Ltd']);
+    expect(r.review).toEqual([]);
+    expect(r.missingPages).toEqual(['page-77']);
+    const calls = (notify as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls).toHaveLength(1);
+    expect(calls[0][2]).toMatch(/^closed-row-reconcile-missing:[0-9a-f]{16}$/);
+    expect(calls[0][1]).toContain('77 Zeta Ltd');
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('77:Zeta Ltd:MISSING_CLOSED');
     expect(pass.mock.calls.at(-1)?.[0]).toMatchObject({ today: '2026-12-13' });
   });
