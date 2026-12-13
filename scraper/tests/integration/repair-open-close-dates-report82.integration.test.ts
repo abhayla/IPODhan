@@ -25,6 +25,8 @@ const FIXTURES: Record<string, [string, string, string, string]> = {
   'od183-held': ['948305', '2026-08-18', '2026-08-20', 'CHITTORGARH'],
   'od183-locked': ['948306', '2026-08-18', '2026-08-20', 'CHITTORGARH'],
   'od183-same': ['948307', LIST.open, LIST.close, 'CHITTORGARH'],
+  // Labelled CHITTORGARH, but NSE stated the same dates while the issue was live.
+  'od183-confirmed': ['948308', '2026-08-18', '2026-08-20', 'CHITTORGARH'],
 };
 const REPORT = Object.values(FIXTURES).map(([id]) => ({
   Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">X IPO</a>`,
@@ -70,6 +72,10 @@ describe.skipIf(!DATABASE_URL)('repair-open-close-dates-from-report82 (OD-183) o
       if (slug === 'od183-held') {
         await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'openDate', ${rows[0].id}, true), ('ipos', 'closeDate', ${rows[0].id}, true)`);
       }
+      if (slug === 'od183-confirmed') {
+        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: '2026-08-18', source: 'NSE', outcome: 'SUPPLIED' }])}::jsonb
+          WHERE ipo_id = ${rows[0].id} AND table_name = 'ipos' AND field_name IN ('openDate', 'closeDate')`);
+      }
       if (slug === 'od183-locked') await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${rows[0].id}`);
       ids.push(rows[0].id);
     }
@@ -88,7 +94,7 @@ describe.skipIf(!DATABASE_URL)('repair-open-close-dates-from-report82 (OD-183) o
     expect(r.code, r.out).toBe(0);
     for (const line of ['WRITE                od183-own [LISTED] openDate', 'WRITE                od183-own [LISTED] closeDate',
       'KEEP_RETIRED_WEBSITE od183-retired [LISTED] openDate', 'KEEP_EXCHANGE        od183-exchange', 'KEEP_ADMIN           od183-admin',
-      'KEEP_HELD            od183-held', 'KEEP_HELD            od183-locked']) {
+      'KEEP_HELD            od183-held', 'KEEP_HELD            od183-locked', 'KEEP_CREDIBLE_WITNESS od183-confirmed']) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od183-same [');

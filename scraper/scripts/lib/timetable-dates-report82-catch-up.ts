@@ -37,6 +37,7 @@ export type DateVerdict =
   | 'KEEP_ADMIN'
   | 'KEEP_DOCUMENT'
   | 'KEEP_EXCHANGE'
+  | 'KEEP_CREDIBLE_WITNESS'
   | 'KEEP_RETIRED_WEBSITE'
   | 'KEEP_OTHER_SOURCE';
 
@@ -45,6 +46,8 @@ export interface DateFieldInput {
   source: string | null;
   lineage: unknown;
   held: boolean;
+  /** `field_sources.witnesses`: what each source answered when the field was last asked about. */
+  witnesses?: unknown;
 }
 export interface DatesInput {
   hasPageId: boolean;
@@ -87,6 +90,24 @@ export function collectWindowsByPageId(records: ReadonlyArray<Record<string, unk
 const toolOf = (lineage: unknown) =>
   lineage && typeof lineage === 'object' && typeof (lineage as Record<string, unknown>).tool === 'string' ? (lineage as Record<string, string>).tool : '';
 
+/** Sources the owner calls credible for overriding a stored value (2026-12-13), plus the admin. */
+const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DRHP', 'ADMIN'];
+
+/**
+ * A credible source that stated a date for this field, whatever the provenance label says. The
+ * consolidator does not re-stamp provenance when a second source repeats the stored value (OD-73), so
+ * a date labelled CHITTORGARH can be one an exchange has confirmed; such a date is not Chittorgarh's alone.
+ */
+export function credibleWitness(witnesses: unknown): string | null {
+  if (!Array.isArray(witnesses)) return null;
+  for (const w of witnesses) {
+    const source = w && typeof w === 'object' ? String((w as Record<string, unknown>).source ?? '') : '';
+    const value = w && typeof w === 'object' ? (w as Record<string, unknown>).value : null;
+    if (CREDIBLE_SOURCES.includes(source) && value !== null && value !== undefined && String(value).trim() !== '') return source;
+  }
+  return null;
+}
+
 function decideField(field: DateField, f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {
   const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
   if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
@@ -101,6 +122,8 @@ function decideField(field: DateField, f: DateFieldInput, ref: string | null, re
   if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
   if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this date");
   if (f.source === 'NSE' || f.source === 'BSE') return say('KEEP_EXCHANGE', `${f.source} stated this date`);
+  const witness = credibleWitness(f.witnesses);
+  if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a date for this field; a website does not overrule it`);
   if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier date, replaced by its own final date");
   if (RETIRED_WEBSITE_SOURCES.includes(f.source)) {
     return replaceRetired
@@ -132,7 +155,8 @@ export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
   let problem: string | null = null;
   if (open && close && daysBetween(open, close) < 0) problem = `open ${open} would fall after close ${close}`;
   else if (open && close && daysBetween(open, close) > MAX_WINDOW_DAYS) problem = `window ${open} to ${close} would be longer than ${MAX_WINDOW_DAYS} days`;
-  else if (close && daysBetween(close, input.today) < 0) problem = `close ${close} would be in the future for an issue stored as closed`;
+  else if (close && daysBetween(close, input.today) <= 0) problem = `close ${close} would be today or later for an issue stored as closed`;
+  else if (open && daysBetween(open, input.today) <= 0) problem = `open ${open} would be today or later for an issue stored as closed`;
   else if (close && input.listingDate && daysBetween(close, input.listingDate) <= 0) problem = `close ${close} would not be before the listing date ${input.listingDate}`;
   if (!problem) return out;
   return out.map((d) => (d.verdict === 'WRITE' ? { ...d, verdict: 'REVIEW_IMPLAUSIBLE' as const, reason: `${problem}; left for review` } : d));

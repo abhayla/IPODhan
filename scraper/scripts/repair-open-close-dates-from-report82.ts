@@ -69,6 +69,8 @@ interface DbRow {
   openLineage: unknown;
   closeSource: string | null;
   closeLineage: unknown;
+  openWitnesses: unknown;
+  closeWitnesses: unknown;
   openProtected: boolean;
   closeProtected: boolean;
   [lockFact: string]: unknown;
@@ -103,8 +105,8 @@ async function loadRows(ipoIds: readonly string[]): Promise<DbRow[]> {
     await db.execute(sql`
       SELECT i.id, i.slug, i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
              i.listing_date::text AS "listingDate", i.verifier_url AS "verifierUrl",
-             o.source::text AS "openSource", o.data_lineage AS "openLineage",
-             c.source::text AS "closeSource", c.data_lineage AS "closeLineage",
+             o.source::text AS "openSource", o.data_lineage AS "openLineage", o.witnesses AS "openWitnesses",
+             c.source::text AS "closeSource", c.data_lineage AS "closeLineage", c.witnesses AS "closeWitnesses",
              ${scraperWriteBlockSqlColumns()},
              ${protectedExpr('openDate')} AS "openProtected", ${protectedExpr('closeDate')} AS "closeProtected"
         FROM ipos i
@@ -121,8 +123,8 @@ function inputOf(row: DbRow, reference: ReferenceWindow | undefined, duplicatePa
     hasPageId: !!chittorgarhPageIdOf(row.verifierUrl),
     duplicatePageId,
     reference,
-    open: { stored: day(row.openDate), source: row.openSource, lineage: row.openLineage, held: locked || row.openProtected },
-    close: { stored: day(row.closeDate), source: row.closeSource, lineage: row.closeLineage, held: locked || row.closeProtected },
+    open: { stored: day(row.openDate), source: row.openSource, lineage: row.openLineage, held: locked || row.openProtected, witnesses: row.openWitnesses },
+    close: { stored: day(row.closeDate), source: row.closeSource, lineage: row.closeLineage, held: locked || row.closeProtected, witnesses: row.closeWitnesses },
     listingDate: day(row.listingDate),
     today,
     replaceRetiredWebsite,
@@ -141,8 +143,8 @@ export async function applyRow(
       await tx.execute(sql`
         SELECT i.id, i.slug, i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
                i.listing_date::text AS "listingDate", i.verifier_url AS "verifierUrl",
-               o.source::text AS "openSource", o.data_lineage AS "openLineage",
-               c.source::text AS "closeSource", c.data_lineage AS "closeLineage",
+               o.source::text AS "openSource", o.data_lineage AS "openLineage", o.witnesses AS "openWitnesses",
+               c.source::text AS "closeSource", c.data_lineage AS "closeLineage", c.witnesses AS "closeWitnesses",
                ${scraperWriteBlockSqlColumns()},
                ${protectedExpr('openDate')} AS "openProtected", ${protectedExpr('closeDate')} AS "closeProtected"
           FROM ipos i

@@ -42,6 +42,16 @@ describe('OD-183 open and close date catch-up', () => {
     expect(v(input({ open: f('2026-08-18', 'CHITTORGARH', { lineage: { tool: DATES_CATCH_UP_TOOL } }), close: f('2026-08-21', 'CHITTORGARH') }))).toEqual(['ALREADY_CAUGHT_UP', 'NOOP_SAME']);
   });
 
+  it('keeps a Chittorgarh-labelled date that an exchange or a document has also stated (provenance is not re-stamped on a repeat, OD-73)', () => {
+    const nse = [{ at: '2026-08-18T10:00:00Z', value: '2026-08-18', source: 'NSE', outcome: 'SUPPLIED' }];
+    const silent = [{ at: '2026-10-07T16:56:13Z', value: null, source: 'BSE', outcome: 'NOT_AVAILABLE_YET' }, { value: '2026-08-19', source: 'CHITTORGARH', outcome: 'SUPPLIED' }];
+    const close = f('2026-08-21', 'CHITTORGARH');
+    expect(v(input({ open: f('2026-08-18', 'CHITTORGARH', { witnesses: nse }), close }))).toEqual(['KEEP_CREDIBLE_WITNESS', 'NOOP_SAME']);
+    expect(v(input({ replaceRetiredWebsite: true, open: f('2026-08-15', 'MONEYCONTROL', { witnesses: [{ value: '2026-08-15', source: 'DRHP' }] }), close }))).toEqual(['KEEP_CREDIBLE_WITNESS', 'NOOP_SAME']);
+    // An exchange that answered "nothing yet" and Chittorgarh's own witness are not credible statements.
+    expect(v(input({ open: f('2026-08-18', 'CHITTORGARH', { witnesses: silent }), close }))).toEqual(['WRITE', 'NOOP_SAME']);
+  });
+
   it('identity and list problems write nothing', () => {
     expect(v(input({ hasPageId: false }))).toEqual(['NO_PAGE_ID', 'NO_PAGE_ID']);
     expect(v(input({ duplicatePageId: true }))).toEqual(['DUPLICATE_PAGE_ID', 'DUPLICATE_PAGE_ID']);
@@ -56,6 +66,10 @@ describe('OD-183 open and close date catch-up', () => {
     // Only the open date is replaceable; the kept close date (an exchange's) would end before it.
     expect(v(input({ open: f('2026-08-10', 'CHITTORGARH'), close: f('2026-08-12', 'NSE') }))).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_EXCHANGE']);
     expect(v(input({ ...own, today: '2026-08-20' }))).toEqual(['REVIEW_IMPLAUSIBLE', 'NOOP_SAME']);
+    // The close day itself: bidding still runs, so the window is not history yet.
+    expect(v(input({ ...own, today: '2026-08-21', listingDate: null }))).toEqual(['REVIEW_IMPLAUSIBLE', 'NOOP_SAME']);
+    expect(v(input({ ...own, today: '2026-08-22', listingDate: '2026-08-22' }))).toEqual(['WRITE', 'NOOP_SAME']);
+    expect(v(input({ open: f('2026-08-18', 'CHITTORGARH'), close: f(null, null), today: '2026-08-19', listingDate: null }))).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_EMPTY']);
     expect(v(input({ ...own, listingDate: '2026-08-21' }))).toEqual(['REVIEW_IMPLAUSIBLE', 'NOOP_SAME']);
     expect(v(input({ reference: { openDate: '2026-08-19', closeDate: '2026-09-15' }, open: f('2026-08-18', 'CHITTORGARH'), close: f('2026-09-14', 'CHITTORGARH'), listingDate: null }))).toEqual(['REVIEW_IMPLAUSIBLE', 'REVIEW_IMPLAUSIBLE']);
   });
