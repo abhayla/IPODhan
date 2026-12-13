@@ -1172,7 +1172,7 @@ async function runDueStepCycle(
   if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE) {
     const reconcileDue = await isCatchUpCadenceDue(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
     if (!reconcileDue) {
-      logger.info('Due-step cycle: closed-row reconcile not due yet (< 24h since last run) — skipped');
+      logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, logger })

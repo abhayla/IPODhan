@@ -6,6 +6,7 @@
     { "file": "scraper/src/services/plan-supersession.ts", "text": "tx as never", "reason": "the transaction arrives as the narrow ExecuteLike interface, not a NodePgDatabase; retyping the caller chain is a separate types change." },
     { "file": "packages/shared/src/services/admin-ipo-create.ts", "text": "redis ?? noRedis", "reason": "noRedis is a deliberate no-op stub of the five Redis methods the repository cache path calls, used when the admin create runs without a Redis client." },
     { "file": "packages/shared/src/services/admin-ipo-create.ts", "text": "noRedis", "reason": "noRedis is a deliberate no-op stub of the five Redis methods the repository cache path calls, used inside the create transaction." },
-    { "file": "scraper/src/services/chittorgarh-page-link.ts", "text": "NO_CACHE", "reason": "NO_CACHE is a deliberate no-op stub of the five Redis methods the repository cache path calls, used only inside the link transaction so the cache is dropped once, after the commit, with the real client." }
+    { "file": "scraper/src/services/chittorgarh-page-link.ts", "text": "NO_CACHE", "reason": "NO_CACHE is a deliberate no-op stub of the five Redis methods the repository cache path calls, used only inside the link transaction so the cache is dropped once, after the commit, with the real client." },
+    { "file": "scraper/src/services/timetable-dates-pass.ts", "text": "NO_CACHE", "count": 2, "reason": "NO_CACHE is a deliberate no-op stub of the five Redis methods the repository cache path calls, used only inside the date write transaction so the cache is dropped once, after the commit, with the real client." }
   ]
 }

@@ -133,3 +133,65 @@ describe.skipIf(!DATABASE_URL)('repair-open-close-dates-from-report82 (OD-183) o
     expect(run(['--apply']).code).toBe(1);
   });
 });
+
+/**
+ * OD-188 on real Postgres, through the LIVE caller's pass and provenance writer (no tool process):
+ * the listing date of closed and listed rows against the list's `~ListingDate`.
+ */
+describe.skipIf(!DATABASE_URL)('timetable dates pass, listing date (OD-188) on real Postgres', () => {
+  // slug -> [page id, stored listing date, its source, list listing date]
+  const ROWS: Record<string, [string, string | null, string | null, string]> = {
+    'od188-own': ['948401', '2026-08-21', 'CHITTORGARH', '2026-08-26'],
+    'od188-blank': ['948402', null, null, '2026-08-26'],
+    'od188-exchange': ['948403', '2026-08-25', 'NSE', '2026-08-26'],
+    'od188-early': ['948404', '2026-08-25', 'CHITTORGARH', '2026-08-21'],
+    'od188-held': ['948405', '2026-08-25', 'CHITTORGARH', '2026-08-26'],
+  };
+  const records = Object.values(ROWS).map(([id, , , listing]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/y-ipo/${id}/">Y IPO</a>`,
+    '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': `${listing}T00:00:00.000Z`,
+  }));
+  const own: string[] = [];
+  const state = async () => Object.fromEntries((await q(sql`SELECT i.slug, i.listing_date::text AS listing, i.status::text AS status,
+      (SELECT f.source::text || ':' || coalesce(f.previous_source::text, '-') || ':' || coalesce(f.previous_value, '-') || ':' || coalesce(f.updated_by, '-')
+         FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'listingDate') AS prov
+    FROM ipos i WHERE i.slug LIKE 'od188-%'`)).map((r) => [r.slug, r]));
+  const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od188-%'`);
+  const pass = async () => {
+    const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
+    return runTimetableDatesPass({
+      db: db as never, redis: null, records, apply: true, today: '2026-12-13', replaceRetiredWebsite: true,
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+    });
+  };
+
+  beforeAll(async () => {
+    db = await getTestDb();
+    await drop();
+    for (const [slug, [pageId, listing, source]] of Object.entries(ROWS)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
+        VALUES (${slug}, ${slug}, 'CLOSED', 'IPO', ${LIST.open}::date, ${LIST.close}::date, ${listing}::date, ${`https://www.chittorgarh.com/ipo/y-ipo/${pageId}/`}) RETURNING id`);
+      if (source) await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) VALUES (${rows[0].id}, 'ipos', 'listingDate', ${source}::scraper_source, 100)`);
+      if (slug === 'od188-held') await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'listingDate', ${rows[0].id}, true)`);
+      own.push(rows[0].id);
+    }
+  });
+  afterAll(async () => { await drop(); });
+
+  it("replaces Chittorgarh's own date and fills the blank, with provenance; keeps the exchange date, the held field and an implausible list date; status untouched", async () => {
+    const before = await state();
+    const r = await pass();
+    expect(r).toMatchObject({ written: 2, failed: 0 });
+    expect(r.writtenSlugs.sort()).toEqual(['od188-blank', 'od188-own']);
+    const after = await state();
+    expect(after['od188-own']).toMatchObject({ listing: '2026-08-26', status: 'CLOSED', prov: 'CHITTORGARH:CHITTORGARH:2026-08-21:closed-row-reconcile' });
+    expect(after['od188-blank']).toMatchObject({ listing: '2026-08-26', status: 'CLOSED', prov: 'CHITTORGARH:-:-:closed-row-reconcile' });
+    for (const slug of ['od188-exchange', 'od188-early', 'od188-held']) expect(after[slug]).toEqual(before[slug]);
+  });
+
+  it('a second pass writes nothing', async () => {
+    const before = await state();
+    expect(await pass()).toMatchObject({ written: 0, failed: 0 });
+    expect(await state()).toEqual(before);
+  });
+});

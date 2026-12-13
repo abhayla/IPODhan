@@ -6,15 +6,22 @@ import path from 'node:path';
 const pass = vi.fn();
 vi.mock('../../../src/services/chittorgarh-page-link.js', () => ({ runPageLinkPass: (...a: unknown[]) => pass(...a) }));
 
+const dates = vi.fn();
+vi.mock('../../../src/services/timetable-dates-pass.js', () => ({
+  runTimetableDatesPass: (...a: unknown[]) => dates(...a),
+  trackedProvenanceWriter: (by: string) => `writer:${by}`,
+}));
+
 import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
 const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
-const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, logger, ...over });
+const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
+const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
-  beforeEach(() => { pass.mockReset(); logger.info.mockReset(); logger.error.mockReset(); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
 
   it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
     pass.mockResolvedValue(linkResult());
@@ -42,6 +49,26 @@ describe('OD-187 closed-row reconcile step', () => {
 
   it('a list read that throws fails the step with its cause (never a silent skip)', async () => {
     await expect(runClosedRowReconcile(deps({ fetchReport: async () => { throw new Error('HTTP 503'); } }))).rejects.toThrow('HTTP 503');
+  });
+});
+
+describe('OD-187 closed-row reconcile, dates step (OD-183, OD-188)', () => {
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); logger.info.mockReset(); logger.error.mockReset(); pass.mockResolvedValue(linkResult()); });
+
+  it('runs after the link step, in apply mode, as the job, with retired-website dates replaceable (owner 2026-12-13)', async () => {
+    dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps());
+    expect(pass.mock.invocationCallOrder[0]).toBeLessThan(dates.mock.invocationCallOrder[0]);
+    expect(dates.mock.calls[0][0]).toMatchObject({ apply: true, records, today: '2026-12-13', replaceRetiredWebsite: true, caller: 'closed-row-reconcile', writeProvenance: 'writer:closed-row-reconcile' });
+    expect(r).toMatchObject({ success: true, dates: { written: 1, writtenSlugs: ['a-ltd'] } });
+    expect(logger.info.mock.calls[1]).toEqual([expect.objectContaining({ writtenSlugs: ['a-ltd'], rows: 9 }), 'Closed-row reconcile: dates pass complete']);
+  });
+
+  it('a failed date write fails the step and names the rows', async () => {
+    dates.mockResolvedValue(datesResult({ written: 0, writtenSlugs: [], failed: 1, failedSlugs: ['d-ltd'] }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors).toEqual(['closed-row reconcile: date write failed for d-ltd']);
   });
 });
 

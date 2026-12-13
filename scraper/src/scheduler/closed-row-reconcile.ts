@@ -13,9 +13,11 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import type { Redis } from 'ioredis';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
+import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
 export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
+const IST_OFFSET_MS = 330 * 60_000;
 
 export interface ClosedRowReconcileDeps {
   db: NodePgDatabase<typeof schema>;
@@ -24,6 +26,8 @@ export interface ClosedRowReconcileDeps {
   fetchReport: () => Promise<ReadonlyArray<Record<string, unknown>>>;
   /** Fewer rows than this is a short read, not a quiet year: nothing is judged against it. */
   minReportRows: number;
+  /** Today in IST, yyyy-mm-dd (tests pin it; the job reads the clock). */
+  today?: string;
   logger: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
 
@@ -31,6 +35,7 @@ export interface ClosedRowReconcileResult {
   success: boolean;
   errors: string[];
   pageLink?: Pick<PageLinkPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
+  dates?: Pick<DatesPassResult, 'counts' | 'written' | 'writtenSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -56,5 +61,28 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
-  return { success: errors.length === 0, errors, pageLink };
+
+  // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
+  // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
+  const dated = await runTimetableDatesPass({
+    db: deps.db,
+    redis: deps.redis,
+    records,
+    apply: true,
+    today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
+    replaceRetiredWebsite: true,
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
+    onError: (row, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: date write failed'
+      );
+    },
+  });
+  const dates = { counts: dated.counts, written: dated.written, writtenSlugs: dated.writtenSlugs, changedSinceRead: dated.changedSinceRead, failed: dated.failed, failedSlugs: dated.failedSlugs };
+  deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates }, 'Closed-row reconcile: dates pass complete');
+  if (dated.failed > 0) errors.push(`closed-row reconcile: date write failed for ${dated.failedSlugs.join(', ')}`);
+  return { success: errors.length === 0, errors, pageLink, dates };
 }
