@@ -113,9 +113,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
   { name: 'Rights Issues', url: `${BASE_URL}/rights-issues` },
 ];
 
-// ==================== LOADING SKELETON (AC#9) ====================
-
-
 // ==================== MAIN COMPONENT ====================
 
 /**
@@ -250,3 +247,4 @@ export default async function RightsIssuesPage({
     </>
   );
 }
+

@@ -126,9 +126,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
   { name: 'Mainboard IPO Performance Tracker', url: `${BASE_URL}/mainboard-ipo-performance-tracker` },
 ];
 
-// ==================== LOADING SKELETON (AC#14) ====================
-
-
 // ==================== MAIN COMPONENT ====================
 
 /**
@@ -188,3 +185,4 @@ export default async function MainboardPerformanceTrackerPage({
     </>
   );
 }
+

@@ -126,9 +126,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
   { name: 'SME IPO Performance Tracker', url: `${BASE_URL}/sme-ipo-performance-tracker` },
 ];
 
-// ==================== LOADING SKELETON (AC#14) ====================
-
-
 // ==================== MAIN COMPONENT ====================
 
 /**
@@ -186,3 +183,4 @@ export default async function SMEPerformanceTrackerPage({
     </>
   );
 }
+

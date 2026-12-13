@@ -118,9 +118,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
   { name: 'OFS', url: `${BASE_URL}/ofs` },
 ];
 
-// ==================== LOADING SKELETON (AC#8) ====================
-
-
 // ==================== MAIN COMPONENT ====================
 
 /**
@@ -237,3 +234,4 @@ export default async function OFSPage() {
     </>
   );
 }
+

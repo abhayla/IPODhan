@@ -99,9 +99,6 @@ export const metadata: Metadata = {
 // Enable ISR with 5-minute revalidation
 export const revalidate = 300;
 
-// ==================== LOADING SKELETON (AC#10) ====================
-
-
 // ==================== MAIN COMPONENT ====================
 
 /**
@@ -175,3 +172,4 @@ export default async function NCDPage() {
     </div>
   );
 }
+
