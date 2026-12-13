@@ -39,7 +39,11 @@ Env files: `/var/www/ipodhan/shared/env/{prod,staging}/{web,scraper}.env`. Never
 Standing lines added 2026-09-06: `DSN_ASSERT_REDIS_DB=0` (prod) / `=1` (staging).
 Layout: `/var/www/ipodhan/{releases,releases-staging,current,current-staging,shared,repo}`.
 
-## 3. Deploy (only from a frozen release branch, one prod deploy per day, 21:00-23:30 IST)
+## 3. Deploy (only from a frozen release branch; no fixed window since OD-193, 2026-12-13)
+
+> OD-192 (2026-12-13): on a database where the row-key promotion is pending, the deploy itself runs the 8c and 8d
+> backfills and dedupes (dry run, then apply) and keeps their ledgers under `shared/repair-ledgers/<slot>/<release>/`.
+> Read `schema-readings.yml` Reading 3 first; `RELEASE_BLOCKERS` must be 0.
 
 **Timers are set 30 minutes early and never wait for an idle session** (signal-ownership.md R7; T-501).
 Incident: on 2026-09-07 the 20:30/21:00 session crons fired at 22:29 (90 min late) because they only
