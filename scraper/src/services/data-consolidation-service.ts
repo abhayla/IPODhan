@@ -28,6 +28,7 @@ import type {
 } from '../config/field-priority-matrix';
 import {
   allowsSameSourceRefresh,
+  allowsWebsiteSelfCorrection,
   incomingDocumentOutranksStored,
   isDocumentRefreshGranted,
   getFieldRules,
@@ -3361,7 +3362,9 @@ export class DataConsolidationService {
       }
     } else if (
       existingSource === incomingSource &&
-      allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType)
+      (allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType) ||
+        // OD-180: a website's own final money total replaces its early one until the IPO lists.
+        allowsWebsiteSelfCorrection(fieldName, incomingSource, ipoStatus))
     ) {
       // T-276: the SAME authoritative source has changed its mind. Keeping the
       // stored value here is what made the price-band floor permanent

@@ -1009,6 +1009,27 @@ export function allowsSameSourceRefresh(
 }
 
 /**
+ * OD-180 (2026-12-13, amends OD-75): the money totals a website restates once the price band is final.
+ * Until the IPO lists, the listed source may replace ITS OWN earlier value of these fields; from LISTED
+ * on, and for any status this rule does not name (unknown included, fail closed), OD-75 stands and the
+ * stored value is kept. It never lets a website replace another source's value: rank still decides that.
+ * Measured on staging 2026-12-13 at 400 days: 51 issue sizes differ from the reference; every sampled
+ * row was a source's early figure that its own final figure could not replace.
+ */
+// OD-180 also names fresh_issue and ofs_issue. They are NOT listed here on purpose: no Chittorgarh
+// writer sends them through this consolidator (report 82 fills them through its own fill-only-if-empty
+// door, chittorgarh-fresh-ofs-fill.ts), so an entry here would be a rule that can never fire.
+const WEBSITE_SELF_CORRECTION: Readonly<Record<string, ReadonlyArray<ScraperSource>>> = {
+  issueSize: ['CHITTORGARH'],
+};
+const SELF_CORRECTION_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
+
+export function allowsWebsiteSelfCorrection(fieldName: string, source: ScraperSource, ipoStatus: string | null | undefined): boolean {
+  if (typeof ipoStatus !== 'string' || !SELF_CORRECTION_STATUSES.has(ipoStatus)) return false;
+  return (WEBSITE_SELF_CORRECTION[toCamelKey(fieldName)] ?? []).indexOf(source) !== -1;
+}
+
+/**
  * M-1 (moved from data-consolidation-service.ts, item 3 slice S1b): may `source` replace a
  * stored value that has NO provenance row, under the LEGACY matrix rule — only if the matrix
  * ranks it for this field AND strictly better than the worst source it lists, so an unranked or
