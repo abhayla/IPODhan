@@ -414,6 +414,19 @@ export function checkClosedPastListingDate(row) {
   return `status is CLOSED ${days} days after listing_date ${row.listingDate} with no listing price (limit ${CLOSED_PAST_LISTING_DAYS}) — the listing price job has not found it, or the date is tentative`;
 }
 
+// A35 (2026-12-14): a book-built issue stored with floor equal to cap. A final prospectus prints one offer
+// price; before PR 1612 it was stored as the band floor (mehta-hitech-industries-ltd, 225 to 240 became 240
+// and 240). The 400-day reference comparison cannot see this after close, because the reference list prints
+// one price then, so the site's own row is the signal. Fixed-price and untyped rows are not judged.
+export function checkBookBuiltBandCollapsed(row) {
+  if (!row || row.issueType !== 'BOOK_BUILDING') return null;
+  const floor = Number(row.priceRangeMin);
+  const cap = Number(row.priceRangeMax);
+  if (row.priceRangeMin == null || row.priceRangeMax == null || !Number.isFinite(floor) || !Number.isFinite(cap)) return null;
+  if (floor <= 0 || floor !== cap) return null;
+  return `price band stored as ${floor} to ${cap} on a BOOK_BUILDING issue: floor equals cap, so one price (often the final offer price) replaced the band`;
+}
+
 // ---- (h): pm2 env TZ + log size ---------------------------------------------
 //
 // Scope (owner decision 2026-09-29, closes #1115's scope question): h_pm2_env_tz

@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate,
+  checkClosedPastListingDate, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -794,6 +794,27 @@ async function checkD_closedPastListingDate() {
     }
   }
   record('d_closed_past_listing_date', 'no visible CLOSED IPO is 3+ days past its listing_date without a listing price (OD-190)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A35: a BOOK_BUILDING issue whose stored band has floor equal to cap. Names each IPO (signal-ownership.md R1).
+async function checkD_bookBuiltBandCollapsed() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, i.price_range_min AS "priceRangeMin", i.price_range_max AS "priceRangeMax",
+            d.issue_type AS "issueType"
+       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE d.issue_type = 'BOOK_BUILDING' AND i.price_range_min IS NOT NULL AND i.price_range_min = i.price_range_max
+        AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkBookBuiltBandCollapsed(r);
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, ${r.status}) — ${v}`);
+      notify('d_book_built_band_collapsed', 'P2', r.id, `book-built band collapsed to one price: ${r.company_name}`, v);
+    }
+  }
+  record('d_book_built_band_collapsed', 'no visible BOOK_BUILDING IPO has a stored price band with floor equal to cap (A35, T-308)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4266,6 +4287,7 @@ async function main() {
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
+  await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);

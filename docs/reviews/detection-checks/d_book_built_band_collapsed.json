@@ -1,0 +1,9 @@
+{
+  "id": "d_book_built_band_collapsed",
+  "findingClass": "a book-built IPO stored with price_range_min equal to price_range_max: one price (a final prospectus offer price, or an exchange issue price) replaced the band; invisible to the reference comparison after close because the reference list prints one price then (A35, 2026-12-14, mehta-hitech-industries-ltd)",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row whose ipo_details.issue_type is BOOK_BUILDING and whose price_range_min equals price_range_max (above zero)",
+  "severity": "P2",
+  "unverifiableWhen": "never \u2014 always runs against the ipos and ipo_details tables",
+  "section": "checks"
+}
