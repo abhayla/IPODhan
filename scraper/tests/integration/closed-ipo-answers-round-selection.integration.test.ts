@@ -143,6 +143,9 @@ describe.skipIf(!DATABASE_URL)(`item 42: answers-only round selection and store 
         expect(await walkPick(id)).toBeUndefined();
         await seedPlan(id, 'lot_size', `next_due_at = (now() AT TIME ZONE 'UTC') - interval '1 hour', last_attempt_at = (now() AT TIME ZONE 'UTC') - interval '10 days'`);
         expect((await walkPick(id))?.answersOnly).toBe(false);
+        // A supersession reopen stamps both row times with the same moment: still a reopen not asked since.
+        await db.execute(sql`UPDATE ipo_field_plan SET last_attempt_at = next_due_at WHERE ipo_id = ${id}::uuid`);
+        expect((await walkPick(id))?.answersOnly).toBe(false);
         // The night job attempts the IPO: its record is now later than the reopen, so it is not picked again.
         await db.execute(sql`UPDATE closed_ipo_resourcing SET last_attempt_at = now() WHERE ipo_id = ${id}::uuid`);
         expect(await walkPick(id)).toBeUndefined();

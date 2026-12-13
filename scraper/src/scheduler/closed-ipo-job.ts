@@ -166,7 +166,8 @@ export const CLOSED_IPO_JOB_DEFAULT_CAP = 10;
  *       and no attempt on the row since that moment. Whatever the last outcome (DONE too): the
  *       data job walks only IPOs its document cycle selects, and a CLOSED / LISTED IPO whose
  *       documents are all read is never selected, so without this event a reopened field of such
- *       an IPO is never asked again. Measured on staging 2026-12-13: Kanohar's 9 fields reopened by
+ *       an IPO is never asked again. `<=` on the row's own attempt: a supersession reopen stamps
+ *       `next_due_at` and `last_attempt_at` with the same moment. Measured on staging 2026-12-13: Kanohar's 9 fields reopened by
  *       the foreign-document repair stayed unasked through two data runs. Once the job attempts the
  *       IPO its new `last_attempt_at` is later than the reopen, so the event fires once per reopen.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
@@ -200,7 +201,7 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
           SELECT 1 FROM ipo_field_plan p
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
-             AND (p.last_attempt_at IS NULL OR p.last_attempt_at < p.next_due_at)
+             AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
         )
       ), false) AS due
     ) c
@@ -275,7 +276,7 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
           SELECT 1 FROM ipo_field_plan p
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
-             AND (p.last_attempt_at IS NULL OR p.last_attempt_at < p.next_due_at)
+             AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
         )
       ), false) AS due
     ) c

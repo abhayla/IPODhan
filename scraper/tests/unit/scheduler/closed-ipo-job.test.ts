@@ -59,7 +59,7 @@ describe('CLOSED_IPO_CANDIDATES_SQL — the four selection rules', () => {
           SELECT 1 FROM ipo_field_plan p
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
-             AND (p.last_attempt_at IS NULL OR p.last_attempt_at < p.next_due_at)
+             AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
         )
       ), false) AS due`);
     expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toContain(clause);
