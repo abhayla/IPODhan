@@ -135,11 +135,226 @@ jobs:
             rm -f "$QJS"
             echo "::endgroup::"
 
-            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC (0 = clean)"
+            echo "::group::Reading 3: would-be row-key collisions, computed from name / heading (READ ONLY transaction)"
+            # For a database that predates normalized_name / heading_hash (reading 2 fails there with
+            # 42703): the same keys the deploy's backfill will write, computed in SQL, so duplicates are
+            # known BEFORE a deploy commits its stage-1 migrate (OD-186 check 3).
+            WJS="$(mktemp)"
+            cat > "$WJS" <<'JS'
+          import pg from 'pg';
+          // Would-be row keys, computed from the row's own name or heading, for a database that does not
+          // carry normalized_name / heading_hash yet. NORM is the rendered text of normalizedCompanyNameSql
+          // (packages/shared/src/utils/company-name-normalizer.ts), the SQL twin of the backfill's normaliser.
+          const NORM = String.raw`REGEXP_REPLACE(
+            LOWER(
+            TRIM(
+              REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                __NAME__,
+                '(Ltd\.?|Limited)\s+[A-Za-z]{1,2}$',
+                '\1',
+                'i'
+              ),
+                '\s+(O|P|LT|CT)$',
+                '',
+                'i'
+              ),
+                '\.',
+                ' ',
+                'g'
+              ),
+                '&',
+                ' and ',
+                'g'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              ),
+                '^\s+|\s+$',
+                '',
+                'g'
+              ),
+                '\s*\([^)]*\)\s*$',
+                '',
+                'g'
+              ),
+                '[()]',
+                ' ',
+                'g'
+              ),
+                '-',
+                ' ',
+                'g'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              ),
+                '^\s+|\s+$',
+                '',
+                'g'
+              ),
+                '\s+(IPO|FPO)$',
+                '',
+                'i'
+              ),
+                '\y(Private\s+Limited|Pvt\.?\s+Ltd\.?|Limited|Ltd|Private|Pvt|Incorporated|Inc|Corporation|Corp|Company|Co|LLC|LLP|PLC)\y',
+                ' ',
+                'gi'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              )
+            )
+          ),
+            '(?<!of)(?<!for)\s+(india|indian)$',
+            '',
+            'i'
+          )`;
+          const nameKey = (col) => {
+            const n = NORM.replace('__NAME__', col);
+            return `CASE WHEN btrim(coalesce(${col}, '')) = '' THEN '' WHEN (${n}) = '' THEN 'junk:' || md5(btrim(${col})) ELSE (${n}) END`;
+          };
+          const NH = String.raw`btrim(regexp_replace(regexp_replace(lower(heading), '[^a-z0-9 ]', '', 'g'), '\s+', ' ', 'g'))`;
+          // JS trim() strips every Unicode space; btrim() strips U+0020 only. HT is the heading trimmed the JS way,
+          // so a heading made only of tabs, newlines or no-break spaces reads as blank here too (review of PR 1597).
+          const WS = String.raw`[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]`;
+          const HT = `regexp_replace(coalesce(heading, ''), '^${WS}+|${WS}+$', '', 'g')`;
+          const headingKey = `CASE WHEN ${HT} = '' THEN '' ELSE substr(encode(sha256(convert_to(CASE WHEN ${NH} = '' THEN ${HT} ELSE ${NH} END, 'UTF8')), 'hex'), 1, 16) END`;
+          // The deploy's dedupe tools refuse a group whose rows differ in content. The same rule, in SQL,
+          // so a group the deploy cannot collapse is known before the cut (null = no dedupe tool exists).
+          const distinctMany = (expr) => `count(DISTINCT ${expr}) > 1`;
+          const intermediaryConflict = ['sebi_reg_no', 'contact_person', 'phone', 'email', 'grievance_email']
+            .map((c) => distinctMany(`nullif(${c}, '')`)).join(' OR ');
+          const K = `(kpis IS NOT NULL AND kpis <> 'null'::jsonb)`;
+          const riskConflict = `${distinctMany('body')} OR ${distinctMany(`CASE WHEN ${K} THEN kpis::text END`)} OR ` +
+            `max((body IS NOT NULL)::int + ${K}::int) < (count(body) > 0)::int + (count(*) FILTER (WHERE ${K}) > 0)::int`;
+          const checks = [
+            ['promoters', 'ipo_id', nameKey('name'), null],
+            ['peer_companies', 'ipo_id', nameKey('company_name'), null],
+            ['ipo_intermediaries', 'ipo_id, role', nameKey('name'), intermediaryConflict],
+            ['ipo_risk_factors', 'ipo_id', headingKey, riskConflict],
+          ];
+          const expectDb = process.env.EXPECT_DB;
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          let bad = 0;
+          let stuckTotal = 0;
+          let failed = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '120s'");
+            const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
+            console.log(`connected database: ${db}`);
+            if (db !== expectDb) { console.log(`REFUSED: expected database ${expectDb}, got ${db}`); process.exit(2); }
+            for (const [table, scope, key, conflict] of checks) {
+              try {
+                await client.query('SAVEPOINT q');
+                const grouped = `SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1`;
+                const sum = await client.query(`SELECT coalesce(sum(n - 1), 0)::int AS extra_rows, count(*)::int AS key_groups, (SELECT count(*)::int FROM ${table}) AS total_rows FROM (${grouped}) d`);
+                const { extra_rows, key_groups, total_rows } = sum.rows[0];
+                console.log(`WOULD_BE_COLLISIONS ${table}: extra_rows=${extra_rows} key_groups=${key_groups} total_rows=${total_rows}`);
+                if (extra_rows > 0) {
+                  bad++;
+                  const sample = await client.query(`SELECT i.slug, d.* FROM (${grouped}) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY d.n DESC, i.slug LIMIT 40`);
+                  for (const row of sample.rows) console.log(`  group ${table}: ${JSON.stringify(row)}`);
+                  if (conflict === null) {
+                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${key_groups} (the deploy has no dedupe tool for this table)`);
+                    stuckTotal += key_groups;
+                  } else {
+                    const stuck = await client.query(`SELECT i.slug, d.* FROM (SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1 AND ((${conflict}) OR (${key}) = '')) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY i.slug`);
+                    console.log(`NOT_COLLAPSIBLE ${table}: groups=${stuck.rows.length} (rows differ in content, or the key is blank and no tool collapses it; the deploy would stop on these)`);
+                    for (const row of stuck.rows) console.log(`  stuck ${table}: ${JSON.stringify(row)}`);
+                    stuckTotal += stuck.rows.length;
+                  }
+                }
+              } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT q');
+                bad++;
+                failed++;
+                console.log(`WOULD_BE_COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+              }
+            }
+            // Edge reads (review of PR 1597). JS folds every Unicode space and trims before keying; this SQL
+            // does not, so a name or heading with such characters could hide a duplicate from the counts above.
+            // Headings are not in this list: their key drops every character outside a-z, 0-9 and space, and the
+            // blank check above trims the JS way, so odd whitespace cannot change a heading key.
+            for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name']]) {
+              try {
+                await client.query('SAVEPOINT e');
+                // Any character outside printable ASCII (review round 2, W1): JS folds more spaces than
+                // Postgres does and its word boundary is ASCII-only, so such a name can key differently.
+                const odd = `${col} <> btrim(${col}) OR ${col} ~ '[^\\x20-\\x7E]'`;
+                const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${odd}`);
+                console.log(`ODD_WHITESPACE ${table}.${col}: rows=${r.rows[0].n}`);
+                if (r.rows[0].n > 0) {
+                  stuckTotal += r.rows[0].n;
+                  const s = await client.query(`SELECT ipo_id, to_json(${col})::text AS v FROM ${table} WHERE ${odd} ORDER BY ipo_id LIMIT 20`);
+                  for (const row of s.rows) console.log(`  ODD_ROW ${table} ipo_id=${row.ipo_id} ${col}=${row.v}`);
+                }
+              } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT e');
+                failed++;
+                console.log(`ODD_WHITESPACE ${table}.${col}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+              }
+            }
+            try {
+              await client.query('SAVEPOINT j');
+              const j = await client.query(`SELECT count(*)::int AS junk_or_blank, count(*) FILTER (WHERE ${HT} = '')::int AS blank FROM ipo_risk_factors WHERE ${NH} = ''`);
+              console.log(`HEADINGS_WITHOUT_LETTERS ipo_risk_factors: rows=${j.rows[0].junk_or_blank} blank=${j.rows[0].blank} (already inside the counts above)`);
+            } catch (err) {
+              await client.query('ROLLBACK TO SAVEPOINT j');
+              failed++;
+              console.log(`HEADINGS_WITHOUT_LETTERS: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+            }
+            // An admin-owned list is skipped by both tools, so its rows keep a blank key.
+            try {
+              await client.query('SAVEPOINT h');
+              const t = await client.query(`SELECT to_regclass('public.field_protection_metadata') AS t`);
+              if (!t.rows[0].t) console.log('ADMIN_LIST_HOLDS: table field_protection_metadata does not exist (0 holds)');
+              else {
+                const h = await client.query(`SELECT table_name, count(*)::int AS n FROM field_protection_metadata WHERE field_name = '*' AND is_protected GROUP BY 1`);
+                console.log(`ADMIN_LIST_HOLDS: ${h.rows.length === 0 ? '0 holds' : JSON.stringify(h.rows)}`);
+                for (const row of h.rows) if (['ipo_intermediaries', 'ipo_risk_factors', 'promoters', 'peer_companies'].includes(row.table_name)) stuckTotal += row.n;
+              }
+            } catch (err) {
+              await client.query('ROLLBACK TO SAVEPOINT h');
+              failed++;
+              console.log(`ADMIN_LIST_HOLDS: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+            }
+            await client.query('ROLLBACK');
+          } finally {
+            await client.end().catch(() => {});
+          }
+          console.log(`WOULD_BE_COLLISION_PROBLEMS=${bad}`);
+          console.log(`RELEASE_BLOCKERS not_collapsible_or_odd=${stuckTotal} failed_queries=${failed} (both 0 = the deploy's own dedupe can finish; OD-192)`);
+          process.exit(bad > 0 ? 1 : 0);
+          JS
+            node --input-type=module -e "$(cat "$WJS")"
+            WOULD_RC=$?
+            rm -f "$WJS"
+            echo "::endgroup::"
+
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC (0 = clean)"
             {
               echo "### Schema readings: $SLOT"
               echo "- audit:schema-drift exit: $DRIFT_RC"
               echo "- row-key collisions exit: $COLL_RC"
+              echo "- would-be row-key collisions exit: $WOULD_RC"
               echo "- 0 means clean. Counts and samples are in the step log."
             } >> "$GITHUB_STEP_SUMMARY"
             [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ]
