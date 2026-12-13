@@ -109,6 +109,34 @@ jobs:
                   ORDER BY table_name, field_name, row_key LIMIT 600`,
                 [id, process.env.TABLES === 'all']
               );
+              // Documents, their receipts and the ipos-table plan rows: what the field-plan walk answers from.
+              const docs = await client.query(
+                `SELECT d.id, d.type, left(d.sha256, 8) AS sha, d.is_active, d.extraction_status, d.extracted_at, d.exchange,
+                        left(d.extraction_error, 160) AS err,
+                        (SELECT count(*)::int FROM document_field_receipts r WHERE r.document_id = d.id) AS receipts
+                   FROM documents d WHERE d.ipo_id = $1 ORDER BY d.type, d.created_at`,
+                [id]
+              );
+              console.log(`documents rows: ${docs.rows.length}`);
+              for (const r of docs.rows) console.log(`  document ${JSON.stringify(r)}`);
+              const rec = await client.query(
+                `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, left(r.value, 80) AS value, r.source_text
+                   FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+                  WHERE d.ipo_id = $1 AND ($2::boolean OR r.table_name IN ('ipos', 'ipo_details'))
+                  ORDER BY r.table_name, r.field_name, d.type LIMIT 400`,
+                [id, process.env.TABLES === 'all']
+              );
+              console.log(`receipt rows: ${rec.rows.length}`);
+              for (const r of rec.rows) console.log(`  receipt ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} ${r.type}-${r.sha} = ${r.value} (${r.source_text})`);
+              const plan = await client.query(
+                `SELECT table_name, field_name, row_key, state, chosen_source, chosen_document_type, attempts,
+                        last_attempt_at, next_due_at, reason_code, left(cause, 200) AS cause
+                   FROM ipo_field_plan WHERE ipo_id = $1 AND ($2::boolean OR table_name = 'ipos')
+                  ORDER BY table_name, field_name, row_key LIMIT 400`,
+                [id, process.env.TABLES === 'all']
+              );
+              console.log(`plan rows: ${plan.rows.length}`);
+              for (const r of plan.rows) console.log(`  plan ${JSON.stringify(r)}`);
               console.log(`field_sources rows: ${fs.rows.length}`);
               for (const r of fs.rows) {
                 console.log(
