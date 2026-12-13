@@ -13,6 +13,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import type { Redis } from 'ioredis';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
+import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -28,6 +29,8 @@ export interface ClosedRowReconcileDeps {
   minReportRows: number;
   /** Today in IST, yyyy-mm-dd (tests pin it; the job reads the clock). */
   today?: string;
+  /** Flag `ENABLE_LISTED_RECORRECT`: value fields of IPOs listed under 30 days ago are corrected too. */
+  recorrectListed?: boolean;
   logger: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
 
@@ -36,6 +39,7 @@ export interface ClosedRowReconcileResult {
   errors: string[];
   pageLink?: Pick<PageLinkPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
   dates?: Pick<DatesPassResult, 'counts' | 'written' | 'writtenSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
+  issueSize?: Omit<IssueSizePassResult, 'rows'>;
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -91,5 +95,33 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const dates = { counts: dated.counts, written: dated.written, writtenSlugs: dated.writtenSlugs, changedSinceRead: dated.changedSinceRead, failed: dated.failed, failedSlugs: dated.failedSlugs };
   deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates, review }, 'Closed-row reconcile: dates pass complete');
   if (dated.failed > 0) errors.push(`closed-row reconcile: date write failed for ${dated.failedSlugs.join(', ')}`);
-  return { success: errors.length === 0, errors, pageLink, dates };
+
+  // Step 3 (OD-181, OD-187): issue size of CLOSED rows (and listed under 30 days when the flag is on), after
+  // the dates step. Only a Chittorgarh figure or a T-452 repair value is replaced.
+  const sized = await runIssueSizePass({
+    db: deps.db,
+    redis: deps.redis,
+    records,
+    apply: true,
+    // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
+    today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    includeListed: deps.recorrectListed === true,
+    onDecision: (row, d, reference) => {
+      if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID') {
+        review.push(`${row.slug}:issueSize:${d.verdict}:${String(reference)}`);
+      }
+    },
+    onError: (row, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: issue size write failed'
+      );
+    },
+  });
+  const { rows: sizedRows, ...issueSize } = sized;
+  deps.logger.info({ rows: sizedRows, ...issueSize, review }, 'Closed-row reconcile: issue size pass complete');
+  if (sized.failed > 0) errors.push(`closed-row reconcile: issue size write failed for ${sized.failedSlugs.join(', ')}`);
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize };
 }

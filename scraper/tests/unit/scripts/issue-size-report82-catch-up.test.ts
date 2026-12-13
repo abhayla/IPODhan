@@ -107,3 +107,15 @@ describe('decideIssueSizeCatchUp answer states (OD-181)', () => {
     expect(verdict({ stored: 0 })).toBe('KEEP_EMPTY');
   });
 });
+
+describe('OD-187 daily re-correction (recorrect)', () => {
+  const base = { stored: 100e7, source: 'CHITTORGARH', lineage: { tool: CATCH_UP_TOOL }, hasPageId: true, reference: 110e7 };
+  it('the one-time tool freezes a value it already wrote', () => {
+    expect(decideIssueSizeCatchUp(base).verdict).toBe('ALREADY_CAUGHT_UP');
+  });
+  it('the daily job corrects it again, but still never replaces another source', () => {
+    expect(decideIssueSizeCatchUp({ ...base, recorrect: true }).verdict).toBe('WRITE');
+    expect(decideIssueSizeCatchUp({ ...base, recorrect: true, source: 'BSE', lineage: null }).verdict).toBe('KEEP_OTHER_SOURCE');
+    expect(decideIssueSizeCatchUp({ ...base, recorrect: true, source: 'DRHP', lineage: null }).verdict).toBe('KEEP_DOCUMENT');
+  });
+});
