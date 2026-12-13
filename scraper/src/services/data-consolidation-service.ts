@@ -772,8 +772,10 @@ function toFiniteNumber(value: any): number | null {
  * T-276/T-281: which price-band fields must be rejected because the incoming
  * band is degenerate (min === max) while a real stored range already exists?
  *
- * Returns an empty set unless BOTH incoming band fields are present and equal
- * AND a stored real range (`min < max`) can be found - a zero-width band is a
+ * Returns an empty set unless the band AS IT WOULD STAND AFTER THE WRITE (an
+ * incoming end beside the stored other end when only one is incoming) has
+ * floor equal to cap AND a stored real range (`min < max`) can be found. Only
+ * the ends whose value changes are returned. A zero-width band is a
  * legitimate value for a FIXED_PRICE issue, so it is only rejected when it
  * would destroy a real range on a book-built issue.
  *
@@ -798,21 +800,8 @@ export function collectDegeneratePriceBandFields(
   existingData?: Record<string, any> | null
 ): Set<string> {
   const empty = new Set<string>();
-  if (!PRICE_BAND_FIELDS.every(f => f in incomingData)) return empty;
-
-  const incomingMin = toFiniteNumber(incomingData.priceRangeMin);
-  const incomingMax = toFiniteNumber(incomingData.priceRangeMax);
-  if (incomingMin === null || incomingMax === null) return empty;
-  if (incomingMin !== incomingMax) return empty; // incoming is a real range
-
-  // Fixed-price issues legitimately have min === max — the offering/issue-type
-  // signal (same field `data-validation.ts` checks for PRICE_BAND_DEGENERATE),
-  // not a heuristic on the incoming/stored values. Checked on both sides: the
-  // freshest scrape may carry the classification even when the stored row
-  // predates it, or vice versa.
-  if (incomingData.issueType === 'FIXED_PRICE' || existingData?.issueType === 'FIXED_PRICE') {
-    return empty;
-  }
+  const incomingEnds = PRICE_BAND_FIELDS.filter(f => f in incomingData);
+  if (incomingEnds.length === 0) return empty;
 
   const existingMin = toFiniteNumber(
     existingSourceMap.get('priceRangeMin')?.value ?? existingData?.priceRangeMin
@@ -820,11 +809,29 @@ export function collectDegeneratePriceBandFields(
   const existingMax = toFiniteNumber(
     existingSourceMap.get('priceRangeMax')?.value ?? existingData?.priceRangeMax
   );
-
   if (existingMin === null || existingMax === null) return empty;
   if (existingMin >= existingMax) return empty;    // nothing real to protect
 
-  return new Set<string>(PRICE_BAND_FIELDS);
+  // A write that carries ONE end (the field-plan walk writes a field at a time) is judged on the band as it
+  // would stand after the write: the incoming end beside the stored other end. Real case 2026-12-14,
+  // mehta-hitech-industries-ltd on production: stored 225 to 240, a final prospectus supplied floor 240 alone
+  // (its offer price), and the both-ends-only check let the band collapse to 240 and 240.
+  const afterMin = 'priceRangeMin' in incomingData ? toFiniteNumber(incomingData.priceRangeMin) : existingMin;
+  const afterMax = 'priceRangeMax' in incomingData ? toFiniteNumber(incomingData.priceRangeMax) : existingMax;
+  if (afterMin === null || afterMax === null) return empty;
+  if (afterMin !== afterMax) return empty; // the band stays a real range
+
+  // Fixed-price issues legitimately have min === max: the issue-type signal (same field
+  // `data-validation.ts` checks for PRICE_BAND_DEGENERATE), not a heuristic on the values. Checked on both
+  // sides: the freshest scrape may carry the classification even when the stored row predates it.
+  if (incomingData.issueType === 'FIXED_PRICE' || existingData?.issueType === 'FIXED_PRICE') {
+    return empty;
+  }
+
+  // Only an end whose incoming value differs from the stored one is refused: an end repeated unchanged
+  // (the walk passes the stored floor along as identity) is not a write.
+  const stored: Record<string, number> = { priceRangeMin: existingMin, priceRangeMax: existingMax };
+  return new Set<string>(incomingEnds.filter(f => toFiniteNumber(incomingData[f]) !== stored[f]));
 }
 
 /**
