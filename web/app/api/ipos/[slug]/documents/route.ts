@@ -115,7 +115,7 @@ export async function GET(
       'Documents fetched successfully'
     );
 
-    // Return response with cache headers (24 hours for static documents)
+    // Shared caches hold the answer 5 minutes so a corrected value reaches readers (the server cache is invalidated on write)
     return NextResponse.json(
       {
         success: true,
@@ -130,8 +130,8 @@ export async function GET(
       {
         status: 200,
         headers: {
-          'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=172800',
-          'CDN-Cache-Control': 'public, s-maxage=86400',
+          'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+          'CDN-Cache-Control': 'public, s-maxage=300',
         },
       }
     );

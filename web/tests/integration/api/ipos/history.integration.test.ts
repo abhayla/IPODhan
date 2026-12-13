@@ -390,7 +390,7 @@ describe('GET /api/ipos/history', () => {
       );
       const response = await GET(request);
 
-      expect(response.headers.get('Cache-Control')).toBe('public, max-age=86400');
+      expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=300, stale-while-revalidate=600');
     });
   });
 
