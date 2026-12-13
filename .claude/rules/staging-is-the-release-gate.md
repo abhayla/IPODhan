@@ -2,11 +2,20 @@
 
 # Staging is the release gate: nothing targets production until staging is feature-complete
 
-version: "1.1.0" (1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
+version: "1.2.0" (1.2.0 owner 2026-12-13, OD-186: R0 replaced by a measured gate and small releases; 1.1.0 owner 2026-09-30, OD-146: R0 everything-first; OD-133 narrowing withdrawn)
 (1.0.0 owner directive 2026-09-20 ~10:5x IST: "I want to implement everything before I decide
 to do the production deployment. If everything works perfectly in the staging environment, then it will
 work in production as well. So I will not target for production until staging is final."
 And, on sequencing: "lets focus on completing all work before perfecting one issue.")
+
+## R0a — Amended by OD-186 (owner, 2026-12-13): a measured gate, then small releases
+
+Owner, verbatim: "How about as and when we fix an issue and verify it on staging, we deploy it on production."
+R0's "deploy production ONCE, with everything together" no longer holds. The catch-up release goes out when the
+five conditions of OD-186 step 1 hold; every later fix is released once it meets OD-186 step 2 (one staging data
+cycle, comparison no worse than production, audits and no-GMP clean, at most one release a day in the
+21:00-23:30 IST window, from a frozen `release/prod-<date>` branch). Staging proof before production stands.
+R0, R1 and R2 below are kept as history where they say otherwise.
 
 ## R0 — Everything first: finish all the work, prove all of it on staging, deploy production once
 

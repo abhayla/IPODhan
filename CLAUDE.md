@@ -229,6 +229,9 @@ export async function GET(request: NextRequest) {
 
 ## Production & Deployment
 
+- **Release rule amended 2026-12-13 (OD-186):** a fix is released to production once proven on staging under the
+  measured gate in OD-186 (comparison no worse than production, audits clean, one release a day, 21:00-23:30 IST).
+  The text below is the earlier rule, kept as history where it says "once".
 - **Release rule (owner, 2026-09-30, OD-146):** finish ALL implementation work, merge it, deploy it to staging and test
   everything there; deploy production ONCE, with everything together, only after everything works on staging. No
   partial releases and no alternative orders proposed. Rule: `.claude/rules/staging-is-the-release-gate.md` R0.
@@ -305,6 +308,8 @@ export async function GET(request: NextRequest) {
 ## Rules for Claude
 
 0. **Mobile-first (owner, 2026-12-12)**: most readers are on phones. Every UI change must work at a 360x800 viewport and on desktop: no horizontal page scroll, tap targets of at least 44px, readable text, wide tables fit or scroll inside their own box. Prove it in Playwright with screenshots in the PR. Full bar: `.claude/rules/mobile-first-ui.md`.
+
+0b. **Root cause first (owner, 2026-12-13, OD-187)**: fix a data defect in the live path (scraper, consolidator, matrix, scheduled job) so a new IPO is right with no tool run; a repair of stored rows is only the follow-up. State `Fix kind: LIVE-PATH | REPAIR | BOTH` in the PR. Reviewers reject output-only fixes. Full rule: `.claude/rules/root-cause-first.md`.
 
 1. **Bug Fixing**: Use `/fix-loop` or `/fix-github-issue`. Start by writing a test that reproduces the bug, then fix and prove with a passing test.
 2. **Rules**: Path-scoped rules live in `.claude/rules/` and auto-load via `paths:` frontmatter when matching files are opened. Browse with `ls .claude/rules/` — enumerating each rule here would cost ~4k tokens per session for zero enforcement benefit.

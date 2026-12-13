@@ -42,6 +42,9 @@ is a defect even when the data written happens to be right.
 - Verify tests land in the correct tier with the correct naming
   (`scraper-test-layout.md`) and scheduler entries exist for new sources
   (`scraper/src/scheduler/config.ts` job + `LOCK_TTL`)
+- Root cause first (`root-cause-first.md`, OD-187): for a data fix, verify the live path is fixed (a new IPO
+  opening next week gets the right value with no tool run) and that a repair tool shares its decision function
+  with the live path under `scraper/src/`. A repair with no merged root fix is output-only
 - Flag `console.*` usage in `scraper/src/**` and unstructured log calls
   (`structured-logging.md`)
 
@@ -63,11 +66,14 @@ CHECKED:
 - flags-and-locks: <clean | N findings | not-applicable>
 - test-tiering: <clean | N findings | not-applicable>
 - logging: <clean | N findings>
+- root-cause-first: <live path fixed: yes/no + code path | not-applicable>
 ```
 
 Any BLOCKER finding ⇒ `VERDICT: FAIL`.
 
 ## Decision Criteria
+
+- An output-only data fix (repair tool, no live-path fix merged or in the same change) is a blocker
 
 - A direct DB write of scraped data is ALWAYS a blocker, even in a backfill
   script, even "temporary"
