@@ -100,8 +100,11 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The calendar day before an ISO day, by UTC arithmetic on the literal date (no local-time parse). */
 export function dayBefore(iso: string | null | undefined): string | null {
   if (!iso || !ISO_DAY.test(iso)) return null;
-  const t = Date.parse(`${iso}T00:00:00Z`);
-  return Number.isFinite(t) ? new Date(t - 86_400_000).toISOString().slice(0, 10) : null;
+  const [y, m, d] = iso.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d - 1));
+  if (!Number.isFinite(day.getTime())) return null;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${day.getUTCFullYear()}-${two(day.getUTCMonth() + 1)}-${two(day.getUTCDate())}`;
 }
 
 /** How a stored row's window agrees with a list page: the same open date, or the whole window one day early (OD-185). */

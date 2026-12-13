@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
-import { collectReportPages, dayBefore, pageIdOfLink, planPageLinks, windowAgreement, type ReportPage, type StoredRow } from '../../../scripts/lib/chittorgarh-page-link-plan';
+import { collectReportPages, dayBefore, pageIdOfLink, planPageLinks, windowAgreement, type ReportPage, type StoredRow } from '../../../src/services/chittorgarh-page-link-plan';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../../../src/scrapers/chittorgarh-scraper';
 import { openDateFromRecord } from '../../../src/scrapers/chittorgarh-report82-fields';
 

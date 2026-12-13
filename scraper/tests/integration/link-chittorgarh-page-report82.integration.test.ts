@@ -128,6 +128,41 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(await snapshot()).toEqual(before);
   });
 
+  it('a link that is not https, and a hold placed after the plan, are not stored: the key is undone, no error (OD-187)', async () => {
+    const { applyPageLink } = await import('../../src/services/chittorgarh-page-link');
+    const before = await snapshot();
+    const dropped: string[] = [];
+    const redis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', keys: async () => [], del: async (...k: string[]) => { dropped.push(...k); return 0; } };
+    const planned = { id: idOf['od182-match'], slug: 'od182-match', companyName: FIXTURES['od182-match'][0], status: 'LISTED', openDate: '2025-12-16', closeDate: null, verifierUrl: null, held: false, inScope: true };
+    const page = { pageId: '928201', url: url('928201'), name: 'Od182 Alpha Widgets', openDate: '2025-12-16', closeDate: null };
+    // 1. The shared hint writer refuses anything but an https chittorgarh.com link.
+    expect(await applyPageLink(db as never, planned, { ...page, url: page.url.replace('https://', 'http://') }, redis, 'closed-row-reconcile')).toBeNull();
+    // 2. An admin holds the link between the plan and the write.
+    await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'verifierUrl', ${idOf['od182-match']}, true)`);
+    try {
+      expect(await applyPageLink(db as never, planned, page, redis, 'closed-row-reconcile')).toBeNull();
+    } finally {
+      await q(sql`DELETE FROM field_protection_metadata WHERE ipo_id = ${idOf['od182-match']}`);
+    }
+    expect(dropped).toEqual([]);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('the live pass stamps its own name on the key and drops the cache only after the commit (OD-187)', async () => {
+    const { runPageLinkPass } = await import('../../src/services/chittorgarh-page-link');
+    const before = await snapshot();
+    const dropped: string[] = [];
+    const redis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', keys: async () => [], del: async (...k: string[]) => { dropped.push(...k); return 0; } };
+    const r = await runPageLinkPass({ db: db as never, redis, records: REPORT, apply: true, onlyIpoIds: new Set([idOf['od182-match']]), boundBy: 'closed-row-reconcile' });
+    expect(r).toMatchObject({ linked: 1, linkedSlugs: ['od182-match'], failed: 0 });
+    expect(dropped).toContain('ipo:detail:od182-match');
+    const key = await q(sql`SELECT bound_by FROM ipo_source_keys WHERE ipo_id = ${idOf['od182-match']} AND key_type = 'CG_PAGE_ID'`);
+    expect(key).toEqual([{ bound_by: 'closed-row-reconcile' }]);
+    await q(sql`UPDATE ipos SET verifier_url = NULL WHERE id = ${idOf['od182-match']}`);
+    await q(sql`DELETE FROM ipo_source_keys WHERE ipo_id = ${idOf['od182-match']}`);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('apply links the two proven rows, binds its page id, and leaves every other row as it was', async () => {
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);

@@ -28,6 +28,7 @@ export const ON_DEMAND_STAMP_KEYS: Readonly<Record<string, readonly string[]>> =
     'due-step:last-document-cycle',
     'scheduler:last-run:due-step-aggregators',
     'scheduler:last-run:due-step-issue-type-fill',
+    'scheduler:last-run:due-step-closed-row-reconcile',
   ],
   closed: ['scheduler:last-run:closed-ipo-job'],
 };

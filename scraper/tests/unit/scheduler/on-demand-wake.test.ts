@@ -58,6 +58,7 @@ describe('on-demand wake', () => {
       constant('DOCUMENT_CYCLE_LAST_RUN_KEY'),
       `${prefix}${constant('AGGREGATOR_CADENCE_KEY')}`,
       `${prefix}${constant('ISSUE_TYPE_FILL_CADENCE_KEY')}`,
+      `${prefix}${constant('CLOSED_ROW_RECONCILE_CADENCE_KEY')}`,
     ]);
     expect(ON_DEMAND_STAMP_KEYS.closed).toEqual([`${prefix}${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`]);
   });
