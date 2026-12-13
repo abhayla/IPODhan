@@ -110,7 +110,7 @@ function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): Listing
     if (!row) return false;
     return hasListingEvidence({
       listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
-      listingPrice: row.performance ?? row.historical ?? null,
+      listingPrice: Number(row.performance) > 0 ? row.performance : row.historical ?? null,
     });
   };
 }

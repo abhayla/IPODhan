@@ -315,3 +315,23 @@ describe('terminal statuses never reach the backward guard (#1298 interaction, Â
     expect(isBackwardMove(status, 'OPEN')).toBe(false);
   });
 });
+
+describe('OD-190: LISTED needs evidence', () => {
+  const closed = row({ id: 'tentative', status: 'CLOSED', openDate: '2026-12-01', closeDate: '2026-12-04', listingDate: '2026-12-09' });
+  it('a passed tentative listing date with no evidence leaves a CLOSED row CLOSED', async () => {
+    queryRows = [closed];
+    const result = await updateIPOStatuses({ now: ist('2026-12-13', '10:00'), loadEvidence: async () => [], loadListingEvidence: async () => false });
+    expect(result.total).toBe(0);
+    expect(updatedRows).toHaveLength(0);
+  });
+  it('the same row with evidence flips to LISTED', async () => {
+    queryRows = [closed];
+    const result = await updateIPOStatuses({ now: ist('2026-12-13', '10:00'), loadEvidence: async () => [], loadListingEvidence: async () => true });
+    expect(result.closedToListed).toBe(1);
+  });
+  it('a row already LISTED stays LISTED even when its evidence is gone', async () => {
+    queryRows = [{ ...closed, status: 'LISTED' }];
+    const result = await updateIPOStatuses({ now: ist('2026-12-13', '10:00'), loadEvidence: async () => [], loadListingEvidence: async () => false });
+    expect(result.total).toBe(0);
+  });
+});
