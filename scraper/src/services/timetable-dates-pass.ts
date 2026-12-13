@@ -21,9 +21,11 @@ import { REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import {
-  DATES_CATCH_UP_TOOL, collectWindowsByPageId, decideDatesCatchUp, decideListingDateCatchUp,
+  DATES_CATCH_UP_TOOL, collectWindowsByPageId, daysBetween, decideDatesCatchUp, decideListingDateCatchUp,
   type DateDecision, type DateField, type DateFieldInput, type ReferenceWindow,
 } from './timetable-dates-report82-catch-up.js';
+
+import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -76,6 +78,8 @@ export interface DatesPassDeps {
   /** Written to the provenance lineage and to the repository's hold audit. */
   caller: string;
   writeProvenance: DatesProvenanceWriter;
+  /** Daily job only: follow the list every run. CLOSED rows always; LISTED rows under 30 days after listing when `listed`. */
+  recorrect?: { listed: boolean };
   onlyIpoIds?: ReadonlySet<string>;
   onDecision?: (row: DatesPassRow, d: DateDecision) => void;
   onError?: (row: DatesPassRow, error: unknown) => void;
@@ -129,9 +133,13 @@ async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPas
 }
 
 /** All three decisions for one row, in the fixed order open, close, listing. */
-export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean): DateDecision[] {
+export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean, recorrect?: { listed: boolean }): DateDecision[] {
   const hasPageId = !!pageIdOf(row.verifierUrl);
+  const listed = row.dates.listingDate.stored;
+  // OD-189 window: CLOSED rows always; LISTED rows only inside 30 days after listing, and only when the flag is on.
+  const follow = !!recorrect && (row.status === 'CLOSED' || (recorrect.listed && !!listed && daysBetween(listed, today) <= LISTED_RECORRECT_DAYS));
   const window = decideDatesCatchUp({
+    recorrect: follow,
     hasPageId, duplicatePageId, reference, open: row.dates.openDate, close: row.dates.closeDate,
     listingDate: row.dates.listingDate.stored, today, replaceRetiredWebsite,
   });
@@ -141,7 +149,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
 
 /** One IPO, one transaction: re-read row and provenance under lock, decide again, write through the repository. */
 export async function applyRowDates(
-  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'caller' | 'writeProvenance'>,
+  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'caller' | 'writeProvenance' | 'recorrect'>,
   row: DatesPassRow, planned: DateDecision[], reference: ReferenceWindow, pageId: string, readAt: string
 ): Promise<DatesPassChange[] | null> {
   const changes = await deps.db.transaction(async (tx) => {
@@ -150,7 +158,7 @@ export async function applyRowDates(
     await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name IN ('openDate', 'closeDate', 'listingDate') AND row_key = '' FOR UPDATE`);
     const cur = (await loadRows(tx, sql`i.id = ${row.id}`))[0];
     if (!cur || pageIdOf(cur.verifierUrl) !== pageId) return null;
-    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite);
+    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite, deps.recorrect);
     const same = again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference);
     const writes = again.filter((d) => d.verdict === 'WRITE' && d.reference);
     if (!same || writes.length === 0) return null;
@@ -204,7 +212,7 @@ export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesP
   for (const row of rows) {
     const pageId = pageIdOf(row.verifierUrl);
     const reference = pageId ? windows.get(pageId) : undefined;
-    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite);
+    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect);
     for (const d of decisions) {
       out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
       deps.onDecision?.(row, d);

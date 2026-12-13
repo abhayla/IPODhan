@@ -99,6 +99,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     apply: true,
     today,
     replaceRetiredWebsite: true,
+    recorrect: { listed: deps.recorrectListed === true },
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
     onDecision: (row, d) => {
