@@ -1,0 +1,147 @@
+name: Release pre-flight (R0b, read-only on the slot)
+
+# Pre-flight for a release candidate, run BEFORE the deploy and required by deploy-linux.yml for
+# slot=prod (staging-is-the-release-gate.md R0b). Nothing here writes to the slot's database:
+#   capture (self-hosted VPS runner): settings checks on the slot's env files, then pg_dump
+#     --schema-only plus the migration ledger rows (drizzle.__drizzle_migrations) of the REAL database.
+#   replay (GitHub-hosted, scratch postgres:16): restores that structure and runs the deploy's migration
+#     steps from the candidate (scripts/deploy/replay-on-prod-structure.sh): skipped entries, staged
+#     promotion stage 1, drizzle-kit migrate, ledger verify, schema-drift assert.
+# Why: on 2026-12-13 three prod deploys were refused or broke for reasons only the slot's own history
+# showed (missing flag lines, a ledger that made migrate skip 3 entries, a missing idx_ipos_slug).
+# Rows are not copied. Row-dependent checks (would-be duplicates) stay with schema-readings.yml Reading 3.
+# The structure artifact lives 1 day. Manual only; the run's head sha must be the sha that is deployed.
+on:
+  workflow_dispatch:
+    inputs:
+      release_ref:
+        description: 'Release branch or sha to check (dispatch with --ref release/prod-<date> so the run sha equals the deploy sha)'
+        type: string
+        required: true
+      slot:
+        description: 'Slot whose database structure and settings are read'
+        type: choice
+        options: [prod, staging]
+        default: prod
+
+# Shares the deploy's per-slot group: a dump never runs mid-deploy, and never cancels one.
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Capture ${{ inputs.slot }} settings and structure
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref }}
+
+      - name: Settings (R0b step 1), names only, values are never printed
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          ENV_DIR="$ROOT/shared/env/$SLOT"
+          [ -r "$ENV_DIR/web.env.local" ] && [ -r "$ENV_DIR/scraper.env" ] || { echo "REFUSED: env files under $ENV_DIR missing or unreadable"; exit 1; }
+          echo "::group::assert-env-keys.sh against the $SLOT env files"
+          bash scripts/assert-env-keys.sh "$ENV_DIR/web.env.local" "$ENV_DIR/scraper.env" scraper/src
+          RC=$?
+          echo "::endgroup::"
+          echo "ASSERT_ENV_KEYS_EXIT=$RC"
+          echo "::group::ENABLE_ flags staging sets that $SLOT does not (names only)"
+          flags() { grep -oE '^[[:space:]]*(export[[:space:]]+)?ENABLE_[A-Z0-9_]+' "$1" 2>/dev/null | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//' | sort -u; }
+          MISSING="$(comm -23 <(flags "$ROOT/shared/env/staging/scraper.env") <(flags "$ENV_DIR/scraper.env") || true)"
+          if [ "$SLOT" != "staging" ] && [ -n "$MISSING" ]; then echo "FLAGS_MISSING_ON_$SLOT:"; echo "$MISSING"; else echo "FLAGS_MISSING_ON_$SLOT: none"; fi
+          echo "::endgroup::"
+          [ "$RC" -eq 0 ] || { echo "PREFLIGHT FAILED: settings (assert-env-keys.sh exit $RC)"; exit 1; }
+          # A missing flag is a finding the brief must accept or fix, so it fails the run.
+          [ -z "$MISSING" ] || [ "$SLOT" = "staging" ] || { echo "PREFLIGHT FAILED: $SLOT lacks the ENABLE_ flags above that staging sets (set them, or list them as accepted-off in the brief and re-run with that flag removed from staging)"; exit 1; }
+
+      - name: Dump the slot structure and migration ledger (read only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          ENV_FILE="$ROOT/shared/env/$SLOT/web.env.local"
+          mkdir -p dump
+          (
+            set -a; . "$ENV_FILE" || exit 1; set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            export PGOPTIONS='-c statement_timeout=120s -c lock_timeout=10s'
+            SRV="$(psql "$DATABASE_URL" -Atc 'SHOW server_version_num' | cut -c1-2)" || { echo "REFUSED: cannot read the server version"; exit 1; }
+            CLI="$(pg_dump --version | grep -oE '[0-9]+' | head -n1)"
+            echo "server major=$SRV pg_dump major=$CLI"
+            [ "$CLI" -ge "$SRV" ] || { echo "REFUSED: pg_dump $CLI is older than server $SRV; install postgresql-client-$SRV on the runner"; exit 1; }
+            pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges --no-publications --no-subscriptions --file dump/structure.sql || { echo "PREFLIGHT FAILED: pg_dump structure"; exit 1; }
+            pg_dump "$DATABASE_URL" --data-only --no-owner --table 'drizzle.__drizzle_migrations' --file dump/ledger.sql || { echo "PREFLIGHT FAILED: pg_dump ledger"; exit 1; }
+          ) || exit 1
+          echo "structure.sql: $(wc -l < dump/structure.sql) lines; ledger.sql: $(grep -c '^COPY\|^INSERT' dump/ledger.sql) statements"
+          echo "dumped_at_utc=$(date -u +%FT%TZ) slot=$SLOT served_candidate=$(git rev-parse HEAD)" > dump/MANIFEST.txt
+
+      - name: Keep the dump for the replay job
+        uses: actions/upload-artifact@v4
+        with:
+          name: slot-structure-${{ github.run_id }}
+          path: dump/
+          retention-days: 1
+
+  replay:
+    name: Replay the deploy migration steps on that structure
+    needs: capture
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout the release candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the shared package
+        working-directory: ./packages/shared
+        run: npx tsc
+
+      - name: Fetch the structure dump
+        uses: actions/download-artifact@v4
+        with:
+          name: slot-structure-${{ github.run_id }}
+          path: dump
+
+      - name: Replay (R0b step 3 on the real structure)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          cat dump/MANIFEST.txt
+          bash scripts/deploy/replay-on-prod-structure.sh postgres://postgres:postgres@localhost:5432/preflight_rehearse dump
