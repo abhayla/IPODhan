@@ -16,10 +16,14 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const SCRAPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const url = (id: string) => `https://www.chittorgarh.com/ipo/od182-ipo/${id}/`;
 
-// slug -> [company name, status, open date, stored link]
-const FIXTURES: Record<string, [string, string, string, string | null]> = {
+// slug -> [company name, status, open date, stored link, close date]
+const FIXTURES: Record<string, [string, string, string, string | null, (string | null)?]> = {
   'od182-match': ['Od182 Alpha Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-date-off': ['Od182 Beta Widgets Limited', 'LISTED', '2025-12-07', null],
+  // OD-185: the whole stored window is the list's window one day early (the old date drift).
+  'od182-shifted': ['Od182 Kappa Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-09'],
+  // Open one day early but close on the list's own day: not the drift signature, never linked.
+  'od182-open-only': ['Od182 Lambda Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-10'],
   'od182-no-name': ['Od182 Gamma Widgets Limited', 'CLOSED', '2025-12-16', null],
   'od182-held': ['Od182 Delta Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-taken': ['Od182 Epsilon Widgets Limited', 'LISTED', '2025-12-16', null],
@@ -40,7 +44,13 @@ const REPORT = [
   ['Od182 Eta Widgets IPO', '928207', '2025-12-16'],
   ['Od182 Theta Widgets IPO', '928208', '2025-12-16'],
   ['Od182 Iota Widgets IPO', '928209', '2025-12-16'],
-].map(([name, id, open]) => ({ Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`, '~Issue_Open_Date': `${open}T00:00:00` }));
+  ['Od182 Kappa Widgets IPO', '928210', '2025-12-08', '2025-12-10'],
+  ['Od182 Lambda Widgets IPO', '928211', '2025-12-08', '2025-12-10'],
+].map(([name, id, open, close]) => ({
+  Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`,
+  '~Issue_Open_Date': `${open}T00:00:00`,
+  ...(close ? { '~IssueCloseDate': `${close}T00:00:00` } : {}),
+}));
 
 let db: Awaited<ReturnType<typeof getTestDb>>;
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
@@ -71,9 +81,9 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
   beforeAll(async () => {
     db = await getTestDb();
     await cleanup();
-    for (const [slug, [name, status, open, link]] of Object.entries(FIXTURES)) {
-      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, verifier_url)
-        VALUES (${name}, ${slug}, ${status}::ipo_status, 'IPO', ${open}::date, ${link}) RETURNING id`);
+    for (const [slug, [name, status, open, link, close]] of Object.entries(FIXTURES)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, verifier_url)
+        VALUES (${name}, ${slug}, ${status}::ipo_status, 'IPO', ${open}::date, ${close ?? null}::date, ${link}) RETURNING id`);
       idOf[slug] = rows[0].id;
     }
     await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'verifierUrl', ${idOf['od182-held']}, true)`);
@@ -95,7 +105,7 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     const before = await snapshot();
     const r = run([]);
     expect(r.code, r.out).toBe(0);
-    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'NO_NAME_MATCH     od182-no-name',
+    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'LINK              od182-shifted', 'one day early (OD-185)', 'OPEN_DATE_DIFFERS od182-open-only', 'NO_NAME_MATCH     od182-no-name',
       'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken',
       'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked']) {
       expect(r.out).toContain(line);
@@ -104,14 +114,30 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(await snapshot()).toEqual(before);
   });
 
-  it('apply links the one proven row, binds its page id, and leaves every other row as it was', async () => {
+  it('a stored window that moved between the plan and the write is skipped, nothing written (OD-185)', async () => {
+    const { applyLink } = await import('../../scripts/link-chittorgarh-page-from-report82');
+    const before = await snapshot();
+    await q(sql`UPDATE ipos SET close_date = '2025-12-10' WHERE id = ${idOf['od182-shifted']}`);
+    try {
+      const planned = { id: idOf['od182-shifted'], slug: 'od182-shifted', companyName: FIXTURES['od182-shifted'][0], status: 'LISTED', openDate: '2025-12-07', closeDate: '2025-12-09', verifierUrl: null, held: false };
+      const page = { pageId: '928210', url: url('928210'), name: 'Od182 Kappa Widgets', openDate: '2025-12-08', closeDate: '2025-12-10' };
+      expect(await applyLink(planned, page, null)).toBeNull();
+    } finally {
+      await q(sql`UPDATE ipos SET close_date = '2025-12-09' WHERE id = ${idOf['od182-shifted']}`);
+    }
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('apply links the two proven rows, binds its page id, and leaves every other row as it was', async () => {
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('linked 1;');
+    expect(r.out).toContain('linked 2;');
     const after = await snapshot();
     expect(after['od182-match']).toMatchObject({ link: url('928201'), keys: '928201:ACTIVE:NAME' });
-    for (const slug of Object.keys(FIXTURES).filter((s) => s !== 'od182-match')) expect(after[slug]).toEqual(before[slug]);
+    // The link is identity only: the stored dates of the shifted row are left for the date catch-up (OD-183).
+    expect(after['od182-shifted']).toMatchObject({ link: url('928210'), keys: '928210:ACTIVE:NAME' });
+    for (const slug of Object.keys(FIXTURES).filter((s) => s !== 'od182-match' && s !== 'od182-shifted')) expect(after[slug]).toEqual(before[slug]);
   });
 
   it('a second apply writes nothing', async () => {
