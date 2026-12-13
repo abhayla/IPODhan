@@ -33,6 +33,7 @@ import { createFinancialData } from '../src/services/data-persister.js';
 import { FINANCIAL_FIELD_BOUNDS } from '../src/scrapers/chittorgarh-detail-fields.js';
 import type { ScrapedFinancialData } from '../src/scrapers/financial-data-scraper.js';
 import logger from '../src/utils/logger.js';
+import { pythonBin } from '../src/utils/python-bin.js';
 
 const APPLY = process.argv.includes('--apply');
 const TOOL = 'backfill-financials-pdf';
@@ -77,7 +78,7 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
  */
 function runSidecar(url: string, segment: string | null | undefined): any | null {
   const seg = segment === 'SME' ? 'SME' : 'MAINBOARD';
-  const res = spawnSync('python', ['scripts/extract_financials_pdf.py', url, '--segment', seg], {
+  const res = spawnSync(pythonBin(), ['scripts/extract_financials_pdf.py', url, '--segment', seg], {
     encoding: 'utf8',
     // Mainboard RHPs run 500+ pages; pdfplumber parses Ather's 586-page RHP in
     // ~4 min. The old 120s cap killed every large prospectus mid-parse (the perf
