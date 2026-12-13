@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  PRICE_BAND_CATCH_UP_TOOL,
+  collectListPriceByPageId,
+  decidePriceBandCatchUp,
+  extractPriceBandFromDetailHtml,
+  isPriceBandCandidate,
+  type PriceBandInput,
+  type PriceFieldInput,
+} from '../../../scripts/lib/price-band-chittorgarh-catch-up.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const page = (name: string) => fs.readFileSync(path.join(here, '../../fixtures/chittorgarh/price-band', `${name}.html`), 'utf8');
+
+const own = (stored: number | null, over: Partial<PriceFieldInput> = {}): PriceFieldInput => ({
+  stored, source: stored === null ? null : 'CHITTORGARH', lineage: null, held: false, witnesses: null, ...over,
+});
+const input = (over: Partial<PriceBandInput>): PriceBandInput => ({
+  hasPageId: true, issueType: 'BOOK_BUILDING', listPrice: 239, faceValue: 10, min: own(227), max: own(227),
+  page: { kind: 'BAND', min: 227, max: 239 }, ...over,
+});
+const verdicts = (i: PriceBandInput) => decidePriceBandCatchUp(i).map((d) => `${d.field}:${d.verdict}:${d.reference}`);
+
+describe('extractPriceBandFromDetailHtml (real pages captured 2026-12-13)', () => {
+  it('reads the band of a book-built issue', () => {
+    expect(extractPriceBandFromDetailHtml(page('admach-systems-ltd'))).toEqual({ kind: 'BAND', min: 227, max: 239 });
+  });
+  it('reads the band, not the lower final issue price, when the issue priced below the cap', () => {
+    expect(extractPriceBandFromDetailHtml(page('dove-soft-ltd'))).toEqual({ kind: 'BAND', min: 104, max: 111 });
+  });
+  it('reads the one price of a fixed-price issue, which prints no band row', () => {
+    expect(extractPriceBandFromDetailHtml(page('ajwa-projects-ltd'))).toEqual({ kind: 'SINGLE', price: 203 });
+  });
+  it('never reads a number from another row, a range as one price, or an unreadable band row', () => {
+    const row = (label: string, cell: string) => `<tr><td><a href="#">${label}</a></td><td class="text-end"><span>${cell}</span></td></tr>`;
+    const face = row('Face Value', '₹10 per share');
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '') + face)).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '₹95 to ₹100 per share'))).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Price Band', '') + row('Issue Price', '₹203 per share'))).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Price Band', '₹95 to ₹100 per share'))).toEqual({ kind: 'BAND', min: 95, max: 100 });
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '₹<!-- -->203<!-- --> <!-- -->per share'))).toEqual({ kind: 'SINGLE', price: 203 });
+  });
+  it('answers null for a page with neither row, and never reads the face value as a price', () => {
+    expect(extractPriceBandFromDetailHtml('<a>Face Value</a></span></td><td>₹10 per share</td>')).toBeNull();
+    expect(extractPriceBandFromDetailHtml('')).toBeNull();
+  });
+});
+
+describe('decidePriceBandCatchUp (OD-184)', () => {
+  it("replaces Chittorgarh's own collapsed band: floor kept, cap corrected", () => {
+    expect(verdicts(input({}))).toEqual(['priceRangeMin:NOOP_SAME:227', 'priceRangeMax:WRITE:239']);
+  });
+  it('fills both blank ends of a fixed-price issue from its one price', () => {
+    expect(verdicts(input({ issueType: 'FIXED_PRICE', listPrice: 203, min: own(null), max: own(null), page: { kind: 'SINGLE', price: 203 } })))
+      .toEqual(['priceRangeMin:FILL:203', 'priceRangeMax:FILL:203']);
+  });
+  it('never writes one price as the band of an issue not stored as fixed-price', () => {
+    for (const issueType of ['BOOK_BUILDING', null]) {
+      expect(verdicts(input({ issueType, min: own(null), max: own(null), page: { kind: 'SINGLE', price: 203 } })))
+        .toEqual(['priceRangeMin:SINGLE_PRICE_BOOK_BUILT:null', 'priceRangeMax:SINGLE_PRICE_BOOK_BUILT:null']);
+    }
+  });
+  it('keeps a stored cap that already equals the page cap when the list prints a lower final price', () => {
+    expect(verdicts(input({ listPrice: 110, min: own(104), max: own(111), page: { kind: 'BAND', min: 104, max: 111 } })))
+      .toEqual(['priceRangeMin:NOOP_SAME:104', 'priceRangeMax:NOOP_SAME:111']);
+  });
+  it('keeps every value that is not Chittorgarh\'s alone', () => {
+    const cases: Array<[Partial<PriceFieldInput>, string]> = [
+      [{ source: 'ADMIN' }, 'KEEP_ADMIN'],
+      [{ source: 'DRHP' }, 'KEEP_DOCUMENT'],
+      [{ source: 'BSE' }, 'KEEP_EXCHANGE'],
+      [{ source: 'NSE' }, 'KEEP_EXCHANGE'],
+      [{ source: 'MONEYCONTROL' }, 'KEEP_OTHER_SOURCE'],
+      [{ source: null }, 'KEEP_UNTRACKED'],
+      [{ held: true }, 'KEEP_HELD'],
+      [{ witnesses: [{ source: 'BSE', value: 227, outcome: 'ANSWERED' }] }, 'KEEP_CREDIBLE_WITNESS'],
+      [{ witnesses: [{ source: 'DOC', value: 227, outcome: 'SUPPLIED', docType: 'RHP' }] }, 'KEEP_CREDIBLE_WITNESS'],
+      [{ lineage: { tool: PRICE_BAND_CATCH_UP_TOOL } }, 'ALREADY_CAUGHT_UP'],
+    ];
+    for (const [over, verdict] of cases) {
+      expect(decidePriceBandCatchUp(input({ max: own(227, over) }))[1].verdict, verdict).toBe(verdict);
+    }
+  });
+  it('a witness that answered nothing is not a credible witness', () => {
+    const witnesses = [{ source: 'BSE', value: null, outcome: 'NOT_AVAILABLE_YET' }, { source: 'DOC', value: null }];
+    expect(decidePriceBandCatchUp(input({ max: own(227, { witnesses }) }))[1].verdict).toBe('WRITE');
+  });
+  it('a blank is not filled when an admin owns it or a credible source stated another price', () => {
+    const fixed = { issueType: 'FIXED_PRICE', listPrice: 203, page: { kind: 'SINGLE', price: 203 } as const };
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { source: 'ADMIN' }) }))[1].verdict).toBe('KEEP_ADMIN');
+    const other = [{ source: 'DOC', value: 250 }];
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { witnesses: other }) }))[1].verdict).toBe('KEEP_CREDIBLE_WITNESS');
+    const agreeing = [{ source: 'BSE', value: '203' }];
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { witnesses: agreeing }) }))[1].verdict).toBe('FILL');
+  });
+  it('a held blank end is not filled, and the other end is then not written alone', () => {
+    const out = decidePriceBandCatchUp(input({ min: own(null, { held: true }), max: own(null) }));
+    expect(out.map((d) => d.verdict)).toEqual(['KEEP_HELD', 'REVIEW_IMPLAUSIBLE']);
+  });
+  it('refuses a write that would leave the floor above a kept cap', () => {
+    const out = decidePriceBandCatchUp(input({ min: own(100), max: own(110, { source: 'BSE' }), page: { kind: 'BAND', min: 120, max: 126 }, listPrice: 126 }));
+    expect(out.map((d) => d.verdict)).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_EXCHANGE']);
+  });
+  it('leaves an implausible page band for review', () => {
+    const bad: Array<Partial<PriceBandInput>> = [
+      { page: { kind: 'BAND', min: 239, max: 227 } },
+      { page: { kind: 'BAND', min: 100, max: 121 } },
+      { page: { kind: 'BAND', min: 5, max: 6 }, faceValue: 10 },
+      { page: { kind: 'BAND', min: 100.5, max: 105 } },
+      { issueType: 'FIXED_PRICE', page: { kind: 'BAND', min: 227, max: 239 } },
+      { min: own(20), max: own(20), page: { kind: 'BAND', min: 227, max: 239 } },
+    ];
+    for (const over of bad) {
+      const out = decidePriceBandCatchUp(input(over));
+      expect(out.some((d) => d.verdict === 'WRITE' || d.verdict === 'FILL'), JSON.stringify(over)).toBe(false);
+      expect(out.some((d) => d.verdict === 'REVIEW_IMPLAUSIBLE'), JSON.stringify(over)).toBe(true);
+    }
+  });
+  it('concludes nothing from a missing page id, a duplicate, a failed read or an empty page', () => {
+    expect(verdicts(input({ hasPageId: false }))[0]).toBe('priceRangeMin:NO_PAGE_ID:null');
+    expect(verdicts(input({ duplicatePageId: true }))[0]).toBe('priceRangeMin:DUPLICATE_PAGE_ID:null');
+    expect(verdicts(input({ page: 'FETCH_FAILED' }))[1]).toBe('priceRangeMax:FETCH_FAILED:null');
+    expect(verdicts(input({ page: undefined }))[1]).toBe('priceRangeMax:FETCH_FAILED:null');
+    expect(verdicts(input({ page: null }))[1]).toBe('priceRangeMax:NO_BAND_ON_PAGE:null');
+  });
+});
+
+describe('isPriceBandCandidate', () => {
+  const c = (over: Partial<PriceBandInput>) => isPriceBandCandidate(input(over));
+  it('reads the page only where something is blank, collapsed or disagrees with the list', () => {
+    expect(c({ min: own(null), max: own(null) })).toBe(true);
+    expect(c({ min: own(227), max: own(227), listPrice: 227 })).toBe(true);
+    expect(c({ min: own(227), max: own(230), listPrice: 239 })).toBe(true);
+    expect(c({ min: own(227), max: own(239), listPrice: 239 })).toBe(false);
+    expect(c({ min: own(227), max: own(239), listPrice: null })).toBe(false);
+    expect(c({ issueType: 'FIXED_PRICE', min: own(203), max: own(203), listPrice: 203 })).toBe(false);
+  });
+});
+
+describe('collectListPriceByPageId', () => {
+  const pageIdOf = (href: string | undefined) => /\/(\d+)\/?$/.exec(href ?? '')?.[1] ?? null;
+  const row = (id: string, price: string) => ({ Company: `<a href="/ipo/x-ipo/${id}/">X IPO</a>`, 'Issue Price (Rs.)': price });
+  it('takes the last price of a cell and gives null when two rows of one page disagree', () => {
+    const m = collectListPriceByPageId([row('1', '239.00'), row('2', '120.00 to 125.00'), row('3', '50.00'), row('3', '55.00'), row('4', '')], pageIdOf);
+    expect([m.get('1'), m.get('2'), m.get('3'), m.get('4')]).toEqual([239, 125, null, null]);
+  });
+});
