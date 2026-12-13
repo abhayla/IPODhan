@@ -1696,8 +1696,18 @@ export async function persistFilingExtraction(
       '[FilingPersister] DRHP extraction carried a price band - discarding, a DRHP has no band by law'
     );
   }
-  const floor = isDrhp ? null : rawFloor;
-  const cap = isDrhp ? null : rawCap;
+  // A document that reads as book-built (cover wording, or a book-building regulation with no fixed-price
+  // cover) and prints ONE price is stating its offer price, not a band: a final prospectus does this after
+  // the issue closes. It is never written or receipted as floor and cap (T-308; real case 2026-12-14,
+  // mehta-hitech-industries-ltd: band 225 to 240, prospectus price 240 stored as floor).
+  const onePriceCoverType = str(extraction, 'issue_price_type');
+  const onePriceOnBookBuilt =
+    !isDrhp && rawFloor !== null && rawCap !== null && rawFloor === rawCap &&
+    onePriceCoverType !== 'FIXED_PRICE' &&
+    (onePriceCoverType === 'BOOK_BUILDING' ||
+      str(extraction, mappedField('ipo_details', 'sebiRegulationCited')) !== null);
+  const floor = isDrhp || onePriceOnBookBuilt ? null : rawFloor;
+  const cap = isDrhp || onePriceOnBookBuilt ? null : rawCap;
   const lotSize = num(extraction, mappedField('ipos', 'lotSize'));
   const faceValue = num(extraction, mappedField('ipos', 'faceValue'));
   const openDate = str(extraction, mappedField('ipos', 'openDate'));
@@ -1718,6 +1728,12 @@ export async function persistFilingExtraction(
   const cinForWrite = cin !== null && /^[A-Z0-9]{21}$/.test(cin) ? cin : null;
   // OD-160: a persister hold-back of a cleanly read value keeps the stored value (never a refusal).
   const heldBack = new Map<string, string>();
+  if (onePriceOnBookBuilt) {
+    const why = `one price (${rawFloor}) on a book-built document is the offer price, not a band (T-308)`;
+    skippedFailedCheck.push(`ipos.priceRangeMin/priceRangeMax: ${why}`);
+    heldBack.set(mappedField('ipos', 'priceRangeMin'), `persister hold-back: ${why} (OD-160)`);
+    heldBack.set(mappedField('ipos', 'priceRangeMax'), `persister hold-back: ${why} (OD-160)`);
+  }
   if (cin !== null && cinForWrite === null) {
     skippedFailedCheck.push(`ipos.cin: '${cin}' is not a 21-character CIN`);
     heldBack.set(mappedField('ipos', 'cin'), `persister hold-back: '${cin}' is not a 21-character CIN (OD-160)`);

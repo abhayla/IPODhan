@@ -249,6 +249,51 @@ describe('T-281 — cross-source degenerate band guard (T-280 live finding)', ()
   });
 });
 
+describe('one-end write that would collapse a stored band (field walk shape, mehta-hitech replay)', () => {
+  let service: DataConsolidationService;
+
+  beforeEach(() => {
+    service = new DataConsolidationService(mockFieldSourcesRepo, mockConflictsRepo);
+    vi.clearAllMocks();
+  });
+
+  const write = (incomingData: Record<string, unknown>, existingData: Record<string, unknown>, source = 'DRHP') =>
+    service.consolidateIPOData({ ipoId: 'ipo-1', tableName: 'ipos', incomingData, source: source as any, existingData, scrapedAt: NEW });
+
+  it('refuses a floor written alone that equals the stored cap, even from a higher-ranked source', async () => {
+    (mockFieldSourcesRepo.findByIPOId as any).mockResolvedValue(existingBand(225, 240, 'BSE'));
+    const result = await write({ priceRangeMin: 240 }, { priceRangeMin: 225, priceRangeMax: 240 });
+    expect(finalOf(result, 'priceRangeMin')).toBe(225);
+    const refused = result.fieldResults.find((f: any) => f.fieldName === 'priceRangeMin');
+    expect(String(refused?.rejectedSources?.[0]?.reason)).toMatch(/DEGENERATE/i);
+  });
+
+  it('refuses a cap written alone that equals the stored floor', async () => {
+    (mockFieldSourcesRepo.findByIPOId as any).mockResolvedValue(existingBand(225, 240, 'BSE'));
+    const result = await write({ priceRangeMax: 225 }, { priceRangeMin: 225, priceRangeMax: 240 });
+    expect(finalOf(result, 'priceRangeMax')).toBe(240);
+  });
+
+  it('lets a floor written alone through when the band stays a real range', async () => {
+    (mockFieldSourcesRepo.findByIPOId as any).mockResolvedValue(existingBand(225, 240, 'BSE'));
+    const result = await write({ priceRangeMin: 228 }, { priceRangeMin: 225, priceRangeMax: 240 });
+    expect(finalOf(result, 'priceRangeMin')).toBe(228);
+  });
+
+  it('does not touch a write of another field that repeats the stored floor as identity', async () => {
+    (mockFieldSourcesRepo.findByIPOId as any).mockResolvedValue(existingBand(225, 240, 'BSE'));
+    const result = await write({ priceRangeMin: 225, lotSize: 60 }, { priceRangeMin: 225, priceRangeMax: 240 });
+    const floor = result.fieldResults.find((f: any) => f.fieldName === 'priceRangeMin');
+    expect(floor?.rejectedSources ?? []).toEqual([]);
+  });
+
+  it('a fixed-price issue may take a one-end write that makes floor equal cap', async () => {
+    (mockFieldSourcesRepo.findByIPOId as any).mockResolvedValue(existingBand(225, 240, 'BSE'));
+    const result = await write({ priceRangeMin: 240 }, { priceRangeMin: 225, priceRangeMax: 240, issueType: 'FIXED_PRICE' });
+    expect(finalOf(result, 'priceRangeMin')).toBe(240);
+  });
+});
+
 describe('T-308 — widen-aware guard: a lower-priority source repairs an already-degenerate band (round-6 P1)', () => {
   let service: DataConsolidationService;
 

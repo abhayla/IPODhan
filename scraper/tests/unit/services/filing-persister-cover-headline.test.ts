@@ -236,7 +236,8 @@ describe('filing-persister — W-147 cover headline', () => {
 
     const details = h.detailsUpsert.mock.calls[0][1] as Record<string, unknown>;
     expect(details.issueType).toBe('BOOK_BUILDING');
-    expect(summary.skipped_failed_check).toEqual([]);
+    // The one price is the offer price, not a band: it is held back and named (T-308, 2026-12-14).
+    expect(summary.skipped_failed_check).toEqual([expect.stringContaining('not a band')]);
   });
 
   it('keeps the stored value when the field_sources row carries no doc type (fail closed)', async () => {
