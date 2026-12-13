@@ -58,7 +58,7 @@ async function loadRecords(reportFile: string | undefined): Promise<{ records: A
 }
 
 /** Kept for callers that hold no db handle (the integration test): the live pass's own write. */
-export const applyLink = (row: StoredRow, page: ReportPage, redis: unknown) => applyPageLink(db as never, row, page, redis);
+export const applyLink = (row: StoredRow, page: ReportPage, redis: unknown) => applyPageLink(db as never, row, page, redis as never);
 
 async function main(): Promise<number> {
   const APPLY = process.argv.includes('--apply');
@@ -83,7 +83,7 @@ async function main(): Promise<number> {
   console.log(`scope = ${describeIpoScope(ipoScope.ipoIds)}`);
   const result = await runPageLinkPass({
     db: db as never,
-    redis,
+    redis: redis as never,
     records,
     apply: APPLY,
     onlyIpoIds: new Set(ipoScope.ipoIds),

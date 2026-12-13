@@ -12,6 +12,7 @@
  */
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared';
 import { recordSourceKeys } from '@ipodhan/shared/repositories';
@@ -74,7 +75,7 @@ export async function loadPageLinkKeys(db: Db): Promise<{ bound: Map<string, str
 }
 
 /** Stands in for the cache client inside the transaction, where nothing may be dropped yet. */
-const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] };
+const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as never;
 
 /** Thrown inside the transaction to undo the key when the link itself was refused or dropped. */
 class LinkNotStored extends Error {}
@@ -84,7 +85,7 @@ class LinkNotStored extends Error {}
  * the link through the shared hint writer (https chittorgarh.com only; admin hold honoured). A link
  * that the writer refused or an admin hold dropped undoes the key and returns null: not an error.
  */
-export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, redis: unknown, boundBy: string = PAGE_LINK_TOOL): Promise<PageLinkChange[] | null> {
+export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, redis: Redis | null, boundBy: string = PAGE_LINK_TOOL): Promise<PageLinkChange[] | null> {
   let changes: PageLinkChange[] | null;
   try {
     changes = await applyPageLinkTx(db, row, page, boundBy);
@@ -94,9 +95,9 @@ export async function applyPageLink(db: Db, row: StoredRow, page: ReportPage, re
   }
   // After the commit, never inside it: a reader could re-cache the old row before the commit lands.
   if (changes && redis) {
-    await new IPORepository(db as never, redis as never).invalidateIpoCache(row.id, row.slug);
+    await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
     // The detail page's own key is not in that set; a cache failure never fails the committed write.
-    await (redis as { del: (key: string) => Promise<unknown> }).del(`ipo:detail:${row.slug}`).catch(() => undefined);
+    await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
   }
   return changes;
 }
@@ -125,7 +126,7 @@ async function applyPageLinkTx(db: Db, row: StoredRow, page: ReportPage, boundBy
       { boundVia: 'NAME', boundBy }
     );
     // No cache client inside the transaction: the cache is dropped once, after the commit.
-    await recordDocumentSourceHints(new IPORepository(tx as never, NO_CACHE as never), row.id, { verifierUrl: page.url });
+    await recordDocumentSourceHints(new IPORepository(tx, NO_CACHE), row.id, { verifierUrl: page.url });
     const now = rowsOf<{ verifierUrl: string | null }>(await tx.execute(sql`SELECT verifier_url AS "verifierUrl" FROM ipos WHERE id = ${row.id}`))[0];
     // A refused link (not https chittorgarh.com) or an admin hold placed since the plan: the key must not stay bound without it.
     if (now?.verifierUrl !== page.url) throw new LinkNotStored(row.slug);
@@ -138,7 +139,7 @@ async function applyPageLinkTx(db: Db, row: StoredRow, page: ReportPage, boundBy
 
 export interface PageLinkPassDeps {
   db: Db;
-  redis: unknown;
+  redis: Redis | null;
   /** Rows of report 82 for every year the caller wants judged. */
   records: ReadonlyArray<Record<string, unknown>>;
   /** False = decide and report only. */

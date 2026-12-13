@@ -11,6 +11,7 @@
  */
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
+import type { Redis } from 'ioredis';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -18,7 +19,7 @@ export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
 
 export interface ClosedRowReconcileDeps {
   db: NodePgDatabase<typeof schema>;
-  redis: unknown;
+  redis: Redis | null;
   /** One read of report 82 (the caller's row floor has already refused a short read). */
   fetchReport: () => Promise<ReadonlyArray<Record<string, unknown>>>;
   /** Fewer rows than this is a short read, not a quiet year: nothing is judged against it. */
