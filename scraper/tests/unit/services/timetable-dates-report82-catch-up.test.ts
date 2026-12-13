@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  DATES_CATCH_UP_TOOL, collectWindowsByPageId, decideDatesCatchUp, isoDay, type DateFieldInput, type DatesInput,
-} from '../../../scripts/lib/timetable-dates-report82-catch-up';
+  DATES_CATCH_UP_TOOL, collectWindowsByPageId, decideDatesCatchUp, decideListingDateCatchUp, isoDay, type ListingDateInput, type DateFieldInput, type DatesInput,
+} from '../../../src/services/timetable-dates-report82-catch-up';
 
 const f = (stored: string | null, source: string | null, over: Partial<DateFieldInput> = {}): DateFieldInput => ({ stored, source, lineage: null, held: false, ...over });
 const input = (over: Partial<DatesInput>): DatesInput => ({
@@ -82,8 +82,8 @@ describe('OD-183 open and close date catch-up', () => {
       row('3', '2026-08-19', '2026-08-21'), row('3', '2026-08-20', '2026-08-21'),
       { Company: 'no link', '~Issue_Open_Date': '2026-08-19' },
     ]);
-    expect(m.get('1')).toEqual({ openDate: '2026-08-19', closeDate: '2026-08-21' });
-    expect(m.get('2')).toEqual({ openDate: '2026-08-19', closeDate: '2026-08-21' });
+    expect(m.get('1')).toEqual({ openDate: '2026-08-19', closeDate: '2026-08-21', listingDate: null });
+    expect(m.get('2')).toEqual({ openDate: '2026-08-19', closeDate: '2026-08-21', listingDate: null });
     expect(m.get('3')).toBe('AMBIGUOUS');
     expect(m.size).toBe(3);
     expect(isoDay('19-08-2026')).toBeNull();
@@ -96,5 +96,61 @@ describe('OD-183 open and close date catch-up', () => {
       open: f('2026-09-23', 'CHITTORGARH', { witnesses }), close: f('2026-09-29', 'CHITTORGARH'), listingDate: '2026-10-05',
     }));
     expect(d[0].verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+});
+
+describe('OD-188 listing date catch-up (pure)', () => {
+  const li = (over: Partial<ListingDateInput> & { listing?: Partial<DateFieldInput> } = {}): ListingDateInput => ({
+    hasPageId: true,
+    reference: { openDate: '2026-11-03', closeDate: '2026-11-05', listingDate: '2026-11-10' },
+    closeDate: '2026-11-05',
+    replaceRetiredWebsite: false,
+    ...over,
+    listing: { stored: '2026-11-08', source: 'CHITTORGARH', lineage: null, held: false, ...(over.listing ?? {}) },
+  });
+  const verdict = (i: ListingDateInput) => decideListingDateCatchUp(i).verdict;
+
+  it("replaces Chittorgarh's own earlier date, again whenever the list moves (no freeze)", () => {
+    expect(decideListingDateCatchUp(li())).toMatchObject({ field: 'listingDate', verdict: 'WRITE', reference: '2026-11-10' });
+    expect(verdict(li({ listing: { lineage: { tool: DATES_CATCH_UP_TOOL } } }))).toBe('WRITE');
+  });
+  it('fills a blank, also on a row whose stored listing date equals its close date (the tentative-date defect)', () => {
+    expect(verdict(li({ listing: { stored: null, source: null } }))).toBe('WRITE');
+    expect(verdict(li({ listing: { stored: '2026-11-05' } }))).toBe('WRITE');
+  });
+  it('keeps a blank an admin cleared, and a blank a credible source has spoken on', () => {
+    expect(verdict(li({ listing: { stored: null, source: 'ADMIN' } }))).toBe('KEEP_ADMIN');
+    const witnesses = [{ source: 'NSE', value: '2026-11-12', outcome: 'SUPPLIED' }];
+    expect(verdict(li({ listing: { stored: null, source: 'CHITTORGARH', witnesses } }))).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+  it('never replaces an exchange, document, admin, untracked or other-source date, nor one a credible source witnessed', () => {
+    expect(verdict(li({ listing: { source: 'NSE' } }))).toBe('KEEP_EXCHANGE');
+    expect(verdict(li({ listing: { source: 'BSE' } }))).toBe('KEEP_EXCHANGE');
+    expect(verdict(li({ listing: { source: 'DRHP' } }))).toBe('KEEP_DOCUMENT');
+    expect(verdict(li({ listing: { source: 'ADMIN' } }))).toBe('KEEP_ADMIN');
+    expect(verdict(li({ listing: { source: null } }))).toBe('KEEP_UNTRACKED');
+    expect(verdict(li({ listing: { witnesses: [{ source: 'BSE', value: '2026-11-08' }] } }))).toBe('KEEP_CREDIBLE_WITNESS');
+    expect(verdict(li({ listing: { source: 'MONEYCONTROL' } }))).toBe('KEEP_RETIRED_WEBSITE');
+    expect(verdict(li({ listing: { source: 'MONEYCONTROL' }, replaceRetiredWebsite: true }))).toBe('WRITE');
+  });
+  it('keeps a held field, the same date, and a row with no page id, a duplicate page id or an ambiguous list', () => {
+    expect(verdict(li({ listing: { held: true } }))).toBe('KEEP_HELD');
+    expect(verdict(li({ listing: { stored: '2026-11-10' } }))).toBe('NOOP_SAME');
+    expect(verdict(li({ hasPageId: false }))).toBe('NO_PAGE_ID');
+    expect(verdict(li({ duplicatePageId: true }))).toBe('DUPLICATE_PAGE_ID');
+    expect(verdict(li({ reference: 'AMBIGUOUS' }))).toBe('REFERENCE_AMBIGUOUS');
+    expect(verdict(li({ reference: { openDate: '2026-11-03', closeDate: '2026-11-05' } }))).toBe('NO_REFERENCE');
+  });
+  it('leaves an implausible list date for review: not after the close, too long after it, too far from the stored date, or no close date', () => {
+    const ref = (listingDate: string) => ({ openDate: '2026-11-03', closeDate: '2026-11-05', listingDate });
+    expect(verdict(li({ reference: ref('2026-11-05') }))).toBe('REVIEW_IMPLAUSIBLE');
+    expect(verdict(li({ reference: ref('2026-12-20') }))).toBe('REVIEW_IMPLAUSIBLE');
+    expect(verdict(li({ closeDate: null }))).toBe('REVIEW_IMPLAUSIBLE');
+    expect(verdict(li({ reference: ref('2026-11-10'), closeDate: '2026-10-20', listing: { stored: '2026-10-05' } }))).toBe('REVIEW_IMPLAUSIBLE');
+  });
+  it('the list rows carry the listing date, and two rows of one page that differ only in it are ambiguous', () => {
+    const row = (listing: string) => ({ Company: '<a href="/ipo/x-ipo/77/">X IPO</a>', '~Issue_Open_Date': '2026-11-03T00:00:00', '~IssueCloseDate': '2026-11-05T00:00:00', '~ListingDate': `${listing}T00:00:00` });
+    expect(collectWindowsByPageId([row('2026-11-10')]).get('77')).toMatchObject({ listingDate: '2026-11-10' });
+    expect(collectWindowsByPageId([row('2026-11-10'), row('2026-11-11')]).get('77')).toBe('AMBIGUOUS');
   });
 });

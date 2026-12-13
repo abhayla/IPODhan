@@ -8,7 +8,7 @@
  * as for OD-181 and OD-183: a blank is filled, Chittorgarh's own figure is replaced, everything else
  * is kept.
  */
-import { credibleWitness, credibleWitnessValues } from './timetable-dates-report82-catch-up.js';
+import { credibleWitness, credibleWitnessValues } from '../../src/services/timetable-dates-report82-catch-up.js';
 
 export const PRICE_BAND_CATCH_UP_TOOL = 'repair-price-band-from-chittorgarh-detail';
 /** ICDR Reg 30(2): the cap is at most 120% of the floor. */

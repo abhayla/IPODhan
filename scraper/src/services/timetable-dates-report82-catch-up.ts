@@ -18,8 +18,10 @@ export const MAX_DATE_SHIFT_DAYS = 30;
 /** The longest bidding window an Indian public issue keeps open, with room for an extension. */
 export const MAX_WINDOW_DAYS = 21;
 
-export type DateField = 'openDate' | 'closeDate';
-export interface ListWindow { openDate: string | null; closeDate: string | null }
+export type DateField = 'openDate' | 'closeDate' | 'listingDate';
+export interface ListWindow { openDate: string | null; closeDate: string | null; listingDate?: string | null }
+/** Days after the close within which an Indian public issue lists, with room for a postponement. */
+export const MAX_CLOSE_TO_LISTING_DAYS = 30;
 export type ReferenceWindow = ListWindow | 'AMBIGUOUS';
 
 export type DateVerdict =
@@ -79,10 +81,10 @@ export function collectWindowsByPageId(records: ReadonlyArray<Record<string, unk
     const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(r.Company ?? ''))?.[1];
     const id = chittorgarhPageId(href);
     if (!id) continue;
-    const w: ListWindow = { openDate: isoDay(r['~Issue_Open_Date']), closeDate: isoDay(r['~IssueCloseDate']) };
+    const w: ListWindow = { openDate: isoDay(r['~Issue_Open_Date']), closeDate: isoDay(r['~IssueCloseDate']), listingDate: isoDay(r['~ListingDate']) };
     const seen = out.get(id);
     if (seen === undefined) out.set(id, w);
-    else if (seen !== 'AMBIGUOUS' && (seen.openDate !== w.openDate || seen.closeDate !== w.closeDate)) out.set(id, 'AMBIGUOUS');
+    else if (seen !== 'AMBIGUOUS' && (seen.openDate !== w.openDate || seen.closeDate !== w.closeDate || (seen.listingDate ?? null) !== (w.listingDate ?? null))) out.set(id, 'AMBIGUOUS');
   }
   return out;
 }
@@ -119,7 +121,7 @@ export function credibleWitness(witnesses: unknown): string | null {
   return credibleWitnessValues(witnesses)[0]?.source ?? null;
 }
 
-function decideField(field: DateField, f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {
+function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {
   const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
   if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
   if (!f.stored) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
@@ -171,4 +173,59 @@ export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
   else if (close && input.listingDate && daysBetween(close, input.listingDate) <= 0) problem = `close ${close} would not be before the listing date ${input.listingDate}`;
   if (!problem) return out;
   return out.map((d) => (d.verdict === 'WRITE' ? { ...d, verdict: 'REVIEW_IMPLAUSIBLE' as const, reason: `${problem}; left for review` } : d));
+}
+
+export interface ListingDateInput {
+  hasPageId: boolean;
+  duplicatePageId?: boolean;
+  reference: ReferenceWindow | undefined;
+  listing: DateFieldInput;
+  /** The close date as it will stand after this run's own open/close writes. */
+  closeDate: string | null;
+  replaceRetiredWebsite: boolean;
+}
+
+/**
+ * OD-188 answer-state table for `ipos.listing_date` of a CLOSED or LISTED IPO. The date a website
+ * stores before the listing is the tentative one; the list later states the day the shares listed.
+ * Chittorgarh may fill a blank and replace its OWN earlier date as often as its list moves; a date an
+ * exchange, a document or an admin stated (as owner or as witness) is never replaced by it.
+ */
+export function decideListingDateCatchUp(input: ListingDateInput): DateDecision {
+  const ref = input.reference && input.reference !== 'AMBIGUOUS' ? input.reference.listingDate ?? null : null;
+  const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field: 'listingDate', verdict, reason, reference: ref });
+  if (!input.hasPageId) return say('NO_PAGE_ID', 'no Chittorgarh page id on the row; a name is never used as identity');
+  if (input.duplicatePageId) return say('DUPLICATE_PAGE_ID', 'two stored rows carry this page id; neither is written');
+  if (input.reference === 'AMBIGUOUS') return say('REFERENCE_AMBIGUOUS', 'the list holds two rows for this page id with different dates');
+  if (!ref) return say('NO_REFERENCE', 'the list states no listing date for this page id');
+  const f = input.listing;
+  if (f.stored === ref) return say('NOOP_SAME', 'same date');
+  if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
+  if (!input.closeDate) return say('REVIEW_IMPLAUSIBLE', 'no close date stored; a listing date cannot be checked against it');
+  const afterClose = daysBetween(input.closeDate, ref);
+  if (afterClose <= 0) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is not after the close ${input.closeDate}; left for review`);
+  if (afterClose > MAX_CLOSE_TO_LISTING_DAYS) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is ${afterClose} days after the close; left for review`);
+  if (!f.stored) {
+    // A blank an admin cleared, or one a credible source has spoken on, is not Chittorgarh's to fill.
+    if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin cleared this date; it stays blank');
+    const spoke = credibleWitness(f.witnesses);
+    if (spoke) return say('KEEP_CREDIBLE_WITNESS', `${spoke} has stated a date for this field; a website does not fill over it`);
+    return say('WRITE', 'no listing date stored; filled from the list');
+  }
+  if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
+    return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
+  }
+  if (f.source === null) return say('KEEP_UNTRACKED', 'stored date has no provenance row; left for review');
+  if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
+  if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this date");
+  if (f.source === 'NSE' || f.source === 'BSE') return say('KEEP_EXCHANGE', `${f.source} stated this date`);
+  const witness = credibleWitness(f.witnesses);
+  if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a date for this field; a website does not overrule it`);
+  if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier (tentative) listing date, replaced by the date its list states now");
+  if (RETIRED_WEBSITE_SOURCES.includes(f.source)) {
+    return input.replaceRetiredWebsite
+      ? say('WRITE', `date from the retired website ${f.source}, replaced by the list date`)
+      : say('KEEP_RETIRED_WEBSITE', `date from the retired website ${f.source}; kept until the owner allows its replacement`);
+  }
+  return say('KEEP_OTHER_SOURCE', `${f.source} set this date; a website never replaces another source's value`);
 }
