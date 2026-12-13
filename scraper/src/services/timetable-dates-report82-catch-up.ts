@@ -26,6 +26,7 @@ export type ReferenceWindow = ListWindow | 'AMBIGUOUS';
 
 export type DateVerdict =
   | 'WRITE'
+  | 'KEEP_LISTED'
   | 'NOOP_SAME'
   | 'NO_PAGE_ID'
   | 'DUPLICATE_PAGE_ID'
@@ -183,6 +184,10 @@ export interface ListingDateInput {
   /** The close date as it will stand after this run's own open/close writes. */
   closeDate: string | null;
   replaceRetiredWebsite: boolean;
+  /** The row's status. A LISTED row has its evidence (OD-190); its date is only ever filled when blank. */
+  status?: string;
+  /** IST calendar day; a listing date after it cannot be filled onto a LISTED row. */
+  today?: string;
 }
 
 /**
@@ -201,10 +206,16 @@ export function decideListingDateCatchUp(input: ListingDateInput): DateDecision 
   const f = input.listing;
   if (f.stored === ref) return say('NOOP_SAME', 'same date');
   if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
+  // OD-190: a LISTED row already has its evidence. A website list never rewrites its date (any age, any source).
+  if (input.status === 'LISTED' && f.stored) return say('KEEP_LISTED', 'LISTED rows keep their listing date; only a blank is filled');
   if (!input.closeDate) return say('REVIEW_IMPLAUSIBLE', 'no close date stored; a listing date cannot be checked against it');
   const afterClose = daysBetween(input.closeDate, ref);
   if (afterClose <= 0) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is not after the close ${input.closeDate}; left for review`);
   if (afterClose > MAX_CLOSE_TO_LISTING_DAYS) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is ${afterClose} days after the close; left for review`);
+  // Exchanges do not trade on Saturday or Sunday: such a date is a typo or a placeholder, never a listing day.
+  const weekday = new Date(`${ref}T00:00:00Z`).getUTCDay();
+  if (weekday === 0 || weekday === 6) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} falls on a weekend; left for review`);
+  if (input.status === 'LISTED' && input.today && ref > input.today) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is in the future for a LISTED row; left for review`);
   if (!f.stored) {
     // A blank an admin cleared, or one a credible source has spoken on, is not Chittorgarh's to fill.
     if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin cleared this date; it stays blank');

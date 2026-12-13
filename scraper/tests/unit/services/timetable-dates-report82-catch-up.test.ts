@@ -118,6 +118,14 @@ describe('OD-188 listing date catch-up (pure)', () => {
     expect(verdict(li({ listing: { stored: null, source: null } }))).toBe('WRITE');
     expect(verdict(li({ listing: { stored: '2026-11-05' } }))).toBe('WRITE');
   });
+  it('OD-190: a LISTED row keeps its date at any age; a blank is filled; a weekend or future list date is left for review', () => {
+    expect(verdict(li({ status: 'LISTED' }))).toBe('KEEP_LISTED');
+    expect(verdict(li({ status: 'LISTED', listing: { stored: '2026-11-08', source: 'NSE' } }))).toBe('KEEP_LISTED');
+    expect(verdict(li({ status: 'LISTED', listing: { stored: null, source: null } }))).toBe('WRITE');
+    expect(verdict(li({ status: 'LISTED', today: '2026-11-09', listing: { stored: null, source: null } }))).toBe('REVIEW_IMPLAUSIBLE');
+    const sat = { openDate: '2026-11-03', closeDate: '2026-11-05', listingDate: '2026-11-07' };
+    expect(verdict(li({ reference: sat }))).toBe('REVIEW_IMPLAUSIBLE');
+  });
   it('keeps a blank an admin cleared, and a blank a credible source has spoken on', () => {
     expect(verdict(li({ listing: { stored: null, source: 'ADMIN' } }))).toBe('KEEP_ADMIN');
     const witnesses = [{ source: 'NSE', value: '2026-11-12', outcome: 'SUPPLIED' }];

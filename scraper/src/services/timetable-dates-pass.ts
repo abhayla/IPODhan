@@ -136,7 +136,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
     listingDate: row.dates.listingDate.stored, today, replaceRetiredWebsite,
   });
   const closeAfter = window[1].verdict === 'WRITE' ? window[1].reference : row.dates.closeDate.stored;
-  return [...window, decideListingDateCatchUp({ hasPageId, duplicatePageId, reference, listing: row.dates.listingDate, closeDate: closeAfter, replaceRetiredWebsite })];
+  return [...window, decideListingDateCatchUp({ hasPageId, duplicatePageId, reference, listing: row.dates.listingDate, closeDate: closeAfter, replaceRetiredWebsite, status: row.status, today })];
 }
 
 /** One IPO, one transaction: re-read row and provenance under lock, decide again, write through the repository. */
