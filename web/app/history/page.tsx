@@ -6,7 +6,7 @@
  * Story: 6.2 - Historical IPOs Page
  */
 
-import React, { Suspense } from 'react';
+import React from 'react';
 import { Metadata } from 'next';
 import { HistoricalFiltersProvider } from '@/contexts/HistoricalFiltersContext';
 import { HistoricalIPOsContent } from './HistoricalIPOsContent';
@@ -128,6 +128,8 @@ export default async function HistoricalIPOsPage({ searchParams }: HistoricalIPO
     limit: initialFilters.limit,
   });
 
+  const initialAsOf = new Date().toISOString();
+
   // Structured data (JSON-LD) for SEO
   const structuredData = {
     '@context': 'https://schema.org',
@@ -163,23 +165,25 @@ export default async function HistoricalIPOsPage({ searchParams }: HistoricalIPO
           limit: 20,
         }}
       >
-        <Suspense fallback={<div>Loading...</div>}>
-          <HistoricalIPOsContent
-            availableSectors={availableSectors}
-            availableYears={availableYears}
-            initialData={initialResult?.data}
-            initialPagination={
-              initialResult
-                ? {
-                    page: initialResult.meta.page,
-                    limit: initialResult.meta.limit,
-                    total: initialResult.meta.total,
-                    hasMore: initialResult.meta.hasNext,
-                  }
-                : undefined
-            }
-          />
-        </Suspense>
+        {/* No Suspense here (A30): the boundary was still pending at the first flush, so the
+            first HTML carried "Loading..." and the table arrived hidden until scripts ran.
+            Nothing below suspends by design; useSearchParams lives in the provider above. */}
+        <HistoricalIPOsContent
+          availableSectors={availableSectors}
+          availableYears={availableYears}
+          initialData={initialResult?.data}
+          initialAsOf={initialResult ? initialAsOf : undefined}
+          initialPagination={
+            initialResult
+              ? {
+                  page: initialResult.meta.page,
+                  limit: initialResult.meta.limit,
+                  total: initialResult.meta.total,
+                  hasMore: initialResult.meta.hasNext,
+                }
+              : undefined
+          }
+        />
       </HistoricalFiltersProvider>
     </>
   );
