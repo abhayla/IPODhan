@@ -168,6 +168,7 @@ export async function applyRowDates(
       out.push({ table: 'ipos', rowKey: row.id, field: COLUMN[w.field], before, after: w.reference });
       out.push(...await deps.writeProvenance(tx, {
         ipoId: row.id, fieldName: w.field, previousValue: before, incomingValue: w.reference as string,
+        // app-clock-ok: readAt is a lineage note, not an ordering timestamp
         dataLineage: { tool: DATES_CATCH_UP_TOOL, caller: deps.caller, od: OD[w.field], method: 'CHITTORGARH_REPORT_82', pageId, readAt, replacedSource: cur.dates[w.field].source },
       }));
     }
@@ -197,6 +198,7 @@ export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesP
   }
   const only = deps.onlyIpoIds;
   const rows = (await loadRows(deps.db, sql`TRUE`)).filter((r) => !only || only.size === 0 || only.has(r.id));
+  // app-clock-ok: a lineage note of when the list was read, never ordered against a database time
   const readAt = new Date().toISOString();
   const out: DatesPassResult = { pages: windows.size, rows: rows.length, counts: {}, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [] };
   for (const row of rows) {

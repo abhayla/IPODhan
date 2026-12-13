@@ -118,6 +118,11 @@ describe('OD-188 listing date catch-up (pure)', () => {
     expect(verdict(li({ listing: { stored: null, source: null } }))).toBe('WRITE');
     expect(verdict(li({ listing: { stored: '2026-11-05' } }))).toBe('WRITE');
   });
+  it('keeps a blank an admin cleared, and a blank a credible source has spoken on', () => {
+    expect(verdict(li({ listing: { stored: null, source: 'ADMIN' } }))).toBe('KEEP_ADMIN');
+    const witnesses = [{ source: 'NSE', value: '2026-11-12', outcome: 'SUPPLIED' }];
+    expect(verdict(li({ listing: { stored: null, source: 'CHITTORGARH', witnesses } }))).toBe('KEEP_CREDIBLE_WITNESS');
+  });
   it('never replaces an exchange, document, admin, untracked or other-source date, nor one a credible source witnessed', () => {
     expect(verdict(li({ listing: { source: 'NSE' } }))).toBe('KEEP_EXCHANGE');
     expect(verdict(li({ listing: { source: 'BSE' } }))).toBe('KEEP_EXCHANGE');

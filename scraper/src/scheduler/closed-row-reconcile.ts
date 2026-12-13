@@ -64,15 +64,22 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
+  const review: string[] = [];
   const dated = await runTimetableDatesPass({
     db: deps.db,
     redis: deps.redis,
     records,
     apply: true,
+    // app-clock-ok: an IST calendar day for a plausibility check, never ordered against a database time
     today: deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10),
     replaceRetiredWebsite: true,
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
+    onDecision: (row, d) => {
+      if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID') {
+        review.push(`${row.slug}:${d.field}:${d.verdict}`);
+      }
+    },
     onError: (row, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
       deps.logger.error(
@@ -82,7 +89,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     },
   });
   const dates = { counts: dated.counts, written: dated.written, writtenSlugs: dated.writtenSlugs, changedSinceRead: dated.changedSinceRead, failed: dated.failed, failedSlugs: dated.failedSlugs };
-  deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates }, 'Closed-row reconcile: dates pass complete');
+  deps.logger.info({ reportRows: records.length, rows: dated.rows, ...dates, review }, 'Closed-row reconcile: dates pass complete');
   if (dated.failed > 0) errors.push(`closed-row reconcile: date write failed for ${dated.failedSlugs.join(', ')}`);
   return { success: errors.length === 0, errors, pageLink, dates };
 }

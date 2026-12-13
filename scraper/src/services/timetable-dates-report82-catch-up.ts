@@ -205,7 +205,13 @@ export function decideListingDateCatchUp(input: ListingDateInput): DateDecision 
   const afterClose = daysBetween(input.closeDate, ref);
   if (afterClose <= 0) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is not after the close ${input.closeDate}; left for review`);
   if (afterClose > MAX_CLOSE_TO_LISTING_DAYS) return say('REVIEW_IMPLAUSIBLE', `list listing date ${ref} is ${afterClose} days after the close; left for review`);
-  if (!f.stored) return say('WRITE', 'no listing date stored; filled from the list');
+  if (!f.stored) {
+    // A blank an admin cleared, or one a credible source has spoken on, is not Chittorgarh's to fill.
+    if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin cleared this date; it stays blank');
+    const spoke = credibleWitness(f.witnesses);
+    if (spoke) return say('KEEP_CREDIBLE_WITNESS', `${spoke} has stated a date for this field; a website does not fill over it`);
+    return say('WRITE', 'no listing date stored; filled from the list');
+  }
   if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
     return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
   }
