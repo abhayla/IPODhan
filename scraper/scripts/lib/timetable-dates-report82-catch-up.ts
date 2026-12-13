@@ -90,22 +90,33 @@ export function collectWindowsByPageId(records: ReadonlyArray<Record<string, unk
 const toolOf = (lineage: unknown) =>
   lineage && typeof lineage === 'object' && typeof (lineage as Record<string, unknown>).tool === 'string' ? (lineage as Record<string, string>).tool : '';
 
-/** Sources the owner calls credible for overriding a stored value (2026-12-13), plus the admin. */
-const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DRHP', 'ADMIN'];
-
 /**
- * A credible source that stated a date for this field, whatever the provenance label says. The
- * consolidator does not re-stamp provenance when a second source repeats the stored value (OD-73), so
- * a date labelled CHITTORGARH can be one an exchange has confirmed; such a date is not Chittorgarh's alone.
+ * Sources the owner calls credible for overriding a stored value (2026-12-13), plus the admin. A
+ * witness keeps the raw manifest code, so the IPO's own document appears as `DOC` (never `DRHP`,
+ * which is only the top-level provenance label).
  */
-export function credibleWitness(witnesses: unknown): string | null {
-  if (!Array.isArray(witnesses)) return null;
+const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DOC', 'DRHP', 'RHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'CORRIGENDUM', 'ADMIN'];
+
+/** Every value a credible source stated for this field, with the source that stated it. */
+export function credibleWitnessValues(witnesses: unknown): Array<{ source: string; value: unknown }> {
+  if (!Array.isArray(witnesses)) return [];
+  const out: Array<{ source: string; value: unknown }> = [];
   for (const w of witnesses) {
     const source = w && typeof w === 'object' ? String((w as Record<string, unknown>).source ?? '') : '';
     const value = w && typeof w === 'object' ? (w as Record<string, unknown>).value : null;
-    if (CREDIBLE_SOURCES.includes(source) && value !== null && value !== undefined && String(value).trim() !== '') return source;
+    if (CREDIBLE_SOURCES.includes(source) && value !== null && value !== undefined && String(value).trim() !== '') out.push({ source, value });
   }
-  return null;
+  return out;
+}
+
+/**
+ * A credible source that stated a value for this field, whatever the provenance label says. The
+ * consolidator does not re-stamp provenance when a second source repeats the stored value (OD-73), so
+ * a value labelled CHITTORGARH can be one an exchange or a document has confirmed; such a value is
+ * not Chittorgarh's alone.
+ */
+export function credibleWitness(witnesses: unknown): string | null {
+  return credibleWitnessValues(witnesses)[0]?.source ?? null;
 }
 
 function decideField(field: DateField, f: DateFieldInput, ref: string | null, replaceRetired: boolean): DateDecision {

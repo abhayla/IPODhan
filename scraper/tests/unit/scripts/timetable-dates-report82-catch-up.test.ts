@@ -88,4 +88,13 @@ describe('OD-183 open and close date catch-up', () => {
     expect(m.size).toBe(3);
     expect(isoDay('19-08-2026')).toBeNull();
   });
+
+  it('a document witness (raw manifest code DOC) keeps a date labelled CHITTORGARH', () => {
+    const witnesses = [{ source: 'DOC', value: '2026-09-23', outcome: 'SUPPLIED', docType: 'RHP' }];
+    const d = decideDatesCatchUp(input({
+      reference: { openDate: '2026-09-25', closeDate: '2026-09-29' },
+      open: f('2026-09-23', 'CHITTORGARH', { witnesses }), close: f('2026-09-29', 'CHITTORGARH'), listingDate: '2026-10-05',
+    }));
+    expect(d[0].verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
 });

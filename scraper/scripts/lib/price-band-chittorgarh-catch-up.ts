@@ -8,7 +8,7 @@
  * as for OD-181 and OD-183: a blank is filled, Chittorgarh's own figure is replaced, everything else
  * is kept.
  */
-import { credibleWitness } from './timetable-dates-report82-catch-up.js';
+import { credibleWitness, credibleWitnessValues } from './timetable-dates-report82-catch-up.js';
 
 export const PRICE_BAND_CATCH_UP_TOOL = 'repair-price-band-from-chittorgarh-detail';
 /** ICDR Reg 30(2): the cap is at most 120% of the floor. */
@@ -44,24 +44,26 @@ const rupees = (raw: string): number | null => {
   const n = Number(raw.replace(/,/g, ''));
   return Number.isFinite(n) && n > 0 && n <= MAX_PRICE_RUPEES ? n : null;
 };
-const RUPEE = '(?:₹|&#8377;|&#x20b9;|\\\\u0026#8377;|Rs\\.?)';
-const GAP = '[\\s\\S]{0,60}?';
+const RUPEE = '(?:₹|&#8377;|&#x20b9;|Rs\\.?)';
+/** Markup between the parts of one value: tags, comments and spaces only, never free text or another number. */
+const TAGS = '(?:\\s|&nbsp;|<[^>]*>)*';
 const NUM = '([\\d,]+(?:\\.\\d+)?)';
-/** The value cell follows the row label's closing anchor within one table row. */
-const BAND_ROW = new RegExp(`>\\s*Price\\s*Band\\s*</a>[\\s\\S]{0,160}?${RUPEE}${GAP}${NUM}${GAP}\\bto\\b${GAP}${RUPEE}${GAP}${NUM}`, 'i');
-const ISSUE_PRICE_ROW = new RegExp(`>\\s*Issue\\s*Price\\s*</a>[\\s\\S]{0,160}?${RUPEE}${GAP}${NUM}${GAP}per\\s*share`, 'i');
+const BAND_LABEL = />\s*Price\s*Band\s*<\/a>/i;
+const BAND_ROW = new RegExp(`>\\s*Price\\s*Band\\s*</a>${TAGS}${RUPEE}${TAGS}${NUM}${TAGS}to${TAGS}${RUPEE}${TAGS}${NUM}${TAGS}(?:per\\s*share${TAGS})?<`, 'i');
+const ISSUE_PRICE_ROW = new RegExp(`>\\s*Issue\\s*Price\\s*</a>${TAGS}${RUPEE}${TAGS}${NUM}${TAGS}per\\s*share${TAGS}<`, 'i');
 
 /**
  * The band a Chittorgarh detail page states. A page with a "Price Band" row gives the band; a page
- * with only an "Issue Price" row gives one price (a fixed-price issue prints no band). Null when the
- * page prints neither, or prints a number that is not a price.
+ * with NO such row and an "Issue Price" row gives one price (a fixed-price issue prints no band).
+ * Null when the page prints neither, prints a band row that cannot be read, or prints a number that
+ * is not a price.
  */
 export function extractPriceBandFromDetailHtml(html: string): PageBand | null {
   if (!html) return null;
-  const band = BAND_ROW.exec(html);
-  if (band) {
-    const min = rupees(band[1]);
-    const max = rupees(band[2]);
+  if (BAND_LABEL.test(html)) {
+    const band = BAND_ROW.exec(html);
+    const min = band ? rupees(band[1]) : null;
+    const max = band ? rupees(band[2]) : null;
     return min !== null && max !== null ? { kind: 'BAND', min, max } : null;
   }
   const single = ISSUE_PRICE_ROW.exec(html);
@@ -109,7 +111,14 @@ function decideField(field: PriceField, f: PriceFieldInput, ref: number): PriceD
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
   if (f.stored === ref) return say('NOOP_SAME', 'same price');
   if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
-  if (f.stored === null) return say('FILL', 'nothing stored; Chittorgarh is a ranked source for the band and fills the blank');
+  if (f.stored === null) {
+    // A blank is filled only when nobody more credible has a say on it.
+    if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin owns this blank; it is never filled');
+    const stated = credibleWitnessValues(f.witnesses);
+    const differing = stated.find((w) => Number(w.value) !== ref);
+    if (differing) return say('KEEP_CREDIBLE_WITNESS', `${differing.source} has stated ${String(differing.value)} for this field; a website does not fill over it`);
+    return say('FILL', 'nothing stored; Chittorgarh is a ranked source for the band and fills the blank');
+  }
   if (toolOf(f.lineage) === PRICE_BAND_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
   const ratio = Math.max(f.stored, ref) / Math.min(f.stored, ref);
   if (ratio > MAX_PRICE_RATIO) return say('REVIEW_IMPLAUSIBLE', `page price is ${ratio.toFixed(1)} times the stored price; left for review`);
@@ -143,6 +152,7 @@ export function decidePriceBandCatchUp(input: PriceBandInput): PriceDecision[] {
   } else {
     // One price is a band only for a fixed-price issue (floor = cap). For a book-built issue it is
     // the final issue price, which may sit below the cap, so it is never written as a band (T-308).
+    // Two signals must agree: the stored issue type says fixed-price AND the page prints no band row.
     if (input.issueType !== 'FIXED_PRICE') {
       return both('SINGLE_PRICE_BOOK_BUILT', 'the page states one price and the issue is not stored as fixed-price; one price is not a band');
     }

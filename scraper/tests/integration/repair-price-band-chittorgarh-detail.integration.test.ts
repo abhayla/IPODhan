@@ -29,6 +29,10 @@ const FIXTURES: Record<string, Fx> = {
   'od184-locked': { pageId: '948406', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: FIXED_PAGE },
   // Labelled CHITTORGARH, but BSE stated the same price while the issue was live.
   'od184-confirmed': { pageId: '948407', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  // Labelled CHITTORGARH, but the IPO's own document stated the same cap (witness code DOC).
+  'od184-document': { pageId: '948410', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  // A blank cap an admin owns (ADMIN provenance row, no protection row).
+  'od184-admin-blank': { pageId: '948411', min: 203, max: null, source: 'ADMIN', issueType: 'FIXED_PRICE', list: '203.00', page: FIXED_PAGE },
   'od184-no-page': { pageId: '948408', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: null },
   'od184-agrees': { pageId: '948409', min: 227, max: 239, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: null },
 };
@@ -86,6 +90,10 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
         await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 227, source: 'BSE', outcome: 'SUPPLIED' }])}::jsonb
           WHERE ipo_id = ${id} AND table_name = 'ipos' AND field_name = 'priceRangeMax'`);
       }
+      if (slug === 'od184-document') {
+        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 227, source: 'DOC', outcome: 'SUPPLIED', docType: 'RHP' }])}::jsonb
+          WHERE ipo_id = ${id} AND table_name = 'ipos' AND field_name = 'priceRangeMax'`);
+      }
       if (f.page) fs.copyFileSync(path.join(PAGES, `${f.page}.html`), path.join(pagesDir, `${f.pageId}.html`));
       ids.push(id);
     }
@@ -107,11 +115,12 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
       'FILL                    od184-fixed [LISTED] priceRangeMin stored none (no source) page 203', 'FILL                    od184-fixed [LISTED] priceRangeMax',
       'SINGLE_PRICE_BOOK_BUILT od184-single-bb', 'KEEP_EXCHANGE           od184-exchange [LISTED] priceRangeMax', 'KEEP_HELD               od184-held [LISTED] priceRangeMax',
       'KEEP_HELD               od184-locked', 'KEEP_CREDIBLE_WITNESS   od184-confirmed [LISTED] priceRangeMax', 'FETCH_FAILED            od184-no-page',
+      'KEEP_CREDIBLE_WITNESS   od184-document [LISTED] priceRangeMax', 'KEEP_ADMIN              od184-admin-blank [LISTED] priceRangeMax',
     ]) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od184-agrees [');
-    expect(r.out).toContain('detail pages read 8;');
+    expect(r.out).toContain('detail pages read 10;');
     expect(await snapshot()).toEqual(before);
   });
 

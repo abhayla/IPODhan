@@ -34,6 +34,15 @@ describe('extractPriceBandFromDetailHtml (real pages captured 2026-12-13)', () =
   it('reads the one price of a fixed-price issue, which prints no band row', () => {
     expect(extractPriceBandFromDetailHtml(page('ajwa-projects-ltd'))).toEqual({ kind: 'SINGLE', price: 203 });
   });
+  it('never reads a number from another row, a range as one price, or an unreadable band row', () => {
+    const row = (label: string, cell: string) => `<tr><td><a href="#">${label}</a></td><td class="text-end"><span>${cell}</span></td></tr>`;
+    const face = row('Face Value', '₹10 per share');
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '') + face)).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '₹95 to ₹100 per share'))).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Price Band', '') + row('Issue Price', '₹203 per share'))).toBeNull();
+    expect(extractPriceBandFromDetailHtml(row('Price Band', '₹95 to ₹100 per share'))).toEqual({ kind: 'BAND', min: 95, max: 100 });
+    expect(extractPriceBandFromDetailHtml(row('Issue Price', '₹<!-- -->203<!-- --> <!-- -->per share'))).toEqual({ kind: 'SINGLE', price: 203 });
+  });
   it('answers null for a page with neither row, and never reads the face value as a price', () => {
     expect(extractPriceBandFromDetailHtml('<a>Face Value</a></span></td><td>₹10 per share</td>')).toBeNull();
     expect(extractPriceBandFromDetailHtml('')).toBeNull();
@@ -68,6 +77,7 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
       [{ source: null }, 'KEEP_UNTRACKED'],
       [{ held: true }, 'KEEP_HELD'],
       [{ witnesses: [{ source: 'BSE', value: 227, outcome: 'ANSWERED' }] }, 'KEEP_CREDIBLE_WITNESS'],
+      [{ witnesses: [{ source: 'DOC', value: 227, outcome: 'SUPPLIED', docType: 'RHP' }] }, 'KEEP_CREDIBLE_WITNESS'],
       [{ lineage: { tool: PRICE_BAND_CATCH_UP_TOOL } }, 'ALREADY_CAUGHT_UP'],
     ];
     for (const [over, verdict] of cases) {
@@ -77,6 +87,14 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
   it('a witness that answered nothing is not a credible witness', () => {
     const witnesses = [{ source: 'BSE', value: null, outcome: 'NOT_AVAILABLE_YET' }, { source: 'DOC', value: null }];
     expect(decidePriceBandCatchUp(input({ max: own(227, { witnesses }) }))[1].verdict).toBe('WRITE');
+  });
+  it('a blank is not filled when an admin owns it or a credible source stated another price', () => {
+    const fixed = { issueType: 'FIXED_PRICE', listPrice: 203, page: { kind: 'SINGLE', price: 203 } as const };
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { source: 'ADMIN' }) }))[1].verdict).toBe('KEEP_ADMIN');
+    const other = [{ source: 'DOC', value: 250 }];
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { witnesses: other }) }))[1].verdict).toBe('KEEP_CREDIBLE_WITNESS');
+    const agreeing = [{ source: 'BSE', value: '203' }];
+    expect(decidePriceBandCatchUp(input({ ...fixed, min: own(203), max: own(null, { witnesses: agreeing }) }))[1].verdict).toBe('FILL');
   });
   it('a held blank end is not filled, and the other end is then not written alone', () => {
     const out = decidePriceBandCatchUp(input({ min: own(null, { held: true }), max: own(null) }));
