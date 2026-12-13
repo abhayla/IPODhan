@@ -16,7 +16,7 @@
 // GMP is never read (OD-172). Needs outbound access to webnodejs.chittorgarh.com; behind a
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
@@ -116,7 +116,7 @@ async function main() {
     await sleep(350);
   }
 
-  const exceptionsPath = arg('exceptions', 'docs/reviews/reference-diff-exceptions.json');
+  const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
   const today = now.toISOString().slice(0, 10);
