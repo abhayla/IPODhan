@@ -1,0 +1,9 @@
+{
+  "id": "d_closed_past_listing_date",
+  "findingClass": "an IPO row stays status=CLOSED days after its listing_date because no listing price (the OD-190 evidence) ever arrived: the price job missed it, or the Chittorgarh date was tentative",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row with status='CLOSED', offering_type='IPO', a listing_date 3 or more days before today (IST) and no listing price in listing_performance or listing_price_historical",
+  "severity": "P2",
+  "unverifiableWhen": "never \u2014 always runs against the ipos table",
+  "section": "checks"
+}
