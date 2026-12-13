@@ -7,6 +7,7 @@ import {
   reportMetric,
   isSentryInitialized,
 } from '@/lib/monitoring/sentry-utils';
+import { requireAdminAuth } from '@/lib/auth/admin-auth';
 
 /**
  * Sentry Integration Test Endpoint
@@ -31,14 +32,18 @@ import {
  * 404 rather than 403: a diagnostic endpoint should not confirm its own
  * existence to an anonymous caller.
  */
-function isTestRouteDisabled(): boolean {
-  return process.env.NODE_ENV === 'production' && process.env.ADMIN_PANEL_ENABLED !== 'true';
+async function isTestRouteDisabled(request: NextRequest): Promise<boolean> {
+  if (process.env.NODE_ENV !== 'production') return false;
+  if (process.env.ADMIN_PANEL_ENABLED !== 'true') return true;
+  // The deploy now requires ADMIN_PANEL_ENABLED=true (the scraper's own calls need it), so the
+  // switch alone no longer keeps anonymous callers out: in production only an admin gets through.
+  return (await requireAdminAuth(request)) !== null;
 }
 
 const NOT_FOUND = () => NextResponse.json({ error: 'Not found' }, { status: 404 });
 
 export async function GET(request: NextRequest) {
-  if (isTestRouteDisabled()) return NOT_FOUND();
+  if (await isTestRouteDisabled(request)) return NOT_FOUND();
 
   const searchParams = request.nextUrl.searchParams;
   const testType = searchParams.get('test') || 'all';
@@ -246,7 +251,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   // Same gate as GET — POST also reaches captureAPIError on every malformed
   // body, so leaving it open would keep the quota-exhaustion path live.
-  if (isTestRouteDisabled()) return NOT_FOUND();
+  if (await isTestRouteDisabled(request)) return NOT_FOUND();
 
   try {
     const body = await request.json();
