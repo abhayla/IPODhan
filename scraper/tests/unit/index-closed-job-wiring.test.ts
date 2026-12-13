@@ -134,7 +134,9 @@ vi.mock('../../src/config/field-source-overrides-reader.js', () => ({ createFiel
 vi.mock('@ipodhan/shared/repositories/field-source-overrides-repository', () => ({
   FieldSourceOverridesRepository: vi.fn().mockImplementation(() => ({})),
 }));
-vi.mock('../../src/scheduler/catch-up-cadence.js', () => ({
+vi.mock('../../src/scheduler/catch-up-cadence.js', async () => ({
+  // The REAL reader: the test below proves the job reads the key the writer stamps.
+  readCatchUpCadenceLastRun: (await vi.importActual<typeof import('../../src/scheduler/catch-up-cadence.js')>('../../src/scheduler/catch-up-cadence.js')).readCatchUpCadenceLastRun,
   shouldRunOnCatchUpCadence: shouldRunOnCatchUpCadenceMock,
   isCatchUpCadenceDue: isCatchUpCadenceDueMock,
   markCatchUpCadenceRan: markCatchUpCadenceRanMock,
@@ -360,7 +362,10 @@ describe('item 7 S3 - the closed-IPO job runs as its own --job=closed wake under
     lockAcquireMock.mockClear();
     lockReleaseMock.mockClear();
     runClosedIpoJobMock.mockClear();
-    redisGetMock.mockResolvedValueOnce(String(istDate(2026, 9, 3, 22, 10).getTime()));
+    // Only the key markCatchUpCadenceRan writes holds the stamp; any other spelling reads nothing.
+    redisGetMock.mockImplementation(async (key: string) =>
+      key === 'scheduler:last-run:closed-ipo-job' ? String(istDate(2026, 9, 3, 22, 10).getTime()) : null
+    );
     await runWith(['--source=all', '--job=closed'], istDate(2026, 9, 3, 23, 10));
 
     expect(lockAcquireMock).toHaveBeenCalledTimes(1);
