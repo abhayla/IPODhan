@@ -43,7 +43,8 @@ import {
 } from './lib/repair-tool.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { report82Years } from './repair-issue-size-from-report82.js';
-import { PAGE_LINK_TOOL, collectReportPages, pageIdOfLink, planPageLinks, type ReportPage, type StoredRow } from './lib/chittorgarh-page-link-plan.js';
+import { isoDay } from './lib/timetable-dates-report82-catch-up.js';
+import { PAGE_LINK_TOOL, collectReportPages, pageIdOfLink, planPageLinks, windowAgreement, type ReportPage, type StoredRow } from './lib/chittorgarh-page-link-plan.js';
 
 configureUtcTimestampParsing();
 
@@ -59,7 +60,7 @@ async function loadPages(reportFile: string | undefined): Promise<{ pages: Repor
       for (const category of CATEGORIES) all.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
     }
   }
-  return { pages: collectReportPages(all, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord }), reportRows: all.length };
+  return { pages: collectReportPages(all, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord, closeDate: (r) => isoDay(r['~IssueCloseDate']) }), reportRows: all.length };
 }
 
 /** Every stored row (linked, hidden and non-IPO too: they say which pages are taken or contested). `--ipo` narrows decisions only. */
@@ -67,7 +68,7 @@ async function loadRows(): Promise<StoredRow[]> {
   const raw = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.status::text AS status,
-             i.open_date::text AS "openDate", i.verifier_url AS "verifierUrl",
+             i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.verifier_url AS "verifierUrl",
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM field_protection_metadata p
                       WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
@@ -81,6 +82,7 @@ async function loadRows(): Promise<StoredRow[]> {
     companyName: String(r.companyName ?? ''),
     status: String(r.status),
     openDate: r.openDate ? String(r.openDate).slice(0, 10) : null,
+    closeDate: r.closeDate ? String(r.closeDate).slice(0, 10) : null,
     verifierUrl: (r.verifierUrl as string | null) ?? null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
     inScope: Boolean(r.inScope),
@@ -101,11 +103,13 @@ async function loadKeys(): Promise<{ bound: Map<string, string>; rowsWithKey: Se
 /** One row, one transaction: re-read under lock, bind the key (refuses a page another row holds), write the link. */
 export async function applyLink(row: StoredRow, page: ReportPage, redis: unknown): Promise<RepairLedgerFieldChange[] | null> {
   return db.transaction(async (tx) => {
-    const cur = rowsOf<{ verifierUrl: string | null; openDate: string | null; status: string; live: boolean }>(
-      await tx.execute(sql`SELECT verifier_url AS "verifierUrl", open_date::text AS "openDate", status::text AS status,
+    const cur = rowsOf<{ verifierUrl: string | null; openDate: string | null; closeDate: string | null; status: string; live: boolean }>(
+      await tx.execute(sql`SELECT verifier_url AS "verifierUrl", open_date::text AS "openDate", close_date::text AS "closeDate", status::text AS status,
         (offering_type = 'IPO' AND hidden_at IS NULL) AS live FROM ipos WHERE id = ${row.id} FOR UPDATE`)
     )[0];
     if (!cur || !cur.live || cur.verifierUrl || cur.status !== row.status || (cur.openDate ?? '').slice(0, 10) !== row.openDate) return null;
+    // The plan was made on the stored window; a window that moved since is planned again on the next run.
+    if (!windowAgreement({ openDate: row.openDate, closeDate: cur.closeDate ? cur.closeDate.slice(0, 10) : null }, page)) return null;
     // Same shapes `chittorgarhPageId` accepts: the id may end the URL or be followed by / ? #.
     const taken = rowsOf<{ id: string }>(
       await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id <> ${row.id} AND verifier_url ~* ${`chittorgarh\\.com/ipo/[^/?#]+/${page.pageId}([/?#]|$)`} LIMIT 1`)

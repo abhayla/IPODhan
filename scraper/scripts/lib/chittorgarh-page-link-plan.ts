@@ -4,6 +4,10 @@
  *
  * A link is identity, so it needs two facts that agree and no ambiguity on either side: the folded
  * company name (the repo's one identity fold) AND the same open date. A name alone never links.
+ *
+ * OD-185: the open date also agrees when the stored bidding window is the list's window moved one
+ * day early as a whole (stored open = list open - 1 AND stored close = list close - 1). That is the
+ * signature of the old date drift (a date read through a local-time parse), not of another issue.
  */
 import { chittorgarhPageId, ENDED_STATUSES } from '@ipodhan/shared/repositories';
 
@@ -15,6 +19,7 @@ export interface StoredRow {
   companyName: string;
   status: string;
   openDate: string | null;
+  closeDate?: string | null;
   verifierUrl: string | null;
   held: boolean;
   /** False for a hidden or non-IPO row: it gets no decision but still owns pages and counts as a claimant. */
@@ -26,6 +31,7 @@ export interface ReportPage {
   url: string;
   name: string;
   openDate: string | null;
+  closeDate?: string | null;
 }
 
 export type PageLinkVerdict =
@@ -63,7 +69,12 @@ export function pageIdOfLink(url: string | null | undefined): string | null {
 /** Report rows reduced to pages; a row with no usable link or name is dropped, one page id is kept once. */
 export function collectReportPages(
   records: ReadonlyArray<Record<string, unknown>>,
-  read: { href: (html: string) => string | undefined; text: (html: string) => string; openDate: (r: Record<string, unknown>) => string | null }
+  read: {
+    href: (html: string) => string | undefined;
+    text: (html: string) => string;
+    openDate: (r: Record<string, unknown>) => string | null;
+    closeDate?: (r: Record<string, unknown>) => string | null;
+  }
 ): ReportPage[] {
   const byId = new Map<string, ReportPage>();
   for (const r of records) {
@@ -73,12 +84,32 @@ export function collectReportPages(
     const name = read.text(html).replace(/\s+IPO\s*$/i, '').trim();
     if (!url || !pageId || !name) continue;
     const openDate = read.openDate(r);
+    const closeDate = read.closeDate ? read.closeDate(r) : undefined;
     const seen = byId.get(pageId);
-    if (!seen) byId.set(pageId, { pageId, url, name, openDate });
-    // Two list rows for one page that disagree on the open date: the date is not a fact, so it links nothing.
-    else if (seen.openDate !== openDate) seen.openDate = null;
+    if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}) });
+    // Two list rows for one page that disagree on a date: the date is not a fact, so it links nothing.
+    else {
+      if (seen.openDate !== openDate) seen.openDate = null;
+      if ((seen.closeDate ?? null) !== (closeDate ?? null)) seen.closeDate = null;
+    }
   }
   return [...byId.values()];
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The calendar day before an ISO day, by UTC arithmetic on the literal date (no local-time parse). */
+export function dayBefore(iso: string | null | undefined): string | null {
+  if (!iso || !ISO_DAY.test(iso)) return null;
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t - 86_400_000).toISOString().slice(0, 10) : null;
+}
+
+/** How a stored row's window agrees with a list page: the same open date, or the whole window one day early (OD-185). */
+export function windowAgreement(row: Pick<StoredRow, 'openDate' | 'closeDate'>, page: Pick<ReportPage, 'openDate' | 'closeDate'>): 'SAME_DAY' | 'ONE_DAY_EARLY' | null {
+  if (!row.openDate || !page.openDate) return null;
+  if (row.openDate === page.openDate) return 'SAME_DAY';
+  if (row.closeDate && page.closeDate && row.openDate === dayBefore(page.openDate) && row.closeDate === dayBefore(page.closeDate)) return 'ONE_DAY_EARLY';
+  return null;
 }
 
 /**
@@ -110,7 +141,7 @@ export function planPageLinks(
   for (const r of rows) {
     if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
     const k = fold(r.companyName);
-    for (const p of k ? pagesByFold.get(k) ?? [] : []) if (p.openDate === r.openDate) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+    for (const p of k ? pagesByFold.get(k) ?? [] : []) if (windowAgreement(r, p)) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
   }
 
   const first: PageLinkDecision[] = [];
@@ -125,16 +156,24 @@ export function planPageLinks(
     const named = key ? pagesByFold.get(key) ?? [] : [];
     if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name'); continue; }
     if (!row.openDate) { say('NO_OPEN_DATE', 'stored row has no open date; a name alone never links'); continue; }
-    const sameDay = named.filter((p) => p.openDate === row.openDate);
+    let sameDay = named.filter((p) => windowAgreement(row, p) === 'SAME_DAY');
+    let shifted = false;
+    if (sameDay.length === 0) {
+      // No page opens on the stored day: a page whose whole window is the stored one plus a day agrees too.
+      sameDay = named.filter((p) => windowAgreement(row, p) === 'ONE_DAY_EARLY');
+      shifted = sameDay.length > 0;
+    }
     if (sameDay.length === 0) {
       say('OPEN_DATE_DIFFERS', `list says ${named.map((p) => `${p.openDate ?? 'no date'} (#${p.pageId})`).join(', ')}, stored ${row.openDate}`);
       continue;
     }
-    if (sameDay.length > 1) { say('REPORT_AMBIGUOUS', `pages ${sameDay.map((p) => p.pageId).join(', ')} share this name and open date`); continue; }
+    if (sameDay.length > 1) { say('REPORT_AMBIGUOUS', `pages ${sameDay.map((p) => p.pageId).join(', ')} share this name and ${shifted ? 'a window one day later' : 'open date'}`); continue; }
     const page = sameDay[0];
     const owner = linkedPageOwner.get(page.pageId) ?? boundElsewhere.get(page.pageId);
     if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, page); continue; }
-    say('LINK', `name and open date ${row.openDate} agree with page ${page.pageId}`, page);
+    say('LINK', shifted
+      ? `name agrees and the stored window ${row.openDate} to ${row.closeDate} is page ${page.pageId}'s window ${page.openDate} to ${page.closeDate} one day early (OD-185)`
+      : `name and open date ${row.openDate} agree with page ${page.pageId}`, page);
   }
 
   // Two unlinked rows reaching one page: the list cannot tell them apart, so neither is linked.
