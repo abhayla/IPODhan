@@ -193,4 +193,25 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('77:Zeta Ltd:MISSING_CLOSED');
     expect(pass.mock.calls.at(-1)?.[0]).toMatchObject({ today: '2026-12-13' });
   });
+  it('creates the missing rows through the injected run only when closed list pages have no stored row', async () => {
+    const create = vi.fn().mockResolvedValue({ iposProcessed: 2, iposFailed: 0, errors: [] });
+    pass.mockResolvedValue(linkResult({ missing: [{ page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' }] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps({ createMissingRows: create }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ success: true, createdMissing: { iposProcessed: 2, iposFailed: 0 } });
+    create.mockClear();
+    pass.mockResolvedValue(linkResult({ missing: [] }));
+    await runClosedRowReconcile(deps({ createMissingRows: create }));
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('a failed or throwing create run fails the reconcile and says why', async () => {
+    pass.mockResolvedValue(linkResult({ missing: [{ page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' }] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const bad = await runClosedRowReconcile(deps({ createMissingRows: async () => { throw new Error('boom'); } }));
+    expect(bad.success).toBe(false);
+    expect(bad.errors.join(' ')).toContain('create-missing-rows run failed: boom');
+    const partial = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposProcessed: 1, iposFailed: 1, errors: ['x'] }) }));
+    expect(partial.success).toBe(false);
+  });
 });

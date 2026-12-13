@@ -149,6 +149,18 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
    */
   protected allowedStatuses?: Set<string>;
 
+  /**
+   * OD-187 (tracker B5): statuses in which a brand-new row (no existing match) may be CREATED although
+   * `allowedStatuses` would skip it. Existing rows are still judged by `allowedStatuses` alone, so a run with
+   * `allowedStatuses = []` and `createMissingStatuses = ['CLOSED']` writes only IPOs the database has never seen.
+   */
+  protected createMissingStatuses?: Set<string>;
+
+  public allowCreatingStatuses(statuses: readonly string[]): this {
+    this.createMissingStatuses = new Set(statuses);
+    return this;
+  }
+
   /** Sets the status restriction described on `allowedStatuses` above. Chainable. */
   public restrictToStatuses(statuses: readonly string[]): this {
     this.allowedStatuses = new Set(statuses);
@@ -306,6 +318,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
           {
             scraperName,
             allowedStatuses: [...this.allowedStatuses],
+            createMissingStatuses: [...(this.createMissingStatuses ?? [])],
             statusRestrictedSkips,
             createdUnderRestriction,
             scrapedRows: scrapedData.ipos.length,
@@ -623,7 +636,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
         }
       } else {
         const incomingStatus = (validatedIPO as any).status as string | undefined;
-        if (!incomingStatus || !this.allowedStatuses.has(incomingStatus)) {
+        if (!incomingStatus || !(this.allowedStatuses.has(incomingStatus) || this.createMissingStatuses?.has(incomingStatus))) {
           logger.debug(
             { scraperName, companyName: validatedIPO.companyName, status: incomingStatus ?? 'NEW' },
             'IPO outside allowedStatuses restriction - skipping (due-step scheduler)'

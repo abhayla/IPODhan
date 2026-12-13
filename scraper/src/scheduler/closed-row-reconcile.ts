@@ -29,6 +29,8 @@ const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON
 const MAX_REVIEW_IN_ALERT = 25;
 
 export interface ClosedRowReconcileDeps {
+  /** Flag `ENABLE_CREATE_MISSING_ROWS`: when set, list pages with no stored row are created (new rows only, as CLOSED). */
+  createMissingRows?: () => Promise<{ iposProcessed?: number; iposFailed?: number; errors?: string[] }>;
   db: NodePgDatabase<typeof schema>;
   redis: Redis | null;
   /** One read of report 82 (the caller's row floor has already refused a short read). */
@@ -59,6 +61,8 @@ export interface ClosedRowReconcileResult {
   review?: string[];
   /** Page ids of closed list pages with no stored row (own alert, not part of `review`). */
   missingPages?: string[];
+  /** The create-missing-rows run, when it ran (counts only; the rows are named in the scraper log). */
+  createdMissing?: { iposProcessed?: number; iposFailed?: number } | null;
 }
 
 export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
@@ -205,6 +209,19 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: review alert failed (non-fatal)');
     }
   }
+  // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
+  // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
+  let created: { iposProcessed?: number; iposFailed?: number } | null = null;
+  if (missingClosed.length > 0 && deps.createMissingRows) {
+    try {
+      const r = await deps.createMissingRows();
+      created = { iposProcessed: r.iposProcessed, iposFailed: r.iposFailed };
+      deps.logger.info({ missing: missingClosed.length, ...created }, 'Closed-row reconcile: create-missing-rows run complete');
+      if ((r.iposFailed ?? 0) > 0) errors.push(`closed-row reconcile: ${r.iposFailed} missing row(s) failed to write: ${(r.errors ?? []).slice(0, 5).join('; ')}`);
+    } catch (e) {
+      errors.push(`closed-row reconcile: create-missing-rows run failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   // Missing rows have their own alert and key: a standing backlog must not hide, or re-fire with, the per-row verdicts above.
   if (missingClosed.length > 0) {
     const key = createHash('sha256').update([...missingIds].sort().join('|')).digest('hex').slice(0, 16);
@@ -219,5 +236,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review, missingPages: missingIds };
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review, missingPages: missingIds, createdMissing: created };
 }

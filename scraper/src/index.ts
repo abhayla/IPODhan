@@ -1177,6 +1177,7 @@ async function runDueStepCycle(
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: fetchReport82, minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml,
+          createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? () => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'] }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
       // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.

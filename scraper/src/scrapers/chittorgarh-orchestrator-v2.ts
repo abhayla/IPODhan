@@ -226,10 +226,11 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
  * Run Chittorgarh scraper with protection checks
  */
 export async function runChittorgarhScraper(
-  opts: { allowedStatuses?: readonly string[] } = {}
+  opts: { allowedStatuses?: readonly string[]; createMissingStatuses?: readonly string[] } = {}
 ): Promise<ChittorgarhScraperResult> {
   const orchestrator = new ChittorgarhScraperOrchestratorV2();
   if (opts.allowedStatuses) orchestrator.restrictToStatuses(opts.allowedStatuses);
+  if (opts.createMissingStatuses) orchestrator.allowCreatingStatuses(opts.createMissingStatuses);
   const baseResult = await orchestrator.run();
   return {
     ...baseResult,
