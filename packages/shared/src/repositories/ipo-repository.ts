@@ -382,6 +382,19 @@ export type IposWriteTxHook = (
   before: { segment: string | null; listingExchanges: string[] | null; offeringType: string | null }
 ) => Promise<void>;
 
+/**
+ * Every reader cache that holds a LIST of IPO rows. A write to an `ipos` row can change the
+ * membership or the values of all of them, so they are cleared together. Before 2026-12-13 only the
+ * first two were cleared here, and a listing date written by the daily closed-row job left the
+ * history list (24 h) and the listings cache stale.
+ */
+export const IPO_LIST_CACHE_PATTERNS: readonly string[] = [
+  'ipo:list:*',
+  'ipo:search:*',
+  'ipos:history:*',
+  'ipo:listings:*',
+];
+
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
     super(db, redis);
@@ -1687,8 +1700,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       if (createRefusals.length > 0) options?.onIdentifierRefused?.(createRefusals);
 
       // Invalidate list cache
-      await this.deleteCachePattern('ipo:list:*');
-      await this.deleteCachePattern('ipo:search:*');
+      for (const pattern of IPO_LIST_CACHE_PATTERNS) await this.deleteCachePattern(pattern);
 
       return ipo;
     } catch (error) {
@@ -1857,7 +1869,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       logger.info({ ipoId: id, source, dropped }, '[item 19] protected fields dropped inside the write transaction');
     }
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
-    await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], ['ipo:list:*', 'ipo:search:*']);
+    await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     return { ipo, dropped };
   }
 
@@ -1938,7 +1950,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       return row as IPO;
     });
     if (dropped.length > 0) logger.info({ ipoId: id, dropped }, '[item 19] issue-size undo skipped: held by admin');
-    await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], ['ipo:list:*', 'ipo:search:*']);
+    await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     return { ipo, dropped };
   }
 
@@ -2015,7 +2027,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (result.outcome === 'written') {
       await this.invalidateCache(
         [getIPOByIdKey(id), getIPOBySlugKey(oldSlug), getIPOBySlugKey(newSlug)],
-        ['ipo:list:*', 'ipo:search:*', `ipo:detail:${oldSlug}`, `ipo:detail:${newSlug}`]
+        [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${oldSlug}`, `ipo:detail:${newSlug}`]
       );
     }
     return result;
@@ -2062,7 +2074,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Invalidate cache
       await this.invalidateCache(
         [getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)],
-        ['ipo:list:*', 'ipo:search:*']
+        [...IPO_LIST_CACHE_PATTERNS]
       );
     } catch (error) {
       if (error instanceof EntityNotFoundError) {
@@ -2764,7 +2776,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     await this.invalidateCache(
       [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug)],
-      ['ipo:list:*', 'ipo:search:*']
+      [...IPO_LIST_CACHE_PATTERNS]
     );
 
     return { ...plan, applied: true, keepSlug: keep.slug, droppedSlug: drop.slug, provenanceWritten, childOutcome, relaunchCleared };
@@ -3280,7 +3292,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (result.applied) {
       await this.invalidateCache(
         [getIPOByIdKey(result.keepId), getIPOBySlugKey(result.keepSlug), getIPOByIdKey(result.dropId), getIPOBySlugKey(result.dropSlug)],
-        ['ipo:list:*', 'ipo:search:*', `ipo:detail:${result.keepSlug}`, `ipo:detail:${result.dropSlug}`]
+        [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${result.keepSlug}`, `ipo:detail:${result.dropSlug}`]
       );
     }
     return result;
@@ -3457,7 +3469,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async invalidateIpoCache(id: string, slug: string): Promise<void> {
     await this.invalidateCache(
       [getIPOByIdKey(id), getIPOBySlugKey(slug)],
-      ['ipo:list:*', 'ipo:search:*']
+      [...IPO_LIST_CACHE_PATTERNS]
     );
   }
 

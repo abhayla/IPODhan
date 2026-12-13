@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { getHistoricalIPOsKey } from '@/lib/cache/cache-keys';
 import {
   clearListCachesAfterStatusChange,
   statusChangeListCachePatterns,
@@ -59,5 +60,32 @@ describe('list caches cleared after a status change', () => {
     const source = readFileSync(join(__dirname, '../../../lib/services/status-updater-service.ts'), 'utf8');
     expect(source).toContain('clearListCachesAfterStatusChange(redis)');
     expect(source).not.toMatch(/redis\.keys\('ipo:list:\*'\)/);
+  });
+
+  it('the history key changes at the database day rollover, when an IPO enters history with no write', () => {
+    const listingDayEvening = new Date('2026-12-13T18:00:00Z');
+    const nextDay = new Date('2026-12-14T00:00:01Z');
+    const filters = { page: 1, limit: 20 };
+
+    const before = getHistoricalIPOsKey(filters, listingDayEvening);
+    const after = getHistoricalIPOsKey(filters, nextDay);
+
+    expect(before).toBe('ipos:history:2026-12-13:All:All:All:listing_date:desc:1:20');
+    expect(after).not.toBe(before);
+    expect(after.startsWith('ipos:history:')).toBe(true);
+  });
+
+  it('every ipos write in the shared repository clears the history and listings lists', () => {
+    const source = readFileSync(
+      join(__dirname, '../../../../packages/shared/src/repositories/ipo-repository.ts'),
+      'utf8'
+    );
+    const block = source.slice(source.indexOf('export const IPO_LIST_CACHE_PATTERNS'));
+    const patterns = block.slice(0, block.indexOf('];'));
+    for (const expected of ['ipo:list:*', 'ipo:search:*', 'ipos:history:*', 'ipo:listings:*']) {
+      expect(patterns).toContain(`'${expected}'`);
+    }
+    expect(source).not.toMatch(/\['ipo:list:\*', 'ipo:search:\*'/);
+    expect(source).not.toMatch(/deleteCachePattern\('ipo:list:\*'\)/);
   });
 });

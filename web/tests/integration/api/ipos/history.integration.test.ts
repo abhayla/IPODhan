@@ -372,7 +372,7 @@ describe('GET /api/ipos/history', () => {
       const data1 = await response1.json();
 
       // Check cache
-      const cacheKey = 'ipos:history:2024:All:All:listing_date:desc:1:20';
+      const cacheKey = `ipos:history:${new Date().toISOString().slice(0, 10)}:2024:All:All:listing_date:desc:1:20`;
       const cachedData = await redis.get(cacheKey);
       expect(cachedData).not.toBeNull();
 

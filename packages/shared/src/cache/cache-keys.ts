@@ -169,17 +169,23 @@ export function getGMPInvalidationKeys(ipoId: string): string[] {
 
 /**
  * Generate cache key for historical IPOs with filters
- * Pattern: ipos:history:{year}:{sector}:{performance}:{sort}:{sortOrder}:{page}:{limit}
+ * Pattern: ipos:history:{day}:{year}:{sector}:{performance}:{sort}:{sortOrder}:{page}:{limit}
+ *
+ * The UTC day is in the key because the list changes at midnight with no write (an IPO enters
+ * history when `listing_date < CURRENT_DATE` turns true). Same shape as web/lib/cache/cache-keys.ts.
  */
-export function getHistoricalIPOsKey(filters: {
-  year?: string;
-  sector?: string;
-  performance?: string;
-  sort?: string;
-  sortOrder?: string;
-  page?: number;
-  limit?: number;
-}): string {
+export function getHistoricalIPOsKey(
+  filters: {
+    year?: string;
+    sector?: string;
+    performance?: string;
+    sort?: string;
+    sortOrder?: string;
+    page?: number;
+    limit?: number;
+  },
+  now: Date = new Date()
+): string {
   const {
     year = 'All',
     sector = 'All',
@@ -190,7 +196,7 @@ export function getHistoricalIPOsKey(filters: {
     limit = 20,
   } = filters;
 
-  return `ipos:history:${year}:${sector}:${performance}:${sort}:${sortOrder}:${page}:${limit}`;
+  return `ipos:history:${now.toISOString().slice(0, 10)}:${year}:${sector}:${performance}:${sort}:${sortOrder}:${page}:${limit}`;
 }
 
 /**
