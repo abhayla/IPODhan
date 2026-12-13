@@ -814,7 +814,7 @@ async function checkD_bookBuiltBandCollapsed() {
       notify('d_book_built_band_collapsed', 'P2', r.id, `book-built band collapsed to one price: ${r.company_name}`, v);
     }
   }
-  record('d_book_built_band_collapsed', 'no visible BOOK_BUILDING IPO has a stored price band with floor equal to cap (A35, T-308)', offenders.length === 0 ? 'PASS' : 'FAIL',
+  record('d_book_built_band_collapsed', 'no visible BOOK_BUILDING IPO has a stored price band with floor equal to cap (A35, OD-184)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
