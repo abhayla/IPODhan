@@ -380,6 +380,14 @@ jobs:
             const idx = (await client.query(`SELECT indexname FROM pg_indexes WHERE schemaname = 'public'
               AND indexname IN ('idx_field_sources_ipo_table_field', 'unique_field_source_per_ipo') ORDER BY 1`)).rows;
             console.log(`LEDGER_INDEXES ${idx.map((i) => i.indexname).join(',') || 'none'}`);
+            // A29: the sitemap leaves out every slug found as old_slug in ipo_slug_redirects. A redirect row whose
+            // old slug is the CURRENT slug of a row hides a live page from the sitemap; each one is named.
+            if ((await client.query(`SELECT to_regclass('public.ipo_slug_redirects') AS t`)).rows[0].t) {
+              const live = (await client.query(`SELECT r.old_slug, t.slug AS new_slug, r.reason, i.status, (i.hidden_at IS NOT NULL) AS hidden, (i.id = r.ipo_id) AS same_row
+                FROM ipo_slug_redirects r JOIN ipos i ON i.slug = r.old_slug LEFT JOIN ipos t ON t.id = r.ipo_id ORDER BY 1 LIMIT 100`)).rows;
+              console.log(`REDIRECT_OLD_SLUG_IS_LIVE=${live.length}`);
+              for (const r of live) console.log(`REDIRECT_LIVE_ROW ${r.old_slug} to ${r.new_slug} reason=${r.reason} status=${r.status} hidden=${r.hidden} same_row=${r.same_row}`);
+            }
             await client.query('ROLLBACK');
           } catch (e) {
             console.log(`LEDGER_FAILED ${e?.message ?? e}`);
