@@ -135,11 +135,154 @@ jobs:
             rm -f "$QJS"
             echo "::endgroup::"
 
-            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC (0 = clean)"
+            echo "::group::Reading 3: would-be row-key collisions, computed from name / heading (READ ONLY transaction)"
+            # For a database that predates normalized_name / heading_hash (reading 2 fails there with
+            # 42703): the same keys the deploy's backfill will write, computed in SQL, so duplicates are
+            # known BEFORE a deploy commits its stage-1 migrate (OD-186 check 3).
+            WJS="$(mktemp)"
+            cat > "$WJS" <<'JS'
+          import pg from 'pg';
+          // Would-be row keys, computed from the row's own name or heading, for a database that does not
+          // carry normalized_name / heading_hash yet. NORM is the rendered text of normalizedCompanyNameSql
+          // (packages/shared/src/utils/company-name-normalizer.ts), the SQL twin of the backfill's normaliser.
+          const NORM = String.raw`REGEXP_REPLACE(
+            LOWER(
+            TRIM(
+              REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                REGEXP_REPLACE(
+                __NAME__,
+                '(Ltd\.?|Limited)\s+[A-Za-z]{1,2}$',
+                '\1',
+                'i'
+              ),
+                '\s+(O|P|LT|CT)$',
+                '',
+                'i'
+              ),
+                '\.',
+                ' ',
+                'g'
+              ),
+                '&',
+                ' and ',
+                'g'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              ),
+                '^\s+|\s+$',
+                '',
+                'g'
+              ),
+                '\s*\([^)]*\)\s*$',
+                '',
+                'g'
+              ),
+                '[()]',
+                ' ',
+                'g'
+              ),
+                '-',
+                ' ',
+                'g'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              ),
+                '^\s+|\s+$',
+                '',
+                'g'
+              ),
+                '\s+(IPO|FPO)$',
+                '',
+                'i'
+              ),
+                '\y(Private\s+Limited|Pvt\.?\s+Ltd\.?|Limited|Ltd|Private|Pvt|Incorporated|Inc|Corporation|Corp|Company|Co|LLC|LLP|PLC)\y',
+                ' ',
+                'gi'
+              ),
+                '\s+',
+                ' ',
+                'g'
+              )
+            )
+          ),
+            '(?<!of)(?<!for)\s+(india|indian)$',
+            '',
+            'i'
+          )`;
+          const nameKey = (col) => {
+            const n = NORM.replace('__NAME__', col);
+            return `CASE WHEN btrim(coalesce(${col}, '')) = '' THEN '' WHEN (${n}) = '' THEN 'junk:' || md5(btrim(${col})) ELSE (${n}) END`;
+          };
+          const NH = String.raw`btrim(regexp_replace(regexp_replace(lower(heading), '[^a-z0-9 ]', '', 'g'), '\s+', ' ', 'g'))`;
+          const headingKey = `CASE WHEN btrim(coalesce(heading, '')) = '' THEN '' ELSE substr(encode(sha256(convert_to(CASE WHEN ${NH} = '' THEN btrim(heading) ELSE ${NH} END, 'UTF8')), 'hex'), 1, 16) END`;
+          const checks = [
+            ['promoters', 'ipo_id', nameKey('name')],
+            ['peer_companies', 'ipo_id', nameKey('company_name')],
+            ['ipo_intermediaries', 'ipo_id, role', nameKey('name')],
+            ['ipo_risk_factors', 'ipo_id', headingKey],
+          ];
+          const expectDb = process.env.EXPECT_DB;
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          let bad = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '120s'");
+            const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
+            console.log(`connected database: ${db}`);
+            if (db !== expectDb) { console.log(`REFUSED: expected database ${expectDb}, got ${db}`); process.exit(2); }
+            for (const [table, scope, key] of checks) {
+              try {
+                await client.query('SAVEPOINT q');
+                const grouped = `SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1`;
+                const sum = await client.query(`SELECT coalesce(sum(n - 1), 0)::int AS extra_rows, count(*)::int AS key_groups, (SELECT count(*)::int FROM ${table}) AS total_rows FROM (${grouped}) d`);
+                const { extra_rows, key_groups, total_rows } = sum.rows[0];
+                console.log(`WOULD_BE_COLLISIONS ${table}: extra_rows=${extra_rows} key_groups=${key_groups} total_rows=${total_rows}`);
+                if (extra_rows > 0) {
+                  bad++;
+                  const sample = await client.query(`SELECT i.slug, d.* FROM (${grouped}) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY d.n DESC, i.slug LIMIT 40`);
+                  for (const row of sample.rows) console.log(`  group ${table}: ${JSON.stringify(row)}`);
+                }
+              } catch (err) {
+                await client.query('ROLLBACK TO SAVEPOINT q');
+                bad++;
+                console.log(`WOULD_BE_COLLISIONS ${table}: QUERY FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);
+              }
+            }
+            await client.query('ROLLBACK');
+          } finally {
+            await client.end().catch(() => {});
+          }
+          console.log(`WOULD_BE_COLLISION_PROBLEMS=${bad}`);
+          process.exit(bad > 0 ? 1 : 0);
+          JS
+            node --input-type=module -e "$(cat "$WJS")"
+            WOULD_RC=$?
+            rm -f "$WJS"
+            echo "::endgroup::"
+
+            echo "SUMMARY slot=$SLOT drift_exit=$DRIFT_RC collisions_exit=$COLL_RC would_be_collisions_exit=$WOULD_RC (0 = clean)"
             {
               echo "### Schema readings: $SLOT"
               echo "- audit:schema-drift exit: $DRIFT_RC"
               echo "- row-key collisions exit: $COLL_RC"
+              echo "- would-be row-key collisions exit: $WOULD_RC"
               echo "- 0 means clean. Counts and samples are in the step log."
             } >> "$GITHUB_STEP_SUMMARY"
             [ "$DRIFT_RC" -eq 0 ] && [ "$COLL_RC" -eq 0 ]
