@@ -54,6 +54,18 @@ describe('CLOSED_IPO_CANDIDATES_SQL — the four selection rules', () => {
     );
   });
 
+  it('OD-179: a plan row reopened after the last attempt and not asked since makes the IPO due, whatever its last outcome', () => {
+    const clause = norm(`OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
+             AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
+             AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
+        )
+      ), false) AS due`);
+    expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toContain(clause);
+    expect(norm(renderedSelection().sql)).toContain(clause);
+  });
+
   it('(b) close_date is STRICTLY before today — an IPO that closed TODAY is excluded', () => {
     // `<=` here would pull in an IPO still settling, on the same evening the
     // live path is working it. The strictness is the rule, not a detail.

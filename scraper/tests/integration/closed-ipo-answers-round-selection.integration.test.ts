@@ -125,6 +125,45 @@ describe.skipIf(!DATABASE_URL)(`item 42: answers-only round selection and store 
     expect(capped[0].answersOnly).toBe(false);
   });
 
+  describe('OD-179: a plan row reopened after the last attempt makes a walked IPO due again, once', () => {
+    // DONE_LISTED was walked (outcome DONE) and DONE_CLOSED too: neither is a walk pick on any other rule.
+    const walkPick = async (id: string) => (await wide(false)).find((c) => c.id === id);
+    async function seedPlan(id: string, field: string, set: string) {
+      await db.execute(sql`
+        INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, state, manifest_version)
+        VALUES (${id}::uuid, 'ipos', '', ${field}, 'PENDING', 1)`);
+      await db.execute(sql.raw(`UPDATE ipo_field_plan SET ${set} WHERE ipo_id = '${id}' AND field_name = '${field}'`));
+    }
+    const walkedTwoDaysAgo = (id: string) =>
+      db.execute(sql`UPDATE closed_ipo_resourcing SET last_attempt_at = now() - interval '2 days' WHERE ipo_id = ${id}::uuid`);
+
+    it('selects a DONE LISTED and a DONE CLOSED IPO whose field was reopened after the last attempt and not asked since', async () => {
+      for (const id of [DONE_LISTED, DONE_CLOSED]) {
+        await walkedTwoDaysAgo(id);
+        expect(await walkPick(id)).toBeUndefined();
+        await seedPlan(id, 'lot_size', `next_due_at = (now() AT TIME ZONE 'UTC') - interval '1 hour', last_attempt_at = (now() AT TIME ZONE 'UTC') - interval '10 days'`);
+        expect((await walkPick(id))?.answersOnly).toBe(false);
+        // A supersession reopen stamps both row times with the same moment: still a reopen not asked since.
+        await db.execute(sql`UPDATE ipo_field_plan SET last_attempt_at = next_due_at WHERE ipo_id = ${id}::uuid`);
+        expect((await walkPick(id))?.answersOnly).toBe(false);
+        // The night job attempts the IPO: its record is now later than the reopen, so it is not picked again.
+        await db.execute(sql`UPDATE closed_ipo_resourcing SET last_attempt_at = now() WHERE ipo_id = ${id}::uuid`);
+        expect(await walkPick(id)).toBeUndefined();
+      }
+    });
+
+    it.each([
+      ['a generated row (no next_due_at)', `next_due_at = NULL`],
+      ['a row reopened BEFORE the last attempt', `next_due_at = (now() AT TIME ZONE 'UTC') - interval '5 days'`],
+      ['a row already asked since it was reopened', `next_due_at = (now() AT TIME ZONE 'UTC') - interval '1 hour', last_attempt_at = (now() AT TIME ZONE 'UTC') - interval '10 minutes'`],
+      ['a row that is not PENDING', `state = 'SUPPLIED', next_due_at = (now() AT TIME ZONE 'UTC') - interval '1 hour'`],
+    ])('does not select for %s', async (_name, set) => {
+      await walkedTwoDaysAgo(DONE_LISTED);
+      await seedPlan(DONE_LISTED, 'lot_size', set);
+      expect(await walkPick(DONE_LISTED)).toBeUndefined();
+    });
+  });
+
   it('never selects a CLOSED offering_type=IPO row for the round (it runs in the normal data slots, PASS 3)', async () => {
     expect((await wide(true)).some((c) => c.id === DONE_CLOSED)).toBe(false);
   });
