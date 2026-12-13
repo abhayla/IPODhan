@@ -54,3 +54,14 @@ test('garbage input does not throw', () => {
   assert.equal(listingPriceCoverage(null, NOW).pass, true);
   assert.equal(listingPriceCoverage([null, 5, {}], NOW).total, 0);
 });
+
+test('CLOSED rows past their listing date count as blank, so a full outage cannot drain the sample', () => {
+  // Under OD-190 a row with no listing price never becomes LISTED: after a long outage the
+  // history list holds few recent rows and the stranded ones sit in the CLOSED list.
+  const closed = Array.from({ length: 6 }, (_, i) => row(`stranded-${i}`, '2026-12-01', null));
+  const v = listingPriceCoverage([row('listed-ok', '2026-11-20', 50), ...closed], NOW);
+  assert.equal(v.total, 7);
+  assert.equal(v.blank, 6);
+  assert.equal(v.pass, false);
+  assert.match(v.detail, /stranded-0/);
+});

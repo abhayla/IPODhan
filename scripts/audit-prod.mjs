@@ -359,6 +359,14 @@ async function run() {
       rows.push(...res.json.data);
       if (!res.json?.pagination?.hasMore) break;
     }
+    // The history list holds LISTED rows only. An IPO whose listing date has passed but which
+    // has no listing price stays CLOSED (OD-190), so it is read from the CLOSED list too;
+    // those rows carry no listing price by definition and count as blank once past the grace days.
+    if (!failed) {
+      const closed = await get('/api/ipos?limit=100&status=CLOSED');
+      if (closed.status !== 200 || !Array.isArray(closed.json?.data)) failed = `CLOSED list: HTTP ${closed.status}`;
+      else rows.push(...closed.json.data.map((r) => ({ slug: r.slug, listingDate: r.listingDate, listingClose: null })));
+    }
     if (failed) {
       record('recently listed IPOs carry a listing price', false, `history list unreadable (${failed})`);
     } else {
