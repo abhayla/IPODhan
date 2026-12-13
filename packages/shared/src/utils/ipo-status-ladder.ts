@@ -117,3 +117,30 @@ export function decideBackwardMove(
   }
   return { allowed: true, reason: `relaunch: ${driving.source} moved ${field} ${previous} -> ${current}` };
 }
+
+/**
+ * OD-190 (owner, 2026-12-13): an IPO is LISTED only on evidence, never on a date a website printed. The
+ * evidence is (a) a listing price (the exchange traded it), or (b) a listing date the exchanges stand
+ * behind: its provenance label is NSE or BSE, or an NSE/BSE witness recorded the same date. A listing
+ * date written by Chittorgarh or a retired website is tentative until then and never flips the status.
+ */
+export interface ListingEvidenceFacts {
+  listingDate: string | null;
+  listingDateSource: string | null;
+  /** `field_sources.witnesses` of the listing date: `[{ source, value, outcome }]`. */
+  listingDateWitnesses: unknown;
+  /** `ipos.listing_price_historical` or `listing_performance.listing_price`, whichever is stored. */
+  listingPrice: number | string | null;
+}
+
+export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
+  const price = f.listingPrice === null || f.listingPrice === undefined ? NaN : Number(f.listingPrice);
+  if (Number.isFinite(price) && price > 0) return true;
+  if (!f.listingDate) return false;
+  if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
+  if (!Array.isArray(f.listingDateWitnesses)) return false;
+  return f.listingDateWitnesses.some((w) => {
+    const x = w as { source?: unknown; value?: unknown } | null;
+    return !!x && typeof x.source === 'string' && EXCHANGE_SOURCES.has(x.source) && ladderDay(x.value) === ladderDay(f.listingDate);
+  });
+}

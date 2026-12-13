@@ -91,7 +91,7 @@ describe('updateIPOStatuses computes "today" from the IST calendar day, not UTC 
     queryRows = [
       row({ id: 'hero-motors', status: 'UPCOMING', openDate: '2026-09-16', closeDate: '2026-09-18', listingDate: null }),
     ];
-    const result = await updateIPOStatuses({ now: MOCK_NOW });
+    const result = await updateIPOStatuses({ now: MOCK_NOW, loadListingEvidence: async () => true });
     expect(updatedRows.map((u) => u.id)).toEqual(['hero-motors']);
     expect(updatedRows[0].set.status).toBe('OPEN');
     expect(result.upcomingToOpen).toBe(1);
@@ -101,7 +101,7 @@ describe('updateIPOStatuses computes "today" from the IST calendar day, not UTC 
     queryRows = [
       row({ id: 'veegaland', status: 'OPEN', openDate: '2026-09-12', closeDate: '2026-09-15', listingDate: null }),
     ];
-    const result = await updateIPOStatuses({ now: MOCK_NOW });
+    const result = await updateIPOStatuses({ now: MOCK_NOW, loadListingEvidence: async () => true });
     expect(updatedRows.map((u) => u.id)).toEqual(['veegaland']);
     expect(updatedRows[0].set.status).toBe('CLOSED');
     expect(result.openToClosed).toBe(1);
@@ -111,7 +111,7 @@ describe('updateIPOStatuses computes "today" from the IST calendar day, not UTC 
     queryRows = [
       row({ id: 'jindal-supreme', status: 'CLOSED', openDate: '2026-09-10', closeDate: '2026-09-12', listingDate: '2026-09-16' }),
     ];
-    const result = await updateIPOStatuses({ now: MOCK_NOW });
+    const result = await updateIPOStatuses({ now: MOCK_NOW, loadListingEvidence: async () => true });
     expect(updatedRows.map((u) => u.id)).toEqual(['jindal-supreme']);
     expect(updatedRows[0].set.status).toBe('LISTED');
     expect(result.closedToListed).toBe(1);
@@ -121,7 +121,7 @@ describe('updateIPOStatuses computes "today" from the IST calendar day, not UTC 
     queryRows = [
       row({ id: 'ss-retail-future', status: 'UPCOMING', openDate: '2026-09-17', closeDate: '2026-09-19', listingDate: null }),
     ];
-    const result = await updateIPOStatuses({ now: MOCK_NOW });
+    const result = await updateIPOStatuses({ now: MOCK_NOW, loadListingEvidence: async () => true });
     expect(updatedRows).toEqual([]);
     expect(result.total).toBe(0);
   });
@@ -133,7 +133,7 @@ describe('updateIPOStatuses computes "today" from the IST calendar day, not UTC 
       row({ id: 'jindal-supreme', status: 'CLOSED', openDate: '2026-09-10', closeDate: '2026-09-12', listingDate: '2026-09-16' }),
       row({ id: 'ss-retail-future', status: 'UPCOMING', openDate: '2026-09-17', closeDate: '2026-09-19', listingDate: null }),
     ];
-    const outdated = await getOutdatedStatusCount(MOCK_NOW);
+    const outdated = await getOutdatedStatusCount(MOCK_NOW, { loadListingEvidence: async () => true });
     expect(outdated).toMatchObject({
       upcomingToOpen: 1,
       openToClosed: 1,

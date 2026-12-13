@@ -97,7 +97,7 @@ const row = (over: Partial<Row>): Row => ({
 
 async function run(rows: Row[], now: Date, evidence: Record<string, StatusEvidence[]>) {
   queryRows = rows;
-  return updateIPOStatuses({ now, loadEvidence: async (id) => evidence[id] ?? [] });
+  return updateIPOStatuses({ now, loadEvidence: async (id) => evidence[id] ?? [], loadListingEvidence: async () => true });
 }
 
 beforeEach(() => {
@@ -293,7 +293,7 @@ describe('forward steps are unchanged and never consult the guard', () => {
   ])('%s -> %s', async (from, to, dates, day) => {
     const loadEvidence = vi.fn(async () => [] as StatusEvidence[]);
     queryRows = [row({ id: 'f', status: from, ...dates })];
-    const result = await updateIPOStatuses({ now: ist(day, '10:00'), loadEvidence });
+    const result = await updateIPOStatuses({ now: ist(day, '10:00'), loadEvidence, loadListingEvidence: async () => true });
     expect(updatedRows.map((u) => u.set.status)).toEqual([to]);
     expect(result.refusedBackward).toBe(0);
     expect(loadEvidence).not.toHaveBeenCalled();
@@ -308,7 +308,7 @@ describe('terminal statuses never reach the backward guard (#1298 interaction, Â
   it.each(['POSTPONED', 'WITHDRAWN', 'DELISTED'])('%s with dates computing OPEN is left alone', async (status) => {
     const loadEvidence = vi.fn(async () => [] as StatusEvidence[]);
     queryRows = [row({ id: 't', status, openDate: '2026-09-17', closeDate: '2026-09-21' })];
-    const result = await updateIPOStatuses({ now: ist('2026-09-18', '10:00'), loadEvidence });
+    const result = await updateIPOStatuses({ now: ist('2026-09-18', '10:00'), loadEvidence, loadListingEvidence: async () => true });
     expect(updatedRows).toEqual([]);
     expect(result.refusedBackward).toBe(0);
     expect(loadEvidence).not.toHaveBeenCalled();
