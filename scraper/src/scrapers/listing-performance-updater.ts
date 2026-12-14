@@ -181,7 +181,12 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       return acc;
     }, {});
     logger.info(
-      { planned: plan.records.length, skipped, skipReasons },
+      {
+        planned: plan.records.length,
+        skipped,
+        skipReasons,
+        listingDateMismatch: plan.skipped.filter((x) => x.reason === 'listing-date-mismatch').map((x) => x.companyName),
+      },
       'Listing performance plan computed'
     );
 

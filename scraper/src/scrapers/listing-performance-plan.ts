@@ -21,6 +21,7 @@ import {
   findBestListingMatch,
   buildListingPerformanceRecord,
   computeListingGainPct,
+  parseCgListingDate,
   isPlausibleListingGain,
   type MatchMethod,
   type StuckIpo,
@@ -34,6 +35,7 @@ export type SkipReason =
   | 'no-listing-price'
   | 'kept-exchange-or-admin-price'
   | 'not-an-ipo'
+  | 'listing-date-mismatch'
   | 'implausible-listing-gain';
 
 export interface PlannedRecord {
@@ -69,6 +71,27 @@ export function holdsExchangeOrAdminListingPrice(row: StoredListingPrice | undef
   return Number(row.listingPrice) > 0;
 }
 
+/** A tentative listing date moves by days, never by months. */
+export const WEAK_MATCH_MAX_LISTING_DATE_GAP_DAYS = 45;
+
+/**
+ * True when a match made by name or slug alone names a listing on a clearly different date:
+ * another listing of a same-named company. An ISIN or symbol match is the same security, so a
+ * date gap there means our stored date is the wrong one and the price is still taken.
+ */
+export function weakMatchOnAnotherListingDate(
+  method: MatchMethod,
+  storedListingDate: string | null,
+  rowListingDate: string | null | undefined
+): boolean {
+  if (method !== 'name' && method !== 'slug') return false;
+  const stored = storedListingDate ? String(storedListingDate).slice(0, 10) : null;
+  const row = parseCgListingDate(rowListingDate);
+  if (!stored || !row || !/^\d{4}-\d{2}-\d{2}$/.test(stored)) return false;
+  const gapDays = Math.abs(Date.parse(`${stored}T00:00:00Z`) - Date.parse(`${row}T00:00:00Z`)) / 86_400_000;
+  return gapDays > WEAK_MATCH_MAX_LISTING_DATE_GAP_DAYS;
+}
+
 /**
  * Decide what to write for each LISTED IPO given the listing rows we fetched.
  * Pure: no DB, no network, no clock — so the 243/243 regression is unit-testable.
@@ -94,9 +117,20 @@ export function planListingPerformanceUpdates(
       skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'kept-exchange-or-admin-price' });
       continue;
     }
-    const match = findBestListingMatch(ipo, listingRows);
+    // A name or slug match on another listing's date is set aside and the next-best row is tried:
+    // two listings of a same-named company can both sit in the report.
+    let candidates = listingRows;
+    let match = findBestListingMatch(ipo, candidates);
+    let dateMismatch = false;
+    while (match && weakMatchOnAnotherListingDate(match.method, ipo.listingDate, match.row.listingDate)) {
+      dateMismatch = true;
+      const refused = match.row;
+      candidates = candidates.filter((r) => r !== refused);
+      match = findBestListingMatch(ipo, candidates);
+    }
     if (!match) {
-      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'no-listing-source-match' });
+      const reason: SkipReason = dateMismatch ? 'listing-date-mismatch' : 'no-listing-source-match';
+      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason });
       continue;
     }
 

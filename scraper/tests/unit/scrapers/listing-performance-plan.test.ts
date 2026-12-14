@@ -10,7 +10,7 @@
  * IPO with no usable price instead of attempting a doomed all-null write.
  */
 import { describe, it, expect } from 'vitest';
-import { planListingPerformanceUpdates } from '../../../src/scrapers/listing-performance-plan.js';
+import { planListingPerformanceUpdates, weakMatchOnAnotherListingDate } from '../../../src/scrapers/listing-performance-plan.js';
 import type { ChittorgarhListingRow } from '../../../src/scrapers/chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../../../src/services/listing-reconciliation.js';
 
@@ -129,5 +129,46 @@ describe('planListingPerformanceUpdates: what the report may not touch (A38 revi
     const plan = planListingPerformanceUpdates([ipo({ offeringType: 'FPO' })], [cgRow()]);
     expect(plan.records).toHaveLength(0);
     expect(plan.skipped[0].reason).toBe('not-an-ipo');
+  });
+
+  describe('a match by name or slug alone must agree on the listing date', () => {
+    const weak = { isin: null, symbol: null };
+    const weakRow = { isin: null, nseSymbol: null };
+
+    it('refuses the listing price of another listing of the same name, years apart', () => {
+      const plan = planListingPerformanceUpdates(
+        [ipo({ ...weak, listingDate: '2026-08-19' })],
+        [cgRow({ ...weakRow, listingDate: '14-Mar-2024' })]
+      );
+      expect(plan.records).toHaveLength(0);
+      expect(plan.skipped[0].reason).toBe('listing-date-mismatch');
+    });
+
+    it('accepts a date a few days off (a tentative date) and a row with no stored date', () => {
+      const near = planListingPerformanceUpdates([ipo({ ...weak })], [cgRow({ ...weakRow, listingDate: '24-Aug-2026' })]);
+      expect(near.records).toHaveLength(1);
+      const undated = planListingPerformanceUpdates([ipo({ ...weak, listingDate: null })], [cgRow({ ...weakRow })]);
+      expect(undated.records).toHaveLength(1);
+    });
+
+    it('takes the row of the right date when two same-named listings are in the report', () => {
+      const plan = planListingPerformanceUpdates(
+        [ipo({ ...weak, listingDate: '2026-08-19' })],
+        [cgRow({ ...weakRow, listingDate: '14-Mar-2024', listingClose: 11 }), cgRow({ ...weakRow, listingClose: 123.4 })]
+      );
+      expect(plan.records).toHaveLength(1);
+      expect(Number(plan.records[0].record.listingPrice)).toBe(123.4);
+    });
+
+    it('draws the line at 45 days', () => {
+      expect(weakMatchOnAnotherListingDate('name', '2026-08-19', '03-Oct-2026')).toBe(false);
+      expect(weakMatchOnAnotherListingDate('slug', '2026-08-19', '04-Oct-2026')).toBe(true);
+      expect(weakMatchOnAnotherListingDate('isin', '2026-08-19', '04-Oct-2028')).toBe(false);
+    });
+
+    it('does not apply to an ISIN or symbol match: our own date may be the wrong one', () => {
+      const plan = planListingPerformanceUpdates([ipo({ listingDate: '2026-01-05' })], [cgRow()]);
+      expect(plan.records).toHaveLength(1);
+    });
   });
 });
