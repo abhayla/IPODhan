@@ -28,6 +28,7 @@ import { bisectDefaultParameter, buildSample } from './lib/cache-poison-bisect.m
 import { listingPriceCoverage, withStrandedClosedRows, CLOSED_LIST_MAX_PAGES } from './lib/listing-price-coverage.mjs';
 import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 import { FIRST_HTML_ROUTES, firstHtmlPendingHit } from './lib/first-html-boundaries.mjs';
+import { canonicalHit } from './lib/self-canonical.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -231,6 +232,8 @@ async function run() {
     const { text } = await get(route);
     const hit = firstHtmlPendingHit(text);
     record(`first_html: ${route} ships content, not a skeleton`, hit === null, hit || 'no pending boundary');
+    const canon = canonicalHit(text, route);
+    record(`self_canonical: ${route} names itself as canonical`, canon === null, canon || 'canonical is its own URL');
   }
 
   // 2. Internal test pages are gated (#11)

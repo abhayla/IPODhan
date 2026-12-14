@@ -7,7 +7,13 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 
 // SEO Metadata - Using centralized SEO utilities
-export const metadata: Metadata = generateIPOListingMetadata();
+const listingMetadata = generateIPOListingMetadata();
+// The generator names /ipos, which is not a route; this page is /dashboard.
+export const metadata: Metadata = {
+  ...listingMetadata,
+  alternates: { canonical: './' },
+  openGraph: { ...listingMetadata.openGraph, url: './' },
+};
 
 interface DashboardPageProps {
   searchParams: Promise<{
