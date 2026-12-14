@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listingPriceCoverage } from '../lib/listing-price-coverage.mjs';
+import { listingPriceCoverage, withStrandedClosedRows } from '../lib/listing-price-coverage.mjs';
 
 const NOW = new Date('2026-12-14T00:00:00Z');
 const row = (slug, listingDate, listingClose) => ({ slug, listingDate, listingClose });
@@ -53,4 +53,30 @@ test('a zero or text price counts as blank; a numeric string counts as present',
 test('garbage input does not throw', () => {
   assert.equal(listingPriceCoverage(null, NOW).pass, true);
   assert.equal(listingPriceCoverage([null, 5, {}], NOW).total, 0);
+});
+
+test('CLOSED rows past their listing date count as blank, so a full outage cannot drain the sample', () => {
+  // Under OD-190 a row with no listing price never becomes LISTED: after a long outage the
+  // history list holds few recent rows and the stranded ones sit in the CLOSED list.
+  const closed = Array.from({ length: 6 }, (_, i) => row(`stranded-${i}`, '2026-12-01', null));
+  const v = listingPriceCoverage([row('listed-ok', '2026-11-20', 50), ...closed], NOW);
+  assert.equal(v.total, 7);
+  assert.equal(v.blank, 6);
+  assert.equal(v.pass, false);
+  assert.match(v.detail, /stranded-0/);
+});
+
+test('withStrandedClosedRows adds CLOSED rows as blanks and never counts a slug twice', () => {
+  const history = [row('listed-ok', '2026-11-20', 50)];
+  const closed = [
+    { slug: 'stranded', listingDate: '2026-12-01', listingClose: 99 },
+    { slug: 'listed-ok', listingDate: '2026-11-20' },
+    { slug: 'stranded', listingDate: '2026-12-01' },
+    { listingDate: '2026-12-01' },
+  ];
+  const merged = withStrandedClosedRows(history, closed);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[1].slug, 'stranded');
+  assert.equal(merged[1].listingClose, null);
+  assert.equal(withStrandedClosedRows(null, null).length, 0);
 });
