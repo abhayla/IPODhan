@@ -14,6 +14,7 @@
  * Story 9.13: SME IPO Calendar Page
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import type { Metadata } from 'next';
 import { SMEIPOCalendarGrid } from '@/components/calendar/SMEIPOCalendarGrid';
 import MonthNavigation from '@/components/calendar/MonthNavigation';
@@ -178,7 +179,7 @@ export default async function SMECalendarPage({
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: toJsonLdScript({
             '@context': 'https://schema.org',
             '@type': 'Event',
             name: `SME IPO Calendar - ${getMonthName(month)} ${year}`,
