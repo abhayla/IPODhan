@@ -1805,7 +1805,7 @@ jobs:
         run: |
           BASE="${{ github.event.pull_request.base.sha }}"
           HEAD="${{ github.event.pull_request.head.sha }}"
-          if git diff --name-only "$BASE" "$HEAD" | grep -qE '^(web/|packages/shared/)'; then
+          if git diff --name-only "$BASE" "$HEAD" | grep -qE '^(web/|packages/shared/|scripts/ci/(check-js-budget|js-budget))'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
