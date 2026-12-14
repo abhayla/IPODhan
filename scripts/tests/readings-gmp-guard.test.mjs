@@ -26,15 +26,18 @@ export const GMP_FREE_FILES = {
   },
 };
 
-/** Pure: lines holding a whole-row print with no GMP filter within WINDOW lines either side. */
+/** Pure: whole-row prints with no GMP filter within WINDOW lines either side. A `gmp_` column name is never cleared by a filter. */
 export function unfilteredWholeRowPrints(text) {
   const lines = text.split('\n');
+  const hits = new Set();
+  lines.forEach((line, i) => { if (WHOLE_ROW.test(line)) hits.add(i); });
+  // `SELECT` and `*` on separate lines: match across newlines on the whole text and map back to the line of the SELECT.
+  for (const m of text.matchAll(/SELECT\s+\*/gi)) hits.add(text.slice(0, m.index).split('\n').length - 1);
   const bad = [];
-  lines.forEach((line, i) => {
-    if (!WHOLE_ROW.test(line)) return;
+  for (const i of [...hits].sort((x, y) => x - y)) {
     const near = lines.slice(Math.max(0, i - WINDOW), i + WINDOW + 1).join('\n');
-    if (!FILTERED.test(near)) bad.push({ line: i + 1, text: line.trim().slice(0, 140) });
-  });
+    if (GMP_COLUMN.test(lines[i]) || !FILTERED.test(near)) bad.push({ line: i + 1, text: lines[i].trim() });
+  }
   return bad;
 }
 
@@ -48,7 +51,7 @@ for (const f of readingFiles) {
   test(`${f}: every whole-row print is GMP-filtered or the file is listed as GMP-free`, () => {
     const bad = unfilteredWholeRowPrints(fs.readFileSync(path.join(WORKFLOWS, f), 'utf8'));
     const pinned = GMP_FREE_FILES[f]?.prints ?? [];
-    assert.deepEqual(bad.map((b) => b.text), pinned.map((t) => t.slice(0, 140)),
+    assert.deepEqual(bad.map((b) => b.text), pinned,
       `${f}: whole-row prints with no gmp filter that are not pinned in GMP_FREE_FILES (OD-172, public logs): ${JSON.stringify(bad)}`);
   });
 }
@@ -69,10 +72,18 @@ test('the GMP-free listing is true: no listed table has a gmp column in the sche
 test('mutation: the other print shapes are caught too', () => {
   for (const bad of ["SELECT row_to_json(ip) FROM ipos ip", "SELECT jsonb_agg(x) FROM ipos x", "SELECT ip.* FROM ipos ip", "SELECT gmp_price FROM ipo_details",
     "SELECT\n  *\nFROM ipos"]) {
-    const found = unfilteredWholeRowPrints(bad.replace('SELECT\n  *', 'SELECT *'));
+    const found = unfilteredWholeRowPrints(bad);
     assert.equal(found.length, 1, bad);
   }
   assert.equal(unfilteredWholeRowPrints("SELECT x.* FROM t x WHERE c !~* 'gmp'").length, 0);
+});
+
+test('mutation: a gmp_ column is not cleared by an unrelated gmp filter; an edit past character 140 of a pinned line fails the pin', () => {
+  assert.equal(unfilteredWholeRowPrints("SELECT gmp_price FROM ipo_details WHERE x !~* 'gmp'").length, 1);
+  const real = fs.readFileSync(path.join(WORKFLOWS, 'schema-readings.yml'), 'utf8');
+  const tail = GMP_FREE_FILES['schema-readings.yml'].prints[2];
+  const edited = unfilteredWholeRowPrints(real.replace(tail, tail + ', to_jsonb(i)')).map((b) => b.text);
+  assert.notDeepEqual(edited, GMP_FREE_FILES['schema-readings.yml'].prints);
 });
 
 test('mutation: a listed file with one extra print fails the pin', () => {
