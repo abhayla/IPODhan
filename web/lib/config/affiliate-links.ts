@@ -29,7 +29,7 @@ export const affiliateConfig = {
   ] satisfies BrokerConfig[],
 
   disclaimer: {
-    text: 'IPODhan may earn a commission when you open an account through our affiliate links. This helps us keep the platform free for all users.',
+    text: 'IPODhan may earn a commission when you open an account through our affiliate links.',
     shortText: 'We may earn a commission on sign-ups through affiliate links.',
   },
 

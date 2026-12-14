@@ -59,7 +59,7 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
       { id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' },
       { id: 'enc', slug: 'encube', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/' },
     ],
-    loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0 }, sizeMismatch: false }),
+    loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
     fillFreshOfsIfNull: fill,
