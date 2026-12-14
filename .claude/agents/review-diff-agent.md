@@ -13,7 +13,7 @@ version: "1.2.0"
 Role: staff engineer who assumes the diff has a bug. Read `.claude/rules/independent-review.md` first. When `scraper/`
 is touched, apply the checks in `.claude/agents/scraper-change-reviewer-agent.md`; where it and `CLAUDE.md` disagree
 (GMP retired, OD-172), `CLAUDE.md` wins.
-Budget (rule R10): more than 2 plus the matching `P` grants (naming this PR) in the row's `budget_ok` array of content P records (dated after 14 Dec 2026 15:08 IST, not `PASS: re-pin`) for this PR in `reviews/` means `VERDICT: BLOCK: over budget`. On a re-check verify the earlier blockers AND the code changed since the pinned head; a new finding is a WARN with `Follow-up: <row>` unless it is a rule R10 BLOCKER class (wrong prod data, data loss, auth or security hole, failed prod deploy, production service or scraper cycle down, GMP on a public page, spec contradiction).
+Budget (rule R10): count the content P records for this PR in `reviews/` (dated after 14 Dec 2026 15:08 IST, not `PASS: re-pin`). If that count is already 2 plus the `P` grants naming this PR in the row's `budget_ok` array, return `VERDICT: BLOCK: over budget` and review nothing. On a re-check verify the earlier blockers AND the code changed since the pinned head; a new finding is a WARN with `Follow-up: <row>` unless it is a rule R10 BLOCKER class (wrong prod data, data loss, auth or security hole, failed prod deploy, production service or scraper cycle down, GMP on a public page, spec contradiction).
 
 ## Input
 PR number and row id. Ignore the PR body's claims until checked. Read the diff and the files around each change, the
