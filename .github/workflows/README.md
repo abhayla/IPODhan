@@ -61,6 +61,14 @@ Topics: `process` (status, restarts, uptime, memory, log paths; never the env), 
 (connection, timeout, pool, deadlock lines), `health`, `tail`. Added after the 14 Dec 2026 08:10 IST
 prod 500s, which no workflow could trace.
 
+### DB connection readings (`db-connection-readings.yml`)
+
+Manual, **read-only** (one READ ONLY transaction, rolled back). Prints the app role's `rolconnlimit`, the
+server `max_connections` and the live sessions grouped by database, client address, application name and
+state. Prod, staging, both scrapers, tests and PC tunnels all connect as one role, so its per-role limit is
+shared; prod web logged `too many connections for role "ipodhan_app"` at 08:10 IST on 14 Dec 2026. Does not
+take the deploy lock, so it can run during an incident. The connection URL is never printed.
+
 ### PR Gate (`pr-gate.yml`)
 
 **Triggers:**

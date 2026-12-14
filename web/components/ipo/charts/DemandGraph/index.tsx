@@ -35,7 +35,7 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { BarChartBase } from '../base/BarChartBase';
+import { BarChartBase } from '../base/lazy-charts';
 import type { DemandGraphProps } from './types';
 import {
   transformDemandData,

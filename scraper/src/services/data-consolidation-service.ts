@@ -1076,18 +1076,29 @@ export async function runPreRankChecks(input: PreRankCheckInput, deps: PreRankCh
 
     if (outcome.status === 'FAIL') {
       try {
-        await deps.fieldExtractionFailuresRepository.recordFailure({
-          ipoId,
-          tableName,
-          fieldName,
-          rowKey,
-          documentId: input.documentId,
-          documentSha256: input.documentSha256,
-          ruleId: outcome.ruleId,
-          rankAttempted: incomingSource,
-          extractedValue: String(incomingValue).slice(0, 2000),
-          cause: outcome.cause,
-        });
+        // A36: an IPO that has no row yet carries the sentinel 'new'. The failure table's ipo_id is a
+        // uuid with a foreign key, so the insert always threw ("invalid input syntax for type uuid")
+        // and logged an error that read like a database outage. The field is still refused below;
+        // only the record is skipped, and it is logged at warn with the rule and cause.
+        if (ipoId === 'new') {
+          logger.warn(
+            { tableName, fieldName, ruleId: outcome.ruleId, cause: outcome.cause },
+            '[DataConsolidation] item 4: field refused for an IPO with no row yet; failure record skipped (no ipo_id to attach it to)'
+          );
+        } else {
+          await deps.fieldExtractionFailuresRepository.recordFailure({
+            ipoId,
+            tableName,
+            fieldName,
+            rowKey,
+            documentId: input.documentId,
+            documentSha256: input.documentSha256,
+            ruleId: outcome.ruleId,
+            rankAttempted: incomingSource,
+            extractedValue: String(incomingValue).slice(0, 2000),
+            cause: outcome.cause,
+          });
+        }
       } catch (error) {
         // Recording is best-effort; a logging failure must not turn a
         // dropped field into a written bad value OR abort the document.
@@ -1123,7 +1134,7 @@ export async function runPreRankChecks(input: PreRankCheckInput, deps: PreRankCh
       };
     }
 
-    if (outcome.status === 'PASS') {
+    if (outcome.status === 'PASS' && ipoId !== 'new') {
       // A later rank finally produced a value this rule accepts — close the
       // open failure rows for this exact field so the unresolved index is a
       // list of things still wrong, not a history of everything ever tried.

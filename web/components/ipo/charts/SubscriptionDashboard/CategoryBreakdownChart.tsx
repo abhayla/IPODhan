@@ -7,7 +7,7 @@
  * using a grouped bar chart with detailed statistics
  */
 
-import { BarChartBase } from '../base/BarChartBase';
+import { BarChartBase } from '../base/lazy-charts';
 import { formatSubscription, formatLargeNumber } from './utils';
 import type { CategoryBreakdownChartProps } from './types';
 import { CheckCircle, AlertCircle, Users } from 'lucide-react';
