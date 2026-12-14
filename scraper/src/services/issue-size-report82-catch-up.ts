@@ -55,7 +55,7 @@ export type CatchUpVerdict =
   | 'REFERENCE_AMBIGUOUS'
   | 'KEEP_EMPTY'
   | 'ALREADY_CAUGHT_UP'
-  | 'KEEP_UNTRACKED'
+  | 'KEEP_UNTRACKED' // retired by OD-211; kept so old logs still parse
   | 'KEEP_DOCUMENT'
   | 'KEEP_ADMIN'
   | 'KEEP_OTHER_SOURCE';
@@ -81,6 +81,8 @@ export interface CatchUpInput {
    */
   recorrect?: boolean;
 }
+
+export const UNTRACKED_REASON_PREFIX = 'untracked';
 
 /** A stated total more than this many times away from the stored value is a misprint until a person says otherwise. */
 export const PLAUSIBLE_RATIO = 10;
@@ -123,7 +125,9 @@ export function decideIssueSizeCatchUp(input: CatchUpInput): { verdict: CatchUpV
   if (ratio > PLAUSIBLE_RATIO || ratio < 1 / PLAUSIBLE_RATIO) {
     return { verdict: 'REVIEW_IMPLAUSIBLE', reason: `stated total is ${ratio.toFixed(2)}x the stored value; left for review` };
   }
-  if (input.source === null) return { verdict: 'KEEP_UNTRACKED', reason: 'stored value has no provenance row; left for review' };
+  // OD-211: a value with no provenance row has no BSE, NSE or document behind it (a witness lives on that row), so it is
+  // not an override of a source; it is replaced by the stated total and every such write goes to the review alert.
+  if (input.source === null) return { verdict: 'WRITE', reason: `${UNTRACKED_REASON_PREFIX}: stored value has no provenance row, replaced by the stated total (OD-211)` };
   if (input.source === 'ADMIN') {
     return isT452RepairLineage(input.lineage)
       ? { verdict: 'WRITE', reason: 'tool-written Chittorgarh repair value at ADMIN rank (T-452), replaced by the stated total' }
