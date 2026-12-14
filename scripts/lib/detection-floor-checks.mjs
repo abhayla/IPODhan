@@ -1306,12 +1306,27 @@ export function findSameIpoTwoRows(rows = []) {
 // OD-34's own table, so a CLOSED/LISTED row with none of them is the
 // F-103 duplicate shape, not an ordinary name-bound row; that shape is
 // caught by findSameIpoTwoRows/findCompanyTwoLiveRows instead).
-export function findNameBoundLiveRows(rows = []) {
+// E-fl-namebound: the flag alone is expected for an IPO announced days ahead. It becomes `urgent` when
+// the row is OPEN, or opens within `urgentDays` (default 3), and no document row exists yet: by then the
+// RHP is normally filed, so the identifier (the document's CIN) should have arrived and something stopped it.
+// `documentCount` and `openDate` come from the caller's query; a row without `documentCount` is never urgent.
+export function findNameBoundLiveRows(rows = [], now = new Date(), urgentDays = 3) {
+  const today = now.toISOString().slice(0, 10);
+  const limit = new Date(`${today}T00:00:00Z`).getTime() + urgentDays * 86_400_000;
   return rows.filter((r) =>
     r.offeringType === 'IPO'
     && LIVE_STATUSES.includes(r.status)
     && !r.cin && !r.symbol && !r.isin
-  ).map((r) => ({ id: r.id, slug: r.slug, companyName: r.companyName, status: r.status }));
+  ).map((r) => {
+    const opensBy = r.openDate ? new Date(`${String(r.openDate).slice(0, 10)}T00:00:00Z`).getTime() : null;
+    const soon = r.status === 'OPEN' || (opensBy !== null && opensBy <= limit);
+    return {
+      id: r.id, slug: r.slug, companyName: r.companyName, status: r.status,
+      openDate: r.openDate ? String(r.openDate).slice(0, 10) : null,
+      documentCount: r.documentCount ?? null,
+      urgent: soon && r.documentCount === 0,
+    };
+  });
 }
 
 // OD-68 hold-for-review (PR #910 review round 1, MAJOR-2): IPORepository.create

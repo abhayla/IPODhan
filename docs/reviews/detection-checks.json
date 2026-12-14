@@ -545,12 +545,12 @@
       "findingClass": "a live IPO row bound on nothing stronger than its normalised name (no CIN, no exchange symbol, no ISIN) — the OD-34 name-bound flag",
       "round7Findings": [],
       "failThreshold": "any offering_type=IPO row in status UPCOMING/OPEN with no cin, no symbol, and no isin",
-      "severity": "P3",
+      "severity": "P3 (P2 when the row is OPEN or opens within 3 days and has no document)",
       "unverifiableWhen": "never — always runs against the ipos table",
       "spec_ref": [
         "2.3.3.2"
       ],
-      "note": "Implements OD-34: 'the nightly audit reports the name-bound rows by name — never as a count.' A name-bound row may not be auto-merged with another name-bound row."
+      "note": "Implements OD-34: 'the nightly audit reports the name-bound rows by name — never as a count.' A name-bound row may not be auto-merged with another name-bound row. E-fl-namebound (14 Dec 2026): carlsberg-india, meta-tech-ventures and hotel-polo-towers read name-bound on staging and prod; not a regression of the identity code - a row announced days ahead has no exchange record or document yet and the plan rows read NOT_PUBLISHED_YET. The check now raises P2 by name when such a row opens within 3 days with zero documents, because the RHP is normally filed by then."
     },
     {
       "id": "i_same_ipo_two_rows",
