@@ -22,7 +22,7 @@ import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconci
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
-const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], missing: [], ...over });
+const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], counts: { LINK: 1 }, linked: 1, linkedSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], missing: [], linkedChecks: [], ...over });
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
@@ -208,6 +208,16 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     pass.mockResolvedValue(linkResult({ missing: [] }));
     await runClosedRowReconcile(deps({ createMissingRows: create }));
     expect(create).not.toHaveBeenCalled();
+  });
+  it('a stored link that disagrees with the list is named for review and never rewritten', async () => {
+    const bad = { row: { slug: 'alpha' }, verdict: 'LINK_NAME_MISMATCH', reason: 'x' };
+    const ok = { row: { slug: 'beta' }, verdict: 'LINK_OK', reason: 'y' };
+    pass.mockResolvedValue(linkResult({ linkedChecks: [bad, ok] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(true);
+    expect(r.review).toContain('alpha:pageLink:LINK_NAME_MISMATCH');
+    expect(r.review?.join(' ')).not.toContain('beta');
   });
   it('a failed or throwing create run fails the reconcile and says why', async () => {
     pass.mockResolvedValue(linkResult({ missing: [{ page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' }] }));

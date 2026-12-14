@@ -10,6 +10,7 @@
  * Writes identity only: `ipos.verifier_url` (admin hold honoured) and the CG_PAGE_ID source key
  * (OD-85), one transaction per row. No field value is written here.
  */
+import { planLinkedPageChecks, type LinkedPageDecision } from './linked-page-check.js';
 import { planMissingRows, type MissingRowDecision } from './missing-row-plan.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
@@ -169,6 +170,8 @@ export interface PageLinkPassResult {
   changes: PageLinkChange[];
   /** List pages with no stored row (read only; empty when the caller gave no `today`). */
   missing: MissingRowDecision[];
+  /** Rows that already carry a link, checked against the list (detection only). */
+  linkedChecks: LinkedPageDecision[];
 }
 
 /** The whole pass: plan every unlinked row against the list, then (when `apply`) write each proven link. */
@@ -179,7 +182,7 @@ export async function runPageLinkPass(deps: PageLinkPassDeps): Promise<PageLinkP
   const keys = await loadPageLinkKeys(deps.db);
   const only = deps.onlyIpoIds;
   const decisions = planPageLinks(rows, pages, keys.bound, foldCompanyIdentity, keys.rowsWithKey).filter((d) => !only || only.size === 0 || only.has(d.row.id));
-  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldCompanyIdentity, deps.today) : [] };
+  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldCompanyIdentity, deps.today) : [], linkedChecks: planLinkedPageChecks(rows, pages, foldCompanyIdentity) };
   for (const d of decisions) {
     out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
     deps.onDecision?.(d);
