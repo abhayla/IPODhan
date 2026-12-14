@@ -212,7 +212,18 @@ describe('OD-197: a book-built band stored as one price is restored from the pag
     expect(isCollapsedBookBuiltBand(mehta(), { kind: 'BAND', min: 240, max: 240 })).toBe(false);
     // The ordinary rule still decides those rows: a document's two-ended band is kept.
     expect(verdicts(mehta({ listPrice: 250, min: doc(228) }))[0]).toBe('priceRangeMin:KEEP_DOCUMENT:225');
-    expect(verdicts(mehta({ min: doc(300), max: doc(300) }))[0]).toMatch(/KEEP_DOCUMENT|REVIEW_IMPLAUSIBLE/);
+    expect(verdicts(mehta({ min: doc(300), max: doc(300) }))[0]).toBe('priceRangeMin:KEEP_DOCUMENT:225');
+  });
+
+  it('writes the free end when the other end is held but already right, and nothing when a kept end would leave a mixed band', () => {
+    expect(verdicts(mehta({ max: doc(240, { held: true }) }))).toEqual(['priceRangeMin:WRITE:225', 'priceRangeMax:NOOP_SAME:240']);
+    const mixed = decidePriceBandCatchUp(mehta({ min: doc(230), max: doc(230, { held: true }) }));
+    expect(mixed.map((d) => d.verdict)).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_HELD']);
+  });
+
+  it('restores again a row the pass already wrote once (no write-once freeze for this case)', () => {
+    const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL };
+    expect(verdicts(mehta({ min: doc(240, { lineage }), max: doc(240, { lineage }) }))[0]).toBe('priceRangeMin:WRITE:225');
   });
 
   it('leaves the row for review when a credible source has stated a third floor', () => {
