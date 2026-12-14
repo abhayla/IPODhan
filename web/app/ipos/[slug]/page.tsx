@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Script from 'next/script';
@@ -556,6 +557,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
           </div>
         </div>
+
+        <ZerodhaReferralBar source="ipo_detail" ipoId={ipo.id} />
 
         {/* Tier 1: Above Fold Content (SSR) */}
         <IPOHeader ipo={ipo} />

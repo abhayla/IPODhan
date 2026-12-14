@@ -10,6 +10,7 @@
  * @component
  */
 
+import { ZerodhaApDisclosure } from '@/components/compliance/ZerodhaApDisclosure';
 import React from 'react';
 import Link from 'next/link';
 import { Calculator, Scale, Info } from 'lucide-react';
@@ -139,6 +140,10 @@ export function Footer() {
               {affiliateConfig.disclaimer.text}
             </p>
           </div>
+        </div>
+
+        <div className="mt-6">
+          <ZerodhaApDisclosure />
         </div>
 
         {/* Copyright */}

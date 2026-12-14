@@ -10,6 +10,7 @@
  * Server component with ISR (5-minute revalidation).
  */
 
+import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import type { Metadata } from 'next';
 import {
   getSMESummaryMetrics,
@@ -106,6 +107,7 @@ export default async function SMEIPOsLandingPage({ searchParams }: PageProps) {
           }}
         />
 
+        <ZerodhaReferralBar source="homepage" />
         <div className="container mx-auto px-4 py-8">
           <header className="mb-6">
             <h1 className="mb-2 text-2xl font-semibold text-gray-900">SME IPOs</h1>

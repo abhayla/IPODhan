@@ -1,3 +1,4 @@
+import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import Image from "next/image";
 import Script from "next/script";
 import type { Metadata } from "next";
@@ -82,6 +83,8 @@ export default async function Home() {
       <div className="flex flex-col">
         {/* TEMP: AffiliateCTAWrapper commented out - causes webpack error (Session 5) */}
         {/* <AffiliateCTAWrapper /> */}
+
+        <ZerodhaReferralBar source="homepage" />
 
         {/* Hero — one-line data-first strip (blind-review lever: live tables at
             pixel 1). Title left, CTAs right; the persona came for tables. */}
