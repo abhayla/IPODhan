@@ -8,7 +8,7 @@ is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable only for S1 (release scope review of a production release), Opus for every other review (D, P, S2, M, the workflows-page reviews). Threads and sessions never run on Fable. If the author thread is Opus, the R3 same-model clause sends the review to a fresh author-blind session on Fable only for S1; every other stage runs in a fresh author-blind Opus session that is not the author's.
+reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable only for S1 (release scope review of a production release), Opus for every other review (D, P, S2, M, the workflows-page reviews). Threads and sessions never run on Fable. Authors run on Sonnet, so a reviewer is never the author's model. Work authored on any other model is not reviewed until Abhay says which model reviews it.
 
 ## Stages and tiers (times IST)
 
@@ -68,7 +68,7 @@ findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unkn
 coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
 reviewer's own model, the review is void and the same brief is dispatched with the model overridden to the other of
-Fable or Opus; for stages other than S1 an Opus author's work gets a fresh Opus session. The review system's own row is `issues/B24`.
+Fable or Opus. The review system's own row is `issues/B24`.
 
 ## R4 - A PASS covers one sha
 The design lives only in row field `design` (the PR body links the row). D pins `design-sha256`: `db_get` with
