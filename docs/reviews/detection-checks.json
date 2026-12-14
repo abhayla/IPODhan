@@ -108,6 +108,14 @@
       "note": "CORPUS-SHAPE: per source, does the live page behind each HTML fixture still carry the labels its extractor keys on (never the values). Measured 2026-09-22: the corpus holds 11 HTML fixtures and 0 carry a fetchable sourceUrl (all 11 grandfathered in config/fixture-provenance-baseline.json), so this check records UNVERIFIABLE until a fixture is attributed via scripts/create-fixture-from-capture.mjs --source-url — never PASS, because it has measured nothing. Network is opt-in: the nightly floor fetches, CI sets CORPUS_SHAPE_FETCH=0 so the PR gate never depends on a third-party site."
     },
     {
+      "id": "d_band_equals_face_value",
+      "findingClass": "a face value stored as the price band: floor, cap and face value are one number, which is never an offer price (A25b; repair-face-value-band-chittorgarh.ts)",
+      "round7Findings": [],
+      "failThreshold": "any visible IPO row whose price_range_min = price_range_max = face_value",
+      "severity": "P2",
+      "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
       "id": "d_book_built_band_collapsed",
       "findingClass": "a book-built IPO stored with price_range_min equal to price_range_max: one price (a final prospectus offer price, or an exchange issue price) replaced the band; invisible to the reference comparison after close because the reference list prints one price then (A35, 2026-12-14, mehta-hitech-industries-ltd). Differs from the retired all-status rule of substance check 9b (rewritten 2026-09-11 after it fired on 268 staging rows): OD-184 (2026-12-13) made the band of a closed issue a value that is corrected from the detail page, so a floor equal to cap after close is a defect again. Measured 2026-12-14 from the public API: 3 rows on production, 24 on staging, each named",
       "round7Findings": [],

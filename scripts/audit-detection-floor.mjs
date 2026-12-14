@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -836,6 +836,25 @@ async function checkD_closedWithoutCloseDate() {
     }
   }
   record('d_closed_without_close_date', 'no visible CLOSED IPO is without a close_date (A46-W6)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A25b: a face value stored as the price band (floor = cap = face value). Names every member.
+async function checkD_bandEqualsFaceValue() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.price_range_min AS "priceMin", i.price_range_max AS "priceMax", i.face_value AS "faceValue"
+       FROM ipos i
+      WHERE i.price_range_min = i.price_range_max AND i.price_range_min = i.face_value AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkBandEqualsFaceValue({ priceMin: r.priceMin, priceMax: r.priceMax, faceValue: r.faceValue });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_band_equals_face_value', 'P2', r.id, `Price band equals the face value: ${r.company_name}`, v);
+    }
+  }
+  record('d_band_equals_face_value', 'no visible IPO stores its face value as the price band (A25b)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4509,6 +4528,7 @@ async function main() {
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
   await runCheck(checkD_closedWithoutCloseDate, ['d_closed_without_close_date']);
+  await runCheck(checkD_bandEqualsFaceValue, ['d_band_equals_face_value']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);

@@ -178,10 +178,11 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
     'lot18-narm': ['959201', 'SME', 515, 100, 'CHITTORGARH', 240],        // 51,500 -> 123,600: replaced
     'lot18-stall': ['959202', 'MAINBOARD', 90, 4000, 'CHITTORGARH', 165], // 360,000 -> 14,850: replaced
     'lot18-bse': ['959203', 'SME', 515, 100, 'BSE', 240],                 // exchange-owned: kept
-    'lot18-none': ['959204', 'SME', 515, 100, null, 240],                 // untracked: kept
+    'lot18-none': ['959204', 'SME', 515, 100, null, 240],                 // no provenance row (OD-217): replaced
     'lot18-pageout': ['959205', 'SME', 515, 100, 'CHITTORGARH', 50],      // page lot also out of window: kept
     'lot18-ok': ['959206', 'SME', 515, 240, 'CHITTORGARH', 250],          // stored in window: never read
     'lot18-held': ['959207', 'SME', 515, 100, 'CHITTORGARH', 240],
+    'lot18-face': ['959208', 'SME', 515, 100, null, 240],                 // cap equals face value (mis-filed band): kept until the band is repaired
   };
   const pageOf = (id: string) => {
     const lot = Object.values(REPL).find((f) => f[0] === id)![5];
@@ -205,6 +206,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
       if (src) await q2(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', ${src}::scraper_source, 100 FROM ipos WHERE slug = ${slug}`);
     }
     await q2(sql`UPDATE ipos SET scraper_locked = true WHERE slug = 'lot18-held'`);
+    await q2(sql`UPDATE ipos SET face_value = 515 WHERE slug = 'lot18-face'`);
   });
   afterAll(async () => { await q2(sql`DELETE FROM ipos WHERE slug LIKE 'lot18-%'`); });
 
@@ -219,12 +221,15 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
     fetched2.length = 0;
     const r = await runRep();
     const now = await lots2();
-    expect(now).toMatchObject({ 'lot18-narm': 240, 'lot18-stall': 165, 'lot18-bse': 100, 'lot18-none': 100, 'lot18-pageout': 100, 'lot18-ok': 240, 'lot18-held': 100 });
-    expect(r.counts).toMatchObject({ 'lotReplace:REPLACE': 2, 'lotReplace:STILL_OUT_OF_WINDOW': 1 });
+    expect(now).toMatchObject({ 'lot18-narm': 240, 'lot18-stall': 165, 'lot18-bse': 100, 'lot18-none': 240, 'lot18-pageout': 100, 'lot18-ok': 240, 'lot18-held': 100, 'lot18-face': 100 });
+    expect(r.counts).toMatchObject({ 'lotReplace:REPLACE': 3, 'lotReplace:STILL_OUT_OF_WINDOW': 1 });
     expect(fetched2.some((u) => u.includes('/959206/'))).toBe(false);
     const prov = await q2(sql`SELECT f.source::text AS source, f.previous_value AS prev, f.data_lineage->>'od' AS od, f.data_lineage->>'method' AS method
       FROM field_sources f JOIN ipos i ON i.id = f.ipo_id WHERE i.slug = 'lot18-narm' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
     expect(prov).toEqual([{ source: 'CHITTORGARH', prev: '100', od: 'OD-207', method: 'CHITTORGARH_DETAIL_PAGE_REPLACE' }]);
+    const provNone = await q2(sql`SELECT f.source::text AS source, f.previous_value AS prev, f.data_lineage->>'od' AS od, f.data_lineage->>'method' AS method
+      FROM field_sources f JOIN ipos i ON i.id = f.ipo_id WHERE i.slug = 'lot18-none' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
+    expect(provNone).toEqual([{ source: 'CHITTORGARH', prev: '100', od: 'OD-217', method: 'CHITTORGARH_DETAIL_PAGE_REPLACE_UNTRACKED' }]);
   });
 
   it('a second run writes nothing', async () => {
