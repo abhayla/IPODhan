@@ -129,7 +129,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   // Rows that already carry a link are checked against the list too: a wrong or shared link is a review item, never rewritten here.
   const badLinks = link.linkedChecks.filter((c) => UNSAFE_LINK_VERDICTS.has(c.verdict));
-  for (const c of badLinks) review.push(`${c.row.slug}:pageLink:${c.verdict}:page-${c.page?.pageId ?? '?'}`);
+  for (const c of badLinks) review.push(`${c.row.slug}:pageLink:${c.verdict}:page-${c.page?.pageId ?? c.namesakePageIds?.join('+') ?? '?'}`);
   if (badLinks.length > 0) {
     deps.logger.warn({ linked: badLinks.map((c) => `${c.row.slug}:${c.verdict}:${c.reason}`) }, 'Closed-row reconcile: stored page links that disagree with the list');
   }

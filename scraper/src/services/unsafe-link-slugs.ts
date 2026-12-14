@@ -5,8 +5,8 @@ import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.
 
 /**
  * Verdicts that stop every value write: the page may not be the row's own (name differs and the window does not agree,
- * two rows hold the page, or a name that folds to nothing cannot be checked). LINK_RENAMED is NOT here: it is not proven
- * safe, and the six-verdict count is how it is measured (E1674 design, OD-204 answer states).
+ * two rows hold the page, a name that folds to nothing cannot be checked, or a same-name relaunch page exists and the window
+ * does not agree). LINK_RENAMED is NOT here: it is not proven safe, and the verdict count is how it is measured (E1674 design, OD-204 answer states).
  */
 export const UNSAFE_LINK_VERDICTS: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'LINK_PAGE_SHARED', 'NAME_UNCHECKABLE', 'LINK_NAMESAKE_WINDOW']);
 

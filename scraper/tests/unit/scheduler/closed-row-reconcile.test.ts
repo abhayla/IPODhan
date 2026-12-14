@@ -247,6 +247,16 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect([...skip].sort()).toEqual(['a', 'b', 'c']);
   });
 
+  it('E1684: a LINK_NAMESAKE_WINDOW row is skipped by every step, named with its namesake page, and the derived set size agrees', async () => {
+    const ns = { row: { slug: 'relaunch' }, verdict: 'LINK_NAMESAKE_WINDOW', reason: 'x', namesakePageIds: ['200'] };
+    pass.mockResolvedValue(linkResult({ linkedChecks: [ns, { row: { slug: 'fine' }, verdict: 'LINK_OK', reason: 'x', page: { pageId: '9' } }] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps());
+    expect(r.review).toContain('relaunch:pageLink:LINK_NAMESAKE_WINDOW:page-200');
+    expect([...(dates.mock.calls[dates.mock.calls.length - 1][0].skipSlugs as Set<string>)]).toEqual(['relaunch']);
+    expect(r.errors?.join(' ') ?? '').not.toContain('unsafe-link set has');
+  });
+
   describe('E1674: no step writes from a page whose link failed the check', () => {
     const mk = (slug: string, verdict: string) => ({ row: { slug }, verdict, reason: 'x', page: { pageId: '9' } });
     const checks = () => [mk('a', 'LINK_NAME_MISMATCH'), mk('b', 'LINK_PAGE_SHARED'), mk('c', 'NAME_UNCHECKABLE'), mk('d', 'LINK_OK'), mk('e', 'LINK_RENAMED'), mk('f', 'PAGE_NOT_IN_LIST')];
