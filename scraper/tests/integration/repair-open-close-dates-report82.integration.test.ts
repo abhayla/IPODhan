@@ -366,3 +366,69 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
     expect((await state())['od198-tool']).toMatchObject({ open: LIST.open, close: LIST.close, prov: 'CHITTORGARH:-:2026-08-20:OD-198' });
   });
 });
+
+describe.skipIf(!DATABASE_URL)('OD-203: the daily pass fills a blank open and close date (sudeep-pharma shape)', () => {
+  const LISTW = { open: '2025-11-21', close: '2025-11-25', listing: '2025-11-28' };
+  // slug -> [page id, admin-cleared?, held?]
+  const ROWS: Record<string, [string, boolean, boolean]> = {
+    'od203-blank': ['948701', false, false],
+    'od203-skip': ['948702', false, false],
+    'od203-adminblank': ['948703', true, false],
+    'od203-held': ['948704', false, true],
+  };
+  const records = Object.values(ROWS).map(([id]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">X IPO</a>`,
+    '~Issue_Open_Date': `${LISTW.open}T00:00:00.000Z`, '~IssueCloseDate': `${LISTW.close}T00:00:00.000Z`, '~ListingDate': `${LISTW.listing}T00:00:00.000Z`,
+  }));
+  const own: string[] = [];
+  const state = async () => Object.fromEntries((await q(sql`SELECT i.slug, i.open_date::text AS open, i.close_date::text AS close, i.listing_date::text AS listing,
+      (SELECT f.source::text || ':' || coalesce(f.data_lineage->>'od', '-') FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'closeDate') AS prov
+    FROM ipos i WHERE i.slug LIKE 'od203-%'`)).map((r) => [r.slug, r]));
+  const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od203-%'`);
+  const pass = async (blankFill: boolean) => {
+    const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
+    return runTimetableDatesPass({
+      db: db as never, redis: null, records, apply: true, today: '2026-12-14', replaceRetiredWebsite: true,
+      ...(blankFill ? { blankFill: { skipSlugs: new Set(['od203-skip']) } } : {}),
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+    });
+  };
+
+  beforeAll(async () => {
+    db = await getTestDb();
+    await drop();
+    for (const [slug, [pageId, adminCleared, held]] of Object.entries(ROWS)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, verifier_url)
+        VALUES (${slug}, ${slug}, 'CLOSED', 'IPO', ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`}) RETURNING id`);
+      if (adminCleared) {
+        await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) VALUES (${rows[0].id}, 'ipos', 'openDate', 'ADMIN'::scraper_source, 100)`);
+      }
+      if (held) {
+        await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'openDate', ${rows[0].id}, true)`);
+      }
+      own.push(rows[0].id);
+    }
+  });
+  afterAll(async () => { await drop(); });
+
+  it('without the flag nothing is written (OD-183 stands for the tool)', async () => {
+    expect(await pass(false)).toMatchObject({ written: 0, failed: 0 });
+  });
+
+  it('with the flag a blank row gets open, close and listing date with CHITTORGARH provenance stamped OD-203; the skip set, the admin-cleared and the held blank stay blank', async () => {
+    const r = await pass(true);
+    expect(r).toMatchObject({ failed: 0, changedSinceRead: 0 });
+    const s = await state();
+    expect(s['od203-blank']).toMatchObject({ open: LISTW.open, close: LISTW.close, listing: LISTW.listing, prov: 'CHITTORGARH:OD-203' });
+    expect(s['od203-skip']).toMatchObject({ open: null, close: null, listing: null });
+    expect(s['od203-adminblank']).toMatchObject({ open: null });
+    expect(s['od203-held']).toMatchObject({ open: null });
+  });
+
+  it('a second pass writes nothing', async () => {
+    const before = await state();
+    const r = await pass(true);
+    expect(r.written).toBe(0);
+    expect(await state()).toEqual(before);
+  });
+});

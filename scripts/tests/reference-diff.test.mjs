@@ -116,8 +116,15 @@ test('whole-site invariants name the broken rows', () => {
     { slug: 'ok', openDate: '2026-12-01', closeDate: '2026-12-03', listingDate: '2026-12-08', status: 'LISTED' },
   ]);
   assert.deepEqual(v.map((x) => `${x.check}:${x.slug}`), [
-    'open_after_close:a', 'listing_not_after_close:b', 'listed_without_listing_date:c', 'duplicate_reference_page:d',
+    'open_after_close:a', 'listing_not_after_close:b', 'listed_without_listing_date:c', 'date_blank_with_page:c',
+    'date_blank_with_page:d', 'duplicate_reference_page:d',
   ]);
+  // OD-203: an UPCOMING row with a page, or a row with both dates, is not named.
+  assert.deepEqual(siteInvariants([
+    { slug: 'u', status: 'UPCOMING', verifierUrl: 'https://www.chittorgarh.com/ipo/u-ipo/8/' },
+    { slug: 'half', status: 'CLOSED', openDate: '2026-12-01', verifierUrl: 'https://www.chittorgarh.com/ipo/h-ipo/9/' },
+    { slug: 'nopage', status: 'CLOSED' },
+  ]).map((x) => `${x.check}:${x.slug}`), ['date_blank_with_page:half']);
 });
 
 test('summary names the IPOs, never a bare count', () => {

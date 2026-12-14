@@ -176,6 +176,10 @@ export function siteInvariants(siteRows) {
     if (l && c && l <= c) out.push({ check: 'listing_not_after_close', slug: r.slug, detail: `listing ${l}, close ${c}` });
     if (r.status === 'LISTED' && !l) out.push({ check: 'listed_without_listing_date', slug: r.slug, detail: 'status LISTED' });
     const m = String(r.verifierUrl ?? '').match(/chittorgarh\.com\/ipo\/[^/]+\/(\d+)\//);
+    // OD-203: a closed or listed row that carries its Chittorgarh page must carry its bidding window; the daily job fills a blank.
+    if (m && (r.status === 'CLOSED' || r.status === 'LISTED') && (!o || !c)) {
+      out.push({ check: 'date_blank_with_page', slug: r.slug, detail: `status ${r.status}, open ${o ?? 'blank'}, close ${c ?? 'blank'}, page ${m[1]}` });
+    }
     if (m) {
       if (seen.has(m[1])) out.push({ check: 'duplicate_reference_page', slug: r.slug, detail: `same Chittorgarh page ${m[1]} as ${seen.get(m[1])}` });
       else seen.set(m[1], r.slug);

@@ -289,3 +289,42 @@ describe('OD-198 stale pre-extension exchange dates and unsourced dates', () => 
     }))).toEqual(['NOOP_SAME', 'KEEP_EXCHANGE']);
   });
 });
+
+describe('OD-203 blank open and close date fill (real: sudeep-pharma, created blank 2026-12-14)', () => {
+  const blank = (over: Partial<DatesInput> = {}) => input({
+    reference: { openDate: '2025-11-21', closeDate: '2025-11-25' }, open: f(null, null), close: f(null, null), listingDate: null, fillBlankFromList: true, ...over,
+  });
+
+  it('fills both blanks from the list when the flag is on; the rule is stamped OD-203', () => {
+    const d = decideDatesCatchUp(blank());
+    expect(d.map((x) => [x.verdict, x.reference, x.rule])).toEqual([['WRITE', '2025-11-21', 'OD-203'], ['WRITE', '2025-11-25', 'OD-203']]);
+  });
+  it('keeps OD-183 behaviour (nothing stored, nothing written) when the flag is off', () => {
+    expect(v(blank({ fillBlankFromList: false }))).toEqual(['KEEP_EMPTY', 'KEEP_EMPTY']);
+    expect(v(blank({ fillBlankFromList: undefined }))).toEqual(['KEEP_EMPTY', 'KEEP_EMPTY']);
+  });
+  it('never fills an admin-cleared blank, a held or manually edited blank, or one a credible source has spoken on', () => {
+    expect(v(blank({ open: f(null, 'ADMIN'), close: f(null, null) }))).toEqual(['KEEP_ADMIN', 'WRITE']);
+    expect(v(blank({ open: f(null, null, { held: true }) }))[0]).toBe('KEEP_HELD');
+    expect(v(blank({ open: f(null, null, { manuallyEdited: true }) }))[0]).toBe('KEEP_HELD');
+    expect(v(blank({ close: f(null, 'CHITTORGARH', { witnesses: [{ source: 'NSE', value: '2025-11-26' }] }) }))[1]).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+  it('fills a blank that carries another website provenance row (nothing stored, nothing to protect)', () => {
+    expect(v(blank({ open: f(null, 'MONEYCONTROL') }))[0]).toBe('WRITE');
+  });
+  it('writes nothing when the list has no date, or the list close is today or later, or the window is impossible', () => {
+    expect(v(blank({ reference: { openDate: null, closeDate: '2025-11-25' } }))).toEqual(['NO_REFERENCE', 'WRITE']);
+    expect(v(blank({ today: '2025-11-25' }))).toEqual(['REVIEW_IMPLAUSIBLE', 'REVIEW_IMPLAUSIBLE']);
+    expect(v(blank({ reference: { openDate: '2025-11-26', closeDate: '2025-11-25' } }))).toEqual(['REVIEW_IMPLAUSIBLE', 'REVIEW_IMPLAUSIBLE']);
+    expect(v(blank({ reference: { openDate: '2025-10-01', closeDate: '2025-11-25' } }))).toEqual(['REVIEW_IMPLAUSIBLE', 'REVIEW_IMPLAUSIBLE']);
+  });
+  it('a stored date is still decided by the OD-183 rules, not by the fill', () => {
+    expect(v(blank({ open: f('2025-11-21', 'CHITTORGARH'), close: f('2025-11-25', 'CHITTORGARH') }))).toEqual(['NOOP_SAME', 'NOOP_SAME']);
+    expect(v(blank({ open: f('2025-11-20', 'NSE'), close: f('2025-11-25', 'CHITTORGARH') }))).toEqual(['KEEP_EXCHANGE', 'NOOP_SAME']);
+  });
+  it('does not stop the listing date: with the close filled in the same run, the listing date is decided against it', () => {
+    const [, close] = decideDatesCatchUp(blank());
+    const d = decideListingDateCatchUp({ hasPageId: true, reference: { openDate: '2025-11-21', closeDate: '2025-11-25', listingDate: '2025-11-28' }, listing: f(null, null), closeDate: close.reference, replaceRetiredWebsite: true, status: 'CLOSED', today: '2026-12-14' });
+    expect(d.verdict).toBe('WRITE');
+  });
+});

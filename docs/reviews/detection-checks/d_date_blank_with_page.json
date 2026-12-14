@@ -1,0 +1,11 @@
+{
+  "id": "d_date_blank_with_page",
+  "findingClass": "A CLOSED or LISTED IPO that carries its Chittorgarh page link but has no open or no close date (the rows the create path made before OD-202, or any blank left by another cause). Named by slug as a whole-site invariant in scripts/lib/reference-diff.mjs siteInvariants, so reference-diff-guard reports a NEW slug as a failure; the daily closed-row reconcile fills the blank (OD-203) and names a blank it refused.",
+  "round7Findings": [],
+  "failThreshold": "any CLOSED or LISTED row with a Chittorgarh page url in verifier_url and a null open_date or close_date; reported by slug with both dates and the page id",
+  "severity": "P1",
+  "unverifiableWhen": "the reference guard cannot read the slot's public list API",
+  "note": "Implemented in the reference-diff guard (siteInvariants), not in audit-detection-floor.mjs, so it stays in notCoveredByThisManifest (audit-detection-floor.test.mjs case 79). Consumer: the guard after each staging deploy and nightly, and the morning red-team (review-red-team-agent).",
+  "owner": "E1673 (OD-203)",
+  "section": "notCoveredByThisManifest"
+}
