@@ -83,6 +83,8 @@ export const COLUMN_EXTRACTOR_FIELDS: Readonly<Record<string, Readonly<Record<st
     companyPincode: ['company_pincode'],
     companyPhone: ['company_phone'],
     companyEmail: ['company_email'],
+    maxRetailSubscription: ['max_retail_subscription'],
+    maxEmployeeSubscription: ['max_employee_subscription'],
     companyDescription: ['business_description'],
     faceValue: ['face_value'],
     lotMultiple: ['lot_multiple'],

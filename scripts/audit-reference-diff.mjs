@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, issuerAddressRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, issuerAddressRows, bidLimitBlankRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -126,6 +126,7 @@ async function main() {
   const registrarReads = [];
   const lotReads = [];
   const addressReads = [];
+  const bidLimitReads = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
@@ -139,6 +140,7 @@ async function main() {
       details = body.ipoDetails ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
       lotReads.push({ slug: site.slug, status: site.status, lotSize: body.ipo?.lotSize ?? null });
+      bidLimitReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, issueType: body.ipoDetails?.issueType ?? null, documents: (body.documents ?? []).map((d) => ({ type: d.type, extractionStatus: d.extractionStatus })), maxRetailSubscription: body.ipoDetails?.maxRetailSubscription ?? null });
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
     } catch (err) {
       detailError = err.message;
@@ -153,6 +155,8 @@ async function main() {
   invariants.push(...lotBlankRows(lotReads));
   // E3: blank company address of an opened IPO, and a PIN that is not six digits.
   invariants.push(...issuerAddressRows(addressReads));
+  // E3b: a book-built MAINBOARD IPO with a COMPLETED RHP or PROSPECTUS and no maximum retail bid.
+  invariants.push(...bidLimitBlankRows(bidLimitReads));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }

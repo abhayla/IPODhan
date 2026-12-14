@@ -210,6 +210,20 @@ export function lotBlankRows(reads) {
 }
 
 /**
+ * E3b (spec rows 73-74): the offer document's Definitions print the largest bid of a retail individual bidder, so a
+ * non-UPCOMING MAINBOARD book-built IPO with a COMPLETED RHP or PROSPECTUS must carry it. SME rows are not judged
+ * (the reader answers MISSED on some SME layouts) and the employee cap is legitimately absent without a reservation.
+ * Input rows: { slug, status, segment, issueType, documents: [{type, extractionStatus}], maxRetailSubscription }.
+ */
+export function bidLimitBlankRows(reads) {
+  return (reads ?? [])
+    .filter((r) => r && r.slug && r.status !== 'UPCOMING' && r.segment === 'MAINBOARD' && r.issueType === 'BOOK_BUILDING')
+    .filter((r) => (r.documents ?? []).some((d) => (d.type === 'RHP' || d.type === 'PROSPECTUS') && d.extractionStatus === 'COMPLETED'))
+    .filter((r) => !(Number(r.maxRetailSubscription) > 0))
+    .map((r) => ({ check: 'retail_bid_limit_blank', slug: r.slug, detail: `status ${r.status}, a COMPLETED RHP or PROSPECTUS, no maximum retail bid` }));
+}
+
+/**
  * E3: the registered office is printed on the cover of every RHP, DRHP and PROSPECTUS, so an IPO that has opened
  * (not UPCOMING) must carry a company address; a stored PIN code must be six digits starting 1-9 (the reader's rule).
  * Input rows: { slug, status, companyAddress, companyPincode } from the per-IPO detail read already made.

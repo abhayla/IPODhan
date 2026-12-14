@@ -1,0 +1,11 @@
+{
+  "id": "retail_bid_limit_blank",
+  "findingClass": "A non-UPCOMING MAINBOARD book-built IPO with a COMPLETED RHP or PROSPECTUS and no maximum retail bid amount: no offer-document reader or persister mapping existed for ipo_details.max_retail_subscription, so 388 of 388 prod rows read blank (E3b, 14 Dec 2026).",
+  "round7Findings": [],
+  "failThreshold": "Every such IPO is one invariant item `retail_bid_limit_blank | <slug>`.",
+  "severity": "P2",
+  "unverifiableWhen": "The per-IPO detail read of the site fails (HTTP error), in which case that slug is not judged.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs bidLimitBlankRows) and consumed by reference-diff-guard.yml, which diffs it against the slot baseline as NEW/GONE/SAME by slug (read the item lines, the guard conclusion alone carries no signal while issuer_address_blank is WORSE). No record() call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest. SME rows are not judged (reader answers MISSED on some layouts); the employee cap is legitimately absent without a reservation. Fix: bid_limits.py plus the persister loop (E3b, OD-96).",
+  "owner": "tracker row E3b",
+  "section": "notCoveredByThisManifest"
+}

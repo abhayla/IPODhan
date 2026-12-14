@@ -41,6 +41,11 @@ const DYNAMIC_SITES: Record<string, { table: string; columns: string[] }> = {
     table: 'ipo_details',
     columns: ['companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail'],
   },
+  // E3b: the bid limit loop, one mark(col, round2(amount).toString()) call per BID_LIMIT_COLUMNS entry
+  'mark(col, round2(amount).toString())': {
+    table: 'ipo_details',
+    columns: ['maxRetailSubscription', 'maxEmployeeSubscription'],
+  },
 };
 
 const TARGETS: Record<string, string> = { iposCandidate: 'ipos', fd: 'financial_data', details: 'ipo_details' };

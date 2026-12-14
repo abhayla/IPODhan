@@ -58,6 +58,8 @@ const ONE_TO_ONE: ReadonlyArray<readonly [ClearableTable, string, string]> = [
   ['ipo_details', 'companyPincode', 'company_pincode'],
   ['ipo_details', 'companyPhone', 'company_phone'],
   ['ipo_details', 'companyEmail', 'company_email'],
+  ['ipo_details', 'maxRetailSubscription', 'max_retail_subscription'],
+  ['ipo_details', 'maxEmployeeSubscription', 'max_employee_subscription'],
   ['ipo_details', 'companyDescription', 'business_description'],
   ['ipo_details', 'faceValue', 'face_value'],
   ['ipo_details', 'lotMultiple', 'lot_multiple'],
