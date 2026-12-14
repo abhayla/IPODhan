@@ -25,7 +25,7 @@ import {
   nextIpoSlugsPage,
 } from './lib/seo-surface-checks.mjs';
 import { bisectDefaultParameter, buildSample } from './lib/cache-poison-bisect.mjs';
-import { listingPriceCoverage } from './lib/listing-price-coverage.mjs';
+import { listingPriceCoverage, withStrandedClosedRows, CLOSED_LIST_MAX_PAGES } from './lib/listing-price-coverage.mjs';
 import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -359,11 +359,27 @@ async function run() {
       rows.push(...res.json.data);
       if (!res.json?.pagination?.hasMore) break;
     }
+    // The history list holds LISTED rows only. An IPO whose listing date has passed but which
+    // has no listing price stays CLOSED (OD-190), so it is read from the CLOSED list too;
+    // those rows carry no listing price by definition and count as blank once past the grace days.
+    let closedRows = [];
+    let closedCut = false;
+    for (let page = 1; !failed && page <= CLOSED_LIST_MAX_PAGES; page++) {
+      const closed = await get(`/api/ipos?limit=100&status=CLOSED&sortBy=listingDate&sortOrder=desc&page=${page}`);
+      if (closed.status !== 200 || !Array.isArray(closed.json?.data)) {
+        failed = `CLOSED list page ${page}: HTTP ${closed.status}`;
+        break;
+      }
+      closedRows.push(...closed.json.data);
+      if (!closed.json?.pagination?.hasMore) break;
+      if (page === CLOSED_LIST_MAX_PAGES) closedCut = true;
+    }
     if (failed) {
-      record('recently listed IPOs carry a listing price', false, `history list unreadable (${failed})`);
+      record('recently listed IPOs carry a listing price', false, `IPO lists unreadable (${failed})`);
     } else {
-      const verdict = listingPriceCoverage(rows, new Date());
-      record('recently listed IPOs carry a listing price', verdict.pass, verdict.detail);
+      const verdict = listingPriceCoverage(withStrandedClosedRows(rows, closedRows), new Date());
+      const cut = closedCut ? ` (CLOSED list read to ${CLOSED_LIST_MAX_PAGES * 100} rows only; more exist)` : '';
+      record('recently listed IPOs carry a listing price', verdict.pass, verdict.detail + cut);
     }
   }
 
