@@ -118,7 +118,7 @@ async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned:
       const before = num(cur[w.field]);
       const replacedSource = w.field === 'priceRangeMin' ? cur.minSource : cur.maxSource;
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-      const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page };
+      const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) };
       const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', fieldName: w.field, source: 'CHITTORGARH', confidence: DETAIL_CONFIDENCE,
         previousValue: before === null ? null : String(before), incomingValue: String(w.reference), dataLineage: lineage, updatedBy: deps.caller,

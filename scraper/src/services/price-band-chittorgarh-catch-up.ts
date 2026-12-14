@@ -93,7 +93,14 @@ export interface PriceBandInput {
   /** The daily job corrects again each run inside its window; the one-time tool freezes after one correction. */
   recorrect?: boolean;
 }
-export interface PriceDecision { field: PriceField; verdict: PriceVerdict; reason: string; reference: number | null }
+export interface PriceDecision {
+  field: PriceField;
+  verdict: PriceVerdict;
+  reason: string;
+  reference: number | null;
+  /** OD-197: this write restores a book-built band that was stored as one price; the lineage records it. */
+  restoresCollapsedBand?: true;
+}
 
 /**
  * Whether the detail page is worth reading for this row: an end is blank, a book-built band is stored
@@ -117,6 +124,36 @@ export function priceBandNeedRank(input: Pick<PriceBandInput, 'issueType' | 'lis
 
 const toolOf = (lineage: unknown) =>
   lineage && typeof lineage === 'object' && typeof (lineage as Record<string, unknown>).tool === 'string' ? (lineage as Record<string, string>).tool : '';
+
+/**
+ * OD-197 (owner, 2026-12-14): a book-built issue stored with floor equal to cap holds one price where a
+ * band belongs (a final prospectus prints one offer price, A35). When the page states a real band
+ * (floor below cap) that contains the stored price, the page band may restore the row whoever wrote the
+ * stored price. That exact case only: never a fixed-price issue, never a row whose two ends differ.
+ */
+export function isCollapsedBookBuiltBand(input: Pick<PriceBandInput, 'issueType' | 'min' | 'max'>, page: PageBand | null | undefined | 'FETCH_FAILED'): boolean {
+  if (!page || page === 'FETCH_FAILED' || page.kind !== 'BAND' || !(page.min < page.max)) return false;
+  if (input.issueType === 'FIXED_PRICE') return false;
+  const stored = input.min.stored;
+  if (stored === null || input.max.stored !== stored) return false;
+  return stored >= page.min && stored <= page.max;
+}
+
+/** One end of a collapsed book-built band (OD-197): the owner of the stored price no longer decides. */
+function decideCollapsedField(field: PriceField, f: PriceFieldInput, ref: number): PriceDecision {
+  const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
+  if (f.stored === ref) return say('NOOP_SAME', 'same price');
+  if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
+  if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
+  // A credible source that stated this end as something other than the collapsed price and other than
+  // the page's figure knows a third band; that is a disagreement for a person, not a restore.
+  const third = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref && Number(w.value) !== f.stored);
+  if (third) return say('KEEP_CREDIBLE_WITNESS', `${third.source} has stated ${String(third.value)} for this field; left for review`);
+  return {
+    ...say('WRITE', `book-built band stored as one price (${String(f.stored)}); restored from the band the page states (OD-197)`),
+    restoresCollapsedBand: true,
+  };
+}
 
 function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorrect = false): PriceDecision {
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
@@ -179,7 +216,9 @@ export function decidePriceBandCatchUp(input: PriceBandInput): PriceDecision[] {
     : null;
   if (bandProblem) return both('REVIEW_IMPLAUSIBLE', `${bandProblem}; left for review`).map((d, i) => ({ ...d, reference: i === 0 ? refMin : refMax }));
 
-  const out = [decideField('priceRangeMin', input.min, refMin, input.recorrect), decideField('priceRangeMax', input.max, refMax, input.recorrect)];
+  const out = isCollapsedBookBuiltBand(input, input.page)
+    ? [decideCollapsedField('priceRangeMin', input.min, refMin), decideCollapsedField('priceRangeMax', input.max, refMax)]
+    : [decideField('priceRangeMin', input.min, refMin, input.recorrect), decideField('priceRangeMax', input.max, refMax, input.recorrect)];
   if (!out.some(isWrite)) return out;
   // The band as it would stand after the writes must itself be a legal band: a kept end beside a
   // written end can otherwise leave floor above cap.
