@@ -141,7 +141,7 @@ function getPool(): Pool {
             // Env-driven so the Linux deploy's worst-case connection count (web
             // instances x pool + shared + calendar) can be capped under the
             // server's usable max_connections. See T-241 17-required-keys.md
-            // (POOL-SIZE P1) + 19-handoffs-m3.md H4. Defaults: DB_POOL_MAX=15,
+            // (POOL-SIZE P1) + 19-handoffs-m3.md H4. Defaults: DB_POOL_MAX=6 (A36, was 15),
             // DB_POOL_MIN=2 (was a hardcoded max:100/min:5 — 5x oversized for
             // this workload; see PR description for the arithmetic).
             max: poolMax,
