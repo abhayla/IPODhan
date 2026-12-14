@@ -40,5 +40,19 @@
     "prod": "off",
     "reason": "New fill-only lot size step (OD-201). Prod runs it OFF until the owner sets it on the server; staging runs it ON by the slot default.",
     "tracker": "A17"
+  },
+  {
+    "flag": "ENABLE_IDENTITY_TWIN_MERGE",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change after the staging proof (OD-209 identity twin merge, row E-A36g: first sweep plan and outcome lines read, zero reader-facing deletes); the release brief names it.",
+    "tracker": "E-A36g"
+  },
+  {
+    "flag": "ENABLE_OCR_LONE_LEG_HOLD",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change after the staging proof (OD-212 OCR lone-leg hold, row E-A16-rule2: one cycle log with kind ocr_lone_leg and a later fill, floor d_ocr_lone_leg_below_total read); the release brief names it.",
+    "tracker": "E-A16-rule2"
   }
 ]
