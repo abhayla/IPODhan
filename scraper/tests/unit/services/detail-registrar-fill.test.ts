@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { extractLotSizeFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
 import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml } from '../../../src/services/detail-registrar-fill';
 
 const base = { stored: null, held: false, otherSourceTracked: false, hasPageId: true, duplicatePageId: false } as const;
@@ -42,7 +45,7 @@ describe('A17 registrar fill decision', () => {
   });
 });
 
-const lotBase = { stored: null, held: false, otherSourceTracked: false, documentReceipt: false, hasPageId: true, duplicatePageId: false, priceRangeMax: 240, economicsViolated: false } as const;
+const lotBase = { stored: null, held: false, otherSourceTracked: false, documentReceipt: false, segment: 'SME', hasPageId: true, duplicatePageId: false, priceRangeMax: 240, economicsViolated: false } as const;
 // The key-details row exactly as the live page prints it (captured 14 Dec 2026, leap-india 94 Shares, farm-peace 2,000 Shares).
 const lotRow = (v: string) => `<tr><td><span class="text-end"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></td><td class="text-end"><span class="text-end">${v} Shares</span></td></tr>`;
 
@@ -55,6 +58,11 @@ describe('OD-201 lot size fill decision', () => {
     expect(decideLotFill({ ...lotBase, held: true, page: 94 })).toBe('KEEP_HELD');
     expect(decideLotFill({ ...lotBase, otherSourceTracked: true, page: 94 })).toBe('KEEP_OTHER_SOURCE');
     expect(decideLotFill({ ...lotBase, documentReceipt: true, page: 94 })).toBe('KEEP_DOCUMENT');
+  });
+  it('fills SME rows only: mainboard and no-segment rows are left to their ranked sources', () => {
+    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', page: 94 })).toBe('NOT_SME');
+    expect(decideLotFill({ ...lotBase, segment: null, page: 94 })).toBe('NOT_SME');
+    expect(isLotCandidate({ ...lotBase, segment: 'MAINBOARD' })).toBe(false);
   });
   it('needs a page id, an unshared page and a final band', () => {
     expect(decideLotFill({ ...lotBase, hasPageId: false, page: 94 })).toBe('NO_PAGE_ID');
@@ -91,5 +99,16 @@ describe('OD-201 anchored lot extractor', () => {
   it('refuses the placeholder 1 and an implausible lot', () => {
     expect(lotSizeFromDetailHtml(lotRow('1'))).toBeNull();
     expect(lotSizeFromDetailHtml(lotRow('9,999,999'))).toBeNull();
+  });
+});
+
+describe('OD-201 anchored extractor on captured live pages', () => {
+  const dir = fileURLToPath(new URL('../../fixtures/chittorgarh/', import.meta.url));
+  const names = ['chittorgarh-dove-soft-detail', 'chittorgarh-paluck-technologies-detail', 'chittorgarh-paramount-syntex-detail', 'chittorgarh-horizon-reclaim-india-detail', 'chittorgarh-kwick-forensic-solutions-detail', 'chittorgarh-runwal-enterprises-detail'];
+  it.each(names)('reads the same lot as the live detail extractor from %s', (n) => {
+    const html = readFileSync(`${dir}${n}.html`, 'utf8');
+    const expected = extractLotSizeFromDetailHtml(html);
+    expect(expected).toBeGreaterThan(1);
+    expect(lotSizeFromDetailHtml(html)).toBe(expected);
   });
 });

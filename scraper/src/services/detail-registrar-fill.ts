@@ -72,7 +72,7 @@ export function registrarFromDetailHtml(html: string): string | null {
   return sanitizeRegistrar(extractRegistrarFromDetailHtml(html));
 }
 
-export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'NO_BAND' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'LOT_ECONOMICS_REFUSED';
+export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NOT_SME' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'NO_BAND' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'LOT_ECONOMICS_REFUSED';
 
 export interface LotFillInput {
   stored: number | null;
@@ -80,6 +80,8 @@ export interface LotFillInput {
   otherSourceTracked: boolean;
   /** A document receipt for lot_size exists: the document (rank 1) owns the answer, a blank it left is its decision. */
   documentReceipt: boolean;
+  /** OD-201: only an SME row is filled (spec row 4 ranks CG third for the SME lot); mainboard and no-segment rows are not. */
+  segment: string | null;
   hasPageId: boolean;
   duplicatePageId: boolean;
   /** The settled band cap; the lot is only meaningful against it. */
@@ -95,6 +97,7 @@ export function decideLotFill(i: LotFillInput): LotVerdict {
   if (i.held) return 'KEEP_HELD';
   if (i.otherSourceTracked) return 'KEEP_OTHER_SOURCE';
   if (i.documentReceipt) return 'KEEP_DOCUMENT';
+  if (i.segment !== 'SME') return 'NOT_SME';
   if (!i.hasPageId) return 'NO_PAGE_ID';
   if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
   if (i.priceRangeMax === null || !(i.priceRangeMax > 0)) return 'NO_BAND';
@@ -173,7 +176,7 @@ const registrarInput = (row: RegistrarFillRow, duplicate: boolean, page: Registr
 const violates = (row: RegistrarFillRow, lot: number): boolean =>
   lotEconomicsViolation({ lotSize: lot, priceRangeMax: num(row.priceRangeMax), segment: row.segment, listingExchanges: row.listingExchanges, offeringType: 'IPO' }) !== null;
 const lotInput = (row: RegistrarFillRow, duplicate: boolean, page: LotFillInput['page']): LotFillInput => ({
-  stored: num(row.lotSize), held: locked(row) || row.lotProtected, otherSourceTracked: !!row.lotSource && row.lotSource !== 'CHITTORGARH', documentReceipt: row.lotReceipt,
+  stored: num(row.lotSize), held: locked(row) || row.lotProtected, otherSourceTracked: !!row.lotSource && row.lotSource !== 'CHITTORGARH', documentReceipt: row.lotReceipt, segment: row.segment,
   hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, priceRangeMax: num(row.priceRangeMax), page,
   economicsViolated: typeof page === 'number' ? violates(row, page) : false,
 });
@@ -242,7 +245,7 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
   const lotOn = deps.fillLotSize === true;
   const rows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
     AND i.status IN ('CLOSED', 'LISTED')
-    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND (i.lot_size IS NULL OR i.lot_size <= 0)))
+    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0)))
     ORDER BY i.slug`));
   // app-clock-ok: a lineage note of when the page was read, never ordered against a database time
   const readAt = new Date().toISOString();

@@ -94,15 +94,17 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
   });
 
   // Lot size (OD-201), behind the flag. slug -> [page id, status, segment, band cap, stored lot]
-  const LOTS: Record<string, [string, string, string, number | null, number | null]> = {
-    'lot17-refused': ['959101', 'LISTED', 'MAINBOARD', 240, null],      // 94 x 240 = 22,560 is outside 10k-15k: refused
-    'lot17-main': ['959102', 'LISTED', 'MAINBOARD', 140, null],    // 94 x 140 = 13,160 inside the window
-    'lot17-sme': ['959103', 'CLOSED', 'SME', 100, null],           // 2,000 x 100 = 200,000 >= 100,000
-    'lot17-stored': ['959104', 'LISTED', 'MAINBOARD', 140, 94],
-    'lot17-noband': ['959105', 'LISTED', 'MAINBOARD', null, null],
-    'lot17-doc': ['959106', 'LISTED', 'MAINBOARD', 140, null],
-    'lot17-nolot': ['959107', 'LISTED', 'MAINBOARD', 140, null],
-    'lot17-held': ['959108', 'LISTED', 'MAINBOARD', 140, null],
+  const LOTS: Record<string, [string, string, string | null, number | null, number | null]> = {
+    'lot17-refused': ['959101', 'LISTED', 'SME', 40, null],      // 94 x 40 = 3,760 is under the SME floor of 100,000: refused
+    'lot17-sme2': ['959102', 'LISTED', 'SME', 1500, null],       // 94 x 1,500 = 141,000: fills
+    'lot17-sme': ['959103', 'CLOSED', 'SME', 100, null],         // 2,000 x 100 = 200,000: fills
+    'lot17-stored': ['959104', 'LISTED', 'SME', 1500, 94],
+    'lot17-noband': ['959105', 'LISTED', 'SME', null, null],
+    'lot17-doc': ['959106', 'LISTED', 'SME', 1500, null],
+    'lot17-nolot': ['959107', 'LISTED', 'SME', 1500, null],
+    'lot17-held': ['959108', 'LISTED', 'SME', 1500, null],
+    'lot17-main': ['959109', 'LISTED', 'MAINBOARD', 140, null],  // mainboard: never read, never filled
+    'lot17-noseg': ['959110', 'LISTED', null, 140, null],        // no segment: never read, never filled
   };
   const lotPage = (id: string) => {
     if (id === '959107') return '<html>no lot printed</html>';
@@ -130,14 +132,16 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
 
   it('with the flag off no lot is read or written', async () => {
     const r = await runLot({ fillLotSize: false });
-    expect((await lots())['lot17-main']).toBeNull();
+    expect((await lots())['lot17-sme2']).toBeNull();
     expect(Object.keys(r.counts).some((k) => k.startsWith('lotSize:'))).toBe(false);
   });
 
   it('fills a blank lot that passes the economics window, with provenance, and keeps everything else', async () => {
     const r = await runLot();
     const now = await lots();
-    expect(now['lot17-main']).toBe(94);
+    expect(now['lot17-sme2']).toBe(94);
+    expect(now['lot17-main']).toBeNull();
+    expect(now['lot17-noseg']).toBeNull();
     expect(now['lot17-sme']).toBe(2000);
     expect(now['lot17-refused']).toBeNull();
     expect(now['lot17-stored']).toBe(94);
@@ -148,7 +152,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(r.counts['lotSize:NO_BAND']).toBeGreaterThanOrEqual(1);
     expect(r.counts).toMatchObject({ 'lotSize:FILL': 2, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
     const prov = await q(sql`SELECT f.source::text AS source, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
-      WHERE i.slug = 'lot17-main' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
+      WHERE i.slug = 'lot17-sme2' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
     expect(prov).toEqual([{ source: 'CHITTORGARH', od: 'OD-201' }]);
   });
 
