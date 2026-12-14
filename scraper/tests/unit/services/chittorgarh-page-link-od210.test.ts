@@ -32,6 +32,9 @@ describe('OD-210 link past an unwitnessed open date', () => {
     expect(plan([row({ status: 'OPEN' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
     expect(plan([row({ status: 'UPCOMING' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
   });
+  it('keeps OPEN_DATE_DIFFERS when the list page has no open date', () => {
+    expect(plan([row()], [page({ openDate: null })])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  });
   it('does not link a page another row owns', () => {
     expect(plan([row()], [page()], new Map([['2602', 'other']]))[0].verdict).toBe('PAGE_TAKEN');
   });

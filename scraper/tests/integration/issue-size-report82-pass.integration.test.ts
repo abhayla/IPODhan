@@ -68,6 +68,8 @@ describe.skipIf(!process.env.DATABASE_URL)('daily issue size pass (OD-187) on re
     expect(s['od187-own']).toBe(120);
     expect(s['od187-again']).toBe(110);
     expect(s['od187-untracked']).toBe(120);
+    const untracked = await q(sql`SELECT fs.source::text AS source FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od187-untracked' AND fs.field_name = 'issueSize'`);
+    expect(untracked[0]?.source).toBe('CHITTORGARH');
     for (const kept of ['od187-exchange', 'od187-document', 'od187-listed-new', 'od187-listed-old']) expect(s[kept]).toBe(100);
     const prov = await q(sql`SELECT fs.source::text AS source, fs.previous_value AS prev FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od187-own' AND fs.field_name = 'issueSize'`);
     expect(prov[0].source).toBe('CHITTORGARH');

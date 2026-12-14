@@ -59,7 +59,7 @@ export const OD210_STATUSES: readonly string[] = ['CLOSED', 'LISTED'];
 export function od210Page(row: StoredRow, named: readonly ReportPage[]): ReportPage | null {
   if (named.length !== 1 || row.openDateUnwitnessed !== true || !OD210_STATUSES.includes(row.status)) return null;
   const p = named[0];
-  return row.closeDate && p.closeDate && row.closeDate === p.closeDate ? p : null;
+  return p.openDate && row.closeDate && p.closeDate && row.closeDate === p.closeDate ? p : null;
 }
 
 export interface PageLinkDecision {
