@@ -60,7 +60,7 @@ function parseValue(key, v) {
     return m ? { tier: m[1].toLowerCase() } : { bad: v };
   }
   if (key === 'tracker row') {
-    const m = /^([A-Za-z]+\d+)\b/.exec(v);
+    const m = /^([A-Za-z0-9][A-Za-z0-9_-]*[A-Za-z0-9])\b/.exec(v);
     return m ? { row: m[1].toUpperCase() } : { bad: v };
   }
   if (key === 'design review') {
