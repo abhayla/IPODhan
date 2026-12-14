@@ -6,9 +6,10 @@
  * stored company name. It names each document the exact rule would refuse that the old rule passed,
  * with the stored name and the start of the cover, so a real cover refused for a spelling variant
  * is found offline. A document with no usable text layer is skipped by the live check too and is
- * counted as such. Writes nothing.
+ * counted as such. A purged file is re-fetched from its source URL only with --refetch-limit N (one GET
+ * per 1.5 s, PDFs only, size-capped, nothing stored). Writes nothing.
  *
- *   npx tsx scripts/replay-cover-name-check.ts [--max-mb 40] [--type PRICE_BAND_AD,RHP] [--limit 500]
+ *   npx tsx scripts/replay-cover-name-check.ts [--max-mb 40] [--type PRICE_BAND_AD,RHP] [--limit 500] [--refetch-limit 300]
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, configureUtcTimestampParsing } from '@ipodhan/shared';
@@ -33,24 +34,44 @@ interface DocRow {
   sha256: string;
   slug: string;
   company_name: string;
+  url: string | null;
+}
+
+const REFETCH_GAP_MS = 1500;
+const REFETCH_TIMEOUT_MS = 45_000;
+
+/** Read-only GET of a purged document's source URL, capped by size; null when it cannot be had. */
+async function refetchPdf(url: string, maxBytes: number): Promise<Buffer | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(REFETCH_TIMEOUT_MS), headers: { 'user-agent': 'Mozilla/5.0 (compatible; IPODhanReplay)' } });
+    if (!res.ok) return null;
+    const len = Number(res.headers.get('content-length') ?? 0);
+    if (len > maxBytes) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > maxBytes || buf.subarray(0, 5).toString() !== '%PDF-' ? null : buf;
+  } catch {
+    return null;
+  }
 }
 
 async function main(): Promise<void> {
   const maxBytes = Number(flag('--max-mb', '40')) * 1024 * 1024;
   const limit = Number(flag('--limit', '100000'));
+  const refetchLimit = Number(flag('--refetch-limit', '0'));
   const types = flag('--type', '').split(',').map((s) => s.trim()).filter(Boolean);
   const storeDir = getStoreDir();
   console.log(`replay-cover-name-check (read-only) storeDir=${storeDir} maxMb=${maxBytes / 1048576} types=${types.join(',') || 'all'}`);
 
   const rows = (
     await db.execute(sql`
-      SELECT d.id, d.ipo_id, d.type::text AS type, d.sha256, i.slug, i.company_name
+      SELECT d.id, d.ipo_id, d.type::text AS type, d.sha256, d.url, i.slug, i.company_name
         FROM documents d JOIN ipos i ON i.id = d.ipo_id
        WHERE d.is_active IS NOT FALSE AND d.sha256 IS NOT NULL
        ORDER BY i.slug, d.type`)
   ).rows as unknown as DocRow[];
 
-  const counts: Record<string, number> = { considered: 0, file_missing: 0, too_large: 0, no_text_layer: 0, extract_failed: 0 };
+  const counts: Record<string, number> = { considered: 0, file_missing: 0, too_large: 0, no_text_layer: 0, extract_failed: 0, refetched: 0, refetch_failed: 0 };
+  let refetchTried = 0;
   const verdicts: Record<CoverReplayVerdict, number> = { both_pass: 0, newly_refused: 0, both_refuse: 0, newly_passes: 0 };
   const flagged: string[] = [];
   const bothRefuse: string[] = [];
@@ -61,19 +82,27 @@ async function main(): Promise<void> {
     if (done >= limit) break;
     counts.considered++;
     const file = documentPath(r.ipo_id, r.type, r.sha256, storeDir);
-    let size: number;
+    let pdf: Buffer | null = null;
     try {
-      size = fs.statSync(file).size;
+      const size = fs.statSync(file).size;
+      if (size > maxBytes) {
+        counts.too_large++;
+        continue;
+      }
+      pdf = fs.readFileSync(file);
     } catch {
       counts.file_missing++;
-      continue;
-    }
-    if (size > maxBytes) {
-      counts.too_large++;
-      continue;
+      if (refetchTried < refetchLimit && r.url && /^https?:\/\//i.test(r.url)) {
+        refetchTried++;
+        await new Promise((res) => setTimeout(res, REFETCH_GAP_MS));
+        pdf = await refetchPdf(r.url, maxBytes);
+        if (pdf) counts.refetched++;
+        else counts.refetch_failed++;
+      }
+      if (!pdf) continue;
     }
     done++;
-    const cover = await extractCoverText(fs.readFileSync(file));
+    const cover = await extractCoverText(pdf);
     if (cover.usable === false) {
       counts[cover.reason]++;
       continue;
