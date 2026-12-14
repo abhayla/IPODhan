@@ -32,6 +32,8 @@ export const REPORT82_CONFIDENCE = BASE_SOURCE_CONFIDENCE.CHITTORGARH;
 export interface IssueTypeFillDeps {
   /** Resolve a report name to a stored IPO id. Returns null when it matches none. */
   resolveIpoId(companyName: string): Promise<string | null>;
+  /** Optional: the stored IPO whose Chittorgarh page id equals the report row's, only when exactly one does. Identity proof (B10). */
+  resolveByPageId?(pageId: string): string | null;
   /** The SAME fold the index was built with - used to detect report-side collisions. */
   foldKey(companyName: string): string;
   /** The stored row's open date as ISO yyyy-mm-dd, or null when we hold none. */
@@ -169,8 +171,11 @@ export async function fillIssueTypesFromReport(
       continue;
     }
     let ipoId: string | null = null;
+    let matchedByPageId = false;
     try {
-      ipoId = await deps.resolveIpoId(pair.companyName);
+      const byPage = pair.pageId && deps.resolveByPageId ? deps.resolveByPageId(pair.pageId) : null;
+      matchedByPageId = byPage !== null;
+      ipoId = byPage ?? await deps.resolveIpoId(pair.companyName);
     } catch (err) {
       summary.failed++;
       deps.logger?.warn({ companyName: pair.companyName, err }, 'issue-type fill: resolve failed');
@@ -208,7 +213,7 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
-    if (identity === 'unknown') {
+    if (identity === 'unknown' && !matchedByPageId) {
       summary.dateUnknown++;
       deps.logger?.warn(
         { ipoId, companyName: pair.companyName, reportOpenDate: pair.openDate ?? null, storedOpenDate: storedOpen ?? null },

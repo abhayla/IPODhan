@@ -251,6 +251,26 @@ describe('guards a Tier A review found missing', () => {
   });
 });
 
+describe('B10: a Chittorgarh page-id match proves identity when an open date is blank', () => {
+  it('writes when the report date is blank but the page id resolves to one stored IPO', async () => {
+    const d = deps({ resolveByPageId: vi.fn(() => 'ipo-1') });
+    const s = await fillIssueTypesFromReport([{ ...pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null), pageId: '3190' }], d);
+    expect(s.filled).toBe(1);
+    expect(s.dateUnknown).toBe(0);
+  });
+  it('still refuses a page-id match whose dates disagree', async () => {
+    const d = deps({ resolveByPageId: vi.fn(() => 'ipo-1'), storedOpenDate: vi.fn(async () => '2023-04-11') });
+    const s = await fillIssueTypesFromReport([{ ...pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18'), pageId: '3190' }], d);
+    expect(s.dateMismatch).toBe(1);
+    expect(s.filled).toBe(0);
+  });
+  it('falls back to the name (and refuses a blank date) when no stored page id matches', async () => {
+    const d = deps({ resolveByPageId: vi.fn(() => null) });
+    const s = await fillIssueTypesFromReport([{ ...pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null), pageId: '3190' }], d);
+    expect(s.dateUnknown).toBe(1);
+  });
+});
+
 describe('the identity row is created before the fill, and counted apart from it', () => {
   it('creates the row FIRST, then fills - 182 of 183 IPOs have no ipo_details row', async () => {
     const order: string[] = [];

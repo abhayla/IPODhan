@@ -99,6 +99,8 @@ export interface Report82IssueType {
   /** The company name as the report prints it, anchor markup stripped. */
   companyName: string;
   issueType: IssueType;
+  /** Chittorgarh page id from the row's own link (OD-85 CG_PAGE_ID), or null. Proves identity when the open date is blank (B10). */
+  pageId?: string | null;
   /**
    * The issue's OPEN DATE, ISO yyyy-mm-dd, from `~Issue_Open_Date`. Carried so
    * the caller can require it to agree with the stored row before writing.
@@ -156,7 +158,8 @@ export function collectIssueTypesFromReport(
     if (!companyName) continue;
     const issueType = issueTypeFromPricingMethod(record['Pricing Method'] as string);
     if (!issueType) continue;
-    out.push({ companyName, issueType, openDate: openDateFromRecord(record) });
+    const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(record['Company'] ?? ''))?.[1];
+    out.push({ companyName, issueType, pageId: chittorgarhPageId(href) ?? null, openDate: openDateFromRecord(record) });
   }
   return out;
 }
