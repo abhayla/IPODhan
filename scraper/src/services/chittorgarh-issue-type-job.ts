@@ -17,7 +17,7 @@
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
+import { foldListIdentity } from './list-name-fold.js';
 import {
   fetchReport82Merged,
   extractTextFromAnchor,
@@ -138,7 +138,7 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
     companyName: p.companyName.replace(/\s+IPO\s*$/i, ''),
   }));
   const candidates = await deps.loadCandidates();
-  const index = buildFoldedIndex(candidates, foldCompanyIdentity);
+  const index = buildFoldedIndex(candidates, foldListIdentity);
 
   const openDates = new Map(candidates.map((c) => [c.id, c.openDate ?? null]));
 
@@ -153,8 +153,8 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
       const ids = byPageId.get(pageId);
       return ids && ids.length === 1 ? ids[0] : null;
     },
-    resolveIpoId: async (companyName) => resolveByFoldedName(companyName, index, foldCompanyIdentity),
-    foldKey: foldCompanyIdentity,
+    resolveIpoId: async (companyName) => resolveByFoldedName(companyName, index, foldListIdentity),
+    foldKey: foldListIdentity,
     storedOpenDate: async (ipoId) => openDates.get(ipoId) ?? null,
     isWriteAllowed: deps.isWriteAllowed,
     ensureDetailsRow: (ipoId) => deps.ensureDetailsRow(ipoId, 'CHITTORGARH'),
