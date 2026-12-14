@@ -3,7 +3,7 @@ name: review-release-final-agent
 description: >
   Short independent check of the staging proofs right before a production deploy dispatch. Dispatch with the release branch, sha and release row.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: opus
+model: claude-opus-5-5
 color: orange
 version: "1.1.0"
 ---

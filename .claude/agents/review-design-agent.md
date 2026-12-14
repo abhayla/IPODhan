@@ -3,7 +3,7 @@ name: review-design-agent
 description: >
   Independent design review (tier 1 fixes) BEFORE any code: root cause, class, live-path plan, test plan. Dispatch with a row id and PR or branch only.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: fable
+model: claude-fable-5-2
 color: purple
 version: "1.1.0"
 ---
