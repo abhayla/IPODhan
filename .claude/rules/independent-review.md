@@ -111,7 +111,7 @@ not; S1 and S2 then run back to back and S2 is never skipped; the late D runs th
 
 ## Enforcement
 `.github/workflows/review-gate.yml` (row B26) runs on every non-draft PR with the `pull_request` trigger (row B27: `pull_request_target` runs never started in this repo): it checks out
-main into `gate/` and runs main's checker from there, never PR code; the PR's own copy of the YAML runs, so a PR that edits or deletes it is tier 1; a conflicting PR gets no run. It recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check
+main only (under `pull_request` the PR's code is never checked out) and runs its checker; the PR's own copy of the YAML runs, so a PR that edits or deletes it is tier 1; a conflicting PR gets no run. It recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check
 unless the PR body carries `Review tier:` (at least as strict as the computed tier; order 1, 2, exempt), and for
 tier 1 or 2 `Tracker row: <ID>` and `Diff review: PASS @ <sha>` (a prefix of the live head sha), and for tier 1
 also `Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>` with the same `<ID>`. An exempt PR
