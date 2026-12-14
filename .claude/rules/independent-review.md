@@ -18,7 +18,7 @@ reviewer. The work streams run on Sonnet; reviewers run on other models on purpo
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
 | S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
-| M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task) |
+| M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 **Tier 1 (D and P):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -60,7 +60,7 @@ Rows live at `issues/<ID>` in the tracker (slug `a9525931-8108-4ab2-adea-d312ef0
 `db_get`, copy the array (a missing or empty `reviews` is `[]`; an existing non-empty string becomes element 0), push
 your block, `db_write` merge with `ifVersion` plus `updated` and `updated_ts`; on a version conflict re-read and
 retry; never write an array shorter than the one you read. In the same step write ONE review-log record to
-collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>`: `{id, date (IST), stage, model, author_model, row, pr, sha,
+collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of existing ids with that prefix, from `db_list`; `db_get` the id first and increment if it exists): `{id, date (IST), stage, model, author_model, row, pr, sha,
 findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
 coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
@@ -88,7 +88,7 @@ IN only with Abhay's word on the row. S1 confirms an exempt PR's paths and lists
 
 ## R7 - Three-day test with a daily scorecard (owner, 2026-12-14 09:30 IST; first report Thu 17 Dec)
 The log records of R3 are the data. `real` per finding: the re-run on the new sha (R5) sets `yes` when the diff or
-plan changed because of it and `no` when it was wrong; whoever writes a `WAIVED:` line sets `no`; an abandoned plan
+plan changed because of it and `no` when it was wrong; whoever writes a `WAIVED:` line sets `waived` (counted separately, not as a false alarm); an abandoned plan
 sets `yes`; the red-team sets any `unknown` older than 48 h to `unresolved` and names it. `escaped` on a record is set
 by the red-team to `yes` when a defect found later on staging or production traces to that reviewed change
 (tracker rows citing the PR), else `no` after 3 days. Every morning the red-team posts a scorecard per review type for

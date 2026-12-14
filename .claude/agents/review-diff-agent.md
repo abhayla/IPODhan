@@ -3,7 +3,7 @@ name: review-diff-agent
 description: >
   Independent pre-merge diff check of a PR (bugs, tests, rule breaks, mobile proof, tier) before it is marked ready. Dispatch with a PR number and row id only.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-opus-5-5
+model: opus
 color: red
 version: "1.1.0"
 ---
