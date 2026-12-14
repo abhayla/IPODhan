@@ -25,7 +25,8 @@ import { sql } from 'drizzle-orm';
 import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
 import { openRepairDb, assertNoSchemaDrift, guardCacheInvalidation, createNoopRedisClient } from './lib/repair-tool.js';
-import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
+import { readReport82ForLinkCheck, unsafeSetForTool } from './lib/unsafe-link-for-tools.js';
+import { report82Years } from './repair-issue-size-from-report82.js';
 import { parseChittorgarhDate } from '../src/scrapers/chittorgarh-scraper.js';
 import { upsertIPO } from '../src/services/data-persister.js';
 import {
@@ -44,8 +45,6 @@ configureUtcTimestampParsing();
 const TOOL_NAME = 'reconcile-stuck-closed';
 const HIDDEN_BY = 'system:reconcile-stuck-closed';
 const HIDE_AUDIT_ACTION = 'IPO Hidden';
-const FISCAL_YEARS = [2024, 2025, 2026] as const;
-const CATEGORIES = ['mainboard', 'sme'] as const;
 const HREF = /<a\s+href="([^"]+)"/i;
 
 interface DbRow extends StuckClosedRow {
@@ -73,29 +72,24 @@ export function hideReason(v: StuckClosedVerdict): string | null {
   return null;
 }
 
-async function loadListRows(): Promise<ListRow[]> {
+/** In-run tripwire (OD-204): the classifier already turns an unsafe row into REVIEW, so reaching a LISTED write for one is a defect. */
+export function assertSafeToList(slug: string, unsafe: ReadonlySet<string>): void {
+  if (unsafe.has(slug)) throw new Error(`UNSAFE_LINK_WRITE: ${slug}`);
+}
+
+/** The list rows, built from the ONE report 82 read that also feeds the unsafe-link set (E1681, W4): two reads could disagree. */
+export function listRowsFromRecords(records: ReadonlyArray<Record<string, unknown>>): ListRow[] {
   const byPage = new Map<string, ListRow>();
-  for (const year of FISCAL_YEARS) {
-    for (const category of CATEGORIES) {
-      let rows: unknown[];
-      try {
-        rows = await fetchReport82CurrentYear(category, year);
-      } catch (e) {
-        throw new Error(`report 82 FY${year} ${category} failed: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      if (rows.length === 0) throw new Error(`report 82 FY${year} ${category} returned 0 rows; a missing bucket would turn real IPOs into orphans`);
-      for (const r of rows as Array<Record<string, string>>) {
-        const company = String(r.Company ?? '');
-        const verifierUrl = HREF.exec(company)?.[1] ?? null;
-        const entry: ListRow = {
-          companyName: company.replace(/<[^>]*>/g, '').trim(),
-          verifierUrl,
-          closeDate: parseChittorgarhDate(r['Closing Date'], r['~IssueCloseDate']) ?? null,
-          listingDate: parseChittorgarhDate(String(r['Listing Date'] ?? '').replace(/<.*/, ''), r['~ListingDate']) ?? null,
-        };
-        byPage.set(verifierUrl ?? `${entry.companyName}|${entry.closeDate}`, entry);
-      }
-    }
+  for (const r of records as Array<Record<string, string>>) {
+    const company = String(r.Company ?? '');
+    const verifierUrl = HREF.exec(company)?.[1] ?? null;
+    const entry: ListRow = {
+      companyName: company.replace(/<[^>]*>/g, '').trim(),
+      verifierUrl,
+      closeDate: parseChittorgarhDate(r['Closing Date'], r['~IssueCloseDate']) ?? null,
+      listingDate: parseChittorgarhDate(String(r['Listing Date'] ?? '').replace(/<.*/, ''), r['~ListingDate']) ?? null,
+    };
+    byPage.set(verifierUrl ?? `${entry.companyName}|${entry.closeDate}`, entry);
   }
   return [...byPage.values()];
 }
@@ -209,7 +203,9 @@ async function main() {
   }
 
   const rows = await loadStuckRows();
-  const list = await loadListRows();
+  const records = await readReport82ForLinkCheck(report82Years());
+  const list = listRowsFromRecords(records);
+  const unsafe = await unsafeSetForTool(db as never, records, TOOL_NAME);
   const earliestClose = list.map((l) => l.closeDate).filter((d): d is string => !!d).sort()[0] ?? null;
   const today = istToday();
   console.log(`db=${dbName} stuck rows=${rows.length} list rows=${list.length} (earliest close ${earliestClose}) today(IST)=${today}`);
@@ -217,9 +213,10 @@ async function main() {
 
   const counts: Record<string, number> = {};
   let failed = 0;
+  let unsafeLinkWrites = 0;
   for (const row of rows) {
     let verdict: StuckClosedVerdict = listCoversRow(row, earliestClose)
-      ? classifyStuckClosed(row, list, today)
+      ? classifyStuckClosed(row, list, today, unsafe)
       : { kind: 'REVIEW', reason: `close date ${row.closeDate} is before the fetched list starts (${earliestClose})` };
     // A row already LISTED but missing its date (staging 2026-12-12: the status write landed, the date
     // did not) is only ever completed; it is never hidden as an orphan or duplicate.
@@ -231,6 +228,13 @@ async function main() {
     if (!APPLY) continue;
     try {
       if (verdict.kind === 'LISTED') {
+        try {
+          assertSafeToList(row.slug, unsafe);
+        } catch (e) {
+          unsafeLinkWrites++;
+          logger.error({ slug: row.slug }, `${TOOL_NAME} UNSAFE_LINK_WRITE: refused a LISTED write for a row whose stored page fails the link check`);
+          throw e;
+        }
         await applyListed(row, verdict.listingDate, dbName);
         // The consolidation door can accept the status and still not store the date (staging 2026-12-12:
         // western-overseas, shipwaves). The date is the Chittorgarh list's own value, so complete it here.
@@ -247,7 +251,7 @@ async function main() {
       logger.error({ slug: row.slug, error: e instanceof Error ? e.message : String(e) }, `${TOOL_NAME} row failed`);
     }
   }
-  console.log(`verdicts: ${JSON.stringify(counts)}${APPLY ? ` failed=${failed}` : ' (dry run, nothing written)'}`);
+  console.log(`verdicts: ${JSON.stringify(counts)}${APPLY ? ` failed=${failed} unsafeLinkWrites=${unsafeLinkWrites}` : ' (dry run, nothing written)'}`);
   process.exit(failed > 0 ? 2 : 0);
 }
 
