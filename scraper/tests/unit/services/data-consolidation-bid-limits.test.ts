@@ -4,17 +4,7 @@ import type { FieldSourcesRepository, DataConflictsRepository } from '@ipodhan/s
 
 /**
  * E3b (OD-212): the REAL consolidateField decides the two bid-limit fields: a document (written as source DRHP)
- * beats a stored NSE value, a stored ADMIN value is kept, an out-of-range number is refused. Same harness as the
- * item 4 gate test below.
- *
- * Item 4 (OD-21) — the gate inside the REAL `consolidateField`, not a
- * re-implementation of the rule engine.
- *
- * The load-bearing assertion in this file is NOT "a bad value is dropped"
- * (the pure evaluator's own test covers the rules). It is that a bad value is
- * dropped ON ITS OWN: one failing field must not take the four good fields on
- * the same document with it, and a field no rule was ever written to judge
- * must be KEPT, not blanked.
+ * beats a stored NSE value, a stored ADMIN value is kept, an out-of-range number is refused.
  */
 
 vi.mock('../../../src/config/feature-flags.js', () => ({
