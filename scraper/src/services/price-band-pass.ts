@@ -21,6 +21,7 @@ import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/sh
 import logger from '../utils/logger.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
 import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
+import { requireSkipSlugs } from './unsafe-link-slugs.js';
 import {
   PRICE_BAND_CATCH_UP_TOOL, collectListPriceByPageId, decidePriceBandCatchUp, extractPriceBandFromDetailHtml, isPriceBandCandidate, priceBandNeedRank,
   type PageBand, type PriceBandInput, type PriceDecision,
@@ -53,6 +54,8 @@ export interface PriceBandPassDeps {
   today: string;
   caller: string;
   includeListed: boolean;
+  /** E1674: rows whose stored link failed the link check are not read or written. Required: a missing set throws. */
+  skipSlugs: ReadonlySet<string>;
   /** Reads one Chittorgarh detail page (url -> html). Injected so tests need no network. */
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between page reads; tests pass 0. */
@@ -142,6 +145,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The whole pass: decide every in-window row (reading the pages of candidates), then (when `apply`) write. */
 export async function runPriceBandPass(deps: PriceBandPassDeps): Promise<PriceBandPassResult> {
+  const skipSlugs = requireSkipSlugs(deps.skipSlugs, 'price band pass');
   const prices = collectListPriceByPageId(deps.records, (href) => chittorgarhPageIdOf(href ?? null));
   if (prices.size === 0) throw new Error('report 82 gave no usable row; refusing to judge any IPO against an empty list');
   const pageIdCount = new Map<string, number>();
@@ -173,6 +177,7 @@ export async function runPriceBandPass(deps: PriceBandPassDeps): Promise<PriceBa
   });
   let consecutiveFailures = 0;
   for (const row of ordered) {
+    if (skipSlugs.has(row.slug)) { out.counts.SKIPPED_UNSAFE_LINK = (out.counts.SKIPPED_UNSAFE_LINK ?? 0) + 1; continue; }
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const listPrice = pageId ? prices.get(pageId) ?? null : null;
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;
