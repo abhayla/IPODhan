@@ -89,6 +89,13 @@ describe('fetchReport82Merged', () => {
     const { fetchPage } = fakeReport({ 2027: [[row('n', '2027-01-04')]] });
     const out = await fetchReport82Merged(new Date('2027-01-06T10:00:00Z'), fetchPage);
     expect(out.reportTableData).toHaveLength(1);
+    expect((out as { priorYearsFailed?: number[] }).priorYearsFailed).toEqual([2026]);
+  });
+
+  it('names no failed year when every read worked', async () => {
+    const { fetchPage } = fakeReport({ 2027: [[row('n', '2027-01-04')]], 2026: [[row('o', '2026-12-30')], []] });
+    const out = await fetchReport82Merged(new Date('2027-01-06T10:00:00Z'), fetchPage);
+    expect((out as { priorYearsFailed?: number[] }).priorYearsFailed).toBeUndefined();
   });
 
   it('returns a current-year error untouched, never hidden behind prior-year rows', async () => {

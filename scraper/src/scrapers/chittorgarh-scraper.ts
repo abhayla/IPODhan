@@ -77,6 +77,8 @@ interface ChittorgarhAPIResponse {
   msg: number;
   sSearchWhere: string;
   reportTableData: ChittorgarhAPIRecord[];
+  /** Prior years whose read failed in fetchReport82Merged; the rows are then the current year only. */
+  priorYearsFailed?: number[];
 }
 
 interface ChittorgarhAPIRecord {
@@ -473,6 +475,7 @@ export async function fetchReport82Merged(
   };
   (head.reportTableData ?? []).forEach(take);
   const istDay = new Date(now.getTime() + 5.5 * 3600000).toISOString().slice(0, 10);
+  const priorYearsFailed: number[] = [];
   for (const year of priorYears) {
     try {
       let walk: Promise<ChittorgarhAPIRecord[]>;
@@ -486,13 +489,14 @@ export async function fetchReport82Merged(
       }
       (await walk).forEach(take);
     } catch (err) {
+      priorYearsFailed.push(year);
       logger.error({ year, cause: err instanceof Error ? err.message : String(err) },
         'Chittorgarh report 82: prior-year read failed - continuing with the current year only');
     }
   }
   logger.info({ currentYear, priorYears, currentRows: head.reportTableData?.length ?? 0, mergedRows: rows.length },
     'Chittorgarh report 82 read across the year boundary');
-  return { ...head, reportTableData: rows };
+  return { ...head, reportTableData: rows, ...(priorYearsFailed.length ? { priorYearsFailed } : {}) };
 }
 
 /**
