@@ -963,7 +963,7 @@ async function checkD_loneLegExceedsTotal() {
     notify(
       'd_lone_leg_exceeds_total', 'P2', r.slug,
       `a lone fresh/OFS leg is larger than the whole issue: ${r.companyName}`,
-      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair tool follows in A16 PR 2)`
+      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair: repair-lone-leg.yml, dry run first)`
     );
   }
   record('d_lone_leg_exceeds_total', 'no ipo_details row holds a lone fresh or OFS leg larger than ipos.issue_size x 1.005',
