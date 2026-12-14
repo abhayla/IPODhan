@@ -2218,6 +2218,14 @@ stage_promotion_prereqs() {
     return 0
   fi
   log "Row-key promotion $PROMOTION_TAG is pending on slot '$SLOT' - staged upgrade (migrate to the step before it, backfill keys, then the real migrate)"
+  # B16: no deploy step deletes or drops anything without a database dump first. Taken before stage 1
+  # (which can drop columns, e.g. 20260918201752) and so before every dedupe delete below. This function
+  # only reaches here while the promotion is pending, so later deploys do not pay for it.
+  log "Database dump before any stage-1 migrate or delete"
+  if ! run_with_env_file "$WEB_ENV_FILE" bash "$RELEASE_DIR/scripts/deploy/dump-before-delete.sh" "$ROOT/shared/db-dumps/$SLOT" "$RELEASE_NAME"; then
+    echo "FATAL: no usable database dump, so the staged upgrade did not start; the database is unchanged (see the REFUSED line above)." >&2
+    return 1
+  fi
   local staged_dir kept
   staged_dir="$(mktemp -d "${TMPDIR:-/tmp}/ipodhan-staged-migrations.XXXXXX")" || return 1
   rmdir "$staged_dir"
