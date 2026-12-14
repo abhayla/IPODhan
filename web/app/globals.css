@@ -61,7 +61,7 @@
 
   /* Primary - Zerodha-family blue #387ED1 (UI-SPEC-REFERENCE-PARITY G1, owner
      reverse-solutioning 2026-07-02). THE one accent: links, buttons, active states. */
-  --primary: oklch(0.585 0.128 254); /* #387ED1 */
+  --primary: oklch(0.55 0.128 254); /* #3673BA, 4.87:1 on white (was #407EC6 at 4.2:1, failed WCAG AA for text) */
   --primary-foreground: oklch(1 0 0);
 
   /* Secondary - neutral (spec G5: secondary buttons are white + border) */
@@ -79,7 +79,7 @@
   --danger-text: oklch(0.52 0.22 27); /* Darker for text: #b91c1c, 5.1:1 contrast */
 
   /* Accent - same blue family as primary (G1: ONE accent) */
-  --accent: oklch(0.585 0.128 254); /* #387ED1 */
+  --accent: oklch(0.55 0.128 254); /* #3673BA, same as primary */
   --accent-foreground: oklch(1 0 0);
   --accent-text: oklch(0.50 0.128 254); /* darker for text contrast */
 
@@ -105,7 +105,7 @@
   /* Sidebar */
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.27 0.02 264);
-  --sidebar-primary: oklch(0.585 0.128 254);
+  --sidebar-primary: oklch(0.55 0.128 254);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.965 0.002 255);
   --sidebar-accent-foreground: oklch(0.27 0.02 264);
