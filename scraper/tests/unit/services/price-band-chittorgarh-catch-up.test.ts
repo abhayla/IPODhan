@@ -7,6 +7,7 @@ import {
   collectListPriceByPageId,
   decidePriceBandCatchUp,
   extractPriceBandFromDetailHtml,
+  isCollapsedBookBuiltBand,
   isPriceBandCandidate,
   priceBandNeedRank,
   type PriceBandInput,
@@ -77,12 +78,14 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
       [{ source: 'MONEYCONTROL' }, 'KEEP_OTHER_SOURCE'],
       [{ source: null }, 'KEEP_UNTRACKED'],
       [{ held: true }, 'KEEP_HELD'],
-      [{ witnesses: [{ source: 'BSE', value: 227, outcome: 'ANSWERED' }] }, 'KEEP_CREDIBLE_WITNESS'],
-      [{ witnesses: [{ source: 'DOC', value: 227, outcome: 'SUPPLIED', docType: 'RHP' }] }, 'KEEP_CREDIBLE_WITNESS'],
+      [{ witnesses: [{ source: 'BSE', value: 235, outcome: 'ANSWERED' }] }, 'KEEP_CREDIBLE_WITNESS'],
+      [{ witnesses: [{ source: 'DOC', value: 235, outcome: 'SUPPLIED', docType: 'RHP' }] }, 'KEEP_CREDIBLE_WITNESS'],
       [{ lineage: { tool: PRICE_BAND_CATCH_UP_TOOL } }, 'ALREADY_CAUGHT_UP'],
     ];
+    // A stored band with two different ends (227 to 235): the owner of each end decides. A band stored
+    // as one price is OD-197's case and is tested below.
     for (const [over, verdict] of cases) {
-      expect(decidePriceBandCatchUp(input({ max: own(227, over) }))[1].verdict, verdict).toBe(verdict);
+      expect(decidePriceBandCatchUp(input({ max: own(235, over) }))[1].verdict, verdict).toBe(verdict);
     }
   });
   it('a witness that answered nothing is not a credible witness', () => {
@@ -171,5 +174,62 @@ describe('daily job inputs (OD-187)', () => {
     expect(priceBandNeedRank(input({ min: own(null), max: own(null) }))).toBe(0);
     expect(priceBandNeedRank(input({ min: own(227), max: own(227) }))).toBe(1);
     expect(priceBandNeedRank(input({ min: own(227), max: own(230), listPrice: 239 }))).toBe(2);
+  });
+});
+
+describe('OD-197: a book-built band stored as one price is restored from the page band (A35)', () => {
+  const doc = (stored: number, over: Partial<PriceFieldInput> = {}): PriceFieldInput => own(stored, { source: 'DRHP', ...over });
+  const mehta = (over: Partial<PriceBandInput> = {}): PriceBandInput =>
+    input({ listPrice: 240, min: doc(240), max: doc(240), page: { kind: 'BAND', min: 225, max: 240 }, ...over });
+
+  it('restores the floor a prospectus overwrote with its one offer price (Mehta Hitech 240/240, page 225 to 240)', () => {
+    const out = decidePriceBandCatchUp(mehta());
+    expect(out.map((d) => `${d.field}:${d.verdict}:${d.reference}`)).toEqual(['priceRangeMin:WRITE:225', 'priceRangeMax:NOOP_SAME:240']);
+    expect(out[0].restoresCollapsedBand).toBe(true);
+    expect(out[0].reason).toMatch(/OD-197/);
+  });
+
+  it('restores whoever wrote the one price: an exchange, no recorded writer, another source', () => {
+    for (const source of ['NSE', 'BSE', null, 'MONEYCONTROL']) {
+      expect(verdicts(mehta({ min: doc(240, { source }), max: doc(240, { source }) }))[0]).toBe('priceRangeMin:WRITE:225');
+    }
+  });
+
+  it('restores both ends when the one price sits inside the band, and with no stored issue type', () => {
+    expect(verdicts(mehta({ issueType: null, min: doc(230), max: doc(230) }))).toEqual(['priceRangeMin:WRITE:225', 'priceRangeMax:WRITE:240']);
+  });
+
+  it('keeps an admin value, a held field and a locked IPO', () => {
+    expect(verdicts(mehta({ min: doc(240, { source: 'ADMIN' }) }))[0]).toBe('priceRangeMin:KEEP_ADMIN:225');
+    expect(verdicts(mehta({ min: doc(240, { held: true }) }))[0]).toBe('priceRangeMin:KEEP_HELD:225');
+  });
+
+  it('is not used for a fixed-price issue, a stored band with two different ends, or a price outside the page band', () => {
+    expect(isCollapsedBookBuiltBand(mehta({ issueType: 'FIXED_PRICE' }), { kind: 'BAND', min: 225, max: 240 })).toBe(false);
+    expect(isCollapsedBookBuiltBand(mehta({ min: doc(228) }), { kind: 'BAND', min: 225, max: 240 })).toBe(false);
+    expect(isCollapsedBookBuiltBand(mehta({ min: doc(300), max: doc(300) }), { kind: 'BAND', min: 225, max: 240 })).toBe(false);
+    expect(isCollapsedBookBuiltBand(mehta(), { kind: 'SINGLE', price: 240 })).toBe(false);
+    expect(isCollapsedBookBuiltBand(mehta(), { kind: 'BAND', min: 240, max: 240 })).toBe(false);
+    // The ordinary rule still decides those rows: a document's two-ended band is kept.
+    expect(verdicts(mehta({ listPrice: 250, min: doc(228) }))[0]).toBe('priceRangeMin:KEEP_DOCUMENT:225');
+    expect(verdicts(mehta({ min: doc(300), max: doc(300) }))[0]).toBe('priceRangeMin:KEEP_DOCUMENT:225');
+  });
+
+  it('writes the free end when the other end is held but already right, and nothing when a kept end would leave a mixed band', () => {
+    expect(verdicts(mehta({ max: doc(240, { held: true }) }))).toEqual(['priceRangeMin:WRITE:225', 'priceRangeMax:NOOP_SAME:240']);
+    const mixed = decidePriceBandCatchUp(mehta({ min: doc(230), max: doc(230, { held: true }) }));
+    expect(mixed.map((d) => d.verdict)).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_HELD']);
+  });
+
+  it('restores again a row the pass already wrote once (no write-once freeze for this case)', () => {
+    const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL };
+    expect(verdicts(mehta({ min: doc(240, { lineage }), max: doc(240, { lineage }) }))[0]).toBe('priceRangeMin:WRITE:225');
+  });
+
+  it('leaves the row for review when a credible source has stated a third floor', () => {
+    const witnesses = [{ source: 'NSE', value: 228 }];
+    expect(verdicts(mehta({ min: doc(240, { witnesses }) }))[0]).toBe('priceRangeMin:KEEP_CREDIBLE_WITNESS:225');
+    // The witness that repeats the collapsed price is the collapse itself, not a third opinion.
+    expect(verdicts(mehta({ min: doc(240, { witnesses: [{ source: 'DOC', value: 240 }] }) }))[0]).toBe('priceRangeMin:WRITE:225');
   });
 });

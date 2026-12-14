@@ -24,13 +24,15 @@ const FIXTURES: Record<string, Fx> = {
   'od184-collapsed': { pageId: '948401', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
   'od184-fixed': { pageId: '948402', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: FIXED_PAGE },
   'od184-single-bb': { pageId: '948403', min: null, max: null, source: null, issueType: 'BOOK_BUILDING', list: '203.00', page: FIXED_PAGE },
-  'od184-exchange': { pageId: '948404', min: 227, max: 227, source: 'BSE', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  'od184-exchange': { pageId: '948404', min: 227, max: 235, source: 'BSE', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
   'od184-held': { pageId: '948405', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
   'od184-locked': { pageId: '948406', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: FIXED_PAGE },
-  // Labelled CHITTORGARH, but BSE stated the same price while the issue was live.
-  'od184-confirmed': { pageId: '948407', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  // OD-197: a book-built band an exchange left as one price is restored from the page band.
+  'od184-exchange-one-price': { pageId: '948412', min: 227, max: 227, source: 'BSE', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  // Labelled CHITTORGARH, but BSE stated the same cap while the issue was live.
+  'od184-confirmed': { pageId: '948407', min: 227, max: 235, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
   // Labelled CHITTORGARH, but the IPO's own document stated the same cap (witness code DOC).
-  'od184-document': { pageId: '948410', min: 227, max: 227, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
+  'od184-document': { pageId: '948410', min: 227, max: 235, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: BAND_PAGE },
   // A blank cap an admin owns (ADMIN provenance row, no protection row).
   'od184-admin-blank': { pageId: '948411', min: 203, max: null, source: 'ADMIN', issueType: 'FIXED_PRICE', list: '203.00', page: FIXED_PAGE },
   'od184-no-page': { pageId: '948408', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: null },
@@ -87,11 +89,11 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
       if (slug === 'od184-held') await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'priceRangeMax', ${id}, true)`);
       if (slug === 'od184-locked') await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${id}`);
       if (slug === 'od184-confirmed') {
-        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 227, source: 'BSE', outcome: 'SUPPLIED' }])}::jsonb
+        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 235, source: 'BSE', outcome: 'SUPPLIED' }])}::jsonb
           WHERE ipo_id = ${id} AND table_name = 'ipos' AND field_name = 'priceRangeMax'`);
       }
       if (slug === 'od184-document') {
-        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 227, source: 'DOC', outcome: 'SUPPLIED', docType: 'RHP' }])}::jsonb
+        await q(sql`UPDATE field_sources SET witnesses = ${JSON.stringify([{ at: '2026-08-18T05:00:00Z', value: 235, source: 'DOC', outcome: 'SUPPLIED', docType: 'RHP' }])}::jsonb
           WHERE ipo_id = ${id} AND table_name = 'ipos' AND field_name = 'priceRangeMax'`);
       }
       if (f.page) fs.copyFileSync(path.join(PAGES, `${f.page}.html`), path.join(pagesDir, `${f.pageId}.html`));
@@ -116,23 +118,28 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
       'SINGLE_PRICE_BOOK_BUILT od184-single-bb', 'KEEP_EXCHANGE           od184-exchange [LISTED] priceRangeMax', 'KEEP_HELD               od184-held [LISTED] priceRangeMax',
       'KEEP_HELD               od184-locked', 'KEEP_CREDIBLE_WITNESS   od184-confirmed [LISTED] priceRangeMax', 'FETCH_FAILED            od184-no-page',
       'KEEP_CREDIBLE_WITNESS   od184-document [LISTED] priceRangeMax', 'KEEP_ADMIN              od184-admin-blank [LISTED] priceRangeMax',
+      'WRITE                   od184-exchange-one-price [LISTED] priceRangeMax stored 227 (BSE) page 239',
     ]) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od184-agrees [');
-    expect(r.out).toContain('detail pages read 10;');
+    expect(r.out).toContain('detail pages read 11;');
     expect(await snapshot()).toEqual(before);
   });
 
-  it("apply corrects Chittorgarh's own cap and fills the fixed-price blank; every other row is untouched; a second run writes nothing", async () => {
+  it("apply corrects Chittorgarh's own cap, restores the exchange's one-price band (OD-197) and fills the fixed-price blank; every other row is untouched; a second run writes nothing", async () => {
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('IPOs written 2;');
+    expect(r.out).toContain('IPOs written 3;');
     const after = await snapshot();
     expect(after['od184-collapsed']).toMatchObject({ min: 227, max: 239, status: 'LISTED', prov: 'priceRangeMax:CHITTORGARH:CHITTORGARH:227,priceRangeMin:CHITTORGARH:-:-' });
     expect(after['od184-fixed']).toMatchObject({ min: 203, max: 203, prov: 'priceRangeMax:CHITTORGARH:-:-,priceRangeMin:CHITTORGARH:-:-' });
-    for (const slug of Object.keys(FIXTURES).filter((s) => s !== 'od184-collapsed' && s !== 'od184-fixed')) expect(after[slug], slug).toEqual(before[slug]);
+    expect(after['od184-exchange-one-price']).toMatchObject({ min: 227, max: 239, prov: 'priceRangeMax:CHITTORGARH:BSE:227,priceRangeMin:BSE:-:-' });
+    const rule = await q(sql`SELECT fs.data_lineage->>'rule' AS rule FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od184-exchange-one-price' AND fs.field_name = 'priceRangeMax'`);
+    expect(rule[0].rule).toBe('OD-197');
+    const WRITTEN = ['od184-collapsed', 'od184-fixed', 'od184-exchange-one-price'];
+    for (const slug of Object.keys(FIXTURES).filter((s) => !WRITTEN.includes(s))) expect(after[slug], slug).toEqual(before[slug]);
 
     const again = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(again.code, again.out).toBe(0);

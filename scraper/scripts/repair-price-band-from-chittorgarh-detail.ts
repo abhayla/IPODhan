@@ -175,7 +175,7 @@ export async function applyRow(
         source: 'CHITTORGARH',
         confidence: DETAIL_CONFIDENCE,
         previousValue: before === null ? null : String(before),
-        dataLineage: { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page },
+        dataLineage: { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) },
         updatedBy: TOOL,
       });
       if (upserted.changes.length === 0) throw new Error(`provenance row of ${row.slug} ${w.field} was not updated; nothing written`);

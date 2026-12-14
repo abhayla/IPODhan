@@ -15,7 +15,9 @@ const FIXTURES: Record<string, Fx> = {
   'od184-blank': ['958401', 'CLOSED', null, null, null, null, null],
   'od184-own': ['958402', 'CLOSED', null, 100, 100, 'CHITTORGARH', null],
   'od184-again': ['958403', 'CLOSED', null, 90, 95, 'CHITTORGARH', TOOL],
-  'od184-exchange': ['958404', 'CLOSED', null, 100, 100, 'NSE', null],
+  'od184-exchange': ['958404', 'CLOSED', null, 100, 104, 'NSE', null],
+  // OD-197: a band an exchange left as one price is restored from the page band.
+  'od184-exchange-one-price': ['958407', 'CLOSED', null, 100, 100, 'NSE', null],
   'od184-listed-new': ['958405', 'LISTED', '2026-12-01', 100, 100, 'CHITTORGARH', null],
   'od184-listed-old': ['958406', 'LISTED', '2026-10-01', 100, 100, 'CHITTORGARH', null],
 };
@@ -56,18 +58,19 @@ describe.skipIf(!process.env.DATABASE_URL)('daily price band pass (OD-187) on re
 
   it('stops reading after three failed page reads in a row, writes nothing and counts the rest as unread', async () => {
     const r = await run({ apply: true, fetchDetailHtml: async () => { throw new Error('HTTP 403'); } });
-    expect(r).toMatchObject({ written: 0, fetchFailed: 3, fetchAborted: true, unreadCandidates: 1, pagesRead: 3 });
+    expect(r).toMatchObject({ written: 0, fetchFailed: 3, fetchAborted: true, unreadCandidates: 2, pagesRead: 3 });
     expect((await band())['od184-blank']).toEqual([null, null]);
   });
 
-  it('fills a blank, replaces Chittorgarh own figures again on a later day, keeps an exchange value', async () => {
+  it('fills a blank, replaces Chittorgarh own figures again on a later day, keeps an exchange band, restores an exchange one-price band (OD-197)', async () => {
     const r = await run();
-    expect(r.writtenSlugs.sort()).toEqual(['od184-again', 'od184-blank', 'od184-own']);
+    expect(r.writtenSlugs.sort()).toEqual(['od184-again', 'od184-blank', 'od184-exchange-one-price', 'od184-own']);
     const b = await band();
     expect(b['od184-blank']).toEqual([100, 105]);
     expect(b['od184-own']).toEqual([100, 105]);
     expect(b['od184-again']).toEqual([100, 105]);
-    expect(b['od184-exchange']).toEqual([100, 100]);
+    expect(b['od184-exchange']).toEqual([100, 104]);
+    expect(b['od184-exchange-one-price']).toEqual([100, 105]);
     for (const kept of ['od184-listed-new', 'od184-listed-old']) expect(b[kept]).toEqual([100, 100]);
     const prov = await q(sql`SELECT fs.source::text AS source, fs.previous_value AS prev FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od184-own' AND fs.field_name = 'priceRangeMax'`);
     expect(prov[0].source).toBe('CHITTORGARH');
