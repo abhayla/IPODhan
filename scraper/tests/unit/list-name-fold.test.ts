@@ -11,6 +11,12 @@ describe('foldListIdentity (trailing brand alias on the list name)', () => {
     expect(foldCompanyIdentity(listName)).not.toBe(foldCompanyIdentity(stored));
     expect(foldListIdentity(listName)).toBe(foldListIdentity(stored));
   });
+  it('does not break a bracket that is part of the legal name (list leaves out Ltd, stored keeps it)', () => {
+    const list = 'Amir Chand Jagdish Kumar (Exports)';
+    const stored = 'Amir Chand Jagdish Kumar (Exports) Ltd.';
+    expect(foldCompanyIdentity(list)).toBe(foldCompanyIdentity(stored));
+    expect(foldListIdentity(list)).toBe(foldListIdentity(stored));
+  });
   it('keeps a mid-name bracket and distinct companies apart', () => {
     expect(foldListIdentity('Shree Balaji (Mala) Textiles')).toBe(foldCompanyIdentity('Shree Balaji (Mala) Textiles'));
     expect(foldListIdentity('Alpha Foods (Beta)')).not.toBe(foldListIdentity('Gamma Foods'));

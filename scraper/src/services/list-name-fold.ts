@@ -11,9 +11,12 @@
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 
 const TRAILING_BRACKET = /\s*\([^()]*\)\s*$/;
+// The list leaves out "Ltd", the stored name keeps it. Taking it off first makes "last bracket" mean the same on both
+// sides, so a bracket that is part of the legal name ("Amir Chand Jagdish Kumar (Exports) Ltd.") is dropped on both or neither.
+const TRAILING_FORM = /(?:\s+|^)(?:private\s+|pvt\.?\s+)?(?:limited|ltd\.?)\s*$/i;
 
 export function foldListIdentity(name: string | null | undefined): string {
   const raw = String(name ?? '');
-  const stripped = foldCompanyIdentity(raw.replace(TRAILING_BRACKET, ''));
+  const stripped = foldCompanyIdentity(raw.replace(TRAILING_FORM, '').replace(TRAILING_BRACKET, ''));
   return stripped || foldCompanyIdentity(raw);
 }
