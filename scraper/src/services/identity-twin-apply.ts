@@ -15,10 +15,43 @@ export interface TwinMergeRepo {
   ): Promise<unknown>;
 }
 
+/**
+ * Child tables whose rows the merge deletes with the dropped row and that carry nothing a reader sees
+ * (provenance, plans, logs, derived scores, the dropped row's own details row). Any OTHER table the
+ * dry run lists under toDelete with a count above 0 (subscriptions, listing_performance, financial_data,
+ * documents ...) makes the pair a HOLD: a merge never takes reader-facing data off the page (OD-207).
+ * Fail closed: an unknown table holds the pair.
+ */
+export const SAFE_TO_DELETE_TABLES: ReadonlySet<string> = new Set([
+  'ipo_details',
+  'ipo_scores',
+  'ipo_demand_graph',
+  'document_fetch_state',
+  'extraction_logs',
+  'field_protection_metadata',
+  'field_sources',
+  'field_sources_retired',
+  'data_conflicts',
+  'field_extraction_failures',
+  'ipo_field_plan',
+  'ipo_pipeline_steps',
+  'field_source_overrides',
+  'closed_ipo_resourcing',
+]);
+
+/** Reader-facing tables the dry run says would be deleted, with counts; empty when the plan is unreadable-safe. */
+export function readerFacingDeletes(dryRun: unknown): { table: string; count: number }[] | null {
+  const list = (dryRun as { toDelete?: unknown } | null)?.toDelete;
+  if (!Array.isArray(list)) return null;
+  return list
+    .filter((x) => x && typeof x.table === 'string' && Number(x.count) > 0 && !SAFE_TO_DELETE_TABLES.has(x.table))
+    .map((x) => ({ table: x.table as string, count: Number(x.count) }));
+}
+
 export interface TwinApplyOutcome {
   keepSlug: string;
   dropSlug: string;
-  result: 'MERGED' | 'REFUSED' | 'FAILED' | 'SKIPPED_VERDICT';
+  result: 'MERGED' | 'REFUSED' | 'FAILED' | 'SKIPPED_VERDICT' | 'HELD_CHILD_DATA';
   detail: string;
 }
 
@@ -45,12 +78,20 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       if (p.verdict === 'HOLD') deps.notify(`IPO merge held: /${p.dropSlug} and /${p.keepSlug}`, `${p.key}: ${p.reason}`);
       continue;
     }
+    let dry: unknown;
     try {
-      await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...base, apply: false });
+      dry = await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...base, apply: false });
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e);
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'REFUSED', detail });
       deps.notify(`IPO merge refused: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${detail}. Nothing was written.`);
+      continue;
+    }
+    const lost = readerFacingDeletes(dry);
+    if (lost === null || lost.length > 0) {
+      const detail = lost === null ? 'the dry run did not list what it would delete' : `would delete reader-facing rows: ${lost.map((x) => `${x.table} x${x.count}`).join(', ')}`;
+      out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'HELD_CHILD_DATA', detail });
+      deps.notify(`IPO merge held: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${detail}. Nothing was written.`);
       continue;
     }
     try {

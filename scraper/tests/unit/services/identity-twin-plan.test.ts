@@ -90,21 +90,21 @@ describe('planIdentityTwins', () => {
   });
 
   it('digest covers verdict and survivor', () => {
-    const a = plan([row({ id: 'a' }), row({ id: 'b' })]).digest;
-    const b = plan([row({ id: 'a' }), row({ id: 'b', issueSize: '9999' })]).digest;
+    const a = plan([row({ id: 'a', lotSize: 1 }), row({ id: 'b' })]).digest;
+    const b = plan([row({ id: 'a', lotSize: 1 }), row({ id: 'b', issueSize: '9999' })]).digest;
     expect(a).not.toEqual(b);
   });
 });
 
 describe('applyTwinPairs', () => {
   const merge = (id: string) =>
-    plan([row({ id: 'k' + id }), row({ id: 'd' + id })]).pairs;
+    plan([row({ id: 'k' + id, lotSize: 1 }), row({ id: 'd' + id })]).pairs;
 
   it('dry-runs then applies, never passes setIssueSize, notifies once per applied merge', async () => {
     const calls: Record<string, unknown>[] = [];
     const notify = vi.fn();
     const out = await applyTwinPairs(merge('1'), {
-      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), {}) },
+      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), { toDelete: [] }) },
       notify,
       mergedBy: 'duplicate-sweep',
       allowProd: true,
@@ -125,7 +125,7 @@ describe('applyTwinPairs', () => {
       repo: {
         mergeDuplicateInto: async (_k, _d, o) => {
           if (o.apply === false && n++ === 0) throw new Error('refused: close dates differ');
-          return {};
+          return { toDelete: [] };
         },
       },
       notify,
@@ -162,9 +162,9 @@ describe('E-A36g review findings', () => {
 
   it('the sweep asks mergeDuplicateInto to skip unsourced carries, on the dry run and the apply', async () => {
     const calls: Record<string, unknown>[] = [];
-    const pairs = plan([row({ id: 'k' }), row({ id: 'd' })]).pairs;
+    const pairs = plan([row({ id: 'k', lotSize: 1 }), row({ id: 'd' })]).pairs;
     await applyTwinPairs(pairs, {
-      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), {}) },
+      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), { toDelete: [] }) },
       notify: vi.fn(),
       mergedBy: 'duplicate-sweep',
       allowProd: true,
@@ -192,14 +192,14 @@ describe('E-A36g review findings', () => {
 
   it('a throw in one pair is reported by slug and the run continues', async () => {
     const pairs = [
-      ...plan([row({ id: 'k1' }), row({ id: 'd1' })]).pairs,
-      ...plan([row({ id: 'k2' }), row({ id: 'd2' })]).pairs,
+      ...plan([row({ id: 'k1', lotSize: 1 }), row({ id: 'd1' })]).pairs,
+      ...plan([row({ id: 'k2', lotSize: 1 }), row({ id: 'd2' })]).pairs,
     ];
     const out = await applyTwinPairs(pairs, {
       repo: {
         mergeDuplicateInto: async (k, d, o) => {
           if ((k === 'd1' || d === 'd1') && o.apply === true) throw new Error('boom');
-          return {};
+          return { toDelete: [] };
         },
       },
       notify: vi.fn(),
@@ -245,5 +245,36 @@ describe('OD-207 child data and key shape', () => {
       notify, mergedBy: 'x', allowProd: true,
     });
     expect(notify).toHaveBeenCalledWith(expect.stringMatching(/refused/), expect.any(String));
+  });
+});
+
+describe('OD-207 survivor tie and reader-facing deletes', () => {
+  it('a survivor tie (equal completeness and equal child data) is a HOLD, never a merge', () => {
+    const p = plan([row({ id: 'a' }), row({ id: 'b' })]);
+    expect(p.pairs[0].verdict).toBe('HOLD');
+    expect(p.pairs[0].reason).toMatch(/no clear survivor/);
+  });
+  it('a survivor that is strictly more complete is not a tie', () => {
+    expect(plan([row({ id: 'a', lotSize: 1 }), row({ id: 'b' })]).pairs[0].verdict).toBe('MERGE');
+  });
+  const mergePair = () => plan([row({ id: 'k', lotSize: 1 }), row({ id: 'd' })]).pairs;
+  it('HELD_CHILD_DATA when the dry run lists a reader-facing table, apply never called', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const notify = vi.fn();
+    const out = await applyTwinPairs(mergePair(), {
+      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), { toDelete: [{ table: 'listing_performance', col: 'ipo_id', count: 1 }, { table: 'field_sources', col: 'ipo_id', count: 40 }] }) },
+      notify, mergedBy: 'x', allowProd: true,
+    });
+    expect(out[0].result).toBe('HELD_CHILD_DATA');
+    expect(out[0].detail).toMatch(/listing_performance x1/);
+    expect(out[0].detail).not.toMatch(/field_sources/);
+    expect(calls).toHaveLength(1);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+  it('an unknown table or an unreadable dry run holds (fail closed); provenance tables alone merge', async () => {
+    const run = (dry: unknown) => applyTwinPairs(mergePair(), { repo: { mergeDuplicateInto: async () => dry }, notify: vi.fn(), mergedBy: 'x', allowProd: true });
+    expect((await run({ toDelete: [{ table: 'brand_new_table', col: 'ipo_id', count: 2 }] }))[0].result).toBe('HELD_CHILD_DATA');
+    expect((await run({}))[0].result).toBe('HELD_CHILD_DATA');
+    expect((await run({ toDelete: [{ table: 'field_sources', col: 'ipo_id', count: 9 }, { table: 'ipo_details', col: 'ipo_id', count: 1 }] }))[0].result).toBe('MERGED');
   });
 });

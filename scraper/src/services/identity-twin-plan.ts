@@ -8,6 +8,7 @@
  *     is protected: NOT_TWINS (OD-71, OD-84, OD-116).
  *  B. same segment and offering type; both open dates set and equal, otherwise HOLD (the same
  *     refusal as checkMergeEligibility, duplicate-ipo-merge.ts).
+ *  C00. a survivor tie (equal completeness AND equal child data) is a HOLD: no clear survivor.
  *  C0. the row that would be dropped must hold no child data (subscriptions, GMP-era rows), and the
  *     child count must have been read: otherwise HOLD (OD-207, nothing is taken off the page).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
@@ -108,6 +109,9 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
       verdict: 'HOLD',
       reason: `issue sizes ${ks} and ${ds} are more than 1% apart; the sweep never overrides a size (fix it from BSE, NSE or the document, then the next sweep merges)`,
     };
+  }
+  if (childValue !== null && completenessOf(keep) === completenessOf(drop) && (childValue.get(keep.id) ?? 0) === (childValue.get(drop.id) ?? 0)) {
+    return { verdict: 'HOLD', reason: `no clear survivor: ${keep.slug} and ${drop.slug} are equally complete and hold equal child data (OD-207, owner decision 14 Dec 2026)` };
   }
   if (childValue === null || !childValue.has(drop.id)) {
     return { verdict: 'HOLD', reason: `child data of ${drop.slug} was not read, so nothing is merged (OD-207)` };
