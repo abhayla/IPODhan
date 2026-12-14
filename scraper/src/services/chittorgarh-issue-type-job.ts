@@ -14,6 +14,7 @@
  * contracts behind one error path.
  */
 
+import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
@@ -141,7 +142,17 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
 
   const openDates = new Map(candidates.map((c) => [c.id, c.openDate ?? null]));
 
+  const byPageId = new Map<string, string[]>();
+  for (const c of candidates) {
+    const id = chittorgarhPageId(c.verifierUrl ?? undefined);
+    if (id) byPageId.set(id, [...(byPageId.get(id) ?? []), c.id]);
+  }
+
   const summary = await fillIssueTypesFromReport(pairs, {
+    resolveByPageId: (pageId) => {
+      const ids = byPageId.get(pageId);
+      return ids && ids.length === 1 ? ids[0] : null;
+    },
     resolveIpoId: async (companyName) => resolveByFoldedName(companyName, index, foldCompanyIdentity),
     foldKey: foldCompanyIdentity,
     storedOpenDate: async (ipoId) => openDates.get(ipoId) ?? null,

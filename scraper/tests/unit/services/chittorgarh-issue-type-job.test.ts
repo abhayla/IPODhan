@@ -116,4 +116,46 @@ describe('the issue-type fill job', () => {
     expect(r.matched).toBe(0);
     expect(r.filled).toBe(0);
   });
+
+  // B10: a Chittorgarh page id proves identity when the report's open date is blank.
+  const idRow = (company: string, id: string, open: string) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">${company}</a>`,
+    'Pricing Method': 'Bookbuilding',
+    '~Issue_Open_Date': open,
+  });
+  const cand = (id: string, verifierUrl: string | null) =>
+    ({ id, companyName: 'Axiom Gas Limited', openDate: '2026-09-18', verifierUrl });
+
+  it('B10: a blank report date still fills when exactly one stored row carries the report row\'s page id', async () => {
+    const d = deps({
+      fetchReport: vi.fn(async () => fullReport(idRow('Axiom Gas Ltd', '3190', ''))),
+      loadCandidates: vi.fn(async () => [cand('axiom', 'https://www.chittorgarh.com/ipo/axiom-gas-ipo/3190/')]),
+    });
+    const r = await runIssueTypeFillJob(d);
+    expect(r.filled).toBe(1);
+    expect(r.dateUnknown).toBe(0);
+  });
+
+  it('B10: two stored rows sharing a page id give no page-id match, so the blank date refuses', async () => {
+    const d = deps({
+      fetchReport: vi.fn(async () => fullReport(idRow('Axiom Gas Ltd', '3190', ''))),
+      loadCandidates: vi.fn(async () => [
+        cand('a', 'https://www.chittorgarh.com/ipo/axiom-gas-ipo/3190/'),
+        { ...cand('b', 'https://www.chittorgarh.com/ipo/axiom-gas-ipo/3190/'), companyName: 'Other Name Ltd' },
+      ]),
+    });
+    const r = await runIssueTypeFillJob(d);
+    expect(r.filled).toBe(0);
+    expect(r.dateUnknown).toBe(1);
+  });
+
+  it('B10: a stored row with no Chittorgarh page link gives no page-id match', async () => {
+    const d = deps({
+      fetchReport: vi.fn(async () => fullReport(idRow('Axiom Gas Ltd', '3190', ''))),
+      loadCandidates: vi.fn(async () => [cand('axiom', null)]),
+    });
+    const r = await runIssueTypeFillJob(d);
+    expect(r.filled).toBe(0);
+    expect(r.dateUnknown).toBe(1);
+  });
 });

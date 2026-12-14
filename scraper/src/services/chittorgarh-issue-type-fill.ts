@@ -32,6 +32,8 @@ export const REPORT82_CONFIDENCE = BASE_SOURCE_CONFIDENCE.CHITTORGARH;
 export interface IssueTypeFillDeps {
   /** Resolve a report name to a stored IPO id. Returns null when it matches none. */
   resolveIpoId(companyName: string): Promise<string | null>;
+  /** Optional: the stored IPO whose Chittorgarh page id equals the report row's, only when exactly one does. Identity proof (B10). */
+  resolveByPageId?(pageId: string): string | null;
   /** The SAME fold the index was built with - used to detect report-side collisions. */
   foldKey(companyName: string): string;
   /** The stored row's open date as ISO yyyy-mm-dd, or null when we hold none. */
@@ -157,7 +159,7 @@ export async function fillIssueTypesFromReport(
   // steps, so a row whose write throws is not retried by a later duplicate in
   // the same run. Next cycle retries it; naming it `writtenIds` would have
   // claimed more than it does.
-  const attemptedIds = new Set<string>();
+  const attemptedIds = new Map<string, string>(); // ipoId -> issue type already attempted
 
   for (const pair of pairs) {
     if (conflictedKeys.has(deps.foldKey(pair.companyName))) {
@@ -169,8 +171,11 @@ export async function fillIssueTypesFromReport(
       continue;
     }
     let ipoId: string | null = null;
+    let matchedByPageId = false;
     try {
-      ipoId = await deps.resolveIpoId(pair.companyName);
+      const byPage = pair.pageId && deps.resolveByPageId ? deps.resolveByPageId(pair.pageId) : null;
+      matchedByPageId = byPage !== null;
+      ipoId = byPage ?? await deps.resolveIpoId(pair.companyName);
     } catch (err) {
       summary.failed++;
       deps.logger?.warn({ companyName: pair.companyName, err }, 'issue-type fill: resolve failed');
@@ -185,6 +190,15 @@ export async function fillIssueTypesFromReport(
     // and logged. Folding it into `alreadySet` would report agreement with the
     // DATABASE when it is agreement with another report row.
     if (attemptedIds.has(ipoId)) {
+      if (attemptedIds.get(ipoId) !== pair.issueType) {
+        // Two report rows reached one IPO (by page id) with DIFFERENT types: not benign duplication.
+        summary.reportAmbiguous++;
+        deps.logger?.warn(
+          { ipoId, companyName: pair.companyName, issueType: pair.issueType, firstIssueType: attemptedIds.get(ipoId) },
+          'issue-type fill: two report rows reach one IPO with different issue types'
+        );
+        continue;
+      }
       summary.duplicateResolved++;
       deps.logger?.warn(
         { ipoId, companyName: pair.companyName },
@@ -208,7 +222,7 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
-    if (identity === 'unknown') {
+    if (identity === 'unknown' && !matchedByPageId) {
       summary.dateUnknown++;
       deps.logger?.warn(
         { ipoId, companyName: pair.companyName, reportOpenDate: pair.openDate ?? null, storedOpenDate: storedOpen ?? null },
@@ -217,7 +231,7 @@ export async function fillIssueTypesFromReport(
       continue;
     }
     // Marked attempted only once identity holds: a refused blank-date row must not shadow a dated row of the same IPO.
-    attemptedIds.add(ipoId);
+    attemptedIds.set(ipoId, pair.issueType);
 
     // ADMIN PROTECTION, checked before any write. An admin lock makes
     // issue_type NULL and therefore makes the NULL guard USELESS as a defence.
