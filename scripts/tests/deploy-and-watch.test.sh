@@ -212,6 +212,12 @@ else
   fail "case 5: outage rollback form missing or wrong hex"; cat "$LOG3"
 fi
 
+# --- Case 6 (OD-200): --final-review as the last argument with no value exits, never loops ---
+timeout 10 bash "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review > /dev/null 2>&1 < /dev/null
+RC6=$?
+if [ "$RC6" -eq 2 ]; then pass "case 6: --final-review without a value exits 2"; else fail "case 6: rc=$RC6 (124 = hang)"; fi
+
+
 echo
 if [ "$FAILED" -eq 0 ]; then
   echo "ALL PASS"

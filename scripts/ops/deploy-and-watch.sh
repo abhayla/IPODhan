@@ -52,8 +52,8 @@ FINAL_REVIEW=""
 shift 2 2>/dev/null || true
 while [ $# -gt 0 ]; do
   case "$1" in
-    --rollback-to) ROLLBACK_TO="${2:-}"; shift 2 ;;
-    --final-review) FINAL_REVIEW="${2:-}"; shift 2 ;;
+    --rollback-to) [ $# -ge 2 ] || die "--rollback-to needs a value" 2; ROLLBACK_TO="$2"; shift 2 ;;
+    --final-review) [ $# -ge 2 ] || die "--final-review needs a value" 2; FINAL_REVIEW="$2"; shift 2 ;;
     *) die "unknown argument: $1" 2 ;;
   esac
 done

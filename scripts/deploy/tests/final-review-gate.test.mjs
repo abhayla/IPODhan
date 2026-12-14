@@ -7,6 +7,7 @@ import { checkFinalReview } from '../final-review-gate.mjs';
 
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const H12 = SHA.slice(0, 12);
+// install-order-ok: builtins-only script, resolved from this file's URL
 const GATE = new URL('../final-review-gate.mjs', import.meta.url).pathname;
 const ok = (...a) => checkFinalReview(...a).ok;
 
@@ -53,6 +54,7 @@ test('any other spelling of rollback is reserved', () => {
 
 test('a refusal never echoes the raw input', () => {
   const marker = 'SECRETMARKER-xyz';
+  // install-order-ok: builtins-only script, path resolved from this file's URL
   const r = spawnSync(process.execPath, [GATE, `${marker}!@${H12}`, SHA, 'forward', '0'], { encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.ok(!(r.stdout + r.stderr).includes(marker));
@@ -61,9 +63,11 @@ test('a refusal never echoes the raw input', () => {
 });
 
 test('the command line: accepted prints the pointer and the full sha, bad usage exits 2', () => {
+  // install-order-ok: builtins-only script, path resolved from this file's URL
   const good = spawnSync(process.execPath, [GATE, `R6@${H12}`, SHA, 'forward', '0'], { encoding: 'utf8' });
   assert.equal(good.status, 0);
   assert.match(good.stdout, new RegExp(`FINAL_REVIEW_ACCEPTED pointer=R6@${H12} sha=${SHA}`));
+  // install-order-ok: builtins-only script, path resolved from this file's URL
   assert.equal(spawnSync(process.execPath, [GATE], { encoding: 'utf8' }).status, 2);
 });
 

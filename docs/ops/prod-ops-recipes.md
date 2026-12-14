@@ -67,6 +67,8 @@ scripts/ops/deploy-and-watch.sh <date> <sha>
 #   prints the proof-line grep; writes the run id to scripts/ops/state/last-deploy-run.json;
 #   on a failed run, exits non-zero and prints the rollback command with -f ref=<previous prod tag sha>
 ```
+Rollback to a commit that is NOT the served sha or an ancestor of it needs that release's own
+`-f final_review=<row>@<sha12>` plus a pre-flight run or `preflight_waiver` (OD-200, B24).
 Rollback = the same command with `-f ref=<previous sha>` (must be an ancestor on the same release branch),
 or `scripts/ops/deploy-and-watch.sh <date> <sha> --rollback-to <prev-sha>` to control which sha the
 printed rollback command names.
@@ -1255,6 +1257,3 @@ routed to `[]`; its key `NOTIFIER_KEY_IPODHAN_ALERT_DRILL` is in `/root/notifier
 **Read back (read-only):** `ssh -o BatchMode=yes rfp-vps 'grep -n "ipodhan-alert-drill" -A6 /root/notifier/config.yaml; curl -s http://127.0.0.1:3300/health'`
 
 **Undo:** restore both backups and `pm2 restart notifier --update-env`. Note: config.yaml has no trailing newline; append with a leading newline.
-
-Rollback to a commit that is NOT the served sha or an ancestor of it needs that release's own
-`-f final_review=<row>@<sha12>` plus a pre-flight run or `preflight_waiver` (OD-200, B24).
