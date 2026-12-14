@@ -85,7 +85,7 @@ function companyKey(ipo: GuardIpo): string | null {
   return name === '' ? null : name.replace(/(private)?(limited|ltd)$/, '');
 }
 
-function sameCompany(a: GuardIpo, b: GuardIpo): boolean {
+export function sameCompany(a: GuardIpo, b: GuardIpo): boolean {
   if (a.slug && b.slug && a.slug === b.slug) return true;
   const ka = companyKey(a);
   return ka !== null && ka === companyKey(b);
