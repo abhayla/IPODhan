@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -272,4 +272,18 @@ test('issuerAddressRows names opened IPOs with no address and any PIN that is no
     { slug: 'e', status: 'OPEN', companyAddress: '3 Main Rd', companyPincode: '011057' },
   ]);
   assert.deepEqual(v.map((x) => `${x.check}|${x.slug}`), ['issuer_address_blank|a', 'issuer_pincode_implausible|d', 'issuer_pincode_implausible|e']);
+});
+
+test('lotEconomicsRows names closed or listed IPOs whose lot x cap breaks the SEBI window of their segment (real prod rows 14 Dec 2026)', () => {
+  const v = lotEconomicsRows([
+    { slug: 'om-power-transmission-ltd', status: 'LISTED', segment: 'MAINBOARD', lotSize: 100, priceRangeMax: 175 },
+    { slug: 'narmadesh-brass-industries-ltd', status: 'LISTED', segment: 'SME', lotSize: 100, priceRangeMax: 515 },
+    { slug: 'runwal-enterprises-ltd', status: 'LISTED', segment: 'MAINBOARD', lotSize: 49, priceRangeMax: 302 },
+    { slug: 'dove-soft-ltd', status: 'LISTED', segment: 'SME', lotSize: 1200, priceRangeMax: 111 },
+    { slug: 'blank-lot', status: 'LISTED', segment: 'SME', lotSize: null, priceRangeMax: 50 },
+    { slug: 'no-segment', status: 'LISTED', segment: null, lotSize: 100, priceRangeMax: 5 },
+    { slug: 'open-one', status: 'OPEN', segment: 'MAINBOARD', lotSize: 1, priceRangeMax: 5 },
+  ]);
+  assert.deepEqual(v.map((x) => x.slug), ['om-power-transmission-ltd', 'narmadesh-brass-industries-ltd']);
+  assert.equal(v[0].check, 'lot_economics_window');
 });
