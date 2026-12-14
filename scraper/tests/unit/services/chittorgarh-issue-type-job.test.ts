@@ -20,7 +20,7 @@ function deps(over: Record<string, unknown> = {}) {
   return {
     fetchReport: vi.fn(async () => fullReport(row('Axiom Gas Ltd', 'Bookbuilding'))),
     loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: '2026-09-18' }]),
-    loadUnsafeLinks: vi.fn(async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0 }, sizeMismatch: false })),
+    loadUnsafeLinks: vi.fn(async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false })),
     isWriteAllowed: vi.fn(async () => true),
     ensureDetailsRow: vi.fn(async () => true),
     fillIssueTypeIfNull: vi.fn(async () => true),

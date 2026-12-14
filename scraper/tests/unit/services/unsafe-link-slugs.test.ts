@@ -1,21 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { unsafeLinkSlugs, countLinkVerdicts, requireSkipSlugs, UNSAFE_LINK_VERDICTS } from '../../../src/services/unsafe-link-slugs';
+import { unsafeLinkSlugs, countLinkVerdicts, requireSkipSlugs, UNSAFE_LINK_VERDICTS, unsafeVerdictCount } from '../../../src/services/unsafe-link-slugs';
 
 const check = (slug: string, verdict: string) => ({ row: { slug }, verdict }) as never;
-const six = [check('a', 'LINK_OK'), check('b', 'LINK_RENAMED'), check('c', 'LINK_NAME_MISMATCH'), check('d', 'LINK_PAGE_SHARED'), check('e', 'PAGE_NOT_IN_LIST'), check('f', 'NAME_UNCHECKABLE')];
+const seven = [check('a', 'LINK_OK'), check('b', 'LINK_RENAMED'), check('c', 'LINK_NAME_MISMATCH'), check('d', 'LINK_PAGE_SHARED'), check('e', 'PAGE_NOT_IN_LIST'), check('f', 'NAME_UNCHECKABLE'), check('g', 'LINK_NAMESAKE_WINDOW')];
 
 describe('E1674 unsafe-link set', () => {
-  it('holds exactly the three verdicts that could not prove the page is the row\'s own', () => {
-    expect([...unsafeLinkSlugs(six)].sort()).toEqual(['c', 'd', 'f']);
-    expect([...UNSAFE_LINK_VERDICTS].sort()).toEqual(['LINK_NAME_MISMATCH', 'LINK_PAGE_SHARED', 'NAME_UNCHECKABLE']);
+  it('holds exactly the verdicts that could not prove the page is the row\'s own', () => {
+    expect([...unsafeLinkSlugs(seven)].sort()).toEqual(['c', 'd', 'f', 'g']);
+    expect([...UNSAFE_LINK_VERDICTS].sort()).toEqual(['LINK_NAMESAKE_WINDOW', 'LINK_NAME_MISMATCH', 'LINK_PAGE_SHARED', 'NAME_UNCHECKABLE']);
   });
-  it('counts all six verdicts, zero where none', () => {
-    expect(countLinkVerdicts(six)).toEqual({ LINK_OK: 1, LINK_RENAMED: 1, LINK_NAME_MISMATCH: 1, LINK_PAGE_SHARED: 1, NAME_UNCHECKABLE: 1, PAGE_NOT_IN_LIST: 1 });
-    expect(countLinkVerdicts([])).toEqual({ LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0 });
+  it('counts all seven verdicts, zero where none', () => {
+    expect(countLinkVerdicts(seven)).toEqual({ LINK_OK: 1, LINK_RENAMED: 1, LINK_NAME_MISMATCH: 1, LINK_PAGE_SHARED: 1, NAME_UNCHECKABLE: 1, PAGE_NOT_IN_LIST: 1, LINK_NAMESAKE_WINDOW: 1 });
+    expect(countLinkVerdicts([])).toEqual({ LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 });
   });
   it('size equals the independent count, so a builder that drops a verdict is detectable', () => {
-    const c = countLinkVerdicts(six);
-    expect(unsafeLinkSlugs(six).size).toBe(c.LINK_NAME_MISMATCH + c.LINK_PAGE_SHARED + c.NAME_UNCHECKABLE);
+    const c = countLinkVerdicts(seven);
+    expect(unsafeLinkSlugs(seven).size).toBe(unsafeVerdictCount(c));
   });
   it('a missing set throws, never reads as an empty set', () => {
     expect(() => requireSkipSlugs(undefined, 'dates pass')).toThrow(/skipSlugs is required/);

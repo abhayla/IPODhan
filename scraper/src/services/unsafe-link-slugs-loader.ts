@@ -5,7 +5,7 @@ import type * as schema from '@ipodhan/shared/db/schema';
 import { foldListIdentity } from './list-name-fold.js';
 import { loadPageLinkRows, reportPagesOf } from './chittorgarh-page-link.js';
 import { planLinkedPageChecks } from './linked-page-check.js';
-import { countLinkVerdicts, unsafeLinkSlugs } from './unsafe-link-slugs.js';
+import { countLinkVerdicts, unsafeLinkSlugs, unsafeVerdictCount } from './unsafe-link-slugs.js';
 import type { LinkedPageVerdict } from './linked-page-check.js';
 
 export interface UnsafeLinkVerdicts {
@@ -21,7 +21,7 @@ export async function loadUnsafeLinkVerdicts(db: NodePgDatabase<typeof schema>, 
   const rows = await loadPageLinkRows(db);
   const checks = planLinkedPageChecks(rows, reportPagesOf(records), foldListIdentity);
   const counts = countLinkVerdicts(checks);
-  const expected = counts.LINK_NAME_MISMATCH + counts.LINK_PAGE_SHARED + counts.NAME_UNCHECKABLE;
+  const expected = unsafeVerdictCount(counts);
   const built = unsafeLinkSlugs(checks);
   const sizeMismatch = built.size !== expected;
   return { slugs: sizeMismatch ? new Set(checks.map((c) => c.row.slug)) : built, counts, sizeMismatch };

@@ -85,7 +85,7 @@ export interface DatesPassDeps {
   recorrect?: { listed: boolean };
   /**
    * OD-203, daily job only: also fill a blank open or close date from the list. `skipSlugs` are rows this run's link
-   * check called LINK_NAME_MISMATCH, LINK_PAGE_SHARED or NAME_UNCHECKABLE: a page that may not be the row's own never fills a blank.
+   * check called unsafe (any verdict in UNSAFE_LINK_VERDICTS): a page that may not be the row's own never fills a blank.
    */
   blankFill?: { skipSlugs: ReadonlySet<string> };
   /** E1674: rows whose stored link failed the link check; no date is read or written for them (blank fill or replacement). Required: a missing set throws. */
