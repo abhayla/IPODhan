@@ -30,7 +30,8 @@ import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
 import { computeIpoIdentitySlug } from './data-persister.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
-import { isAuthoritativeForHardDatesOnCreate } from '../utils/hard-date-source-trust.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import type { ScraperSource } from '../config/field-priority-matrix';
 import { createProvenanceFields } from './create-provenance.js';
 import { DataConsolidationService } from './data-consolidation-service.js';
@@ -460,10 +461,12 @@ export class DataConsolidationOrchestrator {
       // #180 Tier-A round (T-459): same create-only hard-date trust guard as
       // data-persister.ts's upsertIPO — a brand-new row here had NO equivalent
       // protection at all.
-      if (isNew && !isAuthoritativeForHardDatesOnCreate(source)) {
-        delete (consolidatedIPOData as any).openDate;
-        delete (consolidatedIPOData as any).closeDate;
-        delete (consolidatedIPOData as any).listingDate;
+      // OD-201: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+      const keep = isNew ? hardDatesToKeepOnCreate(source, consolidatedIPOData as any, istDayIso(new Date())) : null;
+      if (keep) {
+        if (!keep.openDate) delete (consolidatedIPOData as any).openDate;
+        if (!keep.closeDate) delete (consolidatedIPOData as any).closeDate;
+        if (!keep.listingDate) delete (consolidatedIPOData as any).listingDate;
       }
 
       let ipoId: string;

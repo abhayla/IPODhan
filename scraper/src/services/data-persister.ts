@@ -16,7 +16,8 @@ import { validateLotSize } from '../utils/lot-size-validator.js';
 import { validateIPOData } from '../utils/data-validation.js';
 import { guardLotEconomics } from './lot-economics-guard.js';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
-import { isAuthoritativeForHardDatesOnCreate } from '../utils/hard-date-source-trust.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { isAuthoritativeForHardDatesOnCreate, hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import type { ScraperSource } from './types.js';
 import type { ScrapedFinancialData } from '../scrapers/financial-data-scraper.js';
 import type { ScrapedPeerCompany } from '../scrapers/peer-companies-scraper.js';
@@ -2054,10 +2055,12 @@ async function upsertIPOInScope(
       // fact from one uncorroborated source). Update-path dates are left to
       // consolidation's existing field-priority/conflict logic, which already
       // has prior field_sources history to arbitrate against.
-      if (!existingIPO && !isAuthoritativeForHardDatesOnCreate(source)) {
-        delete (ipoData as any).openDate;
-        delete (ipoData as any).closeDate;
-        delete (ipoData as any).listingDate;
+      if (!existingIPO) {
+        // OD-201: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+        const keep = hardDatesToKeepOnCreate(source, ipoData as any, istDayIso(new Date()));
+        if (!keep.openDate) delete (ipoData as any).openDate;
+        if (!keep.closeDate) delete (ipoData as any).closeDate;
+        if (!keep.listingDate) delete (ipoData as any).listingDate;
       }
 
       if (existingIPO) {
