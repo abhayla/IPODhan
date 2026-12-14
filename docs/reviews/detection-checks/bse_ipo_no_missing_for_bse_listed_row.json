@@ -1,0 +1,11 @@
+{
+  "id": "bse_ipo_no_missing_for_bse_listed_row",
+  "findingClass": "A BSE-listed IPO row with ipos.bse_ipo_no null (no ACTIVE BSE_IPO_NO key), so the BSE detail read, the BSE reference read and the BSE-owned fields cannot reach it. Live path: the closed-row reconcile pass (scraper/src/services/bse-ipo-no-link.ts, OD-210) links the number; rows it cannot decide are reported as slug:bseKey:VERDICT review items.",
+  "round7Findings": [],
+  "failThreshold": "FAIL when a row opened within 400 days that appears on the BSE reference read (scripts/ops/bse-reference-read.mjs, BSEREF uncovered count) still has no key after the repair; target uncovered <= 40, to be measured on the staging dry run (design D warn W-E). Per row by slug, never a bare count.",
+  "severity": "P2",
+  "unverifiableWhen": "The BSE reference read could not reach BSE (BSEREF_VERDICT UNVERIFIABLE).",
+  "note": "SPEC ONLY - not implemented in scripts/audit-detection-floor.mjs. Today the consumer is the bse-reference-read workflow output plus the reconcile review items; the red-team reads BSEREF (item 13). OD-210.",
+  "owner": "E-bse-ipo-no-gap",
+  "section": "notCoveredByThisManifest"
+}

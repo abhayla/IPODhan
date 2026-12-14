@@ -84,7 +84,7 @@ import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './schedule
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
-import { fetchBSEBoard } from './scrapers/bse-api-scraper.js';
+import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
 import {
   createFieldProtectionService,
   resolveIpoRow,
@@ -1182,7 +1182,7 @@ async function runDueStepCycle(
       logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY }, 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
-        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml,
+        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml, fetchBseDetail: fetchBSEDetail,
           createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds, reportLookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
