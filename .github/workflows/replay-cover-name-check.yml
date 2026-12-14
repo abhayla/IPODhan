@@ -21,6 +21,10 @@ on:
         description: 'Skip files larger than this many MB (a cover read loads the whole PDF)'
         type: string
         default: '40'
+      refetch_limit:
+        description: 'Re-fetch up to N purged documents from their source URL (one GET per 1.5 s, read-only; 0 = none)'
+        type: string
+        default: '0'
 
 concurrency:
   group: replay-cover-name-${{ inputs.slot }}
@@ -41,10 +45,12 @@ jobs:
           SLOT: ${{ inputs.slot }}
           TYPES: ${{ inputs.types }}
           MAX_MB: ${{ inputs.max_mb }}
+          REFETCH: ${{ inputs.refetch_limit }}
           ROOT: /var/www/ipodhan
         run: |
           set -euo pipefail
           case "$MAX_MB" in ''|*[!0-9]*) echo "REFUSED: max_mb must be a whole number"; exit 1 ;; esac
+          case "$REFETCH" in ''|*[!0-9]*) echo "REFUSED: refetch_limit must be a whole number"; exit 1 ;; esac
           case "$TYPES" in *[!A-Z_,]*) echo "REFUSED: types must be upper-case document types separated by commas"; exit 1 ;; esac
           if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
           RELEASE="$(readlink -f "$LINK")"
@@ -65,6 +71,7 @@ jobs:
             if [ -n "$STORE" ]; then export PROSPECTUS_STORE_DIR="$STORE"; fi
             export DEPLOY_SLOT="$SLOT"
             ARGS=(--max-mb "$MAX_MB")
+            if [ "$REFETCH" != "0" ]; then ARGS+=(--refetch-limit "$REFETCH"); fi
             if [ -n "$TYPES" ]; then ARGS+=(--type "$TYPES"); fi
             npx tsx scripts/replay-cover-name-check.ts "${ARGS[@]}"
           )
