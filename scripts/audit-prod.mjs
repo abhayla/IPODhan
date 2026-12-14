@@ -30,6 +30,7 @@ import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 import { FIRST_HTML_ROUTES, firstHtmlPendingHit } from './lib/first-html-boundaries.mjs';
 import { canonicalHit } from './lib/self-canonical.mjs';
 import { jsonLdHit } from './lib/json-ld-in-html.mjs';
+import { hubMissingRows, hubMissingLine } from './lib/hub-live-coverage.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -200,6 +201,37 @@ async function fetchAllIpoSlugs() {
   return slugs;
 }
 
+
+// E1676: every Upcoming, Open and Closed(30 days) IPO must be linked in its hub's first HTML. The hub cache lives
+// 300 s, so one miss is re-read once after 310 s (API rows and HTML both) before it counts.
+const HUB_SEGMENTS = [['MAINBOARD', '/mainboard-ipos'], ['SME', '/sme-ipos']];
+async function hubMissingForSegment(segment, route, todayIst) {
+  const rows = [];
+  for (const status of ['UPCOMING', 'OPEN', 'CLOSED']) {
+    for (let page = 1; page <= 10; page++) {
+      const res = await get(`/api/ipos?status=${status}&segment=${segment}&offeringType=IPO&limit=100&page=${page}`);
+      const data = Array.isArray(res.json?.data) ? res.json.data : [];
+      rows.push(...data);
+      if (data.length < 100) break;
+    }
+  }
+  const { text } = await get(route);
+  return hubMissingRows(rows, text, todayIst);
+}
+async function checkHubLiveCoverage() {
+  const todayIst = istDayIso();
+  for (const [segment, route] of HUB_SEGMENTS) {
+    let missing = await hubMissingForSegment(segment, route, todayIst);
+    if (missing.length > 0) {
+      await new Promise((r) => setTimeout(r, 310_000));
+      missing = await hubMissingForSegment(segment, route, todayIst);
+    }
+    for (const r of missing) console.log(hubMissingLine(segment, r));
+    record(`hub_live_coverage: ${route} links every Upcoming, Open and Closed(30d) IPO`, missing.length === 0,
+      missing.length === 0 ? 'all linked' : `${missing.length} missing: ${missing.map((r) => r.slug).join(', ')}`);
+  }
+}
+
 async function run() {
   console.log(`\n=== IPODhan production audit — ${BASE} ===\n`);
 
@@ -242,6 +274,9 @@ async function run() {
     const ld = jsonLdHit(text);
     record('json_ld_in_html: / has a parseable ld+json script in the first HTML', ld === null, ld || 'ld+json present');
   }
+
+  // 1e. E1676: hub live coverage (needs the sectioned hub of PR 1671 on the served build).
+  await checkHubLiveCoverage();
 
   // 2. Internal test pages are gated (#11)
   for (const r of GATED_ROUTES) {
