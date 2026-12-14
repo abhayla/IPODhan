@@ -290,11 +290,7 @@ export async function getSMEDetailedList(
 
       // Filter by year (based on openDate)
       if (filters?.year) {
-        // Upcoming and open issues belong on the page whatever year they open
-        // in (an issue opening in January must show in December), so only the
-        // closed and listed history is narrowed by year.
         filteredData = filteredData.filter((ipo) => {
-          if (ipo.status === 'UPCOMING' || ipo.status === 'OPEN') return true;
           if (!ipo.openDate) return false;
           const ipoYear = new Date(ipo.openDate).getFullYear();
           return ipoYear === filters.year;

@@ -61,7 +61,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipos#upcoming"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -69,7 +69,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipos#open"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -77,7 +77,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipos#closed"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -131,7 +131,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipos#upcoming"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -139,7 +139,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipos#open"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -147,7 +147,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipos#closed"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />

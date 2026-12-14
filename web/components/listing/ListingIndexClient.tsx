@@ -295,7 +295,7 @@ export function ListingIndexClient({
       else if (s === 'upcoming') upcomingIpos.push(ipo);
       else if (s === 'closed' && ipo.closeDate && new Date(ipo.closeDate).getTime() >= cutoff) {
         closedIpos.push(ipo);
-      } else if (s === 'closed' || s === 'listed') listedIpos.push(ipo);
+      } else listedIpos.push(ipo); // listed, old closed, withdrawn, postponed, delisted
     }
     const byDate = (field: 'openDate' | 'closeDate' | 'listingDate', dir: 1 | -1) => (a: IPO, b: IPO) => {
       if (!a[field]) return 1;
@@ -455,7 +455,7 @@ export function ListingIndexClient({
     {
       key: 'listed',
       label: 'Listed',
-      hint: 'Past issues with listing gains. Pick a year.',
+      hint: 'Past issues, with listing gains, plus withdrawn or postponed ones. Pick a year.',
       empty: `No listed ${segmentLabel} IPOs for ${initialYear}.`,
       rows: listedIpos,
       columns: listedColumns,

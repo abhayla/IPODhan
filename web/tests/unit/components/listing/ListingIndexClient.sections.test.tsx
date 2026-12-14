@@ -38,6 +38,7 @@ const data = [
   mk('closed1', 'CLOSED', -6, -3, 1),
   mk('old1', 'CLOSED', -200, -197, null),
   mk('list1', 'LISTED', -40, -37, -33),
+  mk('wd1', 'WITHDRAWN', -3, -1, null),
 ];
 
 describe('ListingIndexClient sections', () => {
@@ -71,6 +72,7 @@ describe('ListingIndexClient sections', () => {
     expect(text('closed')).not.toContain('Co old1');
     expect(text('listed')).toContain('Co old1');
     expect(text('listed')).toContain('Co list1');
+    expect(text('listed')).toContain('Co wd1');
   });
 
   it('shows a count and a jump link for every section', () => {
