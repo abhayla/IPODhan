@@ -10,7 +10,7 @@
  */
 import { sql } from 'drizzle-orm';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
-import { legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
 export const LONE_LEG_RULE_ID = 'FAILED_VALIDATION';
@@ -39,6 +39,9 @@ export interface LoneLegRepairResult {
   reopenedPlanRows: number;
 }
 
+/** Issue size sources a bulk run (--all) may act on; any other source (or none) needs the slug named after the dry run is read. */
+export const TRUSTED_ISSUE_SIZE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DRHP', 'ADMIN'];
+
 /** Pure: which legs of a row break the rule. Same predicate as the live gate. */
 export function offendingLegs(row: Pick<LoneLegCandidate, 'issueSize' | 'freshIssue' | 'ofsIssue'>): Array<'freshIssue' | 'ofsIssue'> {
   const out: Array<'freshIssue' | 'ofsIssue'> = [];
@@ -50,7 +53,7 @@ export function offendingLegs(row: Pick<LoneLegCandidate, 'issueSize' | 'freshIs
 const rowsOf = (r: unknown): Array<Record<string, unknown>> => ((r as { rows?: Array<Record<string, unknown>> }).rows ?? []);
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-/** Every CLOSED or LISTED row with an issue size and at least one leg larger than it. */
+/** Every row, any status (the nightly check reads every status), with an issue size and at least one leg larger than it. */
 export async function findLoneLegRows(db: RereadExecutor): Promise<LoneLegCandidate[]> {
   const rows = rowsOf(
     await db.execute(sql`
@@ -58,8 +61,8 @@ export async function findLoneLegRows(db: RereadExecutor): Promise<LoneLegCandid
              d.fresh_issue::numeric AS fresh_issue, d.ofs_issue::numeric AS ofs_issue,
              (SELECT fs.source FROM field_sources fs WHERE fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.row_key = '' AND fs.field_name = 'issueSize' LIMIT 1) AS issue_size_source
         FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
-       WHERE i.status IN ('CLOSED', 'LISTED') AND i.issue_size IS NOT NULL AND i.issue_size > 0
-         AND (d.fresh_issue > i.issue_size * 1.005 OR d.ofs_issue > i.issue_size * 1.005)
+       WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+         AND (d.fresh_issue > i.issue_size * ${1 + FRESH_OFS_TOLERANCE} OR d.ofs_issue > i.issue_size * ${1 + FRESH_OFS_TOLERANCE})
        ORDER BY i.slug`)
   );
   return rows
@@ -105,7 +108,7 @@ export async function repairLoneLeg(db: RereadExecutor, row: LoneLegCandidate, o
       await tx.execute(sql`UPDATE ipo_details SET ${sql.identifier(leg.sqlColumn)} = NULL, updated_at = now() WHERE ipo_id = ${row.ipoId}::uuid`);
       await tx.execute(sql`
         INSERT INTO field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, extracted_value, cause)
-        VALUES (${row.ipoId}::uuid, 'ipo_details', ${leg.column}, '', ${LONE_LEG_RULE_ID}, 'DRHP', ${String(value)}, ${cause})`);
+        VALUES (${row.ipoId}::uuid, 'ipo_details', ${leg.column}, '', ${LONE_LEG_RULE_ID}, ${String(source ?? 'UNKNOWN')}, ${String(value)}, ${cause})`);
       await tx.execute(sql`
         WITH gone AS (
           DELETE FROM field_sources WHERE ipo_id = ${row.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = '' AND field_name = ${leg.column}

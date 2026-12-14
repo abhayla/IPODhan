@@ -232,7 +232,7 @@
       "id": "d_lone_leg_exceeds_total",
       "findingClass": "a lone fresh or OFS leg stored larger than the whole issue (OCR read of a price band advert written as OFS with no check; Adroit 152.09 Cr vs issue 150.71 Cr)",
       "round7Findings": [],
-      "failThreshold": "any ipo_details row with exactly one of fresh_issue and ofs_issue set and that leg > ipos.issue_size x 1.005 (issue_size > 0)",
+      "failThreshold": "any ipo_details row with fresh_issue or ofs_issue > ipos.issue_size x 1.005 (issue_size > 0), whether or not the other leg is stored; any status",
       "severity": "P2",
       "unverifiableWhen": "never; always runs against ipo_details and ipos",
       "spec_ref": [

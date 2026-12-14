@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
 import { openRepairDb, assertNoSchemaDrift, guardCacheInvalidation } from './lib/repair-tool.js';
 import { CacheInvalidator } from '../src/scheduler/cache-invalidator.js';
-import { findLoneLegRows, repairLoneLeg } from '../src/services/lone-leg-repair.js';
+import { findLoneLegRows, repairLoneLeg, TRUSTED_ISSUE_SIZE_SOURCES } from '../src/services/lone-leg-repair.js';
 import type { RereadExecutor } from '../src/services/reread-answer-clear.js';
 
 configureUtcTimestampParsing();
@@ -44,8 +44,10 @@ async function main() {
   }
   const executor = db as unknown as RereadExecutor;
   const all = await findLoneLegRows(executor);
-  const found = slugs.length > 0 ? all.filter((r) => slugs.includes(r.slug)) : all;
-  console.log(`db=${dbName} rows with a leg larger than the whole issue: ${all.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
+  // A wrong-low issue size would make a correct leg look too big: a bulk run only acts where the issue size comes from an exchange, a document or an admin.
+  const found = slugs.length > 0 ? all.filter((r) => slugs.includes(r.slug)) : all.filter((r) => !APPLY || TRUSTED_ISSUE_SIZE_SOURCES.includes(r.issueSizeSource ?? ''));
+  if (slugs.length === 0 && APPLY && found.length < all.length) console.log(`--all skipped ${all.length - found.length} row(s) whose issue size source is not ${TRUSTED_ISSUE_SIZE_SOURCES.join('/')}: name them with --slug after reading the dry run`);
+  console.log(`db=${dbName} rows (any status) with a leg larger than the whole issue: ${all.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
   const repaired = new Set<string>();
   let failed = 0;
   for (const row of found) {
