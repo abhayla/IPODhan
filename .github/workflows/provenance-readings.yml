@@ -135,7 +135,7 @@ jobs:
               for (const r of det.rows) console.log(`ipo_details: ${cut(JSON.stringify(noGmp(r.row)), 3000)}`);
               const fs = await client.query(
                 `SELECT table_name, row_key, field_name, source, confidence, previous_value, previous_source,
-                        verdict, updated_at, updated_by, data_lineage::text AS lineage, witnesses::text AS witnesses
+                        verdict, updated_at, updated_by, data_lineage::text AS lineage, data_lineage->'ocr' AS ocr_mark, witnesses::text AS witnesses
                    FROM field_sources WHERE ipo_id = $1 AND ($2::boolean OR table_name IN ('ipos', 'ipo_details'))
                     AND table_name !~* 'gmp' AND field_name !~* 'gmp' AND source::text !~* 'gmp'
                   ORDER BY table_name, field_name, row_key LIMIT 600`,
@@ -188,7 +188,7 @@ jobs:
                   `  ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} source=${r.source} conf=${r.confidence}` +
                   ` at=${r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at}` +
                   ` prev=${cut(r.previous_value, 80)} prev_source=${r.previous_source} verdict=${r.verdict} by=${r.updated_by}` +
-                  ` lineage=${cut(r.lineage, 200)} witnesses=${cut(r.witnesses, 300)}`
+                  ` ocr=${cut(r.ocr_mark == null ? null : JSON.stringify(r.ocr_mark), 160)} lineage=${cut(r.lineage, 200)} witnesses=${cut(r.witnesses, 300)}`
                 );
               }
             }
