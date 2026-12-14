@@ -25,9 +25,9 @@ export const revalidate = 300; // 5 minutes
 // ==================== SEO METADATA ====================
 
 export const metadata: Metadata = {
-  title: `Mainboard IPO Calendar ${new Date().getFullYear()} - Event Schedule & Important Dates | IPODhan`,
+  title: `Mainboard IPO Calendar ${new Date().getFullYear()} - Important Dates | IPODhan`,
   description:
-    'View the complete Mainboard IPO calendar with all important dates - open, close, allotment, refund, and listing dates. Plan your IPO investments with our comprehensive event schedule.',
+    'Mainboard IPO calendar with open, close, allotment, refund and listing dates, so you can plan every IPO application.',
   keywords:
     'mainboard ipo calendar, ipo schedule, ipo dates, ipo timeline, ipo events, listing dates, allotment dates, India',
   openGraph: {

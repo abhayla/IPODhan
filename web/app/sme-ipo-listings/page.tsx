@@ -24,9 +24,9 @@ import { fetchIPOListings, fetchAvailableYears } from '@/lib/services/ipo-listin
 export const revalidate = 300; // 5 minutes ISR
 
 export const metadata: Metadata = {
-  title: `SME IPO Listings ${new Date().getFullYear()} - Post-Listing Performance & Analysis | IPODhan`,
+  title: `SME IPO Listings ${new Date().getFullYear()} - Post-Listing Performance | IPODhan`,
   description:
-    'Comprehensive SME IPO listings with post-listing performance data including subscription, listing gains, current prices, and market cap. Track all listed SME IPOs on BSE SME and NSE Emerge platforms with detailed 19-column performance analysis.',
+    'Post-listing performance of SME IPOs on BSE SME and NSE Emerge: subscription, listing gains, current prices and market cap.',
   keywords:
     'sme ipo listings, sme ipo performance, bse sme, nse emerge, post listing performance, ipo subscription data, India',
   openGraph: {
