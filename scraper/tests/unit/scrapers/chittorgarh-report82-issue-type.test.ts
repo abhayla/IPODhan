@@ -148,7 +148,7 @@ describe('collectIssueTypesFromReport — pure, and it drops what it cannot read
       strip
     );
     expect(got).toEqual([
-      { companyName: 'Axiom Gas Engineering Ltd.', issueType: 'BOOK_BUILDING', pageId: null, openDate: null },
+      { companyName: 'Axiom Gas Engineering Ltd.', issueType: 'BOOK_BUILDING', pageId: '1', openDate: null },
     ]);
   });
 
