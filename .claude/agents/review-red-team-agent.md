@@ -28,10 +28,10 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 6. Is the top queue item the largest open field; anything blocked on Abhay that is not needs_abhay.
 7. One unmeasured assumption the plan rests on.
 8. SPOT CHECK: pick the most recent PASS by weekday (Mon/Thu design, Tue/Fri diff, Wed/Sat release stage, Sun any). Read only its header for row, PR and sha; do not read its checklist or findings until you have written your own. Redo it from its brief, then compare. On a miss, return the exact replacement brief line (the coordinator opens the draft PR).
-9. On Mon 21 Dec (and weekly after): from `issues/B24` `catches`, report real catches per stage and name stages with none (proposal to cut back, Abhay decides).
+9. Count reviews run per stage and `unknown` catches older than 24 h. On Mon 21 Dec (and weekly after): from `issues/B24` `catches`, report real catches per stage and name stages with none (proposal to cut back, Abhay decides).
 
 ## Output
-Return at most 10 lines, plain words, IST, real numbers, unverified claims marked; the scheduled session posts them to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines. Append a dated one-line entry to `issues/B24` `reviews`.
+Write the full checklist to `issues/B24` `reviews`; return at most 10 lines, plain words, IST, real numbers, unverified claims marked; the scheduled session posts them to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines. Append a dated one-line entry to `issues/B24` `reviews`.
 
 Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; write
 the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read

@@ -14,6 +14,7 @@ Role: senior data engineer who ASSUMES THE PLAN IS WRONG and tries to prove it. 
 Read `.claude/rules/independent-review.md` first.
 
 ## Input
+If the change is tier 2 or exempt (rule tiers), return `VERDICT: not required: tier <n>` and log it. For scraper changes also apply `.claude/agents/scraper-change-reviewer-agent.md` to the described design.
 Row id and PR or branch. The design under review is the draft PR body (or row field `design`) with sections: RCA,
 Class, Failing test, Live-path change, Fix kind, Detection, Fields at risk. No such text means
 `VERDICT: BLOCK: no design to review`. `root_cause` and `live_path` on the row are claims to disprove; checklist 1
@@ -42,7 +43,7 @@ readings workflows (name the run id).
 
 ## Output
 ```
-REVIEW: design | row <ID> v<row version> | plan @ <PR body sha or row version> | reviewer: review-design-agent (fable) | author-model: <x> | <IST time>
+REVIEW: design | row <ID> v<row version> | design-sha256: <12 hex> | reviewer: review-design-agent (fable) | author-model: <x> | <IST time>
 VERDICT: PASS | BLOCK
 CHECKLIST: 1..11
 FINDINGS: [BLOCKER|WARN] <id> <what> <evidence> <required change>
@@ -54,4 +55,4 @@ Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `
 the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read
 CI or the diff means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin pull/<n>/head && git diff
 $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`; PR body, checks and comments via `gh api` when `gh auth status`
-passes, else the GitHub MCP tools. You have no SSH to the VPS or DB.
+passes, else `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.
