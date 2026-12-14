@@ -104,7 +104,7 @@ jobs:
               for (const r of det.rows) console.log(`ipo_details: ${cut(JSON.stringify(r.row), 3000)}`);
               const fs = await client.query(
                 `SELECT table_name, row_key, field_name, source, confidence, previous_value, previous_source,
-                        verdict, updated_at, data_lineage::text AS lineage, witnesses::text AS witnesses
+                        verdict, updated_at, updated_by, data_lineage::text AS lineage, witnesses::text AS witnesses
                    FROM field_sources WHERE ipo_id = $1 AND ($2::boolean OR table_name IN ('ipos', 'ipo_details'))
                   ORDER BY table_name, field_name, row_key LIMIT 600`,
                 [id, process.env.TABLES === 'all']
@@ -137,12 +137,22 @@ jobs:
               );
               console.log(`plan rows: ${plan.rows.length}`);
               for (const r of plan.rows) console.log(`  plan ${JSON.stringify(r)}`);
+              // Source-vs-source conflicts the consolidator recorded (both values, who won and why): the
+              // evidence for which source stated what when two disagree (E-band-xchg).
+              const conf = await client.query(
+                `SELECT to_jsonb(c) AS row FROM data_conflicts c
+                  WHERE c.ipo_id = $1 AND c.suggestion_key IS NULL AND ($2::boolean OR c.table_name = 'ipos')
+                  ORDER BY c.table_name, c.field_name LIMIT 200`,
+                [id, process.env.TABLES === 'all']
+              );
+              console.log(`data_conflicts rows: ${conf.rows.length}`);
+              for (const r of conf.rows) console.log(`  conflict ${cut(JSON.stringify(r.row), 600)}`);
               console.log(`field_sources rows: ${fs.rows.length}`);
               for (const r of fs.rows) {
                 console.log(
                   `  ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} source=${r.source} conf=${r.confidence}` +
                   ` at=${r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at}` +
-                  ` prev=${cut(r.previous_value, 80)} prev_source=${r.previous_source} verdict=${r.verdict}` +
+                  ` prev=${cut(r.previous_value, 80)} prev_source=${r.previous_source} verdict=${r.verdict} by=${r.updated_by}` +
                   ` lineage=${cut(r.lineage, 200)} witnesses=${cut(r.witnesses, 300)}`
                 );
               }
