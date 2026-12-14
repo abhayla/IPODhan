@@ -13,6 +13,7 @@
  * Can be used across the app for displaying tabular data with flexible feature configuration.
  */
 
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
 import {
@@ -579,10 +580,14 @@ export function getLatestYearWithData<T>(
  * the year actually selected from data).
  */
 export function getAvailableYears(selectedYear: string): string[] {
+  // One IST clock (the server runs TZ=UTC, the browser its own zone) and a hard cap of five years ahead: the selected year can come
+  // straight from a public ?year= value, so it may never decide how many options get built.
+  const currentYear = Number(istDayIso().slice(0, 4));
+  const maxYear = currentYear + 5;
   const selectedYearNum = Number(selectedYear);
   const upperBound = Number.isFinite(selectedYearNum)
-    ? Math.max(new Date().getFullYear(), selectedYearNum)
-    : new Date().getFullYear();
+    ? Math.min(Math.max(currentYear, selectedYearNum), maxYear)
+    : currentYear;
   return generateYearRange(DEFAULT_IPO_YEARS_START_YEAR, upperBound);
 }
 
