@@ -35,13 +35,21 @@ describe('A16 — the DOC walk and a lone leg larger than the issue', () => {
     expect(a.outcome).toBe('SUPPLIED');
   });
 
-  it('does not apply the rule when the other leg is present (the pair is the persister gate\'s job)', async () => {
+  it('refuses an OFS value above the whole issue even when the other leg is stored (Chittorgarh filled both)', async () => {
     const a: any = await buildDocFetcher(deps({ receipt: '1520900000', details: { freshIssue: '100' } }))(IPO_ID, 'ipo_details', '', 'ofs_issue');
-    expect(a.outcome).toBe('SUPPLIED');
+    expect(a.outcome).toBe('CHECK_FAILED');
   });
 
   it('does not apply the rule with no stored issue size', async () => {
     const a: any = await buildDocFetcher(deps({ receipt: '1520900000', issueSize: null }))(IPO_ID, 'ipo_details', '', 'ofs_issue');
     expect(a.outcome).toBe('SUPPLIED');
+  });
+
+  it('replace path: a stored OFS (owner CHITTORGARH) is not replaced by a larger-than-issue document value', async () => {
+    const d = deps({ receipt: '1520900000', details: { ofsIssue: '180900000', freshIssue: '1326200000' } });
+    (d.fieldSources as any).findByField = vi.fn().mockResolvedValue({ source: 'CHITTORGARH', dataLineage: {} });
+    const a: any = await buildDocFetcher(d)(IPO_ID, 'ipo_details', '', 'ofs_issue', { ranks: ['DOC', 'CHITTORGARH'] });
+    expect(a.outcome).not.toBe('SUPPLIED');
+    expect(a.value).not.toBe(1520900000);
   });
 });

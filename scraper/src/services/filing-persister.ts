@@ -606,6 +606,11 @@ function round2(v: number): number {
  */
 export const FRESH_OFS_TOLERANCE = 0.005;
 
+/** A single fresh or OFS leg can never exceed the whole issue (A16, F-51). Shared by the persister gate and the DOC walk. */
+export function legExceedsWholeIssue(leg: number, total: number): boolean {
+  return Number.isFinite(leg) && Number.isFinite(total) && total > 0 && leg > total * (1 + FRESH_OFS_TOLERANCE);
+}
+
 /**
  * #545 (C): `field_extraction_failures.rule_id` for a list section the extractor attempted
  * and returned EMPTY. The extractor's `emit.null` means "this document does not print it"
@@ -767,7 +772,7 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
         { name: 'stored_issue_size', value: input.storedTotalRupees },
       ]) {
         if (base.value === null || !(base.value > 0)) continue;
-        if (lone > base.value * (1 + FRESH_OFS_TOLERANCE)) {
+        if (legExceedsWholeIssue(lone, base.value)) {
           return {
             ok: false,
             kind: 'lone_leg_exceeds_total',
