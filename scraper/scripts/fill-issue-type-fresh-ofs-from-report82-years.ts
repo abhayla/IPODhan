@@ -49,7 +49,7 @@ configureUtcTimestampParsing();
 export const YEARS_FILL_TOOL = 'fill-issue-type-fresh-ofs-from-report82-years';
 const CATEGORIES = ['mainboard', 'sme'] as const;
 
-async function loadReport(reportFile: string | undefined): Promise<Array<Record<string, unknown>>> {
+export async function loadReport(reportFile: string | undefined): Promise<Array<Record<string, unknown>>> {
   let all: Array<Record<string, unknown>> = [];
   if (reportFile) {
     all = JSON.parse(fs.readFileSync(reportFile, 'utf8')) as Array<Record<string, unknown>>;

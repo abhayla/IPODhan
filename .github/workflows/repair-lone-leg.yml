@@ -3,7 +3,8 @@ name: Repair lone fresh or OFS legs larger than the issue (manual)
 # Runs scraper/scripts/repair-lone-leg.ts inside the release a slot is serving, on the VPS
 # runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only.
 #
-# apply=false (default) is a dry run: lists each row with a fresh or OFS leg larger than the whole issue and what a repair would clear, writes nothing.
+# apply=false (default) is a dry run: lists each row with a fresh or OFS leg larger than the whole issue (above_total) and each
+# unmarked lone leg below it (below_total, A11b; with its report 82 verdict), writes nothing. A below_total row is cleared only by naming its slug.
 # apply=true needs expect_db to equal current_database() and slugs (or ALL); the tool refuses otherwise. For slot=prod,
 # apply=true is refused unless this run is on a release/prod-* branch (same line as dedupe-ipo-intermediaries).
 on:
@@ -22,6 +23,10 @@ on:
         description: 'apply=true only: comma-separated IPO slugs to repair (read the dry run first); ALL repairs every document found'
         type: string
         default: ''
+      report82:
+        description: 'Dry run only: read Chittorgarh report 82 and print, per below_total row, whether its own page split agrees, disagrees or does not list the row'
+        type: boolean
+        default: true
       expect_db:
         description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
         type: string
@@ -59,6 +64,7 @@ jobs:
           APPLY: ${{ inputs.apply }}
           EXPECT_DB: ${{ inputs.expect_db }}
           SLUGS: ${{ inputs.slugs }}
+          REPORT82: ${{ inputs.report82 }}
           ROOT: /var/www/ipodhan
         run: |
           set -euo pipefail
@@ -84,6 +90,7 @@ jobs:
               esac
               npx tsx scripts/repair-lone-leg.ts --apply --expect-db "$EXPECT_DB" $SELECT $ALLOW
             else
-              npx tsx scripts/repair-lone-leg.ts
+              R82=""; [ "$REPORT82" = "true" ] && R82="--report82"
+              npx tsx scripts/repair-lone-leg.ts $R82
             fi
           )
