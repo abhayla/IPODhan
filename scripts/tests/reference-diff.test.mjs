@@ -274,6 +274,21 @@ test('issuerAddressRows names opened IPOs with no address and any PIN that is no
   assert.deepEqual(v.map((x) => `${x.check}|${x.slug}`), ['issuer_address_blank|a', 'issuer_pincode_implausible|d', 'issuer_pincode_implausible|e']);
 });
 
+import { bidLimitBlankRows } from '../lib/reference-diff.mjs';
+test('bidLimitBlankRows names book-built MAINBOARD IPOs with a COMPLETED RHP or PROSPECTUS and no maximum retail bid', () => {
+  const rhp = [{ type: 'RHP', extractionStatus: 'COMPLETED' }];
+  const v = bidLimitBlankRows([
+    { slug: 'a', status: 'CLOSED', segment: 'MAINBOARD', issueType: 'BOOK_BUILDING', documents: rhp, maxRetailSubscription: null },
+    { slug: 'b', status: 'CLOSED', segment: 'MAINBOARD', issueType: 'BOOK_BUILDING', documents: rhp, maxRetailSubscription: '200000.00' },
+    { slug: 'c', status: 'UPCOMING', segment: 'MAINBOARD', issueType: 'BOOK_BUILDING', documents: rhp, maxRetailSubscription: null },
+    { slug: 'd', status: 'CLOSED', segment: 'SME_NSE', issueType: 'BOOK_BUILDING', documents: rhp, maxRetailSubscription: null },
+    { slug: 'e', status: 'CLOSED', segment: 'MAINBOARD', issueType: 'FIXED_PRICE', documents: rhp, maxRetailSubscription: null },
+    { slug: 'f', status: 'CLOSED', segment: 'MAINBOARD', issueType: 'BOOK_BUILDING', documents: [{ type: 'DRHP', extractionStatus: 'COMPLETED' }, { type: 'RHP', extractionStatus: 'PENDING' }], maxRetailSubscription: null },
+    { slug: 'g', status: 'LISTED', segment: 'MAINBOARD', issueType: 'BOOK_BUILDING', documents: [{ type: 'PROSPECTUS', extractionStatus: 'COMPLETED' }], maxRetailSubscription: 0 },
+  ]);
+  assert.deepEqual(v.map((x) => `${x.check}|${x.slug}`), ['retail_bid_limit_blank|a', 'retail_bid_limit_blank|g']);
+});
+
 test('lotEconomicsRows names closed or listed IPOs whose lot x cap breaks the SEBI window of their segment (real prod rows 14 Dec 2026)', () => {
   const v = lotEconomicsRows([
     { slug: 'om-power-transmission-ltd', status: 'LISTED', segment: 'MAINBOARD', lotSize: 100, priceRangeMax: 175 },

@@ -234,9 +234,28 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
 
   // ==================== IPO CORE DATA (NSE is primary) ====================
 
+  // E3b (spec Appendix A rows 73-74): the largest bid an individual investor / an eligible employee may
+  // make. Rank DOC above NSE (the offer document prints the SEBI cap; NSE's board path repeats it), so the
+  // order here is explicit rather than the default, and the document reader's range is the validation.
+  // BSE is not a source for these two (SME_BSE ranks DOC only).
+  maxRetailSubscription: {
+    sources: ['ADMIN', 'DRHP', 'NSE'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Maximum bid amount for a retail individual bidder (rupees)',
+    validation: { min: 100000, max: 500000 },
+  },
+  maxEmployeeSubscription: {
+    sources: ['ADMIN', 'DRHP', 'NSE'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Maximum bid amount for an eligible employee (rupees)',
+    validation: { min: 100000, max: 1000000 },
+  },
+
   // T-287F2: had NO matrix entry before this fix (checker T-287C2
   // FINDING-hold-rebounded.md) -- an unlisted field falls back to
-  // getFieldRules()'s DEFAULT rules (['ADMIN','NSE','BSE','DRHP',
+  // getFieldRules()'s DEFAULT rules (['ADMIN','DRHP','NSE','BSE',
   // 'MONEYCONTROL','CHITTORGARH','API_FALLBACK'], no sameSourceRefresh),
   // which is fine for a same-source-vs-same-source CONFLICT (both values
   // present) but does NOT protect a NULL stored segment: consolidateField()'s

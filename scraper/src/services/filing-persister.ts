@@ -236,6 +236,13 @@ const ISSUER_DETAIL_COLUMNS = [
   'companyPhone',
   'companyEmail',
 ] as const;
+/**
+ * E3b (spec Appendix A rows 73-74, OD-96): the maximum bid amounts for a retail individual bidder and an eligible
+ * employee, read from the Definitions of an RHP, DRHP or PROSPECTUS (bid_limits.py). Rank DOC above NSE, so the rank
+ * guard below treats a stored NSE or BSE value as outranked by any in-family document reading.
+ */
+const BID_LIMIT_COLUMNS = ['maxRetailSubscription', 'maxEmployeeSubscription'] as const;
+const EXCHANGE_SOURCES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
 const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
   companyCity: 100,
   companyState: 100,
@@ -1509,7 +1516,7 @@ export async function persistFilingExtraction(
   // documents that cannot be told apart, an unknown stored type or an unreadable provenance keep the
   // stored value (fail closed). Nothing is blanked: a column this document leaves empty is not in the candidate.
   const dropIssuerOutranked = async (candidate: Record<string, unknown>): Promise<void> => {
-    for (const col of ISSUER_DETAIL_COLUMNS) {
+    for (const col of [...ISSUER_DETAIL_COLUMNS, ...BID_LIMIT_COLUMNS]) {
       if (!(col in candidate)) continue;
       const keep = (why: string): void => {
         delete candidate[col];
@@ -1523,6 +1530,8 @@ export async function persistFilingExtraction(
           (!!lin.documentId && lin.documentId === (options.documentId ?? null)) ||
           (!!lin.sourceSha && lin.sourceSha === (options.sourceSha ?? null));
         if (sameDocument) continue;
+        // E3b: an exchange board value (NSE, BSE) carries no doc-type; spec rows 73-74 rank the document above it.
+        if (!lin.docType && (BID_LIMIT_COLUMNS as readonly string[]).includes(col) && EXCHANGE_SOURCES.has(String(prior.source ?? '').toUpperCase())) continue;
         if (!lin.docType) {
           keep('stored value has no doc-type provenance');
           continue;
@@ -2277,6 +2286,18 @@ export async function persistFilingExtraction(
       continue;
     }
     mark(col, value);
+  }
+  // E3b (OD-96): the bid limits, written only by an in-family document; the reader answers integer rupees and
+  // MISSED / REFUSED answers carry no value, so they write nothing and clear nothing (OD-158).
+  for (const col of BID_LIMIT_COLUMNS) {
+    const amount = num(extraction, mappedField('ipo_details', col));
+    if (amount === null || amount === undefined) continue;
+    if (!documentMayWriteField('ipo_details', col, options.docType)) {
+      receiptFields.push(receipt('ipo_details', col, amount));
+      skippedNoColumn.push(`ipo_details.${col}: OD-96, ${options.docType} is outside the field's document family`);
+      continue;
+    }
+    mark(col, round2(amount).toString());
   }
   mark('companyDescription', description);
   if (faceValue !== null) mark('faceValue', faceValue.toString());

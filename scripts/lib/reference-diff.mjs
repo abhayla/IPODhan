@@ -210,6 +210,20 @@ export function lotBlankRows(reads) {
 }
 
 /**
+ * E3b (spec rows 73-74): the offer document's Definitions print the largest bid of a retail individual bidder, so a
+ * non-UPCOMING MAINBOARD book-built IPO with a COMPLETED RHP or PROSPECTUS must carry it. SME rows are not judged
+ * (the reader answers MISSED on some SME layouts) and the employee cap is legitimately absent without a reservation.
+ * Input rows: { slug, status, segment, issueType, documents: [{type, extractionStatus}], maxRetailSubscription }.
+ */
+export function bidLimitBlankRows(reads) {
+  return (reads ?? [])
+    .filter((r) => r && r.slug && r.status !== 'UPCOMING' && r.segment === 'MAINBOARD' && r.issueType === 'BOOK_BUILDING')
+    .filter((r) => (r.documents ?? []).some((d) => (d.type === 'RHP' || d.type === 'PROSPECTUS') && d.extractionStatus === 'COMPLETED'))
+    .filter((r) => !(Number(r.maxRetailSubscription) > 0))
+    .map((r) => ({ check: 'retail_bid_limit_blank', slug: r.slug, detail: `status ${r.status}, a COMPLETED RHP or PROSPECTUS, no maximum retail bid` }));
+}
+
+/**
  * E-fl-lot-3: a CLOSED or LISTED IPO whose lot x cap breaks the SEBI retail window of its segment
  * (MAINBOARD 10,000 to 15,000; SME at least 100,000, no upper bound; same numbers as SEBI_RETAIL_WINDOW in
  * packages/shared/src/utils/ipo-field-checks.ts). Report 82 carries no lot, so the comparison cannot see a

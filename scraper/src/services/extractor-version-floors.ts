@@ -36,7 +36,7 @@
  * '@2026-10-02' were read before those readers existed. Same cycle bounds as above; the re-read
  * passes order IPOs by how soon their files are purged (document-cycle.ts `orderForRereads`).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-14';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-14b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -84,6 +84,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // columns) from the cover reader's answers; a document read at '@2026-10-04' filed receipts for none of them.
   // Offer documents of the RHP family only: the price band advert never writes these columns.
   'extract_filing.py@2026-12-14': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E3b (spec rows 73-74): the maximum bid amounts for a retail individual bidder and an eligible employee
+  // (bid_limits.py), from the Definitions of an RHP, DRHP or PROSPECTUS; the price band advert prints neither.
+  'extract_filing.py@2026-12-14b': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
