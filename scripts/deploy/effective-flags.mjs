@@ -13,7 +13,6 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const TRUTHY = new Set(['true', '1', 'yes', 'on']);
-const FALSY = new Set(['false', '0', 'no', 'off']);
 
 export function slotAwareFlags(source) {
   return [...source.matchAll(/slotAwareFlagDefault\(\s*'(ENABLE_[A-Z0-9_]+)'\s*\)/g)].map((m) => m[1]);
@@ -25,27 +24,32 @@ export function allFlagNames(source, ...envTexts) {
   return [...names].sort();
 }
 
+/** Values as the shell reads them (the wake script sources the file): last key wins, quotes removed, ` # comment` cut. */
 export function parseEnv(text) {
   const out = {};
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
     if (!m) continue;
-    out[m[1]] = m[2].trim().replace(/^(['"])(.*)\1$/, '$2');
+    const rest = m[2].trim();
+    const q = /^(['"])(.*?)\1/.exec(rest);
+    out[m[1]] = q ? q[2] : rest.replace(/\s+#.*$/, '').trim();
   }
   return out;
 }
 
-/** 'on' | 'off' | 'unset' (plain flag with no line: the code decides, not this script). */
+/**
+ * 'on' | 'off'. Slot-aware flags follow slotAwareFlagDefault (unset = staging ON, prod OFF; true/1/yes/on
+ * on; anything else fail-closed off). Every other flag is read in code as the exact string 'true', so only
+ * that is on; a flag with no line is off. This script reads the scraper env file only: a value set another
+ * way (pm2 ecosystem, process env) is not seen.
+ */
 export function effective(flag, env, slot, slotAware) {
   const raw = env[flag];
   if (slotAware.has(flag)) {
     if (raw === undefined) return slot === 'staging' ? 'on' : 'off';
-    const v = raw.trim().toLowerCase();
-    return TRUTHY.has(v) ? 'on' : 'off'; // empty and unrecognised are fail-closed false, as in the code
+    return TRUTHY.has(raw.trim().toLowerCase()) ? 'on' : 'off';
   }
-  if (raw === undefined) return 'unset';
-  const v = raw.trim().toLowerCase();
-  return TRUTHY.has(v) ? 'on' : FALSY.has(v) || v === '' ? 'off' : 'off';
+  return raw === 'true' ? 'on' : 'off';
 }
 
 export function compareSlots(source, stagingEnvText, prodEnvText) {
