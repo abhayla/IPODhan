@@ -8,7 +8,8 @@
  *     npx vitest run -c vitest.integration.config.ts tests/integration/document-never-settled.integration.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import { sql } from 'drizzle-orm';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { CANDIDATE_IPOS_SQL } from '../../src/services/document-cycle';
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -30,52 +31,55 @@ const SEEDS: Seed[] = [
 ];
 
 describe.skipIf(!DATABASE_URL)('E1687: never_settled and in-window-first order in CANDIDATE_IPOS_SQL', () => {
-  let pool: Pool;
+  let db: Awaited<ReturnType<typeof getTestDb>>;
+  const rowsOf = async (q: ReturnType<typeof sql.raw>) =>
+    ((await db.execute(q)) as unknown as { rows: Record<string, unknown>[] }).rows;
   const ids = SEEDS.map((s) => id(s.n));
 
   async function cleanup() {
     const list = ids.map((i) => `'${i}'::uuid`).join(',');
-    await pool.query(`DELETE FROM document_fetch_state WHERE ipo_id IN (${list})`);
-    await pool.query(`DELETE FROM documents WHERE ipo_id IN (${list})`);
-    await pool.query(`DELETE FROM ipos WHERE id IN (${list})`);
+    await db.execute(sql.raw(`DELETE FROM document_fetch_state WHERE ipo_id IN (${list})`));
+    await db.execute(sql.raw(`DELETE FROM documents WHERE ipo_id IN (${list})`));
+    await db.execute(sql.raw(`DELETE FROM ipos WHERE id IN (${list})`));
   }
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
-    const { rows } = await pool.query('select current_database() as d');
-    if (rows[0].d !== 'ipodhan_test') throw new Error(`Refusing to run against ${rows[0].d}`);
+    db = await getTestDb();
+    const [{ d }] = (await rowsOf(sql.raw('select current_database() as d'))) as { d: string }[];
+    if (d !== 'ipodhan_test') throw new Error(`Refusing to run against ${d}`);
     await cleanup();
     for (const s of SEEDS) {
-      await pool.query(
-        `INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, listing_date, bse_ipo_no, hidden_at, hidden_reason)
-         VALUES ($1::uuid, $2, $3, 'IPO', 'SME', $4::ipo_status, ${NEW}, ${NEW}, ${s.listing}, $5, $6, $7)`,
-        [id(s.n), `E1687 ${s.slug}`, s.slug, s.status, 900000 + s.n, s.hidden ? new Date() : null, s.hidden ? 'test' : null],
+      await db.execute(
+        sql.raw(
+          `INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, listing_date, bse_ipo_no, hidden_at, hidden_reason)
+           VALUES ('${id(s.n)}'::uuid, 'E1687 ${s.slug}', '${s.slug}', 'IPO', 'SME', '${s.status}'::ipo_status, ${NEW}, ${NEW}, ${s.listing}, ${900000 + s.n}, ${s.hidden ? 'now()' : 'NULL'}, ${s.hidden ? "'test'" : 'NULL'})`,
+        ),
       );
       if (s.state) {
-        await pool.query(
-          `INSERT INTO document_fetch_state (ipo_id, doc_type, state, attempts, attempted_at_stage)
-           VALUES ($1::uuid, 'RHP', $2::document_fetch_status, $3, $4)`,
-          [id(s.n), s.state[0], s.state[1], s.state[2]],
+        await db.execute(
+          sql.raw(
+            `INSERT INTO document_fetch_state (ipo_id, doc_type, state, attempts, attempted_at_stage)
+             VALUES ('${id(s.n)}'::uuid, 'RHP', '${s.state[0]}'::document_fetch_status, ${s.state[1]}, ${s.state[2] === null ? 'NULL' : `'${s.state[2]}'`})`,
+          ),
         );
       }
       if (s.doc) {
-        await pool.query(
-          `INSERT INTO documents (ipo_id, type, title, url) VALUES ($1::uuid, 'RHP', 'x', 'https://example.test/x.pdf')`,
-          [id(s.n)],
+        await db.execute(
+          sql.raw(`INSERT INTO documents (ipo_id, type, title, url) VALUES ('${id(s.n)}'::uuid, 'RHP', 'x', 'https://example.test/x.pdf')`),
         );
       }
     }
   }, 60000);
 
   afterAll(async () => {
-    if (pool) {
+    if (db) {
       await cleanup();
-      await pool.end();
+      await cleanupTestDb();
     }
   });
 
   it('flags exactly the rows with no document and no concluded fetch outcome', async () => {
-    const { rows } = await pool.query(CANDIDATE_IPOS_SQL);
+    const rows = await rowsOf(sql.raw(CANDIDATE_IPOS_SQL));
     const mine = new Map(rows.filter((r: { id: string }) => ids.includes(r.id)).map((r: { id: string; never_settled: boolean }) => [r.id, r.never_settled]));
     expect(mine.get(id(1))).toBe(true);
     expect(mine.get(id(2))).toBe(true);
@@ -87,7 +91,7 @@ describe.skipIf(!DATABASE_URL)('E1687: never_settled and in-window-first order i
   });
 
   it('orders an in-window LISTED row before every old LISTED row', async () => {
-    const { rows } = await pool.query(CANDIDATE_IPOS_SQL);
+    const rows = await rowsOf(sql.raw(CANDIDATE_IPOS_SQL));
     const order = rows.map((r: { id: string }) => r.id).filter((i: string) => ids.includes(i));
     const inWindow = order.indexOf(id(8));
     for (const n of [1, 2, 3, 4, 5, 6]) expect(inWindow).toBeLessThan(order.indexOf(id(n)));
