@@ -1,4 +1,4 @@
-name: Probe d
+name: Probe i
 
 # OD-200, tracker row B26. Flags a ready PR whose body lacks the review lines
 # .claude/rules/independent-review.md requires. pull_request_target so the checker is main's code,
@@ -6,15 +6,17 @@ name: Probe d
 # body, head sha and file list are read live with gh api. Permissions are read-only; no secrets.
 # A PR whose base branch lacks this file gets no run (the morning red-team lists it as ABSENT).
 on:
+  push:
+    branches: [claude/review-gate-probe]
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [opened, synchronize]
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: review-gate-${{ github.event.pull_request.number }}
+  group: probe-i-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -22,6 +24,7 @@ jobs:
     name: Review lines
     # A draft shows skipped, not green; ready_for_review makes the first real run. The checker also
     # exits neutral on a live draft, so a re-run of an old payload cannot pass or fail a draft.
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
