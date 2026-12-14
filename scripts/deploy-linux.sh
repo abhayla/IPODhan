@@ -1295,6 +1295,15 @@ resume_scraper() {
 # script (T-321's named-failure line and its exit code are untouched).
 on_deploy_exit() {
   local ec=$?
+  # A second cancel signal (GitHub sends INT, then TERM, then KILL) must not abort the cleanup between
+  # `pm2 delete` and `pm2 start`: the signals are ignored here, not re-trapped.
+  trap '' TERM INT HUP
+  # A signal can arrive mid-build: stop that build before its release dir is removed below, so it does
+  # not keep writing into a deleted path (cleanup_orphan_release_dirs handles it after a hard kill).
+  if [ -n "${RELEASE_DIR:-}" ] && [ -f "$RELEASE_DIR/.build.pid" ]; then
+    local _bp; _bp="$(cat "$RELEASE_DIR/.build.pid" 2>/dev/null || true)"
+    case "$_bp" in ''|*[!0-9]*) ;; *) kill "$_bp" 2>/dev/null || true; sleep 1 ;; esac
+  fi
   release_deploy_scraper_locks || true
   resume_scraper || true
   # Defined far below: a refusal before the build reaches this trap without it. No release dir exists
@@ -1305,8 +1314,8 @@ on_deploy_exit() {
 trap on_deploy_exit EXIT
 # A cancelled run (GitHub sends SIGTERM) or a closed terminal must run on_deploy_exit too: bash runs an
 # EXIT trap on `exit` but not on a bare signal death, so a cancelled deploy kept the staging scraper
-# live lock until its TTL and left the scraper stopped (run 49193764827). SIGKILL cannot be trapped; the
-# lock TTL covers that case.
+# live lock until its TTL and left the scraper stopped (run 49193764827). TERM is the load-bearing signal
+# (a process started with INT ignored cannot trap it). SIGKILL cannot be trapped; the lock TTL covers it.
 trap 'exit 143' TERM
 trap 'exit 130' INT
 trap 'exit 129' HUP
@@ -3532,7 +3541,7 @@ fi
 # the success path — disarm the EXIT trap so it does not redundantly
 # delete+start it a second time. (The rollback branch above intentionally
 # leaves the trap armed so it performs the scraper's actual restart.)
-trap - EXIT
+trap - EXIT TERM INT HUP
 
 # #630: mark this release complete — cleanup_orphan_release_dirs() on the NEXT
 # deploy (of any slot; the marker's meaning does not depend on which slot's
