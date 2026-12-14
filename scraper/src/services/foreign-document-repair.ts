@@ -28,7 +28,9 @@ import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { getTableColumns } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
-import { otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
+import { otherIpoOwningDocument, sameCompany, TWIN_OPEN_WINDOW_DAYS, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
+import { readCins } from './document-identity-binding.js';
+import { decideSharedBytesOwner, type SharedBytesVerdict } from './shared-bytes-owner.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
 export const FOREIGN_DOCUMENT_RULE_ID = 'FAILED_VALIDATION';
@@ -74,6 +76,25 @@ export interface ForeignDocument {
   sha256: string | null;
   ipo: GuardIpo;
   owner: OtherIpoOwner;
+  /** Which finder named it, and on what evidence (printed in the dry run and in the retired-provenance reason). */
+  leg: 'cin' | 'sha256';
+  basis: string;
+}
+
+/** One document whose bytes are active on two IPOs, with the decision of `decideSharedBytesOwner`. */
+export interface SharedBytesPair {
+  documentId: string;
+  docType: string;
+  sha256: string;
+  ipo: GuardIpo;
+  other: GuardIpo;
+  otherDocumentId: string;
+  /** Page text read: from this copy, from the other copy, or none. */
+  coverFrom: 'this copy' | 'other copy' | 'none';
+  /** A cin receipt exists on this copy (false while the cover prints a CIN means an extractor gap). */
+  hasCinReceipt: boolean;
+  printedCins: string[];
+  verdict: SharedBytesVerdict;
 }
 
 export interface ForeignDocumentRepairResult {
@@ -122,9 +143,69 @@ export async function findForeignDocuments(db: RereadExecutor): Promise<ForeignD
   for (const c of candidates) {
     const ipo: GuardIpo = { id: String(c.ipo_id), cin: text(c.cin), slug: text(c.slug), companyName: text(c.company_name), openDate: text(c.open_date) };
     const owner = await otherIpoOwningDocument(ipo, text(c.printed_cin), findByCin);
-    if (owner) found.push({ documentId: String(c.document_id), docType: String(c.doc_type), sha256: text(c.sha256), ipo, owner });
+    if (owner) found.push({ documentId: String(c.document_id), docType: String(c.doc_type), sha256: text(c.sha256), ipo, owner, leg: 'cin', basis: `prints CIN ${owner.cin}` });
+  }
+  // The shared-bytes leg: the same decision the nightly floor's sha256 leg is raised on, made from the stored cover.
+  const known = new Set(found.map((f) => f.documentId));
+  for (const p of await findSharedBytesPairs(db)) {
+    if (p.verdict.verdict !== 'FOREIGN' || known.has(p.documentId)) continue;
+    found.push({
+      documentId: p.documentId, docType: p.docType, sha256: p.sha256, ipo: p.ipo,
+      owner: { id: p.other.id, slug: p.other.slug ?? null, companyName: p.other.companyName ?? null, cin: String(p.other.cin ?? '') },
+      leg: 'sha256', basis: `has the same bytes as document ${p.otherDocumentId} of another IPO and its cover says so (${p.verdict.reason})`,
+    });
   }
   return found;
+}
+
+const COVER_PAGES = 3;
+
+/**
+ * Every active document whose bytes are active on another IPO of a different company that opens within
+ * TWIN_OPEN_WINDOW_DAYS (the floor's sha256 leg), each with `decideSharedBytesOwner`'s verdict. Both
+ * copies of a pair appear; at most one is FOREIGN.
+ */
+export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBytesPair[]> {
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT d.id AS document_id, d.type::text AS doc_type, d.sha256, od.id AS other_document_id,
+             i.id AS ipo_id, i.cin, i.slug, i.company_name, to_char(i.open_date, 'YYYY-MM-DD') AS open_date,
+             o.id AS o_id, o.cin AS o_cin, o.slug AS o_slug, o.company_name AS o_company_name, to_char(o.open_date, 'YYYY-MM-DD') AS o_open_date,
+             EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id AND r.table_name = 'ipos' AND r.field_name = 'cin' AND r.value IS NOT NULL) AS has_cin_receipt
+        FROM documents d
+        JOIN ipos i ON i.id = d.ipo_id
+        JOIN documents od ON od.sha256 = d.sha256 AND od.ipo_id <> d.ipo_id AND od.is_active IS NOT FALSE
+        JOIN ipos o ON o.id = od.ipo_id
+       WHERE d.sha256 IS NOT NULL AND d.is_active IS NOT FALSE
+         AND i.cin IS NOT NULL AND o.cin IS NOT NULL
+         AND upper(regexp_replace(i.cin, '\s+', '', 'g')) <> upper(regexp_replace(o.cin, '\s+', '', 'g'))
+         AND i.open_date IS NOT NULL AND o.open_date IS NOT NULL
+         AND abs(i.open_date::date - o.open_date::date) <= ${TWIN_OPEN_WINDOW_DAYS}
+       ORDER BY i.slug, d.id`)
+  );
+  const pagesOf = async (documentId: string): Promise<string> =>
+    rowsOf(await db.execute(sql`SELECT text FROM document_pages WHERE document_id = ${documentId}::uuid AND page_number <= ${COVER_PAGES} ORDER BY page_number`))
+      .map((r) => String(r.text ?? ''))
+      .join('\n');
+  const pairs: SharedBytesPair[] = [];
+  for (const r of rows) {
+    const ipo: GuardIpo = { id: String(r.ipo_id), cin: text(r.cin), slug: text(r.slug), companyName: text(r.company_name), openDate: text(r.open_date) };
+    const other: GuardIpo = { id: String(r.o_id), cin: text(r.o_cin), slug: text(r.o_slug), companyName: text(r.o_company_name), openDate: text(r.o_open_date) };
+    if (sameCompany(ipo, other)) continue;
+    let cover = await pagesOf(String(r.document_id));
+    let coverFrom: SharedBytesPair['coverFrom'] = cover.trim() === '' ? 'none' : 'this copy';
+    if (coverFrom === 'none') {
+      cover = await pagesOf(String(r.other_document_id));
+      coverFrom = cover.trim() === '' ? 'none' : 'other copy';
+    }
+    pairs.push({
+      documentId: String(r.document_id), docType: String(r.doc_type), sha256: String(r.sha256), ipo, other,
+      otherDocumentId: String(r.other_document_id), coverFrom, hasCinReceipt: r.has_cin_receipt === true,
+      printedCins: readCins(cover),
+      verdict: decideSharedBytesOwner({ ipo, other, coverText: cover }),
+    });
+  }
+  return pairs;
 }
 
 /** Repair one foreign document. `apply: false` reads the same rows and writes nothing. */
@@ -139,7 +220,7 @@ export async function repairForeignDocument(
   };
   const foreignIds = [...new Set([doc.documentId, ...(options.foreignDocumentIds ?? [])])];
   const cause =
-    `OD-177: ${doc.docType} document ${doc.documentId} prints CIN ${doc.owner.cin}, which is ` +
+    `OD-177: ${doc.docType} document ${doc.documentId} ${doc.basis}, which is ` +
     `${doc.owner.companyName ?? doc.owner.slug ?? doc.owner.id}; the value it wrote on this IPO is cleared and the next source is asked.`;
   const recordFailure = (tx: RereadExecutor, tableName: string, column: string, value: string | null, why: string) =>
     tx.execute(sql`

@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
 import { openRepairDb, assertNoSchemaDrift, guardCacheInvalidation } from './lib/repair-tool.js';
 import { CacheInvalidator } from '../src/scheduler/cache-invalidator.js';
-import { findForeignDocuments, repairForeignDocument } from '../src/services/foreign-document-repair.js';
+import { findForeignDocuments, findSharedBytesPairs, repairForeignDocument } from '../src/services/foreign-document-repair.js';
 import type { RereadExecutor } from '../src/services/reread-answer-clear.js';
 
 configureUtcTimestampParsing();
@@ -52,12 +52,22 @@ async function main() {
   const all = await findForeignDocuments(executor);
   const found = slugs.length > 0 ? all.filter((d) => slugs.includes(d.ipo.slug ?? '')) : all;
   console.log(`db=${dbName} documents of another IPO: ${all.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
+  // Pairs of the floor's shared-bytes leg, with the evidence read for each copy. UNDECIDED ones are never repaired.
+  for (const p of await findSharedBytesPairs(executor)) {
+    if (slugs.length > 0 && !slugs.includes(p.ipo.slug ?? '')) continue;
+    console.log(
+      `SHARED   ${p.ipo.slug} ${p.docType} ${p.documentId} sha=${p.sha256.slice(0, 8)} also on ${p.other.slug} (${p.otherDocumentId}); ` +
+        `cover text from ${p.coverFrom}; CIN printed: ${p.printedCins.join(',') || 'none'}; cin receipt on this copy: ${p.hasCinReceipt ? 'yes' : 'no'}` +
+        `${p.printedCins.length > 0 && !p.hasCinReceipt ? ' -- EXTRACTOR GAP: CIN printed, no receipt' : ''}; ` +
+        `verdict ${p.verdict.verdict}${p.verdict.verdict === 'FOREIGN' ? ` by ${p.verdict.by}` : ''}: ${p.verdict.reason}`
+    );
+  }
   const repairedSlugs = new Set<string>();
   let failed = 0;
   for (const doc of found) {
     console.log(
       `FOREIGN  ${doc.ipo.slug} <- ${doc.docType} ${doc.documentId} sha=${(doc.sha256 ?? '').slice(0, 8)} ` +
-        `prints ${doc.owner.cin} (${doc.owner.slug}); this IPO's CIN ${doc.ipo.cin ?? 'none'}`
+        `${doc.basis} (${doc.owner.slug}); this IPO's CIN ${doc.ipo.cin ?? 'none'} [${doc.leg} leg]`
     );
     try {
       const r = await repairForeignDocument(executor, doc, { apply: APPLY, foreignDocumentIds: all.map((d) => d.documentId) });
