@@ -1,3 +1,4 @@
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { Metadata } from 'next';
 import type { IPO } from '@/lib/db/types';
 import { DashboardContent } from '@/components/dashboard/DashboardContent';
@@ -97,7 +98,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
       <>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+          dangerouslySetInnerHTML={{ __html: toJsonLdScript(structuredData) }}
         />
         <DashboardContent
           initialIPOs={response.data}
