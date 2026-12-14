@@ -124,6 +124,14 @@
       "unverifiableWhen": "never — always runs against the ipos table"
     },
     {
+      "id": "d_closed_without_close_date",
+      "findingClass": "a CLOSED row with no close date: a website listing date closed an issue whose bidding may still be open (A46-W6)",
+      "round7Findings": [],
+      "failThreshold": "any visible ipos row with status CLOSED and close_date NULL",
+      "severity": "P2",
+      "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
       "id": "d_closed_without_listing_date",
       "findingClass": "an offering_type=IPO row stays status=CLOSED with listing_date NULL long after close_date: a real IPO that missed CLOSED -> LISTED, a duplicate, or a row that never was an IPO (17 staging rows, 2026-12-12)",
       "round7Findings": [],

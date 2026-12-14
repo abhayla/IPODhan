@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -816,6 +816,26 @@ async function checkD_livePastListingDate() {
     }
   }
   record('d_live_past_listing_date', 'no visible UPCOMING or OPEN IPO has a listing_date that already passed (A46)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A46-W6: CLOSED with no close date. Names each IPO (signal-ownership.md R1).
+async function checkD_closedWithoutCloseDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate"
+       FROM ipos i
+      WHERE i.status = 'CLOSED' AND i.close_date IS NULL AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkClosedWithoutCloseDate({ status: r.status, closeDate: r.closeDate, listingDate: r.listingDate });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, listing_date=${r.listingDate ?? 'none'}) — ${v}`);
+      notify('d_closed_without_close_date', 'P2', r.id, `CLOSED with no close date: ${r.company_name}`, v);
+    }
+  }
+  record('d_closed_without_close_date', 'no visible CLOSED IPO is without a close_date (A46-W6)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4488,6 +4508,7 @@ async function main() {
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
+  await runCheck(checkD_closedWithoutCloseDate, ['d_closed_without_close_date']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
