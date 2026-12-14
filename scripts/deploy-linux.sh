@@ -1140,6 +1140,26 @@ clear_legacy_unprefixed_cache_keys() {
   return 0
 }
 
+# Defined ABOVE resume_scraper on purpose: the EXIT trap below is armed before the build and an early
+# refusal (lock held, cycle in flight) runs it while every function defined further down is still
+# unregistered (bash defines a function only when execution reaches it). resume_scraper needs these two to find
+# the release to resume against; without them it logged 'read_current_link: command not found' and left the
+# scraper stopped (staging run 49194625510, 14 Dec 2026).
+# T-262: factored out of read_current_link() so collect_live_release_dirs()
+# can resolve ANY slot's current-link, not just this invocation's own.
+resolve_link_target() {
+  local link="$1"
+  if [ -L "$link" ]; then
+    readlink "$link"
+  elif [ -f "$link" ]; then
+    cat "$link"
+  fi
+}
+
+read_current_link() {
+  resolve_link_target "$CURRENT_LINK"
+}
+
 # A single trap resumes the scraper on ANY exit path (success, rollback, or a
 # hard failure before the flip) — it is never left stopped by this script.
 SCRAPER_RESUME_TARGET="prev" # 'new' set once the flip to the new release lands
@@ -1275,31 +1295,34 @@ resume_scraper() {
 # script (T-321's named-failure line and its exit code are untouched).
 on_deploy_exit() {
   local ec=$?
+  # A second cancel signal (GitHub sends INT, then TERM, then KILL) must not abort the cleanup between
+  # `pm2 delete` and `pm2 start`: the signals are ignored here, not re-trapped.
+  trap '' TERM INT HUP
+  # A signal can arrive mid-build: stop that build before its release dir is removed below, so it does
+  # not keep writing into a deleted path (cleanup_orphan_release_dirs handles it after a hard kill).
+  if [ -n "${RELEASE_DIR:-}" ] && [ -f "$RELEASE_DIR/.build.pid" ]; then
+    local _bp; _bp="$(cat "$RELEASE_DIR/.build.pid" 2>/dev/null || true)"
+    case "$_bp" in ''|*[!0-9]*) ;; *) kill "$_bp" 2>/dev/null || true; sleep 1 ;; esac
+  fi
   release_deploy_scraper_locks || true
   resume_scraper || true
-  cleanup_failed_release_dir || true
+  # Defined far below: a refusal before the build reaches this trap without it. No release dir exists
+  # yet on that path, so skipping the cleanup is accurate (same guard as preflight_scraper_wake below).
+  if declare -F cleanup_failed_release_dir >/dev/null; then cleanup_failed_release_dir || true; fi
   exit "$ec"
 }
 trap on_deploy_exit EXIT
+# A cancelled run (GitHub sends SIGTERM) or a closed terminal must run on_deploy_exit too: bash runs an
+# EXIT trap on `exit` but not on a bare signal death, so a cancelled deploy kept the staging scraper
+# live lock until its TTL and left the scraper stopped (run 49193764827). TERM is the load-bearing signal
+# (a process started with INT ignored cannot trap it). SIGKILL cannot be trapped; the lock TTL covers it.
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 # #1259 round 2: taken here, right after the EXIT trap is armed (and after the
 # step-2 check, pm2 stop and the stale-lock release above), so every exit path
 # - a refusal below included - releases what was taken and resumes the scraper.
 acquire_deploy_scraper_locks
-
-# T-262: factored out of read_current_link() so collect_live_release_dirs()
-# can resolve ANY slot's current-link, not just this invocation's own.
-resolve_link_target() {
-  local link="$1"
-  if [ -L "$link" ]; then
-    readlink "$link"
-  elif [ -f "$link" ]; then
-    cat "$link"
-  fi
-}
-
-read_current_link() {
-  resolve_link_target "$CURRENT_LINK"
-}
 
 # Atomically point $CURRENT_LINK at $1. `mv` over an existing symlink is a
 # single rename(2), so no request ever sees a missing/half-written
@@ -3518,7 +3541,7 @@ fi
 # the success path — disarm the EXIT trap so it does not redundantly
 # delete+start it a second time. (The rollback branch above intentionally
 # leaves the trap armed so it performs the scraper's actual restart.)
-trap - EXIT
+trap - EXIT TERM INT HUP
 
 # #630: mark this release complete — cleanup_orphan_release_dirs() on the NEXT
 # deploy (of any slot; the marker's meaning does not depend on which slot's
