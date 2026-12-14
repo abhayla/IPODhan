@@ -389,6 +389,7 @@ export function ListingIndexClient({
   };
 
   // Richer stat strip (R15 #20): pack 6 honest metrics vs the old 3-card row.
+  const listedCount = listedIpos.filter((i) => getDisplayStatus(i).status === 'listed').length;
   const listedGains = listedIpos
     .map((i) => gainsMap[i.id]?.listingGainPercent)
     .filter((g): g is number => g !== null && g !== undefined);
@@ -405,7 +406,7 @@ export function ListingIndexClient({
     { label: 'Total IPOs', value: allTimeTotal },
     { label: 'Open now', value: openIpos.length },
     { label: 'Upcoming', value: upcomingIpos.length },
-    { label: `Listed ${initialYear}`, value: listedIpos.length },
+    { label: `Listed ${initialYear}`, value: listedCount },
     {
       label: 'Avg listing gain',
       value: avgGain !== null ? `${avgGain >= 0 ? '+' : ''}${avgGain.toFixed(1)}%` : '—',
@@ -455,7 +456,7 @@ export function ListingIndexClient({
     {
       key: 'listed',
       label: 'Listed',
-      hint: 'Past issues, with listing gains, plus withdrawn or postponed ones. Pick a year.',
+      hint: 'Past issues with listing gains. Withdrawn, postponed and older unlisted issues are shown here too. Pick a year.',
       empty: `No listed ${segmentLabel} IPOs for ${initialYear}.`,
       rows: listedIpos,
       columns: listedColumns,

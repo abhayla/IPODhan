@@ -75,6 +75,12 @@ describe('ListingIndexClient sections', () => {
     expect(text('listed')).toContain('Co wd1');
   });
 
+  it('counts only truly listed IPOs in the Listed stat', () => {
+    view();
+    const stat = screen.getByText('Listed 2026').parentElement as HTMLElement;
+    expect(stat.textContent).toMatch(/Listed 20261$/);
+  });
+
   it('shows a count and a jump link for every section', () => {
     view();
     const nav = screen.getByRole('navigation', { name: /Mainboard IPO sections/ });
