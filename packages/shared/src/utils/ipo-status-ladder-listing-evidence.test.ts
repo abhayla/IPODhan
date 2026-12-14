@@ -26,3 +26,14 @@ describe('OD-190 hasListingEvidence', () => {
     expect(hasListingEvidence({ ...base, listingDate: null, listingDateSource: 'NSE' })).toBe(false);
   });
 });
+
+describe('OD-199 aged listing date', () => {
+  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null };
+  it('is evidence when more than 30 days before today', () => {
+    expect(hasListingEvidence({ ...facts, today: '2026-12-11' })).toBe(true);
+  });
+  it('is not evidence at exactly 30 days, or without a today', () => {
+    expect(hasListingEvidence({ ...facts, today: '2026-12-10' })).toBe(false);
+    expect(hasListingEvidence(facts)).toBe(false);
+  });
+});

@@ -33,7 +33,7 @@ const ATHER = {
 };
 
 describe('#71 historical ingestion — Ather consolidated record == oracle', () => {
-  const { scraped, completeness } = assembleHistoricalRecord({ reportRow, detailHtml });
+  const { scraped, completeness } = assembleHistoricalRecord({ reportRow, detailHtml, today: '2026-12-14' });
 
   it('company + segment + offering type', () => {
     expect(scraped.companyName).toBe(ATHER.company);
@@ -80,7 +80,7 @@ describe('#71 historical ingestion — Ather consolidated record == oracle', () 
   });
 
   it('refuses to assemble without a listing date (not an aged-out LISTED IPO)', () => {
-    expect(() => assembleHistoricalRecord({ reportRow: { Company: 'X Ltd' }, detailHtml: '' })).toThrow();
+    expect(() => assembleHistoricalRecord({ reportRow: { Company: 'X Ltd' }, detailHtml: '', today: '2026-12-14' })).toThrow();
   });
 });
 
@@ -91,6 +91,7 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
     const { scraped } = assembleHistoricalRecord({
       reportRow: { Company: 'Blank Issue Type Ltd', '~IPO_Listing_date': '2025-01-01' },
       detailHtml: minimalDetailHtml,
+      today: '2026-12-14',
     });
     expect(scraped.segment).toBeNull();
   });
@@ -99,6 +100,7 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
     const { scraped } = assembleHistoricalRecord({
       reportRow: { Company: 'Whitespace Ltd', '~IPO_Listing_date': '2025-01-01', 'Issue Type': '   ' },
       detailHtml: minimalDetailHtml,
+      today: '2026-12-14',
     });
     expect(scraped.segment).toBeNull();
   });
@@ -107,6 +109,7 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
     const { scraped } = assembleHistoricalRecord({
       reportRow: { Company: 'SME Co Ltd', '~IPO_Listing_date': '2025-01-01', 'Issue Type': 'SME IPO' },
       detailHtml: minimalDetailHtml,
+      today: '2026-12-14',
     });
     expect(scraped.segment).toBe('SME');
   });
@@ -115,6 +118,7 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
     const { scraped } = assembleHistoricalRecord({
       reportRow: { Company: 'Book Built Ltd', '~IPO_Listing_date': '2025-01-01', 'Issue Type': '100% Book Built Issue IPO' },
       detailHtml: minimalDetailHtml,
+      today: '2026-12-14',
     });
     expect(scraped.segment).toBe('MAINBOARD');
   });
@@ -123,8 +127,22 @@ describe('#71 item 2 slice 3a — segment yields unknown when Issue Type does no
     const { scraped } = assembleHistoricalRecord({
       reportRow: { Company: 'Explicit Ltd', '~IPO_Listing_date': '2025-01-01', 'Issue Type': 'SME IPO' },
       detailHtml: minimalDetailHtml,
+      today: '2026-12-14',
       segment: 'MAINBOARD',
     });
     expect(scraped.segment).toBe('MAINBOARD');
+  });
+});
+
+describe('OD-199 — LISTED only once the Chittorgarh listing date is over 30 days old', () => {
+  const row = { Company: 'Aged Ltd', '~IPO_Listing_date': '2026-11-10' };
+  it('a listing date 34 days back assembles as LISTED', () => {
+    expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-12-14' }).scraped.status).toBe('LISTED');
+  });
+  it('a listing date exactly 30 days back is still CLOSED (more than 30 is required)', () => {
+    expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-12-10' }).scraped.status).toBe('CLOSED');
+  });
+  it('a recent listing date assembles as CLOSED, never LISTED on a website date', () => {
+    expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-11-15' }).scraped.status).toBe('CLOSED');
   });
 });
