@@ -180,6 +180,6 @@ test('wiring: pr-gate.yml and docs-gate.yml run this test', () => {
 
 test('body: tracker row ids with a prefix or a long name pass, placeholders fail', () => {
   const mk = (id) => T1.replace('Tracker row: B26', 'Tracker row: ' + id).replace('D-B26-4', 'D-' + id + '-4');
-  for (const id of ['E-A36c', 'E-final-review-input', 'B27']) assert.equal(check(mk(id), C1).ok, true, id);
-  for (const id of ['TBD', 'todo', 'none', 'pending', 'NA']) assert.equal(check(T1.replace('Tracker row: B26', 'Tracker row: ' + id), C1).ok, false, id);
+  for (const id of ['A1', 'B4b', 'E1667', 'E49203041356', 'E-A36c', 'E-final-review-input', 'B27']) assert.equal(check(mk(id), C1).ok, true, id);
+  for (const id of ['TBD', 'TBA', 'WIP', 'todo', 'none', 'pending', 'NA', 'row', '1684', 'PR-1684', 'issues/B29', 'NULL']) assert.equal(check(T1.replace('Tracker row: B26', 'Tracker row: ' + id), C1).ok, false, id);
 });
