@@ -65,7 +65,7 @@ retry; never write an array shorter than the one you read. In the same step writ
 collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of existing ids with that prefix, from `db_list`; `db_get` the id first and increment if it exists): `{id, date (IST), stage, model, author_model, row, pr, sha,
 findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
-coordinator, who pastes them unchanged with `written-by: coordinator`. Never retype a long array: when the `reviews` array is over 20 KB or the row has a string field `reviews_index`, append ONE line (record id, stage, verdict, sha, finding ids) to `reviews_index` with `db_str_replace` on the marker `<<END>>` (create the field with `db_write` merge when missing); the `reviews/` record stays the source of truth. A verdict written by the author thread is
+coordinator, who pastes them unchanged with `written-by: coordinator`. Never retype a long array: when the `reviews` array is over 20 KB or the row has a string field `reviews_index`, add ONE line (record id, stage, verdict, sha, finding ids) to `reviews_index`, a short string that starts as `<<END>>` and always ends with that marker: `db_get` the row, put the line before the marker and `db_write` merge the whole string with `ifVersion` (a coordinator or author thread may use `db_str_replace` on the marker instead); the `reviews/` record stays the source of truth. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
 reviewer's own model, the review is void and the work waits for Abhay to name the reviewer model. The review system's own row is `issues/B24`.
 
@@ -104,19 +104,25 @@ The design and diff briefs call on `.claude/agents/scraper-change-reviewer-agent
 (for example the retired GMP source, OD-172), `CLAUDE.md` wins.
 
 ## R10 - Review budget: one round plus one re-check (owner, 2026-12-14 15:08 IST)
-Each design and each diff gets one review round and one re-check. The re-check verifies ONLY the blockers of the earlier
-round. A new finding in a re-check is a WARN with a follow-up row (`Follow-up: <row id>` on the record), unless it would
-write wrong data on production or lose data, which stays a BLOCKER. A round beyond the budget needs the line
-`BUDGET-OK: <reason> coordinator <IST time>` on the row; without it the reviewer returns `VERDICT: BLOCK: over budget`
-and does not review. Only Abhay waives a BLOCKER (R5). The red-team counts budget breaches per thread (a row with
-more than two records of one stage and no `BUDGET-OK`) in its daily scorecard.
+Each design (D) and each PR (P, counted per PR, not per row) gets one review round and one re-check. Only verdicts on
+the content count: `not required`, `not dispatchable` and `over budget` verdicts do not. Records dated before this rule
+merged do not count. The re-check verifies the blockers of the earlier round AND the text or code changed since the
+pinned sha or head (a commit that only merges main adds nothing to review). A new finding in a re-check is a WARN with
+`Follow-up: <row id>` on the record, unless it would write wrong data on production, lose data, open an auth or security
+hole, break a production deploy, put GMP on a public surface (OD-172) or contradict the spec: that stays a BLOCKER. A
+round beyond the budget needs the line `BUDGET-OK: <reason> coordinator <IST time>` on the row, one per row and stage; a
+second one on the same row and stage needs Abhay's words. Without it the reviewer returns `VERDICT: BLOCK: over budget`
+and does not review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every
+`BUDGET-OK` of the last 24 h with its reason, (b) every row or PR with more than two content records of one stage
+and no `BUDGET-OK`, and (c) every demoted WARN whose follow-up row does not exist, per thread.
 
 ## R11 - Pre-dispatch self-check: the design states what a reviewer would otherwise find
 A tier 1 design carries a section `Self-check` before D is dispatched, stating: the truth table (each input state and
 the outcome), the clock (which time source, IST or UTC, and when it is read), the consumer of the check (who reads
 its output, per signal-ownership R3), every field written and by which code, the notify path (who is told, how), and
-the tests (named, failing first). The design reviewer refuses to dispatch (`VERDICT: BLOCK: not dispatchable: self-check
-missing <item>`) when any item is missing; that refusal does not count against the budget.
+the tests (named, failing first). An item that does not apply is `n/a: <reason>`, never blank. The design reviewer
+refuses to dispatch (`VERDICT: BLOCK: not dispatchable: self-check missing <item>`) when any item is missing; that
+refusal does not count against the budget.
 
 ## Exceptions
 A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may skip D and the 2 h wait of S1.
