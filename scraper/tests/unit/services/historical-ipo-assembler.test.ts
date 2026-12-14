@@ -160,5 +160,11 @@ describe('A46 — the evidence rule judges the close date the assembler stores',
     });
     expect(scraped.status).toBe('CLOSED');
   });
+  it('open after listing with close not after listing (close <= listing < open) assembles CLOSED: pins the open-date guard', () => {
+    const { scraped } = assembleHistoricalRecord({
+      reportRow: { Company: 'Open Late Ltd', '~IPO_Listing_date': '2026-11-10', '~Issue_Open_Date': '2026-11-12', '~Issue_Close_Date': '2026-11-05' },
+      detailHtml: '', today: '2026-12-14',
+    });
+    expect(scraped.status).toBe('CLOSED');
+  });
 });
-
