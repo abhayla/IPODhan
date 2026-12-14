@@ -63,6 +63,8 @@ export function report82YearsFor(now: Date): number[] {
 
 /** A past year pages 5 rows at a time, newest first (measured on 2025, 2026-12-13). */
 const REPORT82_PRIOR_YEAR_MAX_PAGES = 40;
+/** A wide lookback (the reconcile's 420 days) can need most of a year: 5 rows a page. */
+const REPORT82_PRIOR_YEAR_WIDE_MAX_PAGES = 100;
 /** How far back the prior-year walk goes: an issue this old has listed and settled. */
 const REPORT82_PRIOR_YEAR_LOOKBACK_DAYS = 120;
 /** Pause between prior-year pages: up to 40 calls to a third party must not arrive as a burst. */
@@ -422,7 +424,8 @@ async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report8
   const seen = new Set<string>();
   let stop = 'page ceiling';
   let page = 1;
-  for (; page <= REPORT82_PRIOR_YEAR_MAX_PAGES; page++) {
+  const maxPages = lookbackDays === REPORT82_PRIOR_YEAR_LOOKBACK_DAYS ? REPORT82_PRIOR_YEAR_MAX_PAGES : REPORT82_PRIOR_YEAR_WIDE_MAX_PAGES;
+  for (; page <= maxPages; page++) {
     const data = await retryWithExponentialBackoff(async () => {
       const d = await fetchPage(page, REPORT82_PAGE_SIZE, 'all', year);
       if ((d as { error?: unknown }).error) {
@@ -444,7 +447,10 @@ async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report8
     if (dated > 0 && recent === 0) { stop = 'older than lookback'; break; }
     await new Promise(resolve => setTimeout(resolve, REPORT82_PRIOR_YEAR_PAGE_GAP_MS));
   }
-  logger.info({ year, pagesRead: Math.min(page, REPORT82_PRIOR_YEAR_MAX_PAGES), rows: rows.length, stop, cutoff },
+  if (stop === 'page ceiling' && lookbackDays !== REPORT82_PRIOR_YEAR_LOOKBACK_DAYS) {
+    throw new Error(`report 82 ${year}: page ceiling ${maxPages} reached before the ${lookbackDays}-day cutoff ${cutoff}; the list is short`);
+  }
+  logger.info({ year, pagesRead: Math.min(page, maxPages), rows: rows.length, stop, cutoff },
     'Chittorgarh report 82: prior-year walk finished');
   return rows;
 }

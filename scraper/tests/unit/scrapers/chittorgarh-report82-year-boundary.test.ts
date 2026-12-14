@@ -103,6 +103,23 @@ describe('fetchReport82Merged', () => {
     expect(calls.some(c => c.year === 2025)).toBe(true);
   });
 
+  it('a wide lookback that hits the page ceiling is a failed prior-year read, never a silent short list', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const fetchPage = async (_p: number, _n: number, _c: string, year: number) =>
+        (year === 2026
+          ? { msg: 1, reportTableData: [row('cur', '2026-12-10')] }
+          : { msg: 1, reportTableData: [row(`r${n++}`, '2025-12-20')] }) as never;
+      const pending = fetchReport82Merged(new Date('2026-12-14T10:00:00Z'), fetchPage, { lookbackDays: 420 });
+      await vi.advanceTimersByTimeAsync(60000);
+      const out = await pending;
+      expect((out as { priorYearsFailed?: number[] }).priorYearsFailed).toEqual([2025]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('without a lookback December reads the current year only', async () => {
     const { calls, fetchPage } = fakeReport({ 2026: [[row('cur', '2026-12-10')]] });
     await fetchReport82Merged(new Date('2026-12-14T10:00:00Z'), fetchPage);
