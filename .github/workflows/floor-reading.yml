@@ -34,6 +34,8 @@ jobs:
           FLOOR_DIR: /root/data-audit-ipodhan/state/floor
           RELEASE_LINK: /var/www/ipodhan/current
         run: |
+          # GitHub starts this shell with -e; every verdict below is read from an exit code, so -e is switched off.
+          set +e
           set -uo pipefail
           # A schedule event carries no inputs; the expression above defaults to 1. Anything else is refused, never guessed.
           [[ "${NIGHTS_BACK:-}" =~ ^[1-9][0-9]*$ ]] || { echo "FLOOR_VERDICT=UNMEASURED cause=nights_back is not a positive number"; exit 1; }
