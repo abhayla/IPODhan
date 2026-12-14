@@ -410,6 +410,17 @@ describe('Mainboard Landing Service', () => {
       );
     });
 
+    it('keeps UPCOMING and OPEN issues whatever year they open in', async () => {
+      mockFindAll.mockResolvedValue(
+        createMockAPIResponse([
+          { ...mainboardIPOFixtures[0], id: 'jan', status: 'UPCOMING', openDate: '2031-01-05' },
+          { ...mainboardIPOFixtures[0], id: 'old', status: 'CLOSED', openDate: '2029-03-01' },
+        ] as never)
+      );
+      const result = await getMainboardDetailedList({ year: 2030 });
+      expect(result.data.map((i) => i.id)).toEqual(['jan']);
+    });
+
     it('should filter by year', async () => {
       // Arrange
       mockFindAll.mockResolvedValue(

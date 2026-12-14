@@ -23,6 +23,24 @@ export function HeaderNew() {
   // Mainboard IPOs dropdown items
   const mainboardItems = [
     {
+      href: '/mainboard-ipos#upcoming',
+      label: 'Upcoming Mainboard IPOs',
+      description: 'Announced, not open yet',
+      iconName: 'Calendar' as const,
+    },
+    {
+      href: '/mainboard-ipos#open',
+      label: 'Open Mainboard IPOs',
+      description: 'Bidding now',
+      iconName: 'Calendar' as const,
+    },
+    {
+      href: '/mainboard-ipos#closed',
+      label: 'Closed Mainboard IPOs',
+      description: 'Awaiting listing',
+      iconName: 'Calendar' as const,
+    },
+    {
       href: '/mainboard-ipo-listings',
       label: 'Mainboard IPO Listings',
       description: 'Comprehensive post-listing data',
@@ -50,6 +68,24 @@ export function HeaderNew() {
 
   // SME IPOs dropdown items
   const smeItems = [
+    {
+      href: '/sme-ipos#upcoming',
+      label: 'Upcoming SME IPOs',
+      description: 'Announced, not open yet',
+      iconName: 'Calendar' as const,
+    },
+    {
+      href: '/sme-ipos#open',
+      label: 'Open SME IPOs',
+      description: 'Bidding now',
+      iconName: 'Calendar' as const,
+    },
+    {
+      href: '/sme-ipos#closed',
+      label: 'Closed SME IPOs',
+      description: 'Awaiting listing',
+      iconName: 'Calendar' as const,
+    },
     {
       href: '/sme-ipo-listings',
       label: 'SME IPO Listings',
