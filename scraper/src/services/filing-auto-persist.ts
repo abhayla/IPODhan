@@ -333,7 +333,7 @@ export const EXTRACTOR_MEMORY_CEILING_EXIT = 3;
  */
 import { isMemoryAbortStderr } from './memory-abort-stderr.js';
 import { withLowPriority, EXTRACTOR_BUSY_EXIT_CODE } from '../utils/low-priority-spawn.js';
-import { readerNeverStarted, READER_NEVER_STARTED_CAP } from '../utils/python-bin.js';
+import { readerNeverStarted, READER_NEVER_STARTED_CAP, resolvePythonBin } from '../utils/python-bin.js';
 import { classifySpawnErrorCode, type SpawnFailureKind } from '../utils/transient-spawn-error.js';
 export {
   MEMORY_ABORT_STDERR_RE,
@@ -1439,16 +1439,19 @@ function spawnExtractor(
  */
 export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme, issueSizeRupees }) => {
   const script = extractorScriptPath();
-  const pythonBinExplicitRaw = process.env.PYTHON_BIN?.trim();
-  const pythonBinExplicit = pythonBinExplicitRaw ? pythonBinExplicitRaw : undefined;
-  const primaryBin = pythonBinExplicit ?? 'python';
+  const resolved = resolvePythonBin();
+  const pinnedBin = resolved.pinned ? resolved.bin : undefined;
+  const primaryBin = resolved.bin;
+  if (resolved.releaseWithoutVenv) {
+    logger.warn('running from a deployed release but its slot venv python was not found: falling back to the system python, which has no OCR backend');
+  }
 
   let result = spawnExtractor(primaryBin, script, pdfPath, docType, sme, issueSizeRupees);
   const isEnoent = result.error && (result.error as NodeJS.ErrnoException).code === 'ENOENT';
-  if (isEnoent && pythonBinExplicit) {
+  if (isEnoent && pinnedBin) {
     logger.error(
       { triedBin: primaryBin },
-      'PYTHON_BIN explicitly set but not found (ENOENT) — this is the deploy-managed venv; not falling back to system python'
+      'pinned python (PYTHON_BIN or the deploy venv) not found (ENOENT) — this is the deploy-managed venv; not falling back to system python'
     );
   } else if (isEnoent && primaryBin !== 'python3') {
     logger.warn({ triedBin: primaryBin }, 'python binary not found — retrying once with python3');
