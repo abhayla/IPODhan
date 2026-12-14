@@ -37,6 +37,7 @@ import {
   type StuckClosedVerdict,
 } from '../src/services/stuck-closed-classifier.js';
 import type { ScrapedIPO } from '../src/utils/validators.js';
+import { listedClaimContextFields } from '../src/services/listed-claim-context.js';
 
 configureUtcTimestampParsing();
 
@@ -152,7 +153,10 @@ async function applyListed(row: DbRow, listingDate: string, dbName: string): Pro
   // ADMIN: the stored status and listing_date carry no provenance row, and CHITTORGARH does not outrank
   // an untracked value (staging run 48976687262: untracked_existing_value_kept). The date itself comes
   // from the Chittorgarh IPO list; the audit row below records that basis.
-  await upsertIPO(repo, toScraped(row, listingDate), 'ADMIN', pre);
+  // A52: only status and listing_date are claimed as ADMIN; the rest of the record is context (OD-66), so a wrong
+  // stored value is never re-stamped as an ADMIN value.
+  const record = toScraped(row, listingDate);
+  await upsertIPO(repo, record, 'ADMIN', pre, listedClaimContextFields(record as unknown as Record<string, unknown>));
   await (db as any).insert(schema.auditLogs).values({
     adminUser: HIDDEN_BY,
     actionType: 'IPO Listing Reconciled',
