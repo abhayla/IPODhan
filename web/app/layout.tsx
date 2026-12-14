@@ -36,8 +36,16 @@ const jetbrainsMono = JetBrains_Mono({
   preload: true,
 });
 
+const homepageMetadata = generateHomepageMetadata();
+
 export const metadata: Metadata = {
-  ...generateHomepageMetadata(),
+  ...homepageMetadata,
+  // A page that sets no `alternates` of its own used to inherit the HOME page as its canonical
+  // (A42, measured 14 Dec 2026 on about 20 pages). './' resolves against metadataBase and the
+  // page's own path, so every page defaults to a canonical (and og:url) of itself.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com'),
+  alternates: { canonical: './' },
+  openGraph: { ...homepageMetadata.openGraph, url: './' },
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,

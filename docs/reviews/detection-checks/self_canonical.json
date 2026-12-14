@@ -1,0 +1,11 @@
+{
+  "id": "self_canonical",
+  "findingClass": "An indexable public page whose canonical link names a different page (A42: about 20 pages inherited the home page's canonical from the root layout), so search engines may treat it as a duplicate of the home page.",
+  "round7Findings": [],
+  "failThreshold": "Live (audit-prod.mjs, after every deploy): FAIL per route in scripts/lib/first-html-boundaries.mjs when the canonical link is missing or its path differs from the route; names the route and the href found.",
+  "severity": "P1",
+  "unverifiableWhen": "The route answers a non-200 (the route check reports that).",
+  "note": "Implemented as record('self_canonical: <route> ...') in scripts/audit-prod.mjs with the predicate in scripts/lib/self-canonical.mjs (self-tested by scripts/tests/self-canonical.test.mjs, wired in pr-gate.yml). HTTP-only, not in scripts/audit-detection-floor.mjs.",
+  "owner": "A42 self canonical",
+  "section": "notCoveredByThisManifest"
+}
