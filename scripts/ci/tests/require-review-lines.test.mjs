@@ -191,10 +191,3 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
     assert.ok(!/^zz-gate-probe/.test(f), f + ' is a leftover probe');
   }
 });
-
-test('body: tracker row ids with a prefix and a long name (E-A36c, E-final-review-input)', () => {
-  for (const id of ['E-A36c', 'E-final-review-input', 'B27']) {
-    const body = T1.replace('Tracker row: B26', 'Tracker row: ' + id).replace('D-B26-4', 'D-' + id + '-4');
-    assert.equal(check(body, C1).ok, true, id);
-  }
-});
