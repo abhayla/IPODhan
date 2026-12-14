@@ -170,3 +170,65 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(r.written).toBe(0);
   });
 });
+
+describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-written lot outside the SEBI window, on real Postgres', () => {
+  // slug -> [page id, segment, cap, stored lot, lot source, page lot]
+  type Fx = [string, string, number, number, string | null, number];
+  const REPL: Record<string, Fx> = {
+    'lot18-narm': ['959201', 'SME', 515, 100, 'CHITTORGARH', 240],        // 51,500 -> 123,600: replaced
+    'lot18-stall': ['959202', 'MAINBOARD', 90, 4000, 'CHITTORGARH', 165], // 360,000 -> 14,850: replaced
+    'lot18-bse': ['959203', 'SME', 515, 100, 'BSE', 240],                 // exchange-owned: kept
+    'lot18-none': ['959204', 'SME', 515, 100, null, 240],                 // untracked: kept
+    'lot18-pageout': ['959205', 'SME', 515, 100, 'CHITTORGARH', 50],      // page lot also out of window: kept
+    'lot18-ok': ['959206', 'SME', 515, 240, 'CHITTORGARH', 250],          // stored in window: never read
+    'lot18-held': ['959207', 'SME', 515, 100, 'CHITTORGARH', 240],
+  };
+  const pageOf = (id: string) => {
+    const lot = Object.values(REPL).find((f) => f[0] === id)![5];
+    return `<html><a title="IPO Registrar Review" class="registrar-name" href="/x/">Kfin Technologies Ltd.</a><table><tr><td><span class="text-end"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></td><td class="text-end"><span class="text-end">${lot} Shares</span></td></tr></table></html>`;
+  };
+  let db2: Awaited<ReturnType<typeof getTestDb>>;
+  const q2 = async (query: ReturnType<typeof sql>) => ((await db2.execute(query)) as { rows: Array<Record<string, any>> }).rows;
+  const lots2 = async () => Object.fromEntries((await q2(sql`SELECT slug, lot_size FROM ipos WHERE slug LIKE 'lot18-%'`)).map((r) => [r.slug, r.lot_size]));
+  const fetched2: string[] = [];
+  const runRep = (over = {}) => runRegistrarFillPass({
+    db: db2 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
+    fetchDetailHtml: async (url: string) => { fetched2.push(url); return pageOf(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
+  });
+  beforeAll(async () => {
+    db2 = await getTestDb();
+    await q2(sql`DELETE FROM ipos WHERE slug LIKE 'lot18-%'`);
+    for (const [slug, [pageId, segment, cap, lot, src]] of Object.entries(REPL)) {
+      await q2(sql`INSERT INTO ipos (company_name, slug, status, offering_type, segment, registrar, price_range_max, lot_size, listing_exchanges, verifier_url)
+        VALUES (${slug}, ${slug}, 'LISTED'::ipo_status, 'IPO', ${segment}::segment, 'Kfin Technologies Ltd.', ${cap}, ${lot},
+                ${segment === 'SME' ? '["NSE"]' : '["NSE","BSE"]'}::jsonb, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`})`);
+      if (src) await q2(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', ${src}::scraper_source, 100 FROM ipos WHERE slug = ${slug}`);
+    }
+    await q2(sql`UPDATE ipos SET scraper_locked = true WHERE slug = 'lot18-held'`);
+  });
+  afterAll(async () => { await q2(sql`DELETE FROM ipos WHERE slug LIKE 'lot18-%'`); });
+
+  it('with the flag off nothing is read or replaced', async () => {
+    fetched2.length = 0;
+    await runRep({ fillLotSize: false });
+    expect((await lots2())['lot18-narm']).toBe(100);
+    expect(fetched2.filter((u) => /\/9592\d\d\//.test(u))).toEqual([]);
+  });
+
+  it('replaces only a Chittorgarh-owned impossible lot, with the old value in provenance, and reads nothing else', async () => {
+    fetched2.length = 0;
+    const r = await runRep();
+    const now = await lots2();
+    expect(now).toMatchObject({ 'lot18-narm': 240, 'lot18-stall': 165, 'lot18-bse': 100, 'lot18-none': 100, 'lot18-pageout': 100, 'lot18-ok': 240, 'lot18-held': 100 });
+    expect(r.counts).toMatchObject({ 'lotReplace:REPLACE': 2, 'lotReplace:STILL_OUT_OF_WINDOW': 1 });
+    expect(fetched2.some((u) => u.includes('/959206/'))).toBe(false);
+    const prov = await q2(sql`SELECT f.source::text AS source, f.previous_value AS prev, f.data_lineage->>'od' AS od, f.data_lineage->>'method' AS method
+      FROM field_sources f JOIN ipos i ON i.id = f.ipo_id WHERE i.slug = 'lot18-narm' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
+    expect(prov).toEqual([{ source: 'CHITTORGARH', prev: '100', od: 'OD-207', method: 'CHITTORGARH_DETAIL_PAGE_REPLACE' }]);
+  });
+
+  it('a second run writes nothing', async () => {
+    const r = await runRep();
+    expect(r.written).toBe(0);
+  });
+});
