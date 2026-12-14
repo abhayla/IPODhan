@@ -1146,3 +1146,23 @@ test('#1116 parity: classifyDocumentUrlOrTitle equals the scraper classifier (do
     assert.equal(classifyDocumentUrlOrTitle(url, title), expected, `url '${url}' title '${title}'`);
   }
 });
+
+// E1687: never_settled_keyed_listed
+import { checkNeverSettledKeyedListed } from '../lib/document-state-checks.mjs';
+
+const neverSettledBase = { status: 'LISTED', slug: 'x-ltd', companyName: 'X Ltd', daysSinceListing: 60, bseIpoNo: 123, symbol: null, documentsRowCount: 0, settledStateRowCount: 0 };
+
+test('never_settled_keyed_listed: an old keyed LISTED row with no document and no concluded outcome FAILS and names the row', () => {
+  const msg = checkNeverSettledKeyedListed(neverSettledBase);
+  assert.match(msg, /x-ltd/);
+  assert.match(msg, /never_settled_keyed_listed/);
+  assert.ok(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: 'XLTD' }));
+});
+
+test('never_settled_keyed_listed: clean shapes pass', () => {
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, documentsRowCount: 1 }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, settledStateRowCount: 1 }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, daysSinceListing: 5 }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: '  ' }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, status: 'CLOSED' }), null);
+});

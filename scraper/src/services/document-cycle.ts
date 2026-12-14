@@ -45,6 +45,8 @@ import {
 import { deriveLifecycleStage } from '../scheduler/stage-reconciler.js';
 import {
   isInLiveWindow,
+  isDiscoveryCandidate,
+  LIVE_WINDOW_DAYS_AFTER_LISTING,
   CYCLE_BUDGET,
   planIpoCycle,
   heldStatesSqlList,
@@ -660,6 +662,9 @@ export function deriveIssueShape(row: Record<string, unknown>): IssueShape {
  */
 export const DEFAULT_LISTED_CAP = 2;
 
+/** E1687: the never-settled backlog is enriched under listedCap * this many incomplete rows, separately from in-window LISTED rows. */
+export const BACKLOG_ENRICH_FACTOR = 2;
+
 /**
  * W-122: parse `DOCUMENT_CYCLE_LISTED_CAP` safely — a non-negative integer,
  * `0` meaning "no LISTED backfill at all this cycle". Any missing/blank/
@@ -849,6 +854,9 @@ export function orderAndCapCandidates(
         const byOpenDate = compareByDate(a.c.openDate, b.c.openDate, 'asc');
         if (byOpenDate !== 0) return byOpenDate;
       } else if (ra === 3) {
+        // E1687: in-window LISTED rows first, the never-settled backlog behind them, so the backlog only takes
+        // cap slots no in-window row needs.
+        if ((a.c.backlog === true) !== (b.c.backlog === true)) return a.c.backlog === true ? 1 : -1;
         const byActivity = compareByActivity(a.c.lastActivityAt, b.c.lastActivityAt);
         if (byActivity !== 0) return byActivity;
         const byListingDate = compareByDate(a.c.listingDate, b.c.listingDate, 'desc');
@@ -977,7 +985,8 @@ async function enrichRotatingCandidates(
     documents: Pick<DocumentRepository, 'findByIPO'>;
   },
   stages: ReadonlySet<string>,
-  maxToEnrich: number
+  maxToEnrich: number,
+  include: (c: DiscoveryIpo) => boolean = () => true
 ): Promise<{ enriched: number }> {
   let enriched = 0; // total rows VISITED (complete + incomplete) — the return value
   let incompleteSeen = 0; // rows that actually consume the maxToEnrich bound
@@ -986,6 +995,7 @@ async function enrichRotatingCandidates(
     : Infinity;
   for (const c of candidates) {
     if (!stages.has(c.stage)) continue;
+    if (!include(c)) continue;
     if (incompleteSeen >= maxToEnrich) break;
     if (enriched >= visitCeiling) break;
 
@@ -1102,7 +1112,16 @@ export const CANDIDATE_IPOS_SQL = `
               WHERE r.ipo_id = i.id
                 AND r.doc_type = 'RHP'
                 AND r.state IN (${heldStatesSqlList()})
-           ) AS has_rhp_on_file
+           ) AS has_rhp_on_file,
+           -- E1687: no document and no SETTLED fetch outcome. A rotation stamp (WANTED, attempts 0, no stage), a
+           -- chain_incomplete visit (WANTED, no stage) and an all-sources failure (BLOCKED_ALL) do not settle a row.
+           (NOT EXISTS (SELECT 1 FROM documents dx WHERE dx.ipo_id = i.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM document_fetch_state sx
+               WHERE sx.ipo_id = i.id
+                 AND sx.attempted_at_stage IS NOT NULL
+                 AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL')
+            )) AS never_settled
       FROM ipos i
       LEFT JOIN (
         SELECT ipo_id, MAX(last_attempt_at) AS last_activity
@@ -1120,6 +1139,12 @@ export const CANDIDATE_IPOS_SQL = `
          WHEN upper(i.status::text) = 'LISTED' THEN 3
          ELSE 2
        END,
+       -- E1687: a LISTED row outside the live window (the never-settled backlog) sorts behind every in-window
+       -- LISTED row, so the backlog can never push a newly listed IPO out of the enrichment bound. The exact window
+       -- decision stays in isDiscoveryCandidate; this key only orders.
+       CASE WHEN upper(i.status::text) = 'LISTED'
+             AND (i.listing_date IS NULL OR i.listing_date < CURRENT_DATE - ${LIVE_WINDOW_DAYS_AFTER_LISTING})
+            THEN 1 ELSE 0 END,
        -- W-153: LISTED rotation order -- least-recently-touched first (NULL =
        -- never touched sorts first), listing_date DESC only breaks ties.
        -- The app layer (enrichRotatingCandidates/orderAndCapCandidates --
@@ -1159,12 +1184,20 @@ export async function loadCandidateIpos(deps: {
       // relaunch filing is still to come.
       const status = String(r.status ?? '').toUpperCase();
       if (status === 'WITHDRAWN' || status === 'POSTPONED') return true;
-      return isInLiveWindow({
+      return isDiscoveryCandidate({
         status: r.status as string | null,
         listingDate: (r.listing_date as Date | null) ?? null,
+        neverSettled: r.never_settled === true,
+        bseIpoNo: r.bse_ipo_no === null || r.bse_ipo_no === undefined ? null : Number(r.bse_ipo_no),
+        symbol: (r.symbol as string | null) ?? null,
       });
     })
     .map((r) => ({
+      // E1687: admitted only by the never-settled clause (outside the live window): sorts behind every in-window
+      // LISTED row and is enriched under its own bound.
+      backlog:
+        String(r.status ?? '').toUpperCase() === 'LISTED' &&
+        !isInLiveWindow({ status: r.status as string | null, listingDate: (r.listing_date as Date | null) ?? null }),
       id: String(r.id),
       companyName: String(r.company_name ?? ''),
       slug: (r.slug as string | null) ?? null,
@@ -1227,12 +1260,24 @@ export async function loadCandidateIpos(deps: {
   // (MAJOR-2): bounded to `listedCap * 4` LISTED rows so the N+1 enrichment
   // loop cannot outgrow the backlog before the discovery budget even starts.
   const listedCap = getListedCap();
-  const { enriched: listedEnriched } = await enrichRotatingCandidates(
+  const { enriched: inWindowEnriched } = await enrichRotatingCandidates(
     candidates,
     deps,
     new Set(['LISTED']),
-    listedCap * 4
+    listedCap * 4,
+    (c) => c.backlog !== true
   );
+  // E1687: the never-settled backlog has its own, smaller bound and its own call, so it can never consume the
+  // in-window bound above and no in-window LISTED row is dropped as unenriched because of it. The two sets are
+  // disjoint, so no row is enriched twice.
+  const { enriched: backlogEnriched } = await enrichRotatingCandidates(
+    candidates,
+    deps,
+    new Set(['LISTED']),
+    listedCap * BACKLOG_ENRICH_FACTOR,
+    (c) => c.backlog === true
+  );
+  const listedEnriched = inWindowEnriched + backlogEnriched;
 
   // MAJOR-1 (#468 round 2): the SAME enrichment for rank 2 (UPCOMING/PRE_OPEN)
   // — mirrors the LISTED call directly above rather than a parallel
@@ -1273,6 +1318,20 @@ export async function loadCandidateIpos(deps: {
     listedDeferred,
     listedComplete,
   } = orderAndCapCandidates(boundedCandidates, listedCap);
+  // E1687: the consumer of the never-settled clause. Counts of backlog rows admitted by the SQL filter, enriched,
+  // and kept after the cap, so the staging proof reads the drain without a database query.
+  const backlogAdmitted = candidates.filter((c) => c.backlog === true).length;
+  if (backlogAdmitted > 0) {
+    logger.info(
+      {
+        backlogAdmitted,
+        backlogEnriched,
+        backlogKept: ordered.filter((c) => c.backlog === true).length,
+        backlogUnenrichedDropped: boundedCandidates.length === candidates.length ? 0 : candidates.filter((c) => c.backlog === true && c.alreadyComplete === undefined).length,
+      },
+      '[document-cycle] never-settled LISTED backlog (E1687)'
+    );
+  }
   return { candidates: ordered, listedCap, listedDeferred, listedComplete, listedEnriched, listedSkippedUnenriched };
 }
 
