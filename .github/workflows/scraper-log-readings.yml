@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals]
+        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -57,6 +57,7 @@ jobs:
             ocr) PATTERN='ocr_|rapidocr|MemoryError|memory ceiling' ;;
             fills) PATTERN='issue-type fill|fresh/OFS|Fresh/OFS|report 82|reportRows' ;;
             cover-refusals) PATTERN='wrong_company|cover page does not name' ;;
+            reconcile) PATTERN='[Cc]losed-row reconcile|create-missing' ;;
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             tail) PATTERN='' ;;
