@@ -1,0 +1,47 @@
+# TEMPORARY diagnostic (row B27): finds which feature of review-gate.yml ends in startup_failure.
+# Echo only (probe f is a byte copy with a new name): no secrets. Deleted in its own small PR.
+name: Gate probe f
+
+# OD-200, tracker row B26. Flags a ready PR whose body lacks the review lines
+# .claude/rules/independent-review.md requires. pull_request_target so the checker is main's code,
+# never the PR's: the job checks out the default branch explicitly and runs no PR code. The PR
+# body, head sha and file list are read live with gh api. Permissions are read-only; no secrets.
+# A PR whose base branch lacks this file gets no run (the morning red-team lists it as ABSENT).
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: gate-probe-f-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Review lines
+    # A draft shows skipped, not green; ready_for_review makes the first real run. The checker also
+    # exits neutral on a live draft, so a re-run of an old payload cannot pass or fail a draft.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Sanity check of main's classifier (the PR's own copy runs in pr-gate and docs-gate)
+        run: node --test scripts/ci/tests/require-review-lines.test.mjs
+
+      - name: Check the PR body against the computed tier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node scripts/ci/require-review-lines.mjs

@@ -1,0 +1,16 @@
+# TEMPORARY diagnostic (row B27): finds which feature of review-gate.yml ends in startup_failure.
+# Echo only (probe f is a byte copy with a new name): no secrets. Deleted in its own small PR.
+name: Gate probe b
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo probe
