@@ -60,10 +60,39 @@ function parseLot(value) {
   return n > 0 ? n : null;
 }
 
-/** Compact company key: lowercase letters and digits only, with a trailing legal suffix dropped. Mirrors the intent of compactCompanyNameKey (packages/shared), which a plain node script cannot import. */
+/** Port of normalizeCompanyNameForMatching + compactCompanyNameKey (packages/shared/src/utils/company-name-normalizer.ts), which a plain node script cannot import. Keep in lock-step; the test pins real pairs. */
+function normalizeCompanyNameForMatching(companyName) {
+  if (!companyName) return '';
+
+  return companyName
+    .toLowerCase()
+    .trim()
+    .replace(/(\bltd\.?|\blimited)\s+[a-z]{1,2}$/i, '$1')
+    .replace(/\s+(o|p|lt|ct)$/i, '')
+    .replace(/\./g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim()
+    .replace(/[()]/g, ' ')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+ipo$/i, '')
+    .replace(/\s+fpo$/i, '')
+    .replace(
+      /\b(?:private\s+limited|pvt\.?\s+ltd\.?|limited|ltd|private|pvt|incorporated|inc|corporation|corp|company|co|llc|llp|plc)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(?<!of)(?<!for)\s+(india|indian)$/i, '')
+    .trim();
+}
+
 export function nameKey(value) {
-  if (typeof value !== 'string') return '';
-  return value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9 ]/g, ' ').replace(/\b(limited|ltd|pvt|private)\b/g, ' ').replace(/\s+/g, '');
+  return typeof value === 'string' ? normalizeCompanyNameForMatching(value).replace(/\s+/g, '') : '';
 }
 
 const day = (v) => (v == null ? null : String(v).slice(0, 10));
@@ -205,7 +234,7 @@ async function main() {
     if (cmp.extended) { extended++; console.log(`EXTENDED ${site.slug} ipo_no=${site.bseIpoNo} site_close=${day(site.closeDate)}`); }
     if (cmp.modification) console.log(`INFO ${site.slug} Post_Issue_Modification=${cmp.modification.slice(0, 200)}`);
     for (const f of cmp.skipped) skippedByField[f] = (skippedByField[f] ?? 0) + 1;
-    if (cmp.nameDiff) { differCount++; console.log(`NAMEDIFF ${site.slug} site=${cmp.nameDiff.site} bse=${cmp.nameDiff.bse}`); }
+    if (cmp.nameDiff) { differCount++; console.log(`NAMEDIFF ${site.slug} site=${JSON.stringify(cmp.nameDiff.site)} bse=${JSON.stringify(cmp.nameDiff.bse)}`); }
     for (const d of cmp.diffs) { differCount++; console.log(`DIFFER ${site.slug} ${d.field} site=${d.site} bse=${d.bse}`); }
   }
   for (const r of uncovered) console.log(`UNCOVERED ${r.slug} segment=${r.segment} status=${r.status}`);

@@ -97,3 +97,15 @@ test('NAMEDIFF: a site name that differs from BSE ScripName by compact key is re
   assert.deepEqual(wrong.nameDiff, { site: 'Rays of Belief Ltd', bse: 'Rays of Belief O Ltd' });
   assert.equal(compareBseToSite(siteIntegris, INTEGRIS).nameDiff, null, 'a blank site name is not a difference');
 });
+
+test('nameKey agrees with the shared compact key on the pairs the link pass binds', () => {
+  const same = [
+    ['Asset Reconstruction Co.(India) Ltd.', 'ASSET RECONSTRUCTION COMPANY (INDIA) LIMITED'],
+    ['IC Electricals Company Ltd', 'IC ELECTRICALS CO LTD'],
+    ['Jindal Supreme (India) Ltd.', 'JINDAL SUPREME LTD'],
+    ['Foo Industries Ltd. O', 'FOO INDUSTRIES LIMITED'],
+    ['Bar Corporation Ltd', 'BAR CORP LTD'],
+  ];
+  for (const [a, b] of same) assert.equal(nameKey(a), nameKey(b), `${a} vs ${b}`);
+  assert.notEqual(nameKey('Rays of Belief Ltd'), nameKey('Rays of Belief O Ltd Twin'));
+});
