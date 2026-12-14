@@ -117,14 +117,20 @@ export function planListingPerformanceUpdates(
       skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'kept-exchange-or-admin-price' });
       continue;
     }
-    const match = findBestListingMatch(ipo, listingRows);
-    if (!match) {
-      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'no-listing-source-match' });
-      continue;
+    // A name or slug match on another listing's date is set aside and the next-best row is tried:
+    // two listings of a same-named company can both sit in the report.
+    let candidates = listingRows;
+    let match = findBestListingMatch(ipo, candidates);
+    let dateMismatch = false;
+    while (match && weakMatchOnAnotherListingDate(match.method, ipo.listingDate, match.row.listingDate)) {
+      dateMismatch = true;
+      const refused = match.row;
+      candidates = candidates.filter((r) => r !== refused);
+      match = findBestListingMatch(ipo, candidates);
     }
-
-    if (weakMatchOnAnotherListingDate(match.method, ipo.listingDate, match.row.listingDate)) {
-      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'listing-date-mismatch' });
+    if (!match) {
+      const reason: SkipReason = dateMismatch ? 'listing-date-mismatch' : 'no-listing-source-match';
+      skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason });
       continue;
     }
 
