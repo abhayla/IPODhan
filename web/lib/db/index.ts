@@ -32,11 +32,17 @@ let dbInstance: NodePgDatabase<typeof sharedSchema> | null = null;
  * arithmetic (web instances x pool + shared + calendar < 97 usable conns)
  * is unit-testable without opening a real connection.
  */
+// A36 (14 Dec 2026): ipodhan_app has a per-ROLE limit of 50 (pg_roles.rolconnlimit, read by
+// db-connection-readings.yml) shared by prod web, prod scraper, staging web and staging scraper. The old default
+// of 15 per web instance came to 79 at the 08:10 IST data job and prod answered 500 (SQLSTATE 53300).
+// 4 web instances x 6 + 2 scrapers x (8 + 2 calendar) = 44, under 50 with room for tunnels and tests.
+export const DEFAULT_WEB_POOL_MAX = 6;
+
 export function resolveWebPoolSize(env: NodeJS.ProcessEnv = process.env): { max: number; min: number } {
-  const max = parseInt(env.DB_POOL_MAX || '15', 10);
+  const max = parseInt(env.DB_POOL_MAX || String(DEFAULT_WEB_POOL_MAX), 10);
   const min = parseInt(env.DB_POOL_MIN || '2', 10);
   return {
-    max: Number.isFinite(max) && max > 0 ? max : 15,
+    max: Number.isFinite(max) && max > 0 ? max : DEFAULT_WEB_POOL_MAX,
     min: Number.isFinite(min) && min >= 0 ? min : 2,
   };
 }
@@ -135,7 +141,7 @@ function getPool(): Pool {
             // Env-driven so the Linux deploy's worst-case connection count (web
             // instances x pool + shared + calendar) can be capped under the
             // server's usable max_connections. See T-241 17-required-keys.md
-            // (POOL-SIZE P1) + 19-handoffs-m3.md H4. Defaults: DB_POOL_MAX=15,
+            // (POOL-SIZE P1) + 19-handoffs-m3.md H4. Defaults: DB_POOL_MAX=6 (A36, was 15),
             // DB_POOL_MIN=2 (was a hardcoded max:100/min:5 — 5x oversized for
             // this workload; see PR description for the arithmetic).
             max: poolMax,

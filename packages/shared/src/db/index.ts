@@ -18,9 +18,12 @@ let _db: NodePgDatabase<typeof schema> | undefined;
  * unit-testable without opening a real connection. See T-241
  * 17-required-keys.md (POOL-SIZE P1) + 19-handoffs-m3.md H4.
  */
+// A36: see DEFAULT_WEB_POOL_MAX in web/lib/db/index.ts for the per-role connection budget (limit 50).
+export const DEFAULT_SHARED_POOL_MAX = 8;
+
 export function resolveSharedPoolSize(env: NodeJS.ProcessEnv = process.env): { max: number } {
-  const max = parseInt(env.SHARED_DB_POOL_MAX || '15', 10);
-  return { max: Number.isFinite(max) && max > 0 ? max : 15 };
+  const max = parseInt(env.SHARED_DB_POOL_MAX || String(DEFAULT_SHARED_POOL_MAX), 10);
+  return { max: Number.isFinite(max) && max > 0 ? max : DEFAULT_SHARED_POOL_MAX };
 }
 
 /**

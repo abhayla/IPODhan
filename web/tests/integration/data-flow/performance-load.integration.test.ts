@@ -24,7 +24,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { getRedisClient } from '@/lib/cache/redis-client';
 
 // Keep real writes concurrent (this test's whole point) but bounded, so a run
-// of this suite cannot exhaust the shared `db` pool (DB_POOL_MAX=15) that every
+// of this suite cannot exhaust the shared `db` pool (DB_POOL_MAX default (6, A36)) that every
 // other integration suite in this vitest worker also depends on.
 const MAX_CONCURRENT_DB_OPS = 10;
 
@@ -75,7 +75,7 @@ describe('Category 8.1: 1000 Concurrent Updates Performance', () => {
     // #performance-load-connection-cap: this suite ran unconstrained (up to 1000
     // simultaneous DB round-trips), and vitest.integration.config.ts runs every
     // suite in the SAME process against the SAME shared `db` pool (default
-    // DB_POOL_MAX=15, web/lib/db/index.ts). Launching 1000 concurrent queries
+    // DB_POOL_MAX default (6, A36), web/lib/db/index.ts). Launching 1000 concurrent queries
     // saturated that pool and the underlying Postgres role's connection limit
     // while neighbouring suites (in this and other files in the same vitest
     // worker) were also trying to connect, producing
