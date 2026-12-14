@@ -150,6 +150,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     today,
     replaceRetiredWebsite: true,
     recorrect: { listed: deps.recorrectListed === true },
+    // OD-203: a blank open or close date is filled from the list, except for a row whose link may not be its own page.
+    blankFill: { skipSlugs: new Set(link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED' || c.verdict === 'NAME_UNCHECKABLE').map((c) => c.row.slug)) },
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
     onDecision: (row, d) => {
@@ -158,6 +160,10 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       const inScope = row.status === 'CLOSED' || (deps.recorrectListed === true && !!listing && daysBetween(listing, today) <= LISTED_RECORRECT_DAYS);
       if (inScope && (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID')) {
         review.push(`${row.slug}:${d.field}:${d.verdict}`);
+      }
+      // OD-203: a blank the fill refused (admin-cleared, held, a credible source spoke) is named, never a quiet night.
+      if (inScope && row.dates[d.field].stored === null && (d.verdict === 'KEEP_ADMIN' || d.verdict === 'KEEP_HELD' || d.verdict === 'KEEP_CREDIBLE_WITNESS')) {
+        review.push(`${row.slug}:${d.field}:blank:${d.verdict}`);
       }
     },
     onError: (row, e) => {

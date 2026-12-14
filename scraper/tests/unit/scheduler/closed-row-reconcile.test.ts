@@ -232,6 +232,30 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(r.review).toContain('alpha:pageLink:LINK_NAME_MISMATCH:page-9');
     expect(r.review?.join(' ')).not.toContain('beta');
   });
+  it('OD-203: the dates step fills blanks, except for rows whose link may not be their own page (mismatch, shared, uncheckable)', async () => {
+    const mk = (slug: string, verdict: string) => ({ row: { slug }, verdict, reason: 'x', page: { pageId: '9' } });
+    pass.mockResolvedValue(linkResult({ linkedChecks: [mk('a', 'LINK_NAME_MISMATCH'), mk('b', 'LINK_PAGE_SHARED'), mk('c', 'NAME_UNCHECKABLE'), mk('d', 'LINK_OK'), mk('e', 'LINK_RENAMED')] }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    await runClosedRowReconcile(deps());
+    const skip = dates.mock.calls[dates.mock.calls.length - 1][0].blankFill.skipSlugs as Set<string>;
+    expect([...skip].sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('OD-203: a blank the fill refused (admin-cleared, held, credible witness) is named for review; a stored date is not', async () => {
+    pass.mockResolvedValue(linkResult());
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult());
+    const field = (stored: string | null) => ({ stored, source: null, lineage: null, held: false });
+    dates.mockImplementation(async (d: any) => {
+      const row = { slug: 'x-ltd', status: 'CLOSED', dates: { openDate: field(null), closeDate: field('2025-11-25'), listingDate: field(null) } };
+      d.onDecision(row, { field: 'openDate', verdict: 'KEEP_ADMIN', reason: 'r', reference: '2025-11-21' });
+      d.onDecision(row, { field: 'closeDate', verdict: 'KEEP_HELD', reason: 'r', reference: '2025-11-26' });
+      return datesResult();
+    });
+    const r = await runClosedRowReconcile(deps());
+    expect(r.review).toContain('x-ltd:openDate:blank:KEEP_ADMIN');
+    expect(r.review?.join(' ')).not.toContain('closeDate');
+  });
+
   it('a failed or throwing create run fails the reconcile and says why', async () => {
     pass.mockResolvedValue(linkResult({ missing: [{ page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' }] }));
     banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
