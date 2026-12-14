@@ -461,7 +461,7 @@ export class DataConsolidationOrchestrator {
       // #180 Tier-A round (T-459): same create-only hard-date trust guard as
       // data-persister.ts's upsertIPO — a brand-new row here had NO equivalent
       // protection at all.
-      // OD-201: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+      // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
       const keep = isNew ? hardDatesToKeepOnCreate(source, consolidatedIPOData as any, istDayIso(new Date())) : null;
       if (keep) {
         if (!keep.openDate) delete (consolidatedIPOData as any).openDate;

@@ -196,6 +196,16 @@ export function registrarBlankRows(reads) {
 }
 
 /**
+ * OD-201 (A17): a CLOSED or LISTED IPO with no lot size is a site-side invariant by slug (report 82 carries no lot).
+ * Input rows: { slug, status, lotSize } from the per-IPO detail read already made.
+ */
+export function lotBlankRows(reads) {
+  return (reads ?? [])
+    .filter((r) => r && r.slug && (r.status === 'CLOSED' || r.status === 'LISTED') && !(Number(r.lotSize) > 0))
+    .map((r) => ({ check: 'lot_blank', slug: r.slug, detail: `status ${r.status}, no lot size` }));
+}
+
+/**
  * Exceptions (B7): a difference the reference gets wrong, backed by evidence, is not a failure. Each entry is
  * { ipo (reference slug), field, site (the site value it excuses), reason, evidence (a document or exchange
  * source, never "Chittorgarh is wrong"), expires (YYYY-MM-DD) }. It excuses ONLY a 'differ' of that field while

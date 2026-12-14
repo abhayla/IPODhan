@@ -1,5 +1,5 @@
 /**
- * OD-201: the orchestrator create door keeps open and close date for a CHITTORGARH list row of an issue that
+ * OD-202: the orchestrator create door keeps open and close date for a CHITTORGARH list row of an issue that
  * already closed, and still drops all three for an issue that has not closed (the #180 create guard).
  * Runs the real consolidatedUpsertIPO with a mocked repository.
  */
@@ -42,7 +42,7 @@ function build(scraped: Record<string, unknown>) {
 
 const closedRow = { companyName: 'Acme Corporation Limited', segment: 'MAINBOARD', offeringType: 'IPO', status: 'CLOSED', openDate: '2026-11-20', closeDate: '2026-11-24', listingDate: '2026-11-28' };
 
-describe('orchestrator create door, hard dates (OD-201)', () => {
+describe('orchestrator create door, hard dates (OD-202)', () => {
   it('CHITTORGARH, CLOSED, close in the past: keeps open and close date, drops listing date', async () => {
     const h = build(closedRow);
     await h.orchestrator.consolidatedUpsertIPO(closedRow as any, 'CHITTORGARH', 100, null);

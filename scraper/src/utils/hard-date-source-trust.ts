@@ -34,7 +34,7 @@ function dayOf(v: unknown): string | null {
 }
 
 /**
- * Which hard dates a brand-new row may keep on its first insert (OD-201, amends T-292 P2-5 / #180).
+ * Which hard dates a brand-new row may keep on its first insert (OD-202, amends T-292 P2-5 / #180).
  * Exchanges, DRHP and admin keep all three. CHITTORGARH, reading a list row for an issue that has
  * ALREADY CLOSED (status CLOSED or LISTED, close date before today's IST day, open on or before close,
  * window at most 21 days), keeps open and close date: a past date on a closed issue is history, not a

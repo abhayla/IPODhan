@@ -4,7 +4,7 @@ import { hardDatesToKeepOnCreate } from '../../../src/utils/hard-date-source-tru
 const closed = { status: 'CLOSED', openDate: '2026-11-20', closeDate: '2026-11-24' };
 const TODAY = '2026-12-14';
 
-describe('hardDatesToKeepOnCreate (OD-201)', () => {
+describe('hardDatesToKeepOnCreate (OD-202)', () => {
   it('keeps open and close date, not listing date, for a CHITTORGARH issue that already closed', () => {
     expect(hardDatesToKeepOnCreate('CHITTORGARH', closed, TODAY)).toEqual({ openDate: true, closeDate: true, listingDate: false });
   });
@@ -32,7 +32,7 @@ describe('hardDatesToKeepOnCreate (OD-201)', () => {
   });
 });
 
-describe('wiring: both create doors use the shared rule (OD-201)', () => {
+describe('wiring: both create doors use the shared rule (OD-202)', () => {
   it.each(['data-consolidation-orchestrator.ts', 'data-persister.ts'])('%s strips create dates through hardDatesToKeepOnCreate', async (file) => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL(`../../../src/services/${file}`, import.meta.url), 'utf-8');

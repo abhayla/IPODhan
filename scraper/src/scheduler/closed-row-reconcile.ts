@@ -47,6 +47,8 @@ export interface ClosedRowReconcileDeps {
   today?: string;
   /** Flag `ENABLE_LISTED_RECORRECT`: value fields of IPOs listed under 30 days ago are corrected too. */
   recorrectListed?: boolean;
+  /** Flag `ENABLE_DETAIL_LOT_FILL` (OD-201): the registrar step also fills a blank lot size from the same page read. */
+  fillLotSize?: boolean;
   /** Reads one Chittorgarh detail page (url -> html), for the price band step. */
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between detail page reads (tests pass 0). */
@@ -116,7 +118,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
-  // Created BEFORE steps 2-4 on purpose: the new rows carry the name, status, issue size, page link and (OD-201) open and close date, and the
+  // Created BEFORE steps 2-4 on purpose: the new rows carry the name, status, issue size, page link and (OD-202) open and close date, and the
   // dates, issue size and price band steps read stored rows when they start, so a row created after them waits
   // a whole day for them (staging 14 Dec 2026: 36 new rows had no price band until the next run).
   // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
@@ -237,8 +239,10 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     caller: CLOSED_ROW_RECONCILE_JOB,
     fetchDetailHtml: deps.fetchDetailHtml,
     pageGapMs: deps.pageGapMs,
-    onDecision: (row, verdict) => {
-      if (verdict === 'PAGE_NO_REGISTRAR' || verdict === 'DUPLICATE_PAGE_ID' || verdict === 'NO_PAGE_ID' || verdict === 'KEEP_HELD' || verdict === 'KEEP_OTHER_SOURCE') review.push(`${row.slug}:registrar:${verdict}`);
+    fillLotSize: deps.fillLotSize === true,
+    onDecision: (row, field, verdict) => {
+      const reviewable = ['PAGE_NO_REGISTRAR', 'DUPLICATE_PAGE_ID', 'NO_PAGE_ID', 'KEEP_HELD', 'KEEP_OTHER_SOURCE', 'LOT_ECONOMICS_REFUSED'];
+      if (reviewable.includes(verdict)) review.push(`${row.slug}:${field}:${verdict}`);
     },
     onError: (row, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -242,4 +242,15 @@ test('registrarBlankRows names opened IPOs with no registrar and skips UPCOMING'
   ]);
   assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
   assert.equal(v[0].check, 'registrar_blank');
+});
+
+test('lotBlankRows names CLOSED and LISTED IPOs with no lot size and skips the rest', () => {
+  const v = lotBlankRows([
+    { slug: 'a', status: 'LISTED', lotSize: null },
+    { slug: 'b', status: 'CLOSED', lotSize: 0 },
+    { slug: 'c', status: 'CLOSED', lotSize: 94 },
+    { slug: 'd', status: 'UPCOMING', lotSize: null },
+  ]);
+  assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
+  assert.equal(v[0].check, 'lot_blank');
 });

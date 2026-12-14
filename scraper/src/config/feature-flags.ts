@@ -131,6 +131,14 @@ export const FEATURE_FLAGS = {
   ENABLE_LISTED_RECORRECT: slotAwareFlagDefault('ENABLE_LISTED_RECORRECT'),
 
   /**
+   * OD-201 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED SME
+   * rows from the row's own Chittorgarh detail page (fill only, never replaces; defers to any document receipt,
+   * refuses a lot that fails the lot-economics window against the final band). Same slot-aware default: ON for
+   * staging, OFF for production until the owner sets `ENABLE_DETAIL_LOT_FILL=true` on the server.
+   */
+  ENABLE_DETAIL_LOT_FILL: slotAwareFlagDefault('ENABLE_DETAIL_LOT_FILL'),
+
+  /**
    * OD-187 (tracker B5): when the daily reconcile finds list pages with no stored row, one Chittorgarh run writes
    * them through the normal write door as CLOSED (OD-190: LISTED only on evidence, from the status updater).
    * Existing rows are skipped before the write door by that run. Slot-aware: ON for staging when unset, OFF for production until
