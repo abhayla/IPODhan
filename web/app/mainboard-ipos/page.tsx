@@ -30,7 +30,7 @@ export const revalidate = 300; // 5 minutes — matches backing Redis TTL
 export const metadata: Metadata = {
   title: `Mainboard IPOs ${new Date().getFullYear()} - Complete Hub | IPODhan`,
   description:
-    'Access comprehensive Mainboard IPO information including current, upcoming, and listed IPOs. View performance metrics, reviews, prospectus documents, and IPO calendar.',
+    'Mainboard IPO information: current, upcoming and listed IPOs, performance metrics, reviews, prospectus documents and the IPO calendar.',
   keywords:
     'mainboard ipo, mainboard ipo 2025, nse ipo, bse ipo, ipo performance, ipo reviews, ipo calendar, India',
   openGraph: {

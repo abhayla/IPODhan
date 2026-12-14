@@ -24,7 +24,7 @@ import { fetchIPOListings, fetchAvailableYears } from '@/lib/services/ipo-listin
 export const revalidate = 300; // 5 minutes ISR
 
 export const metadata: Metadata = {
-  title: `Mainboard IPO Listings ${new Date().getFullYear()} - Post-Listing Performance | IPODhan`,
+  title: `Mainboard IPO Listings ${new Date().getFullYear()} - Listing Performance | IPODhan`,
   description:
     'Post-listing performance of all Mainboard IPOs: subscription, listing gains, current prices and market cap in one table.',
   keywords:

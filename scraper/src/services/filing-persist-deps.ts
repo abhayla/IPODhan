@@ -227,6 +227,7 @@ export function buildFilingPersistDeps(
     childRowConsolidator,
     ocrPrecedence: makeOcrPrecedenceReader(),
     listingPrecedence: makeListingPrecedenceReader(),
+    documentFilingDates: makeDocumentFilingDatesReader(),
     planRebuildInTx: makePlanRebuilder(),
     // OD-166: a kept value the admin should look at goes to the admin queue (data_conflicts, §9.4),
     // one row per (document, field, value) ever, the suggestion_key dedupe every document listing uses.
@@ -296,7 +297,7 @@ export function makePlanRebuilder(
 export function makeListingPrecedenceReader(
   database: Pick<typeof db, 'execute'> = db
 ): NonNullable<import('./filing-persister.js').FilingPersisterDeps['listingPrecedence']> {
-  const rowsOf = (res: unknown) => ((res as { rows?: unknown[] }).rows ?? (res as unknown[])) as Array<Record<string, unknown>>;
+  const rowsOf = (res: unknown) => ((res as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as Array<Record<string, unknown>>;
   const types = Object.keys(LISTING_SENTENCE_ORDER);
   return {
     async listingDocuments(ipoId: string, documentId: string | null) {
@@ -334,7 +335,7 @@ export function makeListingPrecedenceReader(
  * supersession rule. Receipts from before the mark existed (NULL) are unknown and never count.
  */
 export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persister.js').FilingPersisterDeps['ocrPrecedence']> {
-  const rowsOf = (res: unknown) => ((res as { rows?: unknown[] }).rows ?? (res as unknown[])) as Array<Record<string, unknown>>;
+  const rowsOf = (res: unknown) => ((res as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as Array<Record<string, unknown>>;
   return {
     async textReceipts(ipoId: string, tableName: string, fieldName: string) {
       const res = await db.execute(sql`
@@ -371,5 +372,18 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
       const [row] = await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, ipoId)).limit(1);
       return (row as Record<string, unknown> | undefined) ?? null;
     },
+  };
+}
+
+/** E3 (OD-30): filing date by document id, any status, for the issuer-column tie between two same-type documents. */
+export function makeDocumentFilingDatesReader(
+  database: Pick<typeof db, 'execute'> = db
+): NonNullable<import('./filing-persister.js').FilingPersisterDeps['documentFilingDates']> {
+  return async (documentIds) => {
+    const res = await database.execute(
+      sql`SELECT id::text AS id, filing_date::text AS filing_date FROM documents WHERE id IN (${sql.join(documentIds.map((i) => sql`${i}::uuid`), sql`, `)})`
+    );
+    const rows = ((res as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as Array<Record<string, unknown>>;
+    return Object.fromEntries(rows.map((r) => [String(r.id), (r.filing_date as string | null | undefined) ?? null]));
   };
 }

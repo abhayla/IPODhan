@@ -1,0 +1,11 @@
+{
+  "id": "issuer_pincode_implausible",
+  "findingClass": "A stored company PIN code that is not six digits starting 1-9, written by the filing persister from the cover reader (E3).",
+  "round7Findings": [],
+  "failThreshold": "Every IPO with a non-blank company PIN code that does not match ^[1-9][0-9]{5}$ is one invariant item `issuer_pincode_implausible | <slug>`.",
+  "severity": "P2",
+  "unverifiableWhen": "The per-IPO detail read of the site fails (HTTP error), in which case that slug is not judged.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs issuerAddressRows) and consumed by reference-diff-guard.yml, which diffs it against the slot baseline as NEW/GONE/SAME by slug. No record() call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest. Fix: filing persister maps the six issuer columns (E3, OD-96/OD-154 order).",
+  "owner": "tracker row E3",
+  "section": "notCoveredByThisManifest"
+}

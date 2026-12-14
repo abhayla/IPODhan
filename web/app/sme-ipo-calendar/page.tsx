@@ -37,7 +37,7 @@ export const revalidate = 300; // 5 minutes in seconds
 export const metadata: Metadata = {
   title: `SME IPO Calendar ${new Date().getFullYear()} - Monthly Event Schedule | IPODhan`,
   description:
-    'View SME IPO calendar with monthly grid showing opening dates, closing dates, allotment status, and listing dates. Plan your SME IPO applications with our interactive calendar.',
+    'SME IPO calendar with a monthly grid of opening, closing, allotment and listing dates. Plan your SME IPO applications with our interactive calendar.',
   keywords: [
     'sme ipo calendar',
     'ipo events',

@@ -27,6 +27,7 @@ import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
 import { readListingSentence, toScrapedListingExchange, type DocumentListingExchange } from './listing-sentence.js';
 import { listingClaimOutranked, type ListingDocumentRef } from '../../config/listing-sentence-precedence.mjs';
+import { compareDocumentsForField } from '../../config/document-field-order.mjs';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import type { PageTextCarrier } from './document-page-text.js';
 import { isFixedPriceIssue, normalizeReceiptValue, type RuleDocumentRef } from '../../config/plan-supersession-rule.mjs';
@@ -222,6 +223,26 @@ export interface DocumentFilingDateWriter {
   }): Promise<number>;
 }
 
+/**
+ * E3 (spec Appendix A rows 61-66, OD-96, OD-154): the six `ipo_details` columns the cover reader's issuer
+ * address and contact fill. Each is one column, guarded on its own; the max lengths are the schema's.
+ */
+const ISSUER_DETAIL_COLUMNS = [
+  'companyAddress',
+  'companyCity',
+  'companyState',
+  'companyPincode',
+  'companyPhone',
+  'companyEmail',
+] as const;
+const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
+  companyCity: 100,
+  companyState: 100,
+  companyPincode: 10,
+  companyPhone: 50,
+  companyEmail: 255,
+};
+
 export interface FilingPersisterDeps {
   /** OD-166: the admin-queue listing for a kept value the admin should look at. */
   adminListing: AdminListingWriter;
@@ -304,6 +325,12 @@ export interface FilingPersisterDeps {
       documentId: string | null
     ): Promise<{ selfFilingDate: string | null; others: ListingDocumentRef[] }>;
   };
+  /**
+   * E3 (OD-30): the filing date of each named document, for the tie between two different documents of
+   * one type that both read an issuer address. A plain documents-by-id read (any status). Absent or
+   * failing = the stored value is kept (fail closed).
+   */
+  documentFilingDates?: (documentIds: readonly string[]) => Promise<Readonly<Record<string, string | null>>>;
   /**
    * #1233 round 2 (section 2.8, section 9.2 item 18, OD-142): the plan rebuild for a claimed board or
    * exchange set, run by the `ipos` write INSIDE its own transaction, after the update and under
@@ -1420,6 +1447,51 @@ export async function persistFilingExtraction(
       return true;
     }
   };
+  // E3 (OD-154, OD-30): between two documents the issuer columns follow the ONE comparator
+  // (scraper/config/document-field-order.mjs, POST_ISSUE: PROSPECTUS > RHP > DRHP, later filing wins within a
+  // type). The same document read again writes (the ordinary write path decides, OD-153); two different
+  // documents that cannot be told apart, an unknown stored type or an unreadable provenance keep the
+  // stored value (fail closed). Nothing is blanked: a column this document leaves empty is not in the candidate.
+  const dropIssuerOutranked = async (candidate: Record<string, unknown>): Promise<void> => {
+    for (const col of ISSUER_DETAIL_COLUMNS) {
+      if (!(col in candidate)) continue;
+      const keep = (why: string): void => {
+        delete candidate[col];
+        skippedLowerPriority.push(`ipo_details.${col} (${why}; kept the stored value, OD-154)`);
+      };
+      try {
+        const prior = await deps.fieldSources.findByField(ipoId, 'ipo_details', col);
+        if (!prior) continue;
+        const lin = (prior.dataLineage ?? {}) as { docType?: string; documentId?: string | null; sourceSha?: string | null };
+        const sameDocument =
+          (!!lin.documentId && lin.documentId === (options.documentId ?? null)) ||
+          (!!lin.sourceSha && lin.sourceSha === (options.sourceSha ?? null));
+        if (sameDocument) continue;
+        if (!lin.docType) {
+          keep('stored value has no doc-type provenance');
+          continue;
+        }
+        let storedDate: string | null = null;
+        let incomingDate: string | null = null;
+        if (lin.docType === options.docType) {
+          const ids = [lin.documentId, options.documentId].filter((x): x is string => !!x);
+          if (ids.length === 2 && deps.documentFilingDates) {
+            const dates = await deps.documentFilingDates(ids);
+            storedDate = dates[ids[0]] ?? null;
+            incomingDate = dates[ids[1]] ?? null;
+          }
+        }
+        const verdict = compareDocumentsForField(
+          { docType: lin.docType, documentId: lin.documentId ?? undefined, filingDate: storedDate },
+          { docType: options.docType, documentId: options.documentId ?? undefined, filingDate: incomingDate },
+          'POST_ISSUE'
+        );
+        if (verdict.outranks !== true) keep(verdict.reason);
+      } catch {
+        keep('provenance unreadable');
+      }
+    }
+  };
   const dropOutranked = async (
     tableName: string,
     candidate: Record<string, unknown>,
@@ -2126,6 +2198,25 @@ export async function persistFilingExtraction(
   mark('complianceOfficer', str(extraction, mappedField('ipo_details', 'complianceOfficer')));
   mark('complianceOfficerPhone', str(extraction, mappedField('ipo_details', 'complianceOfficerPhone')));
   mark('complianceOfficerEmail', str(extraction, mappedField('ipo_details', 'complianceOfficerEmail')));
+  // E3 (OD-96, OD-154): the issuer's registered office and contact, one column each, written only by an
+  // in-family document (RHP, DRHP, PROSPECTUS) and only when the value fits its column; the rank guard
+  // `dropIssuerOutranked` below decides between two documents. A price band advert's reading is filed as a
+  // receipt (what the document printed) and never written.
+  for (const col of ISSUER_DETAIL_COLUMNS) {
+    const value = str(extraction, mappedField('ipo_details', col));
+    if (value === null || value === undefined || value === '') continue;
+    if (!documentMayWriteField('ipo_details', col, options.docType)) {
+      receiptFields.push(receipt('ipo_details', col, value));
+      skippedNoColumn.push(`ipo_details.${col}: OD-96, ${options.docType} is outside the field's document family`);
+      continue;
+    }
+    const limit = ISSUER_DETAIL_MAX_LENGTH[col];
+    if (limit !== undefined && value.length > limit) {
+      skippedFailedCheck.push(`ipo_details.${col}: persist-value-too-long, ${value.length} characters exceed varchar(${limit})`);
+      continue;
+    }
+    mark(col, value);
+  }
   mark('companyDescription', description);
   if (faceValue !== null) mark('faceValue', faceValue.toString());
   const lotMultiple = num(extraction, mappedField('ipo_details', 'lotMultiple'));
@@ -2293,6 +2384,7 @@ export async function persistFilingExtraction(
     'issueType',
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
+  await dropIssuerOutranked(details);
 
   // Per-field protection: an admin who hand-corrected one ipo_details column
   // must not have it overwritten by the next filing run. The raw Drizzle

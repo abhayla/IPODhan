@@ -31,7 +31,7 @@ const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
 
 export const metadata: Metadata = {
-  title: 'Mainboard IPO Prospectus Download - DRHP & RHP Documents | IPODhan',
+  title: 'Mainboard IPO Prospectus - DRHP & RHP Download | IPODhan',
   description:
     'Download Mainboard IPO prospectus documents (DRHP and RHP) for due diligence. Access official IPO documents with column-level search and exchange filtering.',
   keywords: [
@@ -67,7 +67,7 @@ export const metadata: Metadata = {
     locale: 'en_IN',
     url: `${BASE_URL}/mainboard-ipo-prospectus`,
     siteName: 'IPODhan',
-    title: 'Mainboard IPO Prospectus Download - DRHP & RHP Documents | IPODhan',
+    title: 'Mainboard IPO Prospectus - DRHP & RHP Download | IPODhan',
     description:
       'Download Mainboard IPO prospectus documents for due diligence. Access DRHP and RHP PDFs with search and filtering.',
     images: [
