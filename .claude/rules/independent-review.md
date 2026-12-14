@@ -2,21 +2,21 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.2.0" (owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.4.0" (owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable for S1 (release scope) and for D (design) of data-writing tier 1 changes, Opus for P, S2, M, the workflows-page reviews and D of every other tier 1 change. Data-writing tier 1 = `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`, `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/admin/**`, `web/app/admin/**`, `web/app/api/admin/**`, `scripts/fix-*`, `scripts/deploy-linux.sh`, `scripts/deploy/**`, `scripts/scraper-wake.sh`, any `web/app/api/**` route file exporting POST, PUT, PATCH or DELETE, the workflows `deploy-linux`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`, `scraper-run-now`, `rating-repair`, and any change to status or source-priority rules or to spec sections 2-7. A change touching any of these is data-writing, even when it also touches other tier 1 paths. The workflows-page reviews are the reviews of the NEW workflow versions on the workflows page (artifact WWpiWHU5K51Q9CWnjNvJ5q). The D dispatcher passes the model for the change; the brief's `model:` is the Fable default. If the author thread is Opus, the same-model clause of R3 sends D and S1 to Fable and P, S2 and M to a fresh author-blind session on Fable.
+reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: every reviewer (D, P, S1, S2, M, the workflows-page reviews) runs on Opus. No thread, session, brief or scheduled task runs on Fable unless Abhay asks for it or approves a recommendation to use it, and the row or PR then cites his words. Authors run on Sonnet, so a reviewer is never the author's model. Work authored on any other model is not reviewed until Abhay says which model reviews it.
 
 ## Stages and tiers (times IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| D design | `review-design-agent` | Fable for data-writing tier 1, Opus for other tier 1 (see above) | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
+| D design | `review-design-agent` | Opus | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
-| S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
+| S1 release scope | `review-release-scope-agent` | Opus | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
@@ -67,8 +67,7 @@ findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unkn
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
 coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
-reviewer's own model, the review is void and the same brief is dispatched with the model overridden to the other of
-Fable or Opus. The review system's own row is `issues/B24`.
+reviewer's own model, the review is void and the work waits for Abhay to name the reviewer model. The review system's own row is `issues/B24`.
 
 ## R4 - A PASS covers one sha
 The design lives only in row field `design` (the PR body links the row). D pins `design-sha256`: `db_get` with
@@ -110,8 +109,8 @@ The claim `HOTFIX: <loss> <who>` is written on the row before coding; P checks i
 not; S1 and S2 then run back to back and S2 is never skipped; the late D runs the same IST day and a BLOCK opens a P1 row.
 
 ## Enforcement
-`.github/workflows/review-gate.yml` (row B26) runs on every non-draft PR with `pull_request_target`: it checks out
-main, never PR code, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check
+`.github/workflows/review-gate.yml` (row B26) runs on every non-draft PR with the `pull_request` trigger (row B27: `pull_request_target` runs never started in this repo): it checks out
+main only (under `pull_request` the PR's code is never checked out) and runs its checker; the PR's own copy of the YAML runs, so a PR that edits or deletes it is tier 1; a conflicting PR gets no run. It recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check
 unless the PR body carries `Review tier:` (at least as strict as the computed tier; order 1, 2, exempt), and for
 tier 1 or 2 `Tracker row: <ID>` and `Diff review: PASS @ <sha>` (a prefix of the live head sha), and for tier 1
 also `Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>` with the same `<ID>`. An exempt PR

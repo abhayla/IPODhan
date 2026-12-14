@@ -71,6 +71,8 @@ jobs:
             console.log(`DATABASE ${dbl.datname} datconnlimit=${dbl.datconnlimit} (-1 = no per-database limit)`);
             const mc = (await client.query(`SELECT current_setting('max_connections') AS m, current_setting('superuser_reserved_connections') AS r`)).rows[0];
             console.log(`SERVER max_connections=${mc.m} superuser_reserved=${mc.r}`);
+            const sz = (await client.query(`SELECT pg_database_size(current_database())::bigint AS bytes`)).rows[0];
+            console.log(`DB_SIZE_BYTES ${sz.bytes} (a custom-format pg_dump is smaller; peak dump disk is 5 kept dumps plus one)`);
             const tot = (await client.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE usename = current_user)::int AS mine FROM pg_stat_activity WHERE backend_type = 'client backend'`)).rows[0];
             console.log(`SESSIONS total_visible=${tot.n} held_by_${role.rolname}=${tot.mine}`);
             const rows = (await client.query(`SELECT datname, usename, coalesce(client_addr::text, 'local') AS addr, coalesce(nullif(application_name, ''), '(none)') AS app,
@@ -87,6 +89,7 @@ jobs:
           }
           process.exit(rc);
           JS
+            df -Pk "$ROOT/shared" | sed -n '2p' | awk '{print "DISK_SHARED_FREE_KB " $4 " of " $2 " (" $5 " used)"}'
             node --input-type=module -e "$(cat "$JS")"
             RC=$?
             rm -f "$JS"

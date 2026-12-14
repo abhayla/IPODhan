@@ -19,6 +19,7 @@ import { runPriceBandPass, type PriceBandPassResult } from '../services/price-ba
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
+import { countLinkVerdicts, unsafeLinkSlugs } from '../services/unsafe-link-slugs.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -33,6 +34,12 @@ const IST_OFFSET_MS = 330 * 60_000;
 const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
 /** Longest list of slugs put into one owner alert. */
 const MAX_REVIEW_IN_ALERT = 25;
+/**
+ * E1674: the steps that read a value from a row's stored Chittorgarh page. Each gets the one unsafe-link set, and the
+ * invariant below loops over this list: a step added later must be added here or it is neither skipped nor checked.
+ */
+export const LINK_GUARDED_PASSES = ['dates', 'issueSize', 'priceBand', 'registrar'] as const;
+type LinkGuardedPass = (typeof LINK_GUARDED_PASSES)[number];
 
 export interface ClosedRowReconcileDeps {
   /** Flag `ENABLE_CREATE_MISSING_ROWS`: when set, list pages with no stored row are created (new rows only, as CLOSED). */
@@ -111,11 +118,24 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     deps.logger.warn({ missing: link.missing.map((m) => `${m.page.pageId}:${m.page.name}:${m.verdict}`) }, 'Closed-row reconcile: list pages with no stored row');
   }
   // Rows that already carry a link are checked against the list too: a wrong or shared link is a review item, never rewritten here.
-  const badLinks = link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED');
+  const badLinks = link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED' || c.verdict === 'NAME_UNCHECKABLE');
   for (const c of badLinks) review.push(`${c.row.slug}:pageLink:${c.verdict}:page-${c.page?.pageId ?? '?'}`);
   if (badLinks.length > 0) {
     deps.logger.warn({ linked: badLinks.map((c) => `${c.row.slug}:${c.verdict}:${c.reason}`) }, 'Closed-row reconcile: stored page links that disagree with the list');
   }
+  // E1674: every step below skips these rows. The count is taken without the set builder, so a builder that returns too few
+  // (or nothing) is caught here and the run then skips EVERY linked row instead of trusting it (fail closed).
+  const verdictCounts = countLinkVerdicts(link.linkedChecks);
+  const unsafeExpected = verdictCounts.LINK_NAME_MISMATCH + verdictCounts.LINK_PAGE_SHARED + verdictCounts.NAME_UNCHECKABLE;
+  const builtUnsafe = unsafeLinkSlugs(link.linkedChecks);
+  const setSizeMismatch = builtUnsafe.size !== unsafeExpected;
+  const unsafeSlugSet: ReadonlySet<string> = setSizeMismatch ? new Set(link.linkedChecks.map((c) => c.row.slug)) : builtUnsafe;
+  const unsafeAlerts: string[] = [];
+  if (setSizeMismatch) {
+    unsafeAlerts.push(`UNSAFE_SET_SIZE_MISMATCH:built-${builtUnsafe.size}:counted-${unsafeExpected}`);
+    errors.push(`closed-row reconcile: unsafe-link set has ${builtUnsafe.size} rows but the verdict counts give ${unsafeExpected}; every linked row is skipped this run`);
+  }
+  deps.logger.info({ verdictCounts, unsafeLinkSkipped: unsafeSlugSet.size, slugs: [...unsafeSlugSet].slice(0, MAX_REVIEW_IN_ALERT) }, 'Closed-row reconcile: stored page link verdicts');
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
   // Created BEFORE steps 2-4 on purpose: the new rows carry the name, status, issue size, page link and (OD-202) open and close date, and the
@@ -151,7 +171,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     replaceRetiredWebsite: true,
     recorrect: { listed: deps.recorrectListed === true },
     // OD-203: a blank open or close date is filled from the list, except for a row whose link may not be its own page.
-    blankFill: { skipSlugs: new Set(link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED' || c.verdict === 'NAME_UNCHECKABLE').map((c) => c.row.slug)) },
+    skipSlugs: unsafeSlugSet,
+    blankFill: { skipSlugs: unsafeSlugSet },
     caller: CLOSED_ROW_RECONCILE_JOB,
     writeProvenance: trackedProvenanceWriter(CLOSED_ROW_RECONCILE_JOB),
     onDecision: (row, d) => {
@@ -188,6 +209,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     today,
     caller: CLOSED_ROW_RECONCILE_JOB,
     includeListed: deps.recorrectListed === true,
+    skipSlugs: unsafeSlugSet,
     onDecision: (row, d, reference) => {
       if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID') {
         review.push(`${row.slug}:issueSize:${d.verdict}:${String(reference)}`);
@@ -215,6 +237,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     today,
     caller: CLOSED_ROW_RECONCILE_JOB,
     includeListed: deps.recorrectListed === true,
+    skipSlugs: unsafeSlugSet,
     fetchDetailHtml: deps.fetchDetailHtml,
     pageGapMs: deps.pageGapMs,
     onDecision: (row, d) => {
@@ -246,6 +269,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     fetchDetailHtml: deps.fetchDetailHtml,
     pageGapMs: deps.pageGapMs,
     fillLotSize: deps.fillLotSize === true,
+    skipSlugs: unsafeSlugSet,
     onDecision: (row, field, verdict) => {
       const reviewable = ['PAGE_NO_REGISTRAR', 'DUPLICATE_PAGE_ID', 'NO_PAGE_ID', 'KEEP_HELD', 'KEEP_OTHER_SOURCE', 'LOT_ECONOMICS_REFUSED'];
       if (reviewable.includes(verdict)) review.push(`${row.slug}:${field}:${verdict}`);
@@ -263,6 +287,30 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   if (registrarFill.failed > 0) errors.push(`closed-row reconcile: registrar write failed for ${registrarFill.failedSlugs.join(', ')}`);
   if (registrarFill.fetchAborted) errors.push(`closed-row reconcile: registrar pass stopped after ${registrarFill.fetchFailed} failed page reads (${registrarFill.fetchFailedSlugs.join(', ')}); ${registrarFill.unreadCandidates} candidates unread`);
   if (registrarFill.readCapReached) deps.logger.warn({ unreadCandidates: registrarFill.unreadCandidates }, 'Closed-row reconcile: registrar read cap reached; the rest are read on the next runs');
+  // E1674 invariant: a step must never have written a row whose link failed the check. Sent on its own alert (the shared
+  // review list shows only its first 25 items), and kept in errors as the second signal.
+  const writtenBy: Record<LinkGuardedPass, readonly string[]> = {
+    dates: dated.writtenSlugs, issueSize: sized.writtenSlugs, priceBand: banded.writtenSlugs, registrar: registrarFill.writtenSlugs,
+  };
+  for (const pass of LINK_GUARDED_PASSES) {
+    for (const slug of writtenBy[pass].filter((w) => unsafeSlugSet.has(w))) {
+      unsafeAlerts.push(`${slug}:${pass}:UNSAFE_LINK_WRITE`);
+      errors.push(`closed-row reconcile: ${pass} wrote ${slug} although its page link failed the check`);
+    }
+  }
+  if (unsafeAlerts.length > 0) {
+    deps.logger.error({ unsafeAlerts }, 'Closed-row reconcile: unsafe-link invariant broken');
+    const key = createHash('sha256').update([...unsafeAlerts].sort().join('|')).digest('hex').slice(0, 16);
+    try {
+      deps.notifyReview?.(
+        `Closed-row reconcile: ${unsafeAlerts.length} unsafe-link problem${unsafeAlerts.length === 1 ? '' : 's'}`,
+        unsafeAlerts.slice(0, MAX_REVIEW_IN_ALERT).join('\n'),
+        `closed-row-reconcile-unsafe-link:${key}`
+      );
+    } catch (e) {
+      deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: unsafe-link alert failed (non-fatal)');
+    }
+  }
   if (review.length > 0) {
     deps.logger.warn({ reviewCount: review.length, review }, 'Closed-row reconcile: rows need review');
     // The key follows the identities, not the count: a new problem is never hidden behind an old one, and an

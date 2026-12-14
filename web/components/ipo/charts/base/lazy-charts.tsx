@@ -10,7 +10,8 @@
  * loads, so the layout does not move when the chart arrives (a 48 px sparkline reserves 48 px).
  */
 import dynamic from "next/dynamic";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
+import { MountWhenNear as Reserve } from "@/components/ui/mount-when-near";
 import type { LineChartBase as LineChartBaseType } from "./LineChartBase";
 import type { AreaChartBase as AreaChartBaseType } from "./AreaChartBase";
 import type { BarChartBase as BarChartBaseType } from "./BarChartBase";
@@ -19,16 +20,6 @@ import type { ComposedChartBase as ComposedChartBaseType } from "./ComposedChart
 import type { GaugeChartBase as GaugeChartBaseType } from "./GaugeChartBase";
 
 const EMPTY = () => null;
-
-function Reserve({
-  height,
-  children,
-}: {
-  height: number;
-  children: ReactNode;
-}) {
-  return <div style={{ minHeight: height }}>{children}</div>;
-}
 
 const LineLazy = dynamic(
   () => import("./LineChartBase").then((m) => m.LineChartBase),

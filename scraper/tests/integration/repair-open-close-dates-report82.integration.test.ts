@@ -28,8 +28,9 @@ const FIXTURES: Record<string, [string, string, string, string]> = {
   // Labelled CHITTORGARH, but NSE stated the same dates while the issue was live.
   'od183-confirmed': ['948308', '2026-08-18', '2026-08-20', 'CHITTORGARH'],
 };
-const REPORT = Object.values(FIXTURES).map(([id]) => ({
-  Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">X IPO</a>`,
+// E1674: the list names each page after the stored row, so the stored link passes the name check.
+const REPORT = Object.entries(FIXTURES).map(([slug, [id]]) => ({
+  Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">${slug}</a>`,
   '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`,
   '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`,
 }));
@@ -157,11 +158,11 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, listing date (OD-188) on r
          FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'listingDate') AS prov
     FROM ipos i WHERE i.slug LIKE 'od188-%'`)).map((r) => [r.slug, r]));
   const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od188-%'`);
-  const pass = async () => {
+  const pass = async (skip: string[] = []) => {
     const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
     return runTimetableDatesPass({
       db: db as never, redis: null, records, apply: true, today: '2026-12-13', replaceRetiredWebsite: true,
-      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), skipSlugs: new Set(skip), onlyIpoIds: new Set(own),
     });
   };
 
@@ -177,6 +178,16 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, listing date (OD-188) on r
     }
   });
   afterAll(async () => { await drop(); });
+
+  it('E1674: a row in the unsafe-link set is skipped whole: its stored dates are not replaced either; a missing set throws', async () => {
+    const before = await state();
+    const r = await pass(Object.keys(ROWS));
+    expect(r.written).toBe(0);
+    expect(r.counts.SKIPPED_UNSAFE_LINK).toBe(own.length);
+    expect(await state()).toEqual(before);
+    const { runTimetableDatesPass } = await import('../../src/services/timetable-dates-pass');
+    await expect(runTimetableDatesPass({ db: db as never, redis: null, records, apply: true, today: '2026-12-13', replaceRetiredWebsite: true, caller: 'closed-row-reconcile' } as never)).rejects.toThrow(/skipSlugs is required/);
+  });
 
   it("replaces Chittorgarh's own date and fills the blank, with provenance; keeps the exchange date, the held field and an implausible list date; status untouched", async () => {
     const before = await state();
@@ -214,11 +225,11 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, daily recorrect (OD-189) o
   const own: string[] = [];
   const closes = async () => Object.fromEntries((await q(sql`SELECT slug, close_date::text AS close FROM ipos WHERE slug LIKE 'od189-%'`)).map((r) => [r.slug, r.close]));
   const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od189-%'`);
-  const pass = async (recorrect?: { listed: boolean }) => {
+  const pass = async (recorrect?: { listed: boolean }, skip: string[] = []) => {
     const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
     return runTimetableDatesPass({
       db: db as never, redis: null, records, apply: true, today: '2026-12-13', replaceRetiredWebsite: true, recorrect,
-      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), skipSlugs: new Set(skip), onlyIpoIds: new Set(own),
     });
   };
 
@@ -275,8 +286,8 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
     });
     return { code: r.status, out: `${r.stdout}\n${r.stderr}` };
   };
-  const records = Object.values(ROWS).map(([id]) => ({
-    Company: `<a href="https://www.chittorgarh.com/ipo/w-ipo/${id}/">W IPO</a>`,
+  const records = Object.entries(ROWS).map(([slug, [id]]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/w-ipo/${id}/">${slug}</a>`,
     '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null,
   }));
   const own: string[] = [];
@@ -285,11 +296,11 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
          FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'closeDate') AS prov
     FROM ipos i WHERE i.slug LIKE 'od198-%'`)).map((r) => [r.slug, r]));
   const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od198-%'`);
-  const pass = async (replaceStaleOrUnsourced: boolean) => {
+  const pass = async (replaceStaleOrUnsourced: boolean, skip: string[] = []) => {
     const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
     return runTimetableDatesPass({
       db: db as never, redis: null, records, apply: true, today: '2026-12-14', replaceRetiredWebsite: true, replaceStaleOrUnsourced,
-      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), skipSlugs: new Set(skip), onlyIpoIds: new Set(own),
     });
   };
 
@@ -358,7 +369,7 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
     const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
       VALUES ('od198-tool', 'od198-tool', 'CLOSED', 'IPO', '2026-08-18'::date, '2026-08-20'::date, '2026-08-26'::date, 'https://www.chittorgarh.com/ipo/w-ipo/948608/') RETURNING id`);
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od198-')), 'report.json');
-    fs.writeFileSync(file, JSON.stringify([{ Company: '<a href="https://www.chittorgarh.com/ipo/w-ipo/948608/">W IPO</a>', '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null }]));
+    fs.writeFileSync(file, JSON.stringify([{ Company: '<a href="https://www.chittorgarh.com/ipo/w-ipo/948608/">od198-tool</a>', '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null }]));
     const r = spawnSync('npx', ['tsx', 'scripts/repair-open-close-dates-from-report82.ts', '--report-file', file, '--ipo', rows[0].id, '--apply', '--expect-db', 'ipodhan_test', '--replace-stale-or-unsourced'], {
       cwd: SCRAPER, env: { ...process.env, REDIS_URL: '' }, encoding: 'utf8', shell: process.platform === 'win32', timeout: 120_000,
     });
@@ -385,12 +396,12 @@ describe.skipIf(!DATABASE_URL)('OD-203: the daily pass fills a blank open and cl
       (SELECT f.source::text || ':' || coalesce(f.data_lineage->>'od', '-') FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'closeDate') AS prov
     FROM ipos i WHERE i.slug LIKE 'od203-%'`)).map((r) => [r.slug, r]));
   const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od203-%'`);
-  const pass = async (blankFill: boolean) => {
+  const pass = async (blankFill: boolean, skip: string[] = []) => {
     const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
     return runTimetableDatesPass({
       db: db as never, redis: null, records, apply: true, today: '2026-12-14', replaceRetiredWebsite: true,
       ...(blankFill ? { blankFill: { skipSlugs: new Set(['od203-skip']) } } : {}),
-      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), skipSlugs: new Set(skip), onlyIpoIds: new Set(own),
     });
   };
 
@@ -413,6 +424,12 @@ describe.skipIf(!DATABASE_URL)('OD-203: the daily pass fills a blank open and cl
 
   it('without the flag nothing is written (OD-183 stands for the tool)', async () => {
     expect(await pass(false)).toMatchObject({ written: 0, failed: 0 });
+  });
+
+  it('E1674: with the flag on, a blank row in the unsafe-link set stays blank', async () => {
+    const r = await pass(true, ['od203-blank']);
+    expect(r.counts.SKIPPED_UNSAFE_LINK).toBe(1);
+    expect((await state())['od203-blank']).toMatchObject({ open: null, close: null, listing: null });
   });
 
   it('with the flag a blank row gets open, close and listing date with CHITTORGARH provenance stamped OD-203; the skip set, the admin-cleared and the held blank stay blank', async () => {

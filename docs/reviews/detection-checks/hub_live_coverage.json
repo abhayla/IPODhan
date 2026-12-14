@@ -1,0 +1,11 @@
+{
+  "id": "hub_live_coverage",
+  "findingClass": "A hub page (/mainboard-ipos, /sme-ipos) whose first HTML does not link an IPO that belongs in Upcoming, Open or Closed (last 30 days), for example a January opener or a December closer hidden by the open-date year filter at a year boundary (E1676).",
+  "round7Findings": [],
+  "failThreshold": "audit-prod.mjs FAILs per segment when a row the service keeps (scripts/lib/fixtures/hub-keep-table.json) and the hub must link is absent from the hub's first HTML after one re-read 310 s later; prints one 'HUB_MISSING <segment> <slug> <status> <open>..<close>' line per row.",
+  "severity": "P2",
+  "unverifiableWhen": "The API or the hub answers non-200 (the route check reports that). Valid on production only after the release that holds the sectioned hub (PR 1671, 029c3410); before it the single paginated table shows 25 rows. In-year CLOSED rows older than 30 days sit in the paginated Listed section and are left to floor check d_closed_without_listing_date.",
+  "note": "Implemented as record('hub_live_coverage: ...') in scripts/audit-prod.mjs, predicate in scripts/lib/hub-live-coverage.mjs (self-tested by scripts/tests/hub-live-coverage.test.mjs, wired in pr-gate.yml, sharing its fixture with web/tests/unit/lib/services/ipo-live-status.test.ts). Consumer: scripts/vps-data-audit-cron.sh step 2 (nightly 03:45 IST) to Notifier P2, whose body now starts with the HUB_MISSING lines. HTTP-only, not in scripts/audit-detection-floor.mjs, so it is listed here and not counted as floor coverage.",
+  "owner": "E1676 hub year boundary",
+  "section": "notCoveredByThisManifest"
+}
