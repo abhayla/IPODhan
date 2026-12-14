@@ -175,7 +175,9 @@ function decideCollapsedField(field: PriceField, f: PriceFieldInput, ref: number
  */
 function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number, owner: 'NSE' | 'BSE'): PriceDecision {
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
-  const other = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref);
+  // The owning exchange's own earlier statement of the stored figure is the very answer being re-asked, so it never
+  // blocks the question (the walk records every ranked answer as a witness); any other credible source of a third figure does.
+  const other = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref && !(w.source === owner && Number(w.value) === f.stored));
   if (other) return say('KEEP_CREDIBLE_WITNESS', `${other.source} has stated ${String(other.value)} for this field; left for review`);
   const x = f.exchange;
   if (!x) return say('EXCHANGE_RECHECK', `${owner} owns this end and the page states another figure; ${owner} is asked again`);

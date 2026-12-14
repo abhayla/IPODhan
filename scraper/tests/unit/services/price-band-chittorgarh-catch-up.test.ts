@@ -281,6 +281,13 @@ describe('OD-218: an exchange-owned end the page disputes is put back to the own
     const w = [{ source: 'DOC', value: 300, confidence: 100 }];
     expect(dec(runwal({ witnesses: w, exchange: read(305) })).verdict).toBe('KEEP_CREDIBLE_WITNESS');
   });
+  it("the owning exchange's own earlier statement of the stored figure (a witness) does not block the re-check; BSE's 305 beside it is the page's figure", () => {
+    const w = [{ source: 'NSE', value: 302, confidence: 90 }, { source: 'BSE', value: 305, confidence: 90 }];
+    expect(dec(runwal({ witnesses: w, exchange: read(305) }))).toMatchObject({ verdict: 'WRITE', writeSource: 'NSE' });
+    expect(dec(runwal({ witnesses: [{ source: 'NSE', value: 302, confidence: 90 }], exchange: read(302) })).verdict).toBe('REVIEW_EXCHANGE_CONFIRMS_STORED');
+    // the OTHER exchange's old statement of the stored figure is still a third voice
+    expect(dec(runwal({ witnesses: [{ source: 'BSE', value: 302, confidence: 90 }], exchange: read(305) })).verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
   it('the one-time freeze does not apply to an exchange-owned end (order pinned)', () => {
     const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL };
     expect(dec(runwal({ lineage, exchange: read(305) }))).toMatchObject({ verdict: 'WRITE', writeSource: 'NSE' });

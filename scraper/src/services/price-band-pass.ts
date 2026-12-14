@@ -140,8 +140,8 @@ async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned:
       const exchange = w.writeSource;
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp
       const lineage = exchange
-        ? { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-218', method: 'EXCHANGE_RECHECK', exchange, pageId, readAt, replacedSource, replacedValue: before, pageStates: page, exchangeStates: reads?.[exchange] ?? null }
-        : { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) };
+        ? { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-218', method: 'EXCHANGE_RECHECK', exchange, pageId, readAt, replacedSource, replacedValue: before, pageStates: page, exchangeStates: reads?.[exchange] ?? null } // app-clock-ok: readAt is a lineage note, not an ordering timestamp
+        : { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) }; // app-clock-ok: readAt is a lineage note, not an ordering timestamp
       const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', fieldName: w.field, source: exchange ?? 'CHITTORGARH', confidence: exchange ? BASE_SOURCE_CONFIDENCE[exchange] : DETAIL_CONFIDENCE,
         previousValue: before === null ? null : String(before), incomingValue: String(w.reference), dataLineage: lineage, updatedBy: deps.caller,
@@ -178,9 +178,12 @@ async function askOwningExchanges(
     if (!deps.readExchange) { reads[exchange] = { status: 'unavailable', cause: 'no exchange reader wired' }; continue; }
     if (out.exchangeReads >= MAX_EXCHANGE_READS) { reads[exchange] = { status: 'unavailable', cause: 'exchange read cap reached this run' }; continue; }
     if (failures.n >= MAX_CONSECUTIVE_FETCH_FAILURES) { reads[exchange] = { status: 'unavailable', cause: 'exchange reads stopped after repeated failures' }; continue; }
-    out.exchangeReads++;
     const r = await deps.readExchange(row, exchange);
-    failures.n = r.status === 'unavailable' ? failures.n + 1 : 0;
+    // A row with nothing to ask (no key) made no request: it neither spends the read cap nor counts as a failed read.
+    if (!(r.status === 'unavailable' && r.noKey)) {
+      out.exchangeReads++;
+      failures.n = r.status === 'unavailable' ? failures.n + 1 : 0;
+    }
     reads[exchange] = r;
   }
   return reads;

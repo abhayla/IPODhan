@@ -26,16 +26,17 @@ export interface ExchangeBandReaderDeps {
 }
 export type ExchangeBand =
   | { status: 'read'; exchange: 'NSE' | 'BSE'; min: number | null; max: number | null }
-  | { status: 'unavailable'; cause: string };
+  /** `noKey`: the row has nothing to ask (no NSE key, no BSE number); no request was made, so it is not a failed read. */
+  | { status: 'unavailable'; cause: string; noKey?: true };
 
-const unavailable = (cause: string): ExchangeBand => ({ status: 'unavailable', cause });
+const unavailable = (cause: string, noKey = false): ExchangeBand => (noKey ? { status: 'unavailable', cause, noKey: true } : { status: 'unavailable', cause });
 const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
 
 export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: ExchangeBandRow, exchange: 'NSE' | 'BSE'): Promise<ExchangeBand> {
   try {
     if (exchange === 'NSE') {
       const keys = [...new Set(await deps.nseIssueKeys(row.id))];
-      if (keys.length === 0) return unavailable('no ACTIVE NSE_ISSUE key');
+      if (keys.length === 0) return unavailable('no ACTIVE NSE_ISSUE key', true);
       if (keys.length > 1) return unavailable(`${keys.length} ACTIVE NSE keys`);
       const [symbol, series, ...rest] = keys[0].split('|');
       if (!symbol || rest.length > 0 || (series !== 'EQ' && series !== 'SME')) return unavailable(`NSE key ${keys[0]} is not an EQ/SME issue`);
@@ -50,7 +51,7 @@ export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: Exchan
       };
       return { status: 'read', exchange, min: pick('priceRangeMin'), max: pick('priceRangeMax') };
     }
-    if (row.bseIpoNo === null) return unavailable('no BSE issue number');
+    if (row.bseIpoNo === null) return unavailable('no BSE issue number', true);
     const detail = await deps.fetchBseDetail(row.bseIpoNo);
     if (!detail) return unavailable('BSE detail answered nothing');
     const stated = normalizeCompanyNameForMatching(String(detail.ScripName ?? ''));
