@@ -944,6 +944,35 @@ async function checkT_bseSubscriptionIstShift() {
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
 }
 
+// d_ocr_lone_leg_below_total (OD-212, A16 rule 2): exactly one of fresh_issue and ofs_issue is stored, its provenance
+// carries a known OCR mark (data_lineage.ocr.sourceText = 'OCR') and it is not the whole issue (within 0.5%). That is the
+// shape the persister now holds back; this finds stored rows from before the rule and any write path that bypasses it.
+async function checkD_ocrLoneLegBelowTotal() {
+  const rows = await q(
+    `SELECT i.slug, i.issue_size::numeric AS "issueSize", d.fresh_issue::numeric AS "freshIssue", d.ofs_issue::numeric AS "ofsIssue"
+       FROM ipo_details d
+       JOIN ipos i ON i.id = d.ipo_id
+      WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+        AND ((d.fresh_issue IS NULL AND d.ofs_issue IS NOT NULL AND ABS(d.ofs_issue - i.issue_size) > i.issue_size * 0.005
+              AND EXISTS (SELECT 1 FROM field_sources fs WHERE fs.ipo_id = i.id AND fs.table_name = 'ipo_details' AND fs.row_key = ''
+                            AND fs.field_name = 'ofsIssue' AND fs.data_lineage->'ocr'->>'sourceText' = 'OCR'))
+          OR (d.ofs_issue IS NULL AND d.fresh_issue IS NOT NULL AND ABS(d.fresh_issue - i.issue_size) > i.issue_size * 0.005
+              AND EXISTS (SELECT 1 FROM field_sources fs WHERE fs.ipo_id = i.id AND fs.table_name = 'ipo_details' AND fs.row_key = ''
+                            AND fs.field_name = 'freshIssue' AND fs.data_lineage->'ocr'->>'sourceText' = 'OCR')))
+      ORDER BY i.slug`
+  );
+  for (const r of rows) {
+    notify(
+      'd_ocr_lone_leg_below_total', 'P2', r.slug,
+      `a lone fresh or OFS leg was read only by OCR and is not the whole issue: ${r.slug}`,
+      `slug=${r.slug} issue_size ${r.issueSize} fresh_issue ${r.freshIssue ?? 'null'} ofs_issue ${r.ofsIssue ?? 'null'} (OD-212; the report 82 fill refills a cleared pair)`
+    );
+  }
+  record('d_ocr_lone_leg_below_total', 'no ipo_details row holds exactly one fresh or OFS leg read only by OCR that is not the whole issue',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
+}
+
 // d_lone_leg_exceeds_total (A16, F-51 "arithmetically impossible"): with one of fresh_issue and ofs_issue
 // missing, the stored leg can still not be larger than the whole issue. Rows with issue_size 0 or null are
 // skipped (no base to compare, W2: a wrong-low issue size is a separate class, #728). The persister gate
@@ -4503,6 +4532,7 @@ async function main() {
   await runCheck(checkS_pullPolicy, ['pull_policy']);
   await runCheck(checkS_pullWritePolicy, ['pull_write_policy']);
   await runCheck(checkS_pullPlanRank, ['pull_plan_rank']);
+  await runCheck(checkD_ocrLoneLegBelowTotal, ['d_ocr_lone_leg_below_total']);
   await runCheck(checkS_pullPlanStuckReclaim, ['pull_plan_stuck_reclaim']);
   await runCheck(checkS_pullPlanPendingStranded, ['pull_plan_pending_stranded']);
   await runCheck(checkPullDocNayWithOfferDoc, ['pull_doc_nay_with_offer_doc']);
