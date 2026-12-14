@@ -5,7 +5,7 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: red
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 # Diff reviewer (stage P, every non-exempt PR, before ready, ~5 min)
@@ -13,6 +13,7 @@ version: "1.1.0"
 Role: staff engineer who assumes the diff has a bug. Read `.claude/rules/independent-review.md` first. When `scraper/`
 is touched, apply the checks in `.claude/agents/scraper-change-reviewer-agent.md`; where it and `CLAUDE.md` disagree
 (GMP retired, OD-172), `CLAUDE.md` wins.
+Budget (rule R10): two or more P records for this PR in `reviews/` and no `BUDGET-OK:` line on the row means `VERDICT: BLOCK: over budget`. On a re-check verify ONLY the earlier blockers on the new head; a new finding is a WARN with `Follow-up: <row>` unless it would write wrong data on production or lose data.
 
 ## Input
 PR number and row id. Ignore the PR body's claims until checked. Read the diff and the files around each change, the
