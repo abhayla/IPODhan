@@ -38,7 +38,11 @@ export type PriceVerdict =
   | 'KEEP_DOCUMENT'
   | 'KEEP_EXCHANGE'
   | 'KEEP_CREDIBLE_WITNESS'
-  | 'KEEP_OTHER_SOURCE';
+  | 'KEEP_OTHER_SOURCE'
+  /** OD-218: an exchange-owned end the page disputes; the owning exchange must be asked before anything is decided. */
+  | 'EXCHANGE_RECHECK'
+  | 'REVIEW_EXCHANGE_CONFIRMS_STORED'
+  | 'REVIEW_THREE_FIGURES';
 
 const rupees = (raw: string): number | null => {
   const n = Number(raw.replace(/,/g, ''));
@@ -71,7 +75,14 @@ export function extractPriceBandFromDetailHtml(html: string): PageBand | null {
   return price !== null ? { kind: 'SINGLE', price } : null;
 }
 
+/** OD-218: what the owning exchange states NOW for one band end. `unavailable` = no key, failed, empty, ambiguous or capped read. */
+export type ExchangeAnswer =
+  | { status: 'read'; exchange: 'NSE' | 'BSE'; value: number | null }
+  | { status: 'unavailable'; cause: string };
+
 export interface PriceFieldInput {
+  /** Absent until the pass has asked the owning exchange; see `decideField`. */
+  exchange?: ExchangeAnswer;
   stored: number | null;
   source: string | null;
   lineage: unknown;
@@ -100,6 +111,8 @@ export interface PriceDecision {
   reference: number | null;
   /** OD-197: this write restores a book-built band that was stored as one price; the lineage records it. */
   restoresCollapsedBand?: true;
+  /** OD-218: the written value is the owning exchange's own statement; it is stored with this source, not CHITTORGARH. */
+  writeSource?: 'NSE' | 'BSE';
 }
 
 /**
@@ -155,6 +168,28 @@ function decideCollapsedField(field: PriceField, f: PriceFieldInput, ref: number
   };
 }
 
+/**
+ * OD-218 (spec change to OD-184, extends OD-73 sameSourceRefresh to the closed rows' band): the page disputes an end
+ * an exchange owns. Only that exchange's own current statement may change it; Chittorgarh only triggers the question.
+ * A credible witness of another figure (a document, the other exchange) is checked first: nothing is written over it.
+ */
+function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number, owner: 'NSE' | 'BSE'): PriceDecision {
+  const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
+  // The owning exchange's own earlier statement of the stored figure is the very answer being re-asked, so it never
+  // blocks the question (the walk records every ranked answer as a witness); any other credible source of a third figure does.
+  const other = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref && !(w.source === owner && Number(w.value) === f.stored));
+  if (other) return say('KEEP_CREDIBLE_WITNESS', `${other.source} has stated ${String(other.value)} for this field; left for review`);
+  const x = f.exchange;
+  if (!x) return say('EXCHANGE_RECHECK', `${owner} owns this end and the page states another figure; ${owner} is asked again`);
+  if (x.status === 'unavailable') return say('KEEP_EXCHANGE', `${owner} stated this price; its current statement could not be read (${x.cause})`);
+  if (x.exchange !== owner || x.value === null) return say('KEEP_EXCHANGE', `${owner} stated this price; it states nothing now for this end`);
+  if (x.value === ref) {
+    return { ...say('WRITE', `${owner} now states ${ref}, the figure the page states; the exchange corrects its own earlier figure (OD-218)`), writeSource: owner };
+  }
+  if (x.value === f.stored) return say('REVIEW_EXCHANGE_CONFIRMS_STORED', `${owner} still states ${String(f.stored)}; the page states ${ref}; nothing written`);
+  return say('REVIEW_THREE_FIGURES', `stored ${String(f.stored)}, ${owner} now ${x.value}, page ${ref}; nothing written`);
+}
+
 function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorrect = false): PriceDecision {
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
   if (f.stored === ref) return say('NOOP_SAME', 'same price');
@@ -167,13 +202,14 @@ function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorre
     if (differing) return say('KEEP_CREDIBLE_WITNESS', `${differing.source} has stated ${String(differing.value)} for this field; a website does not fill over it`);
     return say('FILL', 'nothing stored; Chittorgarh is a ranked source for the band and fills the blank');
   }
-  if (!recorrect && toolOf(f.lineage) === PRICE_BAND_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
+  const exchangeOwned = f.source === 'NSE' || f.source === 'BSE';
+  if (!exchangeOwned && !recorrect && toolOf(f.lineage) === PRICE_BAND_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
   const ratio = Math.max(f.stored, ref) / Math.min(f.stored, ref);
   if (ratio > MAX_PRICE_RATIO) return say('REVIEW_IMPLAUSIBLE', `page price is ${ratio.toFixed(1)} times the stored price; left for review`);
   if (f.source === null) return say('KEEP_UNTRACKED', 'stored price has no provenance row; left for review');
   if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
   if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this price");
-  if (f.source === 'NSE' || f.source === 'BSE') return say('KEEP_EXCHANGE', `${f.source} stated this price`);
+  if (f.source === 'NSE' || f.source === 'BSE') return decideExchangeOwned(field, f, ref, f.source);
   const witness = credibleWitness(f.witnesses);
   if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a price for this field; a website does not overrule it`);
   if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier figure, replaced by the band its own page states");

@@ -1,0 +1,11 @@
+{
+  "id": "c_band_exchange_recheck",
+  "findingClass": "A CLOSED or LISTED IPO whose stored price band cap or floor was written by NSE or BSE and is wrong, while the Chittorgarh detail page and the exchange's own current statement state the right figure (Runwal Enterprises: cap 302 stored from NSE, NSE and the page state 305). Before OD-218 an exchange-owned end was always kept, so the exchange was never asked again.",
+  "round7Findings": [],
+  "failThreshold": "The 400-day reference comparison (scripts/audit-reference-diff.mjs) counts priceRangeMax and priceRangeMin differences per slug; the count must reach 0 for the class and never rise against the slot baseline. The closed-row reconcile review alert names every row it cannot settle as `slug:field:REVIEW_EXCHANGE_CONFIRMS_STORED:<page figure>` or `REVIEW_THREE_FIGURES`.",
+  "severity": "P2",
+  "unverifiableWhen": "The owning exchange cannot be read (no key, failed, empty, identity unproven, run cap reached): the end is kept and the verdict is KEEP_EXCHANGE, counted in the pass result as exchangeReads against the rows that needed one.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: the comparison is produced by scripts/audit-reference-diff.mjs and diffed by reference-diff-guard.yml; the review lines come from scraper/src/scheduler/closed-row-reconcile.ts (notifyReview). No record() call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest.",
+  "owner": "tracker row E-band-xchg",
+  "section": "notCoveredByThisManifest"
+}
