@@ -1548,7 +1548,7 @@ jobs:
       - name: Run dump-before-delete test (B16)
         run: bash scripts/deploy/tests/dump-before-delete.test.sh
 
-      - name: Run deploy exit-trap test (B17)
+      - name: Run deploy exit-trap test (B23)
         run: bash scripts/deploy/tests/deploy-exit-trap.test.sh
 
       # Issue #656: the rollout-flag liveness gate (assert_rollout_flags_live,
