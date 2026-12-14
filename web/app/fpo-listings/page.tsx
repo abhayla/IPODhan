@@ -25,9 +25,9 @@ import { fetchIPOListings, fetchAvailableYears } from '@/lib/services/ipo-listin
 export const revalidate = 300; // 5 minutes ISR
 
 export const metadata: Metadata = {
-  title: `FPO Listings ${new Date().getFullYear()} - Follow-on Public Offer Performance | IPODhan`,
+  title: `FPO Listings ${new Date().getFullYear()} - Post-Listing Performance | IPODhan`,
   description:
-    'Comprehensive FPO (Follow-on Public Offer) listings with post-listing performance data including subscription, listing gains, current prices, and market cap. Track all listed FPOs in India with detailed 19-column performance analysis.',
+    'Post-listing performance of Follow-on Public Offers (FPO) in India: subscription, listing gains, current prices and market cap.',
   keywords:
     'fpo listings, follow-on public offer, fpo performance, post listing performance, fpo subscription data, India',
   openGraph: {
