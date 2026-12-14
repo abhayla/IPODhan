@@ -132,11 +132,18 @@ export const FEATURE_FLAGS = {
 
   /**
    * OD-201 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED SME
-   * rows from the row's own Chittorgarh detail page (fills a blank; OD-209 also REPLACES a stored lot that Chittorgarh itself wrote when it breaks the SEBI window and the page lot passes it; defers to any document receipt,
+   * rows from the row's own Chittorgarh detail page (fills a blank; OD-207 also REPLACES a stored lot that Chittorgarh itself wrote when it breaks the SEBI window and the page lot passes it; defers to any document receipt,
    * refuses a lot that fails the lot-economics window against the final band). Same slot-aware default: ON for
    * staging, OFF for production until the owner sets `ENABLE_DETAIL_LOT_FILL=true` on the server.
    */
   ENABLE_DETAIL_LOT_FILL: slotAwareFlagDefault('ENABLE_DETAIL_LOT_FILL'),
+
+  /**
+   * OD-210 (A16 rule 2): an OCR-read lone fresh or OFS leg that is below the whole issue is held back by the filing
+   * persister and the pair is filled from the reference page instead. Slot-aware default: ON for staging, OFF for
+   * production until the owner sets `ENABLE_OCR_LONE_LEG_HOLD=true` on the server.
+   */
+  ENABLE_OCR_LONE_LEG_HOLD: slotAwareFlagDefault('ENABLE_OCR_LONE_LEG_HOLD'),
 
   /**
    * OD-187 (tracker B5): when the daily reconcile finds list pages with no stored row, one Chittorgarh run writes
