@@ -26,7 +26,11 @@ export default function GlobalError({
     // with no trace anywhere at all.
     console.error('[GlobalError] Unhandled render error:', error);
     // Loaded on demand so the SDK is not part of every page's JavaScript.
-    void import('@sentry/nextjs').then((Sentry) => Sentry.captureException(error));
+    if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+      void import('@sentry/nextjs')
+        .then((Sentry) => Sentry.captureException(error))
+        .catch(() => undefined);
+    }
   }, [error]);
 
   return (
