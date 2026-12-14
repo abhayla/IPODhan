@@ -209,17 +209,17 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned:
     if (lot !== null) patch.lotSize = lot;
     const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller } });
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
-    const stamp = async (fieldName: string, incoming: string) => {
+    const stamp = async (fieldName: string, incoming: string, od: string) => {
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-      const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od: 'OD-201', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt };
+      const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od, method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt };
       const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', fieldName, source: 'CHITTORGARH', confidence: DETAIL_CONFIDENCE,
         previousValue: null, incomingValue: incoming, dataLineage: lineage, updatedBy: deps.caller,
       });
       if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
     };
-    if (registrar !== null) await stamp('registrar', registrar);
-    if (lot !== null) await stamp('lotSize', String(lot));
+    if (registrar !== null) await stamp('registrar', registrar, 'OD-187');
+    if (lot !== null) await stamp('lotSize', String(lot), 'OD-201');
     return true;
   }).catch((e) => {
     if (e instanceof HeldByAdminError) return false;
