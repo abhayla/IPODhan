@@ -22,6 +22,7 @@ import {
   buildListingPerformanceRecord,
   computeListingGainPct,
   parseCgListingDate,
+  sameNameIgnoringSpaces,
   isPlausibleListingGain,
   type MatchMethod,
   type StuckIpo,
@@ -85,11 +86,24 @@ export function weakMatchOnAnotherListingDate(
   rowListingDate: string | null | undefined
 ): boolean {
   if (method !== 'name' && method !== 'slug') return false;
+  const gapDays = listingDateGapDays(storedListingDate, rowListingDate);
+  if (gapDays === null) return false;
+  return gapDays > WEAK_MATCH_MAX_LISTING_DATE_GAP_DAYS;
+}
+
+/** Listing date gap in days, or null when either side has no readable date. */
+function listingDateGapDays(storedListingDate: string | null, rowListingDate: string | null | undefined): number | null {
   const stored = storedListingDate ? String(storedListingDate).slice(0, 10) : null;
   const row = parseCgListingDate(rowListingDate);
-  if (!stored || !row || !/^\d{4}-\d{2}-\d{2}$/.test(stored)) return false;
-  const gapDays = Math.abs(Date.parse(`${stored}T00:00:00Z`) - Date.parse(`${row}T00:00:00Z`)) / 86_400_000;
-  return gapDays > WEAK_MATCH_MAX_LISTING_DATE_GAP_DAYS;
+  if (!stored || !row || !/^\d{4}-\d{2}-\d{2}$/.test(stored)) return null;
+  return Math.abs(Date.parse(`${stored}T00:00:00Z`) - Date.parse(`${row}T00:00:00Z`)) / 86_400_000;
+}
+
+/** A spacing-only name match counts only when both listing dates are known and agree. */
+export function spacingOnlyMatchWithAgreeingDate(ipo: StuckIpo, row: ChittorgarhListingRow): boolean {
+  if (!sameNameIgnoringSpaces(ipo.companyName, row.companyName)) return false;
+  const gap = listingDateGapDays(ipo.listingDate, row.listingDate);
+  return gap !== null && gap <= WEAK_MATCH_MAX_LISTING_DATE_GAP_DAYS;
 }
 
 /**
@@ -127,6 +141,12 @@ export function planListingPerformanceUpdates(
       const refused = match.row;
       candidates = candidates.filter((r) => r !== refused);
       match = findBestListingMatch(ipo, candidates);
+    }
+    // Last resort: the same name spaced differently, taken only with an agreeing listing date
+    // on both sides. Without a stored date nothing tells two namesakes apart.
+    if (!match) {
+      const row = candidates.find((r) => spacingOnlyMatchWithAgreeingDate(ipo, r));
+      if (row) match = { method: 'name', row };
     }
     if (!match) {
       const reason: SkipReason = dateMismatch ? 'listing-date-mismatch' : 'no-listing-source-match';

@@ -171,4 +171,25 @@ describe('planListingPerformanceUpdates: what the report may not touch (A38 revi
       expect(plan.records).toHaveLength(1);
     });
   });
+
+  describe('the same name spaced differently (Acme Universal Safezone9)', () => {
+    const ours = { isin: null, symbol: null, slug: 'acme-universal-safezone9-ltd', companyName: 'Acme Universal Safezone9 Limited', listingDate: '2026-10-06' };
+    const theirs = { isin: null, nseSymbol: null, slug: 'acme-universal-safezone-9-ipo', companyName: 'Acme Universal Safezone 9 Ltd.', listingDate: '06-Oct-2026' };
+
+    it('is matched when the listing dates agree', () => {
+      const plan = planListingPerformanceUpdates([ipo(ours)], [cgRow(theirs)]);
+      expect(plan.records).toHaveLength(1);
+    });
+
+    it('is refused with no stored listing date, or a date far away', () => {
+      expect(planListingPerformanceUpdates([ipo({ ...ours, listingDate: null })], [cgRow(theirs)]).records).toHaveLength(0);
+      expect(planListingPerformanceUpdates([ipo({ ...ours, listingDate: '2025-01-10' })], [cgRow(theirs)]).records).toHaveLength(0);
+    });
+
+    it('never beats an exact name row', () => {
+      const exact = cgRow({ ...theirs, companyName: 'Acme Universal Safezone9 Ltd', listingClose: 77 });
+      const plan = planListingPerformanceUpdates([ipo(ours)], [cgRow({ ...theirs, listingClose: 55 }), exact]);
+      expect(Number(plan.records[0].record.listingPrice)).toBe(77);
+    });
+  });
 });

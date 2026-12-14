@@ -14,6 +14,7 @@ import {
   computeListingGainPct,
   isPlausibleListingGain,
   matchListingRowToIpo,
+  sameNameIgnoringSpaces,
   findBestListingMatch,
   buildListingScrapedIPO,
   buildListingPerformanceRecord,
@@ -103,6 +104,21 @@ describe('matchListingRowToIpo — 7 IPO types', () => {
   it('7. genuinely different company -> no match', () => {
     expect(matchListingRowToIpo(stuck({ companyName: 'Alpha Ltd', symbol: 'ALPHA', isin: 'INE111A01011', slug: 'alpha' }),
       cgRow({ companyName: 'Beta Ltd', nseSymbol: 'BETA', isin: 'INE222B02022', slug: 'beta' }))).toBeNull();
+  });
+});
+
+describe('sameNameIgnoringSpaces (A38 leftover, Acme Universal Safezone9)', () => {
+  it('is true when two sources space the same letters and digits differently', () => {
+    expect(sameNameIgnoringSpaces('Acme Universal Safezone9 Limited', 'Acme Universal Safezone 9 Ltd.')).toBe(true);
+    expect(sameNameIgnoringSpaces('Techno Craft Ltd', 'TechnoCraft Limited')).toBe(true);
+  });
+  it('is false for different letters or digits, and for a blank name', () => {
+    expect(sameNameIgnoringSpaces('Acme Universal Safezone9 Limited', 'Acme Universal Safezone 8 Ltd.')).toBe(false);
+    expect(sameNameIgnoringSpaces('Acme India Industries Ltd', 'Acme Universal Safezone 9 Ltd.')).toBe(false);
+    expect(sameNameIgnoringSpaces('', '')).toBe(false);
+  });
+  it('the row matcher itself stays exact: the backfill has no date to tell namesakes apart', () => {
+    expect(matchListingRowToIpo(stuck({ companyName: 'Sun Rise Ltd' }), cgRow({ companyName: 'Sunrise Ltd' }))).toBeNull();
   });
 });
 
