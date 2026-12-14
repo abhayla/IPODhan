@@ -106,6 +106,17 @@ describe('matchListingRowToIpo — 7 IPO types', () => {
   });
 });
 
+describe('matchListingRowToIpo: spacing inside a name (A38 leftover, Acme Universal Safezone9)', () => {
+  it('matches when the two sources space the same letters and digits differently', () => {
+    expect(matchListingRowToIpo(stuck({ companyName: 'Acme Universal Safezone9 Limited' }), cgRow({ companyName: 'Acme Universal Safezone 9 Ltd.' }))).toBe('name');
+    expect(matchListingRowToIpo(stuck({ companyName: 'Techno Craft Ltd' }), cgRow({ companyName: 'TechnoCraft Limited' }))).toBe('name');
+  });
+  it('still refuses a name with different letters or digits', () => {
+    expect(matchListingRowToIpo(stuck({ companyName: 'Acme Universal Safezone9 Limited' }), cgRow({ companyName: 'Acme Universal Safezone 8 Ltd.' }))).toBeNull();
+    expect(matchListingRowToIpo(stuck({ companyName: 'Acme India Industries Ltd' }), cgRow({ companyName: 'Acme Universal Safezone 9 Ltd.' }))).toBeNull();
+  });
+});
+
 describe('findBestListingMatch picks highest-confidence row', () => {
   it('prefers ISIN over name when multiple rows match', () => {
     const ipo = stuck({ isin: 'INE0V0W01025', companyName: 'Gujarat Kidney Ltd' });

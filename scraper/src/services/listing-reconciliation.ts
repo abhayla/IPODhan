@@ -119,6 +119,9 @@ export function matchListingRowToIpo(
   const n1 = normalizeNameForMatch(ipo.companyName);
   const n2 = normalizeNameForMatch(row.companyName);
   if (n1 && n2 && n1 === n2) return 'name';
+  // Spacing differs between sources ("Safezone9" vs "Safezone 9", "TechnoCraft" vs "Techno Craft").
+  // The letters and digits in order are the name; the listing-date rule guards a wrong namesake.
+  if (n1 && n2 && n1.replace(/ /g, '') === n2.replace(/ /g, '')) return 'name';
   return null;
 }
 
