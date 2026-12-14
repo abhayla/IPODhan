@@ -31,7 +31,7 @@ jobs:
       - name: BSE detail sample
         shell: bash
         run: |
-          H=(-H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' -H 'Origin: https://www.bseindia.com' -H 'Referer: https://www.bseindia.com/')
-          for n in 8118 8115 8116 7922; do
-            echo "BSE_DETAIL $n"; curl -s -m 20 "${H[@]}" "https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO=$n" | cut -c1-1500; echo; sleep 1
-          done
+          node -e '
+          const H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",Origin:"https://www.bseindia.com",Referer:"https://www.bseindia.com/",Accept:"application/json"};
+          (async()=>{for(const n of [8118,8115,8116,7922]){try{const r=await fetch("https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO="+n,{headers:H});const t=await r.text();console.log("BSE_DETAIL",n,r.status,t.slice(0,1500));}catch(e){console.log("BSE_DETAIL",n,"ERR",e.message)}await new Promise(r=>setTimeout(r,1000));}})();
+          '
