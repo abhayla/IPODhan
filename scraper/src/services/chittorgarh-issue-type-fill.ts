@@ -159,7 +159,7 @@ export async function fillIssueTypesFromReport(
   // steps, so a row whose write throws is not retried by a later duplicate in
   // the same run. Next cycle retries it; naming it `writtenIds` would have
   // claimed more than it does.
-  const attemptedIds = new Set<string>();
+  const attemptedIds = new Map<string, string>(); // ipoId -> issue type already attempted
 
   for (const pair of pairs) {
     if (conflictedKeys.has(deps.foldKey(pair.companyName))) {
@@ -190,6 +190,15 @@ export async function fillIssueTypesFromReport(
     // and logged. Folding it into `alreadySet` would report agreement with the
     // DATABASE when it is agreement with another report row.
     if (attemptedIds.has(ipoId)) {
+      if (attemptedIds.get(ipoId) !== pair.issueType) {
+        // Two report rows reached one IPO (by page id) with DIFFERENT types: not benign duplication.
+        summary.reportAmbiguous++;
+        deps.logger?.warn(
+          { ipoId, companyName: pair.companyName, issueType: pair.issueType, firstIssueType: attemptedIds.get(ipoId) },
+          'issue-type fill: two report rows reach one IPO with different issue types'
+        );
+        continue;
+      }
       summary.duplicateResolved++;
       deps.logger?.warn(
         { ipoId, companyName: pair.companyName },
@@ -222,7 +231,7 @@ export async function fillIssueTypesFromReport(
       continue;
     }
     // Marked attempted only once identity holds: a refused blank-date row must not shadow a dated row of the same IPO.
-    attemptedIds.add(ipoId);
+    attemptedIds.set(ipoId, pair.issueType);
 
     // ADMIN PROTECTION, checked before any write. An admin lock makes
     // issue_type NULL and therefore makes the NULL guard USELESS as a defence.

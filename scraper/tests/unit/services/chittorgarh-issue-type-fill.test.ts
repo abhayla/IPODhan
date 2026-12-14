@@ -258,6 +258,17 @@ describe('B10: a Chittorgarh page-id match proves identity when an open date is 
     expect(s.filled).toBe(1);
     expect(s.dateUnknown).toBe(0);
   });
+  it('two report rows reaching one IPO with DIFFERENT types are ambiguous, not benign duplicates', async () => {
+    const d = deps({ resolveByPageId: vi.fn(() => 'ipo-1') });
+    const s = await fillIssueTypesFromReport([
+      { ...pair('Quanto Agroworld Ltd', 'BOOK_BUILDING'), pageId: '3190' },
+      { ...pair('Quanto Other Name Ltd', 'FIXED_PRICE'), pageId: '3190' },
+    ], d);
+    expect(s.filled).toBe(1);
+    expect(s.reportAmbiguous).toBe(1);
+    expect(s.duplicateResolved).toBe(0);
+  });
+
   it('still refuses a page-id match whose dates disagree', async () => {
     const d = deps({ resolveByPageId: vi.fn(() => 'ipo-1'), storedOpenDate: vi.fn(async () => '2023-04-11') });
     const s = await fillIssueTypesFromReport([{ ...pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18'), pageId: '3190' }], d);
