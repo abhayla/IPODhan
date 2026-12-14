@@ -171,7 +171,6 @@ export default async function AffiliatesPage() {
           <div className="bg-yellow-50 dark:bg-yellow-900/30 border border-yellow-200 dark:border-yellow-800 rounded-lg p-6 inline-block">
             <p className="text-yellow-800 dark:text-yellow-200">
               <strong>Note:</strong> IPODhan may earn a commission when you open an account through our links.
-              This helps us maintain and improve our platform while keeping it free for all users.
             </p>
           </div>
         </div>
