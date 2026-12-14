@@ -82,11 +82,11 @@ export function Breadcrumbs({ items, className = '' }: BreadcrumbsProps) {
                   {isFirst && item.label.toLowerCase() === 'home' && (
                     <Home className="inline h-4 w-4" />
                   )}
-                  {/* Hide text on mobile for first item (home) */}
+                  {/* Visually hidden on mobile for the home item; kept for screen readers (link-name) */}
                   <span
                     className={
                       isFirst && item.label.toLowerCase() === 'home'
-                        ? 'ml-1 hidden sm:inline'
+                        ? 'ml-1 sr-only sm:not-sr-only'
                         : ''
                     }
                   >
