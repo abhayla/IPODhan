@@ -18,13 +18,14 @@ import type { Redis } from 'ioredis';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared';
 import { recordSourceKeys } from '@ipodhan/shared/repositories';
+import { CREDIBLE_SOURCES } from './timetable-dates-report82-catch-up.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { openDateFromRecord } from '../scrapers/chittorgarh-report82-fields.js';
 import { recordDocumentSourceHints } from './data-persister.js';
 import {
-  PAGE_LINK_TOOL, collectReportPages, planPageLinks, windowAgreement,
+  PAGE_LINK_TOOL, OD211_STATUSES, collectReportPages, planPageLinks, windowAgreement,
   type PageLinkDecision, type ReportPage, type StoredRow,
 } from './chittorgarh-page-link-plan.js';
 
@@ -48,7 +49,8 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM field_protection_metadata p
                       WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
-             (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope"
+             (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope",
+             ${openDateUnwitnessedSql(sql`i.id`)} AS "openDateUnwitnessed"
         FROM ipos i
        ORDER BY i.slug`)
   );
@@ -62,7 +64,15 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     verifierUrl: (r.verifierUrl as string | null) ?? null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
     inScope: Boolean(r.inScope),
+    openDateUnwitnessed: Boolean(r.openDateUnwitnessed),
   }));
+}
+
+/** OD-211: no BSE, NSE or document row or witness for this IPO's open date (the same sources the dates step trusts). */
+function openDateUnwitnessedSql(ipoId: ReturnType<typeof sql>) {
+  const list = sql.join(CREDIBLE_SOURCES.map((c) => sql`${c}`), sql`, `);
+  return sql`NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = ${ipoId} AND f.table_name = 'ipos' AND f.field_name = 'openDate' AND f.row_key = ''
+      AND (f.source::text IN (${list}) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.witnesses::jsonb) = 'array' THEN f.witnesses::jsonb ELSE '[]'::jsonb END) w WHERE w->>'source' IN (${list}))))`;
 }
 
 export async function loadPageLinkKeys(db: Db): Promise<{ bound: Map<string, string>; rowsWithKey: Set<string> }> {
@@ -112,7 +122,12 @@ async function applyPageLinkTx(db: Db, row: StoredRow, page: ReportPage, boundBy
     )[0];
     if (!cur || !cur.live || cur.verifierUrl || cur.status !== row.status || (cur.openDate ?? '').slice(0, 10) !== row.openDate) return null;
     // The plan was made on the stored window; a window that moved since is planned again on the next run.
-    if (!windowAgreement({ openDate: row.openDate, closeDate: cur.closeDate ? cur.closeDate.slice(0, 10) : null }, page)) return null;
+    if (!windowAgreement({ openDate: row.openDate, closeDate: cur.closeDate ? cur.closeDate.slice(0, 10) : null }, page)) {
+      // OD-211: the plan linked past a differing open date; re-prove its three facts under the row lock.
+      const od211 = row.openDateUnwitnessed === true && OD211_STATUSES.includes(cur.status) && !!page.closeDate && (cur.closeDate ?? '').slice(0, 10) === page.closeDate;
+      const stillUnwitnessed = od211 && Boolean(rowsOf<{ u: boolean }>(await tx.execute(sql`SELECT ${openDateUnwitnessedSql(sql`${row.id}::uuid`)} AS u`))[0]?.u);
+      if (!stillUnwitnessed) return null;
+    }
     // Same shapes `chittorgarhPageId` accepts: the id may end the URL or be followed by / ? #.
     const taken = rowsOf<{ id: string }>(
       await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id <> ${row.id} AND verifier_url ~* ${`chittorgarh\\.com/ipo/[^/?#]+/${page.pageId}([/?#]|$)`} LIMIT 1`)

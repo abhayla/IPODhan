@@ -117,7 +117,7 @@ const toolOf = (lineage: unknown) =>
  * witness keeps the raw manifest code, so the IPO's own document appears as `DOC` (never `DRHP`,
  * which is only the top-level provenance label).
  */
-const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DOC', 'DRHP', 'RHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'CORRIGENDUM', 'ADMIN'];
+export const CREDIBLE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DOC', 'DRHP', 'RHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'CORRIGENDUM', 'ADMIN'];
 
 /** Every value a credible source stated for this field, with the source that stated it. */
 export function credibleWitnessValues(witnesses: unknown): Array<{ source: string; value: unknown }> {

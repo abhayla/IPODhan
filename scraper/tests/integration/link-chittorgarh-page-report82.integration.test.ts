@@ -22,7 +22,7 @@ const FIXTURES: Record<string, [string, string, string, string | null, (string |
   'od182-date-off': ['Od182 Beta Widgets Limited', 'LISTED', '2025-12-07', null],
   // OD-185: the whole stored window is the list's window one day early (the old date drift).
   'od182-shifted': ['Od182 Kappa Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-09'],
-  // Open one day early but close on the list's own day: not the drift signature, never linked.
+  // Open one day early but close on the list's own day: not the OD-185 drift signature, so it links only under OD-211 (unique name, equal close, no witness).
   'od182-open-only': ['Od182 Lambda Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-10'],
   'od182-no-name': ['Od182 Gamma Widgets Limited', 'CLOSED', '2025-12-16', null],
   'od182-held': ['Od182 Delta Widgets Limited', 'LISTED', '2025-12-16', null],
@@ -34,6 +34,9 @@ const FIXTURES: Record<string, [string, string, string, string | null, (string |
   // Twins: one free, one locked. The locked one is never written, yet it still makes the page ambiguous.
   'od182-twin-free': ['Od182 Iota Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-twin-locked': ['Od182 Iota Widgets Ltd', 'LISTED', '2025-12-16', null],
+  // OD-211: open date 8 days off, close date equal, unique name. Linked only when no BSE/NSE/document stated the open date.
+  'od182-wide': ['Od182 Mu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
+  'od182-wide-bse': ['Od182 Nu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
 };
 const REPORT = [
   ['Od182 Alpha Widgets IPO', '928201', '2025-12-16'],
@@ -46,6 +49,8 @@ const REPORT = [
   ['Od182 Iota Widgets IPO', '928209', '2025-12-16'],
   ['Od182 Kappa Widgets IPO', '928210', '2025-12-08', '2025-12-10'],
   ['Od182 Lambda Widgets IPO', '928211', '2025-12-08', '2025-12-10'],
+  ['Od182 Mu Widgets IPO', '928212', '2025-12-08', '2025-12-14'],
+  ['Od182 Nu Widgets IPO', '928213', '2025-12-08', '2025-12-14'],
 ].map(([name, id, open, close]) => ({
   Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`,
   '~Issue_Open_Date': `${open}T00:00:00`,
@@ -92,6 +97,8 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     await q(sql`UPDATE ipos SET scraper_locked = true WHERE id IN (${idOf['od182-locked']}, ${idOf['od182-twin-locked']})`);
     await q(sql`INSERT INTO ipo_source_keys (ipo_id, source, key_type, key_value, binding_value, state, bound_via, bound_by, state_reason)
       VALUES (${idOf['od182-own-key']}, 'CHITTORGARH', 'CG_PAGE_ID', '928208', NULL, 'DISPUTED', 'NAME', 'test', 'test dispute')`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, data_lineage)
+      VALUES (${idOf['od182-wide-bse']}, 'ipos', 'openDate', 'BSE', 90, '{}'::jsonb)`);
     reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od182-')), 'report.json');
     fs.writeFileSync(reportFile, JSON.stringify(REPORT));
   });
@@ -105,9 +112,9 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     const before = await snapshot();
     const r = run([]);
     expect(r.code, r.out).toBe(0);
-    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'LINK              od182-shifted', 'one day early (OD-185)', 'OPEN_DATE_DIFFERS od182-open-only', 'NO_NAME_MATCH     od182-no-name',
+    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'LINK              od182-shifted', 'one day early (OD-185)', 'LINK              od182-open-only', 'NO_NAME_MATCH     od182-no-name',
       'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken',
-      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked']) {
+      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked', 'LINK              od182-wide', 'OD-211', 'OPEN_DATE_DIFFERS od182-wide-bse']) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od182-owner [');
@@ -163,16 +170,19 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(await snapshot()).toEqual(before);
   });
 
-  it('apply links the two proven rows, binds its page id, and leaves every other row as it was', async () => {
+  it('apply links the proven rows, binds its page id, and leaves every other row as it was', async () => {
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('linked 2;');
+    expect(r.out).toContain('linked 4;');
     const after = await snapshot();
     expect(after['od182-match']).toMatchObject({ link: url('928201'), keys: '928201:ACTIVE:NAME' });
     // The link is identity only: the stored dates of the shifted row are left for the date catch-up (OD-183).
     expect(after['od182-shifted']).toMatchObject({ link: url('928210'), keys: '928210:ACTIVE:NAME' });
-    for (const slug of Object.keys(FIXTURES).filter((s) => s !== 'od182-match' && s !== 'od182-shifted')) expect(after[slug]).toEqual(before[slug]);
+    // OD-211: the unwitnessed wide-open-date row links on its unique name and equal close date; the BSE-witnessed one does not.
+    expect(after['od182-wide']).toMatchObject({ link: url('928212'), keys: '928212:ACTIVE:NAME' });
+    expect(after['od182-open-only']).toMatchObject({ link: url('928211'), keys: '928211:ACTIVE:NAME' });
+    for (const slug of Object.keys(FIXTURES).filter((s) => !['od182-match', 'od182-shifted', 'od182-wide', 'od182-open-only'].includes(s))) expect(after[slug]).toEqual(before[slug]);
   });
 
   it('a second apply writes nothing', async () => {

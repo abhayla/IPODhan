@@ -5,7 +5,7 @@
 //
 //   node scripts/ops/bse-reference-read.mjs [--base https://ipodhan.com] [--window-days 120] [--max 200] [--pace-ms 1000]
 //
-// Output lines: COVERAGE, DIFFER <slug> <field> site=<v> bse=<v>, UNREADABLE, UNCOVERED, EXTENDED, INFO, and last
+// Output lines: COVERAGE, DIFFER <slug> <field> site=<v> bse=<v>, NAMEDIFF <slug> site=<name> bse=<name> (counts as a difference), UNREADABLE, UNCOVERED, EXTENDED, INFO, and last
 // BSEREF_VERDICT=OK | DIFFER n=<k> | UNMEASURED cause=<text> (exit 0, 3, 4). A BSE refusal or format change must read
 // as UNMEASURED, never as agreement. Node builtins only: the self-hosted runner has no gh, jq, python or tsx.
 import { pathToFileURL } from 'node:url';
@@ -60,6 +60,41 @@ function parseLot(value) {
   return n > 0 ? n : null;
 }
 
+/** Port of normalizeCompanyNameForMatching + compactCompanyNameKey (packages/shared/src/utils/company-name-normalizer.ts), which a plain node script cannot import. Keep in lock-step; the test pins real pairs. */
+function normalizeCompanyNameForMatching(companyName) {
+  if (!companyName) return '';
+
+  return companyName
+    .toLowerCase()
+    .trim()
+    .replace(/(\bltd\.?|\blimited)\s+[a-z]{1,2}$/i, '$1')
+    .replace(/\s+(o|p|lt|ct)$/i, '')
+    .replace(/\./g, ' ')
+    .replace(/&/g, ' and ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim()
+    .replace(/[()]/g, ' ')
+    .replace(/-/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\s+ipo$/i, '')
+    .replace(/\s+fpo$/i, '')
+    .replace(
+      /\b(?:private\s+limited|pvt\.?\s+ltd\.?|limited|ltd|private|pvt|incorporated|inc|corporation|corp|company|co|llc|llp|plc)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(?<!of)(?<!for)\s+(india|indian)$/i, '')
+    .trim();
+}
+
+export function nameKey(value) {
+  return typeof value === 'string' ? normalizeCompanyNameForMatching(value).replace(/\s+/g, '') : '';
+}
+
 const day = (v) => (v == null ? null : String(v).slice(0, 10));
 const num = (v) => (v == null || v === '' ? null : Number(v));
 
@@ -91,8 +126,12 @@ export function compareBseToSite(site, bse) {
     if (expected[field] === null) { skipped.push(field); continue; }
     if (actual[field] !== expected[field]) diffs.push({ field, site: actual[field], bse: expected[field] });
   }
+  // A number bound to the wrong row (OD-210 guard): the names must agree by compact key. A blank name on either side is not a difference.
+  const siteName = nameKey(site.companyName ?? site.name);
+  const bseName = nameKey(bse?.ScripName);
+  const nameDiff = siteName && bseName && siteName !== bseName ? { site: site.companyName ?? site.name, bse: bse.ScripName } : null;
   const modification = typeof bse?.Post_Issue_Modification === 'string' ? bse.Post_Issue_Modification.trim() : '';
-  return { diffs, skipped, extended: period?.extended === true, modification };
+  return { diffs, skipped, extended: period?.extended === true, modification, nameDiff };
 }
 
 /**
@@ -195,6 +234,7 @@ async function main() {
     if (cmp.extended) { extended++; console.log(`EXTENDED ${site.slug} ipo_no=${site.bseIpoNo} site_close=${day(site.closeDate)}`); }
     if (cmp.modification) console.log(`INFO ${site.slug} Post_Issue_Modification=${cmp.modification.slice(0, 200)}`);
     for (const f of cmp.skipped) skippedByField[f] = (skippedByField[f] ?? 0) + 1;
+    if (cmp.nameDiff) { differCount++; console.log(`NAMEDIFF ${site.slug} site=${JSON.stringify(cmp.nameDiff.site)} bse=${JSON.stringify(cmp.nameDiff.bse)}`); }
     for (const d of cmp.diffs) { differCount++; console.log(`DIFFER ${site.slug} ${d.field} site=${d.site} bse=${d.bse}`); }
   }
   for (const r of uncovered) console.log(`UNCOVERED ${r.slug} segment=${r.segment} status=${r.status}`);
