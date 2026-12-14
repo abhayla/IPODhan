@@ -178,6 +178,16 @@ test('wiring: pr-gate.yml and docs-gate.yml run this test', () => {
   }
 });
 
+test('body: tracker row ids with a prefix or a long name pass, placeholders fail', () => {
+  const mk = (id) => T1.replace('Tracker row: B26', 'Tracker row: ' + id).replace('D-B26-4', 'D-' + id + '-4');
+  for (const id of ['A1', 'B4b', 'E1667', 'E49203041356', 'E-A36c', 'E-final-review-input', 'B27']) assert.equal(check(mk(id), C1).ok, true, id);
+  for (const id of ['TBD', 'TBA', 'WIP', 'todo', 'none', 'pending', 'NA', 'row', '1684', 'PR-1684', 'issues/B29', 'NULL']) {
+    const r = check(mk(id), C1);
+    assert.equal(r.ok, false, id);
+    assert.match(JSON.stringify(r), /Tracker row/, id + ' must fail on the Tracker row line, not on a row/design mismatch');
+  }
+});
+
 test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_request_target trigger anywhere', async () => {
   const fs = await import('node:fs');
   const gate = fs.readFileSync(path.join(root, '.github/workflows/review-gate.yml'), 'utf8');
