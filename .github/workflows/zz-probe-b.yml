@@ -6,8 +6,8 @@ name: Probe b
 # body, head sha and file list are read live with gh api. Permissions are read-only; no secrets.
 # A PR whose base branch lacks this file gets no run (the morning red-team lists it as ABSENT).
 on:
-  push:
-    branches: [claude/review-gate-probe]
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
   contents: read
