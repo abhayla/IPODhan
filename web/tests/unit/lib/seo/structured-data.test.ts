@@ -289,3 +289,14 @@ describe('Structured Data (JSON-LD) Generation', () => {
     });
   });
 });
+
+describe('toJsonLdScript escaping (A43)', () => {
+  it('never lets a value close the script tag and parses back unchanged', async () => {
+    const { toJsonLdScript } = await import('@/lib/seo/structured-data');
+    const evil = { '@type': 'Organization', name: 'Acme </script><script>alert(1)</script> & Co' };
+    const out = toJsonLdScript(evil);
+    expect(out).not.toContain('</script');
+    expect(out).not.toContain('<');
+    expect(JSON.parse(out)).toEqual(evil);
+  });
+});

@@ -15,6 +15,7 @@
 
 import { BrokerButton } from './BrokerButton';
 import { affiliateConfig } from '@/lib/config/affiliate-links';
+import { ZerodhaApDisclosure } from '@/components/compliance/ZerodhaApDisclosure';
 
 interface AffiliateSectionProps {
   ipoId: string;
@@ -29,13 +30,13 @@ export function AffiliateSection({ ipoId }: AffiliateSectionProps) {
         <div>
           <h2 className="text-xl font-semibold">Apply for this IPO</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Open a demat account or apply through your existing broker
+            Apply through your own broker&apos;s app, or open a demat account with Zerodha.
           </p>
         </div>
 
         {/* Broker Buttons */}
         <div className="flex flex-col gap-3 sm:flex-row">
-          {affiliateConfig.brokers.map((broker) => (
+          {affiliateConfig.brokers.filter((b) => b.id === 'zerodha').map((broker) => (
             <BrokerButton
               key={broker.id}
               broker={broker}
@@ -47,10 +48,11 @@ export function AffiliateSection({ ipoId }: AffiliateSectionProps) {
           ))}
         </div>
 
-        {/* Disclaimer */}
+        {/* Disclaimer + Zerodha AP disclosure (verbatim, beside the link) */}
         <p className="text-xs text-muted-foreground">
           {affiliateConfig.disclaimer.shortText}
         </p>
+        <ZerodhaApDisclosure align="left" />
       </div>
     </div>
   );

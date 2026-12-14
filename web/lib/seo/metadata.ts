@@ -163,6 +163,14 @@ export function generateIPOListingMetadata(): Metadata {
   };
 }
 
+/** Cut at the last whole word within `max` characters, so a description never ends mid-word. */
+export function truncateAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:-]+$/, '');
+}
+
 /**
  * Generate metadata for IPO detail page
  */
@@ -182,24 +190,30 @@ export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
       })
     : 'TBA';
 
-  const title = `${companyName} IPO - Live Subscription, Financials, Analysis | IPO Dhan`;
+  // A44: Google shows about 60 characters of a title. Keep the brand only when the whole title fits.
+  const fullTitle = `${companyName} IPO - Subscription & Financials | IPO Dhan`;
+  const noBrandTitle = `${companyName} IPO - Subscription & Financials`;
+  const title =
+    fullTitle.length <= 60 ? fullTitle : noBrandTitle.length <= 60 ? noBrandTitle : `${companyName} IPO`;
 
   // Build meta description - include price range even when custom description is provided
   let metaDescription = description || `${companyName} IPO opens ${openDateStr}.`;
 
   // Append price range if available
   if (priceMin && priceMax) {
-    metaDescription = `${metaDescription} Price: ₹${priceMin}-₹${priceMax}.`;
+    const priceText =
+      String(priceMin) === String(priceMax) ? `₹${priceMin}` : `₹${priceMin}-₹${priceMax}`;
+    metaDescription = `${metaDescription} Price: ${priceText}.`;
   }
 
   // Append call-to-action if not using custom description
   if (!description) {
-    metaDescription = `${metaDescription} Track live subscription and financials. Apply now through trusted brokers.`;
+    metaDescription = `${metaDescription} Track live subscription and financials.`;
   }
 
   return {
     title,
-    description: metaDescription.slice(0, 160), // Ensure <160 chars
+    description: truncateAtWord(metaDescription, 160),
     keywords: [
       `${companyName} IPO`,
       `${companyName} subscription`,

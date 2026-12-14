@@ -5,7 +5,6 @@
  */
 
 import { Metadata } from 'next';
-import Script from 'next/script';
 import { generateComparisonToolMetadata } from '@/lib/seo/metadata';
 
 // ==================== METADATA ====================
@@ -22,7 +21,7 @@ export default function CompareLayout({
   return (
     <>
       {/* Structured Data for Comparison Tool */}
-      <Script
+      <script
         id="comparison-tool-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{

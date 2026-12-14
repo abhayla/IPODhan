@@ -15,9 +15,9 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
-import Script from 'next/script';
 import { IPOHeader } from '@/components/ipo/IPOHeader';
 import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
@@ -520,14 +520,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   return (
     <>
       {/* Structured Data for SEO */}
-      <Script
+      <script
         id="financial-product-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: toJsonLdScript(financialProductSchema),
         }}
       />
-      <Script
+      <script
         id="breadcrumb-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -556,6 +556,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
           </div>
         </div>
+
+        <ZerodhaReferralBar source="ipo_detail" ipoId={ipo.id} />
 
         {/* Tier 1: Above Fold Content (SSR) */}
         <IPOHeader ipo={ipo} />

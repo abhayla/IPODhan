@@ -23,16 +23,8 @@ export const affiliateConfig = {
       name: 'Zerodha',
       link: process.env.NEXT_PUBLIC_ZERODHA_AFFILIATE_LINK || 'https://signup.zerodha.com/?c=ZMPHZC',
       logo: '/logos/zerodha.svg',
-      cta: 'Apply via Zerodha',
-      description: 'India\'s largest stock broker with free equity delivery',
-    },
-    {
-      id: 'angelone',
-      name: 'Angel One',
-      link: process.env.NEXT_PUBLIC_ANGELONE_AFFILIATE_LINK || 'https://tinyurl.com/2d98g2qe',
-      logo: '/logos/angelone.svg',
-      cta: 'Apply via Angel One',
-      description: 'Open a free demat account in minutes',
+      cta: 'Open Zerodha account',
+      description: 'Open a demat account with Zerodha',
     },
   ] satisfies BrokerConfig[],
 
@@ -43,8 +35,8 @@ export const affiliateConfig = {
 
   homepage: {
     banner: {
-      title: 'Open a Free Demat Account',
-      subtitle: 'Start investing in IPOs today with our trusted broker partners',
+      title: 'Open a demat account',
+      subtitle: 'Apply for IPOs through a demat account with our partner broker, Zerodha',
       dismissible: true,
       cookieKey: 'ipodhan_banner_dismissed',
     },

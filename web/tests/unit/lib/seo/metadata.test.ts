@@ -9,6 +9,7 @@ import {
   generateMarketHolidaysMetadata,
   generateHistoricalIPOsMetadata,
   ipoToMetadataParams,
+  truncateAtWord,
 } from '@/lib/seo/metadata';
 import type { IPOMetadataParams } from '@/lib/seo/metadata';
 import type { IPO } from '@/lib/db/types';
@@ -240,6 +241,33 @@ describe('SEO Metadata Generation', () => {
       const listingBase = listingCanonical.match(baseUrlRegex)?.[1];
 
       expect(homeBase).toBe(listingBase);
+    });
+  });
+
+  describe('A44 title and description length', () => {
+    const base = { slug: 'x', description: null, priceMin: 100, priceMax: 100, openDate: null } as never;
+
+    it('keeps an IPO detail title within 60 characters, dropping the brand when the name is long', () => {
+      const short = generateIPODetailMetadata({ ...(base as object), companyName: 'Infrax Renewable' } as never);
+      expect(String(short.title)).toBe('Infrax Renewable IPO - Subscription & Financials | IPO Dhan');
+      const long = generateIPODetailMetadata({ ...(base as object), companyName: 'Shree Ram Twistex Industries' } as never);
+      expect(String(long.title).length).toBeLessThanOrEqual(60);
+      expect(String(long.title)).not.toContain('IPO Dhan');
+      const huge = generateIPODetailMetadata({ ...(base as object), companyName: 'Shree Ram Twistex Industries and Allied Products' } as never);
+      expect(String(huge.title)).toBe('Shree Ram Twistex Industries and Allied Products IPO');
+    });
+
+    it('prints one price when the band collapses to a single price and stays within 160 characters', () => {
+      const m = generateIPODetailMetadata({ ...(base as object), companyName: 'Infrax Renewable' } as never);
+      expect(String(m.description)).toContain('Price: ₹100.');
+      expect(String(m.description)).not.toContain('₹100-₹100');
+      expect(String(m.description).length).toBeLessThanOrEqual(160);
+    });
+
+    it('truncateAtWord never ends mid-word', () => {
+      const t = truncateAtWord('alpha beta gamma delta epsilon', 18);
+      expect(t).toBe('alpha beta gamma');
+      expect(truncateAtWord('short', 18)).toBe('short');
     });
   });
 });

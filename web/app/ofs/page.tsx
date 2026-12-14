@@ -25,7 +25,6 @@
  */
 
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { OFSTable } from '@/components/ofs/OFSTable';
 import { getOFSIssues } from '@/lib/services/ofs-service';
 import {
@@ -155,7 +154,7 @@ export default async function OFSPage() {
   return (
     <>
       {/* Organization Schema for SEO */}
-      <Script
+      <script
         id="organization-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -164,7 +163,7 @@ export default async function OFSPage() {
       />
 
       {/* Breadcrumb Schema for SEO */}
-      <Script
+      <script
         id="breadcrumb-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -174,7 +173,7 @@ export default async function OFSPage() {
 
       {/* OFS Listing Schema for SEO */}
       {ofsIssues.length > 0 && (
-        <Script
+        <script
           id="ofs-listing-schema"
           type="application/ld+json"
           dangerouslySetInnerHTML={{

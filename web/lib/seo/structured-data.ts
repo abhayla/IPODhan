@@ -238,9 +238,11 @@ export function generateIPOListingSchema(ipos: MinimalIPOForSchema[]): ItemListS
  * Convert structured data to JSON-LD script tag content
  */
 export function toJsonLdScript(
-  schema: OrganizationSchema | FinancialProductSchema | BreadcrumbListSchema | ItemListSchema,
+  schema: OrganizationSchema | FinancialProductSchema | BreadcrumbListSchema | ItemListSchema | object,
 ): string {
-  return JSON.stringify(schema);
+  // A raw <script> body ends at the first "</script": escape "<" so a company name or description
+  // from a scraper or an admin edit cannot close the tag (the JSON stays identical once parsed).
+  return JSON.stringify(schema).replace(/</g, '\\u003c');
 }
 
 /**

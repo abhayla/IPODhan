@@ -1,0 +1,11 @@
+{
+  "id": "json_ld_in_html",
+  "findingClass": "Structured data (schema.org JSON-LD) rendered through next/script, so it is injected after load and absent from the raw HTML crawlers read (A43: home and IPO detail pages had none in first HTML).",
+  "round7Findings": [],
+  "failThreshold": "Live (audit-prod.mjs, after every deploy): FAIL when the home page's first HTML has no <script type=\"application/ld+json\"> or one does not parse as JSON.",
+  "severity": "P2",
+  "unverifiableWhen": "The route answers a non-200.",
+  "note": "Implemented as record('json_ld_in_html: / ...') in scripts/audit-prod.mjs with the predicate in scripts/lib/json-ld-in-html.mjs (self-tested by scripts/tests/json-ld-in-html.test.mjs, wired in pr-gate.yml). HTTP-only, not in scripts/audit-detection-floor.mjs.",
+  "owner": "A43 structured data",
+  "section": "notCoveredByThisManifest"
+}

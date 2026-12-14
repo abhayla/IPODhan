@@ -371,3 +371,41 @@ describe('upsertIPO — create path (T-292)', () => {
     expect(created.priceRangeMax).toBe(42);
   });
 });
+
+describe('upsertIPO create path, hard dates (OD-202)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    bulkTrackFieldUpdatesMock.mockResolvedValue(1);
+  });
+
+  it('CHITTORGARH, CLOSED, close in the past: stores open and close date with CHITTORGARH lineage, never the listing date', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'mopshop-distribution-ltd' });
+    await upsertIPO(
+      ipoRepository,
+      makeScrapedIPO({ openDate: '2026-11-20', closeDate: '2026-11-24', listingDate: '2026-11-28', status: 'CLOSED' }),
+      'CHITTORGARH'
+    );
+    const created = ipoRepository.create.mock.calls[0][0];
+    expect(String(created.openDate).slice(0, 10)).toBe('2026-11-20');
+    expect(String(created.closeDate).slice(0, 10)).toBe('2026-11-24');
+    expect(created.listingDate).toBeUndefined();
+    const [, , fields] = bulkTrackFieldUpdatesMock.mock.calls[0];
+    for (const name of ['openDate', 'closeDate']) {
+      expect(fields.find((f: any) => f.fieldName === name)?.source).toBe('CHITTORGARH');
+    }
+    expect(fields.map((f: any) => f.fieldName)).not.toContain('listingDate');
+  });
+
+  it('CHITTORGARH, UPCOMING: all three dates dropped', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'mopshop-distribution-ltd' });
+    await upsertIPO(
+      ipoRepository,
+      makeScrapedIPO({ openDate: '2027-01-20', closeDate: '2027-01-24', listingDate: '2027-01-28', status: 'UPCOMING' }),
+      'CHITTORGARH'
+    );
+    const created = ipoRepository.create.mock.calls[0][0];
+    expect(created.openDate).toBeUndefined();
+    expect(created.closeDate).toBeUndefined();
+    expect(created.listingDate).toBeUndefined();
+  });
+});

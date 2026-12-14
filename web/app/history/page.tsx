@@ -6,6 +6,7 @@
  * Story: 6.2 - Historical IPOs Page
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import React from 'react';
 import { Metadata } from 'next';
 import { HistoricalFiltersProvider } from '@/contexts/HistoricalFiltersContext';
@@ -149,7 +150,7 @@ export default async function HistoricalIPOsPage({ searchParams }: HistoricalIPO
       {/* JSON-LD Structured Data */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        dangerouslySetInnerHTML={{ __html: toJsonLdScript(structuredData) }}
       />
 
       <HistoricalFiltersProvider
