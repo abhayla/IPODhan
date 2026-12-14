@@ -177,3 +177,17 @@ test('wiring: pr-gate.yml and docs-gate.yml run this test', () => {
     assert.match(text, /run:\s*node --test scripts\/ci\/tests\/require-review-lines\.test\.mjs/, `${wf} lost the review gate step`);
   }
 });
+
+test('wiring: review-gate.yml uses pull_request, checks out main into gate/, no pull_request_target trigger anywhere', async () => {
+  const fs = await import('node:fs');
+  const gate = fs.readFileSync(path.join(root, '.github/workflows/review-gate.yml'), 'utf8');
+  const code = gate.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+  assert.match(code, /^on:\s*\n\s+pull_request:/m);
+  assert.match(code, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}\s*\n\s+path: gate/);
+  assert.match(code, /node gate\/scripts\/ci\/require-review-lines\.mjs/);
+  for (const f of fs.readdirSync(path.join(root, '.github/workflows')).filter((n) => /\.ya?ml$/.test(n))) {
+    const body = fs.readFileSync(path.join(root, '.github/workflows', f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+    assert.ok(!/^\s*pull_request_target\s*:/m.test(body) && !/\[[^\]]*pull_request_target/.test(body), f + ' has a pull_request_target trigger');
+    assert.ok(!/^zz-gate-probe/.test(f), f + ' is a leftover probe');
+  }
+});
