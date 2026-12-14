@@ -1,7 +1,7 @@
 /**
- * Zerodha Authorised Person disclosure, required verbatim wherever a Zerodha
- * partner link is shown to a reader (SEBI Feb 2026 social media disclosure
- * circular + Zerodha principal-Member instructions).
+ * Zerodha Authorised Person disclosure, required verbatim (SEBI Feb 2026 social
+ * media disclosure circular + Zerodha principal-Member instructions). Shown in the
+ * site footer on every page (owner decision, 14 Dec 2026), not beside each button.
  */
 export function ZerodhaApDisclosure({ align = 'center' }: { align?: 'center' | 'left' }) {
   return (

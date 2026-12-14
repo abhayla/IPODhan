@@ -14,14 +14,15 @@ const row = (brokerName: string, affiliateUrl: string) => ({ brokerName, affilia
 describe('/affiliates', () => {
   beforeEach(() => getActiveBrokers.mockReset());
 
-  it('falls back to the configured Zerodha link when the table is empty, with the AP disclosure', async () => {
+  it('falls back to the configured Zerodha link when the table is empty', async () => {
     getActiveBrokers.mockResolvedValue([]);
     render(await AffiliatesPage());
     const cards = screen.getAllByTestId('broker-card');
     expect(cards).toHaveLength(1);
     expect(cards[0].textContent).toContain('Zerodha');
     expect(screen.getByRole('link', { name: /Open Zerodha account/ })).toHaveAttribute('href', expect.stringContaining('signup.zerodha.com'));
-    expect(document.body.textContent).toContain('INZ000031633');
+    // the AP disclosure lives in the site footer (owner, 14 Dec), not on the card
+    expect(screen.queryByTestId('zerodha-ap-disclosure')).toBeNull();
     expect(document.body.textContent).not.toContain('Broker details are being updated');
   });
 
