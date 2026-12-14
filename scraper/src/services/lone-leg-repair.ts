@@ -39,6 +39,9 @@ export interface LoneLegRepairResult {
   reopenedPlanRows: number;
 }
 
+/** Statuses a bulk run may act on. Before allotment the issue size and a leg can be stated at different price-band ends (gap above 0.5%), so UPCOMING and OPEN rows are cleared only by naming the slug. */
+export const BULK_REPAIR_STATUSES: readonly string[] = ['CLOSED', 'LISTED'];
+
 /** Issue size sources a bulk run (--all) may act on; any other source (or none) needs the slug named after the dry run is read. */
 export const TRUSTED_ISSUE_SIZE_SOURCES: readonly string[] = ['NSE', 'BSE', 'DRHP', 'ADMIN'];
 
@@ -108,7 +111,7 @@ export async function repairLoneLeg(db: RereadExecutor, row: LoneLegCandidate, o
       await tx.execute(sql`UPDATE ipo_details SET ${sql.identifier(leg.sqlColumn)} = NULL, updated_at = now() WHERE ipo_id = ${row.ipoId}::uuid`);
       await tx.execute(sql`
         INSERT INTO field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, extracted_value, cause)
-        VALUES (${row.ipoId}::uuid, 'ipo_details', ${leg.column}, '', ${LONE_LEG_RULE_ID}, ${String(source ?? 'UNKNOWN')}, ${String(value)}, ${cause})`);
+        VALUES (${row.ipoId}::uuid, 'ipo_details', ${leg.column}, '', ${LONE_LEG_RULE_ID}, ${String(source ?? 'DRHP')}, ${String(value)}, ${cause})`);
       await tx.execute(sql`
         WITH gone AS (
           DELETE FROM field_sources WHERE ipo_id = ${row.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = '' AND field_name = ${leg.column}
