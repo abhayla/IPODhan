@@ -19,7 +19,7 @@ import { runPriceBandPass, type PriceBandPassResult } from '../services/price-ba
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
-import { countLinkVerdicts, unsafeLinkSlugs } from '../services/unsafe-link-slugs.js';
+import { countLinkVerdicts, UNSAFE_LINK_VERDICTS, unsafeLinkSlugs, unsafeVerdictCount } from '../services/unsafe-link-slugs.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -128,7 +128,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     deps.logger.warn({ missing: link.missing.map((m) => `${m.page.pageId}:${m.page.name}:${m.verdict}`) }, 'Closed-row reconcile: list pages with no stored row');
   }
   // Rows that already carry a link are checked against the list too: a wrong or shared link is a review item, never rewritten here.
-  const badLinks = link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED' || c.verdict === 'NAME_UNCHECKABLE');
+  const badLinks = link.linkedChecks.filter((c) => UNSAFE_LINK_VERDICTS.has(c.verdict));
   for (const c of badLinks) review.push(`${c.row.slug}:pageLink:${c.verdict}:page-${c.page?.pageId ?? '?'}`);
   if (badLinks.length > 0) {
     deps.logger.warn({ linked: badLinks.map((c) => `${c.row.slug}:${c.verdict}:${c.reason}`) }, 'Closed-row reconcile: stored page links that disagree with the list');
@@ -136,7 +136,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // E1674: every step below skips these rows. The count is taken without the set builder, so a builder that returns too few
   // (or nothing) is caught here and the run then skips EVERY linked row instead of trusting it (fail closed).
   const verdictCounts = countLinkVerdicts(link.linkedChecks);
-  const unsafeExpected = verdictCounts.LINK_NAME_MISMATCH + verdictCounts.LINK_PAGE_SHARED + verdictCounts.NAME_UNCHECKABLE;
+  const unsafeExpected = unsafeVerdictCount(verdictCounts);
   const builtUnsafe = unsafeLinkSlugs(link.linkedChecks);
   const setSizeMismatch = builtUnsafe.size !== unsafeExpected;
   const unsafeSlugSet: ReadonlySet<string> = setSizeMismatch ? new Set(link.linkedChecks.map((c) => c.row.slug)) : builtUnsafe;

@@ -31,4 +31,28 @@ describe('planLinkedPageChecks', () => {
   it('an unlinked row and an out-of-scope row get no decision', () => {
     expect(verdicts([row({ verifierUrl: null }), row({ id: 'r3', inScope: false })], [page()])).toEqual([]);
   });
+
+  describe('E1684: a same-name relaunch (two list pages of one name)', () => {
+    const old = page({ pageId: '100', openDate: '2025-05-03', closeDate: '2025-05-07' });
+    const relaunch = page({ pageId: '200', url: 'u2', openDate: '2026-05-03', closeDate: '2026-05-07' });
+    it('(a) row linked to the old page with the new window is unsafe', () => {
+      expect(verdicts([row()], [old, relaunch])).toEqual(['LINK_NAMESAKE_WINDOW']);
+    });
+    it('(b) row whose window agrees with its own page stays OK', () => {
+      expect(verdicts([row({ verifierUrl: 'https://www.chittorgarh.com/ipo/alpha-ipo/200/' })], [old, relaunch])).toEqual(['LINK_OK']);
+    });
+    it('(c) one day early window with a namesake stays OK', () => {
+      const early = page({ pageId: '100', openDate: '2026-05-04', closeDate: '2026-05-08' });
+      expect(verdicts([row({ closeDate: '2026-05-07' })], [early, relaunch])).toEqual(['LINK_OK']);
+    });
+    it('(d) a missing open date with a namesake is unsafe (fail closed)', () => {
+      expect(verdicts([row({ openDate: null })], [old, relaunch])).toEqual(['LINK_NAMESAKE_WINDOW']);
+    });
+    it('(e) no namesake and a window 20 days off stays OK (the dates repair keeps working)', () => {
+      expect(verdicts([row({ openDate: '2026-05-23' })], [page()])).toEqual(['LINK_OK']);
+    });
+    it('(f) old page outside the list read while a namesake page is in the list is unsafe', () => {
+      expect(verdicts([row()], [relaunch])).toEqual(['LINK_NAMESAKE_WINDOW']);
+    });
+  });
 });
