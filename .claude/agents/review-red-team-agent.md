@@ -3,7 +3,7 @@ name: review-red-team-agent
 description: >
   Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the daily review scorecard. Returns at most 10 lines for Abhay.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: purple
 version: "1.1.0"
 ---
@@ -25,11 +25,13 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 3. NEW failing signals with no row; fixed on main but not on the prod tag (signal-ownership R4, R5).
 4. Rows with `updated_ts` older than 24 h that say working_now; ETAs already past; rows with no owner.
 5. Non-exempt PRs merged in the last 24 h without the required PASS verdicts on their row; every waiver of the last 24 h by id. For EVERY PR merged in the window (not only those missing verdicts) read the `Review gate` result of its head sha: `gh api "repos/abhayla/IPODhan/actions/workflows/review-gate.yml/runs?head_sha=<pr head sha>"`, read `.event`, `.conclusion` and the jobs count; failed, or ABSENT (no run: a conflicting PR, a base branch without the file), or GATE DOWN when no `pull_request` run for any PR in the window has a job (`startup_failure` with 0 jobs); PRs merged before the B27 fix are listed as pre-fix. Also list merged PRs whose file list holds `review-gate.yml`, `review-tiers.mjs` or `require-review-lines.mjs` with their D, P and Abhay evidence, and the PRs merged with a `HOTFIX:` body line, comparing each with the HOTFIX claim written on its row (rule Exceptions): a body line with no row claim is a finding.
+5b. MODEL SPLIT (rule: Fable only for S1 and for D of data-writing tier 1): list by record id every `reviews/` record of the last 24 h that is an S1, or a D on a row or PR touching a data-writing tier 1 path, whose `model` is not Fable; and every record whose `model` equals its `author_model`. A record with an empty `model` is listed too.
 6. Is the top queue item the largest open field; anything blocked on Abhay that is not needs_abhay.
 7. One unmeasured assumption the plan rests on.
 8. SPOT CHECK: pick the most recent PASS by weekday (Mon/Thu design, Tue/Fri diff, Wed/Sat release stage, Sun any). Read only its header for row, PR and sha; do not read its checklist or findings until you have written your own. Redo it from its brief, then compare. On a miss, return the exact replacement brief line (the coordinator opens the draft PR).
 9. SCORECARD (rule R7): read collection `reviews/`; per review type, last 24 h and cumulative since the merge of PR 1661: reviews run, real findings, false alarms, waived, escaped bugs, minutes spent; exclude records with `seed: true`. Set `unknown` older than 48 h to `unresolved` and name them; set `escaped` per R7. On Thu 17 Dec recommend keep, trim or cut per type (Abhay decides).
 10. STALE FIELDS: any production field with zero updates for 3+ days. Measure from the latest nightly floor or coverage output or the public API updated stamps; if neither can show it, write `unmeasured` and cite row B25 (the read-only workflow that lists, per `field_sources.field`, the max update time on prod).
+11. FINAL-REVIEW POINTERS (B24): for each deploy-linux run on `release/prod-*` in the last 24 h, read the decide job log for the `FINAL_REVIEW_ACCEPTED` or `FINAL_REVIEW_EXEMPT` line. List runs with no pointer or exemption, and runs whose pointer row has no GO S2 record with the same 12 hex `sha`. For a `ROLLBACK` pointer check the sha is an ancestor of the previous successful prod run's deployed sha and the row carries Abhay's word for the waiver. Take the deployed sha from the script's printed line, never the run's `head_sha`.
 
 ## Output
 Write the full checklist and scorecard once to `issues/B24` `reviews` (pin main's head sha; no author-model applies); return at most 10 lines of findings PLUS, outside that limit, the scorecard table (one line per type D, P, S1, S2, M: reviews run / real findings / false alarms / waived / escaped / minutes, last 24 h and cumulative) and one STALE FIELDS line (field names, or `unmeasured`); the scheduled session posts all of it to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines.

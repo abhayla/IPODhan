@@ -59,7 +59,7 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
                       <img
                         src={broker.logo}
                         alt={`${broker.name} logo`}
-                        className="h-10 w-auto object-contain"
+                        className="h-10 w-auto max-w-[50%] object-contain"
                       />
                     )}
                   </div>
@@ -67,7 +67,7 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
                   <a
                     href={broker.ctaLink}
                     target="_blank"
-                    rel="noopener noreferrer sponsored"
+                    rel="sponsored nofollow noopener noreferrer"
                     className="block w-full bg-gradient-to-r from-green-600 to-blue-600 text-white text-center py-3 rounded-lg hover:from-green-700 hover:to-blue-700 transition-all duration-300 font-semibold group-hover:scale-105"
                   >
                     {broker.ctaText}

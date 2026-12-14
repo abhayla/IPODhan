@@ -10,6 +10,7 @@
  * Server component with ISR (5-minute revalidation).
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import type { Metadata } from 'next';
 import {
@@ -18,7 +19,7 @@ import {
 } from '@/lib/services/sme-landing-service';
 import { getListingGainsByIds } from '@/lib/services/listing-gains-service';
 import { getLiveMetricsByIds } from '@/lib/services/live-metrics-service';
-import { isLiveIPO } from '@/lib/services/ipo-live-status';
+import { hubDefaultYear, isLiveIPO } from '@/lib/services/ipo-live-status';
 import { ListingIndexClient } from '@/components/listing/ListingIndexClient';
 
 // ===== ISR CONFIGURATION =====
@@ -47,14 +48,14 @@ interface PageProps {
 export default async function SMEIPOsLandingPage({ searchParams }: PageProps) {
   const params = searchParams ? await searchParams : {};
   const currentYear = parseInt(
-    (params?.year as string) || String(new Date().getFullYear()),
+    (params?.year as string) || String(hubDefaultYear()),
     10
   );
 
   try {
     const [metrics, detailedData] = await Promise.all([
       getSMESummaryMetrics(),
-      getSMEDetailedList({ year: currentYear }),
+      getSMEDetailedList({ year: currentYear, includeLiveOtherYears: !params?.year }),
     ]);
 
     const gainsMap = await getListingGainsByIds(detailedData.data.map((ipo) => ipo.id));
@@ -68,7 +69,7 @@ export default async function SMEIPOsLandingPage({ searchParams }: PageProps) {
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
+            __html: toJsonLdScript({
               '@context': 'https://schema.org',
               '@type': 'CollectionPage',
               name: 'SME IPOs - Complete Hub',

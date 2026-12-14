@@ -6,7 +6,7 @@
  * Target: >90% code coverage for service layer
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as redisClient from '@/lib/cache/redis-client';
 import {
   getMainboardSummaryMetrics,
@@ -408,6 +408,37 @@ describe('Mainboard Landing Service', () => {
       expect(mockFindAll).toHaveBeenCalledWith(
         expect.objectContaining({ segment: ['MAINBOARD'], offeringType: ['IPO'] })
       );
+    });
+
+
+    describe('year boundary (E1676)', () => {
+      const row = (id: number, status: string, openDate: string | null, closeDate: string | null) => ({
+        id, companyName: `Row ${id}`, slug: `row-${id}`, status, openDate, closeDate,
+      });
+      const boundaryRows = [
+        row(1, 'UPCOMING', '2027-01-05', '2027-01-07'),
+        row(2, 'CLOSED', '2026-12-24', '2026-12-29'),
+        row(3, 'OPEN', '2026-09-01', '2026-09-04'),
+        row(4, 'LISTED', '2026-12-24', '2026-12-29'),
+        row(5, 'CLOSED', '2026-11-01', '2026-11-05'),
+      ];
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-31T19:00:00Z')); // 00:30 IST, 1 Jan 2027
+        mockFindAll.mockResolvedValue(createMockAPIResponse(boundaryRows as never));
+      });
+      afterEach(() => vi.useRealTimers());
+
+      it('default view keeps the January opener and the December closer, drops stale rows', async () => {
+        const result = await getMainboardDetailedList({ year: 2027, includeLiveOtherYears: true });
+        expect(result.data.map((i) => i.id).sort()).toEqual([1, 2]);
+      });
+
+      it('a ?year view stays exactly as before', async () => {
+        const result = await getMainboardDetailedList({ year: 2026 });
+        expect(result.data.map((i) => i.id).sort()).toEqual([2, 3, 4, 5]);
+      });
     });
 
     it('should filter by year', async () => {

@@ -646,10 +646,6 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
           return processResult;
         }
         processResult.createdUnderRestriction = true;
-        logger.info(
-          { scraperName, slug, companyName: validatedIPO.companyName, status: incomingStatus },
-          'created new live IPO under a status-restricted run'
-        );
       }
     }
 
@@ -730,16 +726,29 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
 
       if (consolidationResult.skipped) {
         logger.warn(
-          { slug, reason: consolidationResult.skipReason },
+          { slug, isNew: !existingIPO, reason: consolidationResult.skipReason, skipReason: consolidationResult.skipReason },
           '[Phase 1] IPO consolidation skipped'
         );
-        // Fallback to traditional upsert — pass the same pre-resolved row.
-        upsertedIPOId = await upsertIPO(this.ipoRepository, filteredIPOData, scraperName, existingIPO);
-        if (existingIPO) {
-          processResult.updated = true;
-        } else {
-          processResult.inserted = true;
+        if (!existingIPO) {
+          // E-A36c: a NEW IPO the consolidation door skipped is NOT created here. The persister
+          // create runs only guardLotEconomics, not the OD-21 gate the main door runs
+          // (runPreRankChecks), so this fallback was a second create door with weaker checks.
+          // Skipped for this cycle: ERROR fails the step (slot retry, then the slot-cap alert);
+          // HELD_FOR_REVIEW and LOCK_NOT_ACQUIRED stay skipped until the next data slot (or 24 h
+          // for the Chittorgarh aggregator). Returns before the verifier hint and the snapshot,
+          // which need an IPO id.
+          processResult.createdUnderRestriction = false;
+          processResult.skipped = true;
+          if (String(consolidationResult.skipReason ?? '').startsWith('ERROR')) {
+            processResult.skipped = false;
+            processResult.failed = true;
+            result.errors.push(`${slug}: consolidation create skipped (${consolidationResult.skipReason})`);
+          }
+          return processResult;
         }
+        // Existing row: fall back to traditional upsert, same pre-resolved row.
+        upsertedIPOId = await upsertIPO(this.ipoRepository, filteredIPOData, scraperName, existingIPO);
+        processResult.updated = true;
       } else {
         upsertedIPOId = consolidationResult.ipoId;
 
@@ -791,6 +800,13 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     // IPO and the verifier rung logged `skipped:no_verifier_url` forever. A
     // choke point that lives in one branch of an if/else is not a choke point.
     await this.recordVerifierHint(upsertedIPOId, validatedIPO);
+
+    if (processResult.createdUnderRestriction) {
+      logger.info(
+        { scraperName, slug, companyName: validatedIPO.companyName, status: (validatedIPO as any).status },
+        'created new live IPO under a status-restricted run'
+      );
+    }
 
     processResult.processed = true;
 

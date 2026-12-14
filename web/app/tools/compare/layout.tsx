@@ -4,6 +4,7 @@
  * Provides metadata and layout wrapper for the comparison page
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { Metadata } from 'next';
 import { generateComparisonToolMetadata } from '@/lib/seo/metadata';
 
@@ -25,7 +26,7 @@ export default function CompareLayout({
         id="comparison-tool-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: toJsonLdScript({
             '@context': 'https://schema.org',
             '@type': 'WebApplication',
             name: 'IPO Comparison Tool',

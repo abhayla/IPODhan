@@ -11,7 +11,9 @@
 # window regardless of what else the session is doing.
 #
 # Usage:
-#   scripts/ops/deploy-and-watch.sh <date> <sha> [--rollback-to <prev-sha>]
+#   scripts/ops/deploy-and-watch.sh <date> <sha> --final-review <release row>@<sha12> [--rollback-to <prev-sha>]
+#   (OD-200: --final-review is the pointer the S2 final check prints; it is checked here BEFORE the dispatch so a typo
+#   never reaches the runner. A rollback to an ancestor is dispatched by hand, see the printed rollback commands.)
 #
 #   <date>  the release branch date suffix: release/prod-<date>
 #   <sha>   the exact commit the release branch HEAD must equal (refused
@@ -46,16 +48,18 @@ die() { echo "ERROR: $1" >&2; exit "${2:-1}"; }
 DATE="${1:-}"
 SHA="${2:-}"
 ROLLBACK_TO=""
+FINAL_REVIEW=""
 shift 2 2>/dev/null || true
 while [ $# -gt 0 ]; do
   case "$1" in
-    --rollback-to) ROLLBACK_TO="${2:-}"; shift 2 ;;
+    --rollback-to) [ $# -ge 2 ] || die "--rollback-to needs a value" 2; ROLLBACK_TO="$2"; shift 2 ;;
+    --final-review) [ $# -ge 2 ] || die "--final-review needs a value" 2; FINAL_REVIEW="$2"; shift 2 ;;
     *) die "unknown argument: $1" 2 ;;
   esac
 done
 
-[ -n "$DATE" ] || die "usage: deploy-and-watch.sh <date> <sha> [--rollback-to <prev-sha>]" 2
-[ -n "$SHA" ] || die "usage: deploy-and-watch.sh <date> <sha> [--rollback-to <prev-sha>]" 2
+[ -n "$DATE" ] || die "usage: deploy-and-watch.sh <date> <sha> --final-review <release row>@<sha12> [--rollback-to <prev-sha>]" 2
+[ -n "$SHA" ] || die "usage: deploy-and-watch.sh <date> <sha> --final-review <release row>@<sha12> [--rollback-to <prev-sha>]" 2
 
 REF="release/prod-$DATE"
 
@@ -71,9 +75,15 @@ if [ "${ACTUAL_SHA:0:$CMPLEN}" != "${SHA:0:$CMPLEN}" ]; then
 fi
 echo "==> sha match: origin/$REF == $SHA"
 
+# OD-200: a forward release names the S2 final-check record for THIS sha. The gate compares against the FULL sha;
+# state forward and waiver length 0 (the ROLLBACK outage path is for a hand-dispatched rollback, never from here).
+FULL_SHA="$(git -C "$REPO_ROOT" rev-parse "origin/$REF^{commit}" 2>/dev/null)" || die "cannot resolve origin/$REF to a commit" 1
+node "$REPO_ROOT/scripts/deploy/final-review-gate.mjs" "$FINAL_REVIEW" "$FULL_SHA" forward 0 \
+  || die "refusing to dispatch: pass --final-review <release row>@${FULL_SHA:0:12} (printed by the S2 final check)" 2
+
 DISPATCH_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-echo "==> dispatching: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=$SHA"
-gh workflow run "$WORKFLOW" --ref "$REF" -f slot=prod -f ref="$SHA" \
+echo "==> dispatching: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=$SHA -f final_review=$FINAL_REVIEW"
+gh workflow run "$WORKFLOW" --ref "$REF" -f slot=prod -f ref="$SHA" -f final_review="$FINAL_REVIEW" \
   || die "gh workflow run failed to dispatch" 1
 
 # Round 2: --workflow deploy-linux.yml also fires on its own for staging (a
@@ -121,6 +131,9 @@ if [ "$WATCH_RC" -ne 0 ]; then
   echo "==> DEPLOY FAILED (run $RUN_ID, exit $WATCH_RC)" >&2
   if [ -n "$ROLLBACK_SHA" ]; then
     echo "==> rollback command: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=$ROLLBACK_SHA" >&2
+    RB12="$(git -C "$REPO_ROOT" rev-parse "${ROLLBACK_SHA}^{commit}" 2>/dev/null | cut -c1-12)"
+    echo "==> if production's /api/version is unreadable (outage), add: -f final_review=ROLLBACK@${RB12:-<12 hex of $ROLLBACK_SHA>} -f preflight_waiver=\"<written reason, 20+ chars>\"" >&2
+    echo "==> a rollback to a commit that is not an ancestor of the served sha needs that release's own -f final_review=<row>@<sha12> (docs/ops/prod-ops-recipes.md)" >&2
   else
     echo "==> rollback command: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=<previous prod tag sha>  (no prior prod-* tag found)" >&2
   fi

@@ -34,7 +34,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 
 ## Output
 ```
-REVIEW: release-scope | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (fable) | author-model: <x> | <IST time>
+REVIEW: release-scope | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (<model it ran on>) | author-model: <x> | <IST time>
 VERDICT: PASS | PASS WITH ITEMS REMOVED | BLOCK
 ITEMS: <PR> IN | OUT: <reason> | UNREVIEWED: <reason>
 CHECKLIST: items 1-7 per PR, 8-9 per release

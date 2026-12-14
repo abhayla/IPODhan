@@ -82,6 +82,11 @@ export interface DatesPassDeps {
   writeProvenance: DatesProvenanceWriter;
   /** Daily job only: follow the list every run. CLOSED rows always; LISTED rows under 30 days after listing when `listed`. */
   recorrect?: { listed: boolean };
+  /**
+   * OD-203, daily job only: also fill a blank open or close date from the list. `skipSlugs` are rows this run's link
+   * check called LINK_NAME_MISMATCH, LINK_PAGE_SHARED or NAME_UNCHECKABLE: a page that may not be the row's own never fills a blank.
+   */
+  blankFill?: { skipSlugs: ReadonlySet<string> };
   onlyIpoIds?: ReadonlySet<string>;
   onDecision?: (row: DatesPassRow, d: DateDecision) => void;
   onError?: (row: DatesPassRow, error: unknown) => void;
@@ -140,7 +145,7 @@ async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPas
 }
 
 /** All three decisions for one row, in the fixed order open, close, listing. */
-export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean, recorrect?: { listed: boolean }, replaceStaleOrUnsourced = false): DateDecision[] {
+export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean, recorrect?: { listed: boolean }, replaceStaleOrUnsourced = false, blankFill?: { skipSlugs: ReadonlySet<string> }): DateDecision[] {
   const hasPageId = !!pageIdOf(row.verifierUrl);
   const listed = row.dates.listingDate.stored;
   // OD-189 window: CLOSED rows always; LISTED rows only inside 30 days after listing, and only when the flag is on.
@@ -149,6 +154,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
     recorrect: follow,
     hasPageId, duplicatePageId, reference, open: row.dates.openDate, close: row.dates.closeDate,
     listingDate: row.dates.listingDate.stored, today, replaceRetiredWebsite, replaceStaleOrUnsourced,
+    fillBlankFromList: !!blankFill && !blankFill.skipSlugs.has(row.slug),
   });
   const closeAfter = window[1].verdict === 'WRITE' ? window[1].reference : row.dates.closeDate.stored;
   return [...window, decideListingDateCatchUp({ hasPageId, duplicatePageId, reference, listing: row.dates.listingDate, closeDate: closeAfter, replaceRetiredWebsite, status: row.status, today })];
@@ -156,7 +162,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
 
 /** One IPO, one transaction: re-read row and provenance under lock, decide again, write through the repository. */
 export async function applyRowDates(
-  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'replaceStaleOrUnsourced' | 'caller' | 'writeProvenance' | 'recorrect'>,
+  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'replaceStaleOrUnsourced' | 'caller' | 'writeProvenance' | 'recorrect' | 'blankFill'>,
   row: DatesPassRow, planned: DateDecision[], reference: ReferenceWindow, pageId: string, readAt: string
 ): Promise<DatesPassChange[] | null> {
   const changes = await deps.db.transaction(async (tx) => {
@@ -165,7 +171,7 @@ export async function applyRowDates(
     await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name IN ('openDate', 'closeDate', 'listingDate') AND row_key = '' FOR UPDATE`);
     const cur = (await loadRows(tx, sql`i.id = ${row.id}`))[0];
     if (!cur || pageIdOf(cur.verifierUrl) !== pageId) return null;
-    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced);
+    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced, deps.blankFill);
     const same = again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference);
     const writes = again.filter((d) => d.verdict === 'WRITE' && d.reference);
     if (!same || writes.length === 0) return null;
@@ -219,7 +225,7 @@ export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesP
   for (const row of rows) {
     const pageId = pageIdOf(row.verifierUrl);
     const reference = pageId ? windows.get(pageId) : undefined;
-    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced);
+    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced, deps.blankFill);
     for (const d of decisions) {
       out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
       deps.onDecision?.(row, d);

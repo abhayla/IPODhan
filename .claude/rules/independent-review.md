@@ -2,23 +2,23 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.1.0" (owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.2.0" (owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose.
+reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable for S1 (release scope) and for D (design) of data-writing tier 1 changes, Opus for P, S2, M, the workflows-page reviews and D of every other tier 1 change. Data-writing tier 1 = `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`, `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/admin/**`, `web/app/admin/**`, `web/app/api/admin/**`, `scripts/fix-*`, `scripts/deploy-linux.sh`, `scripts/deploy/**`, `scripts/scraper-wake.sh`, any `web/app/api/**` route file exporting POST, PUT, PATCH or DELETE, the workflows `deploy-linux`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`, `scraper-run-now`, `rating-repair`, and any change to status or source-priority rules or to spec sections 2-7. A change touching any of these is data-writing, even when it also touches other tier 1 paths. The workflows-page reviews are the reviews of the NEW workflow versions on the workflows page (artifact WWpiWHU5K51Q9CWnjNvJ5q). The D dispatcher passes the model for the change; the brief's `model:` is the Fable default. If the author thread is Opus, the same-model clause of R3 sends D and S1 to Fable and P, S2 and M to a fresh author-blind session on Fable.
 
 ## Stages and tiers (times IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| D design | `review-design-agent` | Fable | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
+| D design | `review-design-agent` | Fable for data-writing tier 1, Opus for other tier 1 (see above) | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
 | S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
-| M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
+| M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 **Tier 1 (D and P):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -120,7 +120,12 @@ the record exists and is a PASS stays with the morning red-team (line 5, which a
 merged PR, failed or ABSENT). The gate does not compute "anything that changes status or source-priority rules" in an
 unlisted file; the diff reviewer decides. It flags only until Abhay makes it a required check. A parity test
 (`scripts/ci/tests/require-review-lines.test.mjs`, run by pr-gate and docs-gate) fails when the tier 1 list above and
-the code disagree. Still open: a `deploy-linux.yml` slot=prod input `final_review` holding the row id (row B24).
+the code disagree. `deploy-linux.yml` slot=prod takes input `final_review` = `<release row>@<first 12 hex of the sha>` (B24), checked by
+`scripts/deploy/final-review-gate.mjs` before the pre-flight. It proves a pointer, not a verdict: the red-team checks the
+row holds a GO S2 record for that sha. Exempt: a sha that is the served sha or an ancestor of it (read from /api/version;
+`scripts/deploy/is-rollback-or-redeploy.sh`, exit 2 = unknown, which also covers a served sha or target not a commit in
+the clone). Outage path: `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars), accepted only when
+the exemption state is unknown. The step exists only on release branches cut after this merge.
 
 ## CRITICAL RULES
 - MUST run D (tier 1) and P (all non-exempt) before ready; MUST run S1 and S2 for every prod release.

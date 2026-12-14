@@ -236,6 +236,22 @@
   --sidebar-ring: oklch(0.68 0.12 193);
 }
 
+/* A47: Inter's latin-ext file (83 KB) is the only one that holds the rupee sign, so every price made the
+   browser fetch it at top priority. Take U+20B9 from a font already on the device instead; where none
+   matches, the browser falls through to Inter as before. */
+@font-face {
+  font-family: "Rupee Sign";
+  src: local("Roboto"), local("Noto Sans"), local("Segoe UI"), local("Helvetica Neue"), local("Arial"), local("DejaVu Sans");
+  unicode-range: U+20B9;
+  font-weight: 100 599;
+}
+@font-face {
+  font-family: "Rupee Sign";
+  src: local("Roboto Bold"), local("Noto Sans Bold"), local("Segoe UI Bold"), local("Helvetica Neue Bold"), local("Arial Bold"), local("DejaVu Sans Bold");
+  unicode-range: U+20B9;
+  font-weight: 600 900;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -486,11 +502,11 @@
   }
 
   .font-sans {
-    font-family: var(--font-sans);
+    font-family: "Rupee Sign", var(--font-sans);
   }
 
   .font-mono {
-    font-family: var(--font-mono);
+    font-family: "Rupee Sign", var(--font-mono);
   }
 
   /* Typography scale */

@@ -107,12 +107,18 @@ SHIM
 WRAPPED="$(fresh_dir)/deploy-and-watch.sh"
 sed "s#^REPO_ROOT=.*#REPO_ROOT=\"$GIT_REPO\"#" "$DEPLOY_SCRIPT" > "$WRAPPED"
 chmod +x "$WRAPPED"
+# The dispatcher runs "$REPO_ROOT/scripts/deploy/final-review-gate.mjs": copy the REAL gate into the fake repo
+# (no override flag, so the check really runs). It is not committed there; the script only reads the file.
+mkdir -p "$GIT_REPO/scripts/deploy"
+cp "$(dirname "$DEPLOY_SCRIPT")/../deploy/final-review-gate.mjs" "$GIT_REPO/scripts/deploy/final-review-gate.mjs"
+GOOD_FULL="$(git -C "$GIT_REPO" rev-parse --verify -q "release/prod-2026-09-08^{commit}")"
+GOOD_PTR="R6@${GOOD_FULL:0:12}"
 
 # --- Case 1: sha mismatch -> refuses, never dispatches ----------------------
 GH_ARGV_LOG="$(mktemp)"
 : > "$GH_ARGV_LOG"
 LOG1="$(mktemp)"
-run_deploy success "$LOG1" "$WRAPPED" 2026-09-08 "$DRIFT_SHA" > /dev/null 2>&1
+run_deploy success "$LOG1" "$WRAPPED" 2026-09-08 "$DRIFT_SHA" --final-review "$GOOD_PTR" > /dev/null 2>&1
 RC1=$?
 if [ "$RC1" -ne 0 ] && grep -q "refusing" "$LOG1"; then
   pass "case 1: sha mismatch refuses (exit $RC1)"
@@ -129,14 +135,14 @@ fi
 GH_ARGV_LOG="$(mktemp)"
 : > "$GH_ARGV_LOG"
 LOG2="$(mktemp)"
-run_deploy success "$LOG2" "$WRAPPED" 2026-09-08 "$GOOD_SHA"
+run_deploy success "$LOG2" "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review "$GOOD_PTR"
 RC2=$?
 if [ "$RC2" -eq 0 ]; then
   pass "case 2: matching sha deploy exits 0"
 else
   fail "case 2: matching sha deploy exited $RC2"; cat "$LOG2"
 fi
-EXPECTED_DISPATCH="workflow run deploy-linux.yml --ref release/prod-2026-09-08 -f slot=prod -f ref=$GOOD_SHA"
+EXPECTED_DISPATCH="workflow run deploy-linux.yml --ref release/prod-2026-09-08 -f slot=prod -f ref=$GOOD_SHA -f final_review=$GOOD_PTR"
 if grep -qF "$EXPECTED_DISPATCH" "$GH_ARGV_LOG"; then
   pass "case 2: dispatches exactly '$EXPECTED_DISPATCH'"
 else
@@ -173,7 +179,7 @@ fi
 GH_ARGV_LOG="$(mktemp)"
 : > "$GH_ARGV_LOG"
 LOG3="$(mktemp)"
-run_deploy fail "$LOG3" "$WRAPPED" 2026-09-08 "$GOOD_SHA"
+run_deploy fail "$LOG3" "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review "$GOOD_PTR"
 RC3=$?
 if [ "$RC3" -ne 0 ]; then
   pass "case 3: failed run watch exits non-zero (rc=$RC3)"
@@ -185,6 +191,32 @@ if grep -qF "rollback command: gh workflow run deploy-linux.yml --ref release/pr
 else
   fail "case 3: rollback command missing or wrong sha"; cat "$LOG3"
 fi
+
+# --- Case 4 (OD-200): missing / wrong / ROLLBACK pointer -> refuses before any gh call --------
+for BAD in "" "R6@ffffffffffff" "ROLLBACK@${GOOD_FULL:0:12}"; do
+  GH_ARGV_LOG="$(mktemp)"; : > "$GH_ARGV_LOG"; LOG4="$(mktemp)"
+  if [ -n "$BAD" ]; then run_deploy success "$LOG4" "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review "$BAD" > /dev/null 2>&1
+  else run_deploy success "$LOG4" "$WRAPPED" 2026-09-08 "$GOOD_SHA" > /dev/null 2>&1; fi
+  RC4=$?
+  if [ "$RC4" -ne 0 ] && grep -q "refusing to dispatch: pass --final-review" "$LOG4" && [ ! -s "$GH_ARGV_LOG" ]; then
+    pass "case 4: pointer '${BAD:-<none>}' refused before any gh call"
+  else
+    fail "case 4: pointer '${BAD:-<none>}' rc=$RC4 or gh was called"; cat "$LOG4"; cat "$GH_ARGV_LOG"
+  fi
+done
+
+# --- Case 5 (OD-200): the printed rollback text carries the outage form with the real 12 hex ---
+if grep -qF -- "-f final_review=ROLLBACK@${GOOD_FULL:0:12} -f preflight_waiver=" "$LOG3"; then
+  pass "case 5: failed deploy prints the outage rollback form with the real 12 hex"
+else
+  fail "case 5: outage rollback form missing or wrong hex"; cat "$LOG3"
+fi
+
+# --- Case 6 (OD-200): --final-review as the last argument with no value exits, never loops ---
+timeout 10 bash "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review > /dev/null 2>&1 < /dev/null
+RC6=$?
+if [ "$RC6" -eq 2 ]; then pass "case 6: --final-review without a value exits 2"; else fail "case 6: rc=$RC6 (124 = hang)"; fi
+
 
 echo
 if [ "$FAILED" -eq 0 ]; then

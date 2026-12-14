@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { ShieldCheck, TrendingUp, Zap, BarChart } from 'lucide-react';
 import { getActiveBrokers } from '@/lib/services/broker-affiliate-service';
+import { getBrokerById } from '@/lib/config/affiliate-links';
 import { BrokerGrid, type BrokerCard } from '@/components/affiliate/BrokerGrid';
 
 export const metadata: Metadata = {
@@ -11,12 +12,23 @@ export const metadata: Metadata = {
 export default async function AffiliatesPage() {
   const dbBrokers = await getActiveBrokers();
 
-  const brokers: BrokerCard[] = dbBrokers.map((broker) => ({
-    name: broker.brokerName,
-    logo: broker.brokerLogo,
-    ctaText: broker.displayText || 'Open Account',
-    ctaLink: broker.affiliateUrl,
-  }));
+  // Public pages promote Zerodha only (PIFS is a Zerodha Authorised Person and
+  // has no other partnership). A DB row for Zerodha wins; with none, fall back
+  // to the configured Zerodha link so the page is never an empty dead end.
+  const zerodhaRow = dbBrokers.find((b) => b.brokerName.toLowerCase().includes('zerodha'));
+  const zerodhaConfig = getBrokerById('zerodha');
+  const brokers: BrokerCard[] = zerodhaRow
+    ? [
+        {
+          name: zerodhaRow.brokerName,
+          logo: zerodhaRow.brokerLogo,
+          ctaText: 'Open Zerodha account',
+          ctaLink: zerodhaRow.affiliateUrl,
+        },
+      ]
+    : zerodhaConfig
+      ? [{ name: zerodhaConfig.name, logo: zerodhaConfig.logo, ctaText: zerodhaConfig.cta, ctaLink: zerodhaConfig.link }]
+      : [];
 
   const noBrokersAvailable = brokers.length === 0;
 

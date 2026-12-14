@@ -75,9 +75,15 @@ export interface DatesInput {
    * an exchange stated on or before the stored close day of an issue whose close then moved later.
    */
   replaceStaleOrUnsourced?: boolean;
+  /**
+   * OD-203: the daily job fills a BLANK open or close date from the list (a row created or left without them).
+   * Off for the one-time tool, which keeps OD-183's 'nothing stored: nothing written'.
+   */
+  fillBlankFromList?: boolean;
 }
-export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null; rule?: typeof STALE_DATE_RULE }
+export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null; rule?: typeof STALE_DATE_RULE | typeof BLANK_FILL_RULE }
 export const STALE_DATE_RULE = 'OD-198';
+export const BLANK_FILL_RULE = 'OD-203';
 
 const ISO = /^(\d{4}-\d{2}-\d{2})(?:[T ]|$)/;
 /** The date part of an ISO text, read literally (never through `new Date`, which shifts a day in IST). */
@@ -178,11 +184,19 @@ export function closeMovedLaterAfterStatement(close: DateFieldInput, refClose: s
 
 interface StaleRule { allowed: boolean; extended: boolean }
 
-function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean, recorrect = false, stale: StaleRule = { allowed: false, extended: false }): DateDecision {
+function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean, recorrect = false, stale: StaleRule = { allowed: false, extended: false }, fillBlank = false): DateDecision {
   const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
   const sayStale = (reason: string): DateDecision => ({ field, verdict: 'WRITE', reason, reference: ref, rule: STALE_DATE_RULE });
   if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
-  if (!f.stored) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
+  if (!f.stored) {
+    if (!fillBlank) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
+    // OD-203: a blank is Chittorgarh's to fill unless an admin cleared it, it is held, or a credible source has spoken.
+    if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin cleared this date; it stays blank');
+    if (f.held || f.manuallyEdited) return say('KEEP_HELD', 'locked IPO or admin-held field; it stays blank');
+    const spoke = credibleWitness(f.witnesses);
+    if (spoke) return say('KEEP_CREDIBLE_WITNESS', `${spoke} has stated a date for this field; a website does not fill over it`);
+    return { field, verdict: 'WRITE', reason: `no date stored; filled from the list (${BLANK_FILL_RULE})`, reference: ref, rule: BLANK_FILL_RULE };
+  }
   if (f.stored === ref) return say('NOOP_SAME', 'same date');
   if (!recorrect && toolOf(f.lineage) === DATES_CATCH_UP_TOOL) return say('ALREADY_CAUGHT_UP', 'caught up once already; frozen from then on');
   if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
@@ -232,8 +246,8 @@ export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
     extended: closeMovedLaterAfterStatement(input.close, ref.closeDate, f),
   });
   const out = [
-    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite, input.recorrect, stale(input.open)),
-    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite, input.recorrect, stale(input.close)),
+    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite, input.recorrect, stale(input.open), input.fillBlankFromList),
+    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite, input.recorrect, stale(input.close), input.fillBlankFromList),
   ];
   if (!out.some((d) => d.verdict === 'WRITE')) return out;
 
