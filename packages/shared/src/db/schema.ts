@@ -1430,7 +1430,7 @@ export const ipoDetails = pgTable(
     tickSize: numeric('tick_size', { precision: 10, scale: 2 }), // 1.00
     ipoMarketTimings: varchar('ipo_market_timings', { length: 50 }), // "10:00 AM - 5:00 PM"
     categoryDetails: jsonb('category_details'), // Category codes object
-    subCategoriesUPI: text('sub_categories_upi').array(), // ["IND", "EMP"]
+    subCategoriesUpi: text('sub_categories_upi').array(), // ["IND", "EMP"]
 
     // NEW NSE FIELDS - Phase 3 (Low Priority)
     remarks: text('remarks'), // IPO-specific notices

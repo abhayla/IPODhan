@@ -1,0 +1,11 @@
+{
+  "id": "child_plan_field_unresolved",
+  "findingClass": "A field in scraper/config/field-manifest.json on a table the child-row writer serves whose plan name (columnToCamelCase of the column) is not a schema property, so the writer refuses it as UNKNOWN_CHILD_COLUMN on every cycle and the field stays blank (E-child-col-match: ipo_details.sub_categories_upi, NSE).",
+  "round7Findings": [],
+  "failThreshold": "FAIL (CI) for any manifest field of a CHILD_ROW_TABLES table with no schema property named columnToCamelCase(column) on a column of that name; one named exemption (ipo_valuation.ronw_weighted_3y, E-child-tables-unserved).",
+  "severity": "P2",
+  "unverifiableWhen": "n/a",
+  "note": "PR-time unit test scraper/tests/unit/config/manifest-child-columns.test.ts (pr-gate Lint, Type-check & Unit Tests). Runtime UNKNOWN_CHILD_COLUMN lines are read with scraper-log-readings topic child-consolidation. No record() call in scripts/audit-detection-floor.mjs, so it stays notCoveredByThisManifest.",
+  "owner": "E-child-col-match",
+  "section": "notCoveredByThisManifest"
+}
