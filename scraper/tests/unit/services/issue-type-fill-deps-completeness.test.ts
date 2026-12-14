@@ -14,7 +14,7 @@ const { fillIssueTypesFromReportMock } = vi.hoisted(() => ({
   fillIssueTypesFromReportMock: vi.fn(async () => ({
     candidates: 0, matched: 0, filled: 0, alreadySet: 0, unmatched: 0, rowsCreated: 0,
     blockedByAdmin: 0, reportAmbiguous: 0, duplicateResolved: 0, noReportDate: 0,
-    dateMismatch: 0, failed: 0,
+    dateMismatch: 0, failed: 0, skippedUnsafeLink: 0, writtenIds: [] as string[],
   })),
 }));
 
@@ -41,6 +41,7 @@ describe('runIssueTypeFillJob wires every declared IssueTypeFillDeps member (or 
     await runIssueTypeFillJob({
       fetchReport: async () => Array.from({ length: 400 }, () => ({})),
       loadCandidates: async () => [],
+      loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: {} as never, sizeMismatch: false }),
       isWriteAllowed: async () => true,
       ensureDetailsRow: async () => true,
       fillIssueTypeIfNull: async () => true,

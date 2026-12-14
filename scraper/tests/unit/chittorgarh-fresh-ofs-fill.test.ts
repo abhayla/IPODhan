@@ -56,9 +56,10 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
     loadCandidates: async () => [
       // Stored names differ from the report's ("... IPO"); the page id in the verifier URL is the identity.
-      { id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' },
-      { id: 'enc', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/' },
+      { id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' },
+      { id: 'enc', slug: 'encube', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/' },
     ],
+    loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0 }, sizeMismatch: false }),
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
     fillFreshOfsIfNull: fill,
@@ -146,5 +147,23 @@ describe('runFreshOfsFillJob', () => {
 describe('page identity', () => {
   it('carries the Chittorgarh page id from the row link', () => {
     expect(byName('Lalbaba')!.pageId).toBe('2660');
+  });
+});
+
+describe('E1675: fresh/OFS fill skips a row whose stored link failed the check', () => {
+  it('writes only the safe row and reports no unsafe write', async () => {
+    const { deps, fill } = makeDeps({
+      loadUnsafeLinks: async () => ({ slugs: new Set(['lalbaba']), counts: {} as never, sizeMismatch: false }),
+    });
+    const r = await runFreshOfsFillJob(deps);
+    expect(r.skippedUnsafeLink).toBe(1);
+    expect(r.unsafeLinkWrites).toEqual([]);
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(r.writtenIds).toEqual(['enc']);
+  });
+  it('a set that cannot be built stops the job before any write', async () => {
+    const { deps, fill } = makeDeps({ loadUnsafeLinks: async () => { throw new Error('db down'); } });
+    await expect(runFreshOfsFillJob(deps)).rejects.toThrow('db down');
+    expect(fill).not.toHaveBeenCalled();
   });
 });

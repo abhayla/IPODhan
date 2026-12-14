@@ -43,6 +43,7 @@ import {
   writeLedgerFile,
   type RepairLedgerFieldChange,
 } from './lib/repair-tool.js';
+import { unsafeSetForTool } from './lib/unsafe-link-for-tools.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import {
   CATCH_UP_TOOL,
@@ -80,19 +81,21 @@ export function report82Years(now: Date = new Date()): number[] {
   return Array.from({ length: YEARS_BACK + 1 }, (_, i) => istYear - i);
 }
 
-async function loadTotals(reportFile: string | undefined): Promise<{ totals: Map<string, ReferenceTotal>; reportRows: number }> {
+async function loadTotals(reportFile: string | undefined): Promise<{ totals: Map<string, ReferenceTotal>; reportRows: number; records: Array<Record<string, unknown>> }> {
   if (reportFile) {
     // A saved copy of the report rows (a JSON array): a repeatable run with no network.
     const saved = JSON.parse(fs.readFileSync(reportFile, 'utf8')) as Array<Record<string, unknown>>;
-    return { totals: collectIssueTotalsByPageId(saved), reportRows: saved.length };
+    return { totals: collectIssueTotalsByPageId(saved), reportRows: saved.length, records: saved };
   }
   const all: Array<Record<string, unknown>> = [];
   for (const year of report82Years()) {
     for (const category of CATEGORIES) {
-      all.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
+      const part = (await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>;
+      if (part.length === 0) throw new Error(`report 82 ${year} ${category} returned no rows; refusing a partial list`);
+      all.push(...part);
     }
   }
-  return { totals: collectIssueTotalsByPageId(all), reportRows: all.length };
+  return { totals: collectIssueTotalsByPageId(all), reportRows: all.length, records: all };
 }
 
 async function loadRows(ipoIds: readonly string[]): Promise<DbRow[]> {
@@ -179,8 +182,9 @@ async function main(): Promise<number> {
   await assertNoSchemaDrift(db, { apply: APPLY, toolName: CATCH_UP_TOOL });
 
   const readAt = new Date().toISOString();
-  const { totals, reportRows } = await loadTotals(collectFlagValues(process.argv, '--report-file')[0]);
+  const { totals, reportRows, records } = await loadTotals(collectFlagValues(process.argv, '--report-file')[0]);
   if (totals.size === 0) throw new Error('report 82 gave no usable total; refusing to judge any row against an empty list');
+  const skipSlugs = await unsafeSetForTool(db as never, records, CATCH_UP_TOOL);
   const rows = await loadRows(ipoScope.ipoIds);
   const pageIdCount = new Map<string, number>();
   for (const r of rows) {
@@ -201,6 +205,11 @@ async function main(): Promise<number> {
   let failed = 0;
   for (const row of rows) {
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
+    if (skipSlugs.has(row.slug)) {
+      counts.SKIPPED_UNSAFE_LINK = (counts.SKIPPED_UNSAFE_LINK ?? 0) + 1;
+      console.log(`SKIPPED_UNSAFE_LINK  ${row.slug} [${row.status}]: its stored page link failed the link check (E1675)`);
+      continue;
+    }
     const stored = row.issueSize === null ? null : Number(row.issueSize);
     const reference = pageId ? totals.get(pageId) : undefined;
     const d = decideIssueSizeCatchUp({ stored, source: row.source, lineage: row.lineage, hasPageId: !!pageId, reference, held: row.protected || scraperWriteBlockedRaw(row as never).blocked, duplicatePageId: !!pageId && (pageIdCount.get(pageId) ?? 0) > 1 });

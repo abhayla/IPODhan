@@ -17,10 +17,10 @@ import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { collectFreshOfsFromReport, type Report82FreshOfs } from '../scrapers/chittorgarh-report82-fields.js';
 import { buildFoldedIndex, resolveByFoldedName, REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
-import { REPORT82_MIN_ROWS, type IssueTypeJobDeps } from './chittorgarh-issue-type-job.js';
+import { REPORT82_MIN_ROWS, unsafeIdsOf, type IssueTypeJobDeps } from './chittorgarh-issue-type-job.js';
 
 export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
-  'loadCandidates' | 'ensureDetailsRow' | 'trackFieldUpdate' | 'fetchReport' | 'logger'> {
+  'loadCandidates' | 'loadUnsafeLinks' | 'ensureDetailsRow' | 'trackFieldUpdate' | 'fetchReport' | 'logger'> {
   /** ADMIN protection: false when the IPO is locked or either field is protected. */
   isWriteAllowed(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<boolean>;
   /** Guarded writer: fills NULL legs only (a stored leg must agree with the report); true when it wrote. */
@@ -34,6 +34,9 @@ export interface FreshOfsFillSummary {
   refusedReconciliation: number;
   matched: number;
   unmatched: number;
+  /** Matched, but the row's stored page link failed the link check (E1675): nothing written. */
+  skippedUnsafeLink: number;
+  writtenIds: string[];
   filled: number;
   /** Matched, but a value was already stored: left alone. */
   alreadySet: number;
@@ -44,13 +47,18 @@ export interface FreshOfsFillSummary {
   /** Two report rows fold together and disagree, or a second row hits an IPO already handled. */
   reportAmbiguous: number;
   failed: number;
+  /** Ids this run wrote that are in the unsafe set. Must be empty: the skip is before the write (E1675). */
+  unsafeLinkWrites: string[];
+  /** The unsafe-set builder disagreed with the verdict count: every linked row was skipped. */
+  unsafeSetSizeMismatch: boolean;
   abortedReason?: string;
 }
 
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
   const s: FreshOfsFillSummary = {
-    reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0,
+    reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
     filled: 0, alreadySet: 0, blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, failed: 0,
+    unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
   const records = await deps.fetchReport();
   s.reportRows = records.length;
@@ -66,6 +74,10 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   for (const r of read.refused) deps.logger.warn(r, 'fresh/OFS fill: split does not reconcile with the issue amount - withheld');
 
   const candidates = await deps.loadCandidates();
+  const verdicts = await deps.loadUnsafeLinks(records);
+  const unsafe = unsafeIdsOf(candidates, verdicts);
+  s.unsafeSetSizeMismatch = verdicts.sizeMismatch;
+  const isUnsafeLink = (id: string) => unsafe.has(id);
   // Identity first: the report row's own page id against the stored verifier URL (OD-85). Names do not
   // match - the report says "Lalbaba Engineering IPO", the stored row "Lalbaba Engineering Ltd." - so the
   // name fold (with the trailing "IPO" dropped) is only the fallback for rows that hold no page id.
@@ -99,6 +111,11 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     const ipoId = byId ? (byId.length === 1 ? byId[0] : null) : resolveByFoldedName(row.companyName.replace(/\s+IPO\s*$/i, ''), index, foldListIdentity);
     if (!ipoId || !key) { s.unmatched++; continue; }
     s.matched++;
+    if (isUnsafeLink(ipoId)) {
+      s.skippedUnsafeLink++;
+      deps.logger.warn({ ipoId, companyName: row.companyName }, 'fresh/OFS fill: stored page link failed the link check - nothing written (E1675)');
+      continue;
+    }
     if (handled.has(ipoId)) { s.reportAmbiguous++; continue; }
 
     // A name match is not an identity match: a refile of the same company has another open date.
@@ -130,6 +147,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       const wrote = await deps.fillFreshOfsIfNull(ipoId, values);
       if (!wrote.fresh && !wrote.ofs) { s.alreadySet++; continue; }
       s.filled++;
+      s.writtenIds.push(ipoId);
       written = wrote;
     } catch (err) {
       s.failed++;
@@ -150,7 +168,8 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       }
     }
   }
-  deps.logger.info({ ...s }, 'fresh/OFS fill complete');
+  s.unsafeLinkWrites = s.writtenIds.filter((id) => unsafe.has(id));
+  deps.logger.info({ ...s, writtenIds: s.writtenIds.length }, 'fresh/OFS fill complete');
   return s;
 }
 
