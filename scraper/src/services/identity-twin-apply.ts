@@ -42,12 +42,15 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
   for (const p of pairs) {
     if (p.verdict !== 'MERGE') {
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'SKIPPED_VERDICT', detail: `${p.verdict}: ${p.reason}` });
+      if (p.verdict === 'HOLD') deps.notify(`IPO merge held: /${p.dropSlug} and /${p.keepSlug}`, `${p.key}: ${p.reason}`);
       continue;
     }
     try {
       await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...base, apply: false });
     } catch (e) {
-      out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'REFUSED', detail: e instanceof Error ? e.message : String(e) });
+      const detail = e instanceof Error ? e.message : String(e);
+      out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'REFUSED', detail });
+      deps.notify(`IPO merge refused: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${detail}. Nothing was written.`);
       continue;
     }
     try {
@@ -63,7 +66,9 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       );
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'MERGED', detail: 'merged' });
     } catch (e) {
-      out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'FAILED', detail: e instanceof Error ? e.message : String(e) });
+      const detail = e instanceof Error ? e.message : String(e);
+      out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'FAILED', detail });
+      deps.notify(`IPO merge FAILED: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${detail}. Check ipo_merge_log before retrying.`);
     }
   }
   return out;

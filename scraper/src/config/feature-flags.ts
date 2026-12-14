@@ -308,7 +308,8 @@ export const FEATURE_FLAGS = {
    * this flag only gates whether the job runs AT ALL on the cron schedule.
    * The `dryRun: false` apply path was removed from this job (#1003); an
    * actual merge now only ever happens through `mergeDuplicateInto` (the
-   * logged, reversible merge tool, OD-92), never from this sweep.
+   * logged, reversible merge tool, OD-92). The one exception is the identity-twin
+   * step (shared CIN or ISIN, OD-207), gated by ENABLE_IDENTITY_TWIN_MERGE below.
    * Default: false
    */
   ENABLE_DUPLICATE_SWEEP_JOB: process.env.ENABLE_DUPLICATE_SWEEP_JOB === 'true',

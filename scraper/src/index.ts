@@ -2147,7 +2147,7 @@ export async function triggerRegistrarHealthCheck(): Promise<StepResult> {
  * registered in `SchedulerService` (`scheduler.ts`, cron `'30 4 * * *'`
  * IST), which production never imports — the same T-179/T-176 dead-path
  * trap as the registrar health check above. Wires the SAME dry-run-only
- * sweep (report/log a duplicate-cluster plan; NEVER deletes — the `dryRun:
+ * sweep (report/log a duplicate-cluster plan; never deletes on the name-based plan; identity twins (OD-207) merge only behind ENABLE_IDENTITY_TWIN_MERGE — the `dryRun:
  * false` apply path was removed from this job (#1003), so an actual merge
  * only ever happens through `mergeDuplicateInto`) onto the
  * path prod actually runs, gated by a last-run catch-up cadence (not a

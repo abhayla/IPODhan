@@ -8,10 +8,12 @@
  *     is protected: NOT_TWINS (OD-71, OD-84, OD-116).
  *  B. same segment and offering type; both open dates set and equal, otherwise HOLD (the same
  *     refusal as checkMergeEligibility, duplicate-ipo-merge.ts).
+ *  C0. the row that would be dropped must hold no child data (subscriptions, GMP-era rows), and the
+ *     child count must have been read: otherwise HOLD (OD-207, nothing is taken off the page).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
  *     overrides a size, so it never writes an ADMIN value (the merge is refused by
  *     checkMergeEligibility and that refusal is reported, not forced).
- * Symbol and BSE scrip code are NOT merge keys here (symbols are reused across companies).
+ * Symbol and BSE scrip code are NOT merge keys here (symbols are reused across companies; OD-207).
  * Close and listing dates, offering-type and identifier disagreements are checked again by
  * mergeDuplicateInto itself, which is the final gate for every MERGE verdict.
  */
@@ -56,6 +58,9 @@ export interface TwinPlan {
 
 const ENDED_STATUSES = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 const SIZE_TOLERANCE = 0.01;
+/** A placeholder ('NA', blank, '-') must never group unrelated rows (OD-207). */
+const CIN_SHAPE = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
+const ISIN_SHAPE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
 
 function completenessOf(r: TwinRow): number {
   let n = 0;
@@ -83,7 +88,7 @@ function rowProblem(r: TwinRow): string | null {
   return null;
 }
 
-function decidePair(keep: TwinRow, drop: TwinRow): { verdict: TwinVerdict; reason: string } {
+function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number> | null): { verdict: TwinVerdict; reason: string } {
   const bad = rowProblem(keep) ?? rowProblem(drop);
   if (bad) return { verdict: 'NOT_TWINS', reason: bad };
   if ((keep.segment ?? null) !== (drop.segment ?? null)) {
@@ -104,7 +109,14 @@ function decidePair(keep: TwinRow, drop: TwinRow): { verdict: TwinVerdict; reaso
       reason: `issue sizes ${ks} and ${ds} are more than 1% apart; the sweep never overrides a size (fix it from BSE, NSE or the document, then the next sweep merges)`,
     };
   }
-  return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree' };
+  if (childValue === null || !childValue.has(drop.id)) {
+    return { verdict: 'HOLD', reason: `child data of ${drop.slug} was not read, so nothing is merged (OD-207)` };
+  }
+  const dropChildren = childValue.get(drop.id) ?? 0;
+  if (dropChildren > 0) {
+    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-207)` };
+  }
+  return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, dropped row has no child data' };
 }
 
 /**
@@ -112,7 +124,7 @@ function decidePair(keep: TwinRow, drop: TwinRow): { verdict: TwinVerdict; reaso
  * lands in one group), picks the survivor per group, and pairs every other row against it.
  * A row is never named twice. Deterministic: same rows give the same digest.
  */
-export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, number> = new Map()): TwinPlan {
+export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, number> | null = null): TwinPlan {
   const parent = new Map<string, string>();
   const find = (x: string): string => {
     let r = x;
@@ -124,7 +136,9 @@ export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, numbe
   for (const r of rows) parent.set(r.id, r.id);
   const byKey = new Map<string, TwinRow[]>();
   for (const r of rows) {
-    for (const k of [r.cin ? `cin:${r.cin.trim().toUpperCase()}` : null, r.isin ? `isin:${r.isin.trim().toUpperCase()}` : null]) {
+    const cin = r.cin?.trim().toUpperCase() ?? '';
+    const isin = r.isin?.trim().toUpperCase() ?? '';
+    for (const k of [CIN_SHAPE.test(cin) ? `cin:${cin}` : null, ISIN_SHAPE.test(isin) ? `isin:${isin}` : null]) {
       if (!k) continue;
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
     }
@@ -144,10 +158,10 @@ export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, numbe
   const pairs: TwinPair[] = [];
   for (const members of groups.values()) {
     const eligible = members.filter((m) => !rowProblem(m));
-    const survivor = pickTwinSurvivor(eligible.length > 0 ? eligible : members, childValue);
+    const survivor = pickTwinSurvivor(eligible.length > 0 ? eligible : members, childValue ?? new Map());
     for (const other of members) {
       if (other.id === survivor.id) continue;
-      const d = decidePair(survivor, other);
+      const d = decidePair(survivor, other, childValue);
       pairs.push({
         keepId: survivor.id,
         keepSlug: survivor.slug,

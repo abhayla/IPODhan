@@ -68,7 +68,25 @@ async function realChildValue(ipoId: string): Promise<number> {
 }
 
 /**
- * Run one sweep cycle. This job is DRY-RUN ONLY: it computes + logs the
+ * Child rows per IPO (subscriptions, GMP-era rows). Returns null when a table could not be read, so
+ * the plan HOLDs every pair instead of guessing (OD-207: a merge never takes data off the page).
+ */
+async function readChildCounts(ids: string[]): Promise<Map<string, number> | null> {
+  const out = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (const t of ['gmp_records', 'subscriptions']) {
+    try {
+      const r: any = await db.execute(sql.raw(`SELECT ipo_id, count(*)::int n FROM ${t} GROUP BY ipo_id`));
+      for (const row of r.rows ?? r) if (out.has(row.ipo_id)) out.set(row.ipo_id, (out.get(row.ipo_id) ?? 0) + row.n);
+    } catch (e) {
+      logger.warn({ table: t, err: e instanceof Error ? e.message : String(e) }, '[identity-twins] child count not read, every pair is held');
+      return null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Run one sweep cycle. The duplicate-cluster plan (name based) is DRY-RUN ONLY: it computes + logs the
  * duplicate-cluster plan and never writes.
  *
  * #1003 (Tier A review of #1001, 2026-09-24): the old `dryRun: false` branch
@@ -159,7 +177,8 @@ export async function runDuplicateSweepJob(
       createdAt: ipos.createdAt,
     })
     .from(ipos)).map((r) => ({ ...r, writeBlocked: scraperWriteBlocked(r) })) as unknown as TwinRow[];
-  const twinPlan = planIdentityTwins(twinRows);
+  const twinChildren = await readChildCounts(twinRows.map((r) => r.id));
+  const twinPlan = planIdentityTwins(twinRows, twinChildren);
   for (const p of twinPlan.pairs) {
     logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[identity-twins] plan');
   }
