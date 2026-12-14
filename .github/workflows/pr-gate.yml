@@ -85,6 +85,14 @@ jobs:
           node --test scripts/tests/check-ci-step-install-order.test.mjs
           node scripts/ci/check-ci-step-install-order.mjs
 
+      - name: Self-hosted jobs use only tools the runner has (14 Dec 2026)
+        # The release 5 prod deploy was refused because the pre-flight gate called `gh`, which the self-hosted
+        # VPS runner lacks (its tests ran on GitHub-hosted runners, where gh exists). The missing-tool list comes
+        # from runner-tools-probe.yml. Builtins-only. Self-test: scripts/tests/check-self-hosted-binaries.test.mjs.
+        run: |
+          node --test scripts/tests/check-self-hosted-binaries.test.mjs
+          node scripts/ci/check-self-hosted-binaries.mjs
+
       - name: node --test glob guard (#461 — hollow-gate prevention)
         # `node --test` with a wildcard argument exits 0 silently when the
         # wildcard matches zero files. This CI has 0 wildcard-shaped
