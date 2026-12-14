@@ -116,9 +116,9 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
-  // Created BEFORE steps 2-4 on purpose: the new rows carry only the name, status, issue size and page link, and the
-  // date, issue size and price band steps read stored rows when they start, so a row created after them stays
-  // blank for a whole day (staging 14 Dec 2026: 36 new rows had no dates or price band until the next run).
+  // Created BEFORE steps 2-4 on purpose: the new rows carry the name, status, issue size, page link and (OD-201) open and close date, and the
+  // dates, issue size and price band steps read stored rows when they start, so a row created after them waits
+  // a whole day for them (staging 14 Dec 2026: 36 new rows had no price band until the next run).
   // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
   // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
   let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null = null;
