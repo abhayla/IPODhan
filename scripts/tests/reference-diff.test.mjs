@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -231,4 +231,15 @@ test('an exception excuses only the recorded site value, before it expires, with
   const noEvidence = applyExceptions(res, [{ ...ex, evidence: '' }], '2026-12-13');
   assert.equal(noEvidence.results[0].fields[0].verdict, 'differ');
   assert.equal(noEvidence.bad.length, 1);
+});
+
+test('registrarBlankRows names opened IPOs with no registrar and skips UPCOMING', () => {
+  const v = registrarBlankRows([
+    { slug: 'a', status: 'LISTED', registrar: null },
+    { slug: 'b', status: 'CLOSED', registrar: '  ' },
+    { slug: 'c', status: 'OPEN', registrar: 'Maashitla Securities Private Limited' },
+    { slug: 'd', status: 'UPCOMING', registrar: null },
+  ]);
+  assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
+  assert.equal(v[0].check, 'registrar_blank');
 });
