@@ -108,6 +108,15 @@ describe.skipIf(!RUN)('A16 repair of a leg larger than the whole issue (ipodhan_
       expect((await q(sql`SELECT cause FROM field_extraction_failures WHERE ipo_id = ${B}::uuid`))[0].cause).toContain('A11b');
       expect(await rowB()).toBeUndefined();
     });
+    it('apply reopens the plan row of the cleared leg so the next source is asked', async () => {
+      await seedB('{}');
+      await db.execute(sql`
+        INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, rank1_source, rank2_source, state, manifest_version, chosen_source, chosen_rank)
+        VALUES (${B}::uuid, 'ipo_details', '', 'fresh_issue', 'DOC', 'CHITTORGARH', 'SUPPLIED'::field_plan_state, 2, 'DOC', 1)`);
+      const done = await repairLoneLeg(db, (await rowB())!, { apply: true, includeBelowTotal: true });
+      expect(done.reopenedPlanRows).toBe(1);
+      expect((await q(sql`SELECT state FROM ipo_field_plan WHERE ipo_id = ${B}::uuid AND field_name = 'fresh_issue'`))[0].state).toBe('PENDING');
+    });
     it('a TEXT-marked or MIXED-marked leg is a current read and is not a candidate', async () => {
       await seedB('{"ocr":"TEXT"}');
       expect(await rowB()).toBeUndefined();

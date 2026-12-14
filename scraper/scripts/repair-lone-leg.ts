@@ -52,17 +52,16 @@ async function main() {
   }
   const executor = db as unknown as RereadExecutor;
   const allRows = await findLoneLegRows(executor);
-  // below_total is never bulk: it needs the slug named after the dry run (and its report 82 line) is read.
-  const all = slugs.length > 0 ? allRows : allRows.filter((r) => r.legClass === 'above_total');
+  // below_total is never bulk: the dry run lists it (nothing is cleared without --slug) and --all apply skips it.
+  const all = allRows;
   const belowRows = allRows.filter((r) => r.legClass === 'below_total');
-  if (slugs.length === 0 && belowRows.length > 0) console.log(`below_total rows (named with --slug only, never by --all): ${belowRows.length}`);
   const report82 = process.argv.includes('--report82') && belowRows.length > 0
     ? collectFreshOfsFromReport(await loadReport(undefined), extractTextFromAnchor).rows
     : null;
   // A wrong-low issue size would make a correct leg look too big: a bulk run only acts where the issue size comes from an exchange, a document or an admin.
-  const found = slugs.length > 0 ? all.filter((r) => slugs.includes(r.slug)) : all.filter((r) => !APPLY || (BULK_REPAIR_STATUSES.includes(r.status) && TRUSTED_ISSUE_SIZE_SOURCES.includes(r.issueSizeSource ?? '')));
-  if (slugs.length === 0 && APPLY && found.length < all.length) console.log(`--all skipped ${all.length - found.length} row(s) that are not CLOSED/LISTED or whose issue size source is not ${TRUSTED_ISSUE_SIZE_SOURCES.join('/')}: name them with --slug after reading the dry run`);
-  console.log(`db=${dbName} rows (any status) with a leg larger than the whole issue: ${all.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
+  const found = slugs.length > 0 ? all.filter((r) => slugs.includes(r.slug)) : all.filter((r) => !APPLY || (r.legClass === 'above_total' && BULK_REPAIR_STATUSES.includes(r.status) && TRUSTED_ISSUE_SIZE_SOURCES.includes(r.issueSizeSource ?? '')));
+  if (slugs.length === 0 && APPLY && found.length < all.length) console.log(`--all skipped ${all.length - found.length} row(s) that are below_total, not CLOSED/LISTED or whose issue size source is not ${TRUSTED_ISSUE_SIZE_SOURCES.join('/')}: name them with --slug after reading the dry run`);
+  console.log(`db=${dbName} rows (any status): above_total (a leg larger than the whole issue) ${all.length - belowRows.length}, below_total (unmarked lone leg below the issue) ${belowRows.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
   const repaired = new Set<string>();
   let failed = 0;
   for (const row of found) {
@@ -71,7 +70,7 @@ async function main() {
       const leg = belowTotalLeg(row)!;
       const prov = leg === 'freshIssue' ? row.freshProvenance : row.ofsProvenance;
       console.log(`  leg ${leg} written by ${prov?.updatedBy} source ${prov?.source} (no OCR mark); sum check: leg ${(leg === 'freshIssue' ? row.freshIssue : row.ofsIssue)} vs issue_size ${row.issueSize}`);
-      console.log(`  report 82 for page ${row.pageId ?? 'none'}: ${report82 ? report82Verdict(row, leg, report82) : 'not read (add --report82)'}${slugs.length === 0 ? '; needs --slug to clear' : ''}`);
+      console.log(`  report 82 for page ${row.pageId ?? 'none'}: ${report82 ? report82Verdict(row, leg, report82) : 'not read (add --report82)'}${slugs.length === 0 ? '; dry run clears nothing, needs --slug to clear' : ''}`);
     }
     try {
       const r = await repairLoneLeg(executor, row, { apply: APPLY, includeBelowTotal: slugs.length > 0 });
