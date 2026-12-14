@@ -11,6 +11,7 @@
  * Server component with ISR (5-minute revalidation).
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import type { Metadata } from 'next';
 import {
@@ -69,7 +70,7 @@ export default async function MainboardIPOsLandingPage({ searchParams }: PagePro
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
+            __html: toJsonLdScript({
               '@context': 'https://schema.org',
               '@type': 'CollectionPage',
               name: 'Mainboard IPOs - Complete Hub',
