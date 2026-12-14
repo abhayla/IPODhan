@@ -3,12 +3,12 @@
 /**
  * Slim Zerodha account-opening bar (Authorised Person link) shown under the
  * header on the home page, both IPO hubs and every IPO page. The verbatim AP
- * disclosure (compact, 11px) sits directly beside the link; the footer holds the full block (NSE Code of Advertisement §4.1,
- * §4.2; SEBI Feb 2026 circular). No return, price or "free" claims.
+ * disclosure lives in the site footer on every page (owner decision, 14 Dec);
+ * the footer also carries an account-opening button. No return, price or
+ * "free" claims.
  */
 
 import { BrokerButton } from './BrokerButton';
-import { ZerodhaApDisclosure } from '@/components/compliance/ZerodhaApDisclosure';
 import { getBrokerById } from '@/lib/config/affiliate-links';
 
 interface ZerodhaReferralBarProps {
@@ -34,7 +34,6 @@ export function ZerodhaReferralBar({ source, ipoId }: ZerodhaReferralBarProps) {
             className="min-h-11 w-full sm:w-auto"
           />
         </div>
-        <ZerodhaApDisclosure variant="compact" />
       </div>
     </aside>
   );

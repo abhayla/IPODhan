@@ -1,6 +1,7 @@
 /**
- * Zerodha-only referral surfaces carry the verbatim AP disclosure beside the
- * link and make no "free" or return claims (NSE Code of Advertisement §4, §5).
+ * Zerodha-only referral surfaces make no "free" or return claims (NSE Code of
+ * Advertisement §5); the verbatim AP disclosure is in the footer on every page
+ * (owner decision, 14 Dec 2026).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
@@ -25,40 +26,34 @@ describe.each([
   ['ZerodhaReferralBar', () => <ZerodhaReferralBar source="homepage" />],
   ['AffiliateSection', () => <AffiliateSection ipoId="00000000-0000-4000-8000-000000000000" />],
 ])('%s', (_name, ui) => {
-  it('shows only Zerodha, as a sponsored link, with the verbatim disclosure', () => {
+  it('shows only Zerodha, as a sponsored link, with no disclosure block and no claims', () => {
     const { container } = render(ui());
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', expect.stringContaining('signup.zerodha.com'));
     expect(links[0].getAttribute('rel')).toContain('sponsored');
     expect(links[0].getAttribute('rel')).toContain('nofollow');
+    expect(screen.queryByTestId('zerodha-ap-disclosure')).toBeNull();
     const text = norm(container.textContent);
-    expect(text).toContain(DISCLOSURE_1);
-    expect(text).toContain(DISCLOSURE_2);
+    expect(text).not.toContain('INZ000031633');
     expect(text).not.toMatch(/angel/i);
     expect(text).not.toMatch(/\bfree\b|best|no\.? ?1|guarantee|cashback/i);
   });
 });
 
-describe('compact and footer disclosure (owner, 14 Dec: lighter beside buttons, full in the footer)', () => {
-  it('beside a button the verbatim text is one 11px paragraph, not the two-paragraph block', () => {
-    render(<ZerodhaReferralBar source="homepage" />);
-    const el = screen.getByTestId('zerodha-ap-disclosure');
-    expect(el.tagName).toBe('P');
-    expect(el.className).toContain('text-[11px]');
-    expect(norm(el.textContent)).toContain(DISCLOSURE_2);
-  });
-
+describe('footer disclosure (owner, 14 Dec: registration details in the footer only)', () => {
   it('the footer on every page holds a Zerodha button and the full verbatim block', () => {
     const { container } = render(<Footer />);
     const cta = screen.getByTestId('zerodha-footer-cta');
     const link = cta.querySelector('a');
     expect(link?.getAttribute('href')).toContain('signup.zerodha.com');
     expect(link?.getAttribute('rel')).toContain('sponsored');
-    expect(cta.id).toBe('zerodha-disclosure');
+    expect(link?.getAttribute('rel')).toContain('nofollow');
     const block = cta.querySelector('[data-testid="zerodha-ap-disclosure"]');
     expect(block?.querySelectorAll('p')).toHaveLength(2);
-    expect(norm(container.textContent)).toContain(DISCLOSURE_1);
+    const text = norm(container.textContent);
+    expect(text).toContain(DISCLOSURE_1);
+    expect(text).toContain(DISCLOSURE_2);
   });
 
   it('ZerodhaFooterCta renders on its own', () => {

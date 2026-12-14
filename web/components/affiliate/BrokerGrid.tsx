@@ -1,5 +1,4 @@
 import { ExternalLink } from 'lucide-react';
-import { ZerodhaApDisclosure } from '@/components/compliance/ZerodhaApDisclosure';
 
 export interface BrokerCard {
   name: string;
@@ -79,7 +78,6 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
           </div>
 
           <div className="mt-10">
-            <ZerodhaApDisclosure variant="compact" />
           </div>
         </>
       )}
