@@ -32,6 +32,10 @@ describe('OD-199 aged listing date', () => {
   it('is evidence when more than 30 days before today', () => {
     expect(hasListingEvidence({ ...facts, today: '2026-12-11' })).toBe(true);
   });
+  it('is not evidence when the issue closed after that listing date (stale or corrupt)', () => {
+    expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-12-02' })).toBe(false);
+    expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-11-05' })).toBe(true);
+  });
   it('is not evidence at exactly 30 days, or without a today', () => {
     expect(hasListingEvidence({ ...facts, today: '2026-12-10' })).toBe(false);
     expect(hasListingEvidence(facts)).toBe(false);

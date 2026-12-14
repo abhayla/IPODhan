@@ -95,11 +95,11 @@ export { LADDER_RANK, isBackwardMove, decideBackwardMove };
 export type { StatusEvidence, BackwardDecision };
 
 export type StatusEvidenceLoader = (ipoId: string) => Promise<StatusEvidence[]>;
-export type ListingEvidenceLoader = (ipoId: string, listingDate: string | null, today: string) => Promise<boolean>;
+export type ListingEvidenceLoader = (ipoId: string, listingDate: string | null, today: string, closeDate: string | null) => Promise<boolean>;
 
 /** OD-190: the listing price and the listing date's provenance for one IPO, read only when LISTED is on the table. */
 function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): ListingEvidenceLoader {
-  return async (ipoId, listingDate, today) => {
+  return async (ipoId, listingDate, today, closeDate) => {
     const res = await db.execute(sql`
       SELECT i.listing_price_historical::text AS "historical", lp.listing_price::text AS "performance",
              fs.source::text AS "source", fs.witnesses AS "witnesses"
@@ -110,7 +110,7 @@ function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): Listing
     const row = ((res as { rows?: Array<Record<string, any>> }).rows ?? (res as unknown as Array<Record<string, any>>))[0];
     if (!row) return false;
     return hasListingEvidence({
-      today, listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
+      today, closeDate, listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
       listingPrice: Number(row.performance) > 0 ? row.performance : row.historical ?? null,
     });
   };
@@ -237,7 +237,7 @@ async function resolveTargetStatus(
 ): Promise<IPOStatus | null> {
   const dates = { openDate: r.openDate, closeDate: r.closeDate, listingDate: r.listingDate };
   const target = computeTargetStatus(dates, today);
-  if (target === 'LISTED' && r.status !== 'LISTED' && !(await loadListingEvidence(r.id, r.listingDate, today))) {
+  if (target === 'LISTED' && r.status !== 'LISTED' && !(await loadListingEvidence(r.id, r.listingDate, today, r.closeDate))) {
     return computeTargetStatus(dates, today, false);
   }
   return target;

@@ -103,7 +103,7 @@ export function assembleHistoricalRecord(input: {
     segment,
     offeringType: 'IPO',
     // OD-190 / OD-199: LISTED only on evidence; a Chittorgarh listing date is evidence once it is over 30 days old.
-    status: hasListingEvidence({ today: input.today, listingDate, listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null }) ? 'LISTED' : 'CLOSED',
+    status: hasListingEvidence({ today: input.today, closeDate, listingDate, listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null }) ? 'LISTED' : 'CLOSED',
     listingDate,
     ...(allotmentDate ? { allotmentDate } : {}),
     ...(lot ? { lotSize: lot } : {}),
