@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -798,6 +798,77 @@ async function checkD_closedPastListingDate() {
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
+// A46: UPCOMING or OPEN with a passed listing date. Names each IPO (signal-ownership.md R1).
+async function checkD_livePastListingDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status,
+            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate", to_char(i.open_date, 'YYYY-MM-DD') AS "openDate"
+       FROM ipos i
+      WHERE i.status IN ('UPCOMING', 'OPEN') AND i.listing_date IS NOT NULL AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkLivePastListingDate({ status: r.status, listingDate: r.listingDate, openDate: r.openDate, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, listing_date=${r.listingDate}) — ${v}`);
+      notify('d_live_past_listing_date', 'P2', r.id, `${r.status} past its listing date: ${r.company_name}`, v);
+    }
+  }
+  record('d_live_past_listing_date', 'no visible UPCOMING or OPEN IPO has a listing_date that already passed (A46)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A46: LISTED resting on the OD-199 aged-date rule alone. Names EVERY such IPO with its close date.
+async function checkD_listedByAgedRuleOnly() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            fs.source::text AS "listingDateSource",
+            (COALESCE(i.listing_price_historical, 0) > 0
+             OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
+            EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
+                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate"
+       FROM ipos i
+       LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
+      WHERE i.status = 'LISTED' AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkListedByAgedRuleOnly({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: r.exchangeWitnessesDate, closeDate: r.closeDate });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_listed_by_aged_rule_only', 'P3', r.id, `LISTED on the 30-day rule only: ${r.company_name}`, v);
+    }
+  }
+  record('d_listed_by_aged_rule_only', 'every LISTED IPO has a listing price or an exchange-stated listing date (A46, OD-199)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A52b: ADMIN stamps the stuck-closed tool left on fields it never claimed (class tool-admin-stamp-on-unclaimed-field).
+async function checkD_toolAdminStamps() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, fs.field_name AS "fieldName", fs.source::text AS source, fs.updated_by AS "updatedBy",
+            (fs.data_lineage IS NOT NULL AND jsonb_typeof(fs.data_lineage) = 'object' AND (fs.data_lineage - 'policyOrigin' - 'sourceKeyIds') <> '{}'::jsonb) AS "hasLineage", fs.previous_source::text AS "previousSource",
+            (extract(epoch FROM fs.updated_at) * 1000)::float8 AS "updatedAtMs",
+            COALESCE((SELECT array_agg(extract(epoch FROM a.timestamp) * 1000) FROM audit_logs a
+                       WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed'), '{}'::float8[]) AS "toolAuditMs",
+            COALESCE((SELECT array_agg(DISTINCT a.field_name) FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'Field Updated' AND a.field_name IS NOT NULL), '{}'::text[])
+              || COALESCE((SELECT array_agg(p.field_name) FROM field_protection_metadata p WHERE p.ipo_id = i.id AND (p.manually_edited_at IS NOT NULL OR p.is_protected)), '{}'::text[]) AS "humanEditedFields"
+       FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id
+      WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND fs.source = 'ADMIN'
+        AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed')`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkToolAdminStamp({ ...r, toolAuditMs: (r.toolAuditMs ?? []).map(Number) });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) ${r.fieldName}`);
+      notify('d_tool_admin_stamps', 'P3', r.id, `tool ADMIN stamp on ${r.fieldName}: ${r.company_name}`, v);
+    }
+  }
+  record('d_tool_admin_stamps', 'no ADMIN provenance row written by the stuck-closed tool on a field it never claimed (A52b)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
 // A35: a BOOK_BUILDING issue whose stored band has floor equal to cap. Names each IPO (signal-ownership.md R1).
 async function checkD_bookBuiltBandCollapsed() {
   const rows = await q(
@@ -851,6 +922,34 @@ async function checkT_bseSubscriptionIstShift() {
   }
   record('t_source_local_time_shift', 'no BSE_ONLY subscription row is stamped exactly 17:00:00 (the IST-parsed-as-UTC shift signature)',
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
+}
+
+// d_lone_leg_exceeds_total (A16, F-51 "arithmetically impossible"): with one of fresh_issue and ofs_issue
+// missing, the stored leg can still not be larger than the whole issue. Rows with issue_size 0 or null are
+// skipped (no base to compare, W2: a wrong-low issue size is a separate class, #728). The persister gate
+// (reconcileFreshAndOfs lone-leg rule) stops new ones; this finds the stored ones and any new write path.
+async function checkD_loneLegExceedsTotal() {
+  const rows = await q(
+    `SELECT i.slug, i.company_name AS "companyName", i.issue_size::numeric AS "issueSize",
+            d.fresh_issue::numeric AS "freshIssue", d.ofs_issue::numeric AS "ofsIssue"
+       FROM ipo_details d
+       JOIN ipos i ON i.id = d.ipo_id
+      WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+        AND ((d.fresh_issue IS NULL AND d.ofs_issue > i.issue_size * 1.005)
+          OR (d.ofs_issue IS NULL AND d.fresh_issue > i.issue_size * 1.005))
+      ORDER BY i.slug`
+  );
+  for (const r of rows) {
+    const leg = r.ofsIssue !== null ? `ofs_issue ${r.ofsIssue}` : `fresh_issue ${r.freshIssue}`;
+    notify(
+      'd_lone_leg_exceeds_total', 'P2', r.slug,
+      `a lone fresh/OFS leg is larger than the whole issue: ${r.companyName}`,
+      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair tool follows in A16 PR 2)`
+    );
+  }
+  record('d_lone_leg_exceeds_total', 'no ipo_details row holds a lone fresh or OFS leg larger than ipos.issue_size x 1.005',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
@@ -4311,6 +4410,9 @@ async function main() {
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
+  await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
+  await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
+  await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
@@ -4379,6 +4481,7 @@ async function main() {
   await runCheck(checkS_corpusShape, ['corpus_shape']);
   await runCheck(checkT_bseSubscriptionIstShift, ['t_source_local_time_shift']);
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
+  await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

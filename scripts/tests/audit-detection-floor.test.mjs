@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2910,4 +2910,36 @@ test('d_closed_past_listing_date: CLOSED 3+ days past listing date with no listi
   assert.equal(checkClosedPastListingDate({ ...base, listingDate: '2026-12-10' }), null);
   assert.equal(checkClosedPastListingDate({ ...base, status: 'LISTED' }), null);
   assert.equal(checkClosedPastListingDate({ ...base, listingDate: null }), null);
+});
+
+test('d_live_past_listing_date: UPCOMING/OPEN with a passed listing date fails; a relaunch date before the open date and future dates pass', () => {
+  const base = { status: 'OPEN', listingDate: '2026-12-01', openDate: '2026-11-20', todayIst: '2026-12-14' };
+  assert.match(checkLivePastListingDate(base), /OPEN but listing_date 2026-12-01 has passed/);
+  assert.match(checkLivePastListingDate({ ...base, status: 'UPCOMING' }), /UPCOMING but listing_date/);
+  assert.equal(checkLivePastListingDate({ ...base, listingDate: '2026-11-01' }), null);
+  assert.equal(checkLivePastListingDate({ ...base, listingDate: '2026-12-20' }), null);
+  assert.equal(checkLivePastListingDate({ ...base, status: 'CLOSED' }), null);
+  assert.equal(checkLivePastListingDate({ ...base, listingDate: null }), null);
+});
+
+test('d_listed_by_aged_rule_only: LISTED with no price and no exchange date fails whatever the close date; price or exchange passes', () => {
+  const base = { status: 'LISTED', hasListingPrice: false, listingDateSource: 'CHITTORGARH', exchangeWitnessesDate: false, closeDate: '2026-11-05' };
+  assert.match(checkListedByAgedRuleOnly(base), /resting on the 30-day rule only/);
+  assert.match(checkListedByAgedRuleOnly({ ...base, closeDate: null }), /close_date none/);
+  assert.equal(checkListedByAgedRuleOnly({ ...base, hasListingPrice: true }), null);
+  assert.equal(checkListedByAgedRuleOnly({ ...base, listingDateSource: 'NSE' }), null);
+  assert.equal(checkListedByAgedRuleOnly({ ...base, exchangeWitnessesDate: true }), null);
+  assert.equal(checkListedByAgedRuleOnly({ ...base, status: 'CLOSED' }), null);
+});
+
+test('d_tool_admin_stamps: only the stuck-closed tool stamp on an unclaimed field, with nothing under it, fails', () => {
+  const T = Date.parse('2026-12-13T16:13:11Z');
+  const base = { fieldName: 'issueSize', source: 'ADMIN', updatedBy: 'SYSTEM', hasLineage: false, previousSource: null, updatedAtMs: T - 500, toolAuditMs: [T], humanEditedFields: [] };
+  assert.match(checkToolAdminStamp(base), /tool-admin-stamp-on-unclaimed-field/);
+  assert.equal(checkToolAdminStamp({ ...base, fieldName: 'listingDate' }), null);
+  assert.equal(checkToolAdminStamp({ ...base, previousSource: 'CHITTORGARH' }), null);
+  assert.equal(checkToolAdminStamp({ ...base, updatedAtMs: T - 86400000 }), null);
+  assert.equal(checkToolAdminStamp({ ...base, updatedBy: 'abhay' }), null);
+  assert.equal(checkToolAdminStamp({ ...base, toolAuditMs: [] }), null);
+  assert.equal(checkToolAdminStamp({ ...base, humanEditedFields: ['issue_size'] }), null);
 });

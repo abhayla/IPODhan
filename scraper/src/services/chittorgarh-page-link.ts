@@ -18,7 +18,7 @@ import type { Redis } from 'ioredis';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared';
 import { recordSourceKeys } from '@ipodhan/shared/repositories';
-import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
+import { foldListIdentity } from './list-name-fold.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { openDateFromRecord } from '../scrapers/chittorgarh-report82-fields.js';
@@ -181,8 +181,8 @@ export async function runPageLinkPass(deps: PageLinkPassDeps): Promise<PageLinkP
   const rows = await loadPageLinkRows(deps.db);
   const keys = await loadPageLinkKeys(deps.db);
   const only = deps.onlyIpoIds;
-  const decisions = planPageLinks(rows, pages, keys.bound, foldCompanyIdentity, keys.rowsWithKey).filter((d) => !only || only.size === 0 || only.has(d.row.id));
-  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldCompanyIdentity, deps.today) : [], linkedChecks: planLinkedPageChecks(rows, pages, foldCompanyIdentity) };
+  const decisions = planPageLinks(rows, pages, keys.bound, foldListIdentity, keys.rowsWithKey).filter((d) => !only || only.size === 0 || only.has(d.row.id));
+  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldListIdentity, deps.today) : [], linkedChecks: planLinkedPageChecks(rows, pages, foldListIdentity) };
   for (const d of decisions) {
     out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
     deps.onDecision?.(d);

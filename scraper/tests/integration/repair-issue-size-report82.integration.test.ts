@@ -27,10 +27,15 @@ const FIXTURES: Record<string, [string, number, string, object | null]> = {
   'od181-dup-a': ['918106', 111_000_000, 'CHITTORGARH', null],
   'od181-dup-b': ['918106', 111_000_000, 'CHITTORGARH', null],
 };
-const REPORT = [...new Set(Object.values(FIXTURES).map((f) => f[0]))].map((id) => ({
-  Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">X Ltd.</a>`,
-  [TOTAL_COL]: id === '918101' ? '414.00' : '47.24',
-}));
+// E1674/E1675: the list names each page after the stored row (the stored-link check needs a name match) and is padded
+// past the short-read floor the hand tool now enforces.
+const REPORT = [
+  ...[...new Map(Object.entries(FIXTURES).map(([slug, f]) => [f[0], slug])).entries()].map(([id, slug]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">${slug}</a>`,
+    [TOTAL_COL]: id === '918101' ? '414.00' : '47.24',
+  })),
+  ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${990000 + i}/">od181 filler ${i}</a>`, [TOTAL_COL]: '10.00' })),
+];
 
 let db: Awaited<ReturnType<typeof getTestDb>>;
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
@@ -88,7 +93,7 @@ describe.skipIf(!DATABASE_URL)('repair-issue-size-from-report82 (OD-181) on real
     const r = run([]);
     expect(r.code, r.out).toBe(0);
     for (const line of ['WRITE               od181-own-early', 'WRITE               od181-t452', 'KEEP_ADMIN          od181-admin-touched',
-      'KEEP_DOCUMENT       od181-document', 'KEEP_HELD           od181-held', 'DUPLICATE_PAGE_ID   od181-dup-a', 'DUPLICATE_PAGE_ID   od181-dup-b']) {
+      'KEEP_DOCUMENT       od181-document', 'KEEP_HELD           od181-held', 'SKIPPED_UNSAFE_LINK  od181-dup-a', 'SKIPPED_UNSAFE_LINK  od181-dup-b']) {
       expect(r.out).toContain(line);
     }
     expect(await snapshot()).toEqual(before);

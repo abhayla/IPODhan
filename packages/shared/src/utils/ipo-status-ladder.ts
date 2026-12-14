@@ -129,8 +129,12 @@ export function decideBackwardMove(
 export const AGED_LISTING_DATE_DAYS = 30;
 
 export interface ListingEvidenceFacts {
-  /** The row's close date; the aged-date rule never applies when the issue closed after that listing date (stale or corrupt). */
+  /** The row's close date. A46: the aged-date rule needs it, and it must not be after the listing date (stale or corrupt). */
   closeDate?: string | null;
+  /** The row's open date; the aged-date rule never applies when the issue opened after that listing date. */
+  openDate?: string | null;
+  /** The stored status; the aged-date rule never applies to a WITHDRAWN, POSTPONED or DELISTED row. */
+  status?: string | null;
   /** The IST calendar day the question is asked on. Without it the aged-date rule (OD-199) is not applied. */
   today?: string | null;
   listingDate: string | null;
@@ -150,13 +154,26 @@ export function isAgedListingDate(listingDate: string | null, today: string | nu
   return days > AGED_LISTING_DATE_DAYS;
 }
 
+const AGED_RULE_REFUSED_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
+
+/** A46: the OD-199 rule, with its guards. Needs a close date that is not after the listing date, an open date that
+ *  is not after it either, and a status that is not terminal. A missing close date is never proof the issue closed. */
+function agedListingDateCounts(f: ListingEvidenceFacts): boolean {
+  if (!isAgedListingDate(f.listingDate, f.today ?? null)) return false;
+  if (f.status && AGED_RULE_REFUSED_STATUSES.has(String(f.status).toUpperCase())) return false;
+  const listingDay = ladderDay(f.listingDate);
+  const closeDay = ladderDay(f.closeDate ?? null);
+  const openDay = ladderDay(f.openDate ?? null);
+  if (!listingDay || !closeDay || closeDay > listingDay) return false;
+  return !openDay || openDay <= listingDay;
+}
+
 export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   const price = f.listingPrice === null || f.listingPrice === undefined ? NaN : Number(f.listingPrice);
   if (Number.isFinite(price) && price > 0) return true;
   if (!f.listingDate) return false;
   if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
-  const closeDay = ladderDay(f.closeDate ?? null);
-  if (isAgedListingDate(f.listingDate, f.today ?? null) && (!closeDay || closeDay <= (ladderDay(f.listingDate) ?? ''))) return true;
+  if (agedListingDateCounts(f)) return true;
   if (!Array.isArray(f.listingDateWitnesses)) return false;
   return f.listingDateWitnesses.some((w) => {
     const x = w as { source?: unknown; value?: unknown } | null;

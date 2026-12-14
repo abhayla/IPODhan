@@ -81,6 +81,7 @@ import type { ConsolidatedChildRowsResult, ChildRowInput, ChildConsolidationTabl
 import { scaleToRupees } from '../utils/rupee-amount.js';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
+import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 
 // ---------------------------------------------------------------- extraction
 
@@ -604,8 +605,7 @@ function round2(v: number): number {
  * narrower than any of the failures this gate exists to catch (a digit-wrong
  * fresh leg is out by tens of percent, never by half a percent).
  */
-export const FRESH_OFS_TOLERANCE = 0.005;
-
+export { FRESH_OFS_TOLERANCE, legExceedsWholeIssue };
 /**
  * #545 (C): `field_extraction_failures.rule_id` for a list section the extractor attempted
  * and returned EMPTY. The extractor's `emit.null` means "this document does not print it"
@@ -641,7 +641,9 @@ export type ReconciliationKind =
   /** The rupee OFS figure and ofs_shares x priceCap disagree. */
   | 'ofs_form_disagreement'
   /** fresh + OFS does not equal a comparison total. */
-  | 'total_mismatch';
+  | 'total_mismatch'
+  /** A lone leg (the other is missing) is larger than the whole issue: arithmetically impossible (A16, F-51). */
+  | 'lone_leg_exceeds_total';
 
 /**
  * Why a pair could not be reconciled. Counted SEPARATELY, never as one
@@ -755,6 +757,31 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
 
   // ---- 2. fresh + OFS against every total available
   if (freshRupees === null || ofsResolved === null) {
+    // A16 (F-51 "arithmetically impossible"): with one leg missing the pair cannot be summed, but a
+    // single leg can never exceed the whole issue. Before this check a lone OFS leg read from an OCR'd
+    // price band advert (Adroit: 152.09 Cr against a 150.71 Cr issue) was written unchecked.
+    const lone = freshRupees ?? ofsResolved;
+    if (lone !== null) {
+      for (const base of [
+        { name: 'stated_total', value: input.statedTotalRupees },
+        { name: 'stored_issue_size', value: input.storedTotalRupees },
+      ]) {
+        if (base.value === null || !(base.value > 0)) continue;
+        if (legExceedsWholeIssue(lone, base.value)) {
+          return {
+            ok: false,
+            kind: 'lone_leg_exceeds_total',
+            ofsRupeesResolved: null,
+            reason:
+              `lone ${freshRupees !== null ? 'fresh' : 'OFS'} leg (${crore(lone)}) is larger than ` +
+              `${base.name} (${crore(base.value)})`,
+            deltaPct: ((lone - base.value) / base.value) * 100,
+            basesChecked: [base.name],
+            uncheckedReasons: [],
+          };
+        }
+      }
+    }
     return {
       ok: true,
       kind: 'ok',

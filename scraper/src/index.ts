@@ -1250,6 +1250,10 @@ async function runDueStepCycle(
     // ONE report read per cycle, shared by both fills (they must see the same report).
     const sharedRead = issueTypeDeps.fetchReport();
     issueTypeDeps.fetchReport = () => sharedRead;
+    // E1675: ONE stored-link check per cycle, shared by both fills (same report read, same rows).
+    const sharedLoadUnsafe = issueTypeDeps.loadUnsafeLinks;
+    let sharedVerdicts: ReturnType<typeof sharedLoadUnsafe> | undefined;
+    issueTypeDeps.loadUnsafeLinks = (records) => (sharedVerdicts ??= sharedLoadUnsafe(records));
     const result = await runIssueTypeFillJob(issueTypeDeps);
     // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
     const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
@@ -1296,6 +1300,24 @@ async function runDueStepCycle(
       splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, dateUnknown=${split.dateUnknown}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
     }
     reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
+    // E1675 invariant: a fill must never have written a row whose stored page link failed the check. Own alert (not the shared review list).
+    const unsafeAlerts = [
+      ...result.unsafeLinkWrites.map((id) => `${id}:issueType:UNSAFE_LINK_WRITE`),
+      ...split.unsafeLinkWrites.map((id) => `${id}:freshOfs:UNSAFE_LINK_WRITE`),
+      ...(result.unsafeSetSizeMismatch || split.unsafeSetSizeMismatch ? ['UNSAFE_SET_SIZE_MISMATCH:every linked row skipped'] : []),
+    ];
+    if (unsafeAlerts.length > 0) {
+      logger.error({ unsafeAlerts }, 'Due-step cycle: fills unsafe-link invariant broken');
+      reasons.push(`unsafe-link invariant: ${unsafeAlerts.join(', ')}`);
+      try {
+        notifyOwner('P2', `Issue-type and fresh/OFS fills: ${unsafeAlerts.length} unsafe-link problem(s)`, {
+          body: unsafeAlerts.slice(0, 25).join('\n'), type: 'closed-row-reconcile-review',
+          dedupeKey: `fills-unsafe-link:${createHash('sha256').update([...unsafeAlerts].sort().join('|')).digest('hex').slice(0, 16)}`,
+        });
+      } catch (e) {
+        logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Due-step cycle: fills unsafe-link alert failed (non-fatal)');
+      }
+    }
     if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
     if (reasons.length === 0) return { success: true };
     logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');

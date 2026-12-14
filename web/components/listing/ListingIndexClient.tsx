@@ -21,7 +21,7 @@ import Link from 'next/link';
 import {
   DataTable,
   type ColumnDef,
-  DEFAULT_IPO_YEARS_EXPORT,
+  getAvailableYears,
 } from '@/components/shared/DataTable';
 import { SubscriptionBar } from '@/components/shared/SubscriptionBar';
 import { MonogramChip } from '@/components/shared/MonogramChip';
@@ -507,7 +507,7 @@ export function ListingIndexClient({
                 onChange={(e) => handleYearChange(e.target.value)}
                 className="h-11 rounded-md border border-border bg-white px-2 text-sm"
               >
-                {DEFAULT_IPO_YEARS_EXPORT.map((y) => (
+                {getAvailableYears(String(initialYear)).map((y) => (
                   <option key={y} value={y}>
                     {y}
                   </option>

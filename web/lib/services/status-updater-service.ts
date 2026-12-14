@@ -95,11 +95,14 @@ export { LADDER_RANK, isBackwardMove, decideBackwardMove };
 export type { StatusEvidence, BackwardDecision };
 
 export type StatusEvidenceLoader = (ipoId: string) => Promise<StatusEvidence[]>;
-export type ListingEvidenceLoader = (ipoId: string, listingDate: string | null, today: string, closeDate: string | null) => Promise<boolean>;
+export type ListingEvidenceLoader = (
+  ipoId: string, listingDate: string | null, today: string, closeDate: string | null,
+  extra?: { openDate: string | null; status: string | null }
+) => Promise<boolean>;
 
 /** OD-190: the listing price and the listing date's provenance for one IPO, read only when LISTED is on the table. */
 function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): ListingEvidenceLoader {
-  return async (ipoId, listingDate, today, closeDate) => {
+  return async (ipoId, listingDate, today, closeDate, extra) => {
     const res = await db.execute(sql`
       SELECT i.listing_price_historical::text AS "historical", lp.listing_price::text AS "performance",
              fs.source::text AS "source", fs.witnesses AS "witnesses"
@@ -110,7 +113,7 @@ function dbListingEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): Listing
     const row = ((res as { rows?: Array<Record<string, any>> }).rows ?? (res as unknown as Array<Record<string, any>>))[0];
     if (!row) return false;
     return hasListingEvidence({
-      today, closeDate, listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
+      today, closeDate, openDate: extra?.openDate ?? null, status: extra?.status ?? null, listingDate, listingDateSource: row.source ?? null, listingDateWitnesses: row.witnesses ?? null,
       listingPrice: Number(row.performance) > 0 ? row.performance : row.historical ?? null,
     });
   };
@@ -194,6 +197,10 @@ export function computeTargetStatus(
 
   // OD-190: a listing date alone (a website's tentative date) never makes an IPO LISTED.
   if (listingDate && listingDate <= today && listingEvidence) return 'LISTED';
+  // A46: a passed listing date with NO close date and no evidence: the issue cannot have listed before it closed,
+  // so it is CLOSED, never an endless OPEN. Only when open <= listing; a listing date before the open date is stale
+  // (a relaunched issue's old date) and is ignored, and any row with a close date keeps the date ladder below.
+  if (!closeDate && listingDate && listingDate <= today && openDate && openDate <= listingDate) return 'CLOSED';
   if (closeDate && closeDate < today) return 'CLOSED';
   if (openDate && openDate <= today && (!closeDate || closeDate >= today)) return 'OPEN';
   if (openDate && openDate > today) return 'UPCOMING';
@@ -237,7 +244,7 @@ async function resolveTargetStatus(
 ): Promise<IPOStatus | null> {
   const dates = { openDate: r.openDate, closeDate: r.closeDate, listingDate: r.listingDate };
   const target = computeTargetStatus(dates, today);
-  if (target === 'LISTED' && r.status !== 'LISTED' && !(await loadListingEvidence(r.id, r.listingDate, today, r.closeDate))) {
+  if (target === 'LISTED' && r.status !== 'LISTED' && !(await loadListingEvidence(r.id, r.listingDate, today, r.closeDate, { openDate: r.openDate, status: String(r.status) }))) {
     return computeTargetStatus(dates, today, false);
   }
   return target;

@@ -2368,6 +2368,16 @@
       "title": "SEBI advisory PR No. 76/2026 (23 Nov 2026) asks registered intermediaries and market participants to stop publishing grey market premium (GMP) figures for upcoming IPOs",
       "detail": "Source: sebi.gov.in press release 'Advisory Regarding Unregulated Pre-listing Premium often called as Grey Market Premium (GMP) for Upcoming Initial Public Offers (IPOs)', PR No. 76/2026, dated 23 Nov 2026 (title, number and date read from sebi.gov.in on 2026-12-06; the page served no body text). Body as reported by Business Standard, MediaNama, TaxGuru and corplawupdates.in: an advisory, not a formal ban; registered intermediaries and market participants are asked to refrain from publishing or circulating GMP figures on websites, digital platforms, email, SMS and social media, because GMP is unofficial, unverified and unregulated; investors are told not to treat GMP as a guide to listing price or returns. Bearing on IPODhan: the site exists to send readers to the affiliate links of PIFS, a Zerodha Authorised Person (a registered intermediary), and before OD-172 it published GMP on IPO pages, listings, the compare tool and in SEO titles, and used GMP as an IPO-score input and a recommendation reason.",
       "fix_in": "OD-172; §2.1 job table; §1 rows 164–166"
+    },
+    {
+      "id": "F-248",
+      "sev": "MAJOR",
+      "area": "filing persister / fresh and OFS",
+      "phase1": false,
+      "status": "OPEN",
+      "title": "A lone fresh or OFS leg is written with no check against the whole issue: OCR of a price band advert stored 152.09 Cr as OFS on an issue of 150.71 Cr",
+      "detail": "Read 2026-12-14 from staging provenance runs 49243979987 (travelstack-tech-ltd) and 49243991304 (adroit-industries-india-ltd). reconcileFreshAndOfs returned ok with no check when either leg was null (filing-persister.ts), so one OCR-read leg was written alone. Adroit: ipo_details.ofs_issue 1,520,900,000 from PRICE_BAND_AD-06e11f2c, OCR confidence 0.7559, ipos.issue_size 1,507,100,000, real OFS 18.09 Cr. Travelstack: ofs_issue 4,626,520,000 from PRICE_BAND_AD-6b579c4b, OCR 0.7702, a second advert PRICE_BAND_AD-58302acb reads 1,522,500,000; real OFS 447.66 Cr; production holds the right values. Rule 1 (lone leg larger than total x 1.005 is withheld) is built under row A16 with check d_lone_leg_exceeds_total. The Travelstack shape (an OCR lone leg below the total) is NOT fixed: it needs an OD-97(b) decision (hold a lone OCR leg), left to the owner.",
+      "fix_in": "item 13 (F-51); A16"
     }
   ],
   "false_assertions": [

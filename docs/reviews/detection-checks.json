@@ -205,6 +205,35 @@
       "note": "Detection upgrade for #993 (provenance-write-drops-the-document-id). IT FAILS NIGHTLY ON STAGING AND PROD UNTIL THIS CODE IS DEPLOYED there: every filing-path write by the old code is an anonymous DRHP-source ipos row. Expected count before deploy: the rows the old code wrote in the last 24h — 9 rows / 3 IPOs on ipodhan_staging when measured 2026-09-25 01:0x IST; prod unmeasured (not read). After deploy it should read 0 within 24h. It can also flag a row the repair tool left alone (no single candidate document) or never saw, when a later write rewrites that row inside the 24h window without a documentId — for example the duplicate-IPO merge moving provenance rows, or any other DRHP-source writer; that is a real member of the class (a write that names no document), not noise. scraper/scripts/repair-ipos-lineage-document-id.ts stamps the EXISTING rows where exactly one COMPLETED filing of the same IPO completed within 10 s after the row was written (dry-run default; staging dry run 2026-09-25: 156 of 331 stampable, 110 no candidate, 65 several candidates left alone)."
     },
     {
+      "id": "d_listed_by_aged_rule_only",
+      "findingClass": "a row is LISTED only because a website listing date is more than 30 days old (OD-199): a cancelled issue never marked WITHDRAWN looks the same",
+      "round7Findings": [],
+      "failThreshold": "any visible ipos row with status LISTED, no listing price in listing_performance or listing_price_historical, and a listing date whose source is not NSE or BSE and has no NSE/BSE witness of the same date",
+      "severity": "P3",
+      "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
+      "id": "d_live_past_listing_date",
+      "findingClass": "an UPCOMING or OPEN row keeps showing as live after its listing date has passed (the A46 fallback, a relaunch that never moved the date)",
+      "round7Findings": [],
+      "failThreshold": "any visible ipos row with status UPCOMING or OPEN, a listing_date on or before today (IST) and not before its open_date",
+      "severity": "P2",
+      "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
+      "id": "d_lone_leg_exceeds_total",
+      "findingClass": "a lone fresh or OFS leg stored larger than the whole issue (OCR read of a price band advert written as OFS with no check; Adroit 152.09 Cr vs issue 150.71 Cr)",
+      "round7Findings": [],
+      "failThreshold": "any ipo_details row with exactly one of fresh_issue and ofs_issue set and that leg > ipos.issue_size x 1.005 (issue_size > 0)",
+      "severity": "P2",
+      "unverifiableWhen": "never; always runs against ipo_details and ipos",
+      "spec_ref": [
+        "F-51",
+        "item 13"
+      ],
+      "note": "A16. Does not see an OCR lone leg below the total (Travelstack): that needs the OD-97(b) decision; reference-diff-guard ofsIssueCr differ is the check for that remainder."
+    },
+    {
       "id": "d_lot_band_window",
       "findingClass": "lot_size x price_range_max implies a retail application size SEBI would not permit",
       "round7Findings": [
@@ -258,6 +287,14 @@
       "severity": "P2",
       "unverifiableWhen": "never — always runs against the documents and ipos tables",
       "note": "Discriminates by TYPE, not by a hard-coded 'CORRIGENDUM': ADDENDUM (still non-extractable) is never flagged even while NOT_EXTRACTABLE, and a document of an extractable type that is genuinely PENDING or COMPLETED is not flagged either. Measured on ipodhan_staging 2026-09-25: flags skyways-air-services-ltd (CORRIGENDUM, NOT_EXTRACTABLE, updated 2026-09-22, id 3b77bc3b-e44a-4d3d-9622-edb71763e9e8); passes veegaland's corrigendum (COMPLETED) and does not touch any ADDENDUM row. Repair: scraper/scripts/repair-readmit-stranded-documents.ts. A type added to AUTO_PERSIST_DOC_TYPES later is caught by the same check once its mirror is updated — see the mirror's own header comment for the hand-sync convention this codebase already uses for the sibling not-applicable-documents.mjs mirror."
+    },
+    {
+      "id": "d_tool_admin_stamps",
+      "findingClass": "a repair or reconcile tool stamps ADMIN provenance on fields it never claimed, freezing wrong stored values against the BSE/NSE/document rule (A52, prod Stanbik)",
+      "round7Findings": [],
+      "failThreshold": "any ipos field_sources row with source ADMIN, written by SYSTEM with no lineage other than policyOrigin or sourceKeyIds and no previous source, within 10 minutes of a stuck-closed 'IPO Listing Reconciled' audit row, on a field other than status and listing date, with no human edit or protection",
+      "severity": "P3",
+      "unverifiableWhen": "never - always runs against field_sources and audit_logs"
     },
     {
       "id": "design_traceability",

@@ -38,10 +38,14 @@ const FIXTURES: Record<string, Fx> = {
   'od184-no-page': { pageId: '948408', min: null, max: null, source: null, issueType: 'FIXED_PRICE', list: '203.00', page: null },
   'od184-agrees': { pageId: '948409', min: 227, max: 239, source: 'CHITTORGARH', issueType: 'BOOK_BUILDING', list: '239.00', page: null },
 };
-const REPORT = Object.values(FIXTURES).map((f) => ({
-  Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">X IPO</a>`,
-  'Issue Price (Rs.)': f.list,
-}));
+// E1674/E1675: the list names each page after the stored row and is padded past the hand tool's short-read floor.
+const REPORT = [
+  ...Object.entries(FIXTURES).map(([slug, f]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">${slug}</a>`,
+    'Issue Price (Rs.)': f.list,
+  })),
+  ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${990000 + i}/">od184 filler ${i}</a>`, 'Issue Price (Rs.)': '10.00' })),
+];
 
 let db: Awaited<ReturnType<typeof getTestDb>>;
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;

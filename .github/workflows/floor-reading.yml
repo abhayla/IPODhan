@@ -1,0 +1,90 @@
+name: Floor reading (read-only)
+
+# READ-ONLY. Runs nightly at 05:00 IST and prints the newest nightly detection-floor file that scripts/vps-data-audit-cron.sh leaves on the VPS
+# (state/floor/<IST date>.txt) and, when an earlier night exists, the NEW / GONE / SAME diff from
+# scripts/ops/floor-delta.mjs run WITHOUT --notify. Cloud sessions and the daily red-team have no SSH, so until now
+# nobody but a person on the VPS could read the floor (tracker row B25, signal-ownership.md R3). Also runnable by hand. The run conclusion is the verdict (green = OK, red = STALE / NEW / UNMEASURED).
+# Nothing is written: the state directory is only listed and read, floor-delta only reads two files.
+on:
+  schedule:
+    # 23:30 UTC = 05:00 IST: after the 03:45 IST nightly cron, before the 07:30 IST red-team. GitHub may start a scheduled
+    # run hours late (tracker E-A36d), so the verdict below judges the FILE's age, never the run's start time.
+    - cron: '30 23 * * *'
+  workflow_dispatch:
+    inputs:
+      nights_back:
+        description: 'Compare the newest night with the night this many files earlier (1 = the previous night)'
+        type: choice
+        options: ['1', '2', '3', '7']
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Floor reading (prod)
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 5
+    steps:
+      - name: Print the newest floor file and its delta
+        shell: bash
+        env:
+          NIGHTS_BACK: ${{ inputs.nights_back || '1' }}
+          FLOOR_DIR: /root/data-audit-ipodhan/state/floor
+          RELEASE_LINK: /var/www/ipodhan/current
+        run: |
+          # GitHub starts this shell with -e; every verdict below is read from an exit code, so -e is switched off.
+          set +e
+          set -uo pipefail
+          # A schedule event carries no inputs; the expression above defaults to 1. Anything else is refused, never guessed.
+          [[ "${NIGHTS_BACK:-}" =~ ^[1-9][0-9]*$ ]] || { echo "FLOOR_VERDICT=UNMEASURED cause=nights_back is not a positive number"; exit 1; }
+          echo "runner user: $(id -un); floor dir: $FLOOR_DIR"
+          if [ ! -d "$FLOOR_DIR" ] || [ ! -r "$FLOOR_DIR" ]; then
+            echo "REFUSED: $FLOOR_DIR is missing or not readable by this runner user (ls -ld: $(ls -ld "$FLOOR_DIR" 2>&1 | head -1))."
+            echo "FLOOR_VERDICT=UNMEASURED cause=floor dir unreadable: the nightly cron is not installed (VPS hands) or the runner user cannot read it"
+            exit 1
+          fi
+          mapfile -t FILES < <(ls -1 "$FLOOR_DIR" 2>/dev/null | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.txt$' | sort)
+          N="${#FILES[@]}"
+          [ "$N" -ge 1 ] || { echo "FLOOR_VERDICT=UNMEASURED cause=no floor files in $FLOOR_DIR"; exit 1; }
+          NEWEST="${FILES[$((N-1))]}"
+          TODAY="$FLOOR_DIR/$NEWEST"
+          # IST calendar day by fixed offset, as scripts/vps-data-audit-cron.sh does (no tzdata on the runner).
+          IST_TODAY="$(date -u -d "@$(( $(date +%s) + 19800 ))" +%F)"
+          AGE_DAYS=$(( ( $(date -u -d "$IST_TODAY" +%s) - $(date -u -d "${NEWEST%.txt}" +%s) ) / 86400 ))
+          echo "floor files: $N; newest ${NEWEST%.txt}; IST today $IST_TODAY; age $AGE_DAYS day(s)"
+          # The cron appends (tee -a), so count distinct check ids, not lines.
+          FAIL_IDS="$(grep -E '^\[FAIL\]' "$TODAY" | awk '{print $2}' | sort -u | wc -l)"
+          UNV_IDS="$(grep -E '^\[UNVERIFIABLE\]' "$TODAY" | awk '{print $2}' | sort -u | wc -l)"
+          echo "FLOOR_READ file=$NEWEST age_days=$AGE_DAYS fail_check_ids=$FAIL_IDS unverifiable_check_ids=$UNV_IDS"
+          echo "----- [FAIL] and [UNVERIFIABLE] lines (first 80) -----"
+          grep -E '^\[FAIL\]|^\[UNVERIFIABLE\]' "$TODAY" | cut -c1-300 | head -80
+          VERDICT=OK; RC=0
+          if ! grep -qE '^\[(PASS|FAIL|UNVERIFIABLE)\]' "$TODAY"; then VERDICT="UNMEASURED cause=$NEWEST holds no check lines (the audit crashed)"; RC=1; fi
+          if [ "$AGE_DAYS" -gt 1 ]; then VERDICT="STALE age_days=$AGE_DAYS (the nightly cron has not written a file since ${NEWEST%.txt})"; RC=1; fi
+          IDX=$((N-1-NIGHTS_BACK))
+          if [ "$IDX" -ge 0 ] && [ "$IDX" -lt $((N-1)) ]; then
+            PREV="$FLOOR_DIR/${FILES[$IDX]}"
+            echo "----- floor-delta: $NEWEST against ${FILES[$IDX]} -----"
+            RELEASE="$(readlink -f "$RELEASE_LINK")"
+            DELTA_JS="$RELEASE/scripts/ops/floor-delta.mjs"
+            if [ ! -f "$DELTA_JS" ]; then
+              VERDICT="UNMEASURED cause=floor-delta.mjs is not in the served release $RELEASE"; RC=1
+            else
+              node "$DELTA_JS" "$TODAY" "$PREV" > "$RUNNER_TEMP/floor-delta.txt" 2>&1
+              DRC=$?
+              cut -c1-300 "$RUNNER_TEMP/floor-delta.txt" | head -120
+              echo "FLOOR_DELTA_EXIT=$DRC"
+              case "$DRC" in
+                0) ;;
+                3) [ "$RC" -eq 0 ] && VERDICT="NEW (floor-delta found a NEW or MISSING check id, or a NEW entity)"; RC=1 ;;
+                *) [ "$RC" -eq 0 ] && VERDICT="UNMEASURED cause=floor-delta exited $DRC (it imports scripts/lib/ist-day.mjs: a release without scripts/lib fails here)"; RC=1 ;;
+              esac
+            fi
+          else
+            echo "no earlier night $NIGHTS_BACK file(s) back: delta skipped"
+            [ "$RC" -eq 0 ] && VERDICT="OK_NO_DELTA (only $N floor file(s): no earlier night to compare, so NEW ids are not judged)"
+          fi
+          echo "FLOOR_VERDICT=$VERDICT"
+          exit "$RC"

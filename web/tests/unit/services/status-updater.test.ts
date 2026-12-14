@@ -143,3 +143,22 @@ describe('OD-190: LISTED only on evidence', () => {
     expect(computeTargetStatus(dates, '2026-12-13')).toBe('LISTED');
   });
 });
+
+describe('A46 passed listing date, no close date, no listing evidence', () => {
+  const today = '2026-12-14';
+  it('is CLOSED, not an endless OPEN, when open <= listing <= today', () => {
+    expect(computeTargetStatus({ openDate: '2026-10-01', closeDate: null, listingDate: '2026-11-01' }, today, false)).toBe('CLOSED');
+  });
+  it('ignores a listing date before the open date (relaunched issue): OPEN inside the window, UPCOMING before it', () => {
+    expect(computeTargetStatus({ openDate: '2026-12-10', closeDate: '2026-12-16', listingDate: '2026-11-01' }, today, false)).toBe('OPEN');
+    expect(computeTargetStatus({ openDate: '2026-12-20', closeDate: '2026-12-24', listingDate: '2026-11-01' }, today, false)).toBe('UPCOMING');
+    expect(computeTargetStatus({ openDate: '2026-12-10', closeDate: null, listingDate: '2026-11-01' }, today, false)).toBe('OPEN');
+  });
+  it('keeps the date ladder whenever a close date exists', () => {
+    expect(computeTargetStatus({ openDate: '2026-10-01', closeDate: '2026-10-05', listingDate: '2026-11-01' }, today, false)).toBe('CLOSED');
+    expect(computeTargetStatus({ openDate: '2026-12-10', closeDate: '2026-12-16', listingDate: '2026-12-01' }, today, false)).toBe('OPEN');
+  });
+  it('a future listing date is untouched', () => {
+    expect(computeTargetStatus({ openDate: '2026-12-10', closeDate: null, listingDate: '2026-12-20' }, today, false)).toBe('OPEN');
+  });
+});

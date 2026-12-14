@@ -1577,6 +1577,9 @@ jobs:
       - name: Run final-review gate test (OD-200, B24)
         run: node --test scripts/deploy/tests/final-review-gate.test.mjs
 
+      - name: Run pre-flight waiver gate test (B24c)
+        run: node --test scripts/deploy/tests/preflight-waiver-gate.test.mjs
+
       - name: Run rollback-or-redeploy exemption test (OD-200, B24)
         run: node --test scripts/deploy/tests/is-rollback-or-redeploy.test.mjs
 

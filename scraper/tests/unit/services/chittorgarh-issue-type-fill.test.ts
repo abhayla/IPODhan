@@ -27,6 +27,7 @@ function deps(over: Partial<Parameters<typeof fillIssueTypesFromReport>[1]> = {}
   return {
     resolveIpoId: vi.fn(async () => 'ipo-1'),
     foldKey: (n: string) => foldCompanyIdentity(n),
+    isUnsafeLink: vi.fn(() => false),
     storedOpenDate: vi.fn(async () => '2026-09-18'),
     isWriteAllowed: vi.fn(async () => true),
     ensureDetailsRow: vi.fn(async () => false),
@@ -387,5 +388,26 @@ describe('resolveByFoldedName - one match or nothing', () => {
     ]);
     expect(i.has('')).toBe(false);
     expect(resolveByFoldedName('Coal India Ltd', i, fold)).toBe('real');
+  });
+});
+
+describe('E1675 (OD-204): a row whose stored page link failed the link check is never written', () => {
+  it('skips an unsafe row reached by name, counts it, writes nothing', async () => {
+    const d = deps({ isUnsafeLink: vi.fn((id: string) => id === 'ipo-1') });
+    const s = await fillIssueTypesFromReport([pair('Axiom Gas Ltd')], d);
+    expect(s.skippedUnsafeLink).toBe(1);
+    expect(s.filled).toBe(0);
+    expect(s.writtenIds).toEqual([]);
+    expect(d.fillIssueTypeIfNull).not.toHaveBeenCalled();
+    expect(d.ensureDetailsRow).not.toHaveBeenCalled();
+  });
+  it('skips an unsafe row reached by page id, and still writes a safe row in the same run', async () => {
+    const d = deps({
+      resolveByPageId: vi.fn((pageId: string) => (pageId === '1' ? 'ipo-bad' : 'ipo-good')),
+      isUnsafeLink: vi.fn((id: string) => id === 'ipo-bad'),
+    });
+    const s = await fillIssueTypesFromReport([{ ...pair('A Ltd'), pageId: '1' } as never, { ...pair('B Ltd'), pageId: '2' } as never], d);
+    expect(s.skippedUnsafeLink).toBe(1);
+    expect(s.writtenIds).toEqual(['ipo-good']);
   });
 });
