@@ -644,7 +644,7 @@ export type ReconciliationKind =
   | 'total_mismatch'
   /** A lone leg (the other is missing) is larger than the whole issue: arithmetically impossible (A16, F-51). */
   | 'lone_leg_exceeds_total'
-  /** A lone leg read only by OCR, below the whole issue: held back, the pair is refilled from the reference (OD-211). */
+  /** A lone leg read only by OCR, below the whole issue: held back, the pair is refilled from the reference (OD-212). */
   | 'ocr_lone_leg';
 
 /**
@@ -679,9 +679,9 @@ export interface ReconciliationInput {
   storedTotalRupees: number | null;
   /** The total this document itself PRINTS (total_offer_amount_at_cap), rupees. */
   statedTotalRupees: number | null;
-  /** OD-211: the hold is switched on (ENABLE_OCR_LONE_LEG_HOLD). */
+  /** OD-212: the hold is switched on (ENABLE_OCR_LONE_LEG_HOLD). */
   holdOcrLoneLeg?: boolean;
-  /** OD-211: which legs carry a known OCR mark (ocr-value-mark.ts). */
+  /** OD-212: which legs carry a known OCR mark (ocr-value-mark.ts). */
   ocrLegs?: { fresh: boolean; ofs: boolean };
 }
 
@@ -788,7 +788,7 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
         }
       }
     }
-    // OD-211 (amends OD-97(b)): a lone leg read only by OCR that is NOT the whole issue (within the tolerance of every
+    // OD-212 (amends OD-97(b)): a lone leg read only by OCR that is NOT the whole issue (within the tolerance of every
     // base we know: an all-fresh or all-OFS issue) is probably a misread (Travelstack: OFS 462.65 Cr stored, real 447.66 Cr, F-248).
     // It is held and the pair is refilled from the reference. With no base there is nothing to compare: unchanged.
     const loneIsOcr = freshRupees !== null ? input.ocrLegs?.fresh === true : input.ocrLegs?.ofs === true;
@@ -804,7 +804,7 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
           ok: false,
           kind: 'ocr_lone_leg',
           ofsRupeesResolved: null,
-          reason: `lone ${freshRupees !== null ? 'fresh' : 'OFS'} leg (${crore(lone)}) was read only by OCR and is not the whole issue (${b.name} ${crore(b.value)}); held, the pair is filled from the reference (OD-211)`,
+          reason: `lone ${freshRupees !== null ? 'fresh' : 'OFS'} leg (${crore(lone)}) was read only by OCR and is not the whole issue (${b.name} ${crore(b.value)}); held, the pair is filled from the reference (OD-212)`,
           deltaPct: ((lone - b.value) / b.value) * 100,
           basesChecked: bases.map((x) => x.name),
           uncheckedReasons: [],

@@ -139,7 +139,7 @@ export const FEATURE_FLAGS = {
   ENABLE_DETAIL_LOT_FILL: slotAwareFlagDefault('ENABLE_DETAIL_LOT_FILL'),
 
   /**
-   * OD-211 (A16 rule 2): an OCR-read lone fresh or OFS leg that is below the whole issue is held back by the filing
+   * OD-212 (A16 rule 2): an OCR-read lone fresh or OFS leg that is below the whole issue is held back by the filing
    * persister and the pair is filled from the reference page instead. Slot-aware default: ON for staging, OFF for
    * production until the owner sets `ENABLE_OCR_LONE_LEG_HOLD=true` on the server.
    */

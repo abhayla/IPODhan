@@ -5,7 +5,7 @@
   "failThreshold": "FAIL for each row whose compact site name != compact BSE ScripName; printed as NAMEDIFF <slug> by bse-reference-read (PR 2, owed before the first --apply).",
   "severity": "P1",
   "unverifiableWhen": "BSE detail unreadable for that number.",
-  "note": "SPEC ONLY until PR 2 lands NAMEDIFF in scripts/ops/bse-reference-read.mjs. Design D warn W-C.",
+  "note": "NAMEDIFF is now printed by scripts/ops/bse-reference-read.mjs (E-bse-ipo-no-gap PR 2) and counts into BSEREF_VERDICT DIFFER; consumer: red-team item 13. No record() call in scripts/audit-detection-floor.mjs, so it stays notCoveredByThisManifest. Design D warn W-C.",
   "owner": "E-bse-ipo-no-gap",
   "section": "notCoveredByThisManifest"
 }

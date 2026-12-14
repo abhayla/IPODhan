@@ -1,5 +1,5 @@
 /**
- * OD-211 (A16 rule 2, amends OD-97(b)): a lone fresh or OFS leg read only by OCR that is not the whole issue is held
+ * OD-212 (A16 rule 2, amends OD-97(b)): a lone fresh or OFS leg read only by OCR that is not the whole issue is held
  * back; the pair is refilled from the reference. The real persister and the pure reconcile function.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -121,12 +121,12 @@ beforeEach(() => {
 
 const TOTAL = String(646.37 * CR);
 
-describe('OD-211 persister: an OCR-read lone leg below the whole issue is held', () => {
+describe('OD-212 persister: an OCR-read lone leg below the whole issue is held', () => {
   // Travelstack on staging: OFS 462.65 Cr read by OCR from a price band advert, issue 646.37 Cr, real OFS 447.66 Cr, F-248.
   it('holds an OCR lone OFS leg below the total and logs why', async () => {
     const { details, summary } = await run({ ofs_amount_at_cap: 462.65, price_band_floor: 100, price_band_cap: 110 }, TOTAL, true);
     expect(details.ofsIssue).toBeUndefined();
-    expect(summary.skipped_failed_check.some((r) => r.includes('OD-211'))).toBe(true);
+    expect(summary.skipped_failed_check.some((r) => r.includes('OD-212'))).toBe(true);
     expect(loggerMocks.warn).toHaveBeenCalledWith(expect.objectContaining({ reconciled: false, kind: 'ocr_lone_leg' }), expect.any(String));
   });
   it('holds an OCR lone fresh leg below the total', async () => {
@@ -151,7 +151,7 @@ describe('OD-211 persister: an OCR-read lone leg below the whole issue is held',
   });
 });
 
-describe('OD-211 pure function', () => {
+describe('OD-212 pure function', () => {
   const base = { freshRupees: null, ofsRupeesDirect: 100, ofsSharesAtCap: null, priceCap: null, storedTotalRupees: 1000, statedTotalRupees: null };
   it('holds only when the flag input is set', () => {
     expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: true, ocrLegs: { fresh: false, ofs: true } }).kind).toBe('ocr_lone_leg');
