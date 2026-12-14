@@ -254,6 +254,29 @@ export function issuerAddressRows(reads) {
 }
 
 /**
+ * E3c: NSE prints the tick size on an issue's page, so a MAINBOARD IPO that NSE lists, while it is OPEN or CLOSED
+ * within 30 days of close (the NSE key window), must carry ipoDetails.tickSize; a blank one means the NSE detail
+ * rank answered nothing. Rows whose exchanges list does not include NSE are not judged.
+ * Input rows: { slug, status, segment, closeDate, exchanges, tickSize } from the per-IPO detail read; `now` is a Date.
+ */
+export function nseDetailTickSizeBlankRows(reads, now = new Date()) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug || r.segment !== 'MAINBOARD') continue;
+    if (!Array.isArray(r.exchanges) || !r.exchanges.includes('NSE')) continue;
+    let judged = r.status === 'OPEN';
+    if (r.status === 'CLOSED') {
+      const close = Date.parse(r.closeDate ?? '');
+      judged = Number.isFinite(close) && now.getTime() - close <= 30 * 86400000;
+    }
+    if (judged && !(Number(r.tickSize) > 0)) {
+      out.push({ check: 'nse_detail_tick_size_blank', slug: r.slug, detail: `status ${r.status}, NSE-listed, no tick size` });
+    }
+  }
+  return out;
+}
+
+/**
  * Exceptions (B7): a difference the reference gets wrong, backed by evidence, is not a failure. Each entry is
  * { ipo (reference slug), field, site (the site value it excuses), reason, evidence (a document or exchange
  * source, never "Chittorgarh is wrong"), expires (YYYY-MM-DD) }. It excuses ONLY a 'differ' of that field while

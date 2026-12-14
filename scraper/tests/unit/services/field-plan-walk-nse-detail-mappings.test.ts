@@ -164,6 +164,25 @@ describe('NSE ipo-detail mappings: answer states', () => {
 
   // D3 (F-236): an SME reply prints no company name; identity = SME key + no-name shape + stated
   // open AND close dates equal to the stored ones.
+  // E3c: the NSE board's mainboard series reads EQUITY on stored keys (SYMBOL|EQUITY).
+  it('EQUITY key reads like EQ: SUPPLIED, and ipo-detail is asked with series EQ (RUNWALENTR real reply)', async () => {
+    const { fetcher, fetchNseDetail } = setup('RUNWALENTR', { keys: ['RUNWALENTR|EQUITY'] });
+    await expect(fetcher(IPO_ID, 'ipos', '', 'registrar')).resolves.toEqual({ outcome: 'SUPPLIED', value: 'MUFG Intime India Private Limited' });
+    expect(fetchNseDetail).toHaveBeenCalledWith('RUNWALENTR', 'EQ');
+  });
+
+  it('a DEBT key is refused with the cause and nothing is asked', async () => {
+    const { fetcher, fetchNseDetail } = setup('RUNWALENTR', { keys: ['RUNWALENTR|DEBT'] });
+    const r = await fetcher(IPO_ID, 'ipos', '', 'registrar');
+    expect(r.outcome).toBe('CHECK_FAILED');
+    expect(fetchNseDetail).not.toHaveBeenCalled();
+  });
+
+  it('an EQUITY key whose reply names another company is refused', async () => {
+    const { fetcher } = setup('RUNWALENTR', { keys: ['RUNWALENTR|EQUITY'], ipo: { companyName: 'Some Other Ltd.' } });
+    expect((await fetcher(IPO_ID, 'ipos', '', 'registrar')).outcome).not.toBe('SUPPLIED');
+  });
+
   it('SME reply without a name, ACTIVE SME key, dates equal stored -> SUPPLIED (EVENTIONS)', async () => {
     expect(rowsOf('EVENTIONS')[0].title).toBeNull();
     expect(fixture('EVENTIONS').companyName).toBe('EVENTIONS');

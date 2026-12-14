@@ -53,6 +53,7 @@ import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-n
 import { scrapeNSEIPOs } from '../scrapers/nse-scraper.js';
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
 import { logger } from '../utils/logger.js';
+import { canonicalNseSeries } from '../utils/nse-series.js';
 import { parseNseDetailFields, type NseDetailField, type NseDetailParse } from '../scrapers/nse-detail-fields.js';
 
 type NseBoardRow = Awaited<ReturnType<typeof scrapeNSEIPOs>>['ipos'][number];
@@ -171,9 +172,10 @@ export class NseFieldFetcherState {
     }
     if (keys.length === 0) return { status: 'no_key' };
     if (keys.length > 1) return { status: 'refused', cause: `${keys.length} ACTIVE NSE keys (${keys.join(', ')})` };
-    const [symbol, series, ...rest] = keys[0].split('|');
-    if (!symbol || rest.length > 0 || (series !== 'EQ' && series !== 'SME')) {
-      return { status: 'refused', cause: `NSE key ${keys[0]} is not an EQ/SME issue ipo-detail serves` };
+    const [symbol, rawSeries, ...rest] = keys[0].split('|');
+    const series = canonicalNseSeries(rawSeries);
+    if (!symbol || rest.length > 0 || series === null) {
+      return { status: 'refused', cause: `NSE key ${keys[0]} is not an EQ/EQUITY/SME issue ipo-detail serves` };
     }
     const ipo = (await deps.ipoRepository.findById(ipoId)) as StoredIpo | null;
     if (!ipo) return { status: 'refused', cause: `IPO ${ipoId} not found` };
