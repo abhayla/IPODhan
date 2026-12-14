@@ -95,6 +95,9 @@ jobs:
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs
+      - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
+        # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
+        run: node --test scripts/tests/readings-gmp-guard.test.mjs
       - name: Self-hosted jobs use only tools the runner has (14 Dec 2026)
         # The release 5 prod deploy was refused because the pre-flight gate called `gh`, which the self-hosted
         # VPS runner lacks (its tests ran on GitHub-hosted runners, where gh exists). The missing-tool list comes
