@@ -104,17 +104,21 @@ The design and diff briefs call on `.claude/agents/scraper-change-reviewer-agent
 (for example the retired GMP source, OD-172), `CLAUDE.md` wins.
 
 ## R10 - Review budget: one round plus one re-check (owner, 2026-12-14 15:08 IST)
-Each design (D) and each PR (P, counted per PR, not per row) gets one review round and one re-check. Only verdicts on
-the content count: `not required`, `not dispatchable` and `over budget` verdicts do not. Records dated before this rule
-merged do not count. The re-check verifies the blockers of the earlier round AND the text or code changed since the
-pinned sha or head (a commit that only merges main adds nothing to review). A new finding in a re-check is a WARN with
-`Follow-up: <row id>` on the record, unless it would write wrong data on production, lose data, open an auth or security
-hole, break a production deploy, put GMP on a public surface (OD-172) or contradict the spec: that stays a BLOCKER. A
-round beyond the budget needs the line `BUDGET-OK: <reason> coordinator <IST time>` on the row, one per row and stage; a
-second one on the same row and stage needs Abhay's words. Without it the reviewer returns `VERDICT: BLOCK: over budget`
-and does not review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every
-`BUDGET-OK` of the last 24 h with its reason, (b) every row or PR with more than two content records of one stage
-and no `BUDGET-OK`, and (c) every demoted WARN whose follow-up row does not exist, per thread.
+Each design (D) and each PR (P, counted per PR, not per row) gets one review round and one re-check: 2 content records
+per stage. Only verdicts on the content count: `not required`, `not dispatchable`, `over budget` and `PASS: re-pin`
+(a re-run only because a commit merged main or the head sha moved with no change to reviewed text) do not. Records
+dated before 14 Dec 2026 15:08 IST do not count. The re-check verifies the blockers of the earlier round AND the text or
+code changed since the pinned sha or head. A new finding in a re-check is a WARN with `Follow-up: <row id>` on the
+record, unless it would write wrong data on production, lose data, open an auth or security hole, break a production
+deploy, take a production service down or stop the scraper cycle, put GMP on a public surface (OD-172) or contradict the
+spec: that stays a BLOCKER. A round beyond the budget needs a grant in the row's array field `budget_ok`, one element per
+extra round: `BUDGET-OK: <D|P> <row or PR#> <reason> coordinator <IST time>`; the allowed content records for a stage
+are 2 plus the grants naming that stage (and that PR for P). A grant beyond the first on the same row and stage must
+also carry `Abhay <message id or IST time>`. Without one the reviewer returns `VERDICT: BLOCK: over budget` and does not
+review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every `budget_ok` grant of the
+last 24 h with its reason, (b) every row or PR whose content records of one stage exceed 2 plus its grants, and (c)
+every demoted WARN whose follow-up row does not exist, per thread. A reviewer that writes only `reviews_index` also
+stores the full verdict text in field `block` of its `reviews/` record.
 
 ## R11 - Pre-dispatch self-check: the design states what a reviewer would otherwise find
 A tier 1 design carries a section `Self-check` before D is dispatched, stating: the truth table (each input state and
