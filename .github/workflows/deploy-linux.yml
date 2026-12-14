@@ -72,7 +72,7 @@ on:
         type: boolean
         default: false
       preflight_waiver:
-        description: 'slot=prod only: written reason (20+ chars) to deploy WITHOUT a passing release-preflight run for this sha. Leave blank normally.'
+        description: 'slot=prod only: to deploy WITHOUT a passing release-preflight run for this sha: <tracker row id>@<first 12 hex of the sha>: <written reason, 20+ chars>. Leave blank normally.'
         type: string
         default: ''
       final_review:
@@ -156,7 +156,7 @@ jobs:
       # R0b (staging-is-the-release-gate.md): a prod deploy needs a passing release-preflight run
       # for the exact sha, no older than 24 h. The run replays this release's migration steps on a
       # copy of prod's real structure and ledger and checks prod's settings, so a refusal or a
-      # failure at migrate shows up here, before anything on prod changes. Waiver = a written reason.
+      # failure at migrate shows up here, before anything on prod changes. Waiver = <row>@<12 hex of the sha>: <reason>.
       - name: Require a passing release pre-flight (slot=prod)
         if: inputs.slot == 'prod'
         shell: bash
@@ -168,18 +168,20 @@ jobs:
         run: |
           set -euo pipefail
           SHA="$(git rev-parse "${REF}^{commit}")"
-          if [ "${#WAIVER}" -ge 20 ]; then
-            echo "::warning::release pre-flight WAIVED for $SHA: $WAIVER"
-            echo "release pre-flight WAIVED for $SHA: $WAIVER" >> "$GITHUB_STEP_SUMMARY"
+          # A waiver is checked FIRST and never ignored: shape <row id>@<12 hex of this sha>: <reason 20+ chars>
+          # (scripts/deploy/preflight-waiver-gate.mjs; PREFLIGHT_WAIVED is read by the daily red-team, item 11).
+          if [ -n "$WAIVER" ]; then
+            node scripts/deploy/preflight-waiver-gate.mjs "$SHA"
+            echo "::warning::release pre-flight WAIVED for $SHA"
             exit 0
           fi
-          [ -z "$WAIVER" ] || { echo "REFUSED: preflight_waiver must be a written reason of 20+ characters"; exit 1; }
           # A rollback (deploy-and-watch.sh) or redeploy of what prod already serves goes backwards, so
-          # there is no upgrade to rehearse: the sha is the served sha or one of its ancestors.
-          PROD_SHA="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "https://ipodhan.com/api/version?cb=$GITHUB_RUN_ID" 2>/dev/null | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(String((j.data&&j.data.sha)||j.sha||""))}catch{console.log("")}})' || true)"
-          [ -n "$PROD_SHA" ] || PROD_SHA="$(git rev-list -n1 "$(git tag --list 'prod-*' --sort=-creatordate | head -n1)" 2>/dev/null || true)"
-          if [ -n "$PROD_SHA" ] && git cat-file -e "${PROD_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$SHA" "$PROD_SHA"; then
-            echo "$SHA is prod's served sha $PROD_SHA or an ancestor of it (a rollback or redeploy): no upgrade to rehearse, pre-flight not required."
+          # there is no upgrade to rehearse. Exit 0 = the sha is the served sha or an ancestor of it; 1 = forward;
+          # 2 = unknown. There is no prod-* tag fallback (the tags stop at prod-2026-09-07): both 1 and 2 need a run.
+          RC=0
+          bash scripts/deploy/is-rollback-or-redeploy.sh "$SHA" || RC=$?
+          if [ "$RC" -eq 0 ]; then
+            echo "$SHA is prod's served sha or an ancestor of it (a rollback or redeploy): no upgrade to rehearse, pre-flight not required."
             exit 0
           fi
           # curl, not gh: the self-hosted runner has no gh CLI (release 5's first deploy was refused here, 2026-12-14).

@@ -114,6 +114,11 @@ cp "$(dirname "$DEPLOY_SCRIPT")/../deploy/final-review-gate.mjs" "$GIT_REPO/scri
 GOOD_FULL="$(git -C "$GIT_REPO" rev-parse --verify -q "release/prod-2026-09-08^{commit}")"
 GOOD_PTR="R6@${GOOD_FULL:0:12}"
 
+# B24c: production's served sha is read from a file:// stand-in for /api/version (the default rollback target)
+VERSION_FILE="$(mktemp)"
+printf '{"success":true,"data":{"sha":"%s"}}' "$GOOD_SHA" > "$VERSION_FILE"
+export DEPLOY_WATCH_VERSION_URL="file://$VERSION_FILE"
+
 # --- Case 1: sha mismatch -> refuses, never dispatches ----------------------
 GH_ARGV_LOG="$(mktemp)"
 : > "$GH_ARGV_LOG"
@@ -187,7 +192,7 @@ else
   fail "case 3: failed run watch exited 0"
 fi
 if grep -qF "rollback command: gh workflow run deploy-linux.yml --ref release/prod-2026-09-08 -f slot=prod -f ref=$GOOD_SHA" "$LOG3"; then
-  pass "case 3: prints rollback command with the previous prod tag sha ($GOOD_SHA)"
+  pass "case 3: prints rollback command with the sha production served before the deploy ($GOOD_SHA)"
 else
   fail "case 3: rollback command missing or wrong sha"; cat "$LOG3"
 fi
@@ -216,6 +221,40 @@ fi
 timeout 10 bash "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review > /dev/null 2>&1 < /dev/null
 RC6=$?
 if [ "$RC6" -eq 2 ]; then pass "case 6: --final-review without a value exits 2"; else fail "case 6: rc=$RC6 (124 = hang)"; fi
+
+# --- Case 5b (B24c, D-B24c-6): the printed waiver template is refused as printed; filled it passes for this sha only ---
+GATE_JS="$REPO_ROOT/scripts/deploy/preflight-waiver-gate.mjs"
+PRINTED="$(sed -n 's/.*-f preflight_waiver="\([^"]*\)".*/\1/p' "$LOG3" | head -1)"
+if [ -n "$PRINTED" ] && ! WAIVER="$PRINTED" node "$GATE_JS" "$GOOD_FULL" > /dev/null 2>&1; then
+  pass "case 5b: the unfilled template as printed is refused"
+else
+  fail "case 5b: printed template '$PRINTED' was accepted or not found"; cat "$LOG3"
+fi
+FILLED="${PRINTED/<tracker row id>/B24c}"
+FILLED="${FILLED/<written reason, 20+ chars>/the production outage blocks the pre-flight read}"
+if WAIVER="$FILLED" node "$GATE_JS" "$GOOD_FULL" > /dev/null 2>&1 && ! WAIVER="$FILLED" node "$GATE_JS" "$(printf 'c%.0s' $(seq 1 40))" > /dev/null 2>&1; then
+  pass "case 5b: the filled template is accepted for this sha and refused for another"
+else
+  fail "case 5b: filled template '$FILLED' wrong"
+fi
+
+# --- Case 7 (B24c): production unreadable before the deploy -> no prod-* tag fallback, placeholder printed ---
+GH_ARGV_LOG="$(mktemp)"; : > "$GH_ARGV_LOG"; LOG7="$(mktemp)"
+DEPLOY_WATCH_VERSION_URL="file:///nonexistent-version-file" run_deploy fail "$LOG7" "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review "$GOOD_PTR"
+if grep -qF "ref=<previous served sha>" "$LOG7" && ! grep -F "rollback command:" "$LOG7" | grep -qF "ref=$GOOD_SHA" && ! grep -q "prod-2026-09-01" "$LOG7"; then
+  pass "case 7: unreadable /api/version prints a placeholder, never a prod-* tag sha"
+else
+  fail "case 7: tag fallback still present or placeholder missing"; cat "$LOG7"
+fi
+
+# --- Case 8 (B24c): --rollback-to wins over the served sha ---
+LOG8="$(mktemp)"; : > "$GH_ARGV_LOG"
+run_deploy fail "$LOG8" "$WRAPPED" 2026-09-08 "$GOOD_SHA" --final-review "$GOOD_PTR" --rollback-to "$DRIFT_SHA"
+if grep -qF "rollback command: gh workflow run deploy-linux.yml --ref release/prod-2026-09-08 -f slot=prod -f ref=$DRIFT_SHA" "$LOG8"; then
+  pass "case 8: --rollback-to overrides the served sha"
+else
+  fail "case 8: --rollback-to ignored"; cat "$LOG8"
+fi
 
 
 echo

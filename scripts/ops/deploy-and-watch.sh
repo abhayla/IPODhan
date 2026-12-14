@@ -29,8 +29,8 @@
 #   5. Writes the run id to a state file (scripts/ops/state/last-deploy-run.json)
 #      so a later step (or a human) can find it without re-listing runs.
 #   6. On a FAILED run: exits non-zero and prints the rollback command,
-#      using <prev-sha> if given via --rollback-to, else the previous
-#      prod-* git tag's sha.
+#      using <prev-sha> if given via --rollback-to, else the sha production
+#      served before the dispatch (/api/version); never a prod-* tag.
 #
 # Testing: scripts/tests/deploy-and-watch.test.sh runs this script with a
 # fake `gh` shim on PATH and asserts the refuse/dispatch/watch/state/rollback
@@ -81,6 +81,14 @@ FULL_SHA="$(git -C "$REPO_ROOT" rev-parse "origin/$REF^{commit}" 2>/dev/null)" |
 node "$REPO_ROOT/scripts/deploy/final-review-gate.mjs" "$FINAL_REVIEW" "$FULL_SHA" forward 0 \
   || die "refusing to dispatch: pass --final-review <release row>@${FULL_SHA:0:12} (printed by the S2 final check)" 2
 
+# B24c: the default rollback target is the sha production serves BEFORE this deploy (read now, while it is readable),
+# never the newest prod-* tag (the tags stop at prod-2026-09-07 and a rollback to it would go back three months).
+# DEPLOY_WATCH_VERSION_URL exists for the self-test only (this runs on the operator's machine, not the runner).
+PRE_SERVED="$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' "${DEPLOY_WATCH_VERSION_URL:-https://ipodhan.com/api/version}" 2>/dev/null \
+  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const j=JSON.parse(d);console.log(String((j.data&&j.data.sha)||j.sha||""))}catch{console.log("")}})' 2>/dev/null || true)"
+[[ "$PRE_SERVED" =~ ^[0-9a-f]{7,40}$ ]] || PRE_SERVED=""
+echo "==> production serves ${PRE_SERVED:-<unreadable>} before this deploy (default rollback target)"
+
 DISPATCH_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 echo "==> dispatching: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=$SHA -f final_review=$FINAL_REVIEW"
 gh workflow run "$WORKFLOW" --ref "$REF" -f slot=prod -f ref="$SHA" -f final_review="$FINAL_REVIEW" \
@@ -118,24 +126,15 @@ echo "==> proof lines (grep of the run log):"
 gh run view "$RUN_ID" --log 2>/dev/null | grep -E "probe port|release_scraper_cycle_locks|Deploying|rollback|migrat" || true
 
 if [ "$WATCH_RC" -ne 0 ]; then
-  ROLLBACK_SHA="$ROLLBACK_TO"
-  if [ -z "$ROLLBACK_SHA" ]; then
-    LAST_PROD_TAG="$(git -C "$REPO_ROOT" tag --sort=-creatordate --list 'prod-*' | head -1)"
-    if [ -n "$LAST_PROD_TAG" ]; then
-      # ^{commit} dereferences an ANNOTATED tag object to its commit; without
-      # it, rev-parse on an annotated tag returns the tag object's own sha,
-      # not the commit sha (a real bug caught by this script's own test).
-      ROLLBACK_SHA="$(git -C "$REPO_ROOT" rev-parse --short "${LAST_PROD_TAG}^{commit}" 2>/dev/null)"
-    fi
-  fi
+  ROLLBACK_SHA="${ROLLBACK_TO:-$PRE_SERVED}"
   echo "==> DEPLOY FAILED (run $RUN_ID, exit $WATCH_RC)" >&2
   if [ -n "$ROLLBACK_SHA" ]; then
     echo "==> rollback command: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=$ROLLBACK_SHA" >&2
     RB12="$(git -C "$REPO_ROOT" rev-parse "${ROLLBACK_SHA}^{commit}" 2>/dev/null | cut -c1-12)"
-    echo "==> if production's /api/version is unreadable (outage), add: -f final_review=ROLLBACK@${RB12:-<12 hex of $ROLLBACK_SHA>} -f preflight_waiver=\"<written reason, 20+ chars>\"" >&2
+    echo "==> if production's /api/version is unreadable (outage), add: -f final_review=ROLLBACK@${RB12:-<12 hex of $ROLLBACK_SHA>} -f preflight_waiver=\"<tracker row id>@${RB12:-<12 hex>}: <written reason, 20+ chars>\"" >&2
     echo "==> a rollback to a commit that is not an ancestor of the served sha needs that release's own -f final_review=<row>@<sha12> (docs/ops/prod-ops-recipes.md)" >&2
   else
-    echo "==> rollback command: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=<previous prod tag sha>  (no prior prod-* tag found)" >&2
+    echo "==> rollback command: gh workflow run $WORKFLOW --ref $REF -f slot=prod -f ref=<previous served sha>  (production's /api/version was unreadable before the deploy; pass --rollback-to)" >&2
   fi
   exit "$WATCH_RC"
 fi
