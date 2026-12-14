@@ -21,7 +21,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 `root-cause-first-od187`, `prod-upgrade-path-migrations`.
 
 ## Per item (PR); a blank or bare-ok answer voids the review
-1. Both reviews PASS on the row for tier 1 (D and P; diff PASS sha equals the PR's final head sha, not the squash commit), P PASS for tier 2. Exempt PRs: confirm the paths and list `EXEMPT: <PR>`. Non-exempt PRs with no verdicts are `UNREVIEWED: <PR> <reason>`, get lines 2-7 in full, and stay IN only with Abhay's word on the row.
+1. Both reviews PASS on the row for tier 1 (D and P; diff PASS sha equals the PR's final head sha, not the squash commit), P PASS for tier 2. Exempt PRs: confirm the paths and list `EXEMPT: <PR>`. Non-exempt PRs with no verdicts are `UNREVIEWED: <PR> <reason>`, get lines 2-7 in full, and stay IN only with the coordinator's (owner's) word and an IST time on the row.
 2. Proven on staging for at least one data cycle with the comparison no worse than production: run id and numbers.
 3. "A new IPO opening next week gets the right value with no tool run: yes/no + the code path." Repair-only items flagged.
 4. Which field or invariant got worse in the staging comparison versus production? Any worse field fails the item. If a worse field cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.

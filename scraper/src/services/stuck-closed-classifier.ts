@@ -71,11 +71,12 @@ export function editDistance(a: string, b: string): number {
   return prev[b.length];
 }
 
-/** `listRows` is the whole fetched list; `todayIst` is the IST calendar day (`YYYY-MM-DD`). */
+/** `listRows` is the whole fetched list; `todayIst` is the IST calendar day (`YYYY-MM-DD`); `unsafeSlugs` is the OD-204 set of rows whose stored page fails the link check. */
 export function classifyStuckClosed(
   row: StuckClosedRow,
   listRows: readonly ListRow[],
   todayIst: string,
+  unsafeSlugs: ReadonlySet<string>,
   minDays: number = STUCK_CLOSED_MIN_DAYS
 ): StuckClosedVerdict {
   const today = epochDay(todayIst);
@@ -103,6 +104,8 @@ export function classifyStuckClosed(
     if (listed === null) return { kind: 'REVIEW', reason: 'on the list, but the list prints no listing date' };
     if (listed > today) return { kind: 'REVIEW', reason: `list says listing is ${m.listingDate}, not yet` };
     if (listed <= close) return { kind: 'REVIEW', reason: `list listing date ${m.listingDate} is not after the close date` };
+    // OD-204 (E1681): a stored page that fails the link check must not move a status or a date, however the list row was matched.
+    if (unsafeSlugs.has(row.slug)) return { kind: 'REVIEW', reason: 'the stored Chittorgarh page fails the link check (OD-204); nothing written' };
     return {
       kind: 'LISTED',
       listingDate: (m.listingDate as string).slice(0, 10),
