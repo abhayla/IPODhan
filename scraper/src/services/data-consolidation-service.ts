@@ -84,6 +84,22 @@ import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { resolveIpoTypeKey } from './field-plan-generator.js';
 
 /**
+ * A1 (E-A36b): a gate refusal for an IPO that has no row yet. `recordFailure` needs the created row's id,
+ * so the record is held and the caller records it with `recordDeferredFailures` after its create.
+ */
+export type DeferredFailureRecord = {
+  tableName: string;
+  fieldName: string;
+  rowKey: string;
+  documentId: string | null;
+  documentSha256: string | null;
+  ruleId: string;
+  rankAttempted: ScraperSource;
+  extractedValue: string;
+  cause: string;
+};
+
+/**
  * Result of field consolidation
  */
 /**
@@ -113,6 +129,8 @@ export interface PreRankCheckInput {
   documentSha256: string | null;
   /** Shadow mode records no data_conflicts row. */
   shadowMode: boolean;
+  /** A1: where a gate refusal for ipoId 'new' is held for the caller to record after its create. */
+  deferFailureTo?: DeferredFailureRecord[];
 }
 
 /** PASS = write; NO_INCOMING_VALUE = nothing usable came in; REFUSED = keep the stored value (or empty). */
@@ -181,6 +199,8 @@ export interface ConsolidationResult {
    * refused never gets a `field_sources` row. Undefined when provenance was written inline.
    */
   deferredProvenance?: DeferredProvenanceWrite[];
+  /** A1 (E-A36b): gate refusals for an IPO with no row yet, to record with the created id. */
+  deferredFailures?: DeferredFailureRecord[];
 }
 
 /**
@@ -1081,10 +1101,24 @@ export async function runPreRankChecks(input: PreRankCheckInput, deps: PreRankCh
         // and logged an error that read like a database outage. The field is still refused below;
         // only the record is skipped, and it is logged at warn with the rule and cause.
         if (ipoId === 'new') {
-          logger.warn(
-            { tableName, fieldName, ruleId: outcome.ruleId, cause: outcome.cause },
-            '[DataConsolidation] item 4: field refused for an IPO with no row yet; failure record skipped (no ipo_id to attach it to)'
-          );
+          if (input.deferFailureTo) {
+            input.deferFailureTo.push({
+              tableName,
+              fieldName,
+              rowKey: rowKey ?? '',
+              documentId: input.documentId,
+              documentSha256: input.documentSha256,
+              ruleId: outcome.ruleId,
+              rankAttempted: incomingSource,
+              extractedValue: String(incomingValue).slice(0, 2000),
+              cause: outcome.cause,
+            });
+          } else {
+            logger.warn(
+              { tableName, fieldName, ruleId: outcome.ruleId, cause: outcome.cause },
+              '[DataConsolidation] item 4: field refused for an IPO with no row yet; failure record skipped (no ipo_id to attach it to)'
+            );
+          }
         } else {
           await deps.fieldExtractionFailuresRepository.recordFailure({
             ipoId,
@@ -1369,6 +1403,8 @@ export class DataConsolidationService {
     // Passed down explicitly (never an instance field), same reason as #993's lineage below:
     // the service is a shared singleton and one IPO's pending writes must never reach another's.
     const provenanceSink: DeferredProvenanceWrite[] | undefined = input.deferProvenance ? [] : undefined;
+    // A1: a refusal for an IPO with no row yet is held here (per call, never an instance field) and returned.
+    const failureSink: DeferredFailureRecord[] | undefined = input.ipoId === 'new' ? [] : undefined;
 
     // Item 4 (OD-21): row-level validation context (fork C-2, row-level).
     this.currentValidationContext = {
@@ -1760,6 +1796,7 @@ export class DataConsolidationService {
           const fieldResult = await this.consolidateField({
             incoming,
             provenanceSink,
+            failureSink,
             ipoId: input.ipoId,
             tableName: input.tableName,
             rowKey: input.rowKey ?? '',
@@ -1888,6 +1925,9 @@ export class DataConsolidationService {
     if (provenanceSink) {
       result.deferredProvenance = provenanceSink;
     }
+    if (failureSink && failureSink.length > 0) {
+      result.deferredFailures = failureSink;
+    }
 
     if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
       console.log('[DataConsolidation] Result:', {
@@ -1926,6 +1966,8 @@ export class DataConsolidationService {
     incoming?: IncomingLineage;
     /** OD-131: collect provenance writes here instead of writing them (`deferProvenance`). */
     provenanceSink?: DeferredProvenanceWrite[];
+    /** A1: gate refusals for ipoId 'new' are held here. */
+    failureSink?: DeferredFailureRecord[];
     ipoId: string;
     tableName: string;
     /** Natural key of the child row; `''` (default) for singleton tables. */
@@ -2012,6 +2054,7 @@ export class DataConsolidationService {
       documentId: this.currentValidationContext.documentId,
       documentSha256: this.currentValidationContext.documentSha256,
       shadowMode: this.currentShadowMode,
+      deferFailureTo: params.failureSink,
     });
     if (preRank.status === 'REFUSED') return preRank.result;
 

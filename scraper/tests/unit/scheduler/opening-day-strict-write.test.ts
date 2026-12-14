@@ -112,6 +112,7 @@ function harness(initial: Record<string, any> | null) {
     identitySlug: () => 'moneyview-limited',
     fieldSources: { trackFieldUpdate: vi.fn(async () => undefined) },
     sourceTrackingEnabled: true,
+    failureRecorder: { recordFailure: vi.fn(async () => ({})) },
   };
   return { collaborators, sets, get row() { return row; }, ipoRepository };
 }
@@ -244,5 +245,41 @@ describe('opening-day check: two list calls and nothing per row (§7.4)', () => 
     expect(apiCalls).toHaveLength(2);
     expect(apiCalls.filter((u) => u.includes('/api/ipo-current-issue'))).toHaveLength(1);
     expect(apiCalls.filter((u) => u.includes('IPO_HomePageDetail/w'))).toHaveLength(1);
+  });
+});
+
+describe('opening-day check: a gate refusal for a brand-new IPO is recorded with the created id (E-A36b)', () => {
+  const REFUSED = {
+    tableName: 'ipos', fieldName: 'closeDate', rowKey: '', documentId: null, documentSha256: null,
+    ruleId: 'close_before_open', rankAttempted: 'NSE', extractedValue: '2026-09-20', cause: 'close date is before open date',
+  };
+  const decision = (deferred: unknown[] | undefined) => vi.fn(async () => ({
+    fieldResults: [
+      { fieldName: 'openDate', finalValue: TODAY }, { fieldName: 'companyName', finalValue: 'Moneyview Limited' },
+      { fieldName: 'status', finalValue: 'OPEN' },
+    ],
+    deferredFailures: deferred,
+  })) as any;
+
+  it('creates the row, then records every held refusal against the new row id', async () => {
+    const h = harness(null);
+    h.collaborators.consolidateFields = decision([REFUSED]);
+    const outcome = await createOpeningDayWriter(h.collaborators as any)('NSE', selectOpeningToday([NSE_ROW], [], TODAY)[0].payload);
+    expect(outcome).toBe('inserted');
+    expect(h.collaborators.failureRecorder.recordFailure).toHaveBeenCalledTimes(1);
+    expect(h.collaborators.failureRecorder.recordFailure).toHaveBeenCalledWith({ ipoId: 'new-row', ...REFUSED });
+  });
+
+  it('records nothing when no refusal was held, and a failing insert never fails the create', async () => {
+    const h = harness(null);
+    h.collaborators.consolidateFields = decision(undefined);
+    await createOpeningDayWriter(h.collaborators as any)('NSE', selectOpeningToday([NSE_ROW], [], TODAY)[0].payload);
+    expect(h.collaborators.failureRecorder.recordFailure).not.toHaveBeenCalled();
+
+    const h2 = harness(null);
+    h2.collaborators.consolidateFields = decision([REFUSED]);
+    h2.collaborators.failureRecorder.recordFailure = vi.fn(async () => { throw new Error('insert failed'); });
+    const outcome = await createOpeningDayWriter(h2.collaborators as any)('NSE', selectOpeningToday([NSE_ROW], [], TODAY)[0].payload);
+    expect(outcome).toBe('inserted');
   });
 });

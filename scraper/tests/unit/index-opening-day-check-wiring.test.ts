@@ -231,6 +231,8 @@ describe('item 7 S4 - the opening-day check runs as its own --job=opening wake u
     // recorder that tells it which rows the decision call already wrote.
     const writerCollaborators = (createOpeningDayWriterMock.mock.calls as any[])[0][0];
     expect(writerCollaborators.fieldSources).toBeDefined();
+    // E-A36b: the failures repository is wired, so a refusal held for a brand-new IPO is recorded after its create.
+    expect(typeof writerCollaborators.failureRecorder?.recordFailure).toBe('function');
     expect(typeof writerCollaborators.sourceTrackingEnabled).toBe('boolean');
     expect(writerCollaborators.decisionProvenance).toBe(createProvenanceRecorderMock.mock.results[0].value);
     expect(runNSEScraperMock).not.toHaveBeenCalled();
