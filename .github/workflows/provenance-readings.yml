@@ -17,9 +17,20 @@ on:
         options: [staging, prod]
         default: staging
       slugs:
-        description: 'Up to 8 IPO slugs, comma separated (lower case letters, digits, hyphens)'
+        description: 'Up to 8 IPO slugs, comma separated (lower case letters, digits, hyphens); leave empty when count_fields is set'
         type: string
-        required: true
+        required: false
+        default: ''
+      count_table:
+        description: 'Count mode: table name as stored in field_sources.table_name (letters, digits, underscore); empty = normal reading'
+        type: string
+        required: false
+        default: ''
+      count_fields:
+        description: 'Count mode: up to 4 field names, comma separated (letters, digits, underscore); counts field_sources, field_sources_retired and admin holds for them'
+        type: string
+        required: false
+        default: ''
       tables:
         description: 'Which provenance rows to print: core = ipos and ipo_details only (default), all = every table'
         type: choice
@@ -47,6 +58,8 @@ jobs:
           SLOT: ${{ inputs.slot }}
           SLUGS: ${{ inputs.slugs }}
           TABLES: ${{ inputs.tables }}
+          COUNT_TABLE: ${{ inputs.count_table }}
+          COUNT_FIELDS: ${{ inputs.count_fields }}
           ROOT: /var/www/ipodhan
         run: |
           set -uo pipefail
@@ -55,6 +68,11 @@ jobs:
             staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
             *) echo "REFUSED: unknown slot"; exit 1 ;;
           esac
+          if [ -n "$COUNT_FIELDS" ]; then
+            printf '%s' "$COUNT_TABLE" | grep -Eq '^[A-Za-z0-9_]{1,60}$' || { echo "REFUSED: count_table must be letters, digits, underscore"; exit 1; }
+            printf '%s' "$COUNT_FIELDS" | grep -Eq '^[A-Za-z0-9_]{1,60}(,[A-Za-z0-9_]{1,60}){0,3}$' || { echo "REFUSED: count_fields must be 1 to 4 comma-separated names of letters, digits, underscore"; exit 1; }
+            SLUGS="count-mode"
+          fi
           if ! printf '%s' "$SLUGS" | grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+){0,7}$'; then
             echo "REFUSED: slugs must be 1 to 8 comma-separated slugs of lower case letters, digits and hyphens"; exit 1
           fi
@@ -63,7 +81,7 @@ jobs:
           [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
           [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
           echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB slugs=$SLUGS"
-          export EXPECT_DB SLUGS TABLES
+          export EXPECT_DB SLUGS TABLES COUNT_TABLE COUNT_FIELDS
           cd "$RELEASE"
 
           # The env file is sourced in a subshell only; the URL is never printed.
@@ -92,6 +110,17 @@ jobs:
               console.log(`REFUSED: expected database ${expectDb}, got ${db}`);
               rc = 2;
               throw new Error('wrong database');
+            }
+            if (process.env.COUNT_FIELDS) {
+              // Count mode (E-child-col-match D review W1): rows filed under a field name, before a rename.
+              const table = process.env.COUNT_TABLE;
+              for (const f of process.env.COUNT_FIELDS.split(',')) {
+                const fs = await client.query('SELECT source::text AS source, count(*)::int AS n FROM field_sources WHERE table_name = $1 AND field_name = $2 GROUP BY 1 ORDER BY 1', [table, f]);
+                const fr = await client.query('SELECT count(*)::int AS n FROM field_sources_retired WHERE table_name = $1 AND field_name = $2', [table, f]);
+                const fp = await client.query('SELECT count(*)::int AS n, count(*) FILTER (WHERE is_protected)::int AS protected FROM field_protection_metadata WHERE table_name = $1 AND field_name = $2', [table, f]);
+                console.log(`FIELDCOUNT table=${table} field=${f} field_sources=${JSON.stringify(fs.rows)} field_sources_retired=${fr.rows[0].n} holds=${fp.rows[0].n} holds_protected=${fp.rows[0].protected}`);
+              }
+              slugs.length = 0;
             }
             for (const slug of slugs) {
               console.log(`\n===== ${slug} =====`);
