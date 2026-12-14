@@ -2007,6 +2007,28 @@ test('(i) findNameBoundLiveRows PASSES a live IPO row that already carries a CIN
   assert.equal(findNameBoundLiveRows([row]).length, 0);
 });
 
+test('(i) findNameBoundLiveRows marks a row urgent only when it opens within 3 days (or is OPEN) with no document', () => {
+  const now = new Date('2026-12-14T10:00:00Z');
+  const base = { offeringType: 'IPO', status: 'UPCOMING', cin: null, symbol: null, isin: null };
+  const rows = [
+    { ...base, id: 'u1', slug: 'soon-no-doc', openDate: '2026-12-17', documentCount: 0 },
+    { ...base, id: 'u2', slug: 'soon-with-doc', openDate: '2026-12-17', documentCount: 1 },
+    { ...base, id: 'u3', slug: 'far-no-doc', openDate: '2026-12-25', documentCount: 0 },
+    { ...base, id: 'u4', slug: 'open-no-doc', status: 'OPEN', openDate: '2026-12-13', documentCount: 0 },
+    { ...base, id: 'u5', slug: 'unread-count', openDate: '2026-12-15' },
+  ];
+  const found = findNameBoundLiveRows(rows, now);
+  assert.deepEqual(found.slice(0, 2).map((r) => r.urgent), [true, true], 'urgent rows are listed first');
+  const out = Object.fromEntries(found.map((r) => [r.slug, r.urgent]));
+  assert.deepEqual(out, { 'soon-no-doc': true, 'soon-with-doc': false, 'far-no-doc': false, 'open-no-doc': true, 'unread-count': false });
+});
+
+test('(i) findNameBoundLiveRows counts the window in IST days: 03:45 IST run (22:15Z the day before) still sees an IST day-3 open as urgent', () => {
+  const row = { id: 'u9', slug: 'edge', offeringType: 'IPO', status: 'UPCOMING', cin: null, symbol: null, isin: null, openDate: '2026-12-17', documentCount: 0 };
+  assert.equal(findNameBoundLiveRows([row], new Date('2026-12-13T22:15:00Z'))[0].urgent, true);
+  assert.equal(findNameBoundLiveRows([{ ...row, openDate: '2026-12-18' }], new Date('2026-12-13T22:15:00Z'))[0].urgent, false);
+});
+
 test('(i) findUndecidedIdentityHolds FLAGS a recent OD-68 hold nobody has decided, by name', () => {
   const now = new Date('2026-09-23T10:00:00Z');
   const holds = [

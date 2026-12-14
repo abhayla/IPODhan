@@ -2472,7 +2472,8 @@ async function checkIdentity() {
   const identityRows = await q(
     `SELECT id, slug, company_name AS "companyName", cin, isin, symbol,
             bse_scrip_code AS "bseScripCode", offering_type AS "offeringType",
-            status, open_date::text AS "openDate"
+            status, open_date::text AS "openDate",
+            (SELECT count(*)::int FROM documents d WHERE d.ipo_id = ipos.id) AS "documentCount"
        FROM ipos`
   );
 
@@ -2515,11 +2516,13 @@ async function checkIdentity() {
   // the name — reported by name, per OD-34's own text, never as a count.
   const nameBound = findNameBoundLiveRows(identityRows);
   for (const r of nameBound) {
-    notify('i_name_bound_live', 'P3', r.id, 'Live IPO row is name-bound (no CIN/symbol/ISIN)', `${r.slug} ("${r.companyName}") [${r.status}]`);
+    notify('i_name_bound_live', r.urgent ? 'P2' : 'P3', r.urgent ? `${r.id}#urgent` : r.id,
+      r.urgent ? 'Live IPO row opens within 3 days with no identifier and no document' : 'Live IPO row is name-bound (no CIN/symbol/ISIN)',
+      `${r.slug} ("${r.companyName}") [${r.status}] opens ${r.openDate ?? 'unknown'}, documents ${r.documentCount ?? 'unread'}${r.urgent ? ' - find why no document was discovered' : ''}`);
   }
   record('i_name_bound_live', 'every live (UPCOMING/OPEN) IPO row with no CIN/symbol/ISIN is reported by name (OD-34 name-bound flag)',
     nameBound.length === 0 ? 'PASS' : 'FAIL',
-    nameBound.length ? nameBound.map((r) => r.slug).join(', ') : `0 name-bound live rows`);
+    nameBound.length ? nameBound.map((r) => (r.urgent ? `${r.slug} (URGENT: no document, opens ${r.openDate})` : r.slug)).join(', ') : `0 name-bound live rows`);
 
   // i_identity_held (OD-68, PR #910 MAJOR-2): a record held for review is not
   // written anywhere else a human reads, so this is its consumer.
