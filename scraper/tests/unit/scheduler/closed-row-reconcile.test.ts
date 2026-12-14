@@ -18,6 +18,9 @@ vi.mock('../../../src/services/issue-size-report82-pass.js', () => ({ runIssueSi
 const banded = vi.fn();
 vi.mock('../../../src/services/price-band-pass.js', () => ({ runPriceBandPass: (...a: unknown[]) => banded(...a) }));
 
+const registrarFill = vi.fn();
+vi.mock('../../../src/services/detail-registrar-fill.js', () => ({ runRegistrarFillPass: (...a: unknown[]) => registrarFill(...a) }));
+
 import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -26,10 +29,11 @@ const linkResult = (over = {}) => ({ pages: 60, storedRows: 5, decisions: [], co
 const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [], ...over });
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
+const registrarResult = (over = {}) => ({ rows: 8, counts: { FILL: 2 }, pagesRead: 2, written: 2, writtenSlugs: ['a-ltd', 'b-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
 const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageGapMs: 0, logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
-  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); registrarFill.mockReset(); registrarFill.mockResolvedValue(registrarResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
 
   it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
     pass.mockResolvedValue(linkResult());
@@ -233,5 +237,16 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const over = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposInserted: 3, iposFailed: 0 }) }));
     expect(over.success).toBe(false);
     expect(over.errors.join(' ')).toContain('inserted 3 rows for 1 missing pages');
+  });
+
+  it('A17: runs the registrar fill in apply mode and reports it; an aborted read fails the run with the unread count', async () => {
+    pass.mockResolvedValue(linkResult());
+    const ok = await runClosedRowReconcile(deps());
+    expect(registrarFill.mock.calls[0][0]).toMatchObject({ apply: true, caller: 'closed-row-reconcile' });
+    expect(ok).toMatchObject({ success: true, registrar: { written: 2, writtenSlugs: ['a-ltd', 'b-ltd'] } });
+    registrarFill.mockResolvedValue(registrarResult({ written: 0, writtenSlugs: [], fetchFailed: 3, fetchFailedSlugs: ['x', 'y', 'z'], fetchAborted: true, unreadCandidates: 4 }));
+    const bad = await runClosedRowReconcile(deps());
+    expect(bad.success).toBe(false);
+    expect(bad.errors[0]).toContain('registrar pass stopped after 3 failed page reads (x, y, z); 4 candidates unread');
   });
 });
