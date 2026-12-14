@@ -156,11 +156,8 @@ describe('chittorgarh-scraper', () => {
       expect(result.ipos[0].status).toBe('OPEN');
     });
 
-    // W-116b (review round 1): determineStatus() used to require BOTH
-    // openDate and closeDate before checking listingDate at all, so a row
-    // with a past listing date but an empty close-date column (Chittorgarh's
-    // own column, not fabricated per W-116b) read UPCOMING instead of
-    // LISTED. The listing check now runs first.
+    // A46-W6 (supersedes W-116b round 1): a website listing date is tentative and never decides a status;
+    // a missing close date reads OPEN once the open date has arrived, UPCOMING before it.
     it('A46-W6: a missing closeDate with a past website listingDate is OPEN (open date arrived), never CLOSED or LISTED', async () => {
       const pastListing = new Date();
       pastListing.setDate(pastListing.getDate() - 30);
@@ -179,6 +176,28 @@ describe('chittorgarh-scraper', () => {
 
       expect(result.ipos).toHaveLength(1);
       expect(result.ipos[0].closeDate).toBeUndefined();
+      expect(result.ipos[0].status).toBe('OPEN');
+    });
+
+    it('A46-W6: a missing closeDate with a future open date is UPCOMING', async () => {
+      const future = new Date();
+      future.setDate(future.getDate() + 10);
+      mockApiResponse([
+        apiRecord({ 'Company': '<a href="/ipo/future-no-close/5/">Future No Close IPO</a>', 'Closing Date': '', '~IssueCloseDate': '', '~Issue_Open_Date': future.toISOString() }),
+      ]);
+      const result = await scrapeChittorgarhIPOs();
+      expect(result.ipos).toHaveLength(1);
+      expect(result.ipos[0].status).toBe('UPCOMING');
+    });
+
+    it('A46-W6: a missing closeDate and no listing date with a past open date is OPEN', async () => {
+      const past = new Date();
+      past.setDate(past.getDate() - 2);
+      mockApiResponse([
+        apiRecord({ 'Company': '<a href="/ipo/open-no-close/6/">Open No Close IPO</a>', 'Closing Date': '', '~IssueCloseDate': '', '~Issue_Open_Date': past.toISOString() }),
+      ]);
+      const result = await scrapeChittorgarhIPOs();
+      expect(result.ipos).toHaveLength(1);
       expect(result.ipos[0].status).toBe('OPEN');
     });
 

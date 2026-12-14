@@ -598,9 +598,9 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
         // emit the guess as if it were scraped - same class as W-116
         // (Moneycontrol fabricating open/close dates). Leave closeDate
         // undefined when the source didn't provide one; never compute a
-        // value it did not read. determineStatus() checks the listing date
-        // BEFORE requiring open/close, so a missing closeDate reads UPCOMING
-        // only when no LISTED/CLOSED status is derivable from listingDate.
+        // value it did not read. determineStatus() never reads the listing date
+        // (a website date is tentative, OD-190, A46-W6): a missing closeDate reads
+        // OPEN once the open date has arrived and UPCOMING before it.
         const effectiveCloseDate = closeDate || undefined;
 
         // Parse price
