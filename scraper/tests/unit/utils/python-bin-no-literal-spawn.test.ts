@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import path from 'path';
-import { pythonBin } from '../../../src/utils/python-bin';
+import { deployVenvPython, pythonBin, resolvePythonBin } from '../../../src/utils/python-bin';
 
 const SCRAPER = path.resolve(__dirname, '../../..');
 const ROOTS = ['src', 'scripts'].map((d) => path.join(SCRAPER, d));
@@ -13,6 +13,33 @@ function sourceFiles(dir: string): string[] {
     return full.endsWith('.ts') ? [full] : [];
   });
 }
+
+describe('deployVenvPython (readers outside the wake script)', () => {
+  const ok = () => true;
+  it('finds the slot venv from a staging release path', () => {
+    expect(deployVenvPython({}, '/var/www/ipodhan/releases-staging/20261214-005739-3121a9a9/scraper', ok)).toBe(
+      '/var/www/ipodhan/shared/venv/staging/bin/python'
+    );
+  });
+  it('finds the prod venv from the plain releases dir', () => {
+    expect(deployVenvPython({}, '/var/www/ipodhan/releases/20261214-005739-3121a9a9/scraper', ok)).toBe(
+      '/var/www/ipodhan/shared/venv/prod/bin/python'
+    );
+  });
+  it('DEPLOY_SLOT wins over the directory name', () => {
+    expect(deployVenvPython({ DEPLOY_SLOT: 'staging' }, '/var/www/ipodhan/releases/r/scraper', ok)).toBe(
+      '/var/www/ipodhan/shared/venv/staging/bin/python'
+    );
+  });
+  it('is null when the venv is missing or the path is not a release path', () => {
+    expect(deployVenvPython({}, '/var/www/ipodhan/releases-staging/r/scraper', () => false)).toBeNull();
+    expect(deployVenvPython({}, '/home/user/IPODhan/scraper', ok)).toBeNull();
+  });
+  it('an explicit PYTHON_BIN is pinned and wins; nothing found is plain python, not pinned', () => {
+    expect(resolvePythonBin({ PYTHON_BIN: '/x/python' })).toEqual({ bin: '/x/python', pinned: true });
+    expect(resolvePythonBin({}, '/')).toEqual({ bin: 'python', pinned: false });
+  });
+});
 
 describe('pythonBin', () => {
   it('returns the trimmed PYTHON_BIN, and plain python when it is unset or blank', () => {
