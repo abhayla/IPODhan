@@ -221,6 +221,19 @@
       "unverifiableWhen": "never \\u2014 always runs against the ipos table"
     },
     {
+      "id": "d_lone_leg_exceeds_total",
+      "findingClass": "a lone fresh or OFS leg stored larger than the whole issue (OCR read of a price band advert written as OFS with no check; Adroit 152.09 Cr vs issue 150.71 Cr)",
+      "round7Findings": [],
+      "failThreshold": "any ipo_details row with exactly one of fresh_issue and ofs_issue set and that leg > ipos.issue_size x 1.005 (issue_size > 0)",
+      "severity": "P2",
+      "unverifiableWhen": "never; always runs against ipo_details and ipos",
+      "spec_ref": [
+        "F-51",
+        "item 13"
+      ],
+      "note": "A16. Does not see an OCR lone leg below the total (Travelstack): that needs the OD-97(b) decision; reference-diff-guard ofsIssueCr differ is the check for that remainder."
+    },
+    {
       "id": "d_lot_band_window",
       "findingClass": "lot_size x price_range_max implies a retail application size SEBI would not permit",
       "round7Findings": [

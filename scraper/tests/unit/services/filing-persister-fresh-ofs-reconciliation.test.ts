@@ -343,3 +343,42 @@ describe('F-51 — absence of a component is not a reconciliation failure', () =
     expect(scraped.issueSize).toBe(300 * CR);
   });
 });
+
+describe('A16 — a LONE leg can never exceed the whole issue (F-51 "arithmetically impossible")', () => {
+  // Adroit on staging: OFS 152.09 Cr read by OCR from a price band advert, stored issue size 150.71 Cr,
+  // real OFS 18.09 Cr. The lone-leg path used to write it with no check.
+  const ADROIT_TOTAL = String(150.71 * CR);
+
+  it('withholds a lone OFS leg larger than the stored issue size, and says why', async () => {
+    const { details, summary } = await run(
+      { ofs_amount_at_cap: 152.09, price_band_floor: 100, price_band_cap: 110 },
+      ADROIT_TOTAL
+    );
+    expect(details.ofsIssue).toBeUndefined();
+    expect(summary.skipped_failed_check.some((r) => r.includes('lone OFS leg'))).toBe(true);
+    expect(loggerMocks.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ reconciled: false, kind: 'lone_leg_exceeds_total' }),
+      expect.stringContaining('F-51')
+    );
+  });
+
+  it('writes a lone OFS leg that fits inside the stored issue size', async () => {
+    const { details } = await run({ ofs_amount_at_cap: 18.09, price_band_floor: 100, price_band_cap: 110 }, ADROIT_TOTAL);
+    expect(details.ofsIssue).toBe(String(Math.round(18.09 * CR)));
+  });
+
+  it('writes a lone OFS leg within the 0.5% tolerance of the whole', async () => {
+    const { details } = await run({ ofs_amount_at_cap: 150.71 * 1.004, price_band_floor: 100, price_band_cap: 110 }, ADROIT_TOTAL);
+    expect(details.ofsIssue).toBeDefined();
+  });
+
+  it('withholds a lone fresh leg larger than the stored issue size', async () => {
+    const { details } = await run({ fresh_issue_amount: 300, price_band_floor: 601, price_band_cap: KANOHAR_CAP }, String(150 * CR));
+    expect(details.freshIssue).toBeUndefined();
+  });
+
+  it('with no stored or printed total there is nothing to compare: the lone leg is written as before', async () => {
+    const { details } = await run({ ofs_amount_at_cap: 152.09, price_band_floor: 100, price_band_cap: 110 }, null);
+    expect(details.ofsIssue).toBeDefined();
+  });
+});

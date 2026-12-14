@@ -898,6 +898,34 @@ async function checkT_bseSubscriptionIstShift() {
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
 }
 
+// d_lone_leg_exceeds_total (A16, F-51 "arithmetically impossible"): with one of fresh_issue and ofs_issue
+// missing, the stored leg can still not be larger than the whole issue. Rows with issue_size 0 or null are
+// skipped (no base to compare, W2: a wrong-low issue size is a separate class, #728). The persister gate
+// (reconcileFreshAndOfs lone-leg rule) stops new ones; this finds the stored ones and any new write path.
+async function checkD_loneLegExceedsTotal() {
+  const rows = await q(
+    `SELECT i.slug, i.company_name AS "companyName", i.issue_size::numeric AS "issueSize",
+            d.fresh_issue::numeric AS "freshIssue", d.ofs_issue::numeric AS "ofsIssue"
+       FROM ipo_details d
+       JOIN ipos i ON i.id = d.ipo_id
+      WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+        AND ((d.fresh_issue IS NULL AND d.ofs_issue > i.issue_size * 1.005)
+          OR (d.ofs_issue IS NULL AND d.fresh_issue > i.issue_size * 1.005))
+      ORDER BY i.slug`
+  );
+  for (const r of rows) {
+    const leg = r.ofsIssue !== null ? `ofs_issue ${r.ofsIssue}` : `fresh_issue ${r.freshIssue}`;
+    notify(
+      'd_lone_leg_exceeds_total', 'P2', r.slug,
+      `a lone fresh/OFS leg is larger than the whole issue: ${r.companyName}`,
+      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair: scraper/scripts/repair-lone-leg.ts)`
+    );
+  }
+  record('d_lone_leg_exceeds_total', 'no ipo_details row holds a lone fresh or OFS leg larger than ipos.issue_size x 1.005',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
+}
+
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
 // provenance through upsertIPO WITHOUT the document lineage it passes to every
 // child table, so every DRHP-source `ipos` field_sources row named no document
@@ -4426,6 +4454,7 @@ async function main() {
   await runCheck(checkS_corpusShape, ['corpus_shape']);
   await runCheck(checkT_bseSubscriptionIstShift, ['t_source_local_time_shift']);
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
+  await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

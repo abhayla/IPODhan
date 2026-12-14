@@ -561,7 +561,37 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
   if (mark !== 'TEXT') return kept(`mark ${mark ?? 'unknown'}, not a text page, OD-97`, listing);
   const decoded = decodeReceiptForColumn(receipted, read.value);
   if (!decoded) return kept('the value does not decode to the column shape, fail closed', listing);
+  const tooLarge = await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, decoded.value);
+  if (tooLarge) return kept(tooLarge, listing);
   return { outcome: 'SUPPLIED', value: decoded.value, ...evidence, adminListing: { ...listing, outcome: 'REPLACED' } };
+}
+
+/**
+ * A16 (F-51, F-248): the walk must not write a lone fresh or OFS leg that is larger than the whole issue,
+ * the same arithmetic the filing persister's reconcileFreshAndOfs applies. "Lone" = the other leg is
+ * empty. Returns the refusal reason, or null when the write may go ahead (or nothing can be compared).
+ */
+async function loneLegTooLargeReason(
+  deps: DocFetcherDeps,
+  ipoId: string,
+  tableName: string,
+  camelFieldName: string,
+  value: unknown
+): Promise<string | null> {
+  if (tableName !== 'ipo_details') return null;
+  const other = camelFieldName === 'ofsIssue' ? 'freshIssue' : camelFieldName === 'freshIssue' ? 'ofsIssue' : null;
+  if (other === null) return null;
+  const leg = Number(value);
+  if (!Number.isFinite(leg)) return null;
+  const otherRead = await readColumnValue(deps, ipoId, 'ipo_details', other);
+  if (otherRead.status !== 'ok' || (otherRead.value !== null && otherRead.value !== undefined && otherRead.value !== '')) return null;
+  const totalRead = await readColumnValue(deps, ipoId, 'ipos', 'issueSize');
+  if (totalRead.status !== 'ok') return null;
+  const total = Number(totalRead.value);
+  if (!Number.isFinite(total) || !(total > 0)) return null;
+  return leg > total * 1.005
+    ? `the lone ${camelFieldName} leg (${leg}) is larger than the whole issue size (${total}) - not written (A16, F-51)`
+    : null;
 }
 
 const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
@@ -819,6 +849,10 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
       transient: true,
       gap: 'NO_DOCUMENT_PROVENANCE',
     };
+  }
+  const tooLarge = await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, checked.value);
+  if (tooLarge) {
+    return { outcome: 'CHECK_FAILED', reason: tooLarge, transient: true, gap: 'NO_DOCUMENT_PROVENANCE' };
   }
   return { outcome: 'SUPPLIED', value: checked.value, documentId: best.id, documentType: best.type, sha256: best.sha256 ?? undefined };
 }
