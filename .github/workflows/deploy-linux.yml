@@ -153,8 +153,10 @@ jobs:
             echo "$SHA is prod's served sha $PROD_SHA or an ancestor of it (a rollback or redeploy): no upgrade to rehearse, pre-flight not required."
             exit 0
           fi
-          gh api "repos/$REPO/actions/workflows/release-preflight.yml/runs?per_page=50&head_sha=$SHA" > "$RUNNER_TEMP/preflight-runs.json" \
-            || { echo "REFUSED: cannot list release-preflight runs (see the gh error above)"; exit 1; }
+          # curl, not gh: the self-hosted runner has no gh CLI (release 5's first deploy was refused here, 2026-12-14).
+          curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/actions/workflows/release-preflight.yml/runs?per_page=50&head_sha=$SHA" > "$RUNNER_TEMP/preflight-runs.json" \
+            || { echo "REFUSED: cannot list release-preflight runs (see the curl error above)"; exit 1; }
           node scripts/deploy/preflight-gate.mjs "$RUNNER_TEMP/preflight-runs.json" "$SHA" 24 || {
             echo "Run release-preflight.yml with --ref <the release branch>, slot=prod, then dispatch this deploy again."
             exit 1
