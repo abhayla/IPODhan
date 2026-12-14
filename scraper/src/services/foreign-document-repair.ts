@@ -120,7 +120,7 @@ const rowsOf = (res: { rows: unknown[] }): Row[] => res.rows as Row[];
 const text = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
 
 /** Every active document whose own receipt prints a CIN that is another IPO's (the guard's rule). */
-export async function findForeignDocuments(db: RereadExecutor): Promise<ForeignDocument[]> {
+export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: SharedBytesPair[]): Promise<ForeignDocument[]> {
   const candidates = rowsOf(
     await db.execute(sql`
       SELECT d.id AS document_id, d.type::text AS doc_type, d.sha256, r.value AS printed_cin,
@@ -147,7 +147,7 @@ export async function findForeignDocuments(db: RereadExecutor): Promise<ForeignD
   }
   // The shared-bytes leg: the same decision the nightly floor's sha256 leg is raised on, made from the stored cover.
   const known = new Set(found.map((f) => f.documentId));
-  for (const p of await findSharedBytesPairs(db)) {
+  for (const p of sharedPairs ?? (await findSharedBytesPairs(db))) {
     if (p.verdict.verdict !== 'FOREIGN' || known.has(p.documentId)) continue;
     found.push({
       documentId: p.documentId, docType: p.docType, sha256: p.sha256, ipo: p.ipo,
@@ -171,7 +171,7 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
       SELECT d.id AS document_id, d.type::text AS doc_type, d.sha256, od.id AS other_document_id,
              i.id AS ipo_id, i.cin, i.slug, i.company_name, to_char(i.open_date, 'YYYY-MM-DD') AS open_date,
              o.id AS o_id, o.cin AS o_cin, o.slug AS o_slug, o.company_name AS o_company_name, to_char(o.open_date, 'YYYY-MM-DD') AS o_open_date,
-             EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id AND r.table_name = 'ipos' AND r.field_name = 'cin' AND r.value IS NOT NULL) AS has_cin_receipt
+             EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL) AS has_cin_receipt
         FROM documents d
         JOIN ipos i ON i.id = d.ipo_id
         JOIN documents od ON od.sha256 = d.sha256 AND od.ipo_id <> d.ipo_id AND od.is_active IS NOT FALSE

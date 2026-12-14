@@ -5,6 +5,8 @@
 // not read as a regression. The decision is scraper/src/services/shared-bytes-owner.ts, run by the tool
 // itself: this module calls the tool's dry run and counts its FOREIGN lines.
 //
+// Needs the same database env as the runner (DATABASE_HOST + password, else DATABASE_URL): it ignores the
+// pool assert-repair-held passes and runs the tool in scraper/ with the inherited environment.
 // Module form: `export default async function(pool)` returning { count, details }.
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';

@@ -12,11 +12,8 @@
  * Everything else is UNDECIDED and is listed, never repaired.
  */
 import { readCins } from './document-identity-binding.js';
-import { coverNamesCompany } from './document-download-verifier.js';
+import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import type { GuardIpo } from './document-other-ipo-guard.js';
-
-/** A name this short folds to a few letters that match any cover: refusing to judge is correct. */
-const MIN_NAME_LETTERS = 10;
 
 export type SharedBytesVerdict =
   | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name'; reason: string }
@@ -26,7 +23,6 @@ const normalizeCin = (cin: string | null | undefined): string | null => {
   const cleaned = (cin ?? '').replace(/\s+/g, '').toUpperCase();
   return /^[A-Z0-9]{21}$/.test(cleaned) ? cleaned : null;
 };
-const nameLetters = (name: string | null | undefined): number => (name ?? '').replace(/[^a-z0-9]/gi, '').length;
 
 /**
  * Is the document stored on `ipo` the other IPO's? `coverText` is the stored text of the first cover
@@ -47,8 +43,8 @@ export function decideSharedBytesOwner(args: { ipo: GuardIpo; other: GuardIpo; c
     return { verdict: 'UNDECIDED', reason: `cover prints ${printed.join(', ')}: ${names(mine) ? 'both IPOs' : 'neither IPO'}` };
   }
 
-  if (nameLetters(ipo.companyName) < MIN_NAME_LETTERS || nameLetters(other.companyName) < MIN_NAME_LETTERS) {
-    return { verdict: 'UNDECIDED', reason: 'no CIN printed and a company name is too short to match a cover by' };
+  if (!coverNameJudgeable(ipo.companyName ?? '') || !coverNameJudgeable(other.companyName ?? '')) {
+    return { verdict: 'UNDECIDED', reason: 'no CIN printed and a company name folds to under 6 letters: a cover cannot be matched by it' };
   }
   const namesOther = coverNamesCompany(cover, other.companyName ?? '');
   const namesThis = coverNamesCompany(cover, ipo.companyName ?? '');

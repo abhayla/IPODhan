@@ -49,11 +49,12 @@ async function main() {
   }
 
   const executor = db as unknown as RereadExecutor;
-  const all = await findForeignDocuments(executor);
+  const sharedPairs = await findSharedBytesPairs(executor);
+  const all = await findForeignDocuments(executor, sharedPairs);
   const found = slugs.length > 0 ? all.filter((d) => slugs.includes(d.ipo.slug ?? '')) : all;
   console.log(`db=${dbName} documents of another IPO: ${all.length}${slugs.length > 0 ? `, selected by --slug: ${found.length}` : ''}`);
   // Pairs of the floor's shared-bytes leg, with the evidence read for each copy. UNDECIDED ones are never repaired.
-  for (const p of await findSharedBytesPairs(executor)) {
+  for (const p of sharedPairs) {
     if (slugs.length > 0 && !slugs.includes(p.ipo.slug ?? '')) continue;
     console.log(
       `SHARED   ${p.ipo.slug} ${p.docType} ${p.documentId} sha=${p.sha256.slice(0, 8)} also on ${p.other.slug} (${p.otherDocumentId}); ` +

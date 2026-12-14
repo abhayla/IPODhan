@@ -41,4 +41,9 @@ describe('decideSharedBytesOwner', () => {
     const tiny: GuardIpo = { ...GLASS, companyName: 'ABC Ltd' };
     expect(decideSharedBytesOwner({ ipo: KANOHAR, other: tiny, coverText: 'ABC Ltd price band' }).verdict).toBe('UNDECIDED');
   });
+  it('UNDECIDED: a name with 10+ raw letters that folds under 6 (Kross Limited) and a cover naming neither company', () => {
+    const kross: GuardIpo = { ...GLASS, companyName: 'Kross Limited' };
+    expect(decideSharedBytesOwner({ ipo: KANOHAR, other: kross, coverText: 'Some Unrelated Company Limited price band advertisement' }).verdict).toBe('UNDECIDED');
+    expect(decideSharedBytesOwner({ ipo: kross, other: KANOHAR, coverText: 'Some Unrelated Company Limited price band advertisement' }).verdict).toBe('UNDECIDED');
+  });
 });
