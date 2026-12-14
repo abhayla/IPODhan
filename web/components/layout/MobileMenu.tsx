@@ -33,7 +33,7 @@ export function MobileMenu() {
 
       {/* Mobile Navigation */}
       {isOpen && (
-        <div className="border-t py-4 md:hidden">
+        <div className="absolute inset-x-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto border-b bg-background px-4 py-4 shadow-lg md:hidden">
           <nav className="flex flex-col space-y-4">
             <Link
               href="/dashboard"
@@ -58,6 +58,30 @@ export function MobileMenu() {
                 onClick={closeMenu}
               >
                 Mainboard IPOs
+              </Link>
+              <Link
+                href="/mainboard-ipos#upcoming"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Upcoming Mainboard IPOs</span>
+              </Link>
+              <Link
+                href="/mainboard-ipos#open"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Open Mainboard IPOs</span>
+              </Link>
+              <Link
+                href="/mainboard-ipos#closed"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Closed Mainboard IPOs</span>
               </Link>
               <Link
                 href="/mainboard-ipo-listings"
@@ -104,6 +128,30 @@ export function MobileMenu() {
                 onClick={closeMenu}
               >
                 SME IPOs
+              </Link>
+              <Link
+                href="/sme-ipos#upcoming"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Upcoming SME IPOs</span>
+              </Link>
+              <Link
+                href="/sme-ipos#open"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Open SME IPOs</span>
+              </Link>
+              <Link
+                href="/sme-ipos#closed"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                onClick={closeMenu}
+              >
+                <Calendar className="h-4 w-4" />
+                <span>Closed SME IPOs</span>
               </Link>
               <Link
                 href="/sme-ipo-listings"

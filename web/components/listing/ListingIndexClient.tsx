@@ -29,7 +29,7 @@ import { DataFreshness } from '@/components/shared/DataFreshness';
 import type { IPO } from '@/lib/db/types';
 import type { ListingGainsMap } from '@/lib/services/listing-gains-service';
 import type { LiveMetricsMap } from '@/lib/services/live-metrics-service';
-import { formatIssueSizeCrores, formatIssueSizeCroresBare } from '@/lib/utils';
+import { formatIssueSizeCroresBare } from '@/lib/utils';
 import { formatIPODate, getAccessibleDate } from '@/lib/utils/date-formatter';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
@@ -39,7 +39,11 @@ import { ListingKpiRibbon, type RibbonCell } from './ListingKpiRibbon';
 
 const PAGE_SIZE = 25;
 
-type TabKey = 'open' | 'upcoming' | 'listed' | 'all';
+type SectionKey = 'upcoming' | 'open' | 'closed' | 'listed';
+
+// A closed IPO waits about three trading days for its listing. Older rows that
+// are still not listed are archive material, not "closed" news.
+const CLOSED_WINDOW_DAYS = 30;
 
 interface ListingIndexClientProps {
   segmentLabel: string; // "Mainboard" | "SME"
@@ -233,12 +237,8 @@ export function ListingIndexClient({
   const router = useRouter();
   const pathname = usePathname();
   const { isAdmin } = useAdminSession();
-  // Default to "All" — the data-dense full table (Screener/Levels.fyi parity) is
-  // the strongest first impression and surfaces the real listing-gain column;
-  // Open/Upcoming are one click away with count badges.
-  const [tab, setTab] = useState<TabKey>('all');
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<{ field: string; order: 'asc' | 'desc' } | null>(null);
+  const [archivePage, setArchivePage] = useState(1);
+  const [sort, setSort] = useState<{ section: SectionKey; field: string; order: 'asc' | 'desc' } | null>(null);
 
   // Sort value for a row+field — resolves the derived columns (gain/sub live
   // in the maps, not on the row) so click-to-sort works on every column.
@@ -263,13 +263,13 @@ export function ListingIndexClient({
     }
   };
 
-  const handleSort = (field: string, order: 'asc' | 'desc') => {
-    setSort({ field, order });
-    setPage(1);
+  const handleSort = (section: SectionKey) => (field: string, order: 'asc' | 'desc') => {
+    setSort({ section, field, order });
+    if (section === 'listed') setArchivePage(1);
   };
 
-  const sortRows = (rows: IPO[]): IPO[] => {
-    if (!sort) return rows;
+  const sortRows = (section: SectionKey, rows: IPO[]): IPO[] => {
+    if (!sort || sort.section !== section) return rows;
     const dir = sort.order === 'asc' ? 1 : -1;
     return [...rows].sort((a, b) => {
       const va = sortValue(a, sort.field);
@@ -283,23 +283,29 @@ export function ListingIndexClient({
     });
   };
 
-  const { openIpos, upcomingIpos, listedIpos } = useMemo(() => {
+  const { openIpos, upcomingIpos, closedIpos, listedIpos } = useMemo(() => {
     const openIpos: IPO[] = [];
     const upcomingIpos: IPO[] = [];
+    const closedIpos: IPO[] = [];
     const listedIpos: IPO[] = [];
+    const cutoff = Date.now() - CLOSED_WINDOW_DAYS * 24 * 60 * 60 * 1000;
     for (const ipo of data) {
       const s = getDisplayStatus(ipo).status;
       if (s === 'open' || s === 'closingSoon') openIpos.push(ipo);
       else if (s === 'upcoming') upcomingIpos.push(ipo);
-      else if (s === 'listed') listedIpos.push(ipo);
+      else if (s === 'closed' && ipo.closeDate && new Date(ipo.closeDate).getTime() >= cutoff) {
+        closedIpos.push(ipo);
+      } else listedIpos.push(ipo); // listed, old closed, withdrawn, postponed, delisted
     }
-    // Recently listed: newest listing first
-    listedIpos.sort((a, b) => {
-      if (!a.listingDate) return 1;
-      if (!b.listingDate) return -1;
-      return new Date(b.listingDate).getTime() - new Date(a.listingDate).getTime();
-    });
-    return { openIpos, upcomingIpos, listedIpos };
+    const byDate = (field: 'openDate' | 'closeDate' | 'listingDate', dir: 1 | -1) => (a: IPO, b: IPO) => {
+      if (!a[field]) return 1;
+      if (!b[field]) return -1;
+      return dir * (new Date(a[field] as string).getTime() - new Date(b[field] as string).getTime());
+    };
+    upcomingIpos.sort(byDate('openDate', 1)); // soonest first
+    closedIpos.sort(byDate('closeDate', -1)); // newest first
+    listedIpos.sort(byDate('listingDate', -1));
+    return { openIpos, upcomingIpos, closedIpos, listedIpos };
   }, [data]);
 
   const gainColumn: ColumnDef<IPO> = {
@@ -334,13 +340,6 @@ export function ListingIndexClient({
     render: (v) => dateCell(v),
   };
 
-  const TABS: { key: TabKey; label: string; rows: IPO[] }[] = [
-    { key: 'open', label: 'Open', rows: openIpos },
-    { key: 'upcoming', label: 'Upcoming', rows: upcomingIpos },
-    { key: 'listed', label: 'Recently listed', rows: listedIpos },
-    { key: 'all', label: 'All', rows: data },
-  ];
-
   // Column ORDER = value-first (R22 #1): the money column the persona came for
   // sits right after Company/Status so it is visible on mobile (where the table
   // scrolls under the pinned Company column) — not buried last off-screen.
@@ -372,51 +371,25 @@ export function ListingIndexClient({
     priceBandCol,
     issueSizeCol,
   ];
-  // 'All' is status-mixed → lead the mobile scroll with Price band, which is
-  // ALWAYS populated (Listing gain is em-dash for every not-yet-listed row, so
-  // leading with it left the first scroll column mostly empty — R34 #1).
-  const allColumns: ColumnDef<IPO>[] = [
+  // Closed, not yet listed: the close date and listing date are the news.
+  const closedColumns: ColumnDef<IPO>[] = [
     companyCol(isAdmin),
     statusCol,
-    priceBandCol,
-    gainColumn,
-    listingDateCol,
-    openCol,
     closeCol,
+    listingDateCol,
+    priceBandCol,
     issueSizeCol,
   ];
 
-  const columnsFor: Record<TabKey, ColumnDef<IPO>[]> = {
-    open: openColumns,
-    upcoming: upcomingColumns,
-    listed: listedColumns,
-    all: allColumns,
-  };
-
-  const active = TABS.find((t) => t.key === tab) ?? TABS[0];
-
-  const handleTab = (key: TabKey) => {
-    setTab(key);
-    setPage(1);
-  };
-
   const handleYearChange = (newYear: string) => {
-    setPage(1);
+    setArchivePage(1);
     const params = new URLSearchParams(window.location.search);
     params.set('year', newYear);
     router.push(`${pathname}?${params.toString()}`);
   };
 
-  const emptyFor: Record<TabKey, string> = {
-    open: `No ${segmentLabel} IPOs are open right now.`,
-    upcoming: `No upcoming ${segmentLabel} IPOs announced yet.`,
-    listed: `No recently listed ${segmentLabel} IPOs for ${initialYear}.`,
-    all: `No ${segmentLabel} IPOs found for ${initialYear}.`,
-  };
-
-  const sortedRows = sortRows(active.rows);
-
   // Richer stat strip (R15 #20): pack 6 honest metrics vs the old 3-card row.
+  const listedCount = listedIpos.filter((i) => getDisplayStatus(i).status === 'listed').length;
   const listedGains = listedIpos
     .map((i) => gainsMap[i.id]?.listingGainPercent)
     .filter((g): g is number => g !== null && g !== undefined);
@@ -433,7 +406,7 @@ export function ListingIndexClient({
     { label: 'Total IPOs', value: allTimeTotal },
     { label: 'Open now', value: openIpos.length },
     { label: 'Upcoming', value: upcomingIpos.length },
-    { label: `Listed ${initialYear}`, value: listedIpos.length },
+    { label: `Listed ${initialYear}`, value: listedCount },
     {
       label: 'Avg listing gain',
       value: avgGain !== null ? `${avgGain >= 0 ? '+' : ''}${avgGain.toFixed(1)}%` : '—',
@@ -448,6 +421,48 @@ export function ListingIndexClient({
     },
   ];
 
+  const sections: {
+    key: SectionKey;
+    label: string;
+    hint: string;
+    empty: string;
+    rows: IPO[];
+    columns: ColumnDef<IPO>[];
+  }[] = [
+    {
+      key: 'upcoming',
+      label: 'Upcoming',
+      hint: 'Announced issues, soonest first.',
+      empty: `No upcoming ${segmentLabel} IPOs announced yet.`,
+      rows: upcomingIpos,
+      columns: upcomingColumns,
+    },
+    {
+      key: 'open',
+      label: 'Open',
+      hint: 'Bidding is on now.',
+      empty: `No ${segmentLabel} IPOs are open right now.`,
+      rows: openIpos,
+      columns: openColumns,
+    },
+    {
+      key: 'closed',
+      label: 'Closed',
+      hint: `Bidding ended in the last ${CLOSED_WINDOW_DAYS} days; awaiting listing.`,
+      empty: `No ${segmentLabel} IPOs are waiting to list.`,
+      rows: closedIpos,
+      columns: closedColumns,
+    },
+    {
+      key: 'listed',
+      label: 'Listed',
+      hint: 'Past issues with listing gains. Withdrawn, postponed and older unlisted issues are shown here too. Pick a year.',
+      empty: `No listed ${segmentLabel} IPOs for ${initialYear}.`,
+      rows: listedIpos,
+      columns: listedColumns,
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <ListingKpiRibbon cells={ribbonCells} />
@@ -456,74 +471,74 @@ export function ListingIndexClient({
         <DataFreshness asOf={asOf} />
       </div>
 
-      {/* Status tabs */}
-      <div
-        role="tablist"
-        aria-label={`${segmentLabel} IPO status`}
-        className="flex flex-wrap gap-1 border-b border-border"
-      >
-        {TABS.map((t) => {
-          const activeTab = t.key === tab;
-          return (
-            <button
-              key={t.key}
-              role="tab"
-              aria-selected={activeTab}
-              onClick={() => handleTab(t.key)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm transition-colors ${
-                activeTab
-                  ? 'border-primary font-semibold text-primary'
-                  : 'border-transparent text-gray-500 hover:text-gray-900'
-              }`}
-            >
-              {t.label}
-              <span className="ml-1.5 text-xs text-gray-400">{t.rows.length}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Year selector (All tab) — outside the table so it shows on mobile too */}
-      {tab === 'all' && (
-        <div className="flex items-center gap-2">
-          <label htmlFor="listing-year" className="text-sm font-medium text-gray-600">
-            Year
-          </label>
-          <select
-            id="listing-year"
-            value={String(initialYear)}
-            onChange={(e) => handleYearChange(e.target.value)}
-            className="h-9 rounded-md border border-border bg-white px-2 text-sm"
+      <nav aria-label={`${segmentLabel} IPO sections`} className="flex flex-wrap gap-2">
+        {sections.map((sec) => (
+          <a
+            key={sec.key}
+            href={`#${sec.key}`}
+            className="inline-flex min-h-[44px] items-center rounded-full border border-border px-4 text-sm text-gray-700 hover:border-primary hover:text-primary"
           >
-            {DEFAULT_IPO_YEARS_EXPORT.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+            {sec.label}
+            <span className="ml-1.5 text-xs text-gray-400">{sec.rows.length}</span>
+          </a>
+        ))}
+      </nav>
 
-      {/* One table system at every breakpoint — on mobile it scrolls
-          horizontally under a sticky company column (Levels/Screener pattern),
-          NOT a stack of label:value cards that drop columns (R19 #1). */}
-      <DataTable
-        key={tab}
-        data={sortedRows}
-        columns={columnsFor[tab]}
-        emptyMessage={emptyFor[tab]}
-        onRowClick={(row) => router.push(`/ipos/${row.slug}`)}
-        onSort={handleSort}
-        currentSort={sort ?? undefined}
-        enablePagination
-        paginationConfig={{
-          pageSize: PAGE_SIZE,
-          currentPage: page,
-          totalRecords: sortedRows.length,
-          onPageChange: setPage,
-        }}
-        keyExtractor={(row) => row.id}
-      />
+      {sections.map((sec) => (
+        <section
+          key={sec.key}
+          id={sec.key}
+          aria-labelledby={`${sec.key}-heading`}
+          className="scroll-mt-24 space-y-3"
+        >
+          <h2 id={`${sec.key}-heading`} className="text-lg font-semibold text-gray-900">
+            {sec.label} {segmentLabel} IPOs
+            <span className="ml-2 text-sm font-normal text-gray-400">{sec.rows.length}</span>
+          </h2>
+          <p className="text-sm text-gray-500">{sec.hint}</p>
+          {sec.key === 'listed' && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="listing-year" className="text-sm font-medium text-gray-600">
+                Year
+              </label>
+              <select
+                id="listing-year"
+                value={String(initialYear)}
+                onChange={(e) => handleYearChange(e.target.value)}
+                className="h-11 rounded-md border border-border bg-white px-2 text-sm"
+              >
+                {DEFAULT_IPO_YEARS_EXPORT.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {/* One table system at every breakpoint: scrolls horizontally under a
+              sticky company column on mobile (R19 #1). */}
+          <DataTable
+            data={sortRows(sec.key, sec.rows)}
+            columns={sec.columns}
+            emptyMessage={sec.empty}
+            onRowClick={(row) => router.push(`/ipos/${row.slug}`)}
+            onSort={handleSort(sec.key)}
+            currentSort={sort && sort.section === sec.key ? sort : undefined}
+            enablePagination={sec.key === 'listed'}
+            paginationConfig={
+              sec.key === 'listed'
+                ? {
+                    pageSize: PAGE_SIZE,
+                    currentPage: archivePage,
+                    totalRecords: sec.rows.length,
+                    onPageChange: setArchivePage,
+                  }
+                : undefined
+            }
+            keyExtractor={(row) => row.id}
+          />
+        </section>
+      ))}
     </div>
   );
 }
