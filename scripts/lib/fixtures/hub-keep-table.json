@@ -1,0 +1,102 @@
+{
+  "todayIst": "2027-01-02",
+  "year": 2027,
+  "rows": [
+    {
+      "name": "in-year upcoming",
+      "status": "UPCOMING",
+      "openDate": "2027-01-05",
+      "closeDate": "2027-01-07",
+      "keep": true,
+      "required": true
+    },
+    {
+      "name": "december closer inside 30 days",
+      "status": "CLOSED",
+      "openDate": "2026-12-24",
+      "closeDate": "2026-12-29",
+      "keep": true,
+      "required": true
+    },
+    {
+      "name": "december open row closing next year",
+      "status": "OPEN",
+      "openDate": "2026-12-30",
+      "closeDate": "2027-01-02",
+      "keep": true,
+      "required": true
+    },
+    {
+      "name": "other-year closed older than 30 days",
+      "status": "CLOSED",
+      "openDate": "2026-11-01",
+      "closeDate": "2026-11-05",
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "other-year stale open never moved on",
+      "status": "OPEN",
+      "openDate": "2026-09-01",
+      "closeDate": "2026-09-04",
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "other-year open with no close date",
+      "status": "OPEN",
+      "openDate": "2026-12-30",
+      "closeDate": null,
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "other-year listed",
+      "status": "LISTED",
+      "openDate": "2026-12-24",
+      "closeDate": "2026-12-29",
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "no open date",
+      "status": "UPCOMING",
+      "openDate": null,
+      "closeDate": "2027-01-10",
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "other-year upcoming, future open, no close date",
+      "status": "UPCOMING",
+      "openDate": "2028-01-10",
+      "closeDate": null,
+      "keep": true,
+      "required": true
+    },
+    {
+      "name": "other-year upcoming, past open, no close date",
+      "status": "UPCOMING",
+      "openDate": "2026-12-31",
+      "closeDate": null,
+      "keep": false,
+      "required": false
+    },
+    {
+      "name": "in-year closed with no close date (stuck, Listed section)",
+      "status": "CLOSED",
+      "openDate": "2027-01-01",
+      "closeDate": null,
+      "keep": true,
+      "required": false
+    },
+    {
+      "name": "in-year closed older than 30 days",
+      "status": "CLOSED",
+      "openDate": "2027-01-01",
+      "closeDate": "2026-12-01",
+      "keep": true,
+      "required": false
+    }
+  ]
+}
