@@ -37,7 +37,7 @@ export function MobileMenu() {
           <nav className="flex flex-col space-y-4">
             <Link
               href="/dashboard"
-              className={`text-sm font-medium transition-colors hover:text-primary ${
+              className={`flex min-h-11 items-center text-sm font-medium transition-colors hover:text-primary ${
                 isActive('/dashboard')
                   ? 'text-foreground'
                   : 'text-muted-foreground'
@@ -50,7 +50,7 @@ export function MobileMenu() {
             <div className="space-y-2">
               <Link
                 href="/mainboard-ipos"
-                className={`text-sm font-medium transition-colors hover:text-primary ${
+                className={`flex min-h-11 items-center text-sm font-medium transition-colors hover:text-primary ${
                   isActive('/mainboard-ipos')
                     ? 'text-foreground'
                     : 'text-muted-foreground'
@@ -85,7 +85,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipo-listings"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <List className="h-4 w-4" />
@@ -93,7 +93,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipo-performance-tracker"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <TrendingUp className="h-4 w-4" />
@@ -101,7 +101,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipo-prospectus"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <FileText className="h-4 w-4" />
@@ -109,7 +109,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/mainboard-ipo-calendar"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -120,7 +120,7 @@ export function MobileMenu() {
             <div className="space-y-2">
               <Link
                 href="/sme-ipos"
-                className={`text-sm font-medium transition-colors hover:text-primary ${
+                className={`flex min-h-11 items-center text-sm font-medium transition-colors hover:text-primary ${
                   isActive('/sme-ipos')
                     ? 'text-foreground'
                     : 'text-muted-foreground'
@@ -155,7 +155,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipo-listings"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <List className="h-4 w-4" />
@@ -163,7 +163,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipo-performance-tracker"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <TrendingUp className="h-4 w-4" />
@@ -171,7 +171,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipo-prospectus"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <FileText className="h-4 w-4" />
@@ -179,7 +179,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/sme-ipo-calendar"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
@@ -191,7 +191,7 @@ export function MobileMenu() {
               <p className="text-sm font-medium text-muted-foreground">Tools</p>
               <Link
                 href="/tools/lot-calculator"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calculator className="h-4 w-4" />
@@ -199,7 +199,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/tools/compare"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Scale className="h-4 w-4" />
@@ -207,7 +207,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/registrars"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Building2 className="h-4 w-4" />
@@ -215,7 +215,7 @@ export function MobileMenu() {
               </Link>
               <Link
                 href="/market-holidays"
-                className="flex items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+                className="flex min-h-11 items-center space-x-2 pl-4 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
                 onClick={closeMenu}
               >
                 <Calendar className="h-4 w-4" />
