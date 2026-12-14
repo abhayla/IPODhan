@@ -210,6 +210,26 @@ export function lotBlankRows(reads) {
 }
 
 /**
+ * E3: the registered office is printed on the cover of every RHP, DRHP and PROSPECTUS, so an IPO that has opened
+ * (not UPCOMING) must carry a company address; a stored PIN code must be six digits starting 1-9 (the reader's rule).
+ * Input rows: { slug, status, companyAddress, companyPincode } from the per-IPO detail read already made.
+ */
+export function issuerAddressRows(reads) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug) continue;
+    if (r.status !== 'UPCOMING' && String(r.companyAddress ?? '').trim() === '') {
+      out.push({ check: 'issuer_address_blank', slug: r.slug, detail: `status ${r.status}, no company address` });
+    }
+    const pin = String(r.companyPincode ?? '').trim();
+    if (pin !== '' && !/^[1-9]\d{5}$/.test(pin)) {
+      out.push({ check: 'issuer_pincode_implausible', slug: r.slug, detail: `pincode "${pin}" is not six digits starting 1-9` });
+    }
+  }
+  return out;
+}
+
+/**
  * Exceptions (B7): a difference the reference gets wrong, backed by evidence, is not a failure. Each entry is
  * { ipo (reference slug), field, site (the site value it excuses), reason, evidence (a document or exchange
  * source, never "Chittorgarh is wrong"), expires (YYYY-MM-DD) }. It excuses ONLY a 'differ' of that field while

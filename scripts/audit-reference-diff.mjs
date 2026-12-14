@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, issuerAddressRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -125,6 +125,7 @@ async function main() {
   const results = [];
   const registrarReads = [];
   const lotReads = [];
+  const addressReads = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
@@ -138,6 +139,7 @@ async function main() {
       details = body.ipoDetails ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
       lotReads.push({ slug: site.slug, status: site.status, lotSize: body.ipo?.lotSize ?? null });
+      addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
     } catch (err) {
       detailError = err.message;
     }
@@ -149,6 +151,8 @@ async function main() {
   invariants.push(...registrarBlankRows(registrarReads));
   // OD-201 (A17): the same for a blank lot size of CLOSED/LISTED rows.
   invariants.push(...lotBlankRows(lotReads));
+  // E3: blank company address of an opened IPO, and a PIN that is not six digits.
+  invariants.push(...issuerAddressRows(addressReads));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
