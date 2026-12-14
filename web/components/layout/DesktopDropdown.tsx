@@ -3,7 +3,12 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import * as Icons from 'lucide-react';
+import { Building2, Calculator, Calendar, FileText, List, Scale, TrendingUp } from 'lucide-react';
+
+// Only the icons the header menus use. `import * as Icons` made the bundler ship the whole
+// lucide-react library (about 370 KB gzipped in the analyzer) in the chunk every page loads.
+// A new menu icon is added here; the type below makes a missing one a compile error.
+const Icons = { Building2, Calculator, Calendar, FileText, List, Scale, TrendingUp };
 
 type IconName = keyof typeof Icons;
 
