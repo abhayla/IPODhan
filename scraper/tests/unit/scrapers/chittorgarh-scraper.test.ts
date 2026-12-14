@@ -161,7 +161,7 @@ describe('chittorgarh-scraper', () => {
     // with a past listing date but an empty close-date column (Chittorgarh's
     // own column, not fabricated per W-116b) read UPCOMING instead of
     // LISTED. The listing check now runs first.
-    it('should determine status as CLOSED (never LISTED, OD-190) when closeDate is missing but listingDate is in the past', async () => {
+    it('A46-W6: a missing closeDate with a past website listingDate is OPEN (open date arrived), never CLOSED or LISTED', async () => {
       const pastListing = new Date();
       pastListing.setDate(pastListing.getDate() - 30);
 
@@ -179,7 +179,7 @@ describe('chittorgarh-scraper', () => {
 
       expect(result.ipos).toHaveLength(1);
       expect(result.ipos[0].closeDate).toBeUndefined();
-      expect(result.ipos[0].status).toBe('CLOSED');
+      expect(result.ipos[0].status).toBe('OPEN');
     });
 
     it('should identify SME segment when "Listing at" mentions SME', async () => {

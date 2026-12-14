@@ -321,24 +321,12 @@ function determineStatus(
   listingDate: string
 ): 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED' {
   const now = new Date();
-  const listing = listingDate ? new Date(listingDate) : null;
 
-  // W-116b (review round 1): the listing check only needs listingDate, so it
-  // MUST run before the openDate/closeDate guard below - a row can have a
-  // past listing date and STILL be missing its close date (Chittorgarh's own
-  // close-date column is sometimes empty), and that must read LISTED, not
-  // UPCOMING. Checking this first means a missing close date never hides a
-  // status that is derivable from listingDate alone (this function does not
-  // read allotment dates at all).
-  // OD-190: a listing date Chittorgarh prints is tentative; LISTED comes only from the status updater, on
-  // an exchange-confirmed date or a listing price. A passed date therefore reads CLOSED here.
-  if (listing && now > listing) {
-    return 'CLOSED';
-  }
-
-  // OPEN/CLOSED both need a real open AND close date - if either is absent,
-  // there's nothing more to derive than UPCOMING.
-  if (!openDate || !closeDate) return 'UPCOMING';
+  // A46-W6: a listing date Chittorgarh prints is tentative (OD-190), so it never decides a status here. Only a close
+  // date that has passed reads CLOSED. A row with an open date that has arrived and no close date yet is OPEN, never
+  // CLOSED and never UPCOMING; the web status updater alone moves it on and is the only writer of LISTED.
+  if (!openDate) return 'UPCOMING';
+  if (!closeDate) return now >= new Date(openDate) ? 'OPEN' : 'UPCOMING';
 
   const open = new Date(openDate);
   const close = new Date(closeDate);
