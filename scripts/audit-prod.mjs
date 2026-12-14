@@ -27,6 +27,7 @@ import {
 import { bisectDefaultParameter, buildSample } from './lib/cache-poison-bisect.mjs';
 import { listingPriceCoverage } from './lib/listing-price-coverage.mjs';
 import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
+import { FIRST_HTML_ROUTES, firstHtmlPendingHit } from './lib/first-html-boundaries.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -222,6 +223,14 @@ async function run() {
       hasRealContent && !isChromeOnly,
       hasRealContent ? 'real content marker found' : `no match for ${marker} — chrome-only=${isChromeOnly}`
     );
+  }
+
+  // 1c. First-HTML class (A30 /history, A37 the other list pages): a page that sends a skeleton
+  // fallback first and its real content later in a hidden chunk shows crawlers placeholders.
+  for (const route of FIRST_HTML_ROUTES) {
+    const { text } = await get(route);
+    const hit = firstHtmlPendingHit(text);
+    record(`first_html: ${route} ships content, not a skeleton`, hit === null, hit || 'no pending boundary');
   }
 
   // 2. Internal test pages are gated (#11)

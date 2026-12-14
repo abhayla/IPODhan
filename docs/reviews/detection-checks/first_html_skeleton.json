@@ -1,0 +1,11 @@
+{
+  "id": "first_html_skeleton",
+  "findingClass": "A public list page whose first HTML carries a skeleton fallback (a pending Suspense boundary, or a bare \"Loading...\" div) and its real content later in a hidden chunk, so a reader or crawler that does not run scripts sees placeholders (A30 /history, A37 the other list pages).",
+  "round7Findings": [],
+  "failThreshold": "Static half (CI, every PR): web/tests/unit/app/list-pages-first-html.test.ts FAILs when a listed page contains <Suspense>, any public route has a loading.tsx, or AsyncErrorBoundary adds a Suspense. Live half (audit-prod.mjs, after every deploy): FAIL per route in scripts/lib/first-html-boundaries.mjs when its first HTML holds one or more '<!--$?-->' pending boundaries or a Loading... div; names the route and the count.",
+  "severity": "P2",
+  "unverifiableWhen": "The route answers a non-200 (the route check reports that); the static half still covers the code.",
+  "note": "Implemented as record('first_html: <route> ...') in scripts/audit-prod.mjs with the predicate in scripts/lib/first-html-boundaries.mjs (self-tested by scripts/tests/first-html-boundaries.test.mjs, wired in pr-gate.yml). HTTP-only, not in scripts/audit-detection-floor.mjs, so it is listed here and not counted as floor coverage.",
+  "owner": "A37 list pages first HTML",
+  "section": "notCoveredByThisManifest"
+}
