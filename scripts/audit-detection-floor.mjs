@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -869,6 +869,25 @@ async function checkD_toolAdminStamps() {
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
+// A31: bank-role intermediary names joined by the advertisement reader.
+async function checkD_intermediaryBankNames() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, m.role::text AS role, m.name
+       FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id
+      WHERE m.role IN ('SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkIntermediaryBankName(r);
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) ${v}`);
+      notify('d_intermediary_bank_names', 'P3', r.id, `joined bank name: ${r.company_name}`, v);
+    }
+  }
+  record('d_intermediary_bank_names', 'no sponsor, escrow or public-issue bank name holds a label or a separator glyph (A31)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
 // A35: a BOOK_BUILDING issue whose stored band has floor equal to cap. Names each IPO (signal-ownership.md R1).
 async function checkD_bookBuiltBandCollapsed() {
   const rows = await q(
@@ -922,6 +941,34 @@ async function checkT_bseSubscriptionIstShift() {
   }
   record('t_source_local_time_shift', 'no BSE_ONLY subscription row is stamped exactly 17:00:00 (the IST-parsed-as-UTC shift signature)',
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
+}
+
+// d_lone_leg_exceeds_total (A16, F-51 "arithmetically impossible"): with one of fresh_issue and ofs_issue
+// missing, the stored leg can still not be larger than the whole issue. Rows with issue_size 0 or null are
+// skipped (no base to compare, W2: a wrong-low issue size is a separate class, #728). The persister gate
+// (reconcileFreshAndOfs lone-leg rule) stops new ones; this finds the stored ones and any new write path.
+async function checkD_loneLegExceedsTotal() {
+  const rows = await q(
+    `SELECT i.slug, i.company_name AS "companyName", i.issue_size::numeric AS "issueSize",
+            d.fresh_issue::numeric AS "freshIssue", d.ofs_issue::numeric AS "ofsIssue"
+       FROM ipo_details d
+       JOIN ipos i ON i.id = d.ipo_id
+      WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+        AND ((d.fresh_issue IS NULL AND d.ofs_issue > i.issue_size * 1.005)
+          OR (d.ofs_issue IS NULL AND d.fresh_issue > i.issue_size * 1.005))
+      ORDER BY i.slug`
+  );
+  for (const r of rows) {
+    const leg = r.ofsIssue !== null ? `ofs_issue ${r.ofsIssue}` : `fresh_issue ${r.freshIssue}`;
+    notify(
+      'd_lone_leg_exceeds_total', 'P2', r.slug,
+      `a lone fresh/OFS leg is larger than the whole issue: ${r.companyName}`,
+      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair tool follows in A16 PR 2)`
+    );
+  }
+  record('d_lone_leg_exceeds_total', 'no ipo_details row holds a lone fresh or OFS leg larger than ipos.issue_size x 1.005',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
@@ -4385,6 +4432,7 @@ async function main() {
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
+  await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
@@ -4453,6 +4501,7 @@ async function main() {
   await runCheck(checkS_corpusShape, ['corpus_shape']);
   await runCheck(checkT_bseSubscriptionIstShift, ['t_source_local_time_shift']);
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
+  await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

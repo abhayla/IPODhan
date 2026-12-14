@@ -928,15 +928,26 @@ ISSUE_BANK_RXS = [
 def _bank_names(blob):
     """The banks named after one "<ROLE> BANK(s):" label.
 
-    The advertisement prints these labels several to a line, separated by "|",
-    and ends each list with a full stop, so the value runs only to the first
-    "|" or "." — reading to end-of-line would swallow the NEXT role's banks.
+    The advertisement prints these labels several to a line, separated by "|"
+    or a bullet, and ends each list with a full stop, so the value runs only to
+    the first "|", ".", or symbol glyph (A31: prod stored "Axis Bank Limited
+    \u2022 Sponsor Banks : HDFC Bank Limited" as ONE name, with U+2022) - reading to
+    end-of-line would swallow the NEXT role's banks. Any character that is not a
+    letter, digit, space or one of & ( ) , ' / - ends the value, so the next
+    layout's separator glyph is covered too.
+    A name that still holds a ":" carries ANOTHER label ("Refund Bank : Kotak
+    ..."): it belongs to a role this function was not asked for, so it is dropped
+    rather than filed under the wrong role (the refund bank has no role).
     Two banks in one role are joined by "and" (never a comma inside a name).
     """
-    value = re.split(r"[|.]", blob, maxsplit=1)[0]
+    value = re.split(r"[^\w\s&(),'/:\-]", blob, maxsplit=1)[0]
     out = []
     for piece in re.split(r"\s+and\s+|[;,]", value, flags=re.I):
         name = piece.strip()
+        if ":" in name:
+            # signal-ownership R6: a dropped piece is named, never silent
+            sys.stderr.write("issue_banks: dropped a piece holding another label: %r\n" % name)
+            continue
         if len(name) > 3 and _NAME_START_RX.match(name):
             out.append(name)
     return out

@@ -196,6 +196,14 @@
       "owner": "item 23 (#1289)"
     },
     {
+      "id": "d_intermediary_bank_names",
+      "findingClass": "a price band advertisement reader joins several bank roles into one ipo_intermediaries name (A31, prod 8 rows on 6 IPOs)",
+      "round7Findings": [],
+      "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -",
+      "severity": "P3",
+      "unverifiableWhen": "never - always runs against ipo_intermediaries"
+    },
+    {
       "id": "d_ipos_doc_lineage_document_id",
       "findingClass": "an ipos provenance row written from a filing document (field_sources.source = 'DRHP', the source every filing doc type writes) whose data_lineage names no document (no documentId). The filing path passed its lineage to every child table and ipo_details but not to upsertIPO, so every DRHP-source ipos row it wrote was anonymous (#993; staging 2026-09-25: 331 of 331 rows, 58 IPOs) and the item 6 DOC fetcher credited whichever COMPLETED document it found first instead of the one that wrote the value.",
       "round7Findings": [],
@@ -219,6 +227,19 @@
       "failThreshold": "any visible ipos row with status UPCOMING or OPEN, a listing_date on or before today (IST) and not before its open_date",
       "severity": "P2",
       "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
+      "id": "d_lone_leg_exceeds_total",
+      "findingClass": "a lone fresh or OFS leg stored larger than the whole issue (OCR read of a price band advert written as OFS with no check; Adroit 152.09 Cr vs issue 150.71 Cr)",
+      "round7Findings": [],
+      "failThreshold": "any ipo_details row with exactly one of fresh_issue and ofs_issue set and that leg > ipos.issue_size x 1.005 (issue_size > 0)",
+      "severity": "P2",
+      "unverifiableWhen": "never; always runs against ipo_details and ipos",
+      "spec_ref": [
+        "F-51",
+        "item 13"
+      ],
+      "note": "A16. Does not see an OCR lone leg below the total (Travelstack): that needs the OD-97(b) decision; reference-diff-guard ofsIssueCr differ is the check for that remainder."
     },
     {
       "id": "d_lot_band_window",

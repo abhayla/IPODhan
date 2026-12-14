@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2942,4 +2942,11 @@ test('d_tool_admin_stamps: only the stuck-closed tool stamp on an unclaimed fiel
   assert.equal(checkToolAdminStamp({ ...base, updatedBy: 'abhay' }), null);
   assert.equal(checkToolAdminStamp({ ...base, toolAuditMs: [] }), null);
   assert.equal(checkToolAdminStamp({ ...base, humanEditedFields: ['issue_size'] }), null);
+});
+
+test('d_intermediary_bank_names: a bank name with a label or a bullet fails; a clean name and non-bank roles pass', () => {
+  assert.match(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name: 'Axis Bank Limited \u2022 Sponsor Banks : HDFC Bank Limited' }), /":"/);
+  assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'HDFC Bank Limited \u25a0 X' }), /separator/);
+  assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name: "Mahindra & Mahindra Bank (India) Ltd, Mumbai" }), null);
+  assert.equal(checkIntermediaryBankName({ role: 'BRLM', name: 'A : B' }), null);
 });

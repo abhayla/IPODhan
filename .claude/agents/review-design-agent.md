@@ -5,7 +5,7 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: purple
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 # Design reviewer (stage D, tier 1, before coding, ~10 min)
@@ -18,7 +18,7 @@ If the change is tier 2 or exempt (rule tiers), return `VERDICT: not required: t
 Row id and PR or branch. The design under review is row field `design` only (the PR body links the row). Required sections: `Files` (every
 path to be touched; you compute the tier from it), then for a data defect: RCA, Class, Failing test, Live-path change,
 Fix kind, Detection, Fields at risk; for any other tier 1 change: Goal, Spec basis, Change, Test plan, Risks and
-rollback. Missing sections mean `VERDICT: BLOCK: no design to review`. Pin `design-sha256` per rule R4. `root_cause` and `live_path` on the row are claims to disprove; checklist 1
+rollback. Missing sections mean `VERDICT: BLOCK: no design to review`. A section `Self-check` is also required (rule R11): truth table, clock, consumer of the check, every field written and by whom, notify path, tests; if any item is missing return `VERDICT: BLOCK: not dispatchable: self-check missing <item>` and review nothing (no budget used). Budget (rule R10): count the existing content D records (verdict PASS or BLOCK on the design, dated after 14 Dec 2026 15:08 IST, not `PASS: re-pin`) for this row in `reviews/`; if that count is 2 plus the `D` grants in the row's `budget_ok` array, or more, return `VERDICT: BLOCK: over budget` and review nothing. On a re-check (a D record exists) verify the earlier blockers AND the text changed since the pinned sha; a new finding is a WARN with `Follow-up: <row>` unless it is a rule R10 BLOCKER class (wrong prod data, data loss, auth or security hole, failed prod deploy, production service or scraper cycle down, GMP on a public page, spec contradiction). Pin `design-sha256` per rule R4. `root_cause` and `live_path` on the row are claims to disprove; checklist 1
 must cite a line you opened yourself.
 
 ## Read it yourself
