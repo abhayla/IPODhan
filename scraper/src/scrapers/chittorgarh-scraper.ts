@@ -63,6 +63,8 @@ export function report82YearsFor(now: Date): number[] {
 
 /** A past year pages 5 rows at a time, newest first (measured on 2025, 2026-12-13). */
 const REPORT82_PRIOR_YEAR_MAX_PAGES = 40;
+/** A wide lookback (the reconcile's 420 days) can need most of a year: 5 rows a page. */
+const REPORT82_PRIOR_YEAR_WIDE_MAX_PAGES = 100;
 /** How far back the prior-year walk goes: an issue this old has listed and settled. */
 const REPORT82_PRIOR_YEAR_LOOKBACK_DAYS = 120;
 /** Pause between prior-year pages: up to 40 calls to a third party must not arrive as a burst. */
@@ -416,13 +418,14 @@ const priorYearWalks = new Map<string, Promise<ChittorgarhAPIRecord[]>>();
  * A prior year's rows, newest first, back to the lookback. Each page gets its own short
  * retry; a page that answers with an `error` throws, so a short read is never silent.
  */
-async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report82PageFetcher): Promise<ChittorgarhAPIRecord[]> {
-  const cutoff = new Date(now.getTime() - REPORT82_PRIOR_YEAR_LOOKBACK_DAYS * 86400000).toISOString().slice(0, 10);
+async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report82PageFetcher, lookbackDays: number = REPORT82_PRIOR_YEAR_LOOKBACK_DAYS): Promise<ChittorgarhAPIRecord[]> {
+  const cutoff = new Date(now.getTime() - lookbackDays * 86400000).toISOString().slice(0, 10);
   const rows: ChittorgarhAPIRecord[] = [];
   const seen = new Set<string>();
   let stop = 'page ceiling';
   let page = 1;
-  for (; page <= REPORT82_PRIOR_YEAR_MAX_PAGES; page++) {
+  const maxPages = lookbackDays === REPORT82_PRIOR_YEAR_LOOKBACK_DAYS ? REPORT82_PRIOR_YEAR_MAX_PAGES : REPORT82_PRIOR_YEAR_WIDE_MAX_PAGES;
+  for (; page <= maxPages; page++) {
     const data = await retryWithExponentialBackoff(async () => {
       const d = await fetchPage(page, REPORT82_PAGE_SIZE, 'all', year);
       if ((d as { error?: unknown }).error) {
@@ -444,7 +447,10 @@ async function walkReport82PriorYear(year: number, now: Date, fetchPage: Report8
     if (dated > 0 && recent === 0) { stop = 'older than lookback'; break; }
     await new Promise(resolve => setTimeout(resolve, REPORT82_PRIOR_YEAR_PAGE_GAP_MS));
   }
-  logger.info({ year, pagesRead: Math.min(page, REPORT82_PRIOR_YEAR_MAX_PAGES), rows: rows.length, stop, cutoff },
+  if (stop === 'page ceiling' && lookbackDays !== REPORT82_PRIOR_YEAR_LOOKBACK_DAYS) {
+    throw new Error(`report 82 ${year}: page ceiling ${maxPages} reached before the ${lookbackDays}-day cutoff ${cutoff}; the list is short`);
+  }
+  logger.info({ year, pagesRead: Math.min(page, maxPages), rows: rows.length, stop, cutoff },
     'Chittorgarh report 82: prior-year walk finished');
   return rows;
 }
@@ -459,11 +465,24 @@ const report82RowKey = (r: ChittorgarhAPIRecord): string =>
  * returned as it is, so callers fail on it exactly as before. A failed prior-year read
  * keeps the current year's rows and is logged at error level with its cause.
  */
+export interface Report82ReadOptions {
+  /** Read back this many days, whatever the month: every calendar year the window touches is read (the closed-row reconcile). */
+  lookbackDays?: number;
+}
+
 export async function fetchReport82Merged(
   now: Date = new Date(),
-  fetchPage: Report82PageFetcher = fetchChittorgarhAPI
+  fetchPage: Report82PageFetcher = fetchChittorgarhAPI,
+  opts: Report82ReadOptions = {}
 ): Promise<ChittorgarhAPIResponse> {
-  const [currentYear, ...priorYears] = report82YearsFor(now);
+  const lookbackDays = opts.lookbackDays;
+  const [currentYear, ...defaultPrior] = report82YearsFor(now);
+  let priorYears = defaultPrior;
+  if (lookbackDays) {
+    const firstYear = new Date(now.getTime() + 5.5 * 3600000 - lookbackDays * 86400000).getUTCFullYear();
+    priorYears = [];
+    for (let y = currentYear - 1; y >= firstYear; y--) priorYears.push(y);
+  }
   const head = await fetchPage(1, REPORT82_PAGE_SIZE, 'all', currentYear);
   if (priorYears.length === 0 || (head as { error?: unknown }).error) return head;
 
@@ -480,12 +499,12 @@ export async function fetchReport82Merged(
     try {
       let walk: Promise<ChittorgarhAPIRecord[]>;
       if (fetchPage === fetchChittorgarhAPI) {
-        const cacheKey = `${year}|${istDay}`;
-        walk = priorYearWalks.get(cacheKey) ?? walkReport82PriorYear(year, now, fetchPage);
+        const cacheKey = `${year}|${istDay}|${lookbackDays ?? 'default'}`;
+        walk = priorYearWalks.get(cacheKey) ?? walkReport82PriorYear(year, now, fetchPage, lookbackDays);
         priorYearWalks.set(cacheKey, walk);
         walk.catch(() => priorYearWalks.delete(cacheKey));
       } else {
-        walk = walkReport82PriorYear(year, now, fetchPage);
+        walk = walkReport82PriorYear(year, now, fetchPage, lookbackDays);
       }
       (await walk).forEach(take);
     } catch (err) {
@@ -503,7 +522,7 @@ export async function fetchReport82Merged(
  * Scrape IPO data from Chittorgarh API
  * GMP is never collected (OD-172); the row schema carries no GMP field.
  */
-export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult> {
+export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}): Promise<ChittorgarhScraperResult> {
   const result: ChittorgarhScraperResult = {
     ipos: [],
     errors: []
@@ -515,7 +534,7 @@ export async function scrapeChittorgarhIPOs(): Promise<ChittorgarhScraperResult>
     // Fetch with retry. The page size is REPORT82_PAGE_SIZE and nothing else works
     // - see its comment; any other value returns 200 with zero rows.
     const apiData = await retryWithExponentialBackoff(
-      () => fetchReport82Merged(),
+      () => fetchReport82Merged(new Date(), fetchChittorgarhAPI, readOpts),
       3,
       1000
     );

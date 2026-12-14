@@ -92,6 +92,40 @@ describe('fetchReport82Merged', () => {
     expect((out as { priorYearsFailed?: number[] }).priorYearsFailed).toEqual([2026]);
   });
 
+  it('with a lookback in December it reads the prior year back to the cutoff and merges both', async () => {
+    const { calls, fetchPage } = fakeReport({
+      2026: [[row('cur', '2026-12-10')]],
+      2025: [[row('nov', '2025-11-20'), row('dec', '2025-12-17')], [row('too-old', '2025-06-01')], [row('never', '2025-05-01')]],
+    });
+    const out = await fetchReport82Merged(new Date('2026-12-14T10:00:00Z'), fetchPage, { lookbackDays: 420 });
+    const slugs = (out.reportTableData as unknown as Row[]).map(r => r['~URLRewrite_Folder_Name']);
+    expect(slugs).toEqual(['cur', 'nov', 'dec', 'too-old']);
+    expect(calls.some(c => c.year === 2025)).toBe(true);
+  });
+
+  it('a wide lookback that hits the page ceiling is a failed prior-year read, never a silent short list', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const fetchPage = async (_p: number, _n: number, _c: string, year: number) =>
+        (year === 2026
+          ? { msg: 1, reportTableData: [row('cur', '2026-12-10')] }
+          : { msg: 1, reportTableData: [row(`r${n++}`, '2025-12-20')] }) as never;
+      const pending = fetchReport82Merged(new Date('2026-12-14T10:00:00Z'), fetchPage, { lookbackDays: 420 });
+      await vi.advanceTimersByTimeAsync(60000);
+      const out = await pending;
+      expect((out as { priorYearsFailed?: number[] }).priorYearsFailed).toEqual([2025]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('without a lookback December reads the current year only', async () => {
+    const { calls, fetchPage } = fakeReport({ 2026: [[row('cur', '2026-12-10')]] });
+    await fetchReport82Merged(new Date('2026-12-14T10:00:00Z'), fetchPage);
+    expect(calls.every(c => c.year === 2026)).toBe(true);
+  });
+
   it('names no failed year when every read worked', async () => {
     const { fetchPage } = fakeReport({ 2027: [[row('n', '2027-01-04')]], 2026: [[row('o', '2026-12-30')], []] });
     const out = await fetchReport82Merged(new Date('2027-01-06T10:00:00Z'), fetchPage);

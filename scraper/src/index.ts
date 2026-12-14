@@ -19,7 +19,7 @@ import {
   REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
-import { runClosedRowReconcile } from './scheduler/closed-row-reconcile.js';
+import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
@@ -1176,8 +1176,8 @@ async function runDueStepCycle(
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
-        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml,
-          createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds }) : undefined,
+        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml,
+          createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds, reportLookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
       // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.

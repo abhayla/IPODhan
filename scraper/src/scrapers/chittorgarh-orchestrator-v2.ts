@@ -64,6 +64,13 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
   private validationPipeline: DataValidationPipeline;
   /** When set, only records of these Chittorgarh page ids are processed (the create-missing run: exactly the pages the reconcile named). */
   private onlyPageIds?: Set<string>;
+  private readLookbackDays?: number;
+
+  /** Read report 82 this many days back, across the year line (the create-missing run). */
+  public readBack(days: number): this {
+    this.readLookbackDays = days;
+    return this;
+  }
 
   public restrictToPageIds(ids: readonly string[]): this {
     this.onlyPageIds = new Set(ids);
@@ -87,7 +94,7 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
    * Scrape IPO data from Chittorgarh
    */
   protected async scrapeData(): Promise<ScrapedData<any, never>> {
-    const scraped = await scrapeChittorgarhIPOs();
+    const scraped = await scrapeChittorgarhIPOs({ lookbackDays: this.readLookbackDays });
     const errors = scraped.errors;
     const ipos = this.onlyPageIds ? recordsOfPages(scraped.ipos, this.onlyPageIds) : scraped.ipos;
 
@@ -236,12 +243,13 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
  * Run Chittorgarh scraper with protection checks
  */
 export async function runChittorgarhScraper(
-  opts: { allowedStatuses?: readonly string[]; createMissingStatuses?: readonly string[]; onlyPageIds?: readonly string[] } = {}
+  opts: { allowedStatuses?: readonly string[]; createMissingStatuses?: readonly string[]; onlyPageIds?: readonly string[]; reportLookbackDays?: number } = {}
 ): Promise<ChittorgarhScraperResult> {
   const orchestrator = new ChittorgarhScraperOrchestratorV2();
   if (opts.allowedStatuses) orchestrator.restrictToStatuses(opts.allowedStatuses);
   if (opts.createMissingStatuses) orchestrator.allowCreatingStatuses(opts.createMissingStatuses);
   if (opts.onlyPageIds) orchestrator.restrictToPageIds(opts.onlyPageIds);
+  if (opts.reportLookbackDays) orchestrator.readBack(opts.reportLookbackDays);
   const baseResult = await orchestrator.run();
   return {
     ...baseResult,

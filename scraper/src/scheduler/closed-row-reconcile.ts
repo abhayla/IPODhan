@@ -22,6 +22,8 @@ import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } 
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
 export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
+/** How far back the reconcile reads report 82, across the year line: wider than the 400-day reference comparison. */
+export const CLOSED_ROW_RECONCILE_LOOKBACK_DAYS = 420;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
 const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
