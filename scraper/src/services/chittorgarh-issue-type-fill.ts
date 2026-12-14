@@ -192,8 +192,6 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
-    attemptedIds.add(ipoId);
-
     // A name match is not an identity match. When BOTH sides carry an open date
     // and they disagree, this is a different issue of the same company - a
     // refile, or an older issue whose name folds identically. Refuse rather than
@@ -218,6 +216,8 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
+    // Marked attempted only once identity holds: a refused blank-date row must not shadow a dated row of the same IPO.
+    attemptedIds.add(ipoId);
 
     // ADMIN PROTECTION, checked before any write. An admin lock makes
     // issue_type NULL and therefore makes the NULL guard USELESS as a defence.
@@ -256,7 +256,7 @@ export async function fillIssueTypesFromReport(
       // already been counted as `filled`. Counting it as `failed` too would
       // break the identity the summary implies -
       // candidates == unmatched + reportAmbiguous + duplicateResolved +
-      // dateMismatch + blockedByAdmin + failed + filled + alreadySet -
+      // dateMismatch + dateUnknown + blockedByAdmin + failed + filled + alreadySet -
       // and would fail the cycle step for a row that WAS written. Round 2
       // caught this; it is logged distinctly instead.
       if (wrote_) {

@@ -100,7 +100,6 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     if (!ipoId || !key) { s.unmatched++; continue; }
     s.matched++;
     if (handled.has(ipoId)) { s.reportAmbiguous++; continue; }
-    handled.add(ipoId);
 
     // A name match is not an identity match: a refile of the same company has another open date.
     const storedOpen = openDates.get(ipoId) ?? null;
@@ -118,6 +117,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
         'fresh/OFS fill: open date blank on one side of a name match - refusing, identity unproven (B10)');
       continue;
     }
+    handled.add(ipoId);
 
     const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
     let written = { fresh: false, ofs: false };

@@ -201,7 +201,7 @@ describe('guards a Tier A review found missing', () => {
 
   it('counts a report row with no readable date, so a source format change is visible', async () => {
     // If the source stops emitting ISO dates, openDate becomes null for every
-    // row, the temporal check fails open by design, and without this counter the
+    // row, the check refuses every row (B10) and without this counter the
     // summary would look identical to a healthy run.
     const d = deps();
     const s = await fillIssueTypesFromReport(
@@ -225,6 +225,17 @@ describe('guards a Tier A review found missing', () => {
     const d = deps({ storedOpenDate: vi.fn(async () => '2026-09-18') });
     const s = await fillIssueTypesFromReport([pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18')], d);
     expect(s.filled).toBe(1);
+  });
+
+  it('B10: a refused blank-date report row does not shadow a dated row of the same IPO', async () => {
+    const d = deps();
+    const s = await fillIssueTypesFromReport(
+      [pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null), pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18')],
+      d
+    );
+    expect(s.dateUnknown).toBe(1);
+    expect(s.filled).toBe(1);
+    expect(s.duplicateResolved).toBe(0);
   });
 
   it('B10: a MISSING date on either side REFUSES and is counted, nothing is written', async () => {
