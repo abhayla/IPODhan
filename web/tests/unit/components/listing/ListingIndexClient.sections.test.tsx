@@ -87,4 +87,13 @@ describe('ListingIndexClient sections', () => {
     expect(within(nav).getByRole('link', { name: /Upcoming\s*2/ })).toHaveAttribute('href', '#upcoming');
     expect(within(nav).getByRole('link', { name: /Closed\s*1/ })).toHaveAttribute('href', '#closed');
   });
+
+  it('the Year select offers the selected year even when it is later than the process start year (1 Jan IST)', () => {
+    const { container } = render(
+      <ListingIndexClient segmentLabel="Mainboard" data={data} allTimeTotal={6} gainsMap={{}} liveMetricsMap={{}} initialYear={2030} asOf={new Date().toISOString()} />
+    );
+    const select = container.querySelector('select#listing-year') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toContain('2030');
+    expect(select.value).toBe('2030');
+  });
 });
