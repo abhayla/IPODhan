@@ -2,7 +2,7 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.5.0" (owner, 2026-12-14 15:08 IST: review budget, pre-dispatch self-check, append path for verdicts) (1.4.0 owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.6.0" (owner, 2026-12-14 15:28 IST: the coordinator (owner) decides rule approvals, waivers and second grants) (1.5.0 owner, 2026-12-14 15:08 IST: review budget, pre-dispatch self-check, append path for verdicts) (1.4.0 owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
@@ -41,7 +41,7 @@ edits. A path in two lists takes the higher tier. **Exempt (no D, no P):** chang
 `Review tier: 1 | 2 | exempt`; before coding, the design lists the files it will touch and any tier 1 path means D runs
 first. P recomputes the tier from the real file list; tier 1 paths with no D PASS on the row means BLOCK and D runs on
 the plan plus the diff; a missing `Review tier:` line is a FAIL. A change to `.claude/agents/review-*`, this rule or
-`.claude/hooks/**` needs D, P and Abhay's approval on the PR.
+`.claude/hooks/**` needs D, P and the coordinator's (owner's) approval on the PR.
 
 ## R1 - Dispatch with identifiers only
 Start a reviewer with the tracker row id plus the PR number, candidate sha or release sha, and
@@ -79,13 +79,15 @@ one staging cycle on the new sha is required.
 
 ## R5 - Findings are fixed or waived, never ignored
 Each BLOCKER is fixed and the reviewer re-run on the new sha, or waived with
-`WAIVED: <finding id> <reason> Abhay <message id or IST time of his words>`. Only Abhay waives a BLOCKER. The
-coordinator may waive a WARN, never on work it authored or dispatched. A waiver without the reference is void. The
+`WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator (owner) waives a BLOCKER or a WARN;
+the author thread never waives a finding on its own work. A waiver without the reference is void. Abhay delegated
+these decisions to the coordinator as technical product manager (his words 14 Dec 2026 09:57Z, decision card 09:58Z);
+he keeps only the never-items of the project instructions. The
 morning red-team lists every waiver of the last 24 h by id.
 
 ## R6 - Applies to PRs opened after this rule merges
 PRs opened before it are listed by S1 as `UNREVIEWED: <PR> <reason>`, get S1's per-item lines 2-7 in full, and stay
-IN only with Abhay's word on the row. S1 confirms an exempt PR's paths and lists it `EXEMPT: <PR>`.
+IN only with the coordinator's (owner's) word on the row. S1 confirms an exempt PR's paths and lists it `EXEMPT: <PR>`.
 
 ## R7 - Three-day test with a daily scorecard (owner, 2026-12-14 09:30 IST; first report Thu 17 Dec)
 The log records of R3 are the data. `real` per finding: the re-run on the new sha (R5) sets `yes` when the diff or
@@ -114,8 +116,8 @@ deploy, take a production service down or stop the scraper cycle, put GMP on a p
 spec: that stays a BLOCKER. A round beyond the budget needs a grant in the row's array field `budget_ok`, one element per
 extra round: `BUDGET-OK: <D|P> <row or PR#> <reason> coordinator <IST time>`; the allowed content records for a stage
 are 2 plus the grants naming that stage (and that PR for P). A grant beyond the first on the same row and stage must
-also carry `Abhay <message id or IST time>`. Without one the reviewer returns `VERDICT: BLOCK: over budget` and does not
-review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every `budget_ok` grant of the
+also carry `coordinator (owner) approval <IST time>`. Without one the reviewer returns `VERDICT: BLOCK: over budget` and does not
+review. Only the coordinator (owner) waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every `budget_ok` grant of the
 last 24 h with its reason, (b) every row or PR whose content records of one stage exceed 2 plus its grants, and (c)
 every demoted WARN whose follow-up row does not exist, per thread.
 
@@ -154,6 +156,6 @@ the exemption state is unknown. The step exists only on release branches cut aft
 - MUST run D (tier 1) and P (all non-exempt) before ready; MUST run S1 and S2 for every prod release.
 - MUST dispatch reviewers with identifiers only, never the author's conclusion.
 - MUST NOT count a review with a blank or bare answer, a missing sha, or a verdict written by the author.
-- MUST write a log record for every review (R3); MUST fix or waive (by Abhay, for BLOCKERs) every finding.
+- MUST write a log record for every review (R3); MUST fix or waive (by the coordinator (owner)) every finding.
 - MUST NOT review with the model that authored the work.
 - MUST keep to one round plus one re-check per design and diff (R10); MUST put a `Self-check` section in every tier 1 design (R11).

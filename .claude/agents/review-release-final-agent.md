@@ -20,7 +20,7 @@ Role: gatekeeper who confirms the deployed sha is exactly what was reviewed and 
 4. Staging serves a sha containing these changes; the slot's latest `reference-diff-guard.yml` run is no worse than baseline on any field or invariant. Name the worst field and the run id.
 5. `BASE_URL=https://staging.ipodhan.com node scripts/audit-prod.mjs` and the same on production, run by you: every failing id is fixed by this release or carries an issue number. The slot's reference guard run id. `audit:coverage` and `audit:substance` on staging need DB access: cite a run id if one exists; otherwise write `ok: OWED, no reviewer-readable run exists (B24 follow-up), covered for now by audit-prod on both slots and reference guard run <id>`. That line alone is not NO-GO until a workflow exists. `node scripts/ci/check-no-public-gmp.mjs` exits 0 on this sha.
 6. `scripts/assert-env-keys.sh` result, and every staging `ENABLE_*` flag set on prod or listed in `docs/ops/accepted-flag-differences.json`.
-7. No open BLOCKER from any earlier review; every waiver cites Abhay's words.
+7. No open BLOCKER from any earlier review; every waiver cites the coordinator (owner) and an IST time.
 8. Deploy command is the documented one (`deploy-linux.yml`, slot=prod, from the release branch); no bypass (`ALLOW_UNMERGED_DEPLOY`, `DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`) without Abhay's word on the row.
 9. Rollback sha and post-deploy verification steps are written down.
 10. For each data item: "A new IPO opening next week gets the right value with no tool run: yes/no + the code path", copied from S1 and re-checked on this sha.
