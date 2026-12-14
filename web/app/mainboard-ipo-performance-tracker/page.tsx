@@ -56,7 +56,7 @@ const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
 export const metadata: Metadata = {
   title: `Mainboard IPO Performance Tracker ${new Date().getFullYear()} | IPODhan`,
   description:
-    'Track Mainboard IPO post-listing performance: listing day gains and current profit or loss for every IPO since listing, with live percentages.',
+    'Track Mainboard IPO post-listing performance: listing day gains and current profit or loss for every IPO since listing, with current percentages.',
   keywords: [
     'mainboard ipo performance',
     'listing gains',
