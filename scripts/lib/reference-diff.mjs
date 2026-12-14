@@ -224,6 +224,30 @@ export function bidLimitBlankRows(reads) {
 }
 
 /**
+ * E-fl-lot-3: a CLOSED or LISTED IPO whose lot x cap breaks the SEBI retail window of its segment
+ * (MAINBOARD 10,000 to 15,000; SME at least 100,000, no upper bound; same numbers as SEBI_RETAIL_WINDOW in
+ * packages/shared/src/utils/ipo-field-checks.ts). Report 82 carries no lot, so the comparison cannot see a
+ * wrong lot; this reads the stored pair. A row with no segment, lot or cap is not judged (lot_blank names a blank lot).
+ * Input rows: { slug, status, segment, lotSize, priceRangeMax } from the per-IPO detail read already made.
+ */
+export const LOT_WINDOW = { MAINBOARD: { min: 10000, max: 15000 }, SME: { min: 100000, max: Infinity } };
+export function lotEconomicsRows(reads) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug || (r.status !== 'CLOSED' && r.status !== 'LISTED')) continue;
+    const win = LOT_WINDOW[r.segment];
+    const lot = Number(r.lotSize);
+    const cap = Number(r.priceRangeMax);
+    if (!win || !(lot > 0) || !(cap > 0)) continue;
+    const value = lot * cap;
+    if (value < win.min || value > win.max) {
+      out.push({ check: 'lot_economics_window', slug: r.slug, detail: `${r.segment} lot ${lot} x cap ${cap} = ${value}, outside the SEBI window` });
+    }
+  }
+  return out;
+}
+
+/**
  * E3: the registered office is printed on the cover of every RHP, DRHP and PROSPECTUS, so an IPO that has opened
  * (not UPCOMING) must carry a company address; a stored PIN code must be six digits starting 1-9 (the reader's rule).
  * Input rows: { slug, status, companyAddress, companyPincode } from the per-IPO detail read already made.
