@@ -67,8 +67,7 @@ findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unkn
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
 coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
-reviewer's own model, the review is void and the same brief is dispatched with the model overridden to the other of
-Fable or Opus. The review system's own row is `issues/B24`.
+reviewer's own model, the review is void and the work waits for Abhay to name the reviewer model. The review system's own row is `issues/B24`.
 
 ## R4 - A PASS covers one sha
 The design lives only in row field `design` (the PR body links the row). D pins `design-sha256`: `db_get` with
