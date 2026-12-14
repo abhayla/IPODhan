@@ -44,7 +44,7 @@ readings workflows (name the run id).
 
 ## Output
 ```
-REVIEW: design | row <ID> v<row version> | design-sha256: <12 hex> | reviewer: review-design-agent (fable) | author-model: <x> | <IST time>
+REVIEW: design | row <ID> v<row version> | design-sha256: <12 hex> | reviewer: review-design-agent (<model it ran on>) | author-model: <x> | <IST time>
 VERDICT: PASS | BLOCK
 CHECKLIST: 1..11
 FINDINGS: [BLOCKER|WARN] <id> <what> <evidence> <required change>
