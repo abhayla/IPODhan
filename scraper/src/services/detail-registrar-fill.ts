@@ -1,13 +1,16 @@
 /**
- * A17 / OD-187, live path: fill a BLANK `ipos.registrar` of a CLOSED or LISTED IPO from the registrar its own
- * Chittorgarh detail page prints. The field walk reads that page for live IPOs only (an IPO listed outside the
- * live window is re-asked only by the closed-IPO job), so a registrar the offer document did not give stayed blank
- * for ever (8 LISTED rows on staging, 14 Dec 2026). The daily closed-row reconcile calls this pass.
+ * A17 / OD-187 / OD-201, live path: fill a BLANK `ipos.registrar` (and, behind `ENABLE_DETAIL_LOT_FILL`, a BLANK
+ * `ipos.lot_size`) of a CLOSED or LISTED IPO from what its own Chittorgarh detail page prints. The field walk reads
+ * that page for live-window IPOs only (an IPO listed outside the live window is re-asked only by the closed-IPO job),
+ * so a value the offer document did not give stayed blank for ever. The daily closed-row reconcile calls this pass.
+ * The tool name stays `detail-registrar-fill` so lineage rows already written stay readable.
  *
- * Fill only: a stored registrar is never replaced (OD-57 puts the document first; Chittorgarh may only fill a
- * blank). An admin-held or write-locked value is kept. The page is read through the extractor the field walk uses
- * (`extractRegistrarFromDetailHtml`) and cleaned by `sanitizeRegistrar`, the same as the scraper's own writes.
- * At most `MAX_REGISTRAR_PAGE_READS` pages a run, so a night reads a few dozen.
+ * Fill only: a stored value is never replaced (OD-57 puts the document first; Chittorgarh may only fill a blank).
+ * An admin-held or write-locked value, a blank another source's provenance owns, and (lot size) a blank a document
+ * receipt covers are all kept. One page read serves both fields. Registrar: read through the field walk's own
+ * extractor and cleaned by `sanitizeRegistrar`. Lot size: a financial-decision number, so it needs a settled band,
+ * one unambiguous anchored value, and the lot x cap check (`lotEconomicsViolation`, spec §1.2 row 4) to pass.
+ * At most `MAX_REGISTRAR_PAGE_READS` pages a run.
  */
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
@@ -20,6 +23,7 @@ import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/sh
 import logger from '../utils/logger.js';
 import { extractRegistrarFromDetailHtml } from '../scrapers/chittorgarh-detail-fields.js';
 import { sanitizeRegistrar } from '../utils/validators.js';
+import { lotEconomicsViolation } from '../utils/data-validation.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -32,6 +36,8 @@ export const MAX_REGISTRAR_PAGE_READS = 40;
 /** After this many page reads fail in a row the pass stops reading: the source is refusing or down. */
 export const MAX_REGISTRAR_CONSECUTIVE_FAILURES = 3;
 const PAGE_READ_GAP_MS = 1500;
+/** Upper bound of a plausible lot, the same bound the live detail extractor uses. */
+const MAX_LOT = 100_000;
 
 export type RegistrarVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'KEEP_OTHER_SOURCE' | 'PAGE_NO_REGISTRAR' | 'FETCH_FAILED';
 
@@ -58,7 +64,7 @@ export function decideRegistrarFill(i: RegistrarFillInput): RegistrarVerdict {
   return 'FILL';
 }
 
-/** Whether the page must be read: a blank, writable registrar with one unshared page id. */
+/** Whether the page must be read for the registrar: a blank, writable registrar with one unshared page id. */
 export const isRegistrarCandidate = (i: Omit<RegistrarFillInput, 'page'>): boolean =>
   decideRegistrarFill({ ...i, page: 'x' }) === 'FILL';
 
@@ -66,8 +72,66 @@ export function registrarFromDetailHtml(html: string): string | null {
   return sanitizeRegistrar(extractRegistrarFromDetailHtml(html));
 }
 
+export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NOT_SME' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'NO_BAND' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'LOT_ECONOMICS_REFUSED';
+
+export interface LotFillInput {
+  stored: number | null;
+  held: boolean;
+  otherSourceTracked: boolean;
+  /** A document receipt for lot_size exists: the document (rank 1) owns the answer, a blank it left is its decision. */
+  documentReceipt: boolean;
+  /** OD-201: only an SME row is filled (spec row 4 ranks CG third for the SME lot); mainboard and no-segment rows are not. */
+  segment: string | null;
+  hasPageId: boolean;
+  duplicatePageId: boolean;
+  /** The settled band cap; the lot is only meaningful against it. */
+  priceRangeMax: number | null;
+  /** The lot the page printed; null when it prints none or prints conflicting values; undefined when not read. */
+  page: number | null | undefined | 'FETCH_FAILED';
+  /** True when lot x cap breaks the spec §1.2 row 4 window for the row's segment. */
+  economicsViolated: boolean;
+}
+
+export function decideLotFill(i: LotFillInput): LotVerdict {
+  if (i.stored !== null && i.stored > 0) return 'KEEP_STORED';
+  if (i.held) return 'KEEP_HELD';
+  if (i.otherSourceTracked) return 'KEEP_OTHER_SOURCE';
+  if (i.documentReceipt) return 'KEEP_DOCUMENT';
+  if (i.segment !== 'SME') return 'NOT_SME';
+  if (!i.hasPageId) return 'NO_PAGE_ID';
+  if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
+  if (i.priceRangeMax === null || !(i.priceRangeMax > 0)) return 'NO_BAND';
+  if (i.page === 'FETCH_FAILED') return 'FETCH_FAILED';
+  if (i.page === undefined || i.page === null) return 'PAGE_NO_LOT';
+  if (i.economicsViolated) return 'LOT_ECONOMICS_REFUSED';
+  return 'FILL';
+}
+
+/** Whether the page must be read for the lot (everything before the page is judged). */
+export const isLotCandidate = (i: Omit<LotFillInput, 'page' | 'economicsViolated'>): boolean =>
+  decideLotFill({ ...i, page: 1, economicsViolated: false }) === 'FILL';
+
+const ANCHORED_LOT = /<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>\s*<\/td>\s*<td[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*Shares\s*<\/span>/gi;
+
+/**
+ * The lot size the page prints in its key-details row, nothing looser: only the anchored "Lot Size" label
+ * followed by its own value cell. A page with no such row, or with two different values, gives null (a looser
+ * match can latch onto a market-maker or FAQ figure). A lot of 1 is the "unknown" placeholder and is refused.
+ */
+export function lotSizeFromDetailHtml(html: string): number | null {
+  const seen = new Set<number>();
+  for (const m of html.matchAll(ANCHORED_LOT)) {
+    const lot = parseInt(m[1].replace(/,/g, ''), 10);
+    if (Number.isFinite(lot) && lot > 1 && lot <= MAX_LOT) seen.add(lot);
+    else return null;
+  }
+  return seen.size === 1 ? [...seen][0] : null;
+}
+
 export interface RegistrarFillRow {
   id: string; slug: string; status: string; registrar: string | null; verifierUrl: string | null; protectedField: boolean; registrarSource: string | null;
+  lotSize: number | null; priceRangeMax: number | null; segment: string | null; listingExchanges: ('NSE' | 'BSE')[] | null;
+  lotSource: string | null; lotProtected: boolean; lotReceipt: boolean;
   [lockFact: string]: unknown;
 }
 export interface RegistrarFillDeps {
@@ -75,9 +139,11 @@ export interface RegistrarFillDeps {
   redis: Redis | null;
   apply: boolean;
   caller: string;
+  /** Flag `ENABLE_DETAIL_LOT_FILL`: when set, a blank lot size is filled too. Off: registrar only. */
+  fillLotSize?: boolean;
   fetchDetailHtml: (url: string) => Promise<string>;
   pageGapMs?: number;
-  onDecision?: (row: RegistrarFillRow, verdict: RegistrarVerdict, registrar: string | null) => void;
+  onDecision?: (row: RegistrarFillRow, field: 'registrar' | 'lotSize', verdict: RegistrarVerdict | LotVerdict, value: string | number | null) => void;
   onError?: (row: RegistrarFillRow, error: unknown) => void;
 }
 export interface RegistrarFillResult {
@@ -86,18 +152,33 @@ export interface RegistrarFillResult {
   fetchFailed: number; fetchFailedSlugs: string[]; fetchAborted: boolean;
 }
 
+const protectedExpr = (field: string) => sql.raw(
+  `EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = '${field}' AND p.is_protected)`
+);
 const selectRow = () => sql`
   SELECT i.id::text AS id, i.slug, i.status::text AS status, i.registrar, i.verifier_url AS "verifierUrl",
+         i.lot_size AS "lotSize", i.price_range_max AS "priceRangeMax", i.segment::text AS segment, i.listing_exchanges AS "listingExchanges",
          ${scraperWriteBlockSqlColumns()},
-         fs.source::text AS "registrarSource",
-         EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'registrar' AND p.is_protected) AS "protectedField"
+         fs.source::text AS "registrarSource", fl.source::text AS "lotSource",
+         ${protectedExpr('registrar')} AS "protectedField", ${protectedExpr('lotSize')} AS "lotProtected",
+         EXISTS (SELECT 1 FROM document_field_receipts r JOIN documents d ON d.id = r.document_id WHERE d.ipo_id = i.id AND d.is_active AND r.table_name = 'ipos' AND r.field_name IN ('lot_size', 'lotSize')) AS "lotReceipt"
     FROM ipos i
     LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'registrar' AND fs.row_key = ''
+    LEFT JOIN field_sources fl ON fl.ipo_id = i.id AND fl.table_name = 'ipos' AND fl.field_name = 'lotSize' AND fl.row_key = ''
    WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL`;
 
-const heldOf = (row: RegistrarFillRow) => scraperWriteBlockedRaw(row as never).blocked || row.protectedField;
-const inputOf = (row: RegistrarFillRow, duplicate: boolean, page: RegistrarFillInput['page']): RegistrarFillInput => ({
-  stored: row.registrar, held: heldOf(row), otherSourceTracked: !!row.registrarSource && row.registrarSource !== 'CHITTORGARH', hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, page,
+const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+const locked = (row: RegistrarFillRow) => scraperWriteBlockedRaw(row as never).blocked;
+const registrarInput = (row: RegistrarFillRow, duplicate: boolean, page: RegistrarFillInput['page']): RegistrarFillInput => ({
+  stored: row.registrar, held: locked(row) || row.protectedField, otherSourceTracked: !!row.registrarSource && row.registrarSource !== 'CHITTORGARH',
+  hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, page,
+});
+const violates = (row: RegistrarFillRow, lot: number): boolean =>
+  lotEconomicsViolation({ lotSize: lot, priceRangeMax: num(row.priceRangeMax), segment: row.segment, listingExchanges: row.listingExchanges, offeringType: 'IPO' }) !== null;
+const lotInput = (row: RegistrarFillRow, duplicate: boolean, page: LotFillInput['page']): LotFillInput => ({
+  stored: num(row.lotSize), held: locked(row) || row.lotProtected, otherSourceTracked: !!row.lotSource && row.lotSource !== 'CHITTORGARH', documentReceipt: row.lotReceipt, segment: row.segment,
+  hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, priceRangeMax: num(row.priceRangeMax), page,
+  economicsViolated: typeof page === 'number' ? violates(row, page) : false,
 });
 
 async function resolveId(db: Db, redis: Redis | null, name: string): Promise<string | null> {
@@ -110,24 +191,35 @@ async function resolveId(db: Db, redis: Redis | null, name: string): Promise<str
   }
 }
 
-async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, registrar: string, pageId: string, readAt: string): Promise<boolean> {
-  const registrarId = await resolveId(deps.db, deps.redis, registrar);
+interface Planned { registrar: string | null; lot: number | null }
+
+async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned: Planned, pageId: string, readAt: string): Promise<boolean> {
+  const registrarId = planned.registrar ? await resolveId(deps.db, deps.redis, planned.registrar) : null;
   const changed = await deps.db.transaction(async (tx) => {
     if (!rowsOf(await tx.execute(sql`SELECT id FROM ipos WHERE id = ${row.id} FOR UPDATE`))[0]) return false;
-    await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name = 'registrar' AND row_key = '' FOR UPDATE`);
+    await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name IN ('registrar', 'lotSize') AND row_key = '' FOR UPDATE`);
     const cur = rowsOf<RegistrarFillRow>(await tx.execute(sql`${selectRow()} AND i.id = ${row.id}`))[0];
     if (!cur || chittorgarhPageIdOf(cur.verifierUrl) !== pageId) return false;
-    if (decideRegistrarFill(inputOf(cur, false, registrar)) !== 'FILL') return false;
-    const patch = registrarId ? { registrar, registrarId } : { registrar };
+    // Decide again under the row lock; a field that is no longer a FILL drops out of the write.
+    const registrar = planned.registrar !== null && decideRegistrarFill(registrarInput(cur, false, planned.registrar)) === 'FILL' ? planned.registrar : null;
+    const lot = planned.lot !== null && deps.fillLotSize === true && decideLotFill(lotInput(cur, false, planned.lot)) === 'FILL' ? planned.lot : null;
+    if (registrar === null && lot === null) return false;
+    const patch: Record<string, unknown> = {};
+    if (registrar !== null) { patch.registrar = registrar; if (registrarId) patch.registrarId = registrarId; }
+    if (lot !== null) patch.lotSize = lot;
     const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller } });
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
-    // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-    const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt };
-    const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
-      ipoId: row.id, tableName: 'ipos', fieldName: 'registrar', source: 'CHITTORGARH', confidence: DETAIL_CONFIDENCE,
-      previousValue: null, incomingValue: registrar, dataLineage: lineage, updatedBy: deps.caller,
-    });
-    if (!stamped) throw new Error(`provenance row of ${row.slug} registrar was not written; nothing written`);
+    const stamp = async (fieldName: string, incoming: string, od: string) => {
+      // app-clock-ok: readAt is a lineage note, not an ordering timestamp
+      const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od, method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt };
+      const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
+        ipoId: row.id, tableName: 'ipos', fieldName, source: 'CHITTORGARH', confidence: DETAIL_CONFIDENCE,
+        previousValue: null, incomingValue: incoming, dataLineage: lineage, updatedBy: deps.caller,
+      });
+      if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
+    };
+    if (registrar !== null) await stamp('registrar', registrar, 'OD-187');
+    if (lot !== null) await stamp('lotSize', String(lot), 'OD-201');
     return true;
   }).catch((e) => {
     if (e instanceof HeldByAdminError) return false;
@@ -143,15 +235,18 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, registra
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The whole pass: every CLOSED or LISTED row with a blank registrar, page read only for the writable ones. */
+/** The whole pass: every CLOSED or LISTED row with a blank registrar (or lot, when on), the page read once for the writable ones. */
 export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<RegistrarFillResult> {
   const pageIdCount = new Map<string, number>();
   for (const r of rowsOf<{ verifierUrl: string | null }>(await deps.db.execute(sql`SELECT verifier_url AS "verifierUrl" FROM ipos WHERE verifier_url IS NOT NULL`))) {
     const id = chittorgarhPageIdOf(r.verifierUrl);
     if (id) pageIdCount.set(id, (pageIdCount.get(id) ?? 0) + 1);
   }
+  const lotOn = deps.fillLotSize === true;
   const rows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
-    AND i.status IN ('CLOSED', 'LISTED') AND (i.registrar IS NULL OR btrim(i.registrar) = '') ORDER BY i.slug`));
+    AND i.status IN ('CLOSED', 'LISTED')
+    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0)))
+    ORDER BY i.slug`));
   // app-clock-ok: a lineage note of when the page was read, never ordered against a database time
   const readAt = new Date().toISOString();
   // The start moves by one row a day, so a read cap cannot pin the same slice of rows every night.
@@ -166,14 +261,16 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
   for (const row of ordered) {
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;
-    let page: RegistrarFillInput['page'];
-    if (pageId && isRegistrarCandidate(inputOf(row, duplicate, undefined))) {
+    const wantsRegistrar = isRegistrarCandidate(registrarInput(row, duplicate, undefined));
+    const wantsLot = lotOn && isLotCandidate(lotInput(row, duplicate, undefined));
+    let html: string | 'FETCH_FAILED' | undefined;
+    if (pageId && (wantsRegistrar || wantsLot)) {
       if (out.pagesRead >= MAX_REGISTRAR_PAGE_READS) { out.readCapReached = true; out.unreadCandidates++; continue; }
       if (out.fetchAborted) { out.unreadCandidates++; continue; }
       if (out.pagesRead > 0) await sleep(deps.pageGapMs ?? PAGE_READ_GAP_MS);
       out.pagesRead++;
       try {
-        page = registrarFromDetailHtml(await deps.fetchDetailHtml(String(row.verifierUrl)));
+        html = await deps.fetchDetailHtml(String(row.verifierUrl));
         consecutiveFailures = 0;
       } catch (e) {
         consecutiveFailures++;
@@ -181,15 +278,28 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
         out.fetchFailedSlugs.push(row.slug);
         if (consecutiveFailures >= MAX_REGISTRAR_CONSECUTIVE_FAILURES) out.fetchAborted = true;
         logger.warn({ slug: row.slug, ipoId: row.id, pageId, source: 'CHITTORGARH', error: e instanceof Error ? e.message : String(e) }, 'Registrar fill: detail page read failed');
-        page = 'FETCH_FAILED';
+        html = 'FETCH_FAILED';
       }
     }
-    const verdict = decideRegistrarFill(inputOf(row, duplicate, page));
-    out.counts[verdict] = (out.counts[verdict] ?? 0) + 1;
-    deps.onDecision?.(row, verdict, typeof page === 'string' && page !== 'FETCH_FAILED' ? page : null);
-    if (verdict !== 'FILL' || !pageId || !deps.apply || typeof page !== 'string') continue;
+    const count = (field: string, verdict: string) => { const k = `${field}:${verdict}`; out.counts[k] = (out.counts[k] ?? 0) + 1; };
+    const planned: Planned = { registrar: null, lot: null };
+    if (String(row.registrar ?? '').trim() === '') {
+      const page = html === undefined ? undefined : html === 'FETCH_FAILED' ? 'FETCH_FAILED' : registrarFromDetailHtml(html);
+      const verdict = decideRegistrarFill(registrarInput(row, duplicate, page));
+      count('registrar', verdict);
+      if (verdict === 'FILL' && typeof page === 'string') planned.registrar = page;
+      deps.onDecision?.(row, 'registrar', verdict, typeof page === 'string' && page !== 'FETCH_FAILED' ? page : null);
+    }
+    if (lotOn && !((num(row.lotSize) ?? 0) > 0)) {
+      const page = html === undefined ? undefined : html === 'FETCH_FAILED' ? 'FETCH_FAILED' : lotSizeFromDetailHtml(html);
+      const verdict = decideLotFill(lotInput(row, duplicate, page));
+      count('lotSize', verdict);
+      if (verdict === 'FILL' && typeof page === 'number') planned.lot = page;
+      deps.onDecision?.(row, 'lotSize', verdict, typeof page === 'number' ? page : null);
+    }
+    if (!deps.apply || !pageId || (planned.registrar === null && planned.lot === null)) continue;
     try {
-      if (await applyRow(deps, row, page, pageId, readAt)) { out.written++; out.writtenSlugs.push(row.slug); } else out.changedSinceRead++;
+      if (await applyRow(deps, row, planned, pageId, readAt)) { out.written++; out.writtenSlugs.push(row.slug); } else out.changedSinceRead++;
     } catch (e) {
       out.failed++;
       out.failedSlugs.push(row.slug);
