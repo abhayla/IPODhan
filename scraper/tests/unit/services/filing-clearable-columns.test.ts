@@ -36,6 +36,11 @@ const DYNAMIC_SITES: Record<string, { table: string; columns: string[] }> = {
   },
   // the body of mark(): its columns are the literal mark('<col>', ...) calls, enumerated separately
   'details[col] = v': { table: 'ipo_details', columns: [] },
+  // E3: the issuer address and contact loop, one mark(col, value) call per ISSUER_DETAIL_COLUMNS entry
+  'mark(col, value)': {
+    table: 'ipo_details',
+    columns: ['companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail'],
+  },
 };
 
 const TARGETS: Record<string, string> = { iposCandidate: 'ipos', fd: 'financial_data', details: 'ipo_details' };
@@ -160,7 +165,15 @@ function enumerateWrites(text: string, file = 'filing-persister.ts'): { written:
       if (ts.isIdentifier(callee) && callee.text === 'mark') {
         const a0 = node.arguments[0];
         if (a0 && ts.isStringLiteralLike(a0)) written.add(`ipo_details.${a0.text}`);
-        else unresolved.push(`${where(node)}: mark(<non-literal>)`);
+        else {
+          const site = node.getText(sf).replace(/\s+/g, ' ');
+          const known = DYNAMIC_SITES[site];
+          if (!known) unresolved.push(`${where(node)}: mark(<non-literal>)`);
+          else {
+            dynamicSeen.add(site);
+            for (const c of known.columns) written.add(`${known.table}.${c}`);
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);

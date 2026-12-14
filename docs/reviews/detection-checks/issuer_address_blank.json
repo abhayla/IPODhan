@@ -1,0 +1,11 @@
+{
+  "id": "issuer_address_blank",
+  "findingClass": "An IPO of any status except UPCOMING with no company address: the filing persister never mapped the cover reader's company_address, so all 39 staging and 25 prod rows read blank (E3, 14 Dec 2026).",
+  "round7Findings": [],
+  "failThreshold": "Every IPO whose status is not UPCOMING and whose company address is blank (null or whitespace) is one invariant item `issuer_address_blank | <slug>`.",
+  "severity": "P2",
+  "unverifiableWhen": "The per-IPO detail read of the site fails (HTTP error), in which case that slug is not judged.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs issuerAddressRows) and consumed by reference-diff-guard.yml, which diffs it against the slot baseline as NEW/GONE/SAME by slug. No record() call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest. Fix: filing persister maps the six issuer columns (E3, OD-96/OD-154 order).",
+  "owner": "tracker row E3",
+  "section": "notCoveredByThisManifest"
+}

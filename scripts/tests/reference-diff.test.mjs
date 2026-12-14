@@ -261,3 +261,15 @@ test('lotBlankRows names CLOSED and LISTED IPOs with no lot size and skips the r
   assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
   assert.equal(v[0].check, 'lot_blank');
 });
+
+import { issuerAddressRows } from '../lib/reference-diff.mjs';
+test('issuerAddressRows names opened IPOs with no address and any PIN that is not six digits', () => {
+  const v = issuerAddressRows([
+    { slug: 'a', status: 'LISTED', companyAddress: null, companyPincode: null },
+    { slug: 'b', status: 'UPCOMING', companyAddress: null, companyPincode: null },
+    { slug: 'c', status: 'CLOSED', companyAddress: '1 Main Rd, Pune', companyPincode: '411057' },
+    { slug: 'd', status: 'CLOSED', companyAddress: '2 Main Rd', companyPincode: '41105' },
+    { slug: 'e', status: 'OPEN', companyAddress: '3 Main Rd', companyPincode: '011057' },
+  ]);
+  assert.deepEqual(v.map((x) => `${x.check}|${x.slug}`), ['issuer_address_blank|a', 'issuer_pincode_implausible|d', 'issuer_pincode_implausible|e']);
+});
