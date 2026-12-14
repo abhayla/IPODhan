@@ -80,7 +80,7 @@ one staging cycle on the new sha is required.
 ## R5 - Findings are fixed or waived, never ignored
 Each BLOCKER is fixed and the reviewer re-run on the new sha, or waived with
 `WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator (owner) waives a BLOCKER or a WARN;
-the author thread never waives a finding on its own work. A waiver without the reference is void. Abhay delegated
+neither the author thread nor the coordinator waives a finding on work it wrote itself. A waiver without the reference is void. Abhay delegated
 these decisions to the coordinator as technical product manager (his words 14 Dec 2026 09:57Z, decision card 09:58Z);
 he keeps only the never-items of the project instructions. The
 morning red-team lists every waiver of the last 24 h by id.
