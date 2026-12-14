@@ -309,9 +309,10 @@ test('nseDetailTickSizeBlankRows judges NSE-listed mainboard IPOs that are open 
     { ...base, slug: 'closed-recent-blank', status: 'CLOSED' },
     { ...base, slug: 'closed-old', status: 'CLOSED', closeDate: '2026-10-01' },
     { ...base, slug: 'open-filled', status: 'OPEN', tickSize: 1 },
+    { ...base, slug: 'listing-exchanges-only', status: 'OPEN', exchanges: null, listingExchanges: ['NSE', 'BSE'] },
     { ...base, slug: 'bse-only', status: 'OPEN', exchanges: ['BSE'] },
     { ...base, slug: 'sme', status: 'OPEN', segment: 'SME' },
     { ...base, slug: 'upcoming', status: 'UPCOMING' },
   ], now);
-  assert.deepEqual(v.map((x) => x.slug), ['open-blank', 'closed-recent-blank']);
+  assert.deepEqual(v.map((x) => x.slug), ['open-blank', 'closed-recent-blank', 'listing-exchanges-only']);
 });

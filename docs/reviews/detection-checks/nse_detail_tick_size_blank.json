@@ -2,7 +2,7 @@
   "id": "nse_detail_tick_size_blank",
   "findingClass": "A MAINBOARD IPO listed on NSE, OPEN or closed within 30 days, with no tick size: NSE's ipo-detail rank answered nothing because the stored NSE key reads SYMBOL|EQUITY and the reader only accepted EQ (E3c, 14 Dec 2026).",
   "round7Findings": [],
-  "failThreshold": "Every MAINBOARD IPO whose exchanges include NSE, status OPEN or CLOSED with close date within 30 days, and ipoDetails.tickSize blank is one invariant item `nse_detail_tick_size_blank | <slug>`.",
+  "failThreshold": "Every MAINBOARD IPO whose ipoDetails.exchanges or ipo.listingExchanges include NSE, status OPEN or CLOSED with close date within 30 days, and ipoDetails.tickSize blank is one invariant item `nse_detail_tick_size_blank | <slug>`. LISTED IPOs inside the 30-day NSE key window are not judged (stated limit).",
   "severity": "P2",
   "unverifiableWhen": "The per-IPO detail read of the site fails (HTTP error), in which case that slug is not judged.",
   "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs nseDetailTickSizeBlankRows) and consumed by reference-diff-guard.yml, which diffs it against the slot baseline as NEW/GONE/SAME by slug. No record() call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest. Fix: canonicalNseSeries reads EQUITY as the mainboard series.",

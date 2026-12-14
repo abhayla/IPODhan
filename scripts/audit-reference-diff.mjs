@@ -140,7 +140,7 @@ async function main() {
       details = body.ipoDetails ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
       lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
-      tickReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, closeDate: body.ipo?.closeDate ?? null, exchanges: body.ipoDetails?.exchanges ?? null, tickSize: body.ipoDetails?.tickSize ?? null });
+      tickReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, closeDate: body.ipo?.closeDate ?? null, exchanges: body.ipoDetails?.exchanges ?? null, listingExchanges: body.ipo?.listingExchanges ?? null, tickSize: body.ipoDetails?.tickSize ?? null });
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
     } catch (err) {
       detailError = err.message;
