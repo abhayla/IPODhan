@@ -5,8 +5,9 @@
  * The bidding window of an issue that has closed is history: it can no longer move, the exchanges
  * stop serving it, and the stored date is whatever a website wrote at the time. Who owns the stored
  * value decides: Chittorgarh's own date is replaced by its final one; a date from a RETIRED website
- * is replaced only when the caller says the owner allowed it; an exchange, a document, an admin and
- * an untracked value are always kept.
+ * is replaced only when the caller says the owner allowed it; a document and an admin value are
+ * always kept. OD-198 (owner, 2026-12-14) adds two cases that only the one-time tool switches on: a
+ * date with no provenance row, and a date an exchange stated before the issue's close moved later.
  */
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 
@@ -51,6 +52,10 @@ export interface DateFieldInput {
   held: boolean;
   /** `field_sources.witnesses`: what each source answered when the field was last asked about. */
   witnesses?: unknown;
+  /** IST calendar day the provenance row was last written (yyyy-mm-dd); null when unknown. */
+  sourceWrittenDay?: string | null;
+  /** `field_protection_metadata.manually_edited_at` is set for the field, protected or not. */
+  manuallyEdited?: boolean;
 }
 export interface DatesInput {
   hasPageId: boolean;
@@ -65,8 +70,14 @@ export interface DatesInput {
   replaceRetiredWebsite: boolean;
   /** The daily job follows the list each run; the one-time tool freezes a date after one correction. */
   recorrect?: boolean;
+  /**
+   * OD-198 (owner, 2026-12-14): the list may also replace a date with no provenance row, and a date
+   * an exchange stated on or before the stored close day of an issue whose close then moved later.
+   */
+  replaceStaleOrUnsourced?: boolean;
 }
-export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null }
+export interface DateDecision { field: DateField; verdict: DateVerdict; reason: string; reference: string | null; rule?: typeof STALE_DATE_RULE }
+export const STALE_DATE_RULE = 'OD-198';
 
 const ISO = /^(\d{4}-\d{2}-\d{2})(?:[T ]|$)/;
 /** The date part of an ISO text, read literally (never through `new Date`, which shifts a day in IST). */
@@ -124,8 +135,52 @@ export function credibleWitness(witnesses: unknown): string | null {
   return credibleWitnessValues(witnesses)[0]?.source ?? null;
 }
 
-function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean, recorrect = false): DateDecision {
+const EXCHANGES: readonly string[] = ['NSE', 'BSE'];
+
+/**
+ * OD-198: the credible witness that still stands against the list date, if any. A witness that states
+ * the list date agrees with it; the stale exchange repeating its own stored date is the value being
+ * replaced. Any other credible statement keeps the row for a person.
+ */
+export function witnessAgainstListDate(f: DateFieldInput, ref: string, staleOwner: string | null): string | null {
+  for (const w of credibleWitnessValues(f.witnesses)) {
+    const stated = isoDay(String(w.value));
+    if (stated === ref) continue;
+    if (staleOwner && w.source === staleOwner && stated === f.stored) continue;
+    return w.source;
+  }
+  return null;
+}
+
+/**
+ * The IST day production began letting NSE and BSE move their own open and close date (OD-73,
+ * `sameSourceRefresh`, release of 2026-12-13). An exchange date of an issue that closed before it could
+ * not follow an extension; one that closed on or after it was restated by the exchange to the end.
+ * This is PRODUCTION's day. Staging has had OD-73 since 2026-09-23, so on staging an exchange WRITE in
+ * the tool's dry run can be a confirmed date: read each one before an apply there.
+ */
+export const EXCHANGE_SELF_REFRESH_LIVE_DAY = '2026-12-13';
+
+/**
+ * OD-198: the issue was extended after the exchange stated this date. All of: the issue closed before
+ * exchanges could refresh their own date; the stored close is itself an exchange's or unsourced (a
+ * Chittorgarh close being corrected is not an extension); the list's close is later; and the field's
+ * value was last changed on or before the stored close day.
+ */
+export function closeMovedLaterAfterStatement(close: DateFieldInput, refClose: string | null, f: DateFieldInput): boolean {
+  if (!close.stored || !refClose || !f.sourceWrittenDay) return false;
+  // A close that is itself kept (held, locked or admin-edited) is no evidence the issue moved.
+  if (close.held || close.manuallyEdited) return false;
+  if (close.stored >= EXCHANGE_SELF_REFRESH_LIVE_DAY) return false;
+  if (close.source !== null && !EXCHANGES.includes(close.source)) return false;
+  return refClose > close.stored && f.sourceWrittenDay <= close.stored;
+}
+
+interface StaleRule { allowed: boolean; extended: boolean }
+
+function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: string | null, replaceRetired: boolean, recorrect = false, stale: StaleRule = { allowed: false, extended: false }): DateDecision {
   const say = (verdict: DateVerdict, reason: string): DateDecision => ({ field, verdict, reason, reference: ref });
+  const sayStale = (reason: string): DateDecision => ({ field, verdict: 'WRITE', reason, reference: ref, rule: STALE_DATE_RULE });
   if (!ref) return say('NO_REFERENCE', 'the list states no date for this page id');
   if (!f.stored) return say('KEEP_EMPTY', 'nothing stored; filling a blank is not a correction');
   if (f.stored === ref) return say('NOOP_SAME', 'same date');
@@ -134,10 +189,24 @@ function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: st
   if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
     return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
   }
-  if (f.source === null) return say('KEEP_UNTRACKED', 'stored date has no provenance row; left for review');
+  if (stale.allowed && f.manuallyEdited && (f.source === null || EXCHANGES.includes(f.source))) {
+    return say('KEEP_ADMIN', 'an admin edit is recorded for this field; never replaced');
+  }
+  if (f.source === null) {
+    if (!stale.allowed) return say('KEEP_UNTRACKED', 'stored date has no provenance row; left for review');
+    const against = witnessAgainstListDate(f, ref, null);
+    if (against) return say('KEEP_CREDIBLE_WITNESS', `${against} has stated another date for this field; left for review`);
+    return sayStale(`stored date has no recorded writer; replaced by the list date (${STALE_DATE_RULE})`);
+  }
   if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
   if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this date");
-  if (f.source === 'NSE' || f.source === 'BSE') return say('KEEP_EXCHANGE', `${f.source} stated this date`);
+  if (EXCHANGES.includes(f.source)) {
+    // An extension moves dates later, never earlier; an earlier list date is not this case.
+    if (!stale.allowed || !stale.extended || ref < f.stored) return say('KEEP_EXCHANGE', `${f.source} stated this date`);
+    const against = witnessAgainstListDate(f, ref, f.source);
+    if (against) return say('KEEP_CREDIBLE_WITNESS', `${against} has stated another date for this field; left for review`);
+    return sayStale(`${f.source} stated this date on ${f.sourceWrittenDay}, before the issue's close moved later; replaced by the list date (${STALE_DATE_RULE})`);
+  }
   const witness = credibleWitness(f.witnesses);
   if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a date for this field; a website does not overrule it`);
   if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier date, replaced by its own final date");
@@ -158,9 +227,13 @@ export function decideDatesCatchUp(input: DatesInput): DateDecision[] {
   if (input.reference === 'AMBIGUOUS') return both('REFERENCE_AMBIGUOUS', 'the list holds two rows for this page id with different dates');
   if (input.reference === undefined) return both('NO_REFERENCE', 'the list has no row for this page id');
   const ref = input.reference;
+  const stale = (f: DateFieldInput): StaleRule => ({
+    allowed: !!input.replaceStaleOrUnsourced,
+    extended: closeMovedLaterAfterStatement(input.close, ref.closeDate, f),
+  });
   const out = [
-    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite, input.recorrect),
-    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite, input.recorrect),
+    decideField('openDate', input.open, ref.openDate, input.replaceRetiredWebsite, input.recorrect, stale(input.open)),
+    decideField('closeDate', input.close, ref.closeDate, input.replaceRetiredWebsite, input.recorrect, stale(input.close)),
   ];
   if (!out.some((d) => d.verdict === 'WRITE')) return out;
 

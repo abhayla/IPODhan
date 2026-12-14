@@ -16,7 +16,7 @@
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/repair-open-close-dates-from-report82.ts
  *   npx tsx scripts/repair-open-close-dates-from-report82.ts --apply --expect-db ipodhan_staging
- * Options: --replace-retired-website; --ipo <uuid[,uuid]>; --report-file <json> (saved rows, no network).
+ * Options: --replace-retired-website; --replace-stale-or-unsourced (OD-198); --ipo <uuid[,uuid]>; --report-file <json> (saved rows, no network).
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
@@ -82,17 +82,19 @@ const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
 
 /** One row through the shared write (integration tests drive this directly). */
 export async function applyRow(
-  row: DatesPassRow, reference: ReferenceWindow, pageId: string, redis: unknown, readAt: string, today: string, replaceRetiredWebsite: boolean
+  row: DatesPassRow, reference: ReferenceWindow, pageId: string, redis: unknown, readAt: string, today: string, replaceRetiredWebsite: boolean, replaceStaleOrUnsourced = false
 ): Promise<RepairLedgerFieldChange[] | null> {
-  const planned = decideRowDates(row, reference, false, today, replaceRetiredWebsite);
-  return applyRowDates({ db: db as never, redis: redis as never, today, replaceRetiredWebsite, caller: TOOL, writeProvenance }, row, planned, reference, pageId, readAt) as Promise<RepairLedgerFieldChange[] | null>;
+  const planned = decideRowDates(row, reference, false, today, replaceRetiredWebsite, undefined, replaceStaleOrUnsourced);
+  return applyRowDates({ db: db as never, redis: redis as never, today, replaceRetiredWebsite, replaceStaleOrUnsourced, caller: TOOL, writeProvenance }, row, planned, reference, pageId, readAt) as Promise<RepairLedgerFieldChange[] | null>;
 }
 
 async function main(): Promise<number> {
   const APPLY = process.argv.includes('--apply');
   const replaceRetiredWebsite = process.argv.includes('--replace-retired-website');
+  // OD-198 (owner, 2026-12-14): opt-in per run, so an ordinary OD-183 catch-up never widens silently.
+  const replaceStaleOrUnsourced = process.argv.includes('--replace-stale-or-unsourced');
   const expectDb = readExpectDbFlag(process.argv);
-  console.log(`${TOOL} (OD-183, OD-188) ${APPLY ? 'APPLY' : 'DRY-RUN'} retired-website dates: ${replaceRetiredWebsite ? 'REPLACED' : 'kept'}`);
+  console.log(`${TOOL} (OD-183, OD-188) ${APPLY ? 'APPLY' : 'DRY-RUN'} retired-website dates: ${replaceRetiredWebsite ? 'REPLACED' : 'kept'}; stale or unsourced dates (OD-198): ${replaceStaleOrUnsourced ? 'REPLACED' : 'kept'}`);
   if (APPLY && !expectDb) {
     console.error(`${TOOL}: --apply needs --expect-db <name>; refusing.`);
     return 1;
@@ -119,6 +121,7 @@ async function main(): Promise<number> {
     apply: APPLY,
     today,
     replaceRetiredWebsite,
+    replaceStaleOrUnsourced,
     caller: TOOL,
     writeProvenance,
     onlyIpoIds: new Set(ipoScope.ipoIds),
@@ -145,6 +148,7 @@ async function main(): Promise<number> {
     dbName,
     counts: result.counts,
     replaceRetiredWebsite,
+    replaceStaleOrUnsourced,
   });
   console.log(`verdicts (per date field): ${JSON.stringify(result.counts)}`);
   console.log(`ledger ${ledger}; IPOs written ${result.written}; changed since read ${result.changedSinceRead}; failed ${result.failed}${APPLY ? '' : ' (dry run, nothing written)'}`);
