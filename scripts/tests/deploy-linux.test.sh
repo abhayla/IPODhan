@@ -3440,6 +3440,88 @@ else
 fi
 unset DEPLOY_ROOT
 
+
+# --- Case 44 (B16b, OD-186 step 2): the REAL apply_migrations, decide_and_take_dump and -----------
+# --- stage_promotion_prereqs. A deploy with nothing to apply never needs a dump; any journal -----
+# --- entry to apply is dumped BEFORE the skipped-entry apply and the migrate, and a failed dump ---
+# --- stops everything with the database unchanged. Fake node, npx and dump script only. ----------
+DUMP44_FN="$(sed -n '/^decide_and_take_dump()/,/^}/p' "$DEPLOY_SCRIPT")"
+MIGR44_FN="$(sed -n '/^apply_migrations()/,/^}/p' "$DEPLOY_SCRIPT")"
+STAGE44_FN="$(sed -n '/^stage_promotion_prereqs()/,/^}$/p' "$DEPLOY_SCRIPT")"
+HELPER44_FN="$(sed -n '/^run_with_env_file()/,/^}/p' "$DEPLOY_SCRIPT")"
+SKIP44_FN="$(sed -n '/^apply_skipped_journal_entries()/,/^}/p' "$DEPLOY_SCRIPT")"
+ASSERT44_FN="$(sed -n '/^assert_journal_recorded()/,/^}/p' "$DEPLOY_SCRIPT")"
+if [ -z "$DUMP44_FN" ] || [ -z "$MIGR44_FN" ] || [ -z "$STAGE44_FN" ] || [ -z "$HELPER44_FN" ]; then
+  fail "case 44: could not extract decide_and_take_dump/apply_migrations/stage_promotion_prereqs/run_with_env_file - renamed?"
+else
+  REL44="$(mktemp -d)"; BIN44="$(mktemp -d)"; ENV44="$(mktemp -d)"; SD44="$(mktemp -d)"; LOG44="$(mktemp)"
+  mkdir -p "$REL44/scripts/deploy" "$REL44/web/drizzle/migrations/meta"
+  printf 'DATABASE_URL=postgresql://fake-44/db\n' > "$ENV44/web.env"
+  printf '#!/usr/bin/env bash\necho "assert-migrations" >> "$LOG44_FILE"\nexit 0\n' > "$SD44/assert-migrations-applied.sh"
+  # fake dump script: records, fails when FAKE_DUMP_FAIL is set
+  printf '#!/usr/bin/env bash\necho "dump" >> "$LOG44_FILE"\n[ -z "${FAKE_DUMP_FAIL:-}" ] || { echo "REFUSED: fake" >&2; exit 1; }\necho "DUMP_OK fake"\n' > "$REL44/scripts/deploy/dump-before-delete.sh"
+  # fake node: verify answers by FAKE_VERIFY (none|pending|error), promotion status by FAKE_PROMO
+  cat > "$BIN44/node" <<'EONODE'
+#!/usr/bin/env bash
+case "$1" in
+  *skipped-migrations.mjs)
+    case "$2" in
+      verify)
+        # the first verify is the dump decision; later ones (after the migrate) see a recorded ledger
+        n=$(cat "$LOG44_FILE.v" 2>/dev/null || echo 0); echo $((n+1)) > "$LOG44_FILE.v"
+        [ "$n" -eq 0 ] || exit 0
+        case "${FAKE_VERIFY:-none}" in
+          none) exit 0 ;;
+          pending) echo "FATAL: 0 skipped and 2 pending journal entr(ies) are not recorded in this database." >&2; exit 1 ;;
+          error) echo "connect ECONNREFUSED postgresql://u:pw@h/db" >&2; exit 1 ;;
+        esac ;;
+      apply) echo "apply-skipped" >> "$LOG44_FILE"; exit 0 ;;
+    esac ;;
+  *staged-promotion-prereqs.mjs) [ "$2" = status ] && { echo "${FAKE_PROMO:-applied}"; exit 0; }; echo "stage" >> "$LOG44_FILE"; exit 1 ;;
+esac
+exit 0
+EONODE
+  printf '#!/usr/bin/env bash\ncase "$1" in drizzle-kit) echo "migrate" >> "$LOG44_FILE" ;; esac\nexit 0\n' > "$BIN44/npx"
+  chmod +x "$BIN44/node" "$BIN44/npx" "$SD44/assert-migrations-applied.sh" "$REL44/scripts/deploy/dump-before-delete.sh"
+  run_44() { # $1 verify state, $2 dump fail (1/""), $3 promo state, $4 extra shell before apply_migrations
+    : > "$LOG44"; rm -f "$LOG44.v"
+    (
+      eval "$HELPER44_FN"; eval "$DUMP44_FN"; eval "$MIGR44_FN"; eval "$STAGE44_FN"; eval "$SKIP44_FN"; eval "$ASSERT44_FN"
+      log() { echo "==> $*"; }
+      DRY_RUN=0; RELEASE_DIR="$REL44"; SCRIPT_DIR="$SD44"; WEB_ENV_FILE="$ENV44/web.env"; SLOT="staging"
+      ROOT="$ENV44"; RELEASE_NAME="rel44"; PROMOTION_TAG="tag44"
+      export FAKE_VERIFY="$1" FAKE_DUMP_FAIL="$2" FAKE_PROMO="$3" LOG44_FILE="$LOG44"
+      PATH="$BIN44:$PATH"
+      eval "$4"
+      apply_migrations; echo "rc=$?"
+    ) 2>&1
+  }
+  seq44() { tr '\n' ' ' < "$LOG44" | sed 's/ $//'; }
+  bad44=""
+  OUT="$(run_44 none "" applied "")"
+  [ "$(seq44)" = "apply-skipped migrate assert-migrations" ] && echo "$OUT" | grep -q 'DUMP_SKIPPED SKIPPED=0 PENDING=0' || bad44="$bad44 A-nothing-pending($(seq44))"
+  OUT="$(run_44 pending "" applied "")"
+  [ "$(seq44)" = "dump apply-skipped migrate assert-migrations" ] && echo "$OUT" | grep -q 'DUMP_NEEDED SKIPPED=0 PENDING=2' && ! echo "$OUT" | grep -q '^FATAL' || bad44="$bad44 B-pending-dump-first($(seq44))"
+  OUT="$(run_44 pending 1 applied "")"
+  [ "$(seq44)" = "dump" ] && echo "$OUT" | grep -q 'FATAL: no usable database dump' && echo "$OUT" | grep -q 'rc=1' || bad44="$bad44 C-dump-failure-stops($(seq44))"
+  OUT="$(run_44 error "" applied "")"
+  echo "$OUT" | grep -q 'DUMP_NEEDED verify error: ' && ! echo "$OUT" | grep -q 'pw@' && [ "$(seq44)" = "dump apply-skipped migrate assert-migrations" ] || bad44="$bad44 F-verify-error-dumps-and-hides-url($(seq44))"
+  # D: pending promotion, real stage_promotion_prereqs. With the dump taken it reaches stage (fake fails there); the dump ran exactly once, first.
+  OUT="$(run_44 pending "" pending "")"
+  [ "$(seq44)" = "dump apply-skipped" ] || [ "$(seq44)" = "dump apply-skipped stage" ] || bad44="$bad44 D-promotion-pending-dump-once-first($(seq44))"
+  # D2 / guard 2: stage_promotion_prereqs called with no dump taken refuses before any stage call.
+  OUT="$(run_44 none "" pending 'apply_migrations() { local DUMP_STATE=""; stage_promotion_prereqs "postgresql://fake-44/db" "$REL44/j.json"; echo "rc=$?"; }')"
+  echo "$OUT" | grep -q 'no database dump was taken this run' && echo "$OUT" | grep -q 'rc=1' && [ ! -s "$LOG44" ] || bad44="$bad44 D2-guard2-refuses($(seq44))"
+  # E: guard 1: decide_and_take_dump stubbed to a no-op, apply_migrations refuses before any migrate step.
+  OUT="$(run_44 none "" applied 'decide_and_take_dump() { return 0; }')"
+  echo "$OUT" | grep -q 'no dump decision was made' && [ ! -s "$LOG44" ] || bad44="$bad44 E-guard1-refuses($(seq44))"
+  if [ -z "$bad44" ]; then
+    pass "case 44 (B16b): no dump when nothing is pending; dump once and first when something is; failed dump stops before any apply or migrate; both guards refuse a missing decision; verify errors dump and never print a URL"
+  else
+    fail "case 44 (B16b):$bad44"
+  fi
+  rm -rf "$REL44" "$BIN44" "$ENV44" "$SD44"; rm -f "$LOG44"
+fi
 if [ "$FAILED" -ne 0 ]; then
   echo "deploy-linux.test.sh: FAILED"
   exit 1
@@ -4868,6 +4950,7 @@ EOSCRIPT
     # The staged row-key upgrade has its own helper tests; this case only proves env isolation.
     stage_promotion_prereqs() { return 0; }
     apply_skipped_journal_entries() { return 0; }; assert_journal_recorded() { return 0; }
+    decide_and_take_dump() { DUMP_STATE=skipped; return 0; }  # B16b: the dump decision has its own case 44
     log() { echo "==> $*"; }
     warn() { echo "WARN: $*" >&2; }
     preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; install_staging_window_cron() { :; }

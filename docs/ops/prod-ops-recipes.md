@@ -69,6 +69,7 @@ scripts/ops/deploy-and-watch.sh <date> <sha>
 ```
 Rollback to a commit that is NOT the served sha or an ancestor of it needs that release's own
 `-f final_review=<row>@<sha12>` plus a pre-flight run or `preflight_waiver` (OD-200, B24).
+Dump (B16b): a deploy with a journal entry to apply (skipped, pending, or the row-key promotion) takes a database dump first (log `DUMP_NEEDED`, then `DUMP_OK`); with nothing to apply the log says `DUMP_SKIPPED`. A failed dump stops the deploy with the database unchanged.
 Rollback = the same command with `-f ref=<previous sha>` (must be an ancestor on the same release branch),
 or `scripts/ops/deploy-and-watch.sh <date> <sha> --rollback-to <prev-sha>` to control which sha the
 printed rollback command names.

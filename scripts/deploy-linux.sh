@@ -2241,12 +2241,11 @@ stage_promotion_prereqs() {
     return 0
   fi
   log "Row-key promotion $PROMOTION_TAG is pending on slot '$SLOT' - staged upgrade (migrate to the step before it, backfill keys, then the real migrate)"
-  # B16: no deploy step deletes or drops anything without a database dump first. Taken before stage 1
-  # (which can drop columns, e.g. 20260918201752) and so before every dedupe delete below. This function
-  # only reaches here while the promotion is pending, so later deploys do not pay for it.
-  log "Database dump before any stage-1 migrate or delete"
-  if ! run_with_env_file "$WEB_ENV_FILE" bash "$RELEASE_DIR/scripts/deploy/dump-before-delete.sh" "$ROOT/shared/db-dumps/$SLOT" "$RELEASE_NAME"; then
-    echo "FATAL: no usable database dump, so the staged upgrade did not start; the database is unchanged (see the REFUSED line above)." >&2
+  # B16 guard 2: the dump was decided and taken in apply_migrations (decide_and_take_dump) before this function,
+  # before stage 1 (which can drop columns, e.g. 20260918201752) and before every dedupe delete below. A pending
+  # promotion is an unrecorded journal entry, so the decision is always "taken"; anything else is a defect here.
+  if [ "${DUMP_STATE:-}" != "taken" ]; then
+    echo "FATAL: the row-key promotion is pending but no database dump was taken this run (DUMP_STATE='${DUMP_STATE:-}'); refusing to stage-migrate or delete; the database is unchanged." >&2
     return 1
   fi
   local staged_dir kept
@@ -2359,8 +2358,37 @@ assert_journal_recorded() {
   node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" verify "$1" "$RELEASE_DIR/web/drizzle/migrations"
 }
 
+# B16 (OD-186 step 2): a deploy that has any journal entry to apply (skipped, pending, or the row-key promotion)
+# takes a database dump first and refuses to go on without a usable one. A deploy with nothing to apply (a code-only
+# hotfix, a rollback) is never blocked by a dump failure. Sets DUMP_STATE (declared local by apply_migrations) to
+# taken|skipped. Every error of the read-only verify counts as "something to apply": it dumps.
+decide_and_take_dump() {
+  local database_url="$1" out rc skipped pending cause
+  out="$(node "$RELEASE_DIR/scripts/deploy/skipped-migrations.mjs" verify "$database_url" "$RELEASE_DIR/web/drizzle/migrations" 2>&1)" && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    log "DUMP_SKIPPED SKIPPED=0 PENDING=0 (no migration pending) slot '$SLOT'"
+    DUMP_STATE="skipped"
+    return 0
+  fi
+  skipped="$(printf '%s\n' "$out" | sed -n 's/^FATAL: \([0-9][0-9]*\) skipped and \([0-9][0-9]*\) pending.*/\1/p' | head -1)"
+  pending="$(printf '%s\n' "$out" | sed -n 's/^FATAL: \([0-9][0-9]*\) skipped and \([0-9][0-9]*\) pending.*/\2/p' | head -1)"
+  if [ -n "$skipped" ] && [ -n "$pending" ]; then
+    log "DUMP_NEEDED SKIPPED=$skipped PENDING=$pending slot '$SLOT'"
+  else
+    cause="$(printf '%s' "$out" | head -c 300 | tr '\n' ' ' | sed -E 's#[a-z]+://[^ ]*#<url>#g')"
+    log "DUMP_NEEDED verify error: ${cause:-no output, exit $rc} slot '$SLOT'"
+  fi
+  if ! run_with_env_file "$WEB_ENV_FILE" bash "$RELEASE_DIR/scripts/deploy/dump-before-delete.sh" "$ROOT/shared/db-dumps/$SLOT" "$RELEASE_NAME"; then
+    echo "FATAL: no usable database dump, so nothing was migrated or deleted; the database is unchanged (see the REFUSED line above)." >&2
+    return 1
+  fi
+  DUMP_STATE="taken"
+  return 0
+}
+
 # ------------------------------- 7. apply + assert DB migrations BEFORE the flip
 apply_migrations() {
+  local DUMP_STATE=""
   if (( DRY_RUN )); then
     log "[dry-run] skipping real 'drizzle-kit migrate' + migrations-applied assert"
     return 0
@@ -2376,6 +2404,14 @@ apply_migrations() {
     return 1
   fi
   local journal_path="$RELEASE_DIR/web/drizzle/migrations/meta/_journal.json"
+
+  if ! decide_and_take_dump "$database_url"; then
+    return 1
+  fi
+  if [ "$DUMP_STATE" != "taken" ] && [ "$DUMP_STATE" != "skipped" ]; then
+    echo "FATAL: no dump decision was made before the migrations (DUMP_STATE='$DUMP_STATE'); refusing to migrate." >&2
+    return 1
+  fi
 
   if ! apply_skipped_journal_entries "$database_url"; then
     echo "FATAL: could not apply the skipped journal entries for $RELEASE_NAME; the database is unchanged by this step." >&2

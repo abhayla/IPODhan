@@ -60,7 +60,8 @@ function parseValue(key, v) {
     return m ? { tier: m[1].toLowerCase() } : { bad: v };
   }
   if (key === 'tracker row') {
-    const m = /^([A-Za-z]+\d+)\b/.exec(v);
+    // Tracker ids start with a group letter A-E, then a digit (B27, E1667) or a dash and a name (E-A36c).
+    const m = /^([A-E](?:\d[A-Za-z0-9]*|-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*))\b/i.exec(v);
     return m ? { row: m[1].toUpperCase() } : { bad: v };
   }
   if (key === 'design review') {

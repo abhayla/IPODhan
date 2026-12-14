@@ -97,6 +97,14 @@
       "closeDate": "2026-12-01",
       "keep": true,
       "required": false
+    },
+    {
+      "name": "in-year closed exactly on the 30 day cutoff (Listed section, not required)",
+      "status": "CLOSED",
+      "openDate": "2027-01-01",
+      "closeDate": "2026-12-03",
+      "keep": true,
+      "required": false
     }
   ]
 }

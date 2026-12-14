@@ -30,7 +30,7 @@ let db: Awaited<ReturnType<typeof getTestDb>>;
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
 const size = async () => Object.fromEntries((await q(sql`SELECT slug, issue_size::text AS s FROM ipos WHERE slug LIKE 'od187-%'`)).map((r) => [r.slug, Number(r.s) / CR]));
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od187-%'`);
-const run = (over = {}) => runIssueSizePass({ db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, ...over });
+const run = (over = {}) => runIssueSizePass({ db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, skipSlugs: new Set<string>(), ...over });
 
 describe.skipIf(!process.env.DATABASE_URL)('daily issue size pass (OD-187) on real Postgres', () => {
   beforeAll(async () => {
@@ -51,6 +51,14 @@ describe.skipIf(!process.env.DATABASE_URL)('daily issue size pass (OD-187) on re
     const r = await run({ apply: false });
     expect(r.written).toBe(0);
     expect((await size())['od187-own']).toBe(100);
+  });
+
+  it('E1674: a row in the unsafe-link set is neither judged nor written; a missing set throws', async () => {
+    const r = await run({ skipSlugs: new Set(Object.keys(FIXTURES)) });
+    expect(r.written).toBe(0);
+    expect(r.counts.SKIPPED_UNSAFE_LINK).toBe(Object.keys(FIXTURES).length - 2);
+    expect((await size())['od187-own']).toBe(100);
+    await expect(run({ skipSlugs: undefined })).rejects.toThrow(/skipSlugs is required/);
   });
 
   it('corrects only Chittorgarh-owned CLOSED figures, again on a later day, and keeps every other source', async () => {

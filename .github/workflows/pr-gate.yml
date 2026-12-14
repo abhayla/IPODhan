@@ -607,6 +607,7 @@ jobs:
           node --test \
             scripts/tests/seo-surface-checks.test.mjs \
             scripts/tests/first-html-boundaries.test.mjs \
+            scripts/tests/hub-live-coverage.test.mjs \
             scripts/tests/self-canonical.test.mjs \
             scripts/tests/json-ld-in-html.test.mjs \
             scripts/tests/check-js-budget.test.mjs \

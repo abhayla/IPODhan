@@ -1,12 +1,14 @@
 name: Review gate
 
 # OD-200, tracker row B26. Flags a ready PR whose body lacks the review lines
-# .claude/rules/independent-review.md requires. pull_request_target so the checker is main's code,
-# never the PR's: the job checks out the default branch explicitly and runs no PR code. The PR
-# body, head sha and file list are read live with gh api. Permissions are read-only; no secrets.
-# A PR whose base branch lacks this file gets no run (the morning red-team lists it as ABSENT).
+# .claude/rules/independent-review.md requires. Trigger is pull_request (row B27: runs triggered by
+# pull_request_target ended startup_failure with 0 jobs in this repo, even a bare probe). The job
+# checks out the default branch only (under pull_request main is the sole tree checked out) and runs its checker, never the PR's code.
+# The PR body, head sha and file list are read live with gh api. Read-only permissions; no secrets.
+# The PR's own copy of this YAML is what runs, so a PR editing or deleting it is tier 1.
+# A conflicting PR gets no run at all (the morning red-team lists it as ABSENT).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:

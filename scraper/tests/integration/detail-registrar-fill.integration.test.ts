@@ -28,7 +28,7 @@ const registrars = async () => Object.fromEntries((await q(sql`SELECT slug, regi
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'a17-%'`);
 const fetched: string[] = [];
 const run = (over = {}) => runRegistrarFillPass({
-  db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0,
+  db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, skipSlugs: new Set<string>(),
   fetchDetailHtml: async (url: string) => { fetched.push(url); return pageFor(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
 });
 
@@ -43,6 +43,15 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'registrar', 'BSE'::scraper_source, 90 FROM ipos WHERE slug = 'a17-other-source'`);
   });
   afterAll(async () => { await cleanup(); await q(sql`DELETE FROM ipos WHERE slug LIKE 'lot17-%'`); await cleanupTestDb(); });
+
+  it('E1674: a row in the unsafe-link set is not read or written; a missing set throws', async () => {
+    fetched.length = 0;
+    const r = await run({ skipSlugs: new Set(Object.keys(FIXTURES)) });
+    expect(r.written).toBe(0);
+    expect(fetched).toEqual([]);
+    expect((await registrars())['a17-blank-listed']).toBeNull();
+    await expect(run({ skipSlugs: undefined })).rejects.toThrow(/skipSlugs is required/);
+  });
 
   it('dry run reads and writes nothing stored', async () => {
     const r = await run({ apply: false });
@@ -113,7 +122,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
   };
   const lots = async () => Object.fromEntries((await q(sql`SELECT slug, lot_size FROM ipos WHERE slug LIKE 'lot17-%'`)).map((r) => [r.slug, r.lot_size]));
   const runLot = (over = {}) => runRegistrarFillPass({
-    db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true,
+    db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
     fetchDetailHtml: async (url: string) => lotPage(/\/(\d+)\/?$/.exec(url)![1]), ...over,
   });
   beforeAll(async () => {
