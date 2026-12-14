@@ -287,3 +287,15 @@ test('lotEconomicsRows names closed or listed IPOs whose lot x cap breaks the SE
   assert.deepEqual(v.map((x) => x.slug), ['om-power-transmission-ltd', 'narmadesh-brass-industries-ltd']);
   assert.equal(v[0].check, 'lot_economics_window');
 });
+
+test('LOT_WINDOW agrees with SEBI_RETAIL_WINDOW in packages/shared (parity, P-E-fl-lot-5)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { LOT_WINDOW } = await import('../lib/reference-diff.mjs');
+  const src = readFileSync(new URL('../../packages/shared/src/utils/ipo-field-checks.ts', import.meta.url), 'utf8');
+  const main = /MAINBOARD:\s*\{\s*min:\s*([\d_]+),\s*max:\s*([\d_]+)\s*\}/.exec(src);
+  const sme = /SME:\s*\{\s*min:\s*([\d_]+)/.exec(src);
+  assert.ok(main && sme);
+  assert.equal(LOT_WINDOW.MAINBOARD.min, Number(main[1].replace(/_/g, '')));
+  assert.equal(LOT_WINDOW.MAINBOARD.max, Number(main[2].replace(/_/g, '')));
+  assert.equal(LOT_WINDOW.SME.min, Number(sme[1].replace(/_/g, '')));
+});
