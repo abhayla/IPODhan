@@ -20,6 +20,7 @@
 
 import { nseIssueKeyValue } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
+import { canonicalNseSeries } from '../utils/nse-series.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeSecurityTypeFromWebsite, batchScrapeSecurityTypes } from './nse-security-type-scraper.js';
 import {
@@ -536,12 +537,13 @@ export function transformIPOData(data: any, endpointCategory?: 'ipo' | 'ofs' | '
 
   // Detect segment (MAINBOARD vs SME) from series/platform
   const series = (data.series || '').toUpperCase();
+  const canonicalSeries = canonicalNseSeries(data.series);
   const platform = (data.platform || '').toUpperCase();
   let segment: 'MAINBOARD' | 'SME' | null = null;
 
-  if (series === 'SME' || platform.includes('SME') || platform.includes('EMERGE')) {
+  if (canonicalSeries === 'SME' || platform.includes('SME') || platform.includes('EMERGE')) {
     segment = 'SME';
-  } else if (series === 'EQ' || platform.includes('MAIN')) {
+  } else if (canonicalSeries === 'EQ' || platform.includes('MAIN')) {
     segment = 'MAINBOARD';
   }
   // segment remains null for RIGHTS/NCD/other offerings OR when fields are missing from API

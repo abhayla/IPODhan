@@ -191,6 +191,18 @@ describe('NSE fetcher, ipo-detail fallback for IPOs off the boards (#1486)', () 
     });
   });
 
+  it('E3c: an off-board IPO with an EQUITY key is answered from ipo-detail (band SUPPLIED) and a difference is logged', async () => {
+    const { logger } = await import('../../../src/utils/logger.js');
+    const info = vi.spyOn(logger, 'info');
+    const { deps: d, fetchNseDetail } = deps({ keys: ['RUNWALENTR|EQUITY'], ipo: { ...RUNWAL, slug: 'runwal-enterprises-ltd', priceRangeMax: 302, priceRangeMin: 290 } });
+    const fetcher = buildNseFetcher(d, new NseFieldFetcherState());
+    expect(await fetcher(IPO_ID, 'ipos', '', 'price_range_max')).toEqual({ outcome: 'SUPPLIED', value: 305 });
+    expect(fetchNseDetail).toHaveBeenCalledWith('RUNWALENTR', 'EQ');
+    const lines = info.mock.calls.filter((c) => (c[0] as { counter?: string })?.counter === 'nse_detail_differs_from_stored');
+    expect(lines).toHaveLength(1);
+    info.mockRestore();
+  });
+
   it('PR #1488 review: logs an identity-bearing counter line when detail differs from the stored value', async () => {
     const { logger } = await import('../../../src/utils/logger.js');
     const info = vi.spyOn(logger, 'info');

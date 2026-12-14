@@ -162,6 +162,28 @@ describe('NSE ipo-detail mappings: answer states', () => {
     (await boardMock()).mockResolvedValue({ ipos: [{ symbol: 'OTHER', companyName: 'Other Ltd' }], subscriptions: [], source: 'api' });
   });
 
+  // E3c: the NSE board's mainboard series reads EQUITY on stored keys (SYMBOL|EQUITY).
+  it('EQUITY key reads like EQ for every RUNWALENTR row: SUPPLIED, and ipo-detail is asked with series EQ', async () => {
+    for (const [tableName, field, , , expected] of RUNWAL) {
+      const { fetcher, fetchNseDetail } = setup('RUNWALENTR', { keys: ['RUNWALENTR|EQUITY'] });
+      await expect(fetcher(IPO_ID, tableName, '', field)).resolves.toEqual({ outcome: 'SUPPLIED', value: expected });
+      expect(fetchNseDetail).toHaveBeenCalledWith('RUNWALENTR', 'EQ');
+    }
+  });
+
+  it('a DEBT key is refused with the cause and nothing is asked', async () => {
+    const { fetcher, fetchNseDetail } = setup('RUNWALENTR', { keys: ['RUNWALENTR|DEBT'] });
+    const r = await fetcher(IPO_ID, 'ipos', '', 'registrar');
+    expect(r.outcome).toBe('CHECK_FAILED');
+    expect(fetchNseDetail).not.toHaveBeenCalled();
+  });
+
+  it('an EQUITY key is asked, and a reply naming another company is then refused by identity', async () => {
+    const { fetcher, fetchNseDetail } = setup('RUNWALENTR', { keys: ['RUNWALENTR|EQUITY'], ipo: { companyName: 'Some Other Ltd.' } });
+    expect((await fetcher(IPO_ID, 'ipos', '', 'registrar')).outcome).not.toBe('SUPPLIED');
+    expect(fetchNseDetail).toHaveBeenCalledWith('RUNWALENTR', 'EQ');
+  });
+
   // D3 (F-236): an SME reply prints no company name; identity = SME key + no-name shape + stated
   // open AND close dates equal to the stored ones.
   it('SME reply without a name, ACTIVE SME key, dates equal stored -> SUPPLIED (EVENTIONS)', async () => {

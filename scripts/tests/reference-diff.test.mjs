@@ -299,3 +299,20 @@ test('LOT_WINDOW agrees with SEBI_RETAIL_WINDOW in packages/shared (parity, P-E-
   assert.equal(LOT_WINDOW.MAINBOARD.max, Number(main[2].replace(/_/g, '')));
   assert.equal(LOT_WINDOW.SME.min, Number(sme[1].replace(/_/g, '')));
 });
+
+import { nseDetailTickSizeBlankRows } from '../lib/reference-diff.mjs';
+test('nseDetailTickSizeBlankRows judges NSE-listed mainboard IPOs that are open or closed within 30 days', () => {
+  const now = new Date('2026-12-14T00:00:00Z');
+  const base = { segment: 'MAINBOARD', exchanges: ['BSE', 'NSE'], closeDate: '2026-12-11', tickSize: null };
+  const v = nseDetailTickSizeBlankRows([
+    { ...base, slug: 'open-blank', status: 'OPEN' },
+    { ...base, slug: 'closed-recent-blank', status: 'CLOSED' },
+    { ...base, slug: 'closed-old', status: 'CLOSED', closeDate: '2026-10-01' },
+    { ...base, slug: 'open-filled', status: 'OPEN', tickSize: 1 },
+    { ...base, slug: 'listing-exchanges-only', status: 'OPEN', exchanges: null, listingExchanges: ['NSE', 'BSE'] },
+    { ...base, slug: 'bse-only', status: 'OPEN', exchanges: ['BSE'] },
+    { ...base, slug: 'sme', status: 'OPEN', segment: 'SME' },
+    { ...base, slug: 'upcoming', status: 'UPCOMING' },
+  ], now);
+  assert.deepEqual(v.map((x) => x.slug), ['open-blank', 'closed-recent-blank', 'listing-exchanges-only']);
+});
