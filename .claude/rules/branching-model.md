@@ -12,7 +12,7 @@ paths:
 version: "1.0.0" (owner decision 2026-09-05; SSOT of the model = `docs/ops/branching-model.md`)
 
 - MUST deploy production ONLY from a `release/prod-<date>` branch:
-  `gh workflow run deploy-linux.yml --ref release/prod-<date> -f slot=prod -f ref=<sha>` where `<sha>` is
+  `gh workflow run deploy-linux.yml --ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12>` (the S2 pointer) where `<sha>` is
   reachable from that branch. The workflow and the `deploy-branch-guard` hook refuse anything else (W-141).
 - MUST cut `release/prod-<date>` from `main` only at a sha that has soaked on staging and passed a full
   local pass plus one hosted gate run; MUST tag `prod-<date>` after the served sha is verified.

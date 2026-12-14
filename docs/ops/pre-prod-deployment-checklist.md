@@ -35,7 +35,7 @@ already went wrong once.
 ## B. The cut
 
 6. **Frozen release branch only** — `release/prod-<date>`, deployed with
-   `--ref release/prod-<date> -f slot=prod -f ref=<sha>`. `main` is never frozen and feeds staging.
+   `--ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12>`. `main` is never frozen and feeds staging.
 7. **One complete bundle**, not a partial. Every fix done, every suite green locally, the e2e proof
    run, the runbook written.
 8. **Rollback plan written BEFORE the deploy**, not after.

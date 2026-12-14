@@ -243,7 +243,7 @@ export async function GET(request: NextRequest) {
   `linux-vps-ipodhan` self-hosted runner. A merge to `main` never deploys anything; staging deploys
   come from VPS-cron windows (`mode=window`) or a manual dispatch.
 - **Branching (owner rule 2026-09-05):** prod deploys ONLY from a frozen `release/prod-<date>` branch
-  (`--ref release/prod-<date> -f slot=prod -f ref=<sha>`); `main` is never frozen and feeds staging.
+  (`--ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12>`, the pointer the S2 final check prints); `main` is never frozen and feeds staging.
   SSOT: `docs/ops/branching-model.md`; rule: `.claude/rules/branching-model.md`.
 - **CI: what runs automatically.** On a PR: `pr-gate.yml` (code PRs; lint, type-check, unit tests plus
   dozens of named repo gates — migration journal/snapshot chain, write ratchet, module boundaries, design
