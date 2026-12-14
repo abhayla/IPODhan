@@ -592,6 +592,7 @@ jobs:
           node --test \
             scripts/tests/seo-surface-checks.test.mjs \
             scripts/tests/first-html-boundaries.test.mjs \
+            scripts/tests/check-js-budget.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
@@ -1843,3 +1844,7 @@ jobs:
         run: npm run build
         env:
           NODE_OPTIONS: '--max-old-space-size=6144'
+
+      - name: Per-route JavaScript budget (A41)
+        if: steps.filter.outputs.run == 'true'
+        run: node scripts/ci/check-js-budget.mjs web/.next
