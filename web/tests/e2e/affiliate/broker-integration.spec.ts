@@ -2,7 +2,7 @@
  * E2E Tests for Broker Affiliate Integration
  *
  * Tests:
- * - Homepage banner displays and is dismissible
+ * - Homepage Zerodha bar displays with the AP disclosure
  * - Affiliate section appears on IPO detail page
  * - Broker buttons open in new tab
  * - Click tracking API is called
@@ -24,78 +24,35 @@ test.describe('Broker Affiliate Integration', () => {
       // Clear cookies to ensure banner shows
       await page.context().clearCookies();
 
-      await page.goto(`${BASE_URL}/dashboard`);
+      await page.goto(`${BASE_URL}/`);
       await page.waitForLoadState('networkidle');
 
       // Check banner content
-      await expect(page.getByText('Open a Free Demat Account')).toBeVisible();
-      await expect(
-        page.getByText('Start investing in IPOs today')
-      ).toBeVisible();
+      await expect(page.getByText('Planning to apply for an IPO? You need a demat account.')).toBeVisible();
+      await expect(page.getByTestId('zerodha-ap-disclosure').first()).toContainText('INZ000031633');
+      await expect(page.getByTestId('zerodha-ap-disclosure').first()).toContainText('AP2516003693');
 
       // Check broker buttons exist
-      await expect(page.getByText(/Apply via Zerodha/i)).toBeVisible();
-      await expect(page.getByText(/Apply via Angel One/i)).toBeVisible();
-    });
-
-    test('banner can be dismissed', async ({ page }) => {
-      await page.context().clearCookies();
-      await page.goto(`${BASE_URL}/dashboard`);
-
-      // Dismiss banner
-      const dismissButton = page.getByLabel('Dismiss banner');
-      await dismissButton.click();
-
-      // Banner should disappear
-      await expect(
-        page.getByText('Open a Free Demat Account')
-      ).not.toBeVisible();
-
-      // Cookie should be set
-      const cookies = await page.context().cookies();
-      const bannerCookie = cookies.find(
-        (c) => c.name === 'ipodhan_banner_dismissed'
-      );
-      expect(bannerCookie).toBeDefined();
-      expect(bannerCookie?.value).toBe('true');
-    });
-
-    test('banner stays hidden after dismissal', async ({ page }) => {
-      // Set cookie to dismiss banner
-      await page.context().addCookies([
-        {
-          name: 'ipodhan_banner_dismissed',
-          value: 'true',
-          domain: 'localhost',
-          path: '/',
-        },
-      ]);
-
-      await page.goto(`${BASE_URL}/dashboard`);
-      await page.waitForLoadState('networkidle');
-
-      // Banner should not appear
-      await expect(
-        page.getByText('Open a Free Demat Account')
-      ).not.toBeVisible();
+      await expect(page.getByText(/Open Zerodha account/i).first()).toBeVisible();
+      await expect(page.getByText(/Angel One/i)).toHaveCount(0);
     });
 
     test('banner is mobile responsive', async ({ page }) => {
       await page.context().clearCookies();
       await page.setViewportSize({ width: 375, height: 667 });
 
-      await page.goto(`${BASE_URL}/dashboard`);
+      await page.goto(`${BASE_URL}/`);
       await page.waitForLoadState('networkidle');
 
       // Banner should still be visible on mobile
-      await expect(page.getByText('Open a Free Demat Account')).toBeVisible();
+      await expect(page.getByText('Planning to apply for an IPO? You need a demat account.')).toBeVisible();
 
       // Buttons should stack vertically (check layout)
-      const zerodhaButton = page.getByText(/Apply via Zerodha/i);
-      const angelButton = page.getByText(/Apply via Angel One/i);
+      const zerodhaButton = page.getByText(/Open Zerodha account/i).first();
+      const angelButton = page.getByText(/Angel One/i);
 
       await expect(zerodhaButton).toBeVisible();
-      await expect(angelButton).toBeVisible();
+      await expect(angelButton).toHaveCount(0);
     });
   });
 
@@ -117,8 +74,8 @@ test.describe('Broker Affiliate Integration', () => {
         ).toBeVisible();
 
         // Check broker buttons
-        await expect(page.getByText(/Apply via Zerodha/i)).toBeVisible();
-        await expect(page.getByText(/Apply via Angel One/i)).toBeVisible();
+        await expect(page.getByText(/Open Zerodha account/i).first()).toBeVisible();
+        await expect(page.getByText(/Angel One/i)).toHaveCount(0);
 
         // Check disclaimer
         await expect(
@@ -152,7 +109,7 @@ test.describe('Broker Affiliate Integration', () => {
         await firstIpo.click();
         await page.waitForLoadState('networkidle');
 
-        const zerodhaButton = page.getByText(/Apply via Zerodha/i).first();
+        const zerodhaButton = page.getByText(/Open Zerodha account/i).first();
         await expect(zerodhaButton).toBeVisible();
 
         // Check link attributes
@@ -178,7 +135,7 @@ test.describe('Broker Affiliate Integration', () => {
             request.method() === 'POST'
         );
 
-        const zerodhaButton = page.getByText(/Apply via Zerodha/i).first();
+        const zerodhaButton = page.getByText(/Open Zerodha account/i).first();
         await zerodhaButton.click();
 
         // Verify tracking request was made
@@ -248,11 +205,11 @@ test.describe('Broker Affiliate Integration', () => {
         // Affiliate section should be visible and properly laid out
         await expect(page.getByText('Apply for this IPO')).toBeVisible();
 
-        const zerodhaButton = page.getByText(/Apply via Zerodha/i);
-        const angelButton = page.getByText(/Apply via Angel One/i);
+        const zerodhaButton = page.getByText(/Open Zerodha account/i).first();
+        const angelButton = page.getByText(/Angel One/i);
 
         await expect(zerodhaButton).toBeVisible();
-        await expect(angelButton).toBeVisible();
+        await expect(angelButton).toHaveCount(0);
 
         // Buttons should be full width on mobile
         const buttonBox = await zerodhaButton.boundingBox();
@@ -280,7 +237,7 @@ test.describe('Broker Affiliate Integration', () => {
         await firstIpo.click();
         await page.waitForLoadState('networkidle');
 
-        const zerodhaButton = page.getByText(/Apply via Zerodha/i).first();
+        const zerodhaButton = page.getByText(/Open Zerodha account/i).first();
         await zerodhaButton.click();
 
         // Check if gtag was called (would need to inject GA script in test env)
