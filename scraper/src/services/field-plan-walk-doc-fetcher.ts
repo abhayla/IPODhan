@@ -48,7 +48,7 @@ import { ipos as iposTable, ipoDetails as ipoDetailsTable } from '@ipodhan/share
 import { bestPlanDocument, decidePlanRowSupersession, isFixedPriceIssue, type PlanDocumentRef } from './document-state-machine.js';
 import { logger } from '../utils/logger.js';
 import { DOC_TYPE_FAMILIES, docTypeFamily as sharedDocTypeFamily, familyForField, normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
-import { legExceedsWholeIssue } from './filing-persister.js';
+import { legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
 import { rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
