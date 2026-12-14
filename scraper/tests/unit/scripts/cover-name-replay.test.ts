@@ -11,7 +11,10 @@ describe('cover-name replay (OD-196)', () => {
     expect(replayCoverCheck('SKYWAYS AIR SERVICES LIMITED', 'Skyways Air Services Ltd.')).toBe('both_pass');
     expect(replayCoverCheck('Madhur Knit Crafts Limited', 'Skyways Air Services Limited')).toBe('both_refuse');
   });
-  it('a spelling variant the legacy rule tolerated is newly refused', () => {
+  it('a different word of 5+ letters beyond one edit is newly refused', () => {
     expect(replayCoverCheck('Acme Infrastructure Technologies Limited', 'Acme Infra Technologies Limited')).toBe('newly_refused');
+  });
+  it('a one-letter spelling variant stays accepted', () => {
+    expect(replayCoverCheck('SOBO FILMS HOLDING LIMITED', 'Sobo Films Holdings Ltd.')).toBe('both_pass');
   });
 });
