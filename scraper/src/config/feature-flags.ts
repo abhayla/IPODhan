@@ -131,7 +131,7 @@ export const FEATURE_FLAGS = {
   ENABLE_LISTED_RECORRECT: slotAwareFlagDefault('ENABLE_LISTED_RECORRECT'),
 
   /**
-   * OD-200 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED mainboard and SME
+   * OD-201 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED mainboard and SME
    * rows from the row's own Chittorgarh detail page (fill only, never replaces; defers to any document receipt,
    * refuses a lot that fails the lot-economics window against the final band). Same slot-aware default: ON for
    * staging, OFF for production until the owner sets `ENABLE_DETAIL_LOT_FILL=true` on the server.

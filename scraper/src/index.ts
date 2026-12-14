@@ -19,7 +19,7 @@ import {
   REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
-import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS } from './scheduler/closed-row-reconcile.js';
+import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
@@ -59,6 +59,8 @@ import {
   getWakeBudgetMs,
 } from './services/document-cycle.js';
 import { raceWithTimeout, DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS } from './utils/race-with-timeout.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { reserveDailyAttempt } from './scheduler/daily-attempt-cap.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import {
   isDiscoveryDue,
@@ -1174,6 +1176,8 @@ async function runDueStepCycle(
     const reconcileDue = await isCatchUpCadenceDue(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
     if (!reconcileDue) {
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
+    } else if (!(await reserveDailyAttempt(redis, CLOSED_ROW_RECONCILE_JOB, istDayIso(now), CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY)).allowed) {
+      logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY }, 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml,

@@ -93,7 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect((await registrars())['a17-blank-listed']).toBeNull();
   });
 
-  // Lot size (OD-200), behind the flag. slug -> [page id, status, segment, band cap, stored lot]
+  // Lot size (OD-201), behind the flag. slug -> [page id, status, segment, band cap, stored lot]
   const LOTS: Record<string, [string, string, string, number | null, number | null]> = {
     'lot17-refused': ['959101', 'LISTED', 'MAINBOARD', 240, null],      // 94 x 240 = 22,560 is outside 10k-15k: refused
     'lot17-main': ['959102', 'LISTED', 'MAINBOARD', 140, null],    // 94 x 140 = 13,160 inside the window
@@ -149,7 +149,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(r.counts).toMatchObject({ 'lotSize:FILL': 2, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
     const prov = await q(sql`SELECT f.source::text AS source, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
       WHERE i.slug = 'lot17-main' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
-    expect(prov).toEqual([{ source: 'CHITTORGARH', od: 'OD-200' }]);
+    expect(prov).toEqual([{ source: 'CHITTORGARH', od: 'OD-201' }]);
   });
 
   it('a second run changes nothing', async () => {

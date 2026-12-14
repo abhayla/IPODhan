@@ -107,6 +107,22 @@ describe('item 4 gate — a failing field is dropped on its own', () => {
     );
   });
 
+  it("A36: an IPO with no row yet ('new') is refused the same way but no failure insert is attempted", async () => {
+    const result = await service.consolidateIPOData({
+      ipoId: 'new',
+      tableName: 'ipos',
+      incomingData: DOCUMENT,
+      source: 'NSE',
+      offeringType: 'IPO',
+    });
+
+    expect(recordFailure).not.toHaveBeenCalled();
+    const faceValueResult = result.fieldResults.find((f) => f.fieldName === 'faceValue');
+    expect(faceValueResult?.finalValue ?? null).toBeNull();
+    expect(faceValueResult?.rejectedSources?.[0]?.reason).toBe('VALIDATION_RULE_FAILED:face_value_equity_enum');
+    expect(result.consolidatedData.registrar).toBe(DOCUMENT.registrar);
+  });
+
   it('THE ONE THAT MATTERS: the other four fields on the same document still write', async () => {
     const result = await service.consolidateIPOData({
       ipoId: 'ipo-gate-2',

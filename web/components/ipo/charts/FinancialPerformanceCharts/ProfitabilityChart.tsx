@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { ComposedChartBase } from '../base/ComposedChartBase';
+import { ComposedChartBase } from '../base/lazy-charts';
 import { ChartContainer } from '../ChartContainer';
 import type { ProfitabilityChartProps } from './types';
 import { formatFinancialValue, formatGrowthPercentage } from './utils';

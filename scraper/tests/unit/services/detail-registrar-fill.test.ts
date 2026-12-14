@@ -46,7 +46,7 @@ const lotBase = { stored: null, held: false, otherSourceTracked: false, document
 // The key-details row exactly as the live page prints it (captured 14 Dec 2026, leap-india 94 Shares, farm-peace 2,000 Shares).
 const lotRow = (v: string) => `<tr><td><span class="text-end"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></td><td class="text-end"><span class="text-end">${v} Shares</span></td></tr>`;
 
-describe('OD-200 lot size fill decision', () => {
+describe('OD-201 lot size fill decision', () => {
   it('fills a blank lot against a settled band', () => {
     expect(decideLotFill({ ...lotBase, page: 94 })).toBe('FILL');
   });
@@ -75,7 +75,7 @@ describe('OD-200 lot size fill decision', () => {
   });
 });
 
-describe('OD-200 anchored lot extractor', () => {
+describe('OD-201 anchored lot extractor', () => {
   it('reads the key-details row, with a thousands separator', () => {
     expect(lotSizeFromDetailHtml(lotRow('94'))).toBe(94);
     expect(lotSizeFromDetailHtml(lotRow('2,000'))).toBe(2000);

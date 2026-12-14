@@ -7,7 +7,7 @@
  * showing QIB, NII, and Retail subscription trends over time
  */
 
-import { AreaChartBase } from '../base/AreaChartBase';
+import { AreaChartBase } from '../base/lazy-charts';
 import { formatSubscription } from './utils';
 import type { OverallSubscriptionChartProps } from './types';
 import { formatInIst } from '@/lib/utils/date-formatter';

@@ -38,7 +38,7 @@
     "flag": "ENABLE_DETAIL_LOT_FILL",
     "staging": "on",
     "prod": "off",
-    "reason": "New fill-only lot size step (OD-200). Prod runs it OFF until the owner sets it on the server; staging runs it ON by the slot default.",
+    "reason": "New fill-only lot size step (OD-201). Prod runs it OFF until the owner sets it on the server; staging runs it ON by the slot default.",
     "tracker": "A17"
   }
 ]

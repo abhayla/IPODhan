@@ -11,22 +11,23 @@
  */
 
 // Base Chart Components
-export { LineChartBase, type LineChartBaseProps, type LineConfig } from './base/LineChartBase';
-export { AreaChartBase, type AreaChartBaseProps, type AreaConfig } from './base/AreaChartBase';
-export { BarChartBase, type BarChartBaseProps, type BarConfig } from './base/BarChartBase';
-export { PieChartBase, type PieChartBaseProps, type PieDataItem } from './base/PieChartBase';
-export {
-  ComposedChartBase,
-  type ComposedChartBaseProps,
-  type ChartSeriesConfig,
-  type YAxisConfig,
+export type { LineChartBaseProps, LineConfig } from './base/LineChartBase';
+export { LineChartBase } from './base/lazy-charts';
+export type { AreaChartBaseProps, AreaConfig } from './base/AreaChartBase';
+export { AreaChartBase } from './base/lazy-charts';
+export type { BarChartBaseProps, BarConfig } from './base/BarChartBase';
+export { BarChartBase } from './base/lazy-charts';
+export type { PieChartBaseProps, PieDataItem } from './base/PieChartBase';
+export { PieChartBase } from './base/lazy-charts';
+export type {
+  ComposedChartBaseProps,
+  ChartSeriesConfig,
+  YAxisConfig,
 } from './base/ComposedChartBase';
+export { ComposedChartBase } from './base/lazy-charts';
 export { TimelineBase, type TimelineBaseProps, type TimelineMilestone } from './base/TimelineBase';
-export {
-  GaugeChartBase,
-  type GaugeChartBaseProps,
-  type GaugeColorRange,
-} from './base/GaugeChartBase';
+export type { GaugeChartBaseProps, GaugeColorRange } from './base/GaugeChartBase';
+export { GaugeChartBase } from './base/lazy-charts';
 
 // Chart Container & UI Components
 export {

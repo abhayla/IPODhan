@@ -1,0 +1,95 @@
+name: DB connection readings (read-only)
+
+# READ-ONLY reading of how many database connections the app role holds and who holds them. Manual only.
+# Why: on 14 Dec 2026 08:10-08:12 IST prod /api/ipos/<slug> answered 500 and the web error log said
+# `too many connections for role "ipodhan_app"` (SQLSTATE 53300). Prod, staging, both scrapers, tests and
+# PC-session tunnels all connect as that ONE role, so its per-role limit is shared. The pool arithmetic in
+# web/tests/unit/db/pool-config.test.ts counts only prod. This prints the role's limit, the server max and the
+# live sessions grouped by database, client address, application name and state, so the real budget can be set.
+# Nothing here writes: one READ ONLY transaction over pg_roles, pg_settings and pg_stat_activity, rolled back.
+# It does NOT share the deploy lock, so it can run during an incident. The connection URL is never printed.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose env file supplies the connection (prod = db ipodhan, staging = ipodhan_staging)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+concurrency:
+  group: db-connection-readings
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: DB connection readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 3
+    steps:
+      - name: Read role limit and sessions (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          if [ "$SLOT" = "prod" ]; then
+            LINK="$ROOT/current"; EXPECT_DB="ipodhan"
+          else
+            LINK="$ROOT/current-$SLOT"; EXPECT_DB="ipodhan_staging"
+          fi
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB
+          cd "$RELEASE"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            JS="$(mktemp)"
+            cat > "$JS" <<'JS'
+          import pg from 'pg';
+          const expectDb = process.env.EXPECT_DB;
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+          let rc = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN TRANSACTION READ ONLY');
+            const db = (await client.query('SELECT current_database() AS d')).rows[0].d;
+            if (db !== expectDb) { console.log(`REFUSED: connected to ${db}, expected ${expectDb}`); process.exit(1); }
+            const role = (await client.query(`SELECT rolname, rolconnlimit FROM pg_roles WHERE rolname = current_user`)).rows[0];
+            console.log(`ROLE ${role.rolname} rolconnlimit=${role.rolconnlimit} (-1 = no per-role limit)`);
+            const dbl = (await client.query(`SELECT datname, datconnlimit FROM pg_database WHERE datname = current_database()`)).rows[0];
+            console.log(`DATABASE ${dbl.datname} datconnlimit=${dbl.datconnlimit} (-1 = no per-database limit)`);
+            const mc = (await client.query(`SELECT current_setting('max_connections') AS m, current_setting('superuser_reserved_connections') AS r`)).rows[0];
+            console.log(`SERVER max_connections=${mc.m} superuser_reserved=${mc.r}`);
+            const tot = (await client.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE usename = current_user)::int AS mine FROM pg_stat_activity WHERE backend_type = 'client backend'`)).rows[0];
+            console.log(`SESSIONS total_visible=${tot.n} held_by_${role.rolname}=${tot.mine}`);
+            const rows = (await client.query(`SELECT datname, usename, coalesce(client_addr::text, 'local') AS addr, coalesce(nullif(application_name, ''), '(none)') AS app,
+                coalesce(state, '(none)') AS state, count(*)::int AS n, max(extract(epoch FROM now() - state_change))::int AS oldest_state_s
+              FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()
+              GROUP BY 1, 2, 3, 4, 5 ORDER BY n DESC, 1, 3 LIMIT 100`)).rows;
+            for (const r of rows) console.log(`SESSION db=${r.datname} user=${r.usename} addr=${r.addr} app=${r.app} state=${r.state} n=${r.n} oldest_in_state_s=${r.oldest_state_s}`);
+            await client.query('ROLLBACK');
+          } catch (e) {
+            console.log(`CONNECTION_READING_FAILED ${e?.message ?? e}`);
+            rc = 1;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          process.exit(rc);
+          JS
+            node --input-type=module -e "$(cat "$JS")"
+            RC=$?
+            rm -f "$JS"
+            echo "CONNECTION_READING_EXIT=$RC"
+            exit "$RC"
+          )
