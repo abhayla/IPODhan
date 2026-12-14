@@ -1491,8 +1491,10 @@ jobs:
           tests/integration/repair-open-close-dates-report82.integration.test.ts
           tests/integration/issue-size-report82-pass.integration.test.ts
           tests/integration/price-band-pass.integration.test.ts
+          tests/integration/price-band-exchange-recheck.integration.test.ts
           tests/integration/detail-registrar-fill.integration.test.ts
           tests/integration/repair-price-band-chittorgarh-detail.integration.test.ts
+          tests/integration/repair-price-band-exchange-recheck.integration.test.ts
           tests/integration/bse-ipo-no-link.integration.test.ts
           tests/integration/repair-source-trust-batch-t292-stale-guard.integration.test.ts
           tests/integration/repair-name-pollution-merge-gate.integration.test.ts
