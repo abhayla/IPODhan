@@ -594,6 +594,7 @@ jobs:
             scripts/tests/vps-data-audit-cron.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
+            scripts/tests/cover-name-refusals.test.mjs \
             scripts/tests/hidden-ipo-child-writes.test.mjs \
             scripts/tests/require-scripts-test-coverage.test.mjs
 

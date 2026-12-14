@@ -121,6 +121,7 @@ import {
 } from './lib/scraper-wake-detection.mjs';
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
 import { checkPriceJobZeroPricedStreak, PRICE_JOB_ZERO_PRICED_STREAK_THRESHOLD } from './lib/post-listing-price-checks.mjs';
+import { COVER_REFUSALS_SQL, describeCoverRefusal } from './lib/cover-name-refusals.mjs';
 import { CIN_LEG_SQL, SHA_LEG_SQL, describeForeignDocument, mergeForeignDocumentFindings } from './lib/document-of-another-ipo.mjs';
 import { collectNotApplicableDocuments, NOT_APPLICABLE_CHECK_NAME, EXTRACTABLE_DOC_TYPES_MIRROR } from './lib/not-applicable-documents.mjs';
 import { adminQueueSize, formatAdminQueueBlock } from './ops/admin-queue-size.mjs';
@@ -975,6 +976,29 @@ async function checkD_documentOfAnotherIpo() {
     found.length === 0 ? 'PASS' : 'FAIL',
     `${found.length} document(s)` + (found.length ? `: ${found.slice(0, MAX_OFFENDERS).map(describeForeignDocument).join('; ')}` : '') +
       (found.some((r) => r.leg === 'cin') ? ' | repair for a printed-CIN finding: repair-foreign-documents.yml (dry run first)' : '')
+  );
+}
+
+// ---- (d, cover-name refusals): OD-196 — the cover check is exact, so a real cover that spells the
+// company differently from the stored name is refused. Lists every refusal on the last run of each
+// IPO document so a wrongly refused real cover is read by hand the next morning. A listing is a
+// reading task (a genuinely wrong document is refused the same way), P2.
+async function checkD_coverNameRefusals() {
+  if (!(await tableExists('document_fetch_state'))) {
+    record('d_cover_name_refusals', 'cover-name refusals are listed by IPO and stored name (OD-196)', 'UNVERIFIABLE', 'document_fetch_state does not exist on this database');
+    return;
+  }
+  const rows = await q(COVER_REFUSALS_SQL);
+  for (const r of rows) {
+    notify('d_cover_name_refusals', 'P2', `${r.slug}:${r.docType}:${r.source}`, `cover name refusal on ${r.companyName}`, describeCoverRefusal(r));
+  }
+  record(
+    'd_cover_name_refusals',
+    'cover-name refusals are listed by IPO and stored name (OD-196)',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} refusal(s) on the last run of each document` +
+      (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map(describeCoverRefusal).join('; ')}` : '') +
+      (rows.length ? ' | read each URL: a real cover with a spelling variant is a false refusal (fix coverNamesCompany); a different company is a correct refusal' : '')
   );
 }
 
@@ -4290,6 +4314,7 @@ async function main() {
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
+  await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
   await runCheck(checkD_hiddenIpoChildWrites, ['d_hidden_ipo_child_writes']);
