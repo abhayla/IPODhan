@@ -1,3 +1,4 @@
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import type { Metadata } from 'next';
 import { generateRegistrarsMetadata } from '@/lib/seo/metadata';
 
@@ -15,7 +16,7 @@ export default function RegistrarsLayout({
         id="registrars-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: toJsonLdScript({
             '@context': 'https://schema.org',
             '@type': 'CollectionPage',
             name: 'IPO Registrars Directory',

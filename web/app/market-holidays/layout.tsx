@@ -1,3 +1,4 @@
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { Metadata } from 'next';
 import { generateMarketHolidaysMetadata } from '@/lib/seo/metadata';
 
@@ -15,7 +16,7 @@ export default function MarketHolidaysLayout({
         id="market-holidays-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: toJsonLdScript({
             '@context': 'https://schema.org',
             '@type': 'CollectionPage',
             name: 'Market Holidays Calendar',

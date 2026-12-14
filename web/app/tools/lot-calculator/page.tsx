@@ -12,6 +12,7 @@
  * @route /tools/lot-calculator
  */
 
+import { toJsonLdScript } from '@/lib/seo/structured-data';
 import { Metadata } from 'next';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
@@ -30,7 +31,7 @@ export default function LotCalculatorPage() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
+          __html: toJsonLdScript({
             '@context': 'https://schema.org',
             '@type': 'WebApplication',
             name: 'IPO Lot Size Calculator',
