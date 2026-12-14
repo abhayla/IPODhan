@@ -16,6 +16,7 @@
  * (dry-run by default).
  */
 import type { ScrapedIPO } from '../utils/validators.js';
+import { hasListingEvidence } from '@ipodhan/shared/utils/ipo-status-ladder';
 import {
   extractIsinFromDetailHtml,
   extractIssueSizeRupeesFromDetailHtml,
@@ -63,6 +64,8 @@ export function assembleHistoricalRecord(input: {
   reportRow: HistoricalReportRow;
   detailHtml: string;
   segment?: 'MAINBOARD' | 'SME' | null;
+  /** The IST calendar day (YYYY-MM-DD); the status rule needs it (OD-199). */
+  today: string;
 }): AssembledHistorical {
   const { reportRow, detailHtml } = input;
   const companyName = (reportRow.Company || '').trim();
@@ -99,7 +102,8 @@ export function assembleHistoricalRecord(input: {
     listingExchange: undefined,
     segment,
     offeringType: 'IPO',
-    status: 'LISTED', // listing date has passed for an aged-out historical IPO
+    // OD-190 / OD-199: LISTED only on evidence; a Chittorgarh listing date is evidence once it is over 30 days old.
+    status: hasListingEvidence({ today: input.today, closeDate, listingDate, listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null }) ? 'LISTED' : 'CLOSED',
     listingDate,
     ...(allotmentDate ? { allotmentDate } : {}),
     ...(lot ? { lotSize: lot } : {}),

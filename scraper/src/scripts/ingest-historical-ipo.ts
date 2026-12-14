@@ -26,6 +26,7 @@ import { IPORepository } from '@ipodhan/shared/repositories/ipo-repository';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { upsertIPO } from '../services/data-persister.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { assembleHistoricalRecord, type HistoricalReportRow } from '../services/historical-ipo-assembler.js';
 import { generateSlug } from '../utils/validators.js';
 import logger from '../utils/logger.js';
@@ -91,7 +92,7 @@ async function main() {
 
   let assembled;
   try {
-    assembled = assembleHistoricalRecord({ reportRow, detailHtml: html });
+    assembled = assembleHistoricalRecord({ reportRow, detailHtml: html, today: istDayIso() });
   } catch (err) {
     logger.error({ error: err instanceof Error ? err.message : String(err) }, 'assemble failed');
     process.exit(1);

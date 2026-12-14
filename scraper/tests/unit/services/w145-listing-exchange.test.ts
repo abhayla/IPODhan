@@ -233,7 +233,7 @@ describe('W-145: the three sources that hard-coded BOTH now report unknown', () 
     );
     const detailHtml = fs.readFileSync(path.join(FX, 'ather-cg-detail.html'), 'utf-8');
 
-    const { scraped } = assembleHistoricalRecord({ reportRow, detailHtml });
+    const { scraped } = assembleHistoricalRecord({ reportRow, detailHtml, today: '2026-12-14' });
     expect(scraped.listingExchange).toBeUndefined();
   });
 

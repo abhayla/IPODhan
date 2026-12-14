@@ -168,8 +168,9 @@ function toListingExchange(row: ChittorgarhListingRow, ipo: StuckIpo): 'NSE' | '
  * Build the upsertIPO payload that advances a stuck IPO to LISTED with its real
  * listing_date. Preserves the existing row's required fields (open/close/issue
  * size/offering type) so upsertIPO's date/issue guards have a stable anchor and
- * nothing else is stomped. The status is set to LISTED because listing_date has
- * arrived — identical to what computeTargetStatus would derive.
+ * nothing else is stomped. The status is LISTED on the strength of the listing price
+ * the caller writes with it (backfill-stuck-listing skips a row with no plausible
+ * listing gain), which is OD-190 evidence — not on the date alone.
  */
 export function buildListingScrapedIPO(ipo: StuckIpo, row: ChittorgarhListingRow): ScrapedIPO {
   const listingDate = parseCgListingDate(row.listingDate);

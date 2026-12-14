@@ -122,9 +122,17 @@ export function decideBackwardMove(
  * OD-190 (owner, 2026-12-13): an IPO is LISTED only on evidence, never on a date a website printed. The
  * evidence is (a) a listing price (the exchange traded it), or (b) a listing date the exchanges stand
  * behind: its provenance label is NSE or BSE, or an NSE/BSE witness recorded the same date. A listing
- * date written by Chittorgarh or a retired website is tentative until then and never flips the status.
+ * date written by Chittorgarh or a retired website is tentative until then and never flips the status,
+ * except that OD-199 (2026-12-14) lets such a date count once it is more than 30 days old and not before the close date.
  */
+/** OD-199: a listing date this many whole days in the past can no longer be tentative. */
+export const AGED_LISTING_DATE_DAYS = 30;
+
 export interface ListingEvidenceFacts {
+  /** The row's close date; the aged-date rule never applies when the issue closed after that listing date (stale or corrupt). */
+  closeDate?: string | null;
+  /** The IST calendar day the question is asked on. Without it the aged-date rule (OD-199) is not applied. */
+  today?: string | null;
   listingDate: string | null;
   listingDateSource: string | null;
   /** `field_sources.witnesses` of the listing date: `[{ source, value, outcome }]`. */
@@ -133,11 +141,22 @@ export interface ListingEvidenceFacts {
   listingPrice: number | string | null;
 }
 
+/** OD-199 (owner, 2026-12-14 07:53 IST): a listing date more than 30 days before `today` counts as evidence. */
+export function isAgedListingDate(listingDate: string | null, today: string | null): boolean {
+  const l = ladderDay(listingDate);
+  const t = ladderDay(today);
+  if (!l || !t) return false;
+  const days = Math.floor((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${l}T00:00:00Z`)) / 86400000);
+  return days > AGED_LISTING_DATE_DAYS;
+}
+
 export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   const price = f.listingPrice === null || f.listingPrice === undefined ? NaN : Number(f.listingPrice);
   if (Number.isFinite(price) && price > 0) return true;
   if (!f.listingDate) return false;
   if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
+  const closeDay = ladderDay(f.closeDate ?? null);
+  if (isAgedListingDate(f.listingDate, f.today ?? null) && (!closeDay || closeDay <= (ladderDay(f.listingDate) ?? ''))) return true;
   if (!Array.isArray(f.listingDateWitnesses)) return false;
   return f.listingDateWitnesses.some((w) => {
     const x = w as { source?: unknown; value?: unknown } | null;
