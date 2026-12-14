@@ -8,7 +8,7 @@ deployment on one branch and keep coding on the others."
 | `main` | integration. Every fix lands here by PR (squash or merge commit per `git-collaboration.md`). Staging deploys twice a day, in windows (13:30/21:30 IST, from the VPS's own crontab), plus a capped manual button — never automatically on push (owner rule 2026-09-16, `.claude/rules/staging-deploy-cadence.md`) — so staging soaks main's head each window before the NEXT release is cut. | PRs only |
 | `release/prod-<date>` | the frozen production line, cut from `main` at the proven sha. **Prod deploys only from this branch**: `gh workflow run deploy-linux.yml --ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12>` (pointer printed by the S2 final check). Tagged `prod-<date>` after the served sha is verified. | cut once; hotfixes only |
 | `fix/*`, `chore/*`, `feat/*` | short-lived work branches in worktrees (`wt-new.ps1`), PR into `main`. | workers |
-| `hotfix/*` | an outage-class fix for the CURRENT production line: branch from `release/prod-<date>`, PR into that release branch, deploy from it, then cherry-pick into `main` (never the other way round). | Fable + Tier A review |
+| `hotfix/*` | an outage-class fix for the CURRENT production line: branch from `release/prod-<date>`, PR into that release branch, deploy from it, then cherry-pick into `main` (never the other way round). | workers, with the independent review of `.claude/rules/independent-review.md` (D on Fable for data-writing changes, P and S2 on Opus) |
 
 Rules
 1. Nothing reaches production except a commit on a `release/prod-*` branch; the deploy `ref` input must

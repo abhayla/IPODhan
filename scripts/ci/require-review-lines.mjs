@@ -60,8 +60,9 @@ function parseValue(key, v) {
     return m ? { tier: m[1].toLowerCase() } : { bad: v };
   }
   if (key === 'tracker row') {
-    const m = /^([A-Za-z]+\d+)\b/.exec(v);
-    return m ? { row: m[1].toUpperCase() } : { bad: v };
+    const m = /^([A-Za-z0-9][A-Za-z0-9_-]*[A-Za-z0-9])\b/.exec(v);
+    if (!m || /^(tbd|todo|none|pending|na|n-a|unknown|xxx)$/i.test(m[1])) return { bad: v };
+    return { row: m[1].toUpperCase() };
   }
   if (key === 'design review') {
     const m = /^PASS\s+reviews\/(\d{8})-D-(.+?)-(\d+)\s+design-sha256\s+([0-9a-f]{12})\b/i.exec(v);

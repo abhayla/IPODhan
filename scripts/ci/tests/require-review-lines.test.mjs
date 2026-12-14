@@ -177,3 +177,9 @@ test('wiring: pr-gate.yml and docs-gate.yml run this test', () => {
     assert.match(text, /run:\s*node --test scripts\/ci\/tests\/require-review-lines\.test\.mjs/, `${wf} lost the review gate step`);
   }
 });
+
+test('body: tracker row ids with a prefix or a long name pass, placeholders fail', () => {
+  const mk = (id) => T1.replace('Tracker row: B26', 'Tracker row: ' + id).replace('D-B26-4', 'D-' + id + '-4');
+  for (const id of ['E-A36c', 'E-final-review-input', 'B27']) assert.equal(check(mk(id), C1).ok, true, id);
+  for (const id of ['TBD', 'todo', 'none', 'pending', 'NA']) assert.equal(check(T1.replace('Tracker row: B26', 'Tracker row: ' + id), C1).ok, false, id);
+});
