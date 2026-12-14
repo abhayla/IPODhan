@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -866,6 +866,25 @@ async function checkD_toolAdminStamps() {
     }
   }
   record('d_tool_admin_stamps', 'no ADMIN provenance row written by the stuck-closed tool on a field it never claimed (A52b)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A31: bank-role intermediary names joined by the advertisement reader.
+async function checkD_intermediaryBankNames() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, m.role::text AS role, m.name
+       FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id
+      WHERE m.role IN ('SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkIntermediaryBankName(r);
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) ${v}`);
+      notify('d_intermediary_bank_names', 'P3', r.id, `joined bank name: ${r.company_name}`, v);
+    }
+  }
+  record('d_intermediary_bank_names', 'no sponsor, escrow or public-issue bank name holds a label or a separator glyph (A31)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4385,6 +4404,7 @@ async function main() {
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
+  await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
