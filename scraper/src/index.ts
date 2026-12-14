@@ -2142,7 +2142,7 @@ export async function triggerDuplicateSweep(): Promise<StepResult> {
     return { status: 'skipped', reason: 'outside catch-up cadence window' };
   }
   try {
-    const result = await runDuplicateSweepJob({ dryRun: true });
+    const result = await runDuplicateSweepJob({ dryRun: true, applyTwins: FEATURE_FLAGS.ENABLE_IDENTITY_TWIN_MERGE });
     logger.info({ result }, 'Duplicate sweep triggered from one-shot cycle (dry-run — report only)');
     return { status: 'ok' };
   } catch (error) {

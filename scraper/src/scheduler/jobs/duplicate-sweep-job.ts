@@ -22,6 +22,11 @@ import { ipos } from '@ipodhan/shared/db/schema';
 import { sql } from 'drizzle-orm';
 import logger from '../../utils/logger.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { IPORepository, getRedisClient } from '@ipodhan/shared';
+import { notifyOwner } from '../../services/owner-notify.js';
+import { loadPlanManifest } from '../../config/field-manifest-loader.js';
+import { planIdentityTwins, type TwinRow } from '../../services/identity-twin-plan.js';
+import { applyTwinPairs, type TwinApplyOutcome, type TwinMergeRepo } from '../../services/identity-twin-apply.js';
 import {
   buildDuplicateKeyGroups,
   completeness,
@@ -42,6 +47,10 @@ export interface DuplicateSweepResult {
   clusters: number;
   dupClusters: DuplicateSweepClusterReport[];
   applied: boolean;
+  /** E-A36g: identity twins (shared CIN/ISIN). Every pair is named, never counted only. */
+  twinPairs: { keep: string; drop: string; verdict: string; reason: string }[];
+  twinOutcomes: TwinApplyOutcome[];
+  twinDigest: string;
 }
 
 async function realChildValue(ipoId: string): Promise<number> {
@@ -72,7 +81,7 @@ async function realChildValue(ipoId: string): Promise<number> {
  * this job's plan should route through) — never a raw `DELETE FROM ipos`.
  */
 export async function runDuplicateSweepJob(
-  opts: { dryRun?: boolean } = {}
+  opts: { dryRun?: boolean; applyTwins?: boolean; twinRepo?: TwinMergeRepo } = {}
 ): Promise<DuplicateSweepResult> {
   if (opts.dryRun === false) {
     throw new Error(
@@ -127,11 +136,57 @@ export async function runDuplicateSweepJob(
     // `opts.dryRun === false` is refused above, before any row is read.
   }
 
+  // E-A36g: identity twins. The plan is computed and logged by name on every sweep, flag on or off,
+  // so production logs each pair's verdict every cycle. Only MERGE verdicts are ever applied, and
+  // only when `applyTwins` is true (ENABLE_IDENTITY_TWIN_MERGE).
+  const twinRows = (await db
+    .select({
+      id: ipos.id,
+      slug: ipos.slug,
+      companyName: ipos.companyName,
+      cin: ipos.cin,
+      isin: ipos.isin,
+      status: ipos.status,
+      segment: ipos.segment,
+      offeringType: ipos.offeringType,
+      openDate: ipos.openDate,
+      issueSize: ipos.issueSize,
+      lotSize: ipos.lotSize,
+      priceRangeMax: ipos.priceRangeMax,
+      registrar: ipos.registrar,
+      hiddenAt: ipos.hiddenAt,
+      scraperLocked: ipos.scraperLocked,
+      createdAt: ipos.createdAt,
+    })
+    .from(ipos)) as unknown as TwinRow[];
+  const twinPlan = planIdentityTwins(twinRows);
+  for (const p of twinPlan.pairs) {
+    logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[identity-twins] plan');
+  }
+  let twinOutcomes: TwinApplyOutcome[] = [];
+  if (opts.applyTwins === true) {
+    const repo: TwinMergeRepo = opts.twinRepo ?? (new IPORepository(db, getRedisClient()) as unknown as TwinMergeRepo);
+    twinOutcomes = await applyTwinPairs(twinPlan.pairs, {
+      repo,
+      notify: (title, body) => notifyOwner('info', title, { body, type: 'ipo-merge', dedupeKey: title }),
+      mergedBy: 'duplicate-sweep',
+      allowProd: true,
+      planManifest: loadPlanManifest(),
+      isRelaunchDocumentField: (await import('../../services/relaunch-clear.js')).isRelaunchDocumentField,
+    });
+    for (const o of twinOutcomes) {
+      logger.info({ keep: o.keepSlug, drop: o.dropSlug, result: o.result, detail: o.detail }, '[identity-twins] outcome');
+    }
+  }
+
   const result: DuplicateSweepResult = {
     totalIpos: all.length,
     clusters: clusters.size,
     dupClusters,
-    applied: false,
+    applied: twinOutcomes.some((o) => o.result === 'MERGED'),
+    twinPairs: twinPlan.pairs.map((p) => ({ keep: p.keepSlug, drop: p.dropSlug, verdict: p.verdict, reason: p.reason })),
+    twinOutcomes,
+    twinDigest: twinPlan.digest,
   };
   logger.info(
     { totalIpos: result.totalIpos, dupClusterCount: dupClusters.length, dryRun: true },

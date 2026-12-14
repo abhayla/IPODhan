@@ -314,6 +314,16 @@ export const FEATURE_FLAGS = {
   ENABLE_DUPLICATE_SWEEP_JOB: process.env.ENABLE_DUPLICATE_SWEEP_JOB === 'true',
 
   /**
+   * E-A36g: the daily duplicate sweep merges rows that share a CIN or ISIN when the identity-twin plan
+   * says MERGE (same open date, issue sizes within 1%; never overrides a size). Every applied merge
+   * goes through mergeDuplicateInto (logged, reversible) and posts to the Notifier.
+   * Slot-aware default (owner-gated-feature-flags.md): ON for staging when unset, OFF for production
+   * until the owner sets ENABLE_IDENTITY_TWIN_MERGE=true on the server; a named line of the release brief.
+   * (ENABLE_DUPLICATE_SWEEP_JOB above is read nowhere: the daily sweep runs whatever its value.)
+   */
+  ENABLE_IDENTITY_TWIN_MERGE: slotAwareFlagDefault('ENABLE_IDENTITY_TWIN_MERGE'),
+
+  /**
    * Enable the "due-step" cycle (S-02 §5): replaces the flat "run every
    * source every 30 minutes regardless of IPO status or time of day" shape
    * of `--source=all` with a schedule-aware cycle — NSE/BSE discovery only at

@@ -1,0 +1,145 @@
+import { describe, it, expect, vi } from 'vitest';
+import { planIdentityTwins, type TwinRow } from '../../../src/services/identity-twin-plan.js';
+import { applyTwinPairs } from '../../../src/services/identity-twin-apply.js';
+
+const CIN = 'U85110DL2017PLC322623';
+function row(o: Partial<TwinRow> & { id: string }): TwinRow {
+  return {
+    slug: o.id,
+    cin: CIN,
+    isin: null,
+    status: 'LISTED',
+    segment: 'MAINBOARD',
+    offeringType: 'IPO',
+    openDate: '2026-09-01',
+    issueSize: '1000',
+    hiddenAt: null,
+    scraperLocked: false,
+    createdAt: new Date('2026-08-20T00:00:00Z'),
+    ...o,
+  };
+}
+
+describe('planIdentityTwins', () => {
+  it('merges a CIN twin with a different name when open date and size agree', () => {
+    const p = planIdentityTwins([
+      row({ id: 'a', lotSize: 1, createdAt: new Date('2026-08-20T00:00:00Z') }),
+      row({ id: 'b', createdAt: new Date('2026-09-01T00:00:00Z'), issueSize: '1005' }),
+    ]);
+    expect(p.pairs).toHaveLength(1);
+    expect(p.pairs[0]).toMatchObject({ keepId: 'a', dropId: 'b', verdict: 'MERGE' });
+  });
+
+  it('HOLDs a pair whose issue sizes are more than 1% apart (Rays-shaped 1.25bn vs 749.9m)', () => {
+    const p = planIdentityTwins([
+      row({ id: 'rays', issueSize: '749936590.00' }),
+      row({ id: 'rays-o', issueSize: '1250000000.00' }),
+    ]);
+    expect(p.pairs[0].verdict).toBe('HOLD');
+    expect(p.pairs[0].reason).toContain('never overrides');
+  });
+
+  it('keeps a WITHDRAWN draft and its refiling apart (another attempt)', () => {
+    const p = planIdentityTwins([row({ id: 'live', openDate: null }), row({ id: 'old', status: 'WITHDRAWN', openDate: null })]);
+    expect(p.pairs[0].verdict).toBe('NOT_TWINS');
+  });
+
+  it.each([
+    ['hidden', { hiddenAt: new Date() }],
+    ['locked', { scraperLocked: true }],
+    ['POSTPONED', { status: 'POSTPONED' }],
+  ])('a %s row is NOT_TWINS', (_n, o) => {
+    const p = planIdentityTwins([row({ id: 'a' }), row({ id: 'b', ...(o as Partial<TwinRow>) })]);
+    expect(p.pairs[0].verdict).toBe('NOT_TWINS');
+  });
+
+  it('HOLDs when one or both open dates are blank', () => {
+    expect(planIdentityTwins([row({ id: 'a' }), row({ id: 'b', openDate: null })]).pairs[0].verdict).toBe('HOLD');
+    expect(planIdentityTwins([row({ id: 'a', openDate: null }), row({ id: 'b', openDate: null })]).pairs[0].verdict).toBe('HOLD');
+  });
+
+  it('does not merge a segment or open-date difference', () => {
+    expect(planIdentityTwins([row({ id: 'a' }), row({ id: 'b', segment: 'SME' })]).pairs[0].verdict).toBe('NOT_TWINS');
+    expect(planIdentityTwins([row({ id: 'a' }), row({ id: 'b', openDate: '2026-09-02' })]).pairs[0].verdict).toBe('NOT_TWINS');
+  });
+
+  it('never groups on a shared symbol or name alone (no CIN or ISIN)', () => {
+    const p = planIdentityTwins([row({ id: 'a', cin: null }), row({ id: 'b', cin: null })]);
+    expect(p.pairs).toHaveLength(0);
+  });
+
+  it('a 3-row group has one survivor and names no row twice', () => {
+    const p = planIdentityTwins([
+      row({ id: 'a', lotSize: 1, priceRangeMax: 5 }),
+      row({ id: 'b' }),
+      row({ id: 'c' }),
+    ]);
+    expect(p.pairs.map((x) => x.keepId)).toEqual(['a', 'a']);
+    expect(new Set(p.pairs.map((x) => x.dropId)).size).toBe(2);
+  });
+
+  it('a row in a CIN group and an ISIN group lands in one group', () => {
+    const p = planIdentityTwins([
+      row({ id: 'a', lotSize: 1, isin: 'INE000000001' }),
+      row({ id: 'b', isin: null }),
+      row({ id: 'c', cin: null, isin: 'INE000000001' }),
+    ]);
+    expect(p.pairs).toHaveLength(2);
+    expect(new Set(p.pairs.map((x) => x.keepId))).toEqual(new Set(['a']));
+  });
+
+  it('digest covers verdict and survivor', () => {
+    const a = planIdentityTwins([row({ id: 'a' }), row({ id: 'b' })]).digest;
+    const b = planIdentityTwins([row({ id: 'a' }), row({ id: 'b', issueSize: '9999' })]).digest;
+    expect(a).not.toEqual(b);
+  });
+});
+
+describe('applyTwinPairs', () => {
+  const merge = (id: string) =>
+    planIdentityTwins([row({ id: 'k' + id }), row({ id: 'd' + id })]).pairs;
+
+  it('dry-runs then applies, never passes setIssueSize, notifies once per applied merge', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const notify = vi.fn();
+    const out = await applyTwinPairs(merge('1'), {
+      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), {}) },
+      notify,
+      mergedBy: 'duplicate-sweep',
+      allowProd: true,
+    });
+    expect(out[0].result).toBe('MERGED');
+    expect(calls).toHaveLength(2);
+    expect(calls[0].apply).toBe(false);
+    expect(calls[1]).toMatchObject({ apply: true, allowProd: true, mergedBy: 'duplicate-sweep' });
+    expect(calls.every((c) => !('setIssueSize' in c))).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused dry run is REFUSED, not applied, not notified; a throw does not stop the run', async () => {
+    const notify = vi.fn();
+    const pairs = [...merge('1'), ...merge('2')];
+    let n = 0;
+    const out = await applyTwinPairs(pairs, {
+      repo: {
+        mergeDuplicateInto: async (_k, _d, o) => {
+          if (o.apply === false && n++ === 0) throw new Error('refused: close dates differ');
+          return {};
+        },
+      },
+      notify,
+      mergedBy: 'duplicate-sweep',
+      allowProd: true,
+    });
+    expect(out.map((o) => o.result)).toEqual(['REFUSED', 'MERGED']);
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips HOLD and NOT_TWINS pairs and never calls the repository', async () => {
+    const repo = { mergeDuplicateInto: vi.fn() };
+    const pairs = planIdentityTwins([row({ id: 'a', issueSize: '100' }), row({ id: 'b', issueSize: '900' })]).pairs;
+    const out = await applyTwinPairs(pairs, { repo, notify: vi.fn(), mergedBy: 'x', allowProd: true });
+    expect(out[0].result).toBe('SKIPPED_VERDICT');
+    expect(repo.mergeDuplicateInto).not.toHaveBeenCalled();
+  });
+});
