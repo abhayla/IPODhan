@@ -375,12 +375,19 @@ export const HARD_FAILURE_MARKER = 'HARD_FAILURE';
 export const INTERRUPTED_MARKER = 'INTERRUPTED';
 export const PERSIST_FAILURE_MARKER = 'PERSIST_FAILURE';
 export const INCOMPLETE_PAGES_MARKER = 'INCOMPLETE_PAGES';
+/**
+ * A read that stopped with pages unread ONLY because the environment could not read them (the OCR
+ * backend was missing from the interpreter, not a property of the document). It is an unfinished
+ * read with its own count cap, and the gate re-admits it at the next data-job pass, so the
+ * documents heal on their own once the environment works (A18). No clock is read.
+ */
+export const ENV_UNAVAILABLE_MARKER = 'ENV_UNAVAILABLE';
 /** #1420: the persisted read's clear of older stored values threw; the document is re-read (count-capped). */
 export const REREAD_CLEAR_FAILED_MARKER = 'REREAD_CLEAR_FAILED';
 /** Written when a document's unfinished reads reach their count cap; NOT an unfinished marker. */
 export const UNFINISHED_EXHAUSTED_MARKER = 'UNFINISHED_EXHAUSTED';
 const UNFINISHED_RE = new RegExp(
-  `^(${HARD_FAILURE_MARKER}|${INTERRUPTED_MARKER}|${PERSIST_FAILURE_MARKER}|${INCOMPLETE_PAGES_MARKER}|${REREAD_CLEAR_FAILED_MARKER}):(\\d+)(?:@(\\d+))?:`
+  `^(${HARD_FAILURE_MARKER}|${INTERRUPTED_MARKER}|${PERSIST_FAILURE_MARKER}|${INCOMPLETE_PAGES_MARKER}|${ENV_UNAVAILABLE_MARKER}|${REREAD_CLEAR_FAILED_MARKER}):(\\d+)(?:@(\\d+))?:`
 );
 
 /**
@@ -392,6 +399,9 @@ const UNFINISHED_RE = new RegExp(
 export const UNFINISHED_READ_CAPS: Readonly<Record<string, number>> = {
   [HARD_FAILURE_MARKER]: 2,
   [INCOMPLETE_PAGES_MARKER]: 2,
+  // A18: the document is fine, the environment was not. More tries than a document-caused stop, still
+  // bounded, because every try is a full text pass over the PDF while the backend is still missing.
+  [ENV_UNAVAILABLE_MARKER]: 4,
   [INTERRUPTED_MARKER]: 3,
   [PERSIST_FAILURE_MARKER]: 3,
   // #1420: like a save failure - the rows were read and written, one step after them failed.
@@ -576,6 +586,29 @@ export const UNTAGGED_FAILURE_VERSION = 'extract_filing.py@2026-09-03';
 export const UNFINISHED_READS_EXHAUSTED_REASON =
   'unfinished reads reached their count cap — waits for a new extractor version or a new document';
 
+/**
+ * A18: true when every reason a read left pages unread is an ENVIRONMENT cause. Today that is
+ * `ocr_backend_unavailable:<backend>` (the extractor could not import the OCR engine); a reason
+ * about the page itself (corrupt page, ceiling reached) is not environmental.
+ */
+export function unreadReasonsAreEnvironmental(reasons: readonly string[]): boolean {
+  return reasons.length > 0 && reasons.every((r) => r.startsWith('ocr_backend_unavailable'));
+}
+
+/**
+ * A18: a row parked by the OLD rule (`UNFINISHED_EXHAUSTED: n/n INCOMPLETE_PAGES: ... (ocr_backend_unavailable...)`),
+ * before environment causes had their own marker. Its bytes were never read, so it is re-admitted
+ * once at the same identity; the re-read then carries the `ENV_UNAVAILABLE` marker and its cap.
+ */
+export function parkedByEnvironmentUnderOldRule(error: string | null | undefined): boolean {
+  const body = stripFailedVersion(error);
+  if (!body) return false;
+  return (
+    new RegExp(`^${UNFINISHED_EXHAUSTED_MARKER}: \\d+/\\d+ ${INCOMPLETE_PAGES_MARKER}:`).test(body) &&
+    body.includes('ocr_backend_unavailable')
+  );
+}
+
 export const WAITS_FOR_TRIGGER =
   'waits for a new extractor version or a new document (#959; OD-33, §2 "One download, one read": never on a timer)';
 
@@ -711,6 +744,11 @@ export function documentExtractionBlocked(
     // OD-194: the reader's program never started, so these bytes were never read. Re-admitted at the
     // next pass, bounded by a count (no clock); at the cap the row waits like any structural failure.
     if (readerNeverStarted(body) && doc.retryCount < READER_NEVER_STARTED_CAP) return { blocked: false };
+    // A18: rows the old rule parked for an environment cause heal on their own (same identity only;
+    // a new version or new bytes readmit through the structural check below).
+    if (parkedByEnvironmentUnderOldRule(doc.extractionError) && sameReadIdentity(doc.extractionError, version, doc.sha256)) {
+      return { blocked: false };
+    }
     const failedAt = parseFailedVersion(doc.extractionError) ?? UNTAGGED_FAILURE_VERSION;
     if (failedAt !== version) return { blocked: false };
     const failedSha = parseFailedSha(doc.extractionError);
@@ -3118,8 +3156,11 @@ export async function processPendingFilings(
       //     off on the capped 6h/24h cadence forever and never park:
       //     `documentExtractionBlocked` has no attempt cap of its own for a
       //     FAILED row — the cap lives in `classifyFailure`.
+      // A18: pages left unread ONLY because the environment could not read them are not a verdict on
+      // the document: they get the environment marker (own cap, re-admitted at the next pass).
+      const unreadMarker = unreadReasonsAreEnvironmental(reasons) ? ENV_UNAVAILABLE_MARKER : INCOMPLETE_PAGES_MARKER;
       const incompleteError = markUnfinished(
-        INCOMPLETE_PAGES_MARKER,
+        unreadMarker,
         doc.extractionError,
         `${pages.length} page(s) never read [${pages.join(',')}] (${reasons.join(',')})`,
         version,

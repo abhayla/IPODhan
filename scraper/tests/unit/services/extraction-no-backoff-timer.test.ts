@@ -202,7 +202,7 @@ describe('#959 gate — the version and bytes are the triggers, elapsed time is 
   });
 
   it('caps per cause: killed/memory 2, pages unread 2, IN_PROGRESS unknown cause 3, save failure 3', () => {
-    expect(UNFINISHED_READ_CAPS).toEqual({ HARD_FAILURE: 2, INCOMPLETE_PAGES: 2, INTERRUPTED: 3, PERSIST_FAILURE: 3, REREAD_CLEAR_FAILED: 3 });
+    expect(UNFINISHED_READ_CAPS).toEqual({ HARD_FAILURE: 2, INCOMPLETE_PAGES: 2, ENV_UNAVAILABLE: 4, INTERRUPTED: 3, PERSIST_FAILURE: 3, REREAD_CLEAR_FAILED: 3 });
   });
 
   it('the count is carried across causes at the same version+bytes and RESETS at a new version or new bytes', () => {
@@ -274,6 +274,17 @@ const ENDINGS: Ending[] = [
       runExtractor: vi.fn(() => ({
         ok: true as const,
         extraction: { ...extraction(), unread_pages: [{ page: 412, reason: 'ceiling_reached' }] } as never,
+      })) as never,
+    },
+  },
+  {
+    // A18: the environment could not OCR the pages; the document is fine. Own cap (4), not 2.
+    name: 'pages unread because the OCR backend is unavailable (environment)',
+    cap: 4,
+    overrides: {
+      runExtractor: vi.fn(() => ({
+        ok: true as const,
+        extraction: { ...extraction(), unread_pages: [{ page: 3, reason: 'ocr_backend_unavailable:rapidocr' }] } as never,
       })) as never,
     },
   },
