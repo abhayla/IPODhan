@@ -248,36 +248,57 @@ const FORM_WORDS = new Set(['limited', 'ltd', 'private', 'pvt', 'public']);
 /** Below this folded length a substring match proves nothing ("om" sits inside any "company"), so the check does not judge. */
 const MIN_FOLDED_NAME_LENGTH = 6;
 
-/**
- * A company name folded for a cover match: lower-case, "&" read as "and", every non-alphanumeric
- * character and all spacing removed, corporate-form words and a leading "the" dropped. Spacing is
- * removed because a scanned or oddly-kerned text layer breaks a name across spaces and lines.
- */
-function foldCoverName(name: string, dropForm: boolean): string {
+/** The words of a name: lower-case, "&" read as "and", corporate-form words and a leading "the" dropped. */
+function coverNameWords(name: string, dropForm: boolean): string[] {
   const words = String(name || '')
     .toLowerCase()
     .replace(/&/g, ' and ')
     .split(/[^a-z0-9]+/)
     .filter((w) => w !== '');
   if (dropForm && words[0] === 'the') words.shift();
-  return words.filter((w) => !(dropForm && FORM_WORDS.has(w))).join('');
+  return words.filter((w) => !(dropForm && FORM_WORDS.has(w)));
+}
+
+/** True when `a` and `b` differ by exactly one inserted, dropped or changed character. */
+function withinOneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/** A stored word is on the cover when it is a word of the cover, or (5+ letters) is one edit away from one. */
+function coverHasWord(coverWords: ReadonlySet<string>, word: string): boolean {
+  if (coverWords.has(word)) return true;
+  if (word.length < 5) return false;
+  for (const c of coverWords) if (c.length >= 5 && withinOneEdit(word, c)) return true;
+  return false;
 }
 
 /**
  * Matrix §3 step 4 (OD-177 as amended by OD-196) - does the cover print this company's name?
  *
- * EXACT after folding: the stored name, minus corporate-form words, must appear whole in the cover
- * text. It was a 60% token overlap, so a cover naming a near-twin ("Shree Ram Industries" for
- * "Shree Ram Infra Industries", 3 of 4 words) passed for any document with no printed CIN. Folding
- * removes only spacing, case, punctuation and form words, so a good cover whose text layer breaks
- * the name across lines still matches.
+ * ALL of the name, not most of it. It was a 60% token overlap, so a cover naming a near-twin
+ * ("Shree Ram Industries" for "Shree Ram Infra Industries", 3 of 4 words) passed for any document
+ * with no printed CIN. Now the stored name, minus corporate-form words, must appear whole in the
+ * cover text (case, spacing, punctuation and "&" folded, so a text layer that breaks the name across
+ * lines still matches), or every word of it must be a word of the cover, a word of 5+ letters
+ * allowed one character of difference ("Holdings" on the file and "HOLDING" on the cover, a typo
+ * such as "Lalbabaa"). Both cases were real covers refused by the first, spelling-exact cut
+ * (replay on staging 2026-12-14: Sobo Films Holdings, Lalbaba Engineering).
  *
  * A name with nothing left after folding returns TRUE: refusing to judge is correct there.
  */
 export function coverNamesCompany(coverText: string, companyName: string): boolean {
-  const wanted = foldCoverName(companyName, true);
+  const words = coverNameWords(companyName, true);
+  const wanted = words.join('');
   if (wanted.length < MIN_FOLDED_NAME_LENGTH) return true;
-  return foldCoverName(coverText, true).includes(wanted);
+  const cover = coverNameWords(coverText, true);
+  if (cover.join('').includes(wanted)) return true;
+  const coverWords = new Set(cover);
+  return words.every((w) => coverHasWord(coverWords, w));
 }
 
 /**

@@ -270,6 +270,17 @@ describe('verifier predicates', () => {
     expect(coverNamesCompany('Some Other Company', 'Om Ltd')).toBe(true);
   });
 
+  it('coverNamesCompany accepts the two real covers the first cut refused (replay, staging 2026-12-14)', () => {
+    expect(coverNamesCompany('Prospectus Dated: December 03, 2026 SOBO FILMS HOLDING LIMITED (Formerly known as SOBO Films Holdi', 'Sobo Films Holdings Ltd.')).toBe(true);
+    expect(coverNamesCompany('Lalbabaa Date: December 09,2026 To, The Senior General Manager BSE Limited Engineering To Listing Department', 'Lalbaba Engineering Ltd.')).toBe(true);
+  });
+
+  it('coverNamesCompany still refuses a near-twin with a missing word and a different company', () => {
+    expect(coverNamesCompany('Shree Ram Industries Limited', 'Shree Ram Infra Industries Limited')).toBe(false);
+    expect(coverNamesCompany('Acme Infrastructure Technologies Limited', 'Acme Infra Technologies Limited')).toBe(false);
+    expect(coverNamesCompany('Madhur Knit Crafts Limited', 'Skyways Air Services Limited')).toBe(false);
+  });
+
   it('coverNamesCompany survives spacing, line breaks, case, "&" and punctuation in the text layer', () => {
     expect(coverNamesCompany('SKY WAYS AIR\nSERVICES  LTD.', 'Skyways Air Services Limited')).toBe(true);
     expect(coverNamesCompany('Tata & Sons Pvt. Ltd.', 'Tata and Sons Limited')).toBe(true);
