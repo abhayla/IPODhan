@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped]
+        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -60,6 +60,10 @@ jobs:
             consolidation-skipped) PATTERN='IPO consolidation skipped|consolidation skipped' ;;
             reconcile) PATTERN='[Cc]losed-row reconcile|create-missing' ;;
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
+            resolved-address) PATTERN='OD-37 download refusal|refused:resolved_private_address|EAI_AGAIN|ENOTFOUND' ;;
+            policy-writer) PATTERN='switchover: version=' ;;
+            child-consolidation) PATTERN='child-table consolidation|child row|childRowConsolidator|ENABLE_CHILD_TABLE_CONSOLIDATION' ;;
+            upcoming-reservation) PATTERN='upcomingReserved' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             tail) PATTERN='' ;;
             python-env) PATTERN='' ;;
