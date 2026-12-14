@@ -114,6 +114,28 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
+  // Created BEFORE steps 2-4 on purpose: the new rows carry only the name, status, issue size and page link, and the
+  // date, issue size and price band steps read stored rows when they start, so a row created after them stays
+  // blank for a whole day (staging 14 Dec 2026: 36 new rows had no dates or price band until the next run).
+  // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
+  // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
+  let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null = null;
+  if (missingClosed.length > 0 && deps.createMissingRows) {
+    try {
+      // Only the pages named above: the run cannot create a row the plan did not call missing.
+      const r = await deps.createMissingRows(missingClosed.map((m) => m.page.pageId));
+      created = { iposProcessed: r.iposProcessed, iposInserted: r.iposInserted, iposFailed: r.iposFailed };
+      deps.logger.info({ missing: missingClosed.length, pageIds: missingClosed.map((m) => m.page.pageId), ...created }, 'Closed-row reconcile: create-missing-rows run complete');
+      if ((r.iposInserted ?? 0) > missingClosed.length) errors.push(`closed-row reconcile: create-missing-rows inserted ${r.iposInserted} rows for ${missingClosed.length} missing pages`);
+      if ((r.iposFailed ?? 0) > 0) {
+        // A row that cannot be written is named for a person; it does not fail the run, or the whole reconcile would rerun every wake.
+        deps.logger.error({ failed: r.iposFailed, errors: (r.errors ?? []).slice(0, 10) }, 'Closed-row reconcile: missing rows failed to write');
+        review.push(`create-missing:failed:${r.iposFailed}`);
+      }
+    } catch (e) {
+      errors.push(`closed-row reconcile: create-missing-rows run failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
   // link step 1 just wrote. A retired website's date may be replaced (owner, 2026-12-13 14:06 IST).
   const dated = await runTimetableDatesPass({
@@ -204,25 +226,6 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // A page source that refused or failed is a result, not a quiet night: the run is reported failed so it retries.
   if (banded.fetchAborted) errors.push(`closed-row reconcile: price band pass stopped after ${banded.fetchFailed} failed page reads (${banded.fetchFailedSlugs.join(', ')}); ${banded.unreadCandidates} candidates unread`);
   if (banded.readCapReached) deps.logger.warn({ unreadCandidates: banded.unreadCandidates }, 'Closed-row reconcile: price band read cap reached; the rest are read on the next runs');
-  // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
-  // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
-  let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null = null;
-  if (missingClosed.length > 0 && deps.createMissingRows) {
-    try {
-      // Only the pages named above: the run cannot create a row the plan did not call missing.
-      const r = await deps.createMissingRows(missingClosed.map((m) => m.page.pageId));
-      created = { iposProcessed: r.iposProcessed, iposInserted: r.iposInserted, iposFailed: r.iposFailed };
-      deps.logger.info({ missing: missingClosed.length, pageIds: missingClosed.map((m) => m.page.pageId), ...created }, 'Closed-row reconcile: create-missing-rows run complete');
-      if ((r.iposInserted ?? 0) > missingClosed.length) errors.push(`closed-row reconcile: create-missing-rows inserted ${r.iposInserted} rows for ${missingClosed.length} missing pages`);
-      if ((r.iposFailed ?? 0) > 0) {
-        // A row that cannot be written is named for a person; it does not fail the run, or the whole reconcile would rerun every wake.
-        deps.logger.error({ failed: r.iposFailed, errors: (r.errors ?? []).slice(0, 10) }, 'Closed-row reconcile: missing rows failed to write');
-        review.push(`create-missing:failed:${r.iposFailed}`);
-      }
-    } catch (e) {
-      errors.push(`closed-row reconcile: create-missing-rows run failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
   if (review.length > 0) {
     deps.logger.warn({ reviewCount: review.length, review }, 'Closed-row reconcile: rows need review');
     // The key follows the identities, not the count: a new problem is never hidden behind an old one, and an

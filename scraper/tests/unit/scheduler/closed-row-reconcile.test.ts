@@ -209,6 +209,15 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     await runClosedRowReconcile(deps({ createMissingRows: create }));
     expect(create).not.toHaveBeenCalled();
   });
+  it('creates the missing rows BEFORE the dates, issue size and price band steps read stored rows (a new row is filled in the same run)', async () => {
+    const order: string[] = [];
+    pass.mockResolvedValue(linkResult({ missing: [{ page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' }] }));
+    dates.mockImplementation(async () => { order.push('dates'); return datesResult(); });
+    sized.mockImplementation(async () => { order.push('size'); return sizeResult(); });
+    banded.mockImplementation(async () => { order.push('band'); return bandResult(); });
+    await runClosedRowReconcile(deps({ createMissingRows: async () => { order.push('create'); return { iposProcessed: 1, iposInserted: 1, iposFailed: 0, errors: [] }; } }));
+    expect(order).toEqual(['create', 'dates', 'size', 'band']);
+  });
   it('a stored link that disagrees with the list is named for review and never rewritten', async () => {
     const bad = { row: { slug: 'alpha' }, verdict: 'LINK_NAME_MISMATCH', reason: 'x', page: { pageId: '9' } };
     const ok = { row: { slug: 'beta' }, verdict: 'LINK_OK', reason: 'y' };
