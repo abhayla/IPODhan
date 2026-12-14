@@ -1,0 +1,96 @@
+name: Face value stored as the price band, repair from Chittorgarh (manual)
+
+# Runs scraper/scripts/repair-face-value-band-chittorgarh.ts (lane C item 2 slice 6) inside the release a slot is
+# serving, on the VPS runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only (A25b).
+#
+# The class: ipos rows whose price_range_min = price_range_max = face_value. Per row the tool resolves the real issue
+# price from Chittorgarh report 82 by name (ambiguous or unmatched names are printed and never written) and the real
+# face value from the row's detail page.
+# apply=false (default) is a dry run: prints each class row's resolved price or its 'no source' reason, writes nothing.
+# apply=true needs expect_db to equal current_database(); the tool refuses otherwise. For slot=prod, apply=true is
+# refused unless this run is on a release/prod-* branch. blank_unsourced=true also blanks the band of a class row the
+# tool cannot resolve (shown as awaited); it is off by default.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release and database the tool runs against'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      apply:
+        description: 'Write the changes (false = dry run, writes nothing)'
+        type: boolean
+        default: false
+      expect_db:
+        description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
+        type: string
+        default: ipodhan_staging
+      slug:
+        description: 'Optional: narrow the class scan to one slug (lower case letters, digits, hyphens)'
+        type: string
+        default: ''
+      blank_unsourced:
+        description: 'Blank the band of a class row with no source (apply only)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  face-value-band:
+    name: Face value band repair (${{ inputs.slot }}, apply=${{ inputs.apply }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 20
+    steps:
+      - name: Refuse a prod apply off a release branch
+        if: inputs.slot == 'prod' && inputs.apply
+        shell: bash
+        env:
+          RUN_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$RUN_REF" in
+            refs/heads/release/prod-*) echo "prod apply on $RUN_REF: allowed" ;;
+            *) echo "REFUSED: a prod apply must run from a release/prod-* branch, got $RUN_REF"; exit 1 ;;
+          esac
+
+      - name: Run the face value band repair in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          APPLY: ${{ inputs.apply }}
+          EXPECT_DB: ${{ inputs.expect_db }}
+          SLUG: ${{ inputs.slug }}
+          BLANK: ${{ inputs.blank_unsourced }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          [ -f "$RELEASE/scraper/scripts/repair-face-value-band-chittorgarh.ts" ] \
+            || { echo "REFUSED: served release has no repair-face-value-band-chittorgarh.ts (deploy it to this slot first)"; exit 1; }
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            if [ -n "$SLUG" ] && ! printf '%s' "$SLUG" | grep -Eq '^[a-z0-9-]+$'; then echo "REFUSED: slug must be lower case letters, digits and hyphens"; exit 1; fi
+            ARGS=()
+            [ -n "$SLUG" ] && ARGS+=(--slug "$SLUG")
+            if [ "$APPLY" = "true" ]; then
+              ARGS+=(--apply --expect-db "$EXPECT_DB")
+              [ "$SLOT" = "prod" ] && ARGS+=(--allow-prod)
+              [ "$BLANK" = "true" ] && ARGS+=(--blank-unsourced)
+            fi
+            npx tsx scripts/repair-face-value-band-chittorgarh.ts "${ARGS[@]}"
+          )

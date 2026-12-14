@@ -112,15 +112,17 @@ export function decideLotFill(i: LotFillInput): LotVerdict {
 export const isLotCandidate = (i: Omit<LotFillInput, 'page' | 'economicsViolated'>): boolean =>
   decideLotFill({ ...i, page: 1, economicsViolated: false }) === 'FILL';
 
-export type LotReplaceVerdict = 'REPLACE' | 'NOT_STORED' | 'KEEP_IN_WINDOW' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'PAGE_SAME' | 'STILL_OUT_OF_WINDOW';
+export type LotReplaceVerdict = 'REPLACE' | 'NOT_STORED' | 'KEEP_IN_WINDOW' | 'KEEP_BAND_UNSETTLED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'PAGE_SAME' | 'STILL_OUT_OF_WINDOW';
 
 export interface LotReplaceInput {
   stored: number | null;
   /** True when stored lot x stored cap breaks the SEBI window for the row's segment (false when there is no cap). */
   storedViolates: boolean;
   held: boolean;
-  /** Provenance source of the stored lot: only 'CHITTORGARH' is ever replaced; any other source or none is kept (OD-207). */
+  /** Provenance source of the stored lot: only 'CHITTORGARH' or no provenance row at all (OD-217) is ever replaced; any other source is kept. */
   lotSource: string | null;
+  /** True when the stored cap equals the stored face value: that band is a mis-filed face value (A25b), so the window test against it proves nothing. */
+  capIsFaceValue?: boolean;
   documentReceipt: boolean;
   hasPageId: boolean;
   duplicatePageId: boolean;
@@ -132,13 +134,15 @@ export interface LotReplaceInput {
 
 /**
  * OD-207: a lot Chittorgarh itself wrote, which breaks the SEBI window, is replaced by the lot its own detail page
- * prints when that one passes the window. The one decision for the daily pass; nothing else replaces a stored lot.
+ * prints when that one passes the window. OD-217 adds a lot with NO provenance row (no writer can be named, so nothing
+ * backs it). The one decision for the daily pass; nothing else replaces a stored lot.
  */
 export function decideLotReplace(i: LotReplaceInput): LotReplaceVerdict {
   if (i.stored === null || !(i.stored > 0)) return 'NOT_STORED';
   if (!i.storedViolates) return 'KEEP_IN_WINDOW';
   if (i.held) return 'KEEP_HELD';
-  if (i.lotSource !== 'CHITTORGARH') return 'KEEP_OTHER_SOURCE';
+  if (i.lotSource !== 'CHITTORGARH' && i.lotSource !== null) return 'KEEP_OTHER_SOURCE';
+  if (i.capIsFaceValue) return 'KEEP_BAND_UNSETTLED';
   if (i.documentReceipt) return 'KEEP_DOCUMENT';
   if (!i.hasPageId) return 'NO_PAGE_ID';
   if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
@@ -172,7 +176,7 @@ export function lotSizeFromDetailHtml(html: string): number | null {
 
 export interface RegistrarFillRow {
   id: string; slug: string; status: string; registrar: string | null; verifierUrl: string | null; protectedField: boolean; registrarSource: string | null;
-  lotSize: number | null; priceRangeMax: number | null; segment: string | null; listingExchanges: ('NSE' | 'BSE')[] | null;
+  lotSize: number | null; priceRangeMax: number | null; faceValue: number | null; segment: string | null; listingExchanges: ('NSE' | 'BSE')[] | null;
   lotSource: string | null; lotProtected: boolean; lotReceipt: boolean;
   [lockFact: string]: unknown;
 }
@@ -201,7 +205,7 @@ const protectedExpr = (field: string) => sql.raw(
 );
 const selectRow = () => sql`
   SELECT i.id::text AS id, i.slug, i.status::text AS status, i.registrar, i.verifier_url AS "verifierUrl",
-         i.lot_size AS "lotSize", i.price_range_max AS "priceRangeMax", i.segment::text AS segment, i.listing_exchanges AS "listingExchanges",
+         i.lot_size AS "lotSize", i.price_range_max AS "priceRangeMax", i.face_value AS "faceValue", i.segment::text AS segment, i.listing_exchanges AS "listingExchanges",
          ${scraperWriteBlockSqlColumns()},
          fs.source::text AS "registrarSource", fl.source::text AS "lotSource",
          ${protectedExpr('registrar')} AS "protectedField", ${protectedExpr('lotSize')} AS "lotProtected",
@@ -228,6 +232,7 @@ const lotInput = (row: RegistrarFillRow, duplicate: boolean, page: LotFillInput[
 const lotReplaceInput = (row: RegistrarFillRow, duplicate: boolean, page: LotReplaceInput['page']): LotReplaceInput => ({
   stored: num(row.lotSize), storedViolates: num(row.lotSize) !== null && violates(row, num(row.lotSize) as number),
   held: locked(row) || row.lotProtected, lotSource: row.lotSource, documentReceipt: row.lotReceipt,
+  capIsFaceValue: num(row.priceRangeMax) !== null && num(row.priceRangeMax) === num(row.faceValue),
   hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, page,
   pageViolates: typeof page === 'number' ? violates(row, page) : false,
 });
@@ -273,7 +278,7 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned:
       if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
     };
     if (registrar !== null) await stamp('registrar', registrar, 'OD-187');
-    if (lot !== null && replacedLot !== null) await stamp('lotSize', String(lot), 'OD-207', String(replacedLot), 'CHITTORGARH_DETAIL_PAGE_REPLACE');
+    if (lot !== null && replacedLot !== null) await stamp('lotSize', String(lot), cur.lotSource === null ? 'OD-217' : 'OD-207', String(replacedLot), cur.lotSource === null ? 'CHITTORGARH_DETAIL_PAGE_REPLACE_UNTRACKED' : 'CHITTORGARH_DETAIL_PAGE_REPLACE');
     else if (lot !== null) await stamp('lotSize', String(lot), 'OD-201');
     return true;
   }).catch((e) => {
@@ -302,7 +307,7 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
   const allRows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
     AND i.status IN ('CLOSED', 'LISTED')
     AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0))
-         OR (${lotOn}::boolean AND i.lot_size > 0 AND fl.source::text = 'CHITTORGARH'))
+         OR (${lotOn}::boolean AND i.lot_size > 0 AND (fl.source::text = 'CHITTORGARH' OR fl.source IS NULL)))
     ORDER BY i.slug`));
   // OD-207: a stored Chittorgarh lot is a candidate only when it breaks the SEBI window; the SQL cannot judge that.
   const replaceCandidate = (r: RegistrarFillRow) => lotOn && isLotReplaceCandidate(lotReplaceInput(r, false, undefined));
