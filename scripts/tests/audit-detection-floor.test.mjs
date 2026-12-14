@@ -2622,6 +2622,7 @@ test('(upcoming_source_drift) mutation guard: inverting the diff>tolerance check
 // they run in the pr-gate detection-floor step, which names only this file.
 import './zip-member-rows.test.mjs';
 import './document-of-another-ipo.test.mjs';
+import './cover-name-refusals.test.mjs';
 import './pull-write-noop-checks.test.mjs';
 import './hidden-ipo-child-writes.test.mjs';
 import './create-provenance-checks.test.mjs';
