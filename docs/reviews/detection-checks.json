@@ -259,7 +259,7 @@
       "severity": "P2",
       "unverifiableWhen": "never; always runs against ipo_details, ipos and field_sources",
       "spec_ref": [
-        "OD-211",
+        "OD-212",
         "OD-97(b)",
         "F-248"
       ],
