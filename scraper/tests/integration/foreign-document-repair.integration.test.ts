@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { findForeignDocuments, repairForeignDocument } from '../../src/services/foreign-document-repair.js';
+import { findForeignDocuments, findSharedBytesPairs, repairForeignDocument } from '../../src/services/foreign-document-repair.js';
 
 const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 const KANOHAR = '00000000-0000-4000-8000-000000177001';
@@ -161,5 +161,68 @@ describe.skipIf(!RUN)('OD-177 repair of a row written from another IPO document 
     expect(r.held).toEqual(['ipos.lotSize']);
     expect((await kanohar()).lot_size).toBe(82);
     expect((await kanohar()).price_range_max).toBeNull();
+  });
+});
+
+// implements: OD-177 / OD-196, shared-bytes leg (row E-fl-otherdoc): the same bytes active on two IPOs, no CIN receipt.
+describe.skipIf(!RUN)('OD-177 repair, shared-bytes leg (ipodhan_test)', () => {
+  let db: any;
+  const q = async (text: ReturnType<typeof sql>) => ((await db.execute(text)) as { rows: any[] }).rows;
+  const AD_ON_KANOHAR = '00000000-0000-4000-8000-0000001770e1';
+  const SAME_BYTES_ON_GLASS = '00000000-0000-4000-8000-0000001770e2';
+  const SHA = 'c'.repeat(64);
+
+  async function wipe() {
+    for (const id of [KANOHAR, GLASS]) {
+      for (const t of ['ipo_field_plan', 'field_extraction_failures', 'field_sources', 'field_sources_retired', 'field_protection_metadata', 'ipo_details', 'documents']) {
+        await db.execute(sql`DELETE FROM ${sql.identifier(t)} WHERE ipo_id = ${id}::uuid`);
+      }
+      await db.execute(sql`DELETE FROM ipos WHERE id = ${id}::uuid`);
+    }
+  }
+  beforeAll(async () => {
+    db = await getTestDb();
+    if ((await q(sql`SELECT current_database() AS d`))[0].d !== 'ipodhan_test') throw new Error('refusing a database that is not ipodhan_test');
+  });
+  afterAll(async () => {
+    if (db) await wipe();
+    await cleanupTestDb();
+  });
+  beforeEach(async () => {
+    await wipe();
+    await db.execute(sql`
+      INSERT INTO ipos (id, company_name, slug, segment, offering_type, status, sector, price_range_min, price_range_max, lot_size, face_value, cin, open_date)
+      VALUES (${KANOHAR}::uuid, 'Zzq177 Kanohar Testco Limited', 'zzq177-kanohar-testco', 'MAINBOARD', 'IPO', 'LISTED', 'Technology', 172, 182, 82, 2, ${KANOHAR_CIN}, '2026-09-08'),
+             (${GLASS}::uuid, 'Zzq177 Glass Wall Testco Limited', 'zzq177-glass-wall-testco', 'MAINBOARD', 'IPO', 'LISTED', 'Technology', 601, 632, 23, 2, ${GLASS_CIN}, '2026-09-08')`);
+    await db.execute(sql`
+      INSERT INTO documents (id, ipo_id, type, title, url, extraction_status, sha256)
+      VALUES (${AD_ON_KANOHAR}::uuid, ${KANOHAR}::uuid, 'PRICE_BAND_AD', 'Price Band Advertisement', 'https://example.invalid/bse-ad.zip', 'COMPLETED', ${SHA}),
+             (${SAME_BYTES_ON_GLASS}::uuid, ${GLASS}::uuid, 'PRICE_BAND_AD', 'Ratios', 'https://example.invalid/nse-ratios.zip', 'PENDING', ${SHA})`);
+  });
+
+  it('finds the copy on the IPO the cover does not name, from the other copy\'s stored pages', async () => {
+    await db.execute(sql`INSERT INTO document_pages (document_id, page_number, text) VALUES (${SAME_BYTES_ON_GLASS}::uuid, 1, 'Zzq177 Glass Wall Testco Limited Price Band Advertisement')`);
+    const found = (await findForeignDocuments(db)).filter((d) => [KANOHAR, GLASS].includes(d.ipo.id));
+    expect(found.map((d) => [d.documentId, d.leg, d.owner.id])).toEqual([[AD_ON_KANOHAR, 'sha256', GLASS]]);
+    const pairs = (await findSharedBytesPairs(db)).filter((p) => [KANOHAR, GLASS].includes(p.ipo.id));
+    expect(pairs.map((p) => [p.documentId, p.verdict.verdict, p.coverFrom]).sort()).toEqual(
+      [[AD_ON_KANOHAR, 'FOREIGN', 'other copy'], [SAME_BYTES_ON_GLASS, 'UNDECIDED', 'this copy']].sort()
+    );
+  });
+
+  it('finds nothing and never repairs when no copy has stored pages', async () => {
+    expect((await findForeignDocuments(db)).filter((d) => [KANOHAR, GLASS].includes(d.ipo.id))).toEqual([]);
+    const pairs = (await findSharedBytesPairs(db)).filter((p) => [KANOHAR, GLASS].includes(p.ipo.id));
+    expect(pairs.map((p) => [p.verdict.verdict, p.coverFrom])).toEqual([['UNDECIDED', 'none'], ['UNDECIDED', 'none']]);
+  });
+
+  it('apply deactivates only the foreign copy and a second run finds nothing', async () => {
+    await db.execute(sql`INSERT INTO document_pages (document_id, page_number, text) VALUES (${AD_ON_KANOHAR}::uuid, 1, 'Zzq177 Glass Wall Testco Limited Price Band Advertisement')`);
+    const [doc] = (await findForeignDocuments(db)).filter((d) => d.ipo.id === KANOHAR);
+    const r = await repairForeignDocument(db, doc, { apply: true });
+    expect(r.deactivated).toBe(true);
+    expect((await q(sql`SELECT is_active FROM documents WHERE id = ${AD_ON_KANOHAR}::uuid`))[0].is_active).toBe(false);
+    expect((await q(sql`SELECT is_active FROM documents WHERE id = ${SAME_BYTES_ON_GLASS}::uuid`))[0].is_active).toBe(true);
+    expect((await findForeignDocuments(db)).filter((d) => [KANOHAR, GLASS].includes(d.ipo.id))).toEqual([]);
   });
 });

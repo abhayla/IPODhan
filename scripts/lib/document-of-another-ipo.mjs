@@ -8,7 +8,9 @@
 //   sha256 - the same bytes are an active document on two ipos rows whose stored CINs differ and
 //            whose open dates are within 30 days (catches a wrong document that printed no CIN).
 // Repair for the cin leg: scraper/scripts/repair-foreign-documents.ts (workflow
-// repair-foreign-documents.yml). A sha256-only finding has no CIN to decide by: it is read by hand.
+// repair-foreign-documents.yml). A sha256 finding is decided from the stored cover pages by
+// scraper/src/services/shared-bytes-owner.ts (OD-208); the same tool repairs it when the cover names the
+// other IPO, and lists it UNDECIDED otherwise.
 export const TWIN_OPEN_WINDOW_DAYS = 30;
 
 const CIN = (col) => `upper(regexp_replace(${col}, '\\s+', '', 'g'))`;
@@ -52,7 +54,7 @@ export const SHA_LEG_SQL = `
 export function describeForeignDocument(r) {
   const what = r.leg === 'cin'
     ? `prints CIN ${r.printedCin}, which is ${r.ownerSlug}`
-    : `has the same bytes as a document of ${r.ownerSlug} (bytes alone do not say whose it is: read both, by hand)`;
+    : `has the same bytes as a document of ${r.ownerSlug} (bytes alone do not say whose it is: run repair-foreign-documents, which reads the stored cover)`;
   return `${r.slug} (${r.companyName}): ${r.docType} ${r.documentId} sha=${r.sha8 ?? 'none'} ${what}`;
 }
 

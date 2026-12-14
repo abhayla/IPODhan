@@ -18,7 +18,7 @@ test('(d_document_of_another_ipo) a finding names the IPO, the document and the 
   for (const part of ['kanohar-electricals-ltd', 'PRICE_BAND_AD', '5c2352ec', 'acd5ae37', 'U74999MH2010PLC207187', 'glass-wall-systems-india-ltd']) {
     assert.ok(line.includes(part), `${part} missing from: ${line}`);
   }
-  assert.match(describeForeignDocument({ ...kanohar, leg: 'sha256', printedCin: null }), /same bytes as a document of glass-wall-systems-india-ltd .*by hand/);
+  assert.match(describeForeignDocument({ ...kanohar, leg: 'sha256', printedCin: null }), /same bytes as a document of glass-wall-systems-india-ltd .*repair-foreign-documents/);
 });
 
 test('(d_document_of_another_ipo) a document named by the cin leg is not listed again by the sha256 leg', () => {
