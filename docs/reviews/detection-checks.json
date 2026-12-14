@@ -196,6 +196,14 @@
       "owner": "item 23 (#1289)"
     },
     {
+      "id": "d_intermediary_bank_names",
+      "findingClass": "a price band advertisement reader joins several bank roles into one ipo_intermediaries name (A31, prod 8 rows on 6 IPOs)",
+      "round7Findings": [],
+      "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -",
+      "severity": "P3",
+      "unverifiableWhen": "never - always runs against ipo_intermediaries"
+    },
+    {
       "id": "d_ipos_doc_lineage_document_id",
       "findingClass": "an ipos provenance row written from a filing document (field_sources.source = 'DRHP', the source every filing doc type writes) whose data_lineage names no document (no documentId). The filing path passed its lineage to every child table and ipo_details but not to upsertIPO, so every DRHP-source ipos row it wrote was anonymous (#993; staging 2026-09-25: 331 of 331 rows, 58 IPOs) and the item 6 DOC fetcher credited whichever COMPLETED document it found first instead of the one that wrote the value.",
       "round7Findings": [],

@@ -449,6 +449,17 @@ export function checkToolAdminStamp(row) {
   return `${row.fieldName} holds an ADMIN stamp written by the stuck-closed tool on a field it never claimed (no earlier source row, no human edit); class tool-admin-stamp-on-unclaimed-field`;
 }
 
+// A31: a bank-role intermediary name that holds another role's label or a separator glyph was joined by the
+// advertisement reader (prod: "Axis Bank Limited \u2022 Sponsor Banks : HDFC Bank Limited"). Letters, digits, spaces
+// and & ( ) , ' . / - are the only characters a bank name needs; a ":" always means a label.
+const BANK_ROLES = new Set(['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK']);
+export function checkIntermediaryBankName(row) {
+  if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
+  if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
+  if (/[^\p{L}\p{N}\s&(),'./-]/u.test(row.name)) return `${row.role} name holds a separator or symbol character, so a bank list was joined: "${row.name}"`;
+  return null;
+}
+
 // A35 (2026-12-14): a book-built issue stored with floor equal to cap. A final prospectus prints one offer
 // price; before PR 1612 it was stored as the band floor (mehta-hitech-industries-ltd, 225 to 240 became 240
 // and 240). The 400-day reference comparison cannot see this after close, because the reference list prints
