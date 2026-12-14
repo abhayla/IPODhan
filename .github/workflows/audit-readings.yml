@@ -1,0 +1,71 @@
+name: Audit readings (read-only)
+
+# READ-ONLY run of the two database audits the release final check (S2) needs and cloud sessions cannot run:
+#   audit:coverage  = node scripts/audit-ipo-coverage.mjs --gate
+#   audit:substance = node scripts/audit-substance-plausibility.mjs --gate
+# Run inside the release the slot is serving, on the VPS runner, with that slot's own web/.env.local, so the numbers
+# are the slot's real data (the local test DB a cloud session would silently read is not). Manual only. Nothing here
+# writes: the scripts are read-only audits, and --rebaseline-provenance (the one flag that writes a file) is never
+# passed. Exit code of each audit is printed; the job fails if either audit fails, so the run conclusion is the gate.
+# It shares the deploy's per-slot group, so it never runs mid-deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is audited (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audits:
+    name: Audit readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 15
+    steps:
+      - name: Run audit:coverage and audit:substance (read-only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          for f in scripts/audit-ipo-coverage.mjs scripts/audit-substance-plausibility.mjs; do
+            [ -f "$RELEASE/$f" ] || { echo "REFUSED: $f is not in the served release $RELEASE"; exit 1; }
+          done
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          cd "$RELEASE"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            case "$DATABASE_URL" in
+              */"$EXPECT_DB"|*/"$EXPECT_DB"\?*) ;;
+              *) echo "REFUSED: DATABASE_URL does not name database $EXPECT_DB"; exit 1 ;;
+            esac
+            node scripts/audit-ipo-coverage.mjs --gate
+            RC1=$?
+            echo "AUDIT_COVERAGE_EXIT=$RC1"
+            node scripts/audit-substance-plausibility.mjs --gate
+            RC2=$?
+            echo "AUDIT_SUBSTANCE_EXIT=$RC2"
+            [ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ]
+          )
+          exit $?
