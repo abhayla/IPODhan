@@ -35,6 +35,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
   const out: TwinApplyOutcome[] = [];
   const base = {
     forceDifferentName: true,
+    skipUnsourcedCarry: true,
     planManifest: deps.planManifest,
     isRelaunchDocumentField: deps.isRelaunchDocumentField,
   };

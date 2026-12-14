@@ -239,11 +239,18 @@ export function buildCarryFieldInputs(
  * has a value for. Pure — takes already-fetched values/provenance, decides
  * nothing about the database.
  */
-export function planCarryFields(inputs: CarryFieldInput[], droppedId: string): CarryFieldPatch[] {
+export function planCarryFields(
+  inputs: CarryFieldInput[],
+  droppedId: string,
+  opts: { skipUnsourced?: boolean } = {}
+): CarryFieldPatch[] {
   const patch: CarryFieldPatch[] = [];
   for (const { column, keepValue, dropValue, dropProvenance } of inputs) {
     if (keepValue !== null && keepValue !== undefined) continue;
     if (dropValue === null || dropValue === undefined) continue;
+    // Unattended callers (the daily sweep) never mint an ADMIN value: a carried field with no
+    // recorded source on the dropped row stays blank on the survivor and is refilled by its sources.
+    if (opts.skipUnsourced && !dropProvenance) continue;
     patch.push({
       column,
       value: dropValue,

@@ -143,3 +143,69 @@ describe('applyTwinPairs', () => {
     expect(repo.mergeDuplicateInto).not.toHaveBeenCalled();
   });
 });
+
+import { planCarryFields, checkMergeEligibility } from '@ipodhan/shared/utils/duplicate-ipo-merge';
+
+describe('E-A36g review findings', () => {
+  it('a carried column with no source on the dropped row is skipped for the sweep, never stamped ADMIN', () => {
+    const inputs = [
+      { column: 'registrar', keepValue: null, dropValue: 'Link Intime', dropProvenance: undefined },
+      { column: 'lot_size', keepValue: null, dropValue: 50, dropProvenance: { source: 'NSE', confidence: 90 } as never },
+    ];
+    const sweep = planCarryFields(inputs, 'drop-id', { skipUnsourced: true });
+    expect(sweep.map((p) => p.column)).toEqual(['lot_size']);
+    expect(sweep.every((p) => p.source !== 'ADMIN')).toBe(true);
+    // the attended tools keep their old behaviour
+    expect(planCarryFields(inputs, 'drop-id').find((p) => p.column === 'registrar')?.source).toBe('ADMIN');
+  });
+
+  it('the sweep asks mergeDuplicateInto to skip unsourced carries, on the dry run and the apply', async () => {
+    const calls: Record<string, unknown>[] = [];
+    const pairs = planIdentityTwins([row({ id: 'k' }), row({ id: 'd' })]).pairs;
+    await applyTwinPairs(pairs, {
+      repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), {}) },
+      notify: vi.fn(),
+      mergedBy: 'duplicate-sweep',
+      allowProd: true,
+    });
+    expect(calls.map((c) => c.skipUnsourcedCarry)).toEqual([true, true]);
+  });
+
+  it('the plan verdict for a blank open date matches checkMergeEligibility (HOLD vs refusal)', () => {
+    const plan = planIdentityTwins([row({ id: 'a' }), row({ id: 'b', openDate: null })]).pairs[0];
+    const elig = checkMergeEligibility({
+      keepOpenDate: '2026-09-01',
+      dropOpenDate: null,
+      keepOfferingType: 'IPO',
+      dropOfferingType: 'IPO',
+      keepCompanyName: 'Same Ltd',
+      dropCompanyName: 'Same Ltd',
+      forceDifferentName: true,
+      identifiers: [],
+      keepIssueSize: '1000',
+      dropIssueSize: '1000',
+    } as never);
+    expect(plan.verdict).toBe('HOLD');
+    expect(elig.eligible).toBe(false);
+  });
+
+  it('a throw in one pair is reported by slug and the run continues', async () => {
+    const pairs = [
+      ...planIdentityTwins([row({ id: 'k1' }), row({ id: 'd1' })]).pairs,
+      ...planIdentityTwins([row({ id: 'k2' }), row({ id: 'd2' })]).pairs,
+    ];
+    const out = await applyTwinPairs(pairs, {
+      repo: {
+        mergeDuplicateInto: async (k, d, o) => {
+          if ((k === 'd1' || d === 'd1') && o.apply === true) throw new Error('boom');
+          return {};
+        },
+      },
+      notify: vi.fn(),
+      mergedBy: 'duplicate-sweep',
+      allowProd: true,
+    });
+    expect(out.map((o) => o.result)).toEqual(['FAILED', 'MERGED']);
+    expect(out[0].detail).toBe('boom');
+  });
+});

@@ -2124,6 +2124,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
        */
       isRelaunchDocumentField?: (tableName: string, fieldName: string) => boolean;
       /**
+       * E-A36g: an unattended caller (the daily duplicate sweep) sets this so a carried column with no
+       * recorded source on the dropped row is left blank instead of being stamped ADMIN, confidence 100.
+       */
+      skipUnsourcedCarry?: boolean;
+      /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
        * fills segment, offering_type or listing_exchanges. Missing on such a merge -> the merge is
        * refused (it would leave the plan on the old type's ranks).
@@ -2241,7 +2246,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const dropProv = buildProvenanceMap(provRows, dropId);
 
     let relaunchCleared: import('../services/relaunch-admin-clear').RelaunchClearSummary | null = null;
-    let patch = planCarryFields(buildCarryFieldInputs(keep, drop, dropProv), dropId);
+    let patch = planCarryFields(buildCarryFieldInputs(keep, drop, dropProv), dropId, {
+      skipUnsourced: opts.skipUnsourcedCarry === true,
+    });
     // #1298 (§2.9): an OD-86 relaunch merge with a POSTPONED side is the relaunch filing.
     const relaunchOfPostponed =
       relaunchException(relaunch) && (String(keep.status) === 'POSTPONED' || String(drop.status) === 'POSTPONED');

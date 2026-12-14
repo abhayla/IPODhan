@@ -2143,7 +2143,7 @@ export async function triggerDuplicateSweep(): Promise<StepResult> {
   }
   try {
     const result = await runDuplicateSweepJob({ dryRun: true, applyTwins: FEATURE_FLAGS.ENABLE_IDENTITY_TWIN_MERGE });
-    logger.info({ result }, 'Duplicate sweep triggered from one-shot cycle (dry-run — report only)');
+    logger.info({ result }, 'Duplicate sweep triggered from one-shot cycle (name clusters report only; identity twins merge only when ENABLE_IDENTITY_TWIN_MERGE is on)');
     return { status: 'ok' };
   } catch (error) {
     logger.error(
