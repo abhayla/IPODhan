@@ -5,6 +5,7 @@ import {
   markUnfinished,
   parkedByEnvironmentUnderOldRule,
   unreadReasonsAreEnvironmental,
+  unreadReasonsFromError,
   withFailedVersion,
   ENV_UNAVAILABLE_MARKER,
   UNFINISHED_READ_CAPS,
@@ -51,6 +52,34 @@ describe('A18: environment-caused unread pages heal on their own', () => {
       V
     );
     expect(gate.blocked).toBe(true);
+  });
+
+  it('a row parked for MIXED reasons (environment and document) is not readmitted', () => {
+    const err = withFailedVersion(
+      'UNFINISHED_EXHAUSTED: 2/2 INCOMPLETE_PAGES: INCOMPLETE_PAGES:2@1:3 page(s) never read [1,2,3] (ocr_backend_unavailable:rapidocr,ceiling_reached)',
+      V,
+      SHA
+    );
+    expect(parkedByEnvironmentUnderOldRule(err)).toBe(false);
+    expect(
+      documentExtractionBlocked(
+        { extractionStatus: 'FAILED', extractionError: err, retryCount: 2, updatedAt: null, sha256: SHA },
+        V
+      ).blocked
+    ).toBe(true);
+  });
+
+  it('the reason survives the 1000-character cap on a long page list (reasons come before the pages)', () => {
+    const pages = Array.from({ length: 600 }, (_, i) => i + 1);
+    const raw = `${pages.length} page(s) never read (ocr_backend_unavailable:rapidocr) pages [${pages.join(',')}]`;
+    const marked = markUnfinished(ENV_UNAVAILABLE_MARKER, null, raw, V, SHA);
+    const stored = withFailedVersion(marked, V, SHA).slice(0, 1000);
+    expect(unreadReasonsFromError(stored)).toEqual(['ocr_backend_unavailable:rapidocr']);
+  });
+
+  it('a legacy row truncated mid-reason is still read as environmental; one with no reason text is not', () => {
+    expect(unreadReasonsFromError('2 page(s) never read [1,2] (ocr_backend_unavailable:ra')).toEqual(['ocr_backend_unavailable:ra']);
+    expect(unreadReasonsFromError('x page(s) never read [1,2,3,4,5')).toBeNull();
   });
 
   it('an environment stop is counted on its own cap, not the document cap of 2', () => {

@@ -603,10 +603,37 @@ export function unreadReasonsAreEnvironmental(reasons: readonly string[]): boole
 export function parkedByEnvironmentUnderOldRule(error: string | null | undefined): boolean {
   const body = stripFailedVersion(error);
   if (!body) return false;
-  return (
-    new RegExp(`^${UNFINISHED_EXHAUSTED_MARKER}: \\d+/\\d+ ${INCOMPLETE_PAGES_MARKER}:`).test(body) &&
-    body.includes('ocr_backend_unavailable')
-  );
+  if (!new RegExp(`^${UNFINISHED_EXHAUSTED_MARKER}: \\d+/\\d+ ${INCOMPLETE_PAGES_MARKER}:`).test(body)) return false;
+  const reasons = unreadReasonsFromError(body);
+  // A row whose reason text was cut off by the 1000-character cap cannot be told apart: it stays parked.
+  return reasons !== null && unreadReasonsAreEnvironmental(reasons);
+}
+
+/**
+ * A18: the reasons an `INCOMPLETE_PAGES` / `ENV_UNAVAILABLE` error names. Reads both layouts:
+ * `N page(s) never read (<reasons>) pages [..]` (current) and `N page(s) never read [..] (<reasons>)`
+ * (rows written before A18; the tail may be truncated mid-reason). null when no reason text survived.
+ */
+export function unreadReasonsFromError(body: string): string[] | null {
+  const current = /page\(s\) never read \(([^)]*)\) pages \[/.exec(body);
+  const legacy = /page\(s\) never read \[[^\]]*\] \(([^)]*)\)?/.exec(body);
+  const text = current?.[1] ?? legacy?.[1];
+  if (text === undefined || text === '') return null;
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '[') depth++;
+    else if (c === ']') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) {
+      parts.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start).trim());
+  const reasons = parts.filter((r) => r.length > 0);
+  return reasons.length > 0 ? reasons : null;
 }
 
 export const WAITS_FOR_TRIGGER =
@@ -3162,7 +3189,9 @@ export async function processPendingFilings(
       const incompleteError = markUnfinished(
         unreadMarker,
         doc.extractionError,
-        `${pages.length} page(s) never read [${pages.join(',')}] (${reasons.join(',')})`,
+        // Reasons BEFORE the page list: the 1000-char cap on extraction_error cuts the tail, and a long
+        // page list used to push the reason (the part the gate reads back) off the end (A18 review).
+        `${pages.length} page(s) never read (${reasons.join(',')}) pages [${pages.join(',')}]`,
         version,
         doc.sha256
       );
