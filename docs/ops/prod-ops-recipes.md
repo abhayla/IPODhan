@@ -67,6 +67,7 @@ scripts/ops/deploy-and-watch.sh <date> <sha>
 #   prints the proof-line grep; writes the run id to scripts/ops/state/last-deploy-run.json;
 #   on a failed run, exits non-zero and prints the rollback command with -f ref=<previous prod tag sha>
 ```
+Pre-flight waiver (B24c): `-f preflight_waiver="<tracker row id>@<first 12 hex of the sha>: <written reason, 20+ chars>"`; it is bound to that sha, a bare reason is refused, and the log line `PREFLIGHT_WAIVED` is read by the daily red-team. The rollback target printed after a failed deploy is the sha production served before it, not a `prod-*` tag.
 Rollback to a commit that is NOT the served sha or an ancestor of it needs that release's own
 `-f final_review=<row>@<sha12>` plus a pre-flight run or `preflight_waiver` (OD-200, B24).
 Dump (B16b): a deploy with a journal entry to apply (skipped, pending, or the row-key promotion) takes a database dump first (log `DUMP_NEEDED`, then `DUMP_OK`); with nothing to apply the log says `DUMP_SKIPPED`. A failed dump stops the deploy with the database unchanged.
