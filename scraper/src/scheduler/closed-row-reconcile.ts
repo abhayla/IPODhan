@@ -15,6 +15,7 @@ import type { Redis } from 'ioredis';
 import { createHash } from 'node:crypto';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
+import { UNTRACKED_REASON_PREFIX } from '../services/issue-size-report82-catch-up.js';
 import { runPriceBandPass, type PriceBandPassResult } from '../services/price-band-pass.js';
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
@@ -105,6 +106,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     apply: true,
     boundBy: CLOSED_ROW_RECONCILE_JOB,
     onDecision: (d) => {
+      if (d.verdict === 'LINK' && d.via === 'OD-210') review.push(`${d.row.slug}:pageLink:LINK_OD210`);
       if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
       if (d.verdict === 'NO_NAME_MATCH' && d.row.openDate && d.row.openDate >= windowStartIso(today)) unmatchedInWindow.push(`${d.row.slug}:${d.row.openDate}`);
     },
@@ -223,6 +225,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     onDecision: (row, d, reference) => {
       if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'REFERENCE_AMBIGUOUS' || d.verdict === 'DUPLICATE_PAGE_ID') {
         review.push(`${row.slug}:issueSize:${d.verdict}:${String(reference)}`);
+      } else if (d.verdict === 'WRITE' && d.reason.startsWith(UNTRACKED_REASON_PREFIX)) {
+        review.push(`${row.slug}:issueSize:WRITE_UNTRACKED:${String(reference)}`);
       }
     },
     onError: (row, e) => {

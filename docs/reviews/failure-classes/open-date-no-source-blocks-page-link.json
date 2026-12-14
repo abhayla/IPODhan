@@ -1,0 +1,12 @@
+{
+  "class_id": "a stored open date no source stands behind blocks the page link of a closed IPO",
+  "feature": "scraper/src/services/chittorgarh-page-link-plan.ts planPageLinks, the one decision behind the link tool and the daily closed-row reconcile; every Chittorgarh catch-up (dates, issue size, band) needs the link it writes",
+  "symptom": "Stanbik Agro (prod, LISTED 2025-12-19) stores open 2025-12-03; Chittorgarh's page #2602 says 2025-12-12 to 2025-12-16, issue size 12.28 cr, fixed price 30, lot 4000. Prod shows issue size 75 cr, band 1000/1000, lot 100. The link was refused with OPEN_DATE_DIFFERS, so no date, band or issue-size catch-up could reach the row.",
+  "first_seen": "2026-12-14 -- prod link dry run 49288942639 (1 OPEN_DATE_DIFFERS of 12 unlinked rows; the other 11 are NO_NAME_MATCH).",
+  "fix_prs": "OD-210: planPageLinks links past a differing open date when the name is unique on the list, the close date is equal, the row is CLOSED or LISTED and no BSE, NSE or document witnesses the open date; issue-size catch-up replaces a value with no provenance row. Both raise a review line. Repair of the stored row is the existing tools run after the link (dates --replace-stale-or-unsourced, issue size), from a release/prod-* branch.",
+  "detection_check": "scraper/tests/unit/services/chittorgarh-page-link-od210.test.ts (10 cases) and the od182-wide and od182-wide-bse rows of link-chittorgarh-page-report82.integration.test.ts. On live data: the link dry run lists OPEN_DATE_DIFFERS rows; closed-row reconcile review lines pageLink:LINK_OD210 and issueSize:WRITE_UNTRACKED; audit-reference-diff.mjs names issue size, band and open-date differences. Known gap: a wrong open date that a document states (witnessed) still needs a person; band and lot of a fixed-price page are not corrected by OD-197.",
+  "status": "guarded",
+  "spec_ref": [
+    "\u00a72.3.1"
+  ]
+}

@@ -6,6 +6,7 @@ import {
   collectIssueTotalsByPageId,
   croreTextToRupees,
   decideIssueSizeCatchUp,
+  UNTRACKED_REASON_PREFIX,
   type CatchUpInput,
 } from '../../../src/services/issue-size-report82-catch-up';
 
@@ -85,8 +86,14 @@ describe('decideIssueSizeCatchUp answer states (OD-181)', () => {
     expect(chittorgarhPageIdOf(null)).toBeNull();
   });
 
-  it('leaves a value with no provenance row for review', () => {
-    expect(verdict({ source: null })).toBe('KEEP_UNTRACKED');
+  it('OD-210: replaces a value with no provenance row and says so in the reason', () => {
+    const d = decideIssueSizeCatchUp({ ...base, source: null });
+    expect(d.verdict).toBe('WRITE');
+    expect(d.reason.startsWith(UNTRACKED_REASON_PREFIX)).toBe(true);
+  });
+
+  it('OD-210: a value with no provenance row still obeys the plausibility gate', () => {
+    expect(verdict({ source: null, reference: 50_000_000_000 })).toBe('REVIEW_IMPLAUSIBLE');
   });
 
   it('does nothing when the values agree within the printed rounding', () => {

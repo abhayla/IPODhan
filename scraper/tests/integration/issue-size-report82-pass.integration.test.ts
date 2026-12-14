@@ -63,11 +63,12 @@ describe.skipIf(!process.env.DATABASE_URL)('daily issue size pass (OD-187) on re
 
   it('corrects only Chittorgarh-owned CLOSED figures, again on a later day, and keeps every other source', async () => {
     const r = await run();
-    expect(r.writtenSlugs.sort()).toEqual(['od187-again', 'od187-own']);
+    expect(r.writtenSlugs.sort()).toEqual(['od187-again', 'od187-own', 'od187-untracked']);
     const s = await size();
     expect(s['od187-own']).toBe(120);
     expect(s['od187-again']).toBe(110);
-    for (const kept of ['od187-exchange', 'od187-document', 'od187-untracked', 'od187-listed-new', 'od187-listed-old']) expect(s[kept]).toBe(100);
+    expect(s['od187-untracked']).toBe(120);
+    for (const kept of ['od187-exchange', 'od187-document', 'od187-listed-new', 'od187-listed-old']) expect(s[kept]).toBe(100);
     const prov = await q(sql`SELECT fs.source::text AS source, fs.previous_value AS prev FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od187-own' AND fs.field_name = 'issueSize'`);
     expect(prov[0].source).toBe('CHITTORGARH');
     expect(Number(prov[0].prev)).toBe(100 * CR);
