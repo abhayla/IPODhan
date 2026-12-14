@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { MountWhenNear } from '@/components/ui/mount-when-near';
 import type { BreakdownSlice } from './IssueBreakdownPie';
 
 // ssr:false keeps recharts out of the page's first JavaScript; the fixed-height box stops the
@@ -11,5 +12,9 @@ const IssueBreakdownPie = dynamic(() => import('./IssueBreakdownPie'), {
 });
 
 export function IssueBreakdownPieLazy({ data }: { data: BreakdownSlice[] }) {
-  return <IssueBreakdownPie data={data} />;
+  return (
+    <MountWhenNear height={300}>
+      <IssueBreakdownPie data={data} />
+    </MountWhenNear>
+  );
 }
