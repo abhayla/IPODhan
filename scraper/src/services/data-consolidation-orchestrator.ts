@@ -16,6 +16,7 @@
  * 8. Release lock
  */
 
+import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
   IPORepository,
   SubscriptionRepository,
@@ -159,6 +160,8 @@ export interface ConsolidatedChildRowsResult {
  */
 export class DataConsolidationOrchestrator {
   private consolidationService: DataConsolidationService;
+  // E-A36b: where a gate refusal held for a brand-new IPO is recorded once its row exists.
+  private failureRecorder?: { recordFailure(input: Record<string, any>): Promise<any> };
   private distributedLock: DistributedLock;
 
   constructor(
@@ -186,6 +189,7 @@ export class DataConsolidationOrchestrator {
       tradingHolidays
     );
     this.distributedLock = new DistributedLock(redis);
+    this.failureRecorder = fieldExtractionFailuresRepository;
   }
 
   /**
@@ -488,7 +492,9 @@ export class DataConsolidationOrchestrator {
         const provenanceFields = FEATURE_FLAGS.ENABLE_SOURCE_TRACKING
           ? createProvenanceFields(consolidatedIPOData as Record<string, unknown>, source)
           : [];
-        const newIPO = await this.ipoRepository.create({
+        let newIPO: { id: string };
+        try {
+          newIPO = await this.ipoRepository.create({
           ...consolidatedIPOData,
           slug,
           createdAt: new Date(),
@@ -505,8 +511,13 @@ export class DataConsolidationOrchestrator {
               }
             : {}),
         });
+        } catch (error) {
+          logUndeliveredFailures(consolidationResult.deferredFailures, 'the IPO create failed');
+          throw error;
+        }
 
         ipoId = newIPO.id;
+        await recordDeferredFailures(this.failureRecorder, newIPO.id, consolidationResult.deferredFailures);
 
         logger.info(
           { slug, source, ipoId },

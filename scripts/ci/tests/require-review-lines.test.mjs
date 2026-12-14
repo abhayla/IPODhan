@@ -1,0 +1,179 @@
+// Self-test of the review gate (OD-200, row B26): the tier classifier, the body checker and the parity
+// between the rule's tier 1 list and the code. Builtins only. Run by pr-gate.yml AND docs-gate.yml (a
+// rule-only PR is a .md change), and by review-gate.yml as a sanity check of main's copy.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { classifyFiles, hunkRanges, safePath, SPEC_FILE, specSectionRange } from '../review-tiers.mjs';
+import { checkBody, parseBody, RULE_CUTOFF } from '../require-review-lines.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const none = { readBase: async () => null, readHead: async () => null };
+const f = (filename, extra = {}) => ({ filename, status: 'modified', ...extra });
+const tier = async (files, io = none, opts) => (await classifyFiles(files, io, opts)).tier;
+const fixed = (text) => ({ readBase: async () => text, readHead: async () => text });
+
+const SHA = 'abcdef1234567890abcdef1234567890abcdef12';
+const body = (...lines) => lines.join('\n');
+const T1 = body('Review tier: 1', 'Tracker row: B26', 'Design review: PASS reviews/20261214-D-B26-4 design-sha256 6b492d4e51f3',
+  `Diff review: PASS @ ${SHA.slice(0, 9)}`);
+const check = (b, computed, extra = {}) => checkBody({ body: b, headSha: SHA, createdAt: '2026-12-15T00:00:00Z', ...extra }, computed);
+const C1 = { tier: '1', rank: 2 }; const C2 = { tier: '2', rank: 1 }; const CX = { tier: 'exempt', rank: 0 };
+
+test('tiers: docs, root md and tier 2 or 1 paths', async () => {
+  assert.equal(await tier([f('docs/ops/notes.md')]), 'exempt');
+  assert.equal(await tier([f('README.md')]), 'exempt');
+  assert.equal(await tier([f('CLAUDE.md')]), '2');
+  assert.equal(await tier([f('5W-CONTEXT.md')]), '2');
+  assert.equal(await tier([f('.claude/rules/x.md')]), '2');
+  assert.equal(await tier([f('web/README.md')]), '2');
+  assert.equal(await tier([f('web/lib/services/README.md')]), '1');
+  assert.equal(await tier([f('docs/ops/x.json')]), '1');
+  assert.equal(await tier([f('docs/reviews/detection-checks/a.json')]), '2');
+  assert.equal(await tier([f('web/components/Foo.tsx')]), '2');
+  assert.equal(await tier([f('scraper/src/a.ts'), f('docs/a.md')]), '1');
+  assert.equal(await tier([f('docs/a.md'), f('web/components/Foo.tsx')]), '2');
+});
+
+test('tiers: renames count both sides, tests keep tree tier unless a test file', async () => {
+  assert.equal(await tier([{ filename: 'web/components/a.ts', previous_filename: 'scraper/src/a.ts', status: 'renamed' }]), '1');
+  assert.equal(await tier([f('scraper/src/a.test.ts')]), '2');
+  assert.equal(await tier([f('scraper/src/tests/helper.ts')]), '1');
+  assert.equal(await tier([f('scripts/ci/review-tiers.mjs')]), '1');
+  assert.equal(await tier([f('scripts/ci/tests/require-review-lines.test.mjs')]), '1');
+  assert.equal(await tier([f('scripts/ci/require-review-lines.mjs')]), '1');
+  assert.equal(await tier([f('scripts/ci/tests/other.test.mjs')]), '2');
+});
+
+test('tiers: workflows are exact names, named tier 1 wins, unknown is tier 1', async () => {
+  assert.equal(await tier([f('.github/workflows/schema-readings.yml')]), '1');
+  assert.equal(await tier([f('.github/workflows/review-gate.yml')]), '1');
+  assert.equal(await tier([f('.github/workflows/db-connection-readings.yml')]), '2');
+  assert.equal(await tier([f('.github/workflows/pr-gate.yml')]), '2');
+  assert.equal(await tier([f('.github/workflows/docs-gate.yml')]), '2');
+  assert.equal(await tier([f('.github/workflows/something-new.yml')]), '1');
+  assert.equal(await tier([f('.github/workflows/repair-foo.yml')]), '1');
+});
+
+test('tiers: api routes are judged by content at base and head', async () => {
+  const route = 'web/app/api/ipos/route.ts';
+  assert.equal(await tier([f(route)], fixed('export async function GET() {}')), '2');
+  assert.equal(await tier([f(route)], fixed('export async function POST() {}')), '1');
+  assert.equal(await tier([f(route)], fixed('export const DELETE = async () => {}')), '1');
+  assert.equal(await tier([f(route)], fixed('const POST = 1; export { POST }')), '1');
+  assert.equal(await tier([f(route)], fixed('export * from "./x"')), '1');
+  assert.equal(await tier([f('web/app/api/admin/x/route.ts')], fixed('export async function GET() {}')), '1');
+  const removed = { filename: route, status: 'removed' };
+  assert.equal(await tier([removed], { readBase: async () => 'export async function POST() {}', readHead: async () => null }), '1');
+  assert.equal(await tier([f(route)], { readBase: async () => 'export async function POST() {}', readHead: async () => 'export async function GET() {}' }), '1');
+  assert.equal(await tier([f(route)], { readBase: async () => { throw new Error('boom'); }, readHead: async () => '' }), '1');
+  assert.equal(await tier([f(route)], none), '1');
+});
+
+const specText = ['# t', '## 0.0 a', 'row', '## 1. one', 'x', '## 2. two', 'a', 'b', '## 7. seven', 'c', 'd', '## 8. eight', 'e'].join('\n');
+const spec = (patch, status = 'modified') => ({ filename: SPEC_FILE, status, patch });
+
+test('tiers: spec file is tier 1 only for sections 2-7, SPEC CHANGE, or an unreadable diff', async () => {
+  assert.deepEqual(specSectionRange(specText), { start: 6, end: 11 });
+  assert.equal(specSectionRange(specText.replace('## 8. eight', 'x')), null);
+  assert.deepEqual(hunkRanges('@@ -3,2 +3,4 @@ x'), [{ oldStart: 3, oldEnd: 4, newStart: 3, newEnd: 6 }]);
+  assert.equal(await tier([spec('@@ -2,1 +2,2 @@\n+new row')], fixed(specText)), '2');
+  assert.equal(await tier([spec('@@ -5,1 +5,2 @@\n+a rule')], fixed(specText)), '1');
+  assert.equal(await tier([spec('@@ -7,2 +7,0 @@\n-gone\n-gone')], fixed(specText)), '1');
+  assert.equal(await tier([spec('@@ -1,1 +1,1 @@\n+| OD-9 | SPEC CHANGE |')], fixed(specText)), '1');
+  assert.equal(await tier([{ filename: SPEC_FILE, status: 'modified' }], fixed(specText)), '1');
+  assert.equal(await tier([spec('@@ -2,1 +2,1 @@\n+x')], none), '1');
+  assert.equal(await tier([spec('@@ -2,1 +2,1 @@\n+x')], fixed(specText.replace('## 2. two', 'two'))), '1');
+  const shifted = { readBase: async () => specText, readHead: async () => `${'+\n'.repeat(3)}${specText}` };
+  assert.equal(await tier([spec('@@ -11,1 +14,1 @@\n+x')], shifted), '1');
+});
+
+test('tiers: a short file list and unsafe names', async () => {
+  const r = await classifyFiles([f('docs/a.md')], none, { changedFiles: 3001 });
+  assert.equal(r.tier, '1');
+  assert.ok(r.notes.length > 0);
+  assert.equal(safePath('::error::x\r\nrm $(x) #y'), 'error::xrm $(x) #y');
+  assert.equal(await tier([f('docs/a b#$(x).md')]), 'exempt');
+});
+
+test('body: lines, grammar and conflicts', () => {
+  assert.equal(check(T1, C1).ok, true);
+  assert.equal(check(T1.replace(/\n/g, '\r\n'), C1).ok, true);
+  assert.equal(check(T1.replace('Review tier: 1', 'Review tier: 1 (touches scraper/src)'), C1).ok, true);
+  assert.equal(check(T1.replace('Review tier: 1', 'review tier: 1').toUpperCase().replace('B26', 'B26'), C1).ok, true);
+  assert.equal(check('Our Review tier: 1 here\nTracker row: B26', C1).ok, false);
+  assert.equal(check(`<!--\n${T1}\n-->`, C1).ok, false);
+  assert.equal(check(`\`\`\`\n${T1}\n\`\`\``, C1).ok, false);
+  assert.equal(check(`<!-- open\n${T1}`, C1).ok, false);
+  assert.equal(check(`\`\`\`\n${T1}`, C1).ok, false);
+  assert.equal(check(`${T1}\nReview tier: 2`, C1).ok, false);
+  assert.equal(check(`${T1}\nReview tier: 1`, C1).ok, true);
+  assert.ok(parseBody(T1).lines['diff review'].sha);
+});
+
+test('body: declared versus computed tier', () => {
+  assert.equal(check('Review tier: exempt', CX).ok, true);
+  assert.equal(check('Review tier: exempt', C2).ok, false);
+  assert.equal(check('Review tier: 2', C1).ok, false);
+  assert.equal(check('Review tier: 2\nTracker row: B1\nDiff review: PASS @ abcdef1', C2).ok, true);
+  assert.equal(check('Review tier: 1\nTracker row: B1\nDiff review: PASS @ abcdef1', C2).ok, true);
+  assert.equal(check('', C2).ok, false);
+});
+
+test('body: design, diff and row lines', () => {
+  assert.equal(check(T1.replace('D-B26-4', 'D-B24-1'), C1).ok, false);
+  assert.equal(check(T1.replace('design-sha256 6b492d4e51f3', ''), C1).ok, false);
+  assert.equal(check(T1.replace('abcdef123', 'abcdef999'), C1).ok, false);
+  assert.equal(check(T1.replace('abcdef123', 'ABCDEF123'), C1).ok, true);
+  assert.equal(check(T1.replace('Tracker row: B26\n', ''), C1).ok, false);
+  assert.equal(check(T1.replace(/Design review.*\n/, ''), C2).ok, true);
+  assert.equal(check(T1.replace(/Design review.*\n/, ''), C1).ok, false);
+});
+
+test('body: HOTFIX replaces the design line only', () => {
+  const noDesign = T1.replace(/Design review.*\n/, '');
+  const hot = check(`${noDesign}\nHOTFIX: staging loses rows every cycle, Claude`, C1);
+  assert.equal(hot.ok, true);
+  assert.equal(hot.warnings.length, 1);
+  assert.equal(check(`${noDesign}\nHOTFIX: urgent`, C1).ok, false);
+  assert.equal(check(`Review tier: 1\nTracker row: B1\nHOTFIX: staging loses rows every cycle, Claude`, C1).ok, false);
+});
+
+test('body: a PR older than the rule passes with a note', () => {
+  const r = check('', C1, { createdAt: '2026-12-14T03:32:00Z' });
+  assert.equal(r.ok, true);
+  assert.ok(r.notes.length > 0);
+  assert.ok(Date.parse(RULE_CUTOFF) > 0);
+});
+
+// Parity: every backticked pattern in the rule's tier 1 paragraph must classify as tier 1 in the code.
+test('parity: the rule tier 1 list and the code agree', async () => {
+  const rule = readFileSync(path.join(root, '.claude/rules/independent-review.md'), 'utf8');
+  const start = rule.indexOf('**Tier 1');
+  const end = rule.indexOf('Test\nfiles', start) >= 0 ? rule.indexOf('Test\nfiles', start) : rule.indexOf('Test files', start);
+  assert.ok(start >= 0 && end > start, 'tier 1 paragraph not found in the rule');
+  const patterns = [...rule.slice(start, end).matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter((p) => !/^(Tier|D|P)\b/.test(p));
+  assert.ok(patterns.length >= 30, `only ${patterns.length} patterns found in the rule slice`);
+  for (const p of patterns) {
+    let sample; let io = none;
+    if (p === 'web/app/api/**') {
+      sample = 'web/app/api/x/route.ts';
+      io = fixed('export async function POST() {}');
+    } else if (/^[a-z0-9*-]+$/.test(p)) {
+      sample = `.github/workflows/${p.replace(/\*/g, 'x')}.yml`;
+    } else {
+      sample = p.replace(/\*\*/g, 'x/y.ts').replace(/\*/g, 'x');
+    }
+    assert.equal(await tier([f(sample)], io), '1', `rule pattern ${p} (sample ${sample}) is not tier 1 in review-tiers.mjs`);
+  }
+});
+
+// The steps that run this file must stay in both CI workflows (a tier 2 edit could delete them).
+test('wiring: pr-gate.yml and docs-gate.yml run this test', () => {
+  for (const wf of ['pr-gate.yml', 'docs-gate.yml']) {
+    const text = readFileSync(path.join(root, '.github/workflows', wf), 'utf8');
+    assert.match(text, /run:\s*node --test scripts\/ci\/tests\/require-review-lines\.test\.mjs/, `${wf} lost the review gate step`);
+  }
+});

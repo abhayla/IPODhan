@@ -25,6 +25,8 @@ import { validateIPOData } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { bseSourceKeys, deriveBSEStatus, parseBSEDate } from '../scrapers/bse-api-scraper.js';
 import { writeOpeningDayIpoFields } from '../services/data-persister.js';
+import { recordDeferredFailures, logUndeliveredFailures, type FailureRecorder } from '../services/new-ipo-failure-records.js';
+import type { DeferredFailureRecord } from '../services/data-consolidation-service.js';
 
 /** The only fields this job claims (OD-87). Keys are the consolidation input's camelCase names. */
 export const OPENING_DAY_FIELDS = ['companyName', 'status', 'openDate', 'closeDate'] as const;
@@ -217,7 +219,13 @@ export interface OpeningDayWriterCollaborators {
     existingData?: Record<string, unknown>;
     confidence: number;
     offeringType?: string;
-  }) => Promise<{ fieldResults: Array<{ fieldName: string; finalValue: any; rejectedSources?: Array<{ source: string }> }> }>;
+  }) => Promise<{
+    fieldResults: Array<{ fieldName: string; finalValue: any; rejectedSources?: Array<{ source: string }> }>;
+    /** E-A36b: gate refusals for an IPO with no row yet, recorded with the created id after the create. */
+    deferredFailures?: DeferredFailureRecord[];
+  }>;
+  /** E-A36b: the failure repository the held refusals are recorded through (REQUIRED, wired in index.ts). */
+  failureRecorder: FailureRecorder;
   normalizeName: (name: string) => string;
   identitySlug: (claim: any) => string;
   /**
@@ -416,8 +424,12 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         confidence: existing ? CONFIDENCE[source] : 100,
         alreadyTracked,
       });
-      if (result.outcome === 'unchanged' || result.outcome === 'skipped') return result.outcome;
+      if (result.outcome === 'unchanged' || result.outcome === 'skipped') {
+        logUndeliveredFailures(decision.deferredFailures, `the IPO was ${result.outcome}, not created`);
+        return result.outcome;
+      }
       const ipoId = result.ipoId!;
+      if (!existing) await recordDeferredFailures(c.failureRecorder, ipoId, decision.deferredFailures);
       const written = result.written;
       const fieldSources = result.fieldSources;
 

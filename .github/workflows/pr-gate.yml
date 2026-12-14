@@ -72,6 +72,13 @@ jobs:
         # scripts/tests/require-scripts-test-coverage.test.mjs.
         run: node scripts/ci/require-scripts-test-coverage.mjs
 
+      - name: "Review gate classifier and body checker (OD-200, row B26)"
+        # Runs the PR's OWN copy of the test (builtins only, so before npm ci). review-gate.yml
+        # runs main's copy under pull_request_target, so it never exercises a PR that edits the gate;
+        # this step does, and its parity test fails when the rule's tier 1 list and the code differ.
+        # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
+        run: node --test scripts/ci/tests/require-review-lines.test.mjs
+
       - name: "CI step install order (T-570 — pre-install steps reach builtins only)"
         # For every job of every workflow, resolves the static import graph
         # (import/export-from, literal import()/require(), relative .js->.ts)
@@ -84,6 +91,14 @@ jobs:
         run: |
           node --test scripts/tests/check-ci-step-install-order.test.mjs
           node scripts/ci/check-ci-step-install-order.mjs
+
+      - name: Self-hosted jobs use only tools the runner has (14 Dec 2026)
+        # The release 5 prod deploy was refused because the pre-flight gate called `gh`, which the self-hosted
+        # VPS runner lacks (its tests ran on GitHub-hosted runners, where gh exists). The missing-tool list comes
+        # from runner-tools-probe.yml. Builtins-only. Self-test: scripts/tests/check-self-hosted-binaries.test.mjs.
+        run: |
+          node --test scripts/tests/check-self-hosted-binaries.test.mjs
+          node scripts/ci/check-self-hosted-binaries.mjs
 
       - name: node --test glob guard (#461 — hollow-gate prevention)
         # `node --test` with a wildcard argument exits 0 silently when the
