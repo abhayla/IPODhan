@@ -16,7 +16,7 @@
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/repair-open-close-dates-from-report82.ts
  *   npx tsx scripts/repair-open-close-dates-from-report82.ts --apply --expect-db ipodhan_staging
- * Options: --replace-retired-website; --keep-stale-or-unsourced (switches OD-198 off); --ipo <uuid[,uuid]>; --report-file <json> (saved rows, no network).
+ * Options: --replace-retired-website; --replace-stale-or-unsourced (OD-198); --ipo <uuid[,uuid]>; --report-file <json> (saved rows, no network).
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
@@ -91,8 +91,8 @@ export async function applyRow(
 async function main(): Promise<number> {
   const APPLY = process.argv.includes('--apply');
   const replaceRetiredWebsite = process.argv.includes('--replace-retired-website');
-  // OD-198 is the owner's standing answer (2026-12-14), so it is on unless the operator switches it off.
-  const replaceStaleOrUnsourced = !process.argv.includes('--keep-stale-or-unsourced');
+  // OD-198 (owner, 2026-12-14): opt-in per run, so an ordinary OD-183 catch-up never widens silently.
+  const replaceStaleOrUnsourced = process.argv.includes('--replace-stale-or-unsourced');
   const expectDb = readExpectDbFlag(process.argv);
   console.log(`${TOOL} (OD-183, OD-188) ${APPLY ? 'APPLY' : 'DRY-RUN'} retired-website dates: ${replaceRetiredWebsite ? 'REPLACED' : 'kept'}; stale or unsourced dates (OD-198): ${replaceStaleOrUnsourced ? 'REPLACED' : 'kept'}`);
   if (APPLY && !expectDb) {

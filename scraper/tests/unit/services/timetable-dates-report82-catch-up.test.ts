@@ -269,4 +269,23 @@ describe('OD-198 stale pre-extension exchange dates and unsourced dates', () => 
       open: f('2025-12-09', null, { manuallyEdited: true }), close: f('2025-12-11', null),
     }))).toEqual(['KEEP_ADMIN', 'WRITE']);
   });
+
+  it('keeps an exchange date an admin edited, and an exchange open when the close is held or admin-edited', () => {
+    const ref = { openDate: '2026-09-28', closeDate: '2026-10-05' };
+    const row = { reference: ref, listingDate: '2026-10-08' };
+    expect(v(on({ ...row, open: bse('2026-09-25', '2026-09-24', { manuallyEdited: true }), close: bse('2026-09-29', '2026-09-24') }))).toEqual(['KEEP_ADMIN', 'WRITE']);
+    expect(v(on({ ...row, open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24', { held: true }) }))).toEqual(['KEEP_EXCHANGE', 'KEEP_HELD']);
+    expect(v(on({ ...row, open: bse('2026-09-25', '2026-09-24'), close: f('2026-09-29', null, { manuallyEdited: true }) }))).toEqual(['KEEP_EXCHANGE', 'KEEP_ADMIN']);
+  });
+
+  it('keeps an exchange open when the list close equals the stored close, and at the live-day boundary itself', () => {
+    expect(v(on({
+      reference: { openDate: '2026-09-28', closeDate: '2026-09-29' }, listingDate: '2026-10-02',
+      open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24'),
+    }))).toEqual(['KEEP_EXCHANGE', 'NOOP_SAME']);
+    expect(v(on({
+      today: '2027-01-20', reference: { openDate: '2026-12-09', closeDate: '2026-12-16' }, listingDate: '2026-12-21',
+      open: bse('2026-12-09', '2026-12-08'), close: bse('2026-12-13', '2026-12-08'),
+    }))).toEqual(['NOOP_SAME', 'KEEP_EXCHANGE']);
+  });
 });

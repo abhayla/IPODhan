@@ -156,6 +156,8 @@ export function witnessAgainstListDate(f: DateFieldInput, ref: string, staleOwne
  * The IST day production began letting NSE and BSE move their own open and close date (OD-73,
  * `sameSourceRefresh`, release of 2026-12-13). An exchange date of an issue that closed before it could
  * not follow an extension; one that closed on or after it was restated by the exchange to the end.
+ * This is PRODUCTION's day. Staging has had OD-73 since 2026-09-23, so on staging an exchange WRITE in
+ * the tool's dry run can be a confirmed date: read each one before an apply there.
  */
 export const EXCHANGE_SELF_REFRESH_LIVE_DAY = '2026-12-13';
 
@@ -167,6 +169,8 @@ export const EXCHANGE_SELF_REFRESH_LIVE_DAY = '2026-12-13';
  */
 export function closeMovedLaterAfterStatement(close: DateFieldInput, refClose: string | null, f: DateFieldInput): boolean {
   if (!close.stored || !refClose || !f.sourceWrittenDay) return false;
+  // A close that is itself kept (held, locked or admin-edited) is no evidence the issue moved.
+  if (close.held || close.manuallyEdited) return false;
   if (close.stored >= EXCHANGE_SELF_REFRESH_LIVE_DAY) return false;
   if (close.source !== null && !EXCHANGES.includes(close.source)) return false;
   return refClose > close.stored && f.sourceWrittenDay <= close.stored;
@@ -185,9 +189,11 @@ function decideField(field: 'openDate' | 'closeDate', f: DateFieldInput, ref: st
   if (Math.abs(daysBetween(f.stored, ref)) > MAX_DATE_SHIFT_DAYS) {
     return say('REVIEW_IMPLAUSIBLE', `list date is ${daysBetween(f.stored, ref)} days from the stored date; left for review`);
   }
+  if (stale.allowed && f.manuallyEdited && (f.source === null || EXCHANGES.includes(f.source))) {
+    return say('KEEP_ADMIN', 'an admin edit is recorded for this field; never replaced');
+  }
   if (f.source === null) {
     if (!stale.allowed) return say('KEEP_UNTRACKED', 'stored date has no provenance row; left for review');
-    if (f.manuallyEdited) return say('KEEP_ADMIN', 'an admin edited this field (no provenance row, edit recorded); never replaced');
     const against = witnessAgainstListDate(f, ref, null);
     if (against) return say('KEEP_CREDIBLE_WITNESS', `${against} has stated another date for this field; left for review`);
     return sayStale(`stored date has no recorded writer; replaced by the list date (${STALE_DATE_RULE})`);

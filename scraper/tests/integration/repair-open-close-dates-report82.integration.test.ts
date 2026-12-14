@@ -314,15 +314,15 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
   });
   afterAll(async () => { await drop(); });
 
-  it('the real tool, dry run: the rule is on by default and --keep-stale-or-unsourced switches it off; nothing is written', async () => {
+  it('the real tool, dry run: --replace-stale-or-unsourced switches the rule on, without it OD-183 stands; nothing is written', async () => {
     const before = await state();
-    const on = toolRun([]);
+    const on = toolRun(['--replace-stale-or-unsourced']);
     expect(on.code, on.out).toBe(0);
     for (const line of [
       'WRITE                od198-stale [LISTED] closeDate stored 2026-08-19 (BSE)', 'WRITE                od198-nowriter [LISTED] closeDate stored 2026-08-19 (no source)',
       'KEEP_EXCHANGE        od198-late [LISTED] closeDate', 'KEEP_EXCHANGE        od198-midnight [LISTED] closeDate', 'KEEP_ADMIN           od198-edited [LISTED] closeDate', 'KEEP_ADMIN           od198-admin [LISTED] closeDate',
     ]) expect(on.out).toContain(line);
-    const off = toolRun(['--keep-stale-or-unsourced']);
+    const off = toolRun([]);
     expect(off.code, off.out).toBe(0);
     expect(off.out).not.toContain('WRITE   ');
     expect(off.out).toContain('KEEP_UNTRACKED       od198-nowriter [LISTED] closeDate');
@@ -352,5 +352,17 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
     const before = await state();
     expect(await pass(true)).toMatchObject({ written: 0, failed: 0 });
     expect(await state()).toEqual(before);
+  });
+
+  it("the real tool, apply: an unsourced row gets the list dates and the tool's own provenance row (the Shipwaves path)", async () => {
+    const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
+      VALUES ('od198-tool', 'od198-tool', 'CLOSED', 'IPO', '2026-08-18'::date, '2026-08-20'::date, '2026-08-26'::date, 'https://www.chittorgarh.com/ipo/w-ipo/948608/') RETURNING id`);
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od198-')), 'report.json');
+    fs.writeFileSync(file, JSON.stringify([{ Company: '<a href="https://www.chittorgarh.com/ipo/w-ipo/948608/">W IPO</a>', '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null }]));
+    const r = spawnSync('npx', ['tsx', 'scripts/repair-open-close-dates-from-report82.ts', '--report-file', file, '--ipo', rows[0].id, '--apply', '--expect-db', 'ipodhan_test', '--replace-stale-or-unsourced'], {
+      cwd: SCRAPER, env: { ...process.env, REDIS_URL: '' }, encoding: 'utf8', shell: process.platform === 'win32', timeout: 120_000,
+    });
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect((await state())['od198-tool']).toMatchObject({ open: LIST.open, close: LIST.close, prov: 'CHITTORGARH:-:2026-08-20:OD-198' });
   });
 });
