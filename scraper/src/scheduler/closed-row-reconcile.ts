@@ -32,6 +32,10 @@ export const CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY = 8;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
 const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
+/** First IST day the list window covers (reconcile lookback), as an ISO day. */
+function windowStartIso(today: string): string {
+  return new Date(Date.parse(`${today}T00:00:00Z`) - CLOSED_ROW_RECONCILE_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
 /** Longest list of slugs put into one owner alert. */
 const MAX_REVIEW_IN_ALERT = 25;
 /**
@@ -89,6 +93,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   const errors: string[] = [];
   // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
   const review: string[] = [];
+  // R1: a row inside the list's window that no list name matches is named, not only counted (A10).
+  const unmatchedInWindow: string[] = [];
   // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
   const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const link = await runPageLinkPass({
@@ -100,6 +106,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     boundBy: CLOSED_ROW_RECONCILE_JOB,
     onDecision: (d) => {
       if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
+      if (d.verdict === 'NO_NAME_MATCH' && d.row.openDate && d.row.openDate >= windowStartIso(today)) unmatchedInWindow.push(`${d.row.slug}:${d.row.openDate}`);
     },
     onError: (d, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
@@ -109,6 +116,9 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       );
     },
   });
+  if (unmatchedInWindow.length > 0) {
+    deps.logger.warn({ unmatched: unmatchedInWindow }, 'Closed-row reconcile: stored rows inside the list window that no list name matches');
+  }
   const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
   // List pages with no stored row: named by page id and name, and a closed one is a review item until rows are created.
