@@ -102,6 +102,17 @@ export function isPlausibleListingGain(gainPct: number | null): boolean {
 }
 
 /**
+ * True when two company names are the same letters and digits in the same order and differ only
+ * in spacing ("Safezone9" vs "Safezone 9"). Weaker than an exact name match ("Sun Rise" and
+ * "Sunrise" also pass), so a caller must hold a second fact, such as an agreeing listing date.
+ */
+export function sameNameIgnoringSpaces(a: string | null | undefined, b: string | null | undefined): boolean {
+  const n1 = normalizeNameForMatch(a).replace(/ /g, '');
+  const n2 = normalizeNameForMatch(b).replace(/ /g, '');
+  return !!n1 && n1 === n2;
+}
+
+/**
  * Match a single Chittorgarh listing row to a stuck IPO, in confidence order:
  * ISIN (exact) > NSE symbol (exact, case-insensitive) > slug (exact) >
  * normalized company name (exact). Returns the match method, or null.
@@ -119,9 +130,6 @@ export function matchListingRowToIpo(
   const n1 = normalizeNameForMatch(ipo.companyName);
   const n2 = normalizeNameForMatch(row.companyName);
   if (n1 && n2 && n1 === n2) return 'name';
-  // Spacing differs between sources ("Safezone9" vs "Safezone 9", "TechnoCraft" vs "Techno Craft").
-  // The letters and digits in order are the name; the listing-date rule guards a wrong namesake.
-  if (n1 && n2 && n1.replace(/ /g, '') === n2.replace(/ /g, '')) return 'name';
   return null;
 }
 

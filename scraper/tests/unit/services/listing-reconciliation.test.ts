@@ -14,6 +14,7 @@ import {
   computeListingGainPct,
   isPlausibleListingGain,
   matchListingRowToIpo,
+  sameNameIgnoringSpaces,
   findBestListingMatch,
   buildListingScrapedIPO,
   buildListingPerformanceRecord,
@@ -106,14 +107,18 @@ describe('matchListingRowToIpo — 7 IPO types', () => {
   });
 });
 
-describe('matchListingRowToIpo: spacing inside a name (A38 leftover, Acme Universal Safezone9)', () => {
-  it('matches when the two sources space the same letters and digits differently', () => {
-    expect(matchListingRowToIpo(stuck({ companyName: 'Acme Universal Safezone9 Limited' }), cgRow({ companyName: 'Acme Universal Safezone 9 Ltd.' }))).toBe('name');
-    expect(matchListingRowToIpo(stuck({ companyName: 'Techno Craft Ltd' }), cgRow({ companyName: 'TechnoCraft Limited' }))).toBe('name');
+describe('sameNameIgnoringSpaces (A38 leftover, Acme Universal Safezone9)', () => {
+  it('is true when two sources space the same letters and digits differently', () => {
+    expect(sameNameIgnoringSpaces('Acme Universal Safezone9 Limited', 'Acme Universal Safezone 9 Ltd.')).toBe(true);
+    expect(sameNameIgnoringSpaces('Techno Craft Ltd', 'TechnoCraft Limited')).toBe(true);
   });
-  it('still refuses a name with different letters or digits', () => {
-    expect(matchListingRowToIpo(stuck({ companyName: 'Acme Universal Safezone9 Limited' }), cgRow({ companyName: 'Acme Universal Safezone 8 Ltd.' }))).toBeNull();
-    expect(matchListingRowToIpo(stuck({ companyName: 'Acme India Industries Ltd' }), cgRow({ companyName: 'Acme Universal Safezone 9 Ltd.' }))).toBeNull();
+  it('is false for different letters or digits, and for a blank name', () => {
+    expect(sameNameIgnoringSpaces('Acme Universal Safezone9 Limited', 'Acme Universal Safezone 8 Ltd.')).toBe(false);
+    expect(sameNameIgnoringSpaces('Acme India Industries Ltd', 'Acme Universal Safezone 9 Ltd.')).toBe(false);
+    expect(sameNameIgnoringSpaces('', '')).toBe(false);
+  });
+  it('the row matcher itself stays exact: the backfill has no date to tell namesakes apart', () => {
+    expect(matchListingRowToIpo(stuck({ companyName: 'Sun Rise Ltd' }), cgRow({ companyName: 'Sunrise Ltd' }))).toBeNull();
   });
 });
 
