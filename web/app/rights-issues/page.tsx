@@ -25,7 +25,6 @@
  */
 
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { RightsIssuesTabs } from '@/components/rights/RightsIssuesTabs';
 import {
   getUpcomingRightsIssues,
@@ -164,7 +163,7 @@ export default async function RightsIssuesPage({
   return (
     <>
       {/* Organization Schema for SEO */}
-      <Script
+      <script
         id="organization-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -173,7 +172,7 @@ export default async function RightsIssuesPage({
       />
 
       {/* Breadcrumb Schema for SEO */}
-      <Script
+      <script
         id="breadcrumb-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -183,7 +182,7 @@ export default async function RightsIssuesPage({
 
       {/* Rights Issues Listing Schema for SEO */}
       {allRights.length > 0 && (
-        <Script
+        <script
           id="rights-listing-schema"
           type="application/ld+json"
           dangerouslySetInnerHTML={{

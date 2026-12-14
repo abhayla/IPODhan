@@ -29,6 +29,7 @@ import { listingPriceCoverage, withStrandedClosedRows, CLOSED_LIST_MAX_PAGES } f
 import { noPublicGmpHit } from './lib/no-public-gmp.mjs';
 import { FIRST_HTML_ROUTES, firstHtmlPendingHit } from './lib/first-html-boundaries.mjs';
 import { canonicalHit } from './lib/self-canonical.mjs';
+import { jsonLdHit } from './lib/json-ld-in-html.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -234,6 +235,12 @@ async function run() {
     record(`first_html: ${route} ships content, not a skeleton`, hit === null, hit || 'no pending boundary');
     const canon = canonicalHit(text, route);
     record(`self_canonical: ${route} names itself as canonical`, canon === null, canon || 'canonical is its own URL');
+  }
+  // 1d. A43: the home page's structured data is a real script tag in the first HTML.
+  {
+    const { text } = await get('/');
+    const ld = jsonLdHit(text);
+    record('json_ld_in_html: / has a parseable ld+json script in the first HTML', ld === null, ld || 'ld+json present');
   }
 
   // 2. Internal test pages are gated (#11)

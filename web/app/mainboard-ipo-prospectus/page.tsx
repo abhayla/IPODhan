@@ -14,7 +14,6 @@
  */
 
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -153,7 +152,7 @@ export default async function MainboardProspectusPage() {
   return (
     <>
       {/* Organization Schema for SEO */}
-      <Script
+      <script
         id="organization-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -162,7 +161,7 @@ export default async function MainboardProspectusPage() {
       />
 
       {/* Breadcrumb Schema for SEO */}
-      <Script
+      <script
         id="breadcrumb-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{

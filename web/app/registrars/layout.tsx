@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { generateRegistrarsMetadata } from '@/lib/seo/metadata';
 
 export const metadata: Metadata = generateRegistrarsMetadata();
@@ -12,7 +11,7 @@ export default function RegistrarsLayout({
   return (
     <>
       {/* Structured Data for Registrars Directory */}
-      <Script
+      <script
         id="registrars-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
