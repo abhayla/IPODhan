@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listingPriceCoverage, withStrandedClosedRows } from '../lib/listing-price-coverage.mjs';
+import { listingPriceCoverage, listingPriceBlankRows, withStrandedClosedRows } from '../lib/listing-price-coverage.mjs';
 
 const NOW = new Date('2026-12-14T00:00:00Z');
 const row = (slug, listingDate, listingClose) => ({ slug, listingDate, listingClose });
@@ -79,4 +79,18 @@ test('withStrandedClosedRows adds CLOSED rows as blanks and never counts a slug 
   assert.equal(merged[1].slug, 'stranded');
   assert.equal(merged[1].listingClose, null);
   assert.equal(withStrandedClosedRows(null, null).length, 0);
+});
+
+
+test('B22: listingPriceBlankRows names each blank IPO listed 4-120 days ago, and only those', () => {
+  const now = new Date('2026-12-14T00:00:00Z');
+  const rows = [
+    { slug: 'blank-old', listingDate: '2026-10-01', listingClose: null },
+    { slug: 'priced', listingDate: '2026-10-01', listingClose: 120.5 },
+    { slug: 'too-new', listingDate: '2026-12-12', listingClose: null },
+    { slug: 'too-old', listingDate: '2026-01-01', listingClose: null },
+  ];
+  const out = listingPriceBlankRows(rows, now);
+  assert.deepEqual(out.map((o) => o.slug), ['blank-old']);
+  assert.equal(out[0].check, 'listed_without_listing_price');
 });

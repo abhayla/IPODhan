@@ -53,14 +53,18 @@ jobs:
           RC=$?
           echo "::endgroup::"
           echo "ASSERT_ENV_KEYS_EXIT=$RC"
-          echo "::group::ENABLE_ flags staging sets that $SLOT does not (names only)"
-          flags() { grep -oE '^[[:space:]]*(export[[:space:]]+)?ENABLE_[A-Z0-9_]+' "$1" 2>/dev/null | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//' | sort -u; }
-          MISSING="$(comm -23 <(flags "$ROOT/shared/env/staging/scraper.env") <(flags "$ENV_DIR/scraper.env") || true)"
-          if [ "$SLOT" != "staging" ] && [ -n "$MISSING" ]; then echo "FLAGS_MISSING_ON_$SLOT:"; echo "$MISSING"; else echo "FLAGS_MISSING_ON_$SLOT: none"; fi
+          echo "::group::Effective ENABLE_ flags: staging vs $SLOT (slot-aware defaults read from the code; names and on/off only)"
+          FLAGS_RC=0
+          if [ "$SLOT" != "staging" ]; then
+            node scripts/deploy/effective-flags.mjs scraper/src/config/feature-flags.ts "$ROOT/shared/env/staging/scraper.env" "$ENV_DIR/scraper.env" docs/ops/accepted-flag-differences.json || FLAGS_RC=$?
+          else
+            echo "slot=staging: nothing to compare"
+          fi
           echo "::endgroup::"
           [ "$RC" -eq 0 ] || { echo "PREFLIGHT FAILED: settings (assert-env-keys.sh exit $RC)"; exit 1; }
-          # A missing flag is a finding the brief must accept or fix, so it fails the run.
-          [ -z "$MISSING" ] || [ "$SLOT" = "staging" ] || { echo "PREFLIGHT FAILED: $SLOT lacks the ENABLE_ flags above that staging sets (set them on the server; to ship with a flag off on purpose, deploy with preflight_waiver naming it)"; exit 1; }
+          # A difference nobody accepted is a finding: set the flag on the server, or add it to
+          # docs/ops/accepted-flag-differences.json (flag, staging, prod, reason, tracker) in the release.
+          [ "$FLAGS_RC" -eq 0 ] || { echo "PREFLIGHT FAILED: $SLOT runs ENABLE_ flags differently from staging (NOT_ACCEPTED lines above)"; exit 1; }
 
       - name: Dump the slot structure and migration ledger (read only)
         shell: bash

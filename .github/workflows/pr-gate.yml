@@ -1551,6 +1551,9 @@ jobs:
       - name: Run deploy exit-trap test (B23)
         run: bash scripts/deploy/tests/deploy-exit-trap.test.sh
 
+      - name: Run effective-flags test (B8)
+        run: node --test scripts/deploy/tests/effective-flags.test.mjs
+
       # Issue #656: the rollout-flag liveness gate (assert_rollout_flags_live,
       # T-297 D9 / #193) is what refuses a deploy when a `// LIVE-GATE`
       # percentage is 0 or a `// PROD-REQUIRED-TRUE` flag is not literally

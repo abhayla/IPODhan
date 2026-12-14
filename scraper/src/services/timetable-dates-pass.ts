@@ -75,6 +75,8 @@ export interface DatesPassDeps {
   today: string;
   /** True only because the owner allowed a retired website's date to be replaced (2026-12-13). */
   replaceRetiredWebsite: boolean;
+  /** OD-198 (owner, 2026-12-14): the one-time tool only. Stale pre-extension exchange dates and unsourced dates follow the list. */
+  replaceStaleOrUnsourced?: boolean;
   /** Written to the provenance lineage and to the repository's hold audit. */
   caller: string;
   writeProvenance: DatesProvenanceWriter;
@@ -102,8 +104,11 @@ const provenanceJoin = (alias: string, field: string) => sql.raw(
 const protectedExpr = (field: string) => sql.raw(
   `EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = '${field}' AND p.is_protected)`
 );
+const editedExpr = (field: string) => sql.raw(
+  `EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = '${field}' AND p.manually_edited_at IS NOT NULL)`
+);
 const fieldColumns = () => sql.raw(FIELDS.map((f, n) =>
-  `i.${COLUMN[f]}::text AS "${f}", s${n}.source::text AS "${f}Source", s${n}.data_lineage AS "${f}Lineage", s${n}.witnesses AS "${f}Witnesses"`).join(', '));
+  `i.${COLUMN[f]}::text AS "${f}", s${n}.source::text AS "${f}Source", s${n}.data_lineage AS "${f}Lineage", s${n}.witnesses AS "${f}Witnesses", (s${n}.updated_at + interval '330 minutes')::date::text AS "${f}WrittenDay"`).join(', '));
 
 async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPassRow[]> {
   const raw = rowsOf<Record<string, unknown>>(
@@ -111,7 +116,8 @@ async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPas
       SELECT i.id::text AS id, i.slug, i.status::text AS status, i.verifier_url AS "verifierUrl", ${fieldColumns()},
              ${scraperWriteBlockSqlColumns()},
              ${protectedExpr('openDate')} AS "openDateProtected", ${protectedExpr('closeDate')} AS "closeDateProtected",
-             ${protectedExpr('listingDate')} AS "listingDateProtected"
+             ${protectedExpr('listingDate')} AS "listingDateProtected",
+             ${editedExpr('openDate')} AS "openDateEdited", ${editedExpr('closeDate')} AS "closeDateEdited", ${editedExpr('listingDate')} AS "listingDateEdited"
         FROM ipos i
         ${provenanceJoin('s0', 'openDate')}
         ${provenanceJoin('s1', 'closeDate')}
@@ -123,6 +129,7 @@ async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPas
     const locked = scraperWriteBlockedRaw(r as never).blocked;
     const field = (f: DateField): DateFieldInput => ({
       stored: day(r[f]), source: (r[`${f}Source`] as string | null) ?? null, lineage: r[`${f}Lineage`], witnesses: r[`${f}Witnesses`],
+      sourceWrittenDay: day(r[`${f}WrittenDay`]), manuallyEdited: Boolean(r[`${f}Edited`]),
       held: locked || Boolean(r[`${f}Protected`]),
     });
     return {
@@ -133,7 +140,7 @@ async function loadRows(db: Db, where: ReturnType<typeof sql>): Promise<DatesPas
 }
 
 /** All three decisions for one row, in the fixed order open, close, listing. */
-export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean, recorrect?: { listed: boolean }): DateDecision[] {
+export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | undefined, duplicatePageId: boolean, today: string, replaceRetiredWebsite: boolean, recorrect?: { listed: boolean }, replaceStaleOrUnsourced = false): DateDecision[] {
   const hasPageId = !!pageIdOf(row.verifierUrl);
   const listed = row.dates.listingDate.stored;
   // OD-189 window: CLOSED rows always; LISTED rows only inside 30 days after listing, and only when the flag is on.
@@ -141,7 +148,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
   const window = decideDatesCatchUp({
     recorrect: follow,
     hasPageId, duplicatePageId, reference, open: row.dates.openDate, close: row.dates.closeDate,
-    listingDate: row.dates.listingDate.stored, today, replaceRetiredWebsite,
+    listingDate: row.dates.listingDate.stored, today, replaceRetiredWebsite, replaceStaleOrUnsourced,
   });
   const closeAfter = window[1].verdict === 'WRITE' ? window[1].reference : row.dates.closeDate.stored;
   return [...window, decideListingDateCatchUp({ hasPageId, duplicatePageId, reference, listing: row.dates.listingDate, closeDate: closeAfter, replaceRetiredWebsite, status: row.status, today })];
@@ -149,7 +156,7 @@ export function decideRowDates(row: DatesPassRow, reference: ReferenceWindow | u
 
 /** One IPO, one transaction: re-read row and provenance under lock, decide again, write through the repository. */
 export async function applyRowDates(
-  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'caller' | 'writeProvenance' | 'recorrect'>,
+  deps: Pick<DatesPassDeps, 'db' | 'redis' | 'today' | 'replaceRetiredWebsite' | 'replaceStaleOrUnsourced' | 'caller' | 'writeProvenance' | 'recorrect'>,
   row: DatesPassRow, planned: DateDecision[], reference: ReferenceWindow, pageId: string, readAt: string
 ): Promise<DatesPassChange[] | null> {
   const changes = await deps.db.transaction(async (tx) => {
@@ -158,7 +165,7 @@ export async function applyRowDates(
     await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name IN ('openDate', 'closeDate', 'listingDate') AND row_key = '' FOR UPDATE`);
     const cur = (await loadRows(tx, sql`i.id = ${row.id}`))[0];
     if (!cur || pageIdOf(cur.verifierUrl) !== pageId) return null;
-    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite, deps.recorrect);
+    const again = decideRowDates(cur, reference, false, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced);
     const same = again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference);
     const writes = again.filter((d) => d.verdict === 'WRITE' && d.reference);
     if (!same || writes.length === 0) return null;
@@ -177,7 +184,7 @@ export async function applyRowDates(
       out.push(...await deps.writeProvenance(tx, {
         ipoId: row.id, fieldName: w.field, previousValue: before, incomingValue: w.reference as string,
         // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-        dataLineage: { tool: DATES_CATCH_UP_TOOL, caller: deps.caller, od: OD[w.field], method: 'CHITTORGARH_REPORT_82', pageId, readAt, replacedSource: cur.dates[w.field].source },
+        dataLineage: { tool: DATES_CATCH_UP_TOOL, caller: deps.caller, od: w.rule ?? OD[w.field], method: 'CHITTORGARH_REPORT_82', pageId, readAt, replacedSource: cur.dates[w.field].source },
       }));
     }
     return out;
@@ -212,7 +219,7 @@ export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesP
   for (const row of rows) {
     const pageId = pageIdOf(row.verifierUrl);
     const reference = pageId ? windows.get(pageId) : undefined;
-    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect);
+    const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced);
     for (const d of decisions) {
       out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
       deps.onDecision?.(row, d);
