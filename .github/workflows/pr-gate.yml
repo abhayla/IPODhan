@@ -72,6 +72,13 @@ jobs:
         # scripts/tests/require-scripts-test-coverage.test.mjs.
         run: node scripts/ci/require-scripts-test-coverage.mjs
 
+      - name: "Review gate classifier and body checker (OD-200, row B26)"
+        # Runs the PR's OWN copy of the test (builtins only, so before npm ci). review-gate.yml
+        # runs main's copy under pull_request_target, so it never exercises a PR that edits the gate;
+        # this step does, and its parity test fails when the rule's tier 1 list and the code differ.
+        # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
+        run: node --test scripts/ci/tests/require-review-lines.test.mjs
+
       - name: "CI step install order (T-570 — pre-install steps reach builtins only)"
         # For every job of every workflow, resolves the static import graph
         # (import/export-from, literal import()/require(), relative .js->.ts)

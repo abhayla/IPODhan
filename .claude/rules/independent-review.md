@@ -27,10 +27,12 @@ reviewer. The work streams run on Sonnet; reviewers run on other models on purpo
 `scripts/deploy/**`, `scripts/deploy-linux.sh`, `scripts/assert-*`, `scripts/backup-database.sh`,
 `scripts/scraper-wake.sh`, `scripts/vps-*.sh`, `scripts/fix-*`, workflows that deploy or write data
 (`deploy-linux`, `release-preflight`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`,
-`scraper-run-now`, `rating-repair`), `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
+`scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`,
+`scripts/ci/tests/require-review-lines.test.mjs`, `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
 `.claude/hooks/**`, `.claude/settings.json`, `docs/ops/*.json`, the spec file only when the diff changes a rule in
 sections 2-7 or adds an OD row marked SPEC CHANGE, and anything that changes status or source-priority rules. Test
-files (`**/*.test.*`, `**/tests/**`) never raise a PR to tier 1. **Tier 2 (P only):** everything else not exempt: UI
+files (`*.test.*` and `*.spec.*`) never raise a PR to tier 1, except the gate's own test file named above; a
+non-test file under a `tests/` folder keeps the tier of its tree. **Tier 2 (P only):** everything else not exempt: UI
 under `web/app/**` pages and `web/components/**`, read-only API routes, performance, tests, other `scripts/**`,
 workflows that write no data (CI gates, read-only readings), `CLAUDE.md`, other `.claude/**`,
 `docs/reviews/detection-checks/**`, `docs/reviews/failure-classes/**`, `docs/design/findings.json`, other spec
@@ -108,9 +110,17 @@ The claim `HOTFIX: <loss> <who>` is written on the row before coding; P checks i
 not; S1 and S2 then run back to back and S2 is never skipped; the late D runs the same IST day and a BLOCK opens a P1 row.
 
 ## Enforcement
-None mechanical yet. Detector: the morning red-team line 5. Follow-up PR (row B24): a `pr-gate.yml` step requiring
-`Design review: PASS` and `Diff review: PASS @ <head sha>` in a non-exempt PR body, and a `deploy-linux.yml`
-slot=prod input `final_review` holding the row id.
+`.github/workflows/review-gate.yml` (row B26) runs on every non-draft PR with `pull_request_target`: it checks out
+main, never PR code, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check
+unless the PR body carries `Review tier:` (at least as strict as the computed tier; order 1, 2, exempt), and for
+tier 1 or 2 `Tracker row: <ID>` and `Diff review: PASS @ <sha>` (a prefix of the live head sha), and for tier 1
+also `Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>` with the same `<ID>`. An exempt PR
+needs the tier line only. The gate checks the author's claim, not the verdict: it cannot read the tracker, so whether
+the record exists and is a PASS stays with the morning red-team (line 5, which also lists the gate conclusion per
+merged PR, failed or ABSENT). The gate does not compute "anything that changes status or source-priority rules" in an
+unlisted file; the diff reviewer decides. It flags only until Abhay makes it a required check. A parity test
+(`scripts/ci/tests/require-review-lines.test.mjs`, run by pr-gate and docs-gate) fails when the tier 1 list above and
+the code disagree. Still open: a `deploy-linux.yml` slot=prod input `final_review` holding the row id (row B24).
 
 ## CRITICAL RULES
 - MUST run D (tier 1) and P (all non-exempt) before ready; MUST run S1 and S2 for every prod release.
