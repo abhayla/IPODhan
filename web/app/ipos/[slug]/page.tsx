@@ -55,6 +55,7 @@ import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSec
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
+import { cache } from 'react';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
@@ -136,19 +137,21 @@ function toNum(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+// One IPO lookup per request, shared by generateMetadata and the page. Redis and the database sit about
+// 70 ms away, so a second lookup of the same slug costs a full round trip (tracker A41).
+const loadIpoBySlug = cache(async (slug: string) => {
+  const ipoRepository = new IPORepository(db, getRedisClient());
+  return ipoRepository.findBySlugWithFallback(slug, {
+    enableFuzzy: SEARCH_CONFIG.fallback.enabled,
+    similarityThreshold: SLUG_FALLBACK_MIN_SIMILARITY, // #350 round 2: NOT SEARCH_CONFIG.fuzzyMatch.similarityThreshold (that's /api/search's raw Fuse threshold, opposite scale)
+  });
+});
+
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
 
   try {
-    // Initialize repository (Server Components use repositories directly)
-    const redis = getRedisClient();
-    const ipoRepository = new IPORepository(db, redis);
-
-    // Fetch IPO data using repository pattern (with fuzzy fallback)
-    const ipoWithRelations = await ipoRepository.findBySlugWithFallback(slug, {
-      enableFuzzy: SEARCH_CONFIG.fallback.enabled,
-      similarityThreshold: SLUG_FALLBACK_MIN_SIMILARITY, // #350 round 2: NOT SEARCH_CONFIG.fuzzyMatch.similarityThreshold (that's /api/search's raw Fuse threshold, opposite scale)
-    });
+    const ipoWithRelations = await loadIpoBySlug(slug);
 
     if (!ipoWithRelations) {
       return {
@@ -245,16 +248,18 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // permanentRedirect() (not redirect()) is required for a real 308 — Next
   // 15.5.4's redirect() throws RedirectStatusCode.TemporaryRedirect (307),
   // which keeps the retired URL indexed and transfers no link equity (T-278F).
+  // The lookup runs beside the guard (A41: each trip to Redis or the database is ~70 ms). The redirect
+  // still wins: its answer is read first, and a failed lookup never masks it.
+  const ipoLookup = loadIpoBySlug(slug);
+  ipoLookup.catch(() => undefined);
+  const adminLookup = getAdminSessionFromCookies();
+  adminLookup.catch(() => undefined);
   const redirectSlug = await ipoRepository.findRedirectSlug(slug);
   if (redirectSlug && redirectSlug !== slug) {
     permanentRedirect(`/ipos/${redirectSlug}`);
   }
 
-  // Fetch IPO data using repository pattern (with fuzzy fallback)
-  const ipoWithRelations = await ipoRepository.findBySlugWithFallback(slug, {
-    enableFuzzy: SEARCH_CONFIG.fallback.enabled,
-    similarityThreshold: SLUG_FALLBACK_MIN_SIMILARITY, // #350 round 2: NOT SEARCH_CONFIG.fuzzyMatch.similarityThreshold (that's /api/search's raw Fuse threshold, opposite scale)
-  });
+  const ipoWithRelations = await ipoLookup;
 
   if (!ipoWithRelations) {
     notFound();
@@ -271,16 +276,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // §9.2 item 1 (OD-102, OD-104): a logged-in admin gets the Edit controls; a reader gets nothing,
   // not even a hidden control. Never throws: a reader, a bad cookie or a database error is null.
   // Item 24: the editor fetches the per-source values itself; nothing here adds them to the page.
-  const admin = await getAdminSessionFromCookies();
-
-  // T-489: one score display model regardless of source (stored editorial
-  // row vs. realtime financial-data score) — see getScoreDisplayModel above.
-  const scoreDisplay = await getScoreDisplayModel(
-    ipoWithRelations.id,
-    ipoWithRelations.ipoScore ?? null,
-    db,
-    redis
-  );
+  // (started above, awaited with the other independent loads below)
 
   // Transform to API response format (same as API route)
   // Extract IPO data without relations for the ipo field
@@ -317,11 +313,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const subscriptionTrend: 'up' | 'down' | 'neutral' =
     subscriptionValue !== null && Number(subscriptionValue) > 1 ? 'up' : 'neutral';
 
-  // Fetch sector average for listed IPOs (Story 6.3)
-  const sectorAverageGain =
-    ipo.status === 'LISTED' && ipo.sector
-      ? await getSectorAverage(ipo.sector)
-      : null;
 
   // OD-61 (owner, 2026-09-18): the reader NEVER sees a cross-source
   // disagreement. T-328 used to read `data_conflicts` here and mark the price
@@ -344,7 +335,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   };
 
+  // A41: everything below depends only on the IPO row, so it is awaited together, not one after another.
   const [
+    admin,
+    scoreDisplay,
+    sectorAverageGain,
     valuationRows,
     promoterRows,
     acquisitionRangeRows,
@@ -354,6 +349,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     brlmTrackRecordRows,
     fieldProvenance,
   ] = await Promise.all([
+    adminLookup,
+    // T-489: one score display model regardless of source (stored editorial
+    // row vs. realtime financial-data score) — see getScoreDisplayModel above.
+    getScoreDisplayModel(ipo.id, ipoWithRelations.ipoScore ?? null, db, redis),
+    // Sector average for listed IPOs (Story 6.3)
+    ipo.status === 'LISTED' && ipo.sector ? getSectorAverage(ipo.sector) : Promise.resolve(null),
     // §9.2 item 18 / §1.11: every child table the page reads directly hides the fields the IPO's
     // type makes not applicable, like the detail payload does (one helper, ipo-field-applicability).
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_valuation', await new IpoValuationRepository(db, redis).listByIpo(ipo.id)), []),
