@@ -2,23 +2,23 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.1.0" (owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.2.0" (owner, 2026-12-14 11:30 IST: every reviewer runs on Opus, no Fable; R3 same-model rule rewritten) ("1.1.0" owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose.
+reviewer. The work streams run on Sonnet; every reviewer runs on Opus (owner, 2026-12-14). Independence now comes from a fresh session and files-only context, not from a different model family.
 
 ## Stages and tiers (times IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| D design | `review-design-agent` | Fable | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
+| D design | `review-design-agent` | Opus | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
-| S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
+| S1 release scope | `review-release-scope-agent` | Opus | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
-| M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
+| M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 **Tier 1 (D and P):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -66,9 +66,12 @@ collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of 
 findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
 coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
-void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
-reviewer's own model, the review is void and the same brief is dispatched with the model overridden to the other of
-Fable or Opus. The review system's own row is `issues/B24`.
+void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if the author is a
+Sonnet thread the model differs and nothing else changes. If the author model is also Opus, the review is not void but is
+marked `same-model: true` in the verdict header and the log record: it MUST run in a fresh Opus session that is not the
+author's session (a new subagent started with identifiers only, never the author thread itself reviewing its own work),
+and D, P, S1 and S2 for it are listed in the red-team scorecard under `same-model` so the 17 Dec keep/trim/cut report can
+split them. A review run by the author's own session is void. The review system's own row is `issues/B24`.
 
 ## R4 - A PASS covers one sha
 The design lives only in row field `design` (the PR body links the row). D pins `design-sha256`: `db_get` with
@@ -127,4 +130,4 @@ the code disagree. Still open: a `deploy-linux.yml` slot=prod input `final_revie
 - MUST dispatch reviewers with identifiers only, never the author's conclusion.
 - MUST NOT count a review with a blank or bare answer, a missing sha, or a verdict written by the author.
 - MUST write a log record for every review (R3); MUST fix or waive (by Abhay, for BLOCKERs) every finding.
-- MUST NOT review with the model that authored the work.
+- MUST NOT review in the author's own session; a same-model review is allowed only from a fresh session and is marked `same-model: true`.

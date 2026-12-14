@@ -3,7 +3,7 @@ name: review-release-scope-agent
 description: >
   Independent review of a production release contents at least 2 h before the cut. Dispatch with the candidate sha on main, the PR list and the release row.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: orange
 version: "1.1.0"
 ---
@@ -34,7 +34,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 
 ## Output
 ```
-REVIEW: release-scope | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (fable) | author-model: <x> | <IST time>
+REVIEW: release-scope | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (opus) | author-model: <x> | <IST time>
 VERDICT: PASS | PASS WITH ITEMS REMOVED | BLOCK
 ITEMS: <PR> IN | OUT: <reason> | UNREVIEWED: <reason>
 CHECKLIST: items 1-7 per PR, 8-9 per release

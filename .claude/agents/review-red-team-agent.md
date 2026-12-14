@@ -3,7 +3,7 @@ name: review-red-team-agent
 description: >
   Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the daily review scorecard. Returns at most 10 lines for Abhay.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: purple
 version: "1.1.0"
 ---
@@ -32,6 +32,6 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 10. STALE FIELDS: any production field with zero updates for 3+ days. Measure from the latest nightly floor or coverage output or the public API updated stamps; if neither can show it, write `unmeasured` and cite row B25 (the read-only workflow that lists, per `field_sources.field`, the max update time on prod).
 
 ## Output
-Write the full checklist and scorecard once to `issues/B24` `reviews` (pin main's head sha; no author-model applies); return at most 10 lines of findings PLUS, outside that limit, the scorecard table (one line per type D, P, S1, S2, M: reviews run / real findings / false alarms / waived / escaped / minutes, last 24 h and cumulative) and one STALE FIELDS line (field names, or `unmeasured`); the scheduled session posts all of it to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines.
+Write the full checklist and scorecard once to `issues/B24` `reviews` (pin main's head sha; no author-model applies); return at most 10 lines of findings PLUS, outside that limit, the scorecard table (one line per type D, P, S1, S2, M: reviews run / real findings / false alarms / waived / escaped / minutes, last 24 h and cumulative), plus a `same-model` count (reviews whose log record has `same-model: true`, rule R3) and one STALE FIELDS line (field names, or `unmeasured`); the scheduled session posts all of it to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines.
 
 Protocol: `ok: <evidence>` or `FAIL: <reason>` per checklist line. GitHub: test with `gh api repos/abhayla/IPODhan --jq .full_name`, never `gh auth status`; if it fails, say `could not read GitHub` for the lines that need it. You have no SSH to the VPS or DB. Write one record for this run into collection `reviews/` (stage M, model, minutes) per rule R3.
