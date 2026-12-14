@@ -2516,7 +2516,7 @@ async function checkIdentity() {
   // the name — reported by name, per OD-34's own text, never as a count.
   const nameBound = findNameBoundLiveRows(identityRows);
   for (const r of nameBound) {
-    notify('i_name_bound_live', r.urgent ? 'P2' : 'P3', r.id,
+    notify('i_name_bound_live', r.urgent ? 'P2' : 'P3', r.urgent ? `${r.id}#urgent` : r.id,
       r.urgent ? 'Live IPO row opens within 3 days with no identifier and no document' : 'Live IPO row is name-bound (no CIN/symbol/ISIN)',
       `${r.slug} ("${r.companyName}") [${r.status}] opens ${r.openDate ?? 'unknown'}, documents ${r.documentCount ?? 'unread'}${r.urgent ? ' - find why no document was discovered' : ''}`);
   }

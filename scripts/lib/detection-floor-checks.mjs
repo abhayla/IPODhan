@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { istDayIso } from './ist-day.mjs';
 import { pickListingSentenceDocument } from '../../scraper/config/listing-sentence-precedence.mjs';
 import { inferSegmentFromLotValue, SME_INFERENCE_MIN_LOT_VALUE } from './substance-checks.mjs';
 // Pure predicates for the T-335 "detection floor" — the round-7 fresh-review
@@ -1311,7 +1312,7 @@ export function findSameIpoTwoRows(rows = []) {
 // RHP is normally filed, so the identifier (the document's CIN) should have arrived and something stopped it.
 // `documentCount` and `openDate` come from the caller's query; a row without `documentCount` is never urgent.
 export function findNameBoundLiveRows(rows = [], now = new Date(), urgentDays = 3) {
-  const today = now.toISOString().slice(0, 10);
+  const today = istDayIso(now);
   const limit = new Date(`${today}T00:00:00Z`).getTime() + urgentDays * 86_400_000;
   return rows.filter((r) =>
     r.offeringType === 'IPO'
@@ -1326,7 +1327,7 @@ export function findNameBoundLiveRows(rows = [], now = new Date(), urgentDays = 
       documentCount: r.documentCount ?? null,
       urgent: soon && r.documentCount === 0,
     };
-  });
+  }).sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }
 
 // OD-68 hold-for-review (PR #910 review round 1, MAJOR-2): IPORepository.create
