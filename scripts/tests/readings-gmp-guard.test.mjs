@@ -8,13 +8,22 @@ import path from 'node:path';
 
 const WORKFLOWS = path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..', '.github', 'workflows');
 const WINDOW = 12;
-const WHOLE_ROW = /to_jsonb\(|SELECT\s+\*|\b[a-z]\.\*/i;
+const WHOLE_ROW = /to_jsonb\(|row_to_json\(|json_agg\(|jsonb_agg\(|SELECT\s+\*|\b[a-z_][a-z0-9_]*\.\*|gmp_[a-z_]+/i;
 const FILTERED = /noGmp\(|!~\*\s*'gmp'/;
+const GMP_COLUMN = /gmp_[a-z_]+/i;
 
 /** Closed table lists, checked against the schema column names below. */
+// `prints` PINS the allowed whole-row lines (trimmed text, in order): a new or changed print in a listed file fails.
 export const GMP_FREE_FILES = {
-  'schema-readings.yml': { tables: ['promoters', 'peer_companies', 'ipo_intermediaries', 'ipo_risk_factors', 'ipo_slug_redirects'],
-    reason: 'whole-row prints read only the child tables named in its closed `checks` list and the slug redirect table; none has a GMP column' },
+  'schema-readings.yml': {
+    tables: ['promoters', 'peer_companies', 'ipo_intermediaries', 'ipo_risk_factors', 'ipo_slug_redirects'],
+    reason: 'whole-row prints read only the child tables named in its closed `checks` list; none has a GMP column',
+    prints: [
+      "`SELECT to_jsonb(t) AS row FROM ${table} t WHERE (${key}) IN (SELECT ${key} FROM ${table} GROUP BY ${key} HAVING count(*) > 1) ORDER BY ${key} LIMIT 20`",
+      "const sample = await client.query(`SELECT i.slug, d.* FROM (${grouped}) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY d.n DESC, i.slug LIMIT 40`);",
+      "const stuck = await client.query(`SELECT i.slug, d.* FROM (SELECT ${scope}, (${key}) AS would_be_key, count(*)::int AS n FROM ${table} GROUP BY ${scope}, (${key}) HAVING count(*) > 1 AND ((${conflict}) OR (${key}) = '')) d LEFT JOIN ipos i ON i.id = d.ipo_id ORDER BY i.slug`);",
+    ],
+  },
 };
 
 /** Pure: lines holding a whole-row print with no GMP filter within WINDOW lines either side. */
@@ -29,7 +38,7 @@ export function unfilteredWholeRowPrints(text) {
   return bad;
 }
 
-const readingFiles = fs.readdirSync(WORKFLOWS).filter((f) => /readings\.yml$/.test(f));
+const readingFiles = fs.readdirSync(WORKFLOWS).filter((f) => /reading(s)?\.yml$/.test(f));
 
 test('there are readings workflows to guard', () => {
   assert.ok(readingFiles.length >= 5, readingFiles.join(','));
@@ -38,8 +47,9 @@ test('there are readings workflows to guard', () => {
 for (const f of readingFiles) {
   test(`${f}: every whole-row print is GMP-filtered or the file is listed as GMP-free`, () => {
     const bad = unfilteredWholeRowPrints(fs.readFileSync(path.join(WORKFLOWS, f), 'utf8'));
-    if (GMP_FREE_FILES[f]) return;
-    assert.deepEqual(bad, [], `${f}: whole-row prints with no gmp filter (OD-172, public logs): ${JSON.stringify(bad)}`);
+    const pinned = GMP_FREE_FILES[f]?.prints ?? [];
+    assert.deepEqual(bad.map((b) => b.text), pinned.map((t) => t.slice(0, 140)),
+      `${f}: whole-row prints with no gmp filter that are not pinned in GMP_FREE_FILES (OD-172, public logs): ${JSON.stringify(bad)}`);
   });
 }
 
@@ -54,6 +64,21 @@ test('the GMP-free listing is true: no listed table has a gmp column in the sche
       assert.ok(!/gmp/i.test(block), `table ${t} (listed GMP-free for ${file}) has a gmp column`);
     }
   }
+});
+
+test('mutation: the other print shapes are caught too', () => {
+  for (const bad of ["SELECT row_to_json(ip) FROM ipos ip", "SELECT jsonb_agg(x) FROM ipos x", "SELECT ip.* FROM ipos ip", "SELECT gmp_price FROM ipo_details",
+    "SELECT\n  *\nFROM ipos"]) {
+    const found = unfilteredWholeRowPrints(bad.replace('SELECT\n  *', 'SELECT *'));
+    assert.equal(found.length, 1, bad);
+  }
+  assert.equal(unfilteredWholeRowPrints("SELECT x.* FROM t x WHERE c !~* 'gmp'").length, 0);
+});
+
+test('mutation: a listed file with one extra print fails the pin', () => {
+  const real = fs.readFileSync(path.join(WORKFLOWS, 'schema-readings.yml'), 'utf8');
+  const extra = unfilteredWholeRowPrints(real + "\nawait client.query('SELECT to_jsonb(i) AS row FROM ipos i');");
+  assert.equal(extra.length, GMP_FREE_FILES['schema-readings.yml'].prints.length + 1);
 });
 
 test('mutation: an unfiltered to_jsonb print is caught, a noGmp-filtered one is not', () => {
