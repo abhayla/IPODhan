@@ -112,7 +112,48 @@ export function decideLotFill(i: LotFillInput): LotVerdict {
 export const isLotCandidate = (i: Omit<LotFillInput, 'page' | 'economicsViolated'>): boolean =>
   decideLotFill({ ...i, page: 1, economicsViolated: false }) === 'FILL';
 
-const ANCHORED_LOT = /<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>\s*<\/td>\s*<td[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*Shares\s*<\/span>/gi;
+export type LotReplaceVerdict = 'REPLACE' | 'NOT_STORED' | 'KEEP_IN_WINDOW' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'PAGE_SAME' | 'STILL_OUT_OF_WINDOW';
+
+export interface LotReplaceInput {
+  stored: number | null;
+  /** True when stored lot x stored cap breaks the SEBI window for the row's segment (false when there is no cap). */
+  storedViolates: boolean;
+  held: boolean;
+  /** Provenance source of the stored lot: only 'CHITTORGARH' is ever replaced; any other source or none is kept (OD-207). */
+  lotSource: string | null;
+  documentReceipt: boolean;
+  hasPageId: boolean;
+  duplicatePageId: boolean;
+  /** The lot the page printed; null when it prints none or conflicting values; undefined when not read. */
+  page: number | null | undefined | 'FETCH_FAILED';
+  /** True when the page lot x the stored cap breaks the window. */
+  pageViolates: boolean;
+}
+
+/**
+ * OD-207: a lot Chittorgarh itself wrote, which breaks the SEBI window, is replaced by the lot its own detail page
+ * prints when that one passes the window. The one decision for the daily pass; nothing else replaces a stored lot.
+ */
+export function decideLotReplace(i: LotReplaceInput): LotReplaceVerdict {
+  if (i.stored === null || !(i.stored > 0)) return 'NOT_STORED';
+  if (!i.storedViolates) return 'KEEP_IN_WINDOW';
+  if (i.held) return 'KEEP_HELD';
+  if (i.lotSource !== 'CHITTORGARH') return 'KEEP_OTHER_SOURCE';
+  if (i.documentReceipt) return 'KEEP_DOCUMENT';
+  if (!i.hasPageId) return 'NO_PAGE_ID';
+  if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
+  if (i.page === 'FETCH_FAILED') return 'FETCH_FAILED';
+  if (i.page === undefined || i.page === null) return 'PAGE_NO_LOT';
+  if (i.page === i.stored) return 'PAGE_SAME';
+  if (i.pageViolates) return 'STILL_OUT_OF_WINDOW';
+  return 'REPLACE';
+}
+
+/** Whether the page must be read to judge a replacement (everything before the page is judged). */
+export const isLotReplaceCandidate = (i: Omit<LotReplaceInput, 'page' | 'pageViolates'>): boolean =>
+  decideLotReplace({ ...i, page: (i.stored ?? 0) + 1, pageViolates: false }) === 'REPLACE';
+
+const ANCHORED_LOT =/<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>\s*<\/td>\s*<td[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*Shares\s*<\/span>/gi;
 
 /**
  * The lot size the page prints in its key-details row, nothing looser: only the anchored "Lot Size" label
@@ -146,7 +187,7 @@ export interface RegistrarFillDeps {
   skipSlugs: ReadonlySet<string>;
   fetchDetailHtml: (url: string) => Promise<string>;
   pageGapMs?: number;
-  onDecision?: (row: RegistrarFillRow, field: 'registrar' | 'lotSize', verdict: RegistrarVerdict | LotVerdict, value: string | number | null) => void;
+  onDecision?: (row: RegistrarFillRow, field: 'registrar' | 'lotSize', verdict: RegistrarVerdict | LotVerdict | LotReplaceVerdict, value: string | number | null) => void;
   onError?: (row: RegistrarFillRow, error: unknown) => void;
 }
 export interface RegistrarFillResult {
@@ -184,6 +225,13 @@ const lotInput = (row: RegistrarFillRow, duplicate: boolean, page: LotFillInput[
   economicsViolated: typeof page === 'number' ? violates(row, page) : false,
 });
 
+const lotReplaceInput = (row: RegistrarFillRow, duplicate: boolean, page: LotReplaceInput['page']): LotReplaceInput => ({
+  stored: num(row.lotSize), storedViolates: num(row.lotSize) !== null && violates(row, num(row.lotSize) as number),
+  held: locked(row) || row.lotProtected, lotSource: row.lotSource, documentReceipt: row.lotReceipt,
+  hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, page,
+  pageViolates: typeof page === 'number' ? violates(row, page) : false,
+});
+
 async function resolveId(db: Db, redis: Redis | null, name: string): Promise<string | null> {
   try {
     const all = await new RegistrarRepository(db, redis ?? NO_CACHE).findAll(false);
@@ -194,7 +242,7 @@ async function resolveId(db: Db, redis: Redis | null, name: string): Promise<str
   }
 }
 
-interface Planned { registrar: string | null; lot: number | null }
+interface Planned { registrar: string | null; lot: number | null; lotReplace: boolean }
 
 async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned: Planned, pageId: string, readAt: string): Promise<boolean> {
   const registrarId = planned.registrar ? await resolveId(deps.db, deps.redis, planned.registrar) : null;
@@ -205,24 +253,28 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned:
     if (!cur || chittorgarhPageIdOf(cur.verifierUrl) !== pageId) return false;
     // Decide again under the row lock; a field that is no longer a FILL drops out of the write.
     const registrar = planned.registrar !== null && decideRegistrarFill(registrarInput(cur, false, planned.registrar)) === 'FILL' ? planned.registrar : null;
-    const lot = planned.lot !== null && deps.fillLotSize === true && decideLotFill(lotInput(cur, false, planned.lot)) === 'FILL' ? planned.lot : null;
+    const lotVerdict = planned.lot === null || deps.fillLotSize !== true ? null
+      : planned.lotReplace ? decideLotReplace(lotReplaceInput(cur, false, planned.lot)) : decideLotFill(lotInput(cur, false, planned.lot));
+    const lot = lotVerdict === 'FILL' || lotVerdict === 'REPLACE' ? planned.lot : null;
+    const replacedLot = lot !== null && planned.lotReplace ? num(cur.lotSize) : null;
     if (registrar === null && lot === null) return false;
     const patch: Record<string, unknown> = {};
     if (registrar !== null) { patch.registrar = registrar; if (registrarId) patch.registrarId = registrarId; }
     if (lot !== null) patch.lotSize = lot;
     const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller } });
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
-    const stamp = async (fieldName: string, incoming: string, od: string) => {
+    const stamp = async (fieldName: string, incoming: string, od: string, previous: string | null = null, method = 'CHITTORGARH_DETAIL_PAGE') => {
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-      const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od, method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt };
+      const lineage = { tool: REGISTRAR_FILL_TOOL, caller: deps.caller, od, method, pageId, readAt };
       const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', fieldName, source: 'CHITTORGARH', confidence: DETAIL_CONFIDENCE,
-        previousValue: null, incomingValue: incoming, dataLineage: lineage, updatedBy: deps.caller,
+        previousValue: previous, incomingValue: incoming, dataLineage: lineage, updatedBy: deps.caller,
       });
       if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
     };
     if (registrar !== null) await stamp('registrar', registrar, 'OD-187');
-    if (lot !== null) await stamp('lotSize', String(lot), 'OD-201');
+    if (lot !== null && replacedLot !== null) await stamp('lotSize', String(lot), 'OD-207', String(replacedLot), 'CHITTORGARH_DETAIL_PAGE_REPLACE');
+    else if (lot !== null) await stamp('lotSize', String(lot), 'OD-201');
     return true;
   }).catch((e) => {
     if (e instanceof HeldByAdminError) return false;
@@ -247,16 +299,23 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
     if (id) pageIdCount.set(id, (pageIdCount.get(id) ?? 0) + 1);
   }
   const lotOn = deps.fillLotSize === true;
-  const rows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
+  const allRows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
     AND i.status IN ('CLOSED', 'LISTED')
-    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0)))
+    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0))
+         OR (${lotOn}::boolean AND i.lot_size > 0 AND fl.source::text = 'CHITTORGARH'))
     ORDER BY i.slug`));
+  // OD-207: a stored Chittorgarh lot is a candidate only when it breaks the SEBI window; the SQL cannot judge that.
+  const replaceCandidate = (r: RegistrarFillRow) => lotOn && isLotReplaceCandidate(lotReplaceInput(r, false, undefined));
+  const blankSelected = (r: RegistrarFillRow) => String(r.registrar ?? '').trim() === '' || (lotOn && r.segment === 'SME' && !((num(r.lotSize) ?? 0) > 0));
+  const rows = allRows.filter((r) => blankSelected(r) || replaceCandidate(r));
   // app-clock-ok: a lineage note of when the page was read, never ordered against a database time
   const readAt = new Date().toISOString();
   // The start moves by one row a day, so a read cap cannot pin the same slice of rows every night.
   const dayNumber = Math.floor(Date.now() / 86_400_000); // app-clock-ok: rotation seed, never ordered against a database time
   const shift = rows.length > 0 ? dayNumber % rows.length : 0;
-  const ordered = [...rows.slice(shift), ...rows.slice(0, shift)];
+  const rotated = [...rows.slice(shift), ...rows.slice(0, shift)];
+  // Replace candidates are a bounded handful of provable violations: read them before blank fills so the shared read cap never starves them.
+  const ordered = [...rotated.filter(replaceCandidate), ...rotated.filter((r) => !replaceCandidate(r))];
   const out: RegistrarFillResult = {
     rows: rows.length, counts: {}, pagesRead: 0, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [],
     readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false,
@@ -267,7 +326,7 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;
     const wantsRegistrar = isRegistrarCandidate(registrarInput(row, duplicate, undefined));
-    const wantsLot = lotOn && isLotCandidate(lotInput(row, duplicate, undefined));
+    const wantsLot = lotOn && (isLotCandidate(lotInput(row, duplicate, undefined)) || isLotReplaceCandidate(lotReplaceInput(row, duplicate, undefined)));
     let html: string | 'FETCH_FAILED' | undefined;
     if (pageId && (wantsRegistrar || wantsLot)) {
       if (out.pagesRead >= MAX_REGISTRAR_PAGE_READS) { out.readCapReached = true; out.unreadCandidates++; continue; }
@@ -287,13 +346,23 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
       }
     }
     const count = (field: string, verdict: string) => { const k = `${field}:${verdict}`; out.counts[k] = (out.counts[k] ?? 0) + 1; };
-    const planned: Planned = { registrar: null, lot: null };
+    const planned: Planned = { registrar: null, lot: null, lotReplace: false };
     if (String(row.registrar ?? '').trim() === '') {
       const page = html === undefined ? undefined : html === 'FETCH_FAILED' ? 'FETCH_FAILED' : registrarFromDetailHtml(html);
       const verdict = decideRegistrarFill(registrarInput(row, duplicate, page));
       count('registrar', verdict);
       if (verdict === 'FILL' && typeof page === 'string') planned.registrar = page;
       deps.onDecision?.(row, 'registrar', verdict, typeof page === 'string' && page !== 'FETCH_FAILED' ? page : null);
+    }
+    if (lotOn && (num(row.lotSize) ?? 0) > 0 && replaceCandidate(row)) {
+      const page = html === undefined ? undefined : html === 'FETCH_FAILED' ? 'FETCH_FAILED' : lotSizeFromDetailHtml(html);
+      const verdict = decideLotReplace(lotReplaceInput(row, duplicate, page));
+      count('lotReplace', verdict);
+      if (verdict === 'REPLACE' && typeof page === 'number') { planned.lot = page; planned.lotReplace = true; }
+      if (verdict === 'STILL_OUT_OF_WINDOW' || verdict === 'PAGE_NO_LOT') {
+        logger.warn({ slug: row.slug, ipoId: row.id, source: 'CHITTORGARH', storedLot: num(row.lotSize), pageLot: typeof page === 'number' ? page : null, verdict }, 'Lot replace: stored lot still outside the SEBI window (OD-207)');
+      }
+      deps.onDecision?.(row, 'lotSize', verdict, typeof page === 'number' ? page : null);
     }
     if (lotOn && !((num(row.lotSize) ?? 0) > 0)) {
       const page = html === undefined ? undefined : html === 'FETCH_FAILED' ? 'FETCH_FAILED' : lotSizeFromDetailHtml(html);
