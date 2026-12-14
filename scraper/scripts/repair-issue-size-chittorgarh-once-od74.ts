@@ -41,6 +41,8 @@
  * Options: --store-dir <dir>, --url slug=<chittorgarh url> (repeatable), --no-fetch, --prod-mode.
  * Held-proof: node scripts/assert-repair-held.mjs scripts/lib/repair-invariants/issue-size-od74.mjs --cycles 2
  */
+import { unsafeSetForTool, readReport82ForLinkCheck } from './lib/unsafe-link-for-tools.js';
+import { report82Years } from './repair-issue-size-from-report82.js';
 import { db, getRedisClient, IPORepository } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -343,7 +345,14 @@ async function runRepair(APPLY: boolean, ctx: ReadCtx, ledger: unknown[], ipoIds
   for (const r of all.filter((x) => !(Number(x.issueSize) > 0))) {
     console.log(`  OUT-OF-CLASS ${r.slug}: issue_size=${r.issueSize ?? 'NULL'} — no BSE-computed value (the --zeros mode owns it)`);
   }
-  const rows = all.filter((r) => Number(r.issueSize) > 0);
+  const inClass = all.filter((r) => Number(r.issueSize) > 0);
+  // E1675 (OD-204): a row whose stored page link failed the link check is never read or written. The list is read for every
+  // year (or from --report-file); a short read stops the run before any row is judged. --undo and --zeros never reach here.
+  const skipSlugs = inClass.length > 0
+    ? await unsafeSetForTool(db as never, await readReport82ForLinkCheck(report82Years(), argValue('--report-file') ?? undefined), TOOL_NAME)
+    : new Set<string>();
+  for (const r of inClass.filter((x) => skipSlugs.has(x.slug))) console.log(`  SKIPPED_UNSAFE_LINK ${r.slug}: its stored page link failed the link check (E1675)`);
+  const rows = inClass.filter((r) => !skipSlugs.has(r.slug));
   console.log(`class (offering_type IPO, issueSize provenance BSE, value > 0): ${rows.length}`);
 
   // Pass 1: every read, before any write. A refusal anywhere stops the run with nothing written.

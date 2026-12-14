@@ -20,6 +20,7 @@ function deps(over: Record<string, unknown> = {}) {
   return {
     fetchReport: vi.fn(async () => fullReport(row('Axiom Gas Ltd', 'Bookbuilding'))),
     loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: '2026-09-18' }]),
+    loadUnsafeLinks: vi.fn(async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0 }, sizeMismatch: false })),
     isWriteAllowed: vi.fn(async () => true),
     ensureDetailsRow: vi.fn(async () => true),
     fillIssueTypeIfNull: vi.fn(async () => true),
@@ -157,5 +158,24 @@ describe('the issue-type fill job', () => {
     const r = await runIssueTypeFillJob(d);
     expect(r.filled).toBe(0);
     expect(r.dateUnknown).toBe(1);
+  });
+});
+
+describe('E1675: the job skips a candidate whose stored link failed the check, after resolution', () => {
+  it('writes nothing for the unsafe slug, keeps it in the name index, reports no unsafe write', async () => {
+    const d = deps({
+      loadCandidates: vi.fn(async () => [{ id: 'axiom', slug: 'axiom-gas', companyName: 'Axiom Gas Limited', openDate: '2026-09-18' }]),
+      loadUnsafeLinks: vi.fn(async () => ({ slugs: new Set(['axiom-gas']), counts: {}, sizeMismatch: false })),
+    });
+    const r = await runIssueTypeFillJob(d);
+    expect(r.skippedUnsafeLink).toBe(1);
+    expect(r.filled).toBe(0);
+    expect(r.unsafeLinkWrites).toEqual([]);
+    expect((d as never as { fillIssueTypeIfNull: { mock: { calls: unknown[] } } }).fillIssueTypeIfNull.mock.calls.length).toBe(0);
+  });
+  it('a set that cannot be built stops the job: nothing is written', async () => {
+    const d = deps({ loadUnsafeLinks: vi.fn(async () => { throw new Error('db down'); }) });
+    await expect(runIssueTypeFillJob(d)).rejects.toThrow('db down');
+    expect((d as never as { fillIssueTypeIfNull: { mock: { calls: unknown[] } } }).fillIssueTypeIfNull.mock.calls.length).toBe(0);
   });
 });

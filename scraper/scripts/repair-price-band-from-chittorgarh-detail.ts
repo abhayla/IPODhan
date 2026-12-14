@@ -41,6 +41,7 @@ import {
   writeLedgerFile,
   type RepairLedgerFieldChange,
 } from './lib/repair-tool.js';
+import { unsafeSetForTool } from './lib/unsafe-link-for-tools.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { chittorgarhPageIdOf } from './lib/issue-size-report82-catch-up.js';
 import { report82Years } from './repair-issue-size-from-report82.js';
@@ -86,7 +87,7 @@ interface DbRow {
   [lockFact: string]: unknown;
 }
 
-async function loadListPrices(reportFile: string | undefined): Promise<{ prices: Map<string, number | null>; reportRows: number }> {
+async function loadListPrices(reportFile: string | undefined): Promise<{ prices: Map<string, number | null>; reportRows: number; records: Array<Record<string, unknown>> }> {
   let all: Array<Record<string, unknown>> = [];
   if (reportFile) {
     all = JSON.parse(fs.readFileSync(reportFile, 'utf8')) as Array<Record<string, unknown>>;
@@ -99,7 +100,7 @@ async function loadListPrices(reportFile: string | undefined): Promise<{ prices:
       }
     }
   }
-  return { prices: collectListPriceByPageId(all, (href) => chittorgarhPageIdOf(href ?? null)), reportRows: all.length };
+  return { prices: collectListPriceByPageId(all, (href) => chittorgarhPageIdOf(href ?? null)), reportRows: all.length, records: all };
 }
 
 const provenanceJoin = (alias: string, field: string) => sql.raw(
@@ -210,7 +211,8 @@ async function main(): Promise<number> {
   await assertNoSchemaDrift(db, { apply: APPLY, toolName: TOOL });
 
   const readAt = new Date().toISOString();
-  const { prices, reportRows } = await loadListPrices(reportFile);
+  const { prices, reportRows, records } = await loadListPrices(reportFile);
+  const skipSlugs = await unsafeSetForTool(db as never, records, TOOL);
   if (prices.size === 0) throw new Error('report 82 gave no usable row; refusing to judge any IPO against an empty list');
   // Page ids are counted over EVERY stored row, so a duplicate outside --ipo or outside the class still blocks.
   const pageIdCount = new Map<string, number>();
@@ -244,6 +246,11 @@ async function main(): Promise<number> {
   let skipped = 0;
   let failed = 0;
   for (const row of rows) {
+    if (skipSlugs.has(row.slug)) {
+      counts.SKIPPED_UNSAFE_LINK = (counts.SKIPPED_UNSAFE_LINK ?? 0) + 1;
+      console.log(`SKIPPED_UNSAFE_LINK     ${row.slug} [${row.status}]: its stored page link failed the link check (E1675)`);
+      continue;
+    }
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const listPrice = pageId ? prices.get(pageId) ?? null : null;
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;

@@ -34,6 +34,11 @@ export interface IssueTypeFillDeps {
   resolveIpoId(companyName: string): Promise<string | null>;
   /** Optional: the stored IPO whose Chittorgarh page id equals the report row's, only when exactly one does. Identity proof (B10). */
   resolveByPageId?(pageId: string): string | null;
+  /**
+   * E1675 (OD-204): true when the resolved row's stored page link failed the link check. Applied AFTER resolution so the
+   * name index and the page-id map still hold every row (ambiguity and hidden twins stay visible). REQUIRED: fails closed.
+   */
+  isUnsafeLink(ipoId: string): boolean;
   /** The SAME fold the index was built with - used to detect report-side collisions. */
   foldKey(companyName: string): string;
   /** The stored row's open date as ISO yyyy-mm-dd, or null when we hold none. */
@@ -81,6 +86,10 @@ export interface IssueTypeFillSummary {
   candidates: number;
   /** Matched a stored IPO row. */
   matched: number;
+  /** Matched, but the row's stored page link failed the link check (E1675): nothing written. */
+  skippedUnsafeLink: number;
+  /** Ids written this run: the step's own check that none of them is in the unsafe set. */
+  writtenIds: string[];
   /** Actually filled a NULL — the only rows that get a provenance row. */
   filled: number;
   /** Matched, but the column was already set: left alone, no provenance written. */
@@ -129,7 +138,7 @@ export async function fillIssueTypesFromReport(
   deps: IssueTypeFillDeps
 ): Promise<IssueTypeFillSummary> {
   const summary: IssueTypeFillSummary = {
-    candidates: pairs.length, matched: 0, filled: 0, alreadySet: 0, unmatched: 0,
+    candidates: pairs.length, matched: 0, skippedUnsafeLink: 0, writtenIds: [], filled: 0, alreadySet: 0, unmatched: 0,
     rowsCreated: 0, blockedByAdmin: 0, reportAmbiguous: 0, duplicateResolved: 0,
     noReportDate: 0, dateMismatch: 0, dateUnknown: 0, failed: 0,
   };
@@ -183,6 +192,11 @@ export async function fillIssueTypesFromReport(
     }
     if (!ipoId) { summary.unmatched++; continue; }
     summary.matched++;
+    if (deps.isUnsafeLink(ipoId)) {
+      summary.skippedUnsafeLink++;
+      deps.logger?.warn({ ipoId, companyName: pair.companyName }, 'issue-type fill: stored page link failed the link check - nothing written (E1675)');
+      continue;
+    }
 
     // Two DIFFERENT report rows resolving to one stored IPO. They necessarily
     // AGREE - a disagreeing pair shares a fold key and was refused by the
@@ -253,6 +267,7 @@ export async function fillIssueTypesFromReport(
       const wrote = await deps.fillIssueTypeIfNull(ipoId, pair.issueType);
       if (!wrote) { summary.alreadySet++; continue; }
       summary.filled++;
+      summary.writtenIds.push(ipoId);
       wrote_ = true;
       // Provenance follows the write, never precedes it: a row written for a
       // no-op would claim a source for a value this run did not set.

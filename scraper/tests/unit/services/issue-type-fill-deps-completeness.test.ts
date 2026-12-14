@@ -41,6 +41,7 @@ describe('runIssueTypeFillJob wires every declared IssueTypeFillDeps member (or 
     await runIssueTypeFillJob({
       fetchReport: async () => Array.from({ length: 400 }, () => ({})),
       loadCandidates: async () => [],
+      loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: {} as never, sizeMismatch: false }),
       isWriteAllowed: async () => true,
       ensureDetailsRow: async () => true,
       fillIssueTypeIfNull: async () => true,

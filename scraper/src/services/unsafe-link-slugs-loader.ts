@@ -5,10 +5,29 @@ import type * as schema from '@ipodhan/shared/db/schema';
 import { foldListIdentity } from './list-name-fold.js';
 import { loadPageLinkRows, reportPagesOf } from './chittorgarh-page-link.js';
 import { planLinkedPageChecks } from './linked-page-check.js';
-import { unsafeLinkSlugs } from './unsafe-link-slugs.js';
+import { countLinkVerdicts, unsafeLinkSlugs } from './unsafe-link-slugs.js';
+import type { LinkedPageVerdict } from './linked-page-check.js';
 
-/** Hand tools: the set from ALL stored rows and the list read, never from the tool's own scope (a shared page needs every holder). */
-export async function loadUnsafeLinkSlugs(db: NodePgDatabase<typeof schema>, records: ReadonlyArray<Record<string, unknown>>): Promise<ReadonlySet<string>> {
+export interface UnsafeLinkVerdicts {
+  /** Rows no step may write from. On a size mismatch this is EVERY linked row (fail closed). */
+  slugs: ReadonlySet<string>;
+  counts: Record<LinkedPageVerdict, number>;
+  /** The set builder disagreed with the independent verdict count: every linked row is skipped. */
+  sizeMismatch: boolean;
+}
+
+/** The set from ALL stored rows and the list read, never from the caller's own scope (a shared page needs every holder). */
+export async function loadUnsafeLinkVerdicts(db: NodePgDatabase<typeof schema>, records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts> {
   const rows = await loadPageLinkRows(db);
-  return unsafeLinkSlugs(planLinkedPageChecks(rows, reportPagesOf(records), foldListIdentity));
+  const checks = planLinkedPageChecks(rows, reportPagesOf(records), foldListIdentity);
+  const counts = countLinkVerdicts(checks);
+  const expected = counts.LINK_NAME_MISMATCH + counts.LINK_PAGE_SHARED + counts.NAME_UNCHECKABLE;
+  const built = unsafeLinkSlugs(checks);
+  const sizeMismatch = built.size !== expected;
+  return { slugs: sizeMismatch ? new Set(checks.map((c) => c.row.slug)) : built, counts, sizeMismatch };
+}
+
+/** Hand tools: the set only. */
+export async function loadUnsafeLinkSlugs(db: NodePgDatabase<typeof schema>, records: ReadonlyArray<Record<string, unknown>>): Promise<ReadonlySet<string>> {
+  return (await loadUnsafeLinkVerdicts(db, records)).slugs;
 }

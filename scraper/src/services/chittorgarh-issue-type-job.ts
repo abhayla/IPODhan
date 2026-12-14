@@ -18,6 +18,7 @@ import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { foldListIdentity } from './list-name-fold.js';
+import { loadUnsafeLinkVerdicts, type UnsafeLinkVerdicts } from './unsafe-link-slugs-loader.js';
 import {
   fetchReport82Merged,
   extractTextFromAnchor,
@@ -34,7 +35,9 @@ import {
 
 export interface IssueTypeJobDeps {
   /** Every stored IPO the report could name. Read once; matching is in memory. */
-  loadCandidates(): Promise<Array<MatchCandidate & { openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean }>>;
+  loadCandidates(): Promise<Array<MatchCandidate & { slug: string; openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean }>>;
+  /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
+  loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
   isWriteAllowed(ipoId: string, issueType: string): Promise<boolean>;
   ensureDetailsRow(ipoId: string, source: string): Promise<boolean>;
@@ -52,7 +55,16 @@ export interface IssueTypeJobDeps {
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
 }
 
+/** Candidate ids whose stored link failed the check. Candidates are ALL stored rows, so this never narrows the name index. */
+export function unsafeIdsOf(candidates: ReadonlyArray<{ id: string; slug: string }>, verdicts: UnsafeLinkVerdicts): ReadonlySet<string> {
+  return new Set(candidates.filter((c) => verdicts.slugs.has(c.slug)).map((c) => c.id));
+}
+
 export interface IssueTypeJobResult extends IssueTypeFillSummary {
+  /** Ids this run wrote that are in the unsafe set. Must be empty: the skip is before the write (E1675). */
+  unsafeLinkWrites: string[];
+  /** The unsafe-set builder disagreed with the verdict count: every linked row was skipped. */
+  unsafeSetSizeMismatch: boolean;
   /** Rows the report returned. ZERO is an error condition, not an empty day. */
   reportRows: number;
   /** Stored IPOs the matcher could choose between. */
@@ -106,7 +118,7 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
   const empty: IssueTypeFillSummary = {
     candidates: 0, matched: 0, filled: 0, alreadySet: 0, unmatched: 0, rowsCreated: 0,
     blockedByAdmin: 0, reportAmbiguous: 0, duplicateResolved: 0, noReportDate: 0,
-    dateMismatch: 0, dateUnknown: 0, failed: 0,
+    dateMismatch: 0, dateUnknown: 0, failed: 0, skippedUnsafeLink: 0, writtenIds: [],
   };
 
   const records = await deps.fetchReport();
@@ -125,6 +137,7 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
       ...empty,
       reportRows: records.length,
       candidates_: 0,
+      unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
       abortedReason: `report returned ${records.length} rows, below the floor of ${REPORT82_MIN_ROWS}`,
     };
   }
@@ -148,7 +161,11 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
     if (id) byPageId.set(id, [...(byPageId.get(id) ?? []), c.id]);
   }
 
+  const verdicts = await deps.loadUnsafeLinks(records);
+  const unsafe = unsafeIdsOf(candidates, verdicts);
+  deps.logger.info({ verdictCounts: verdicts.counts, unsafeLinkSkipped: unsafe.size, sizeMismatch: verdicts.sizeMismatch }, 'issue-type fill: stored page link verdicts');
   const summary = await fillIssueTypesFromReport(pairs, {
+    isUnsafeLink: (ipoId) => unsafe.has(ipoId),
     resolveByPageId: (pageId) => {
       const ids = byPageId.get(pageId);
       return ids && ids.length === 1 ? ids[0] : null;
@@ -167,7 +184,10 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
     { ...summary, reportRows: records.length, storedCandidates: candidates.length, confidence: REPORT82_CONFIDENCE },
     'issue-type fill complete'
   );
-  return { ...summary, reportRows: records.length, candidates_: candidates.length };
+  return {
+    ...summary, reportRows: records.length, candidates_: candidates.length,
+    unsafeLinkWrites: summary.writtenIds.filter((id) => unsafe.has(id)), unsafeSetSizeMismatch: verdicts.sizeMismatch,
+  };
 }
 
 /** Live wiring. Kept apart from the job so the job stays testable. */
@@ -188,6 +208,7 @@ export function makeIssueTypeJobDeps(
 ): IssueTypeJobDeps {
   return {
     fetchReport: fetchReport82,
+    loadUnsafeLinks: (records) => loadUnsafeLinkVerdicts(db as never, records),
     async isWriteAllowed(ipoId, issueType) {
       // The admin layer every other ipo_details write door passes through. A
       // locked IPO returns an EMPTY `filtered`, which is the refusal.
@@ -206,7 +227,7 @@ export function makeIssueTypeJobDeps(
       // the index must hold ALL of them: a name that folds onto an
       // already-filled row is an AMBIGUITY the matcher has to see, not a miss.
       const res = await db.execute(
-        sql`select i.id::text as id, i.company_name as "companyName",
+        sql`select i.id::text as id, i.slug as slug, i.company_name as "companyName",
                    to_char(i.open_date, 'YYYY-MM-DD') as "openDate",
                    i.verifier_url as "verifierUrl",
                    exists (select 1 from ${schema.ipoDetails} d where d.ipo_id = i.id
@@ -215,6 +236,7 @@ export function makeIssueTypeJobDeps(
       );
       return res.rows.map((r) => ({
         id: String(r.id),
+        slug: String(r.slug ?? ''),
         companyName: String(r.companyName ?? ''),
         openDate: r.openDate == null ? null : String(r.openDate),
         verifierUrl: r.verifierUrl == null ? null : String(r.verifierUrl),
