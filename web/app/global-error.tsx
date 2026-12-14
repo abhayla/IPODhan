@@ -11,7 +11,6 @@
  * Must be a Client Component and must render its own <html>/<body>, because it
  * replaces the root layout when it fires.
  */
-import * as Sentry from '@sentry/nextjs';
 import { useEffect } from 'react';
 
 export default function GlobalError({
@@ -26,7 +25,8 @@ export default function GlobalError({
     // configured, which would otherwise leave a page-destroying render error
     // with no trace anywhere at all.
     console.error('[GlobalError] Unhandled render error:', error);
-    Sentry.captureException(error);
+    // Loaded on demand so the SDK is not part of every page's JavaScript.
+    void import('@sentry/nextjs').then((Sentry) => Sentry.captureException(error));
   }, [error]);
 
   return (
