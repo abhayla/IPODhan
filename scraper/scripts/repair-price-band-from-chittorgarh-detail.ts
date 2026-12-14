@@ -16,7 +16,8 @@
  *   npx tsx scripts/repair-price-band-from-chittorgarh-detail.ts
  *   npx tsx scripts/repair-price-band-from-chittorgarh-detail.ts --apply --expect-db ipodhan_staging
  * Options: --ipo <uuid[,uuid]>; --report-file <json> (saved list rows) with --pages-dir <dir>
- * (saved detail pages named <page id>.html), no network.
+ * (saved detail pages named <page id>.html), no network; --exchange-file <json> (OD-218: slug -> {NSE|BSE: {min,max}})
+ * replaces the live exchange reads, for offline runs.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, IPORepository, configureUtcTimestampParsing } from '@ipodhan/shared';
@@ -41,6 +42,9 @@ import {
   writeLedgerFile,
   type RepairLedgerFieldChange,
 } from './lib/repair-tool.js';
+import { BASE_SOURCE_CONFIDENCE } from '../src/config/source-confidence.js';
+import { readExchangeBand, liveExchangeBandDeps, type ExchangeBand } from '../src/services/exchange-band-reader.js';
+import { answerFor, type ExchangeReads } from '../src/services/price-band-pass.js';
 import { unsafeSetForTool } from './lib/unsafe-link-for-tools.js';
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { chittorgarhPageIdOf } from './lib/issue-size-report82-catch-up.js';
@@ -76,6 +80,10 @@ interface DbRow {
   faceValue: number | null;
   issueType: string | null;
   verifierUrl: string | null;
+  companyName: string;
+  openDate: unknown;
+  closeDate: unknown;
+  bseIpoNo: number | null;
   minSource: string | null;
   minLineage: unknown;
   minWitnesses: unknown;
@@ -112,6 +120,7 @@ const protectedExpr = (field: string) => sql.raw(
 const selectRow = () => sql`
   SELECT i.id, i.slug, i.status::text AS status, i.price_range_min AS "priceRangeMin", i.price_range_max AS "priceRangeMax",
          i.face_value AS "faceValue", i.verifier_url AS "verifierUrl",
+         i.company_name AS "companyName", i.open_date AS "openDate", i.close_date AS "closeDate", i.bse_ipo_no AS "bseIpoNo",
          (SELECT d.issue_type::text FROM ipo_details d WHERE d.ipo_id = i.id LIMIT 1) AS "issueType",
          lo.source::text AS "minSource", lo.data_lineage AS "minLineage", lo.witnesses AS "minWitnesses",
          hi.source::text AS "maxSource", hi.data_lineage AS "maxLineage", hi.witnesses AS "maxWitnesses",
@@ -129,7 +138,7 @@ async function loadRows(ipoIds: readonly string[]): Promise<DbRow[]> {
 
 type PageAnswer = PageBand | null | 'FETCH_FAILED' | undefined;
 
-function inputOf(row: DbRow, listPrice: number | null, duplicatePageId: boolean, page: PageAnswer): PriceBandInput {
+function inputOf(row: DbRow, listPrice: number | null, duplicatePageId: boolean, page: PageAnswer, reads?: ExchangeReads): PriceBandInput {
   const locked = scraperWriteBlockedRaw(row as never).blocked;
   return {
     hasPageId: !!chittorgarhPageIdOf(row.verifierUrl),
@@ -137,15 +146,15 @@ function inputOf(row: DbRow, listPrice: number | null, duplicatePageId: boolean,
     issueType: row.issueType,
     listPrice,
     faceValue: int(row.faceValue),
-    min: { stored: int(row.priceRangeMin), source: row.minSource, lineage: row.minLineage, held: locked || row.minProtected, witnesses: row.minWitnesses },
-    max: { stored: int(row.priceRangeMax), source: row.maxSource, lineage: row.maxLineage, held: locked || row.maxProtected, witnesses: row.maxWitnesses },
+    min: { stored: int(row.priceRangeMin), source: row.minSource, lineage: row.minLineage, held: locked || row.minProtected, witnesses: row.minWitnesses, exchange: answerFor(reads, row.minSource, 'min') },
+    max: { stored: int(row.priceRangeMax), source: row.maxSource, lineage: row.maxLineage, held: locked || row.maxProtected, witnesses: row.maxWitnesses, exchange: answerFor(reads, row.maxSource, 'max') },
     page,
   };
 }
 
 /** One IPO, one transaction: re-read row and provenance under lock, decide again, write through the repository. */
 export async function applyRow(
-  row: DbRow, planned: PriceDecision[], listPrice: number | null, page: PageBand, pageId: string, redis: unknown, readAt: string
+  row: DbRow, planned: PriceDecision[], listPrice: number | null, page: PageBand, pageId: string, redis: unknown, readAt: string, reads?: ExchangeReads
 ): Promise<RepairLedgerFieldChange[] | null> {
   return db.transaction(async (tx) => {
     const lockedRow = rowsOf<{ id: string }>(await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id = ${row.id} FOR UPDATE`))[0];
@@ -153,7 +162,7 @@ export async function applyRow(
     await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name IN ('priceRangeMin', 'priceRangeMax') AND row_key = '' FOR UPDATE`);
     const cur = rowsOf<DbRow>(await tx.execute(sql`${selectRow()} AND i.id = ${row.id}`))[0];
     if (!cur || chittorgarhPageIdOf(cur.verifierUrl) !== pageId) return null;
-    const again = decidePriceBandCatchUp(inputOf(cur, listPrice, false, page));
+    const again = decidePriceBandCatchUp(inputOf(cur, listPrice, false, page, reads));
     const same = again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference);
     const writes = again.filter((d) => isWrite(d) && d.reference !== null);
     if (!same || writes.length === 0) return null;
@@ -173,10 +182,12 @@ export async function applyRow(
       const upserted = await upsertFieldSource(tx, {
         ipoId: row.id,
         fieldName: w.field,
-        source: 'CHITTORGARH',
-        confidence: DETAIL_CONFIDENCE,
+        source: w.writeSource ?? 'CHITTORGARH',
+        confidence: w.writeSource ? BASE_SOURCE_CONFIDENCE[w.writeSource] : DETAIL_CONFIDENCE,
         previousValue: before === null ? null : String(before),
-        dataLineage: { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) },
+        dataLineage: w.writeSource
+          ? { tool: TOOL, od: 'OD-218', method: 'EXCHANGE_RECHECK', exchange: w.writeSource, pageId, readAt, replacedSource, replacedValue: before, pageStates: page, exchangeStates: reads?.[w.writeSource] ?? null }
+          : { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) },
         updatedBy: TOOL,
       });
       if (upserted.changes.length === 0) throw new Error(`provenance row of ${row.slug} ${w.field} was not updated; nothing written`);
@@ -207,6 +218,10 @@ async function main(): Promise<number> {
     console.error(`${TOOL}: --report-file needs --pages-dir, so that a saved list is never mixed with live pages; refusing.`);
     return 2;
   }
+  const exchangeFile = collectFlagValues(process.argv, '--exchange-file')[0];
+  const exchangeFixture = exchangeFile
+    ? (JSON.parse(fs.readFileSync(exchangeFile, 'utf8')) as Record<string, Partial<Record<'NSE' | 'BSE', { min?: number | null; max?: number | null }>>>)
+    : null;
   const { dbName } = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
   await assertNoSchemaDrift(db, { apply: APPLY, toolName: TOOL });
 
@@ -242,6 +257,7 @@ async function main(): Promise<number> {
   const counts: Record<string, number> = {};
   const changes: RepairLedgerFieldChange[] = [];
   let pagesRead = 0;
+  let exchangeReads = 0;
   let written = 0;
   let skipped = 0;
   let failed = 0;
@@ -260,7 +276,22 @@ async function main(): Promise<number> {
       page = await readPage(row, pageId);
       pagesRead++;
     }
-    const decisions = decidePriceBandCatchUp(inputOf(row, listPrice, duplicate, page));
+    let decisions = decidePriceBandCatchUp(inputOf(row, listPrice, duplicate, page));
+    let reads: ExchangeReads | undefined;
+    if (decisions.some((d) => d.verdict === 'EXCHANGE_RECHECK')) {
+      // OD-218: ask each owning exchange once; the same reader the daily pass uses. A read that fails keeps the end.
+      reads = {};
+      for (const exchange of new Set(decisions.filter((d) => d.verdict === 'EXCHANGE_RECHECK').map((d) => (d.field === 'priceRangeMin' ? row.minSource : row.maxSource)))) {
+        if (exchange !== 'NSE' && exchange !== 'BSE') continue;
+        reads[exchange] = exchangeFixture
+          ? ((): ExchangeBand => { const f = exchangeFixture[row.slug]?.[exchange]; return f ? { status: 'read', exchange, min: f.min ?? null, max: f.max ?? null } : { status: 'unavailable', cause: 'not in --exchange-file' }; })()
+          : await readExchangeBand(liveExchangeBandDeps(db), row, exchange);
+        exchangeReads++;
+        const r = reads[exchange];
+        console.log(`EXCHANGE_READ           ${row.slug} ${exchange}: ${r && r.status === 'read' ? `min ${r.min ?? 'none'} max ${r.max ?? 'none'}` : r && r.status === 'unavailable' ? `unavailable (${r.cause})` : 'none'}`);
+      }
+      decisions = decidePriceBandCatchUp(inputOf(row, listPrice, duplicate, page, reads));
+    }
     for (const d of decisions) {
       counts[d.verdict] = (counts[d.verdict] ?? 0) + 1;
       if (d.verdict === 'NOT_A_CANDIDATE' || d.verdict === 'NO_PAGE_ID') continue;
@@ -274,7 +305,7 @@ async function main(): Promise<number> {
       continue;
     }
     try {
-      const done = await applyRow(row, decisions, listPrice, page, pageId, redis, readAt);
+      const done = await applyRow(row, decisions, listPrice, page, pageId, redis, readAt, reads);
       if (!done) {
         skipped++;
         logger.warn({ slug: row.slug, ipoId: row.id }, `${TOOL}: row or its provenance changed since it was read, skipped`);
@@ -298,9 +329,10 @@ async function main(): Promise<number> {
     dbName,
     counts,
     pagesRead,
+    exchangeReads,
   });
   console.log(`verdicts (per band end): ${JSON.stringify(counts)}`);
-  console.log(`ledger ${ledger}; detail pages read ${pagesRead}; IPOs written ${written}; changed since read ${skipped}; failed ${failed}${APPLY ? '' : ' (dry run, nothing written)'}`);
+  console.log(`ledger ${ledger}; detail pages read ${pagesRead}; exchange reads ${exchangeReads}; IPOs written ${written}; changed since read ${skipped}; failed ${failed}${APPLY ? '' : ' (dry run, nothing written)'}`);
   return failed > 0 ? 2 : 0;
 }
 

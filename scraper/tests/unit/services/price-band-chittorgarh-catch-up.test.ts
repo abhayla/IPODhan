@@ -10,6 +10,7 @@ import {
   isCollapsedBookBuiltBand,
   isPriceBandCandidate,
   priceBandNeedRank,
+  type ExchangeAnswer,
   type PriceBandInput,
   type PriceFieldInput,
 } from '../../../src/services/price-band-chittorgarh-catch-up.js';
@@ -24,6 +25,8 @@ const input = (over: Partial<PriceBandInput>): PriceBandInput => ({
   hasPageId: true, issueType: 'BOOK_BUILDING', listPrice: 239, faceValue: 10, min: own(227), max: own(227),
   page: { kind: 'BAND', min: 227, max: 239 }, ...over,
 });
+// OD-218: an exchange-owned end is kept when the owning exchange cannot be read (before this, it was always kept).
+const NO_READ: ExchangeAnswer = { status: 'unavailable', cause: 'test: exchange not readable' };
 const verdicts = (i: PriceBandInput) => decidePriceBandCatchUp(i).map((d) => `${d.field}:${d.verdict}:${d.reference}`);
 
 describe('extractPriceBandFromDetailHtml (real pages captured 2026-12-13)', () => {
@@ -73,8 +76,8 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
     const cases: Array<[Partial<PriceFieldInput>, string]> = [
       [{ source: 'ADMIN' }, 'KEEP_ADMIN'],
       [{ source: 'DRHP' }, 'KEEP_DOCUMENT'],
-      [{ source: 'BSE' }, 'KEEP_EXCHANGE'],
-      [{ source: 'NSE' }, 'KEEP_EXCHANGE'],
+      [{ source: 'BSE', exchange: NO_READ }, 'KEEP_EXCHANGE'],
+      [{ source: 'NSE', exchange: NO_READ }, 'KEEP_EXCHANGE'],
       [{ source: 'MONEYCONTROL' }, 'KEEP_OTHER_SOURCE'],
       [{ source: null }, 'KEEP_UNTRACKED'],
       [{ held: true }, 'KEEP_HELD'],
@@ -105,7 +108,7 @@ describe('decidePriceBandCatchUp (OD-184)', () => {
     expect(out.map((d) => d.verdict)).toEqual(['KEEP_HELD', 'REVIEW_IMPLAUSIBLE']);
   });
   it('refuses a write that would leave the floor above a kept cap', () => {
-    const out = decidePriceBandCatchUp(input({ min: own(100), max: own(110, { source: 'BSE' }), page: { kind: 'BAND', min: 120, max: 126 }, listPrice: 126 }));
+    const out = decidePriceBandCatchUp(input({ min: own(100), max: own(110, { source: 'BSE', exchange: NO_READ }), page: { kind: 'BAND', min: 120, max: 126 }, listPrice: 126 }));
     expect(out.map((d) => d.verdict)).toEqual(['REVIEW_IMPLAUSIBLE', 'KEEP_EXCHANGE']);
   });
   it('leaves an implausible page band for review', () => {
@@ -163,11 +166,11 @@ describe('daily job inputs (OD-187)', () => {
     expect(decidePriceBandCatchUp(input({ ...base, recorrect: true }))[1].verdict).toBe('WRITE');
   });
   it('recorrect never lets a website replace an exchange value', () => {
-    const d = decidePriceBandCatchUp(input({ page, recorrect: true, min: own(227, { source: 'NSE' }), max: own(230, { source: 'NSE' }) }));
+    const d = decidePriceBandCatchUp(input({ page, recorrect: true, min: own(227, { source: 'NSE', exchange: NO_READ }), max: own(230, { source: 'NSE', exchange: NO_READ }) }));
     expect(d.map((x) => x.verdict)).toEqual(['NOOP_SAME', 'KEEP_EXCHANGE']);
   });
   it('a written end beside a kept end that disagrees with the page goes to review (no mixed band)', () => {
-    const d = decidePriceBandCatchUp(input({ page: { kind: 'BAND', min: 100, max: 110 }, min: own(105, { source: 'BSE' }), max: own(108) }));
+    const d = decidePriceBandCatchUp(input({ page: { kind: 'BAND', min: 100, max: 110 }, min: own(105, { source: 'BSE', exchange: NO_READ }), max: own(108) }));
     expect(d.map((x) => x.verdict)).toEqual(['KEEP_EXCHANGE', 'REVIEW_IMPLAUSIBLE']);
   });
   it('orders blanks before collapsed bands before list mismatches', () => {
@@ -231,5 +234,70 @@ describe('OD-197: a book-built band stored as one price is restored from the pag
     expect(verdicts(mehta({ min: doc(240, { witnesses }) }))[0]).toBe('priceRangeMin:KEEP_CREDIBLE_WITNESS:225');
     // The witness that repeats the collapsed price is the collapse itself, not a third opinion.
     expect(verdicts(mehta({ min: doc(240, { witnesses: [{ source: 'DOC', value: 240 }] }) }))[0]).toBe('priceRangeMin:WRITE:225');
+  });
+});
+
+describe('OD-218: an exchange-owned end the page disputes is put back to the owning exchange (Runwal 302 vs 305)', () => {
+  const nse = (stored: number | null, over: Partial<PriceFieldInput> = {}): PriceFieldInput => ({
+    stored, source: 'NSE', lineage: null, held: false, witnesses: null, ...over,
+  });
+  // Runwal Enterprises, 14 Dec 2026 prod read: floor 290 (BSE), cap 302 (NSE, written 30 Sep), page and NSE detail say 290 to 305.
+  const runwal = (maxOver: Partial<PriceFieldInput> = {}): PriceBandInput => input({
+    listPrice: 305, min: { ...nse(290), source: 'BSE' }, max: nse(302, maxOver), page: { kind: 'BAND', min: 290, max: 305 },
+  });
+  const read = (value: number | null, exchange: 'NSE' | 'BSE' = 'NSE'): ExchangeAnswer => ({ status: 'read', exchange, value });
+  const dec = (i: PriceBandInput) => decidePriceBandCatchUp(i).find((d) => d.field === 'priceRangeMax')!;
+
+  it('asks the exchange first: no write, verdict EXCHANGE_RECHECK', () => {
+    expect(dec(runwal()).verdict).toBe('EXCHANGE_RECHECK');
+    expect(decidePriceBandCatchUp(runwal()).some((d) => d.verdict === 'WRITE')).toBe(false);
+  });
+  it('exchange now states the page figure -> WRITE, source is that exchange', () => {
+    const d = dec(runwal({ exchange: read(305) }));
+    expect(d).toMatchObject({ verdict: 'WRITE', reference: 305, writeSource: 'NSE' });
+  });
+  it('exchange still states the stored figure -> keep and review, nothing written', () => {
+    expect(dec(runwal({ exchange: read(302) })).verdict).toBe('REVIEW_EXCHANGE_CONFIRMS_STORED');
+  });
+  it('exchange states a third figure -> keep and review', () => {
+    expect(dec(runwal({ exchange: read(300) })).verdict).toBe('REVIEW_THREE_FIGURES');
+  });
+  it('read failed, no key, capped, or no statement for the end -> KEEP_EXCHANGE; a statement by the other exchange never counts', () => {
+    expect(dec(runwal({ exchange: { status: 'unavailable', cause: 'no ACTIVE NSE_ISSUE key' } })).verdict).toBe('KEEP_EXCHANGE');
+    expect(dec(runwal({ exchange: read(null) })).verdict).toBe('KEEP_EXCHANGE');
+    expect(dec(runwal({ exchange: read(305, 'BSE') })).verdict).toBe('KEEP_EXCHANGE');
+  });
+  it('a BSE-owned end is corrected only by BSE', () => {
+    const i = runwal();
+    i.max = { ...nse(302), source: 'BSE', exchange: read(305, 'BSE') };
+    expect(dec(i)).toMatchObject({ verdict: 'WRITE', writeSource: 'BSE' });
+  });
+  it('held, ADMIN and DRHP ends are unchanged and never asked', () => {
+    expect(dec(runwal({ held: true })).verdict).toBe('KEEP_HELD');
+    expect(dec(runwal({ source: 'ADMIN' })).verdict).toBe('KEEP_ADMIN');
+    expect(dec(runwal({ source: 'DRHP' })).verdict).toBe('KEEP_DOCUMENT');
+  });
+  it('a credible witness of another figure (a document, code DOC) is checked before the exchange and nothing is written over it', () => {
+    const w = [{ source: 'DOC', value: 300, confidence: 100 }];
+    expect(dec(runwal({ witnesses: w, exchange: read(305) })).verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+  it("the owning exchange's own earlier statement of the stored figure (a witness) does not block the re-check; BSE's 305 beside it is the page's figure", () => {
+    const w = [{ source: 'NSE', value: 302, confidence: 90 }, { source: 'BSE', value: 305, confidence: 90 }];
+    expect(dec(runwal({ witnesses: w, exchange: read(305) }))).toMatchObject({ verdict: 'WRITE', writeSource: 'NSE' });
+    expect(dec(runwal({ witnesses: [{ source: 'NSE', value: 302, confidence: 90 }], exchange: read(302) })).verdict).toBe('REVIEW_EXCHANGE_CONFIRMS_STORED');
+    // the OTHER exchange's old statement of the stored figure is still a third voice
+    expect(dec(runwal({ witnesses: [{ source: 'BSE', value: 302, confidence: 90 }], exchange: read(305) })).verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+  it('the one-time freeze does not apply to an exchange-owned end (order pinned)', () => {
+    const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL };
+    expect(dec(runwal({ lineage, exchange: read(305) }))).toMatchObject({ verdict: 'WRITE', writeSource: 'NSE' });
+  });
+  it('an implausible page figure is still refused before any exchange question', () => {
+    const i = runwal();
+    i.page = { kind: 'BAND', min: 290, max: 900 };
+    expect(dec(i).verdict).toBe('REVIEW_IMPLAUSIBLE');
+  });
+  it('Chittorgarh-owned and other-source ends are decided exactly as before', () => {
+    expect(dec(input({ min: own(100), max: own(100, { source: 'CHITTORGARH' }), page: { kind: 'BAND', min: 100, max: 105 }, listPrice: 105 })).verdict).toBe('WRITE');
   });
 });

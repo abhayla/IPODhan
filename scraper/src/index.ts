@@ -85,6 +85,7 @@ import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorde
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
+import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
   createFieldProtectionService,
   resolveIpoRow,
@@ -1183,6 +1184,7 @@ async function runDueStepCycle(
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml, fetchBseDetail: fetchBSEDetail,
+          readExchange: (row, exchange) => readExchangeBand(liveExchangeBandDeps(db), row, exchange),
           createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds, reportLookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
