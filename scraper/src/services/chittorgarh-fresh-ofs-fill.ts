@@ -12,7 +12,7 @@
  */
 
 import { openDateIdentity } from './open-date-identity.js';
-import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
+import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
 import { collectFreshOfsFromReport, type Report82FreshOfs } from '../scrapers/chittorgarh-report82-fields.js';
@@ -69,10 +69,10 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   // Identity first: the report row's own page id against the stored verifier URL (OD-85). Names do not
   // match - the report says "Lalbaba Engineering IPO", the stored row "Lalbaba Engineering Ltd." - so the
   // name fold (with the trailing "IPO" dropped) is only the fallback for rows that hold no page id.
-  const dropIpo = (n: string) => foldCompanyIdentity(n.replace(/\s+IPO\s*$/i, ''));
+  const dropIpo = (n: string) => foldListIdentity(n.replace(/\s+IPO\s*$/i, ''));
   // The name fallback sees ONLY stored rows that hold no page id: a stored row with a DIFFERENT page id is a
   // different issue (a refile) and must never be reached by name.
-  const index = buildFoldedIndex(candidates.filter((c) => !chittorgarhPageId(c.verifierUrl ?? undefined)), foldCompanyIdentity);
+  const index = buildFoldedIndex(candidates.filter((c) => !chittorgarhPageId(c.verifierUrl ?? undefined)), foldListIdentity);
   const byPageId = new Map<string, string[]>();
   for (const c of candidates) {
     const id = chittorgarhPageId(c.verifierUrl ?? undefined);
@@ -96,7 +96,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       continue;
     }
     const byId = row.pageId ? byPageId.get(row.pageId) : undefined;
-    const ipoId = byId ? (byId.length === 1 ? byId[0] : null) : resolveByFoldedName(row.companyName.replace(/\s+IPO\s*$/i, ''), index, foldCompanyIdentity);
+    const ipoId = byId ? (byId.length === 1 ? byId[0] : null) : resolveByFoldedName(row.companyName.replace(/\s+IPO\s*$/i, ''), index, foldListIdentity);
     if (!ipoId || !key) { s.unmatched++; continue; }
     s.matched++;
     if (handled.has(ipoId)) { s.reportAmbiguous++; continue; }
