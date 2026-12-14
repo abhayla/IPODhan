@@ -2,7 +2,7 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.4.0" (owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.5.0" (owner, 2026-12-14 15:08 IST: review budget, pre-dispatch self-check, append path for verdicts) (1.4.0 owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
@@ -65,7 +65,7 @@ retry; never write an array shorter than the one you read. In the same step writ
 collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of existing ids with that prefix, from `db_list`; `db_get` the id first and increment if it exists): `{id, date (IST), stage, model, author_model, row, pr, sha,
 findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
-coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
+coordinator, who pastes them unchanged with `written-by: coordinator`. Never retype a long array: when the `reviews` array is over 20 KB or the row has a string field `reviews_index`, add ONE line (record id, stage, verdict, sha, finding ids) to `reviews_index`, a short string that starts as `<<END>>` and always ends with that marker: `db_get` the row, put the line before the marker and `db_write` merge the whole string with `ifVersion` (a coordinator or author thread may use `db_str_replace` on the marker instead); the `reviews/` record stays the source of truth, and a reviewer that writes only `reviews_index` stores the full verdict text in field `block` of that record. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
 reviewer's own model, the review is void and the work waits for Abhay to name the reviewer model. The review system's own row is `issues/B24`.
 
@@ -103,6 +103,30 @@ The red-team redoes one passed review a day and returns the exact replacement br
 The design and diff briefs call on `.claude/agents/scraper-change-reviewer-agent.md` for scraper contract checks. Where it disagrees with `CLAUDE.md`
 (for example the retired GMP source, OD-172), `CLAUDE.md` wins.
 
+## R10 - Review budget: one round plus one re-check (owner, 2026-12-14 15:08 IST)
+Each design (D) and each PR (P, counted per PR, not per row) gets one review round and one re-check: 2 content records
+per stage. Only verdicts on the content count: `not required`, `not dispatchable`, `over budget` and `PASS: re-pin`
+(a re-run only because a commit merged main or the head sha moved with no change to reviewed text) do not. Records
+dated before 14 Dec 2026 15:08 IST do not count. The re-check verifies the blockers of the earlier round AND the text or
+code changed since the pinned sha or head. A new finding in a re-check is a WARN with `Follow-up: <row id>` on the
+record, unless it would write wrong data on production, lose data, open an auth or security hole, break a production
+deploy, take a production service down or stop the scraper cycle, put GMP on a public surface (OD-172) or contradict the
+spec: that stays a BLOCKER. A round beyond the budget needs a grant in the row's array field `budget_ok`, one element per
+extra round: `BUDGET-OK: <D|P> <row or PR#> <reason> coordinator <IST time>`; the allowed content records for a stage
+are 2 plus the grants naming that stage (and that PR for P). A grant beyond the first on the same row and stage must
+also carry `Abhay <message id or IST time>`. Without one the reviewer returns `VERDICT: BLOCK: over budget` and does not
+review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every `budget_ok` grant of the
+last 24 h with its reason, (b) every row or PR whose content records of one stage exceed 2 plus its grants, and (c)
+every demoted WARN whose follow-up row does not exist, per thread.
+
+## R11 - Pre-dispatch self-check: the design states what a reviewer would otherwise find
+A tier 1 design carries a section `Self-check` before D is dispatched, stating: the truth table (each input state and
+the outcome), the clock (which time source, IST or UTC, and when it is read), the consumer of the check (who reads
+its output, per signal-ownership R3), every field written and by which code, the notify path (who is told, how), and
+the tests (named, failing first). An item that does not apply is `n/a: <reason>`, never blank. The design reviewer
+refuses to dispatch (`VERDICT: BLOCK: not dispatchable: self-check missing <item>`) when any item is missing; that
+refusal does not count against the budget.
+
 ## Exceptions
 A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may skip D and the 2 h wait of S1.
 The claim `HOTFIX: <loss> <who>` is written on the row before coding; P checks it is a real R3 loss and BLOCKs if
@@ -132,3 +156,4 @@ the exemption state is unknown. The step exists only on release branches cut aft
 - MUST NOT count a review with a blank or bare answer, a missing sha, or a verdict written by the author.
 - MUST write a log record for every review (R3); MUST fix or waive (by Abhay, for BLOCKERs) every finding.
 - MUST NOT review with the model that authored the work.
+- MUST keep to one round plus one re-check per design and diff (R10); MUST put a `Self-check` section in every tier 1 design (R11).
