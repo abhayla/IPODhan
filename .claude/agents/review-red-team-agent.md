@@ -3,7 +3,7 @@ name: review-red-team-agent
 description: >
   Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the daily review scorecard. Returns at most 10 lines for Abhay.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: purple
 version: "1.1.0"
 ---

@@ -2,23 +2,23 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.1.0" (owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.2.0" (owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose.
+reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable for S1 (release scope) and for D (design) of data-writing tier 1 changes, Opus for P, S2, M, the workflows-page reviews and D of every other tier 1 change. Data-writing tier 1 = `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`, `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**` and the data-writing workflows named below. The D dispatcher passes the model for the change; the brief's `model:` is the Fable default. If the author thread is Opus, the same-model clause of R3 sends D and S1 to Fable and P, S2 and M to a fresh author-blind session of the other model.
 
 ## Stages and tiers (times IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| D design | `review-design-agent` | Fable | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
+| D design | `review-design-agent` | Fable for data-writing tier 1, Opus for other tier 1 (see below) | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
 | S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
-| M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
+| M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 **Tier 1 (D and P):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
