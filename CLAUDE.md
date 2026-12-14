@@ -314,7 +314,7 @@ export async function GET(request: NextRequest) {
 0b. **Root cause first (owner, 2026-12-13, OD-187)**: fix a data defect in the live path (scraper, consolidator, matrix, scheduled job) so a new IPO is right with no tool run; a repair of stored rows is only the follow-up. State `Fix kind: LIVE-PATH | REPAIR | BOTH` in the PR. Reviewers reject output-only fixes. Full rule: `.claude/rules/root-cause-first.md`.
 
 1. **Bug Fixing**: Use `/fix-loop` or `/fix-github-issue`. Start by writing a test that reproduces the bug, then fix and prove with a passing test.
-1b. **Independent review (owner, 2026-12-14)**: every fix gets a design review before code and a diff check before the PR is ready; every prod release gets a scope review at least 2 h before the cut and a final check before deploy. Reviewers are the briefs in `.claude/agents/review-*.md`, dispatched with identifiers only; verdicts go on the tracker row. Rule: `.claude/rules/independent-review.md`.
+1b. **Independent review (owner, 2026-12-14)**: tier 1 changes (scraper, shared, DB, deploy, status and source rules, `.claude/**`) get a design review before code; every non-exempt PR gets a diff check before it is marked ready; every prod release gets a scope review (S1, at least 2 h before the cut) and a final check (S2). Reviewers are `.claude/agents/review-*.md`, dispatched with identifiers only; verdicts go on the tracker row. Rule: `.claude/rules/independent-review.md`.
 
 2. **Rules**: Path-scoped rules live in `.claude/rules/` and auto-load via `paths:` frontmatter when matching files are opened. Browse with `ls .claude/rules/` — enumerating each rule here would cost ~4k tokens per session for zero enforcement benefit.
 
