@@ -7,11 +7,11 @@ const row = (over = {}) => ({ id: 'r1', slug: 'stanbik', companyName: 'STANBIK A
 const page = (over = {}) => ({ pageId: '2602', url: 'https://www.chittorgarh.com/ipo/stanbik-agro-ipo/2602/', name: 'Stanbik Agro IPO', openDate: '2025-12-12', closeDate: '2025-12-16', ...over });
 const plan = (rows: unknown[], pages: unknown[], bound = new Map<string, string>()) => planPageLinks(rows as never, pages as never, bound, fold);
 
-describe('OD-210 link past an unwitnessed open date', () => {
+describe('OD-211 link past an unwitnessed open date', () => {
   it('links the Stanbik shape and tags the decision', () => {
     const [d] = plan([row()], [page()]);
     expect(d.verdict).toBe('LINK');
-    expect(d.via).toBe('OD-210');
+    expect(d.via).toBe('OD-211');
   });
   it('keeps OPEN_DATE_DIFFERS when a BSE, NSE or document stated the open date', () => {
     expect(plan([row({ openDateUnwitnessed: false })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');

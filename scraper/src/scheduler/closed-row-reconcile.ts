@@ -21,6 +21,8 @@ import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
 import { countLinkVerdicts, UNSAFE_LINK_VERDICTS, unsafeLinkSlugs, unsafeVerdictCount } from '../services/unsafe-link-slugs.js';
+import { runBseKeyPass, type BseKeyPassResult } from '../services/bse-ipo-no-link.js';
+import type { BSEDetailRow } from '../scrapers/bse-api-scraper.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -61,6 +63,10 @@ export interface ClosedRowReconcileDeps {
   recorrectListed?: boolean;
   /** Flag `ENABLE_DETAIL_LOT_FILL` (OD-201): the registrar step also fills a blank lot size from the same page read. */
   fillLotSize?: boolean;
+  /** E-bse-ipo-no-gap: reads one BSE detail record by IPO_NO. Absent = the BSE key pass is not run (tests that do not cover it). */
+  fetchBseDetail?: (ipoNo: number) => Promise<BSEDetailRow | null>;
+  /** Pause between BSE detail reads (tests pass 0). */
+  bseGapMs?: number;
   /** Reads one Chittorgarh detail page (url -> html), for the price band step. */
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between detail page reads (tests pass 0). */
@@ -78,6 +84,7 @@ export interface ClosedRowReconcileResult {
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
   registrar?: Omit<RegistrarFillResult, 'rows'>;
+  bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
   review?: string[];
   /** Page ids of closed list pages with no stored row (own alert, not part of `review`). */
@@ -86,18 +93,49 @@ export interface ClosedRowReconcileResult {
   createdMissing?: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null;
 }
 
-export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
-  const records = await deps.fetchReport();
-  if (records.length < deps.minReportRows) {
-    return { success: false, errors: [`closed-row reconcile: report 82 returned ${records.length} rows (floor ${deps.minReportRows}); nothing judged against a short list`] };
+/** BSE key verdicts a person must look at; NO_MATCH, NO_DATE and LINK are routine. */
+const BSE_KEY_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['TWIN', 'AMBIGUOUS', 'TAKEN', 'DATE_DIFFERS', 'HAS_KEY']);
+
+/**
+ * E-bse-ipo-no-gap: runs before the report-82 read on purpose, so a short Chittorgarh list does not skip it. A BSE read
+ * problem is a review item, never an error (an error would mark the reconcile failed and retry it up to 8 times a day);
+ * only a failed WRITE is an error.
+ */
+async function runBseKeyStep(deps: ClosedRowReconcileDeps, today: string, review: string[], errors: string[]): Promise<ClosedRowReconcileResult['bseKey']> {
+  if (!deps.fetchBseDetail) return undefined;
+  try {
+    const res = await runBseKeyPass({
+      db: deps.db, today, apply: true, mode: 'live', boundBy: CLOSED_ROW_RECONCILE_JOB, fetchDetail: deps.fetchBseDetail, paceMs: deps.bseGapMs,
+      onDecision: (d) => { if (BSE_KEY_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:bseKey:${d.verdict}`); },
+    });
+    for (const slug of res.refusedSlugs) review.push(`${slug}:bseKey:BIND_REFUSED`);
+    if (res.fetchAborted || res.readFailed > 0) review.push(`bse:bseKey:READ_FAILED:${res.readFailed}of${res.read + res.readFailed}`);
+    if (res.failed > 0) errors.push(`closed-row reconcile: BSE key write failed for ${res.failedSlugs.join(', ')}`);
+    deps.logger.info({ counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, read: res.read, readFailed: res.readFailed, planned: res.numbersPlanned, refused: res.refusedSlugs }, 'Closed-row reconcile: BSE key pass complete');
+    for (const d of res.decisions.filter((x) => x.verdict === 'LINK' && res.linkedSlugs.includes(x.row.slug))) {
+      deps.logger.info({ slug: d.row.slug, rowName: d.row.companyName, bseName: d.detail?.name, ipoNo: d.detail?.ipoNo, open: d.detail?.open, close: d.detail?.close }, 'Closed-row reconcile: BSE key bound');
+    }
+    return { counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, read: res.read, readFailed: res.readFailed, fetchAborted: res.fetchAborted, failed: res.failed, failedSlugs: res.failedSlugs, refusedSlugs: res.refusedSlugs, changedSinceRead: res.changedSinceRead, numbersPlanned: res.numbersPlanned };
+  } catch (e) {
+    deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: BSE key pass failed (non-fatal)');
+    review.push('bse:bseKey:PASS_FAILED');
+    return undefined;
   }
+}
+
+export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promise<ClosedRowReconcileResult> {
+  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
+  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const errors: string[] = [];
   // Every verdict a person must look at, by slug, from all steps; announced once at the end (signal-ownership R1, R4).
   const review: string[] = [];
+  const bseKey = await runBseKeyStep(deps, today, review, errors);
+  const records = await deps.fetchReport();
+  if (records.length < deps.minReportRows) {
+    return { success: false, errors: [`closed-row reconcile: report 82 returned ${records.length} rows (floor ${deps.minReportRows}); nothing judged against a short list`, ...errors], bseKey, review };
+  }
   // R1: a row inside the list's window that no list name matches is named, not only counted (A10).
   const unmatchedInWindow: string[] = [];
-  // app-clock-ok: an IST calendar day for a window test, never ordered against a database time
-  const today = deps.today ?? new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
   const link = await runPageLinkPass({
     today,
     db: deps.db,
@@ -106,7 +144,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     apply: true,
     boundBy: CLOSED_ROW_RECONCILE_JOB,
     onDecision: (d) => {
-      if (d.verdict === 'LINK' && d.via === 'OD-210') review.push(`${d.row.slug}:pageLink:LINK_OD210`);
+      if (d.verdict === 'LINK' && d.via === 'OD-211') review.push(`${d.row.slug}:pageLink:LINK_OD211`);
       if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
       if (d.verdict === 'NO_NAME_MATCH' && d.row.openDate && d.row.openDate >= windowStartIso(today)) unmatchedInWindow.push(`${d.row.slug}:${d.row.openDate}`);
     },
@@ -355,5 +393,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, registrar, review, missingPages: missingIds, createdMissing: created };
+  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, review, missingPages: missingIds, createdMissing: created };
 }

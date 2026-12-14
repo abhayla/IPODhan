@@ -1,0 +1,11 @@
+{
+  "id": "bse_reference_name_differs_from_site",
+  "findingClass": "The company name the site stores for a row differs (by compact key) from BSE's ScripName for the same bse_ipo_no, i.e. the key is bound to the wrong row or the row was renamed. Catches a wrong OD-210 link.",
+  "round7Findings": [],
+  "failThreshold": "FAIL for each row whose compact site name != compact BSE ScripName; printed as NAMEDIFF <slug> by bse-reference-read (PR 2, owed before the first --apply).",
+  "severity": "P1",
+  "unverifiableWhen": "BSE detail unreadable for that number.",
+  "note": "SPEC ONLY until PR 2 lands NAMEDIFF in scripts/ops/bse-reference-read.mjs. Design D warn W-C.",
+  "owner": "E-bse-ipo-no-gap",
+  "section": "notCoveredByThisManifest"
+}

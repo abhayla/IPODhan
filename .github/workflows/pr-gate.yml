@@ -1459,6 +1459,7 @@ jobs:
           tests/integration/postponed-relaunch-refill-1298.integration.test.ts
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
+          tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
           tests/integration/scraper-write-rebuilds-plan-1296.integration.test.ts
           tests/integration/document-extraction-attempts.integration.test.ts
@@ -1491,6 +1492,7 @@ jobs:
           tests/integration/price-band-pass.integration.test.ts
           tests/integration/detail-registrar-fill.integration.test.ts
           tests/integration/repair-price-band-chittorgarh-detail.integration.test.ts
+          tests/integration/bse-ipo-no-link.integration.test.ts
           tests/integration/repair-source-trust-batch-t292-stale-guard.integration.test.ts
           tests/integration/repair-name-pollution-merge-gate.integration.test.ts
           tests/integration/repair-reopen-stale-doc-nay.integration.test.ts

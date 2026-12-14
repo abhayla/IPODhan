@@ -22,7 +22,7 @@ const FIXTURES: Record<string, [string, string, string, string | null, (string |
   'od182-date-off': ['Od182 Beta Widgets Limited', 'LISTED', '2025-12-07', null],
   // OD-185: the whole stored window is the list's window one day early (the old date drift).
   'od182-shifted': ['Od182 Kappa Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-09'],
-  // Open one day early but close on the list's own day: not the OD-185 drift signature, so it links only under OD-210 (unique name, equal close, no witness).
+  // Open one day early but close on the list's own day: not the OD-185 drift signature, so it links only under OD-211 (unique name, equal close, no witness).
   'od182-open-only': ['Od182 Lambda Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-10'],
   'od182-no-name': ['Od182 Gamma Widgets Limited', 'CLOSED', '2025-12-16', null],
   'od182-held': ['Od182 Delta Widgets Limited', 'LISTED', '2025-12-16', null],
@@ -34,7 +34,7 @@ const FIXTURES: Record<string, [string, string, string, string | null, (string |
   // Twins: one free, one locked. The locked one is never written, yet it still makes the page ambiguous.
   'od182-twin-free': ['Od182 Iota Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-twin-locked': ['Od182 Iota Widgets Ltd', 'LISTED', '2025-12-16', null],
-  // OD-210: open date 8 days off, close date equal, unique name. Linked only when no BSE/NSE/document stated the open date.
+  // OD-211: open date 8 days off, close date equal, unique name. Linked only when no BSE/NSE/document stated the open date.
   'od182-wide': ['Od182 Mu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
   'od182-wide-bse': ['Od182 Nu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
 };
@@ -114,7 +114,7 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(r.code, r.out).toBe(0);
     for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'LINK              od182-shifted', 'one day early (OD-185)', 'LINK              od182-open-only', 'NO_NAME_MATCH     od182-no-name',
       'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken',
-      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked', 'LINK              od182-wide', 'OD-210', 'OPEN_DATE_DIFFERS od182-wide-bse']) {
+      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked', 'LINK              od182-wide', 'OD-211', 'OPEN_DATE_DIFFERS od182-wide-bse']) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od182-owner [');
@@ -179,7 +179,7 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     expect(after['od182-match']).toMatchObject({ link: url('928201'), keys: '928201:ACTIVE:NAME' });
     // The link is identity only: the stored dates of the shifted row are left for the date catch-up (OD-183).
     expect(after['od182-shifted']).toMatchObject({ link: url('928210'), keys: '928210:ACTIVE:NAME' });
-    // OD-210: the unwitnessed wide-open-date row links on its unique name and equal close date; the BSE-witnessed one does not.
+    // OD-211: the unwitnessed wide-open-date row links on its unique name and equal close date; the BSE-witnessed one does not.
     expect(after['od182-wide']).toMatchObject({ link: url('928212'), keys: '928212:ACTIVE:NAME' });
     expect(after['od182-open-only']).toMatchObject({ link: url('928211'), keys: '928211:ACTIVE:NAME' });
     for (const slug of Object.keys(FIXTURES).filter((s) => !['od182-match', 'od182-shifted', 'od182-wide', 'od182-open-only'].includes(s))) expect(after[slug]).toEqual(before[slug]);

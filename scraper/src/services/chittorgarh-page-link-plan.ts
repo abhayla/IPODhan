@@ -23,7 +23,7 @@ export interface StoredRow {
   verifierUrl: string | null;
   held: boolean;
   /**
-   * OD-210: true only when no BSE, NSE or document stated this row's open date (no such provenance row and no such
+   * OD-211: true only when no BSE, NSE or document stated this row's open date (no such provenance row and no such
    * witness). Absent means unknown, which is treated as witnessed.
    */
   openDateUnwitnessed?: boolean;
@@ -52,19 +52,19 @@ export type PageLinkVerdict =
   | 'STORED_AMBIGUOUS'
   | 'PAGE_TAKEN';
 
-/** OD-210: statuses whose stored window is history, so a wrong unwitnessed open date may be linked past. */
-export const OD210_STATUSES: readonly string[] = ['CLOSED', 'LISTED'];
+/** OD-211: statuses whose stored window is history, so a wrong unwitnessed open date may be linked past. */
+export const OD211_STATUSES: readonly string[] = ['CLOSED', 'LISTED'];
 
-/** OD-210: the one page that carries this row's name and the exact close date, for a row whose open date no source stands behind. */
-export function od210Page(row: StoredRow, named: readonly ReportPage[]): ReportPage | null {
-  if (named.length !== 1 || row.openDateUnwitnessed !== true || !OD210_STATUSES.includes(row.status)) return null;
+/** OD-211: the one page that carries this row's name and the exact close date, for a row whose open date no source stands behind. */
+export function od211Page(row: StoredRow, named: readonly ReportPage[]): ReportPage | null {
+  if (named.length !== 1 || row.openDateUnwitnessed !== true || !OD211_STATUSES.includes(row.status)) return null;
   const p = named[0];
   return p.openDate && row.closeDate && p.closeDate && row.closeDate === p.closeDate ? p : null;
 }
 
 export interface PageLinkDecision {
-  /** Set when the link was made under OD-210 (open date differs, unwitnessed, close date agrees). */
-  via?: 'OD-210';
+  /** Set when the link was made under OD-211 (open date differs, unwitnessed, close date agrees). */
+  via?: 'OD-211';
   row: StoredRow;
   verdict: PageLinkVerdict;
   reason: string;
@@ -164,7 +164,7 @@ export function planPageLinks(
     // A claim needs the open date only (same day, or one day early): a twin with no close date still claims.
     for (const p of k ? pagesByFold.get(k) ?? [] : []) {
       if (p.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
-      else if (od210Page(r, pagesByFold.get(k) ?? [])?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+      else if (od211Page(r, pagesByFold.get(k) ?? [])?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
     }
   }
 
@@ -189,10 +189,10 @@ export function planPageLinks(
       // A namesake page whose open date is not a fact could be the true page: the shifted reading is refused.
       if (shifted && named.some((p) => !p.openDate)) { say('REPORT_AMBIGUOUS', `a page of this name has no usable open date (${named.filter((p) => !p.openDate).map((p) => p.pageId).join(', ')}); no shifted link`); continue; }
     }
-    let via: 'OD-210' | undefined;
+    let via: 'OD-211' | undefined;
     if (sameDay.length === 0) {
-      const od210 = od210Page(row, named);
-      if (od210) { sameDay = [od210]; via = 'OD-210'; }
+      const od211 = od211Page(row, named);
+      if (od211) { sameDay = [od211]; via = 'OD-211'; }
     }
     if (sameDay.length === 0) {
       say('OPEN_DATE_DIFFERS', `list says ${named.map((p) => `${p.openDate ?? 'no date'} (#${p.pageId})`).join(', ')}, stored ${row.openDate}`);
@@ -203,7 +203,7 @@ export function planPageLinks(
     const owner = linkedPageOwner.get(page.pageId) ?? boundElsewhere.get(page.pageId);
     if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, page); continue; }
     if (via) {
-      say('LINK', `OD-210: name is unique and close date ${row.closeDate} agrees with page ${page.pageId}; stored open date ${row.openDate} (list ${page.openDate}) has no BSE, NSE or document behind it`, page);
+      say('LINK', `OD-211: name is unique and close date ${row.closeDate} agrees with page ${page.pageId}; stored open date ${row.openDate} (list ${page.openDate}) has no BSE, NSE or document behind it`, page);
       first[first.length - 1].via = via;
       continue;
     }
