@@ -25,6 +25,7 @@ export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
 /** How far back the reconcile reads report 82, across the year line: wider than the 400-day reference comparison. */
 export const CLOSED_ROW_RECONCILE_LOOKBACK_DAYS = 420;
 /** A failing reconcile retries on each 30-minute wake; this many tries an IST day, then it waits for tomorrow. */
+// Burst limit, not a spread: attempts run back to back at the 30-minute wake, so a source outage longer than about 4 hours leaves no retry until the next IST day.
 export const CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY = 8;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
