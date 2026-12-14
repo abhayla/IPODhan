@@ -6,6 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
+import { ZerodhaFooterCta } from '@/components/affiliate/ZerodhaFooterCta';
+import { Footer } from '@/components/layout/Footer';
 
 vi.mock('next/image', () => ({
   // eslint-disable-next-line @next/next/no-img-element
@@ -35,5 +37,32 @@ describe.each([
     expect(text).toContain(DISCLOSURE_2);
     expect(text).not.toMatch(/angel/i);
     expect(text).not.toMatch(/\bfree\b|best|no\.? ?1|guarantee|cashback/i);
+  });
+});
+
+describe('compact and footer disclosure (owner, 14 Dec: lighter beside buttons, full in the footer)', () => {
+  it('beside a button the verbatim text is one 11px paragraph, not the two-paragraph block', () => {
+    render(<ZerodhaReferralBar source="homepage" />);
+    const el = screen.getByTestId('zerodha-ap-disclosure');
+    expect(el.tagName).toBe('P');
+    expect(el.className).toContain('text-[11px]');
+    expect(norm(el.textContent)).toContain(DISCLOSURE_2);
+  });
+
+  it('the footer on every page holds a Zerodha button and the full verbatim block', () => {
+    const { container } = render(<Footer />);
+    const cta = screen.getByTestId('zerodha-footer-cta');
+    const link = cta.querySelector('a');
+    expect(link?.getAttribute('href')).toContain('signup.zerodha.com');
+    expect(link?.getAttribute('rel')).toContain('sponsored');
+    expect(cta.id).toBe('zerodha-disclosure');
+    const block = cta.querySelector('[data-testid="zerodha-ap-disclosure"]');
+    expect(block?.querySelectorAll('p')).toHaveLength(2);
+    expect(norm(container.textContent)).toContain(DISCLOSURE_1);
+  });
+
+  it('ZerodhaFooterCta renders on its own', () => {
+    render(<ZerodhaFooterCta />);
+    expect(screen.getByRole('link')).toHaveAttribute('href', expect.stringContaining('signup.zerodha.com'));
   });
 });

@@ -3,7 +3,7 @@
 /**
  * Slim Zerodha account-opening bar (Authorised Person link) shown under the
  * header on the home page, both IPO hubs and every IPO page. The verbatim AP
- * disclosure sits directly beside the link (NSE Code of Advertisement §4.1,
+ * disclosure (compact, 11px) sits directly beside the link; the footer holds the full block (NSE Code of Advertisement §4.1,
  * §4.2; SEBI Feb 2026 circular). No return, price or "free" claims.
  */
 
@@ -34,7 +34,7 @@ export function ZerodhaReferralBar({ source, ipoId }: ZerodhaReferralBarProps) {
             className="min-h-11 w-full sm:w-auto"
           />
         </div>
-        <ZerodhaApDisclosure align="left" />
+        <ZerodhaApDisclosure variant="compact" />
       </div>
     </aside>
   );

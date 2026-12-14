@@ -79,7 +79,7 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
           </div>
 
           <div className="mt-10">
-            <ZerodhaApDisclosure />
+            <ZerodhaApDisclosure variant="compact" />
           </div>
         </>
       )}

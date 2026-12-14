@@ -52,7 +52,7 @@ export function AffiliateSection({ ipoId }: AffiliateSectionProps) {
         <p className="text-xs text-muted-foreground">
           {affiliateConfig.disclaimer.shortText}
         </p>
-        <ZerodhaApDisclosure align="left" />
+        <ZerodhaApDisclosure variant="compact" />
       </div>
     </div>
   );
