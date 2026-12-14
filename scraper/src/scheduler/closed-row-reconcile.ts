@@ -103,6 +103,12 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   if (link.missing.length > 0) {
     deps.logger.warn({ missing: link.missing.map((m) => `${m.page.pageId}:${m.page.name}:${m.verdict}`) }, 'Closed-row reconcile: list pages with no stored row');
   }
+  // Rows that already carry a link are checked against the list too: a wrong or shared link is a review item, never rewritten here.
+  const badLinks = link.linkedChecks.filter((c) => c.verdict === 'LINK_NAME_MISMATCH' || c.verdict === 'LINK_PAGE_SHARED');
+  for (const c of badLinks) review.push(`${c.row.slug}:pageLink:${c.verdict}:page-${c.page?.pageId ?? '?'}`);
+  if (badLinks.length > 0) {
+    deps.logger.warn({ linked: badLinks.map((c) => `${c.row.slug}:${c.verdict}:${c.reason}`) }, 'Closed-row reconcile: stored page links that disagree with the list');
+  }
   if (link.failed > 0) errors.push(`closed-row reconcile: page link write failed for ${link.failedSlugs.join(', ')}`);
 
   // Step 2 (OD-183, OD-188): open, close and listing date of CLOSED and LISTED rows, keyed on the page
