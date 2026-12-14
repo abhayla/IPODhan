@@ -17,15 +17,16 @@ export interface TwinMergeRepo {
 
 /**
  * Child tables whose rows the merge deletes with the dropped row and that carry nothing a reader sees
- * (provenance, plans, logs, derived scores, the dropped row's own details row). Any OTHER table the
+ * (provenance, plans, logs, derived scores). ipo_details (address, compliance officer, fresh and OFS,
+ * allotment and refund dates) and ipo_demand_graph are NOT safe: the merge carries only ipos columns, so
+ * deleting the dropped row's details or demand graph takes them off the page (P-5 review). ipo_scores is
+ * derived and recomputed for the survivor, but readers do see it. Any OTHER table the
  * dry run lists under toDelete with a count above 0 (subscriptions, listing_performance, financial_data,
  * documents ...) makes the pair a HOLD: a merge never takes reader-facing data off the page (OD-207).
  * Fail closed: an unknown table holds the pair.
  */
 export const SAFE_TO_DELETE_TABLES: ReadonlySet<string> = new Set([
-  'ipo_details',
   'ipo_scores',
-  'ipo_demand_graph',
   'document_fetch_state',
   'extraction_logs',
   'field_protection_metadata',

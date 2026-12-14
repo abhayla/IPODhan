@@ -271,10 +271,22 @@ describe('OD-207 survivor tie and reader-facing deletes', () => {
     expect(calls).toHaveLength(1);
     expect(notify).toHaveBeenCalledTimes(1);
   });
+  it('ipo_details and ipo_demand_graph rows on the dropped row hold the pair (the merge carries only ipos columns)', async () => {
+    for (const table of ['ipo_details', 'ipo_demand_graph']) {
+      const calls: Record<string, unknown>[] = [];
+      const out = await applyTwinPairs(mergePair(), {
+        repo: { mergeDuplicateInto: async (_k, _d, o) => (calls.push(o), { toDelete: [{ table, col: 'ipo_id', count: 1 }] }) },
+        notify: vi.fn(), mergedBy: 'x', allowProd: true,
+      });
+      expect(out[0].result).toBe('HELD_CHILD_DATA');
+      expect(out[0].detail).toContain(table);
+      expect(calls).toHaveLength(1);
+    }
+  });
   it('an unknown table or an unreadable dry run holds (fail closed); provenance tables alone merge', async () => {
     const run = (dry: unknown) => applyTwinPairs(mergePair(), { repo: { mergeDuplicateInto: async () => dry }, notify: vi.fn(), mergedBy: 'x', allowProd: true });
     expect((await run({ toDelete: [{ table: 'brand_new_table', col: 'ipo_id', count: 2 }] }))[0].result).toBe('HELD_CHILD_DATA');
     expect((await run({}))[0].result).toBe('HELD_CHILD_DATA');
-    expect((await run({ toDelete: [{ table: 'field_sources', col: 'ipo_id', count: 9 }, { table: 'ipo_details', col: 'ipo_id', count: 1 }] }))[0].result).toBe('MERGED');
+    expect((await run({ toDelete: [{ table: 'field_sources', col: 'ipo_id', count: 9 }, { table: 'ipo_scores', col: 'ipo_id', count: 1 }] }))[0].result).toBe('MERGED');
   });
 });
