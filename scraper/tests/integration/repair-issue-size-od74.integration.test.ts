@@ -43,6 +43,17 @@ const IPO_SCOPE = IDS.join(',');
 
 let pool: Pool | null = null;
 let tmpStore = '';
+// E1675: the tool reads a saved report-82 list for the unsafe-link check (prod mode and --no-fetch never fetch). Padded past the
+// short-read floor; names match the stored rows, so their links read LINK_OK or PAGE_NOT_IN_LIST and the run proceeds as before.
+const listRows = (extra: Array<[string, string]> = []) => [
+  ...extra.map(([id, name]) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">${name}</a>` })),
+  ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${990000 + i}/">od74 filler ${i}</a>` })),
+];
+const writeList = (rows: unknown[]) => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od74-list-')), 'report.json');
+  fs.writeFileSync(f, JSON.stringify(rows));
+  return f;
+};
 
 function run(args: string[]) {
   const r = spawnSync('npx', ['tsx', 'scripts/repair-issue-size-chittorgarh-once-od74.ts', ...args], {
@@ -107,7 +118,7 @@ describe.skipIf(!DATABASE_URL)(`OD-74/OD-77 repair on real Postgres (${SKIP_REAS
   it('prod mode with no pinned pages refuses, exit 2, nothing written', async () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'od74-empty-'));
     const before = await snapshot();
-    const r = run(['--apply', '--prod-mode', '--no-fetch', '--store-dir', empty, '--ipo', IPO_SCOPE]);
+    const r = run(['--apply', '--prod-mode', '--no-fetch', '--store-dir', empty, '--report-file', writeList(listRows()), '--ipo', IPO_SCOPE]);
     expect(r.code, r.out).toBe(2);
     expect(r.out).toMatch(/prod mode never fetches/);
     // #1054: a reviewer found #1053's tests never asserted the scope line
@@ -119,10 +130,34 @@ describe.skipIf(!DATABASE_URL)(`OD-74/OD-77 repair on real Postgres (${SKIP_REAS
     fs.rmSync(empty, { recursive: true, force: true });
   }, 150_000);
 
+  it('E1675: --no-fetch without --report-file refuses before any row is judged (exit 2)', async () => {
+    const before = await snapshot();
+    const r = run(['--apply', '--no-fetch', '--store-dir', tmpStore, '--ipo', IPO_SCOPE]);
+    expect(r.code, r.out).toBe(2);
+    expect(r.out).toMatch(/needs --report-file/);
+    expect(await snapshot()).toEqual(before);
+  }, 150_000);
+
+  it('E1675: a short saved list stops the run (non-zero exit), nothing written', async () => {
+    const before = await snapshot();
+    const r = run(['--apply', '--no-fetch', '--store-dir', tmpStore, '--report-file', writeList([{ Company: 'x' }]), '--ipo', IPO_SCOPE]);
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toMatch(/below the floor/);
+    expect(await snapshot()).toEqual(before);
+  }, 150_000);
+
+  it('E1675: a row whose stored page now belongs to another company on the list is skipped, not written', async () => {
+    const before = await snapshot();
+    const r = run(['--apply', '--no-fetch', '--store-dir', tmpStore, '--report-file', writeList(listRows([['1203', 'Totally Different Industries Ltd']])), '--ipo', IPO_SCOPE]);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(/SKIPPED_UNSAFE_LINK od74-t-write/);
+    expect(await snapshot()).toEqual(before);
+  }, 150_000);
+
   let applyLedger = '';
   it('apply: writes only the real difference; identical and within-rounding rows untouched', async () => {
     const before = await snapshot();
-    const r = run(['--apply', '--no-fetch', '--store-dir', tmpStore, '--ipo', IPO_SCOPE]);
+    const r = run(['--apply', '--no-fetch', '--store-dir', tmpStore, '--report-file', writeList(listRows()), '--ipo', IPO_SCOPE]);
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/scope = 5 IPO\(s\)/);
     applyLedger = r.out.match(/ledger (\S+\.json)/)![1];

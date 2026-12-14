@@ -348,8 +348,13 @@ async function runRepair(APPLY: boolean, ctx: ReadCtx, ledger: unknown[], ipoIds
   const inClass = all.filter((r) => Number(r.issueSize) > 0);
   // E1675 (OD-204): a row whose stored page link failed the link check is never read or written. The list is read for every
   // year (or from --report-file); a short read stops the run before any row is judged. --undo and --zeros never reach here.
+  // Prod mode and --no-fetch never go to the network, so they need a saved list: refuse rather than fetch behind the flag.
+  const reportFile = argValue('--report-file') ?? undefined;
+  if (inClass.length > 0 && !reportFile && (ctx.prodMode || !ctx.allowFetch)) {
+    throw new RefusedError(`${TOOL_NAME}: ${ctx.prodMode ? 'prod mode never fetches' : '--no-fetch means no network'}, so the unsafe-link set needs --report-file <saved report 82 rows>; nothing written`);
+  }
   const skipSlugs = inClass.length > 0
-    ? await unsafeSetForTool(db as never, await readReport82ForLinkCheck(report82Years(), argValue('--report-file') ?? undefined), TOOL_NAME)
+    ? await unsafeSetForTool(db as never, await readReport82ForLinkCheck(report82Years(), reportFile), TOOL_NAME)
     : new Set<string>();
   for (const r of inClass.filter((x) => skipSlugs.has(x.slug))) console.log(`  SKIPPED_UNSAFE_LINK ${r.slug}: its stored page link failed the link check (E1675)`);
   const rows = inClass.filter((r) => !skipSlugs.has(r.slug));

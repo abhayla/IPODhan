@@ -90,7 +90,9 @@ async function loadTotals(reportFile: string | undefined): Promise<{ totals: Map
   const all: Array<Record<string, unknown>> = [];
   for (const year of report82Years()) {
     for (const category of CATEGORIES) {
-      all.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
+      const part = (await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>;
+      if (part.length === 0) throw new Error(`report 82 ${year} ${category} returned no rows; refusing a partial list`);
+      all.push(...part);
     }
   }
   return { totals: collectIssueTotalsByPageId(all), reportRows: all.length, records: all };
