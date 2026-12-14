@@ -141,11 +141,12 @@ jobs:
               // evidence for which source stated what when two disagree (E-band-xchg).
               const conf = await client.query(
                 `SELECT to_jsonb(c) AS row FROM data_conflicts c
-                  WHERE c.ipo_id = $1 AND c.suggestion_key IS NULL AND ($2::boolean OR c.table_name = 'ipos')
-                  ORDER BY c.table_name, c.field_name LIMIT 200`,
+                  WHERE c.ipo_id = $1 AND c.suggestion_key IS NULL AND c.field_name !~* 'gmp'
+                    AND ($2::boolean OR c.table_name IN ('ipos', 'ipo_details'))
+                  ORDER BY c.table_name, c.field_name, c.row_key, c.detected_at DESC LIMIT 200`,
                 [id, process.env.TABLES === 'all']
               );
-              console.log(`data_conflicts rows: ${conf.rows.length}`);
+              console.log(`data_conflicts rows: ${conf.rows.length} (timestamps in the rows are UTC; GMP fields are never read, OD-172)`);
               for (const r of conf.rows) console.log(`  conflict ${cut(JSON.stringify(r.row), 600)}`);
               console.log(`field_sources rows: ${fs.rows.length}`);
               for (const r of fs.rows) {
