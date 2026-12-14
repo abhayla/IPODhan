@@ -54,7 +54,7 @@ const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
 
 export const metadata: Metadata = {
-  title: `SME IPO Performance Tracker ${new Date().getFullYear()} - Post-Listing Analysis | IPODhan`,
+  title: `SME IPO Performance Tracker ${new Date().getFullYear()} | IPODhan`,
   description:
     'Track SME IPO post-listing performance with listing day gains and current profit/loss percentages. Analyze how SME IPOs have performed since listing in India.',
   keywords: [
@@ -91,7 +91,7 @@ export const metadata: Metadata = {
     locale: 'en_IN',
     url: `${BASE_URL}/sme-ipo-performance-tracker`,
     siteName: 'IPODhan',
-    title: `SME IPO Performance Tracker ${new Date().getFullYear()} - Post-Listing Analysis | IPODhan`,
+    title: `SME IPO Performance Tracker ${new Date().getFullYear()} | IPODhan`,
     description:
       'Track SME IPO performance with listing day gains and current profit/loss. Analyze how SME IPOs have performed since listing.',
     images: [
@@ -105,7 +105,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: `SME IPO Performance Tracker ${new Date().getFullYear()} - Post-Listing Analysis | IPODhan`,
+    title: `SME IPO Performance Tracker ${new Date().getFullYear()} | IPODhan`,
     description:
       'Track SME IPO performance with listing day gains and current profit/loss percentages.',
     images: [DEFAULT_OG_IMAGE],

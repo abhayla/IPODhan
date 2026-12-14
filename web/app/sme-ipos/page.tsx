@@ -29,7 +29,7 @@ export const revalidate = 300; // 5 minutes — matches backing Redis TTL
 export const metadata: Metadata = {
   title: `SME IPOs ${new Date().getFullYear()} - Complete Hub | IPODhan`,
   description:
-    'Access comprehensive SME IPO information including current, upcoming, and listed IPOs on BSE SME and NSE Emerge platforms. View performance metrics, reviews, prospectus documents, and IPO calendar.',
+    'SME IPO information for BSE SME and NSE Emerge: current, upcoming and listed IPOs, performance, reviews, prospectus documents and the IPO calendar.',
   keywords:
     'sme ipo, sme ipo 2025, bse sme, nse emerge, sme platform, ipo performance, ipo reviews, ipo calendar, India',
   openGraph: {
