@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           for t in bash sh git gh jq yq curl wget node npm npx tsx python python3 pip pip3 psql pg_dump pg_restore pg_isready redis-cli pm2 nginx rsync unzip zip tar gzip sed awk grep find xargs sort uniq tr cut head tail wc date mktemp readlink flock timeout sha256sum openssl ssh scp diff column base64 tee stat chmod ln cp mv rm mkdir cat echo env sleep; do
-            p="$(command -v "$t" 2>/dev/null || true)"
-            if [ -n "$p" ]; then echo "TOOL_PRESENT $t $p"; else echo "TOOL_MISSING $t"; fi
+            if command -v "$t" > /dev/null; then echo "TOOL_PRESENT $t"; else echo "TOOL_MISSING $t"; fi
           done
-          echo "node=$(node --version 2>/dev/null) pg_dump=$(pg_dump --version 2>/dev/null) os=$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")"
+          node --version || true
+          pg_dump --version || true
