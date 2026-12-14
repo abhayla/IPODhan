@@ -3,7 +3,7 @@ name: review-red-team-agent
 description: >
   Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the daily review scorecard. Returns at most 10 lines for Abhay.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: purple
 version: "1.1.0"
 ---
@@ -25,6 +25,7 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 3. NEW failing signals with no row; fixed on main but not on the prod tag (signal-ownership R4, R5).
 4. Rows with `updated_ts` older than 24 h that say working_now; ETAs already past; rows with no owner.
 5. Non-exempt PRs merged in the last 24 h without the required PASS verdicts on their row; every waiver of the last 24 h by id. For each such PR also list the `Review gate` check conclusion of its head sha (`gh api repos/abhayla/IPODhan/commits/<sha>/check-runs`): failed, or ABSENT (no run at all: a base branch without `review-gate.yml`, a YAML error, Actions blocked), and the PRs merged with a `HOTFIX:` body line, comparing each with the HOTFIX claim written on its row (rule Exceptions): a body line with no row claim is a finding.
+5b. MODEL SPLIT (rule: Fable only for S1 and for D of data-writing tier 1): list by record id every `reviews/` record of the last 24 h that is an S1, or a D on a row or PR touching a data-writing tier 1 path, whose `model` is not Fable; and every record whose `model` equals its `author_model`. A record with an empty `model` is listed too.
 6. Is the top queue item the largest open field; anything blocked on Abhay that is not needs_abhay.
 7. One unmeasured assumption the plan rests on.
 8. SPOT CHECK: pick the most recent PASS by weekday (Mon/Thu design, Tue/Fri diff, Wed/Sat release stage, Sun any). Read only its header for row, PR and sha; do not read its checklist or findings until you have written your own. Redo it from its brief, then compare. On a miss, return the exact replacement brief line (the coordinator opens the draft PR).
