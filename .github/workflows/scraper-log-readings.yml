@@ -60,9 +60,9 @@ jobs:
             consolidation-skipped) PATTERN='IPO consolidation skipped|consolidation skipped' ;;
             reconcile) PATTERN='[Cc]losed-row reconcile|create-missing' ;;
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
-            resolved-address) PATTERN='refused:resolved_private_address|EAI_AGAIN|ENOTFOUND' ;;
+            resolved-address) PATTERN='OD-37 download refusal|refused:resolved_private_address|EAI_AGAIN|ENOTFOUND' ;;
             policy-writer) PATTERN='switchover: version=' ;;
-            child-consolidation) PATTERN='ENABLE_CHILD_TABLE_CONSOLIDATION is on|childRowConsolidator' ;;
+            child-consolidation) PATTERN='child-table consolidation|child row|childRowConsolidator|ENABLE_CHILD_TABLE_CONSOLIDATION' ;;
             upcoming-reservation) PATTERN='upcomingReserved' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             tail) PATTERN='' ;;
