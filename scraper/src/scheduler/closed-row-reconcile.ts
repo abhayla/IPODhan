@@ -17,6 +17,7 @@ import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgar
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { runPriceBandPass, type PriceBandPassResult } from '../services/price-band-pass.js';
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
+import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
@@ -62,6 +63,7 @@ export interface ClosedRowReconcileResult {
   dates?: Pick<DatesPassResult, 'counts' | 'written' | 'writtenSlugs' | 'changedSinceRead' | 'failed' | 'failedSlugs'>;
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
+  registrar?: Omit<RegistrarFillResult, 'rows'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
   review?: string[];
   /** Page ids of closed list pages with no stored row (own alert, not part of `review`). */
@@ -204,6 +206,31 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // A page source that refused or failed is a result, not a quiet night: the run is reported failed so it retries.
   if (banded.fetchAborted) errors.push(`closed-row reconcile: price band pass stopped after ${banded.fetchFailed} failed page reads (${banded.fetchFailedSlugs.join(', ')}); ${banded.unreadCandidates} candidates unread`);
   if (banded.readCapReached) deps.logger.warn({ unreadCandidates: banded.unreadCandidates }, 'Closed-row reconcile: price band read cap reached; the rest are read on the next runs');
+  // Step 5 (A17, OD-187): a blank registrar of CLOSED and LISTED rows, filled from the row's own Chittorgarh detail
+  // page. Fill only; a stored, held or locked registrar is kept. A failed page read is reported, never a quiet night.
+  const registrarFill = await runRegistrarFillPass({
+    db: deps.db,
+    redis: deps.redis,
+    apply: true,
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    fetchDetailHtml: deps.fetchDetailHtml,
+    pageGapMs: deps.pageGapMs,
+    onDecision: (row, verdict) => {
+      if (verdict === 'PAGE_NO_REGISTRAR' || verdict === 'DUPLICATE_PAGE_ID' || verdict === 'NO_PAGE_ID' || verdict === 'KEEP_HELD' || verdict === 'KEEP_OTHER_SOURCE') review.push(`${row.slug}:registrar:${verdict}`);
+    },
+    onError: (row, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: registrar write failed'
+      );
+    },
+  });
+  const { rows: registrarRows, ...registrar } = registrarFill;
+  deps.logger.info({ rows: registrarRows, ...registrar }, 'Closed-row reconcile: registrar pass complete');
+  if (registrarFill.failed > 0) errors.push(`closed-row reconcile: registrar write failed for ${registrarFill.failedSlugs.join(', ')}`);
+  if (registrarFill.fetchAborted) errors.push(`closed-row reconcile: registrar pass stopped after ${registrarFill.fetchFailed} failed page reads (${registrarFill.fetchFailedSlugs.join(', ')}); ${registrarFill.unreadCandidates} candidates unread`);
+  if (registrarFill.readCapReached) deps.logger.warn({ unreadCandidates: registrarFill.unreadCandidates }, 'Closed-row reconcile: registrar read cap reached; the rest are read on the next runs');
   // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
   // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
   let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null = null;
@@ -253,5 +280,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, review, missingPages: missingIds, createdMissing: created };
+  return { success: errors.length === 0, errors, pageLink, dates, issueSize, priceBand, registrar, review, missingPages: missingIds, createdMissing: created };
 }
