@@ -1,5 +1,4 @@
 import { Metadata } from 'next';
-import Script from 'next/script';
 import { generateMarketHolidaysMetadata } from '@/lib/seo/metadata';
 
 export const metadata: Metadata = generateMarketHolidaysMetadata();
@@ -12,7 +11,7 @@ export default function MarketHolidaysLayout({
   return (
     <>
       {/* Structured Data for Market Holidays Calendar */}
-      <Script
+      <script
         id="market-holidays-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{

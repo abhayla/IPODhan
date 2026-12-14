@@ -1,6 +1,5 @@
 import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import Image from "next/image";
-import Script from "next/script";
 import type { Metadata } from "next";
 // TEMP: AffiliateCTAWrapper commented out - causes webpack error (Session 5)
 // import { AffiliateCTAWrapper } from "@/components/affiliate/AffiliateCTAWrapper";
@@ -61,7 +60,7 @@ export default async function Home() {
   return (
     <>
       {/* Organization Schema for SEO */}
-      <Script
+      <script
         id="organization-schema"
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -71,7 +70,7 @@ export default async function Home() {
 
       {/* IPO Listings Schema for SEO */}
       {allIPOs.length > 0 && (
-        <Script
+        <script
           id="ipo-listings-schema"
           type="application/ld+json"
           dangerouslySetInnerHTML={{
