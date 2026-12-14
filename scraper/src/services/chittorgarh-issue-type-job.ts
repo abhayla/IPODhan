@@ -87,9 +87,9 @@ export interface IssueTypeJobResult extends IssueTypeFillSummary {
  */
 export const REPORT82_MIN_ROWS = 50;
 
-export async function fetchReport82(opts: { requireAllYears?: boolean } = {}): Promise<ReadonlyArray<Record<string, unknown>>> {
+export async function fetchReport82(opts: { requireAllYears?: boolean; lookbackDays?: number } = {}): Promise<ReadonlyArray<Record<string, unknown>>> {
   // Year-boundary safe: January to March also reads the previous calendar year.
-  const data = await fetchReport82Merged();
+  const data = await fetchReport82Merged(new Date(), undefined, { lookbackDays: opts.lookbackDays });
   if ((data as { error?: unknown }).error) {
     throw new Error(`Chittorgarh report 82 returned an error: ${String((data as { error?: unknown }).error)}`);
   }
