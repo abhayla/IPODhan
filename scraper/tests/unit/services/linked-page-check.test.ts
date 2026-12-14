@@ -10,11 +10,20 @@ describe('planLinkedPageChecks', () => {
   it('a link whose page folds to the stored name is OK', () => {
     expect(verdicts([row()], [page()])).toEqual(['LINK_OK']);
   });
-  it('a link to a page named for another company is a name mismatch', () => {
-    expect(verdicts([row()], [page({ name: 'Beta IPO' })])).toEqual(['LINK_NAME_MISMATCH']);
+  it('a link to a page named for another company with another window is a name mismatch', () => {
+    expect(verdicts([row()], [page({ name: 'Beta IPO', openDate: '2025-01-01', closeDate: '2025-01-05' })])).toEqual(['LINK_NAME_MISMATCH']);
   });
   it('two rows holding one page are both flagged shared', () => {
     expect(verdicts([row(), row({ id: 'r2', slug: 'alpha-2' })], [page()])).toEqual(['LINK_PAGE_SHARED', 'LINK_PAGE_SHARED']);
+  });
+  it('a differing name with an agreeing window is a routine rename, not a review item', () => {
+    expect(verdicts([row({ closeDate: '2026-05-07' })], [page({ name: 'Beta IPO' })])).toEqual(['LINK_RENAMED']);
+  });
+  it('a name that folds to nothing is not judged', () => {
+    expect(verdicts([row({ companyName: 'Ltd' })], [page()])).toEqual(['NAME_UNCHECKABLE']);
+  });
+  it('a hidden holder does not make a page shared', () => {
+    expect(verdicts([row(), row({ id: 'r2', slug: 'twin', inScope: false })], [page()])).toEqual(['LINK_OK']);
   });
   it('a page missing from the list read is no verdict on the link', () => {
     expect(verdicts([row()], [])).toEqual(['PAGE_NOT_IN_LIST']);

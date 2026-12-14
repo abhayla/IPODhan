@@ -210,13 +210,13 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(create).not.toHaveBeenCalled();
   });
   it('a stored link that disagrees with the list is named for review and never rewritten', async () => {
-    const bad = { row: { slug: 'alpha' }, verdict: 'LINK_NAME_MISMATCH', reason: 'x' };
+    const bad = { row: { slug: 'alpha' }, verdict: 'LINK_NAME_MISMATCH', reason: 'x', page: { pageId: '9' } };
     const ok = { row: { slug: 'beta' }, verdict: 'LINK_OK', reason: 'y' };
     pass.mockResolvedValue(linkResult({ linkedChecks: [bad, ok] }));
     banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
     const r = await runClosedRowReconcile(deps());
     expect(r.success).toBe(true);
-    expect(r.review).toContain('alpha:pageLink:LINK_NAME_MISMATCH');
+    expect(r.review).toContain('alpha:pageLink:LINK_NAME_MISMATCH:page-9');
     expect(r.review?.join(' ')).not.toContain('beta');
   });
   it('a failed or throwing create run fails the reconcile and says why', async () => {
