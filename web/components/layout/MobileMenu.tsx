@@ -33,7 +33,7 @@ export function MobileMenu() {
 
       {/* Mobile Navigation */}
       {isOpen && (
-        <div className="border-t py-4 md:hidden">
+        <div className="absolute inset-x-0 top-full max-h-[calc(100vh-4rem)] overflow-y-auto border-b bg-background px-4 py-4 shadow-lg md:hidden">
           <nav className="flex flex-col space-y-4">
             <Link
               href="/dashboard"
