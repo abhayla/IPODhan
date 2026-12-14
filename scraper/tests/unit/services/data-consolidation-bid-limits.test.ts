@@ -3,7 +3,7 @@ import { DataConsolidationService } from '../../../src/services/data-consolidati
 import type { FieldSourcesRepository, DataConflictsRepository } from '@ipodhan/shared';
 
 /**
- * E3b (OD-213): the REAL consolidateField decides the two bid-limit fields: a document (written as source DRHP)
+ * E3b (OD-215): the REAL consolidateField decides the two bid-limit fields: a document (written as source DRHP)
  * beats a stored NSE value, a stored ADMIN value is kept, an out-of-range number is refused.
  */
 

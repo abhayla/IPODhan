@@ -146,8 +146,10 @@ describe('OD-190: LISTED only on evidence', () => {
 
 describe('A46 passed listing date, no close date, no listing evidence', () => {
   const today = '2026-12-14';
-  it('is CLOSED, not an endless OPEN, when open <= listing <= today', () => {
-    expect(computeTargetStatus({ openDate: '2026-10-01', closeDate: null, listingDate: '2026-11-01' }, today, false)).toBe('CLOSED');
+  it('A46-W6: is OPEN, never CLOSED, when no close date is stored and a website listing date has passed', () => {
+    expect(computeTargetStatus({ openDate: '2026-10-01', closeDate: null, listingDate: '2026-11-01' }, today, false)).toBe('OPEN');
+    expect(computeTargetStatus({ openDate: '2026-10-01', closeDate: '2026-12-20', listingDate: '2026-11-01' }, today, false)).toBe('OPEN');
+    expect(computeTargetStatus({ openDate: null, closeDate: null, listingDate: '2026-11-01' }, today, false)).toBeNull();
   });
   it('ignores a listing date before the open date (relaunched issue): OPEN inside the window, UPCOMING before it', () => {
     expect(computeTargetStatus({ openDate: '2026-12-10', closeDate: '2026-12-16', listingDate: '2026-11-01' }, today, false)).toBe('OPEN');

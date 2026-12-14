@@ -425,6 +425,13 @@ export function checkLivePastListingDate(row) {
   return `status is ${row.status} but listing_date ${row.listingDate} has passed (today ${row.todayIst})`;
 }
 
+// A46-W6: a CLOSED row with no close date. A website listing date alone must never close an issue (the close date
+// decides), so this row either shows CLOSED while bidding may still be open or was closed by a writer with no close date.
+export function checkClosedWithoutCloseDate(row) {
+  if (!row || row.status !== 'CLOSED' || row.closeDate) return null;
+  return `status is CLOSED but close_date is empty (listing_date ${row.listingDate ?? 'none'}); the close date decides CLOSED (A46-W6)`;
+}
+
 // A46: LISTED on the OD-199 aged-date rule alone: no listing price, and a listing date that no exchange stated.
 // Whatever its close date. A cancelled issue whose WITHDRAWN flag was never seen looks exactly like this, so the
 // owner reads the whole list; the price job removes a row from it by finding a real listing price.
