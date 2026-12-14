@@ -11,6 +11,8 @@ import { getRedisClient, safeGet, safeSet } from '@/lib/cache/redis-client';
 import type { IPO } from '@/lib/db/types';
 import { db } from '@/lib/db';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { keepForHubYear } from '@/lib/services/ipo-live-status';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 // ==================== TYPES ====================
 
@@ -42,6 +44,8 @@ export interface ReviewWithIPO {
  */
 export interface DetailedTableFilters {
   year?: number;
+  /** Default hub view (no ?year): also keep live rows that open in another year. */
+  includeLiveOtherYears?: boolean;
   companySearch?: string;
   leadManagerSearch?: string;
   sortColumn?: string;
@@ -60,7 +64,8 @@ const CACHE_KEYS = {
   UPCOMING_IPOS: 'mainboard:landing:upcoming',
   RECENTLY_LISTED: 'mainboard:landing:recent',
   REVIEWS: 'mainboard:landing:reviews',
-  DETAILED_LIST: (year: number) => `mainboard:landing:detailed:${year}`,
+  DETAILED_LIST: (year: number, live = false) =>
+    `mainboard:landing:detailed:${year}${live ? ':live' : ''}`,
 } as const;
 
 // ==================== HELPER FUNCTIONS ====================
@@ -265,7 +270,7 @@ export async function getMainboardDetailedList(
   filters?: DetailedTableFilters
 ): Promise<{ data: IPO[]; totalCount: number }> {
   const year = filters?.year || new Date().getFullYear();
-  const cacheKey = CACHE_KEYS.DETAILED_LIST(year);
+  const cacheKey = CACHE_KEYS.DETAILED_LIST(year, !!filters?.includeLiveOtherYears);
 
   return getCachedOrFetch(cacheKey, async () => {
     try {
@@ -286,11 +291,10 @@ export async function getMainboardDetailedList(
 
       // Filter by year (based on openDate)
       if (filters?.year) {
-        filteredData = filteredData.filter((ipo) => {
-          if (!ipo.openDate) return false;
-          const ipoYear = new Date(ipo.openDate).getFullYear();
-          return ipoYear === filters.year;
-        });
+        const year = filters.year;
+        const live = !!filters.includeLiveOtherYears;
+        const today = istDayIso();
+        filteredData = filteredData.filter((ipo) => keepForHubYear(ipo, year, live, today));
       }
 
       // Filter by company search
