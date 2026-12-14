@@ -1,0 +1,175 @@
+// Review gate (.claude/rules/independent-review.md, OD-200): checks that a ready PR's body carries the review
+// lines the rule requires for the tier computed from its real file list. It checks the author's CLAIM
+// (a line is present and consistent); it cannot read the tracker, so whether the record is real and a PASS stays
+// with the morning red-team (line 5). Flags only, unless Abhay makes the check required.
+// Builtins only. Runs from main's copy (pull_request_target), never from the PR's own code.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
+import { RANK, TIER_OF_RANK, classifyFiles, safePath } from './review-tiers.mjs';
+
+export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: older PRs pass with a note
+
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'hotfix'];
+
+// Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
+export function cleanBody(body) {
+  let text = String(body ?? '').replace(/\r/g, '');
+  text = text.replace(/<!--[\s\S]*?-->/g, '');
+  if (text.includes('<!--')) return { error: 'unclosed HTML comment hides the lines after it' };
+  const kept = [];
+  let fence = null;
+  for (const line of text.split('\n')) {
+    const m = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (m) {
+      if (fence === null) fence = m[1][0]; else if (m[1][0] === fence) fence = null;
+      continue;
+    }
+    if (fence === null) kept.push(line);
+  }
+  if (fence !== null) return { error: 'unclosed code fence hides the lines after it' };
+  return { text: kept.join('\n') };
+}
+
+// Key must start a line (up to 3 spaces); trailing text after the value is allowed.
+export function parseBody(body) {
+  const cleaned = cleanBody(body);
+  if (cleaned.error) return { error: cleaned.error, lines: {} };
+  const found = {};
+  const re = new RegExp(`^\\s{0,3}(${KEYS.join('|')})\\s*:\\s*(.*)$`, 'i');
+  for (const line of cleaned.text.split('\n')) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    (found[key] ||= []).push(m[2].trim());
+  }
+  const lines = {};
+  const errors = [];
+  for (const [key, vals] of Object.entries(found)) {
+    const parsed = vals.map((v) => parseValue(key, v));
+    const norm = new Set(parsed.map((p) => JSON.stringify(p)));
+    if (norm.size > 1) errors.push(`conflicting '${key}' lines`);
+    lines[key] = parsed[0];
+  }
+  return { lines, errors };
+}
+
+function parseValue(key, v) {
+  if (key === 'review tier') {
+    const m = /^(1|2|exempt)\b/i.exec(v);
+    return m ? { tier: m[1].toLowerCase() } : { bad: v };
+  }
+  if (key === 'tracker row') {
+    const m = /^([A-Za-z]+\d+)\b/.exec(v);
+    return m ? { row: m[1].toUpperCase() } : { bad: v };
+  }
+  if (key === 'design review') {
+    const m = /^PASS\s+reviews\/(\d{8})-D-(.+?)-(\d+)\s+design-sha256\s+([0-9a-f]{12})\b/i.exec(v);
+    return m ? { id: m[2].toUpperCase(), sha: m[4].toLowerCase() } : { bad: v };
+  }
+  if (key === 'diff review') {
+    const m = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
+    return m ? { sha: m[1].toLowerCase() } : { bad: v };
+  }
+  return v.length >= 20 ? { text: v } : { bad: v };
+}
+
+// computed: {tier, rank}; pr: {body, headSha, createdAt}. Returns {ok, errors, warnings, notes}.
+export function checkBody(pr, computed) {
+  const errors = []; const warnings = []; const notes = [];
+  if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
+    return { ok: true, errors, warnings, notes: ['PR was created before the review rule merged (R6): not checked'] };
+  }
+  const { lines, error, errors: perr = [] } = parseBody(pr.body);
+  if (error) errors.push(error);
+  errors.push(...perr);
+  const tierLine = lines['review tier'];
+  if (!tierLine || tierLine.bad !== undefined) errors.push("missing or unreadable line 'Review tier: 1 | 2 | exempt'");
+  else if (RANK[tierLine.tier] < computed.rank) {
+    errors.push(`declared tier ${tierLine.tier} is less strict than the computed tier ${computed.tier}`);
+  } else if (RANK[tierLine.tier] > computed.rank) {
+    notes.push(`declared tier ${tierLine.tier} is stricter than computed ${computed.tier}; the computed tier decides the required lines`);
+  }
+  const need = (key, label) => {
+    const l = lines[key];
+    if (!l || l.bad !== undefined) { errors.push(`missing or unreadable line '${label}'`); return null; }
+    return l;
+  };
+  if (computed.rank >= 1) {
+    const row = need('tracker row', 'Tracker row: <ID>');
+    const diff = need('diff review', 'Diff review: PASS @ <head sha, 7+ hex>');
+    if (diff && pr.headSha && !pr.headSha.toLowerCase().startsWith(diff.sha)) {
+      errors.push(`Diff review sha ${diff.sha} is not a prefix of the head sha ${pr.headSha.slice(0, 12)}`);
+    }
+    if (computed.rank === 2) {
+      const hot = lines.hotfix;
+      if (hot && hot.bad === undefined) {
+        warnings.push('HOTFIX line replaces the design review line: the red-team compares it with the claim on the tracker row');
+      } else {
+        if (hot && hot.bad !== undefined) errors.push('HOTFIX line needs 20+ characters naming the loss and who');
+        const design = need('design review', 'Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>');
+        if (design && row && design.id !== row.row) {
+          errors.push(`Design review record is for row ${design.id}, the Tracker row line says ${row.row}`);
+        }
+      }
+    }
+  }
+  return { ok: errors.length === 0, errors, warnings, notes };
+}
+
+const execFileAsync = promisify(execFile);
+
+async function gh(args, { raw = false } = {}) {
+  const argv = ['api', ...(raw ? ['-H', 'Accept: application/vnd.github.raw+json'] : []), ...args];
+  try {
+    const { stdout } = await execFileAsync('gh', argv, { maxBuffer: 64 * 1024 * 1024 });
+    return stdout;
+  } catch (e) {
+    if (/HTTP 404|Not Found/.test(`${e.stderr ?? ''}`)) return null;
+    throw new Error(`gh api failed: ${String(e.stderr ?? e.message).split('\n')[0]}`);
+  }
+}
+
+const encodePath = (p) => p.split('/').map(encodeURIComponent).join('/');
+
+async function main() {
+  const repo = process.env.REPO; const n = process.env.PR_NUMBER;
+  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(n ?? '')) {
+    console.error('::error::REPO and PR_NUMBER are required'); process.exit(1);
+  }
+  const pr = JSON.parse(await gh([`repos/${repo}/pulls/${n}`]));
+  if (pr.draft) { console.log('Draft PR: the review gate runs when it is marked ready (neutral).'); return; }
+  const files = [];
+  for (let page = 1; page <= 30; page += 1) {
+    const batch = JSON.parse(await gh([`repos/${repo}/pulls/${n}/files?per_page=100&page=${page}`]));
+    files.push(...batch);
+    if (batch.length < 100) break;
+  }
+  const io = {
+    readBase: (p) => gh([`repos/${repo}/contents/${encodePath(p)}?ref=${pr.base.sha}`], { raw: true }),
+    readHead: (p) => gh([`repos/${repo}/contents/${encodePath(p)}?ref=${pr.head.sha}`], { raw: true }),
+  };
+  const computed = await classifyFiles(
+    files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
+    io, { changedFiles: pr.changed_files },
+  );
+  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at }, computed);
+  console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
+  const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
+  for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);
+  for (const t of computed.notes) console.log(`  note: ${t}`);
+  console.log('Not computed by the gate: a change to status or source-priority rules in an unlisted file stays with the diff reviewer.');
+  for (const t of res.notes) console.log(`note: ${t}`);
+  for (const w of res.warnings) console.log(`::warning::${w}`);
+  for (const e of res.errors) console.log(`::error::${e}`);
+  if (!res.ok) {
+    console.log('Review gate FAILED: add the missing lines to the PR body (rule .claude/rules/independent-review.md).');
+    process.exit(1);
+  }
+  console.log('Review gate: lines present (the gate checks the claim, not the verdict).');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => { console.error(`::error::${String(e.message).replace(/[\r\n]/g, ' ')}`); process.exit(1); });
+}
+export { TIER_OF_RANK };
