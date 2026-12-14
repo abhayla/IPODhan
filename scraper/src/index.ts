@@ -1213,91 +1213,94 @@ async function runDueStepCycle(
       logger.info({ candidateCount }, 'Due-step cycle: aggregator cadence due — running Chittorgarh for UPCOMING/OPEN IPOs');
       const cgOk = await runCycleStep('aggregator:CHITTORGARH', () => runChittorgarhScraper({ allowedStatuses: ['UPCOMING', 'OPEN'] }));
 
-      // Item 2 slice 7. Report 82 publishes Pricing Method as a first-class
-      // field; this fills `ipo_details.issue_type` where it is NULL and never
-      // overwrites. A SEPARATE step from the scrape above because it writes a
-      // different table under a different safety argument (a NULL guard, not a
-      // priority engine), and it runs regardless of `cgOk`: the scrape writing
-      // `ipos` and the report publishing an issue type are independent, so a
-      // partial scrape is no reason to drop a field the same response carried.
-      const fillDue = await isCatchUpCadenceDue(
-        redis,
-        ISSUE_TYPE_FILL_CADENCE_KEY,
-        AGGREGATOR_INTERVAL_MINUTES,
-        now
-      );
-      const fillOk = !fillDue ? true : await runCycleStep('aggregator:CHITTORGARH_ISSUE_TYPE', async () => {
-        const protect = (id: string, table: string, data: Record<string, unknown>, scraperName: string) =>
-          filterProtectedFields(id, table, data, scraperName, db, redis);
-        const ipoDetailsWriter = makeIpoDetailsWriter();
-        const issueTypeDeps = makeIssueTypeJobDeps(db, ipoDetailsWriter, new FieldSourcesRepository(db, redis), protect, logger);
-        // ONE report read per cycle, shared by both fills (they must see the same report).
-        const sharedRead = issueTypeDeps.fetchReport();
-        issueTypeDeps.fetchReport = () => sharedRead;
-        const result = await runIssueTypeFillJob(issueTypeDeps);
-        // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
-        const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
-        // THE STEP VERDICT MUST BE ABLE TO FAIL FOR THE CLAIM IT SUPPORTS.
-        //
-        // I originally failed the step only on `abortedReason`, which meant a
-        // cycle where EVERY write threw - say ipodhan_app lacking UPDATE on
-        // ipo_details - returned failed=231, filled=0 and success:true. A cycle
-        // that wrote nothing and a cycle that wrote 180 rows produced the same
-        // verdict, so the staging proof this step exists to support could not
-        // have failed. Caught in Tier A review.
-        //
-        // Counts are resolved to a reason, never reported bare (signal-ownership R1).
-        const reasons: string[] = [];
-        if (result.abortedReason) reasons.push(`aborted: ${result.abortedReason}`);
-        if (result.failed > 0) reasons.push(`${result.failed} row(s) threw during the write`);
-        // Nothing matching at all means the source's name format moved or the
-        // fold changed - never a legitimate quiet day for a whole-year report.
-        if (!result.abortedReason && result.candidates > 0 && result.matched === 0) {
-          reasons.push(`0 of ${result.candidates} report rows matched any stored IPO`);
-        }
-        // MATCHED BUT WROTE NOTHING is the blind spot round 2 found. If every
-        // match is refused - all dateMismatch because the two open-date
-        // populations diverge, or all blockedByAdmin from a protection-cache
-        // anomaly - the step would otherwise report clean while zero rows were
-        // touched, and the staging proof could not fail for the write claim.
-        if (!result.abortedReason && result.matched > 0 && result.filled === 0 && result.alreadySet === 0) {
-          reasons.push(
-            `${result.matched} row(s) matched but NONE were written or already set ` +
-            `(dateMismatch=${result.dateMismatch}, blockedByAdmin=${result.blockedByAdmin})`
-          );
-        }
-        const splitReasons: string[] = [];
-        if (split.abortedReason) splitReasons.push(`aborted: ${split.abortedReason}`);
-        if (split.failed > 0) splitReasons.push(`${split.failed} row(s) threw during the write`);
-        // The report always has IPOs with a split; none readable means the columns moved or every row was refused.
-        if (!split.abortedReason && split.withSplit === 0) {
-          splitReasons.push(`no report split was readable (${split.refusedReconciliation} withheld as non-reconciling)`);
-        }
-        if (!split.abortedReason && split.withSplit > 0 && split.matched === 0) {
-          splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
-        }
-        if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
-          splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
-        }
-        reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
-        if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
-        if (reasons.length === 0) return { success: true };
-        logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
-        return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
-      });
-
-      // Each step stamps its OWN key on its OWN result. A failed fill must not
-      // suppress its own retry (the original bug), and must not un-stamp the
-      // scrape either (the retry storm that fix created).
-      if (fillDue && fillOk) {
-        await markCatchUpCadenceRan(redis, ISSUE_TYPE_FILL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
-      }
       if (cgOk) {
         await markCatchUpCadenceRan(redis, AGGREGATOR_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
       } else {
         logger.warn('Due-step cycle: aggregator refresh did not fully succeed — cadence key NOT stamped, it will retry next cycle');
       }
     }
+  }
+
+  // (d2) report-82 fills (issue type, fresh/OFS) - B10: independent of the open-IPO count and of the
+  // aggregator cadence. They read the whole financial-year report and write blanks on ANY status, so a day with
+  // zero UPCOMING/OPEN IPOs (the scrape below is then skipped) must still fill closed and listed rows.
+  // Own cadence key, stamped on its own result. Runs AFTER the scrape so a row the scrape just created or linked is
+  // matched the same cycle (OD-187 order: link, dates, fill).
+  // Item 2 slice 7. Report 82 publishes Pricing Method as a first-class field; this fills
+  // `ipo_details.issue_type` where it is NULL and never overwrites. A SEPARATE step from the scrape because it
+  // writes a different table under a different safety argument (a NULL guard, not a priority engine), and it
+  // runs whatever the scrape did, including when the scrape was skipped or failed.
+  const fillDue = await isCatchUpCadenceDue(
+    redis,
+    ISSUE_TYPE_FILL_CADENCE_KEY,
+    AGGREGATOR_INTERVAL_MINUTES,
+    now
+  );
+  const fillOk = !fillDue ? true : await runCycleStep('aggregator:CHITTORGARH_ISSUE_TYPE', async () => {
+    const protect = (id: string, table: string, data: Record<string, unknown>, scraperName: string) =>
+      filterProtectedFields(id, table, data, scraperName, db, redis);
+    const ipoDetailsWriter = makeIpoDetailsWriter();
+    const issueTypeDeps = makeIssueTypeJobDeps(db, ipoDetailsWriter, new FieldSourcesRepository(db, redis), protect, logger);
+    // ONE report read per cycle, shared by both fills (they must see the same report).
+    const sharedRead = issueTypeDeps.fetchReport();
+    issueTypeDeps.fetchReport = () => sharedRead;
+    const result = await runIssueTypeFillJob(issueTypeDeps);
+    // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
+    const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
+    // THE STEP VERDICT MUST BE ABLE TO FAIL FOR THE CLAIM IT SUPPORTS.
+    //
+    // I originally failed the step only on `abortedReason`, which meant a
+    // cycle where EVERY write threw - say ipodhan_app lacking UPDATE on
+    // ipo_details - returned failed=231, filled=0 and success:true. A cycle
+    // that wrote nothing and a cycle that wrote 180 rows produced the same
+    // verdict, so the staging proof this step exists to support could not
+    // have failed. Caught in Tier A review.
+    //
+    // Counts are resolved to a reason, never reported bare (signal-ownership R1).
+    const reasons: string[] = [];
+    if (result.abortedReason) reasons.push(`aborted: ${result.abortedReason}`);
+    if (result.failed > 0) reasons.push(`${result.failed} row(s) threw during the write`);
+    // Nothing matching at all means the source's name format moved or the
+    // fold changed - never a legitimate quiet day for a whole-year report.
+    if (!result.abortedReason && result.candidates > 0 && result.matched === 0) {
+      reasons.push(`0 of ${result.candidates} report rows matched any stored IPO`);
+    }
+    // MATCHED BUT WROTE NOTHING is the blind spot round 2 found. If every
+    // match is refused - all dateMismatch because the two open-date
+    // populations diverge, or all blockedByAdmin from a protection-cache
+    // anomaly - the step would otherwise report clean while zero rows were
+    // touched, and the staging proof could not fail for the write claim.
+    if (!result.abortedReason && result.matched > 0 && result.filled === 0 && result.alreadySet === 0) {
+      reasons.push(
+        `${result.matched} row(s) matched but NONE were written or already set ` +
+        `(dateMismatch=${result.dateMismatch}, dateUnknown=${result.dateUnknown}, blockedByAdmin=${result.blockedByAdmin})`
+      );
+    }
+    const splitReasons: string[] = [];
+    if (split.abortedReason) splitReasons.push(`aborted: ${split.abortedReason}`);
+    if (split.failed > 0) splitReasons.push(`${split.failed} row(s) threw during the write`);
+    // The report always has IPOs with a split; none readable means the columns moved or every row was refused.
+    if (!split.abortedReason && split.withSplit === 0) {
+      splitReasons.push(`no report split was readable (${split.refusedReconciliation} withheld as non-reconciling)`);
+    }
+    if (!split.abortedReason && split.withSplit > 0 && split.matched === 0) {
+      splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
+    }
+    if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
+      splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, dateUnknown=${split.dateUnknown}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
+    }
+    reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));
+    if (split.refusedReconciliation > 0) logger.warn({ ...split }, 'Due-step cycle: fresh/OFS splits withheld (see per-company warnings)');
+    if (reasons.length === 0) return { success: true };
+    logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
+    return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
+  });
+
+  // Each step stamps its OWN key on its OWN result. A failed fill must not
+  // suppress its own retry (the original bug), and must not un-stamp the
+  // scrape either (the retry storm that fix created).
+  if (fillDue && fillOk) {
+    await markCatchUpCadenceRan(redis, ISSUE_TYPE_FILL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
   }
 
   // (e) API fallback — retired (#240). See the removal note above

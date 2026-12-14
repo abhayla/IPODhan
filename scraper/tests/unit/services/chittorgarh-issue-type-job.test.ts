@@ -19,7 +19,7 @@ const fullReport = (...head: Array<Record<string, unknown>>) => [
 function deps(over: Record<string, unknown> = {}) {
   return {
     fetchReport: vi.fn(async () => fullReport(row('Axiom Gas Ltd', 'Bookbuilding'))),
-    loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: null }]),
+    loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: '2026-09-18' }]),
     isWriteAllowed: vi.fn(async () => true),
     ensureDetailsRow: vi.fn(async () => true),
     fillIssueTypeIfNull: vi.fn(async () => true),
@@ -108,7 +108,7 @@ describe('the issue-type fill job', () => {
   it('a row whose Pricing Method it cannot read is dropped, never defaulted', async () => {
     const d = deps({
       fetchReport: vi.fn(async () => fullReport(row('Axiom Gas Ltd', 'Book Building'))),
-      loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: null }]),
+      loadCandidates: vi.fn(async () => [{ id: 'axiom', companyName: 'Axiom Gas Limited', openDate: '2026-09-18' }]),
     });
     const r = await runIssueTypeFillJob(d);
     // The filler rows map; the 'Book Building' row (a space) does NOT.

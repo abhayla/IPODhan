@@ -22,6 +22,7 @@
  * provenance row is written ONLY when it reports a real write.
  */
 
+import { openDateIdentity } from './open-date-identity.js';
 import { BASE_SOURCE_CONFIDENCE } from '../config/source-confidence.js';
 import type { Report82IssueType, IssueType } from '../scrapers/chittorgarh-report82-fields.js';
 
@@ -115,6 +116,8 @@ export interface IssueTypeFillSummary {
   noReportDate: number;
   /** Refused because the report's open date disagrees with the stored row. */
   dateMismatch: number;
+  /** Refused because the open date is blank on the report row or the stored row (B10): identity cannot be proven. */
+  dateUnknown: number;
   /** Rows whose write threw; counted, never swallowed silently. */
   failed: number;
 }
@@ -126,7 +129,7 @@ export async function fillIssueTypesFromReport(
   const summary: IssueTypeFillSummary = {
     candidates: pairs.length, matched: 0, filled: 0, alreadySet: 0, unmatched: 0,
     rowsCreated: 0, blockedByAdmin: 0, reportAmbiguous: 0, duplicateResolved: 0,
-    noReportDate: 0, dateMismatch: 0, failed: 0,
+    noReportDate: 0, dateMismatch: 0, dateUnknown: 0, failed: 0,
   };
 
   // REPORT-SIDE AMBIGUITY, refused before anything is resolved.
@@ -189,16 +192,15 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
-    attemptedIds.add(ipoId);
-
     // A name match is not an identity match. When BOTH sides carry an open date
     // and they disagree, this is a different issue of the same company - a
     // refile, or an older issue whose name folds identically. Refuse rather than
     // write this year's pricing method onto a previous issue's row. When either
-    // side has no date the check cannot run and is not invented.
+    // side has no date identity is unproven: refuse and count (B10).
     if (!pair.openDate) summary.noReportDate++;
     const storedOpen = await deps.storedOpenDate(ipoId);
-    if (pair.openDate && storedOpen && pair.openDate !== storedOpen) {
+    const identity = openDateIdentity(pair.openDate, storedOpen);
+    if (identity === 'mismatch') {
       summary.dateMismatch++;
       deps.logger?.warn(
         { ipoId, companyName: pair.companyName, reportOpenDate: pair.openDate, storedOpenDate: storedOpen },
@@ -206,6 +208,16 @@ export async function fillIssueTypesFromReport(
       );
       continue;
     }
+    if (identity === 'unknown') {
+      summary.dateUnknown++;
+      deps.logger?.warn(
+        { ipoId, companyName: pair.companyName, reportOpenDate: pair.openDate ?? null, storedOpenDate: storedOpen ?? null },
+        'issue-type fill: open date blank on one side - refusing, identity unproven (B10); retries once the date is filled'
+      );
+      continue;
+    }
+    // Marked attempted only once identity holds: a refused blank-date row must not shadow a dated row of the same IPO.
+    attemptedIds.add(ipoId);
 
     // ADMIN PROTECTION, checked before any write. An admin lock makes
     // issue_type NULL and therefore makes the NULL guard USELESS as a defence.
@@ -244,7 +256,7 @@ export async function fillIssueTypesFromReport(
       // already been counted as `filled`. Counting it as `failed` too would
       // break the identity the summary implies -
       // candidates == unmatched + reportAmbiguous + duplicateResolved +
-      // dateMismatch + blockedByAdmin + failed + filled + alreadySet -
+      // dateMismatch + dateUnknown + blockedByAdmin + failed + filled + alreadySet -
       // and would fail the cycle step for a row that WAS written. Round 2
       // caught this; it is logged distinctly instead.
       if (wrote_) {

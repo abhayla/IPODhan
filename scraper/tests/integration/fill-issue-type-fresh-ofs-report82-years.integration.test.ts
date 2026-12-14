@@ -98,7 +98,7 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     expect(r.out).not.toContain(idOf['yr82-has-value']);
     for (const slug of ['yr82-date-off', 'yr82-locked', NO_DATE_SLUG]) expect(r.out).not.toContain(`WOULD_FILL ${idOf[slug]}`);
     expect(r.out).toContain('dropped 1 list rows with no open date');
-    expect(r.out).toMatch(/fresh\/OFS: .*"blockedByAdmin":2.*"dateMismatch":1/);
+    expect(r.out).toMatch(/fresh\/OFS: .*"blockedByAdmin":1.*"dateMismatch":1.*"dateUnknown":1/);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -110,7 +110,7 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     expect(after['yr82-old-blank']).toMatchObject({ type: 'BOOK_BUILDING', fresh: '3000000000.00', ofs: '1000000000.00' });
     expect(after['yr82-old-blank'].prov).toBe('freshIssue:CHITTORGARH,issueType:CHITTORGARH,ofsIssue:CHITTORGARH');
     for (const slug of ['yr82-has-value', 'yr82-date-off', 'yr82-locked', NO_DATE_SLUG]) expect(after[slug]).toEqual(before[slug]);
-    expect(r.out).toMatch(/fresh\/OFS: .*"filled":1.*"blockedByAdmin":2.*"dateMismatch":1/);
+    expect(r.out).toMatch(/fresh\/OFS: .*"filled":1.*"blockedByAdmin":1.*"dateMismatch":1.*"dateUnknown":1/);
   });
 
   it('a second apply fills nothing', async () => {

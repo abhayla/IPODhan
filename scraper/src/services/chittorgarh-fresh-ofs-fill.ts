@@ -11,6 +11,7 @@
  * check lives in `collectFreshOfsFromReport`). Pair is written whole or not.
  */
 
+import { openDateIdentity } from './open-date-identity.js';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
@@ -38,6 +39,8 @@ export interface FreshOfsFillSummary {
   alreadySet: number;
   blockedByAdmin: number;
   dateMismatch: number;
+  /** Name match refused because an open date is blank on one side (B10). A page-id match is identity already. */
+  dateUnknown: number;
   /** Two report rows fold together and disagree, or a second row hits an IPO already handled. */
   reportAmbiguous: number;
   failed: number;
@@ -47,7 +50,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
   const s: FreshOfsFillSummary = {
     reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0,
-    filled: 0, alreadySet: 0, blockedByAdmin: 0, dateMismatch: 0, reportAmbiguous: 0, failed: 0,
+    filled: 0, alreadySet: 0, blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, failed: 0,
   };
   const records = await deps.fetchReport();
   s.reportRows = records.length;
@@ -97,16 +100,24 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     if (!ipoId || !key) { s.unmatched++; continue; }
     s.matched++;
     if (handled.has(ipoId)) { s.reportAmbiguous++; continue; }
-    handled.add(ipoId);
 
     // A name match is not an identity match: a refile of the same company has another open date.
     const storedOpen = openDates.get(ipoId) ?? null;
-    if (row.openDate && storedOpen && row.openDate !== storedOpen) {
+    const identity = openDateIdentity(row.openDate, storedOpen);
+    if (identity === 'mismatch') {
       s.dateMismatch++;
       deps.logger.warn({ ipoId, companyName: row.companyName, reportOpenDate: row.openDate, storedOpenDate: storedOpen },
         'fresh/OFS fill: open dates disagree - refusing, this is a different issue');
       continue;
     }
+    // A Chittorgarh page id already proves identity; only a NAME match needs the date (B10).
+    if (identity === 'unknown' && !byId) {
+      s.dateUnknown++;
+      deps.logger.warn({ ipoId, companyName: row.companyName, reportOpenDate: row.openDate ?? null, storedOpenDate: storedOpen },
+        'fresh/OFS fill: open date blank on one side of a name match - refusing, identity unproven (B10)');
+      continue;
+    }
+    handled.add(ipoId);
 
     const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
     let written = { fresh: false, ofs: false };

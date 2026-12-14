@@ -74,12 +74,18 @@ describe('issue-type fill is wired into the due-step cycle', () => {
     expect(src).toContain('filterProtectedFields');
   });
 
-  it('sits in the aggregator branch, next to the Chittorgarh scrape', () => {
+  it('B10: runs after the scrape but OUTSIDE the zero-open-IPO skip and the aggregator cadence', () => {
     const scrape = src.indexOf("runCycleStep('aggregator:CHITTORGARH'");
     const fill = src.indexOf("runCycleStep('aggregator:CHITTORGARH_ISSUE_TYPE'");
     expect(scrape).toBeGreaterThan(-1);
     expect(fill).toBeGreaterThan(scrape);
-    expect(fill - scrape).toBeLessThan(1500);
+    // The aggregator branch closes before the fill starts: the text between the scrape and the fill must
+    // contain the end of the `else` that holds the scrape (the stamp of AGGREGATOR_CADENCE_KEY, then `}\n  }`).
+    const between = src.slice(scrape, fill);
+    expect(between).toContain('markCatchUpCadenceRan(redis, AGGREGATOR_CADENCE_KEY');
+    expect(between).toMatch(/\n    \}\n  \}\n/);
+    // The zero-open skip branch must close before the fill too (the skip log is inside the else-chain above it).
+    expect(src.indexOf('(d2) report-82 fills')).toBeGreaterThan(src.indexOf('zero UPCOMING/OPEN IPOs — skipped'));
   });
 });
 

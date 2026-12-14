@@ -117,8 +117,11 @@ describe('runFreshOfsFillJob', () => {
   });
   it('falls back to the folded name (IPO suffix dropped) when a stored row has no page id', async () => {
     const { deps, fill } = makeDeps({ loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null }] });
-    expect((await runFreshOfsFillJob(deps)).filled).toBe(1);
-    expect(fill).toHaveBeenCalledWith('lal', expect.anything());
+    const s = await runFreshOfsFillJob(deps);
+    // B10: a name match with a blank stored open date is refused and counted; a page-id match needs no date.
+    expect(s.filled).toBe(0);
+    expect(s.dateUnknown).toBe(1);
+    expect(fill).not.toHaveBeenCalled();
   });
   it('never reaches a stored row with a DIFFERENT page id by name (a refile)', async () => {
     const { deps, fill } = makeDeps({

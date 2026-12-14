@@ -20,14 +20,14 @@ import { BASE_SOURCE_CONFIDENCE } from '../../../src/config/source-confidence.js
 const pair = (
   companyName: string,
   issueType: 'BOOK_BUILDING' | 'FIXED_PRICE' = 'FIXED_PRICE',
-  openDate: string | null = null
+  openDate: string | null = '2026-09-18'
 ) => ({ companyName, issueType, openDate }) as const;
 
 function deps(over: Partial<Parameters<typeof fillIssueTypesFromReport>[1]> = {}) {
   return {
     resolveIpoId: vi.fn(async () => 'ipo-1'),
     foldKey: (n: string) => foldCompanyIdentity(n),
-    storedOpenDate: vi.fn(async () => null),
+    storedOpenDate: vi.fn(async () => '2026-09-18'),
     isWriteAllowed: vi.fn(async () => true),
     ensureDetailsRow: vi.fn(async () => false),
     fillIssueTypeIfNull: vi.fn(async () => true),
@@ -194,14 +194,14 @@ describe('guards a Tier A review found missing', () => {
       [pair('Alpha Ltd'), pair('Beta Ltd'), pair('Gamma Ltd')],
       d
     );
-    const sum = s.unmatched + s.reportAmbiguous + s.duplicateResolved + s.dateMismatch
+    const sum = s.unmatched + s.reportAmbiguous + s.duplicateResolved + s.dateMismatch + s.dateUnknown
       + s.blockedByAdmin + s.failed + s.filled + s.alreadySet;
     expect(sum).toBe(s.candidates);
   });
 
   it('counts a report row with no readable date, so a source format change is visible', async () => {
     // If the source stops emitting ISO dates, openDate becomes null for every
-    // row, the temporal check fails open by design, and without this counter the
+    // row, the check refuses every row (B10) and without this counter the
     // summary would look identical to a healthy run.
     const d = deps();
     const s = await fillIssueTypesFromReport(
@@ -209,6 +209,7 @@ describe('guards a Tier A review found missing', () => {
       d
     );
     expect(s.noReportDate).toBe(1);
+    expect(s.dateUnknown).toBe(1);
   });
 
   it('OPEN DATE disagreement refuses - a name match is not an identity match', async () => {
@@ -226,11 +227,27 @@ describe('guards a Tier A review found missing', () => {
     expect(s.filled).toBe(1);
   });
 
-  it('a MISSING date on either side does not invent a check', async () => {
+  it('B10: a refused blank-date report row does not shadow a dated row of the same IPO', async () => {
+    const d = deps();
+    const s = await fillIssueTypesFromReport(
+      [pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null), pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18')],
+      d
+    );
+    expect(s.dateUnknown).toBe(1);
+    expect(s.filled).toBe(1);
+    expect(s.duplicateResolved).toBe(0);
+  });
+
+  it('B10: a MISSING date on either side REFUSES and is counted, nothing is written', async () => {
     const noStored = deps({ storedOpenDate: vi.fn(async () => null) });
-    expect((await fillIssueTypesFromReport([pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18')], noStored)).filled).toBe(1);
+    const a = await fillIssueTypesFromReport([pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', '2026-09-18')], noStored);
+    expect(a.filled).toBe(0);
+    expect(a.dateUnknown).toBe(1);
+    expect(noStored.fillIssueTypeIfNull).not.toHaveBeenCalled();
     const noReport = deps({ storedOpenDate: vi.fn(async () => '2023-04-11') });
-    expect((await fillIssueTypesFromReport([pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null)], noReport)).filled).toBe(1);
+    const b = await fillIssueTypesFromReport([pair('Quanto Agroworld Ltd', 'BOOK_BUILDING', null)], noReport);
+    expect(b.filled).toBe(0);
+    expect(b.dateUnknown).toBe(1);
   });
 });
 
