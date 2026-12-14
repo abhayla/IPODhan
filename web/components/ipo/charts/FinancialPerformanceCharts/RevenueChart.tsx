@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { LineChartBase } from '../base/LineChartBase';
+import { LineChartBase } from '../base/lazy-charts';
 import { ChartContainer } from '../ChartContainer';
 import type { RevenueChartProps } from './types';
 import { formatFinancialValue, formatGrowthPercentage } from './utils';
