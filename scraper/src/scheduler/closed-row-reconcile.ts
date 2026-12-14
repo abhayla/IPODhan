@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { UNTRACKED_REASON_PREFIX } from '../services/issue-size-report82-catch-up.js';
-import { runPriceBandPass, type PriceBandPassResult } from '../services/price-band-pass.js';
+import { runPriceBandPass, type PriceBandPassDeps, type PriceBandPassResult } from '../services/price-band-pass.js';
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
@@ -71,6 +71,8 @@ export interface ClosedRowReconcileDeps {
   fetchDetailHtml: (url: string) => Promise<string>;
   /** Pause between detail page reads (tests pass 0). */
   pageGapMs?: number;
+  /** OD-218: the owning exchange's own current band statement; absent = an exchange-owned end the page disputes is kept. */
+  readExchange?: PriceBandPassDeps['readExchange'];
   /** Announces the review list once per run (the Notifier in the scraper). Optional so tests need none. */
   notifyReview?: (title: string, body: string, dedupeKey: string) => void;
   logger: { info: (obj: object, msg: string) => void; warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
@@ -291,6 +293,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     includeListed: deps.recorrectListed === true,
     skipSlugs: unsafeSlugSet,
     fetchDetailHtml: deps.fetchDetailHtml,
+    readExchange: deps.readExchange,
     pageGapMs: deps.pageGapMs,
     onDecision: (row, d) => {
       if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'DUPLICATE_PAGE_ID') {
