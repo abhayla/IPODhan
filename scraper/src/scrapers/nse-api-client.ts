@@ -715,7 +715,7 @@ function extractAdditionalNSEFields(issueInfo: any): any {
 
     // Sub-categories for UPI
     if (title.includes('Sub-Categories') && title.includes('UPI')) {
-      fields.subCategoriesUPI = value.split(',').map((s: string) => s.trim());
+      fields.subCategoriesUpi = value.split(',').map((s: string) => s.trim());
     }
 
     // Remarks

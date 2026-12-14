@@ -2388,6 +2388,16 @@
       "title": "Rows sharing a CIN or ISIN stay as two rows because the daily sweep only logged them",
       "detail": "The duplicate sweep was dry-run only; rows with the same CIN/ISIN (rays-of-belief-ltd and rays-of-belief-ltd-o, CIN U85110DL2017PLC322623, issue sizes 749,936,590 vs 1,250,000,000, 40% apart) were never merged. Symbols are reused across companies, so symbol and scrip code are not keys. A merge that takes the drop row's subscriptions off the page is refused (HOLD).",
       "fix_in": "OD-209, PR 1706"
+    },
+    {
+      "id": "F-250",
+      "sev": "P2",
+      "area": "data",
+      "phase1": "A25b",
+      "status": "OPEN",
+      "title": "Production still holds two rows whose price band is their face value (Stanbik 1000/1000, maruti-interior 10/10)",
+      "detail": "API scan 14 Dec 2026 19:50 IST of 401 prod and 441 staging rows: floor = cap = face value on prod stanbik-agro-ltd (1000/1000, face value 1000, lot 100) and maruti-interior-products-ltd (10/10, lot 1000); staging 0 (the Sep repair ran there: Stanbik 30/30). Provenance run 49307877767 (prod): Stanbik has 10 ADMIN rows by SYSTEM at 2026-12-13T16:13:11Z with no lineage (the stuck-closed tool, A52) and none for priceRangeMin, lotSize or faceValue; its row was created 2025-12-13 and lastManualEditAt is 2026-08-25T21:02Z (unexplained). Reference guard run 49291205821 states FIXED_PRICE for Stanbik. The three other prod window failures (om-power 100, stallion 4000, narmadesh 100) are CHITTORGARH-sourced lots: OD-207 replaces them where ENABLE_DETAIL_LOT_FILL is on.",
+      "fix_in": "OD-217, tracker A25b"
     }
   ],
   "false_assertions": [

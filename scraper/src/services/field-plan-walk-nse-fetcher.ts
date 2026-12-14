@@ -87,7 +87,7 @@ export const NSE_DETAIL_ONLY_FIELDS: ReadonlyMap<string, NseDetailField> = new M
   ['ipo_details.maxRetailSubscription', 'maxRetailSubscription'], // "Maximum Subscription Amount for Retail Investor"
   ['ipo_details.maxEmployeeSubscription', 'maxEmployeeSubscription'], // "... for Employee Investor"
   ['ipo_details.categoryDetails', 'categoryDetails'], // "Categories"
-  ['ipo_details.subCategoriesUpi', 'subCategoriesUPI'], // "Sub-Categories applicable for UPI"
+  ['ipo_details.subCategoriesUpi', 'subCategoriesUpi'], // "Sub-Categories applicable for UPI"
 ]);
 
 export const NSE_SERVEABLE_FIELDS: ReadonlyMap<string, string> = new Map<string, string>([

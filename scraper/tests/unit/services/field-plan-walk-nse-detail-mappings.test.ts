@@ -277,7 +277,7 @@ describe('NSE ipo-detail readers on real SME rows and per-guard cases', () => {
     expect(f.faceValue).toEqual({ value: 10 });
     expect(f.tickSize).toEqual({ value: 1 });
     expect(f.upiCutoffTime).toEqual({ value: '17:00' });
-    expect(f.subCategoriesUPI).toEqual({ value: ['IND (Up to Rs. 5,00,000)'] });
+    expect(f.subCategoriesUpi).toEqual({ value: ['IND (Up to Rs. 5,00,000)'] });
     expect(f.ipoMarketTimings).toMatchObject({ error: expect.stringMatching(/73 chars \(column holds 50\)/) });
   });
 
@@ -326,7 +326,7 @@ describe('NSE ipo-detail readers on real SME rows and per-guard cases', () => {
     });
     expect(readWith('RUNWALENTR', 'Maximum Subscription Amount for Retail Investor', 'Rs. 2 lakh').maxRetailSubscription).toMatchObject({ error: expect.any(String) });
     expect(readWith('RUNWALENTR', 'Categories', 'All categories as per RHP').categoryDetails).toMatchObject({ error: expect.any(String) });
-    expect(readWith('RUNWALENTR', 'Sub-Categories applicable for UPI', 'individuals up to 5 lakh').subCategoriesUPI).toMatchObject({ error: expect.any(String) });
+    expect(readWith('RUNWALENTR', 'Sub-Categories applicable for UPI', 'individuals up to 5 lakh').subCategoriesUpi).toMatchObject({ error: expect.any(String) });
     expect(readWith('RUNWALENTR', 'Name of the Registrar', 'X'.repeat(256)).registrar).toMatchObject({ error: expect.stringMatching(/256 chars/) });
   });
 

@@ -432,6 +432,17 @@ export function checkClosedWithoutCloseDate(row) {
   return `status is CLOSED but close_date is empty (listing_date ${row.listingDate ?? 'none'}); the close date decides CLOSED (A46-W6)`;
 }
 
+// A25b: a face value stored as the price band. A face value is never an offer price, so a row whose floor, cap and face
+// value are one number carries a mis-filed face value (the class repair-face-value-band-chittorgarh.ts repairs). The
+// writer is retired; a member that appears after the repair is a NEW writer.
+export function checkBandEqualsFaceValue(row) {
+  if (!row) return null;
+  const { priceMin, priceMax, faceValue } = row;
+  if (![priceMin, priceMax, faceValue].every((n) => n !== null && n !== undefined && Number.isFinite(Number(n)) && Number(n) > 0)) return null;
+  if (Number(priceMin) !== Number(priceMax) || Number(priceMin) !== Number(faceValue)) return null;
+  return `price band ${priceMin}/${priceMax} equals the face value ${faceValue}; a face value is not an offer price (A25b)`;
+}
+
 // A46: LISTED on the OD-199 aged-date rule alone: no listing price, and a listing date that no exchange stated.
 // Whatever its close date. A cancelled issue whose WITHDRAWN flag was never seen looks exactly like this, so the
 // owner reads the whole list; the price job removes a row from it by finding a real listing price.

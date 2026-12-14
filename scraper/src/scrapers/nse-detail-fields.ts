@@ -36,7 +36,7 @@ export type NseDetailField =
   | 'maxRetailSubscription'
   | 'maxEmployeeSubscription'
   | 'categoryDetails'
-  | 'subCategoriesUPI';
+  | 'subCategoriesUpi';
 
 export type NseDetailFieldValue = string | number | string[] | { codes: string[]; original: string };
 
@@ -239,7 +239,7 @@ export function readNseDetailRowFields(rows: DataRow[]): Record<NseDetailField, 
     maxRetailSubscription: rupees(rows, 'Maximum Subscription Amount for Retail Investor'),
     maxEmployeeSubscription: rupees(rows, 'Maximum Subscription Amount for Employee Investor'),
     categoryDetails: categories(rows),
-    subCategoriesUPI: subCategories(rows),
+    subCategoriesUpi: subCategories(rows),
   };
 }
 
