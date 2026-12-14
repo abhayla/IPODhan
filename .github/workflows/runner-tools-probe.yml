@@ -28,3 +28,10 @@ jobs:
           done
           node --version || true
           pg_dump --version || true
+      - name: BSE detail sample
+        shell: bash
+        run: |
+          H=(-H 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' -H 'Origin: https://www.bseindia.com' -H 'Referer: https://www.bseindia.com/')
+          for n in 8118 8115 8116 7922; do
+            echo "BSE_DETAIL $n"; curl -s -m 20 "${H[@]}" "https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO=$n" | cut -c1-1500; echo; sleep 1
+          done
