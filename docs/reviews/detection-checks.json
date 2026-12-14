@@ -245,6 +245,22 @@
       "unverifiableWhen": "never \\u2014 always runs against the ipos table"
     },
     {
+      "id": "d_lone_leg_below_total",
+      "findingClass": "a lone fresh or OFS leg stored below the whole issue by a retired unmarked document read (Glass Wall fresh 260 cr vs issue 427.89 cr; reference 60 cr)",
+      "round7Findings": [],
+      "failThreshold": "any ipo_details row with exactly one of fresh_issue and ofs_issue stored, more than 0.5% below ipos.issue_size (issue_size > 0), whose field_sources row is updated_by FILING_PERSISTER with source not NSE/BSE/ADMIN and data_lineage->'ocr' IS NULL; any status",
+      "severity": "P3",
+      "unverifiableWhen": "never; always runs against ipo_details, ipos and field_sources",
+      "spec_ref": [
+        "F-51",
+        "F-231",
+        "OD-97",
+        "OD-212",
+        "item 13"
+      ],
+      "note": "A11b, REPAIR only. Covers the unmarked class only (OCR-marked lone legs are d_ocr_lone_leg_below_total, legs above the total d_lone_leg_exceeds_total). KNOWN GAP: current writes always carry an OCR mark, so after the repair this check has no live writer to catch; a current TEXT- or MIXED-marked misread below the total stays outside both this check and d_ocr_lone_leg_below_total, and reference-diff-guard freshIssueCr/ofsIssueCr differ is the only check for it."
+    },
+    {
       "id": "d_lone_leg_exceeds_total",
       "findingClass": "a lone fresh or OFS leg stored larger than the whole issue (OCR read of a price band advert written as OFS with no check; Adroit 152.09 Cr vs issue 150.71 Cr)",
       "round7Findings": [],

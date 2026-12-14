@@ -1039,6 +1039,39 @@ async function checkD_loneLegExceedsTotal() {
     `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
 }
 
+// d_lone_leg_below_total (A11b): exactly one of fresh_issue and ofs_issue is stored, it is more than 0.5% BELOW the whole issue,
+// and its provenance is the filing persister with NO OCR mark at all (`data_lineage->'ocr' IS NULL`, a row written before
+// OD-97) from a source that is not NSE, BSE or ADMIN. Current writes always carry a mark, so this is the stored remainder of a
+// retired writer (Glass Wall fresh 260 cr vs issue 427.89 cr, 2026-12-14). A TEXT- or MIXED-marked lone leg is outside this
+// check on purpose (it is a current read; OD-212 and d_ocr_lone_leg_below_total cover the OCR-marked ones). Repair:
+// repair-lone-leg.yml with --slug after the dry run. Known gap: after the repair no live writer is left to catch here.
+const LONE_LEG_BELOW_TOTAL_LEG = (column, field) => `(d.${column} IS NOT NULL AND ${column === 'fresh_issue' ? 'd.ofs_issue' : 'd.fresh_issue'} IS NULL
+        AND d.${column} < i.issue_size * 0.995
+        AND EXISTS (SELECT 1 FROM field_sources fs WHERE fs.ipo_id = i.id AND fs.table_name = 'ipo_details' AND fs.row_key = ''
+                      AND fs.field_name = '${field}' AND fs.updated_by = 'FILING_PERSISTER'
+                      AND fs.source::text NOT IN ('NSE', 'BSE', 'ADMIN') AND fs.data_lineage->'ocr' IS NULL))`;
+async function checkD_loneLegBelowTotal() {
+  const rows = await q(
+    `SELECT i.slug, i.company_name AS "companyName", i.issue_size::numeric AS "issueSize",
+            d.fresh_issue::numeric AS "freshIssue", d.ofs_issue::numeric AS "ofsIssue"
+       FROM ipo_details d
+       JOIN ipos i ON i.id = d.ipo_id
+      WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
+        AND (${LONE_LEG_BELOW_TOTAL_LEG('fresh_issue', 'freshIssue')} OR ${LONE_LEG_BELOW_TOTAL_LEG('ofs_issue', 'ofsIssue')})
+      ORDER BY i.slug`
+  );
+  for (const r of rows) {
+    notify(
+      'd_lone_leg_below_total', 'P3', r.slug,
+      `a lone fresh or OFS leg from a retired unmarked document read is below the whole issue: ${r.companyName}`,
+      `slug=${r.slug} issue_size ${r.issueSize} fresh_issue ${r.freshIssue ?? 'null'} ofs_issue ${r.ofsIssue ?? 'null'} (A11b; repair: repair-lone-leg.yml with --slug after the dry run)`
+    );
+  }
+  record('d_lone_leg_below_total', 'no ipo_details row holds exactly one fresh or OFS leg below the whole issue that an unmarked filing write stored',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
+}
+
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
 // provenance through upsertIPO WITHOUT the document lineage it passes to every
 // child table, so every DRHP-source `ipos` field_sources row named no document
@@ -4603,6 +4636,7 @@ async function main() {
   await runCheck(checkT_bseSubscriptionIstShift, ['t_source_local_time_shift']);
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
   await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
+  await runCheck(checkD_loneLegBelowTotal, ['d_lone_leg_below_total']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

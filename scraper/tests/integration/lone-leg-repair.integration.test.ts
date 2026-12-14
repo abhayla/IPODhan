@@ -77,4 +77,56 @@ describe.skipIf(!RUN)('A16 repair of a leg larger than the whole issue (ipodhan_
     expect(r.cleared).toEqual([]);
     expect((await q(sql`SELECT ofs_issue FROM ipo_details WHERE ipo_id = ${A}::uuid`))[0].ofs_issue).not.toBeNull();
   });
+
+  describe('A11b below_total class (Glass Wall shape: unmarked filing write, lone leg below the issue)', () => {
+    const seedB = (lineage: string, updatedBy = 'FILING_PERSISTER', source = 'DRHP') =>
+      db.execute(sql`
+        INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by)
+        VALUES (${B}::uuid, 'ipo_details', '', 'freshIssue', ${source}, 100, ${lineage}::jsonb, ${updatedBy})`);
+    const rowB = async () => (await findLoneLegRows(db)).find((r) => r.slug === 'zzq16a-beta');
+
+    it('a lone leg with no provenance row is not a candidate (nothing proves who wrote it)', async () => {
+      expect(await rowB()).toBeUndefined();
+    });
+    it('an unmarked filing-persister leg is found as below_total; the dry run and a no-slug apply clear nothing', async () => {
+      await seedB('{}');
+      const row = (await rowB())!;
+      expect(row.legClass).toBe('below_total');
+      const dry = await repairLoneLeg(db, row, { apply: false, includeBelowTotal: true });
+      expect(dry.cleared).toEqual(['ipo_details.freshIssue']);
+      const noSlug = await repairLoneLeg(db, row, { apply: true });
+      expect(noSlug.cleared).toEqual([]);
+      expect(Number((await q(sql`SELECT fresh_issue FROM ipo_details WHERE ipo_id = ${B}::uuid`))[0].fresh_issue)).toBe(900000);
+    });
+    it('with the slug named, apply clears the leg, retires provenance, records the value, and the row leaves the class', async () => {
+      await seedB('{}');
+      const row = (await rowB())!;
+      const done = await repairLoneLeg(db, row, { apply: true, includeBelowTotal: true });
+      expect(done.cleared).toEqual(['ipo_details.freshIssue']);
+      expect((await q(sql`SELECT fresh_issue FROM ipo_details WHERE ipo_id = ${B}::uuid`))[0].fresh_issue).toBeNull();
+      expect((await q(sql`SELECT 1 FROM field_sources_retired WHERE ipo_id = ${B}::uuid AND field_name = 'freshIssue'`)).length).toBe(1);
+      expect((await q(sql`SELECT cause FROM field_extraction_failures WHERE ipo_id = ${B}::uuid`))[0].cause).toContain('A11b');
+      expect(await rowB()).toBeUndefined();
+    });
+    it('a TEXT-marked or MIXED-marked leg is a current read and is not a candidate', async () => {
+      await seedB('{"ocr":"TEXT"}');
+      expect(await rowB()).toBeUndefined();
+      await db.execute(sql`UPDATE field_sources SET data_lineage = '{"ocr":"MIXED"}'::jsonb WHERE ipo_id = ${B}::uuid`);
+      expect(await rowB()).toBeUndefined();
+    });
+    it('an NSE-sourced or other-writer leg is not a candidate', async () => {
+      await seedB('{}', 'FILING_PERSISTER', 'NSE');
+      expect(await rowB()).toBeUndefined();
+      await db.execute(sql`UPDATE field_sources SET source = 'DRHP', updated_by = 'CHITTORGARH_FRESH_OFS_FILL' WHERE ipo_id = ${B}::uuid`);
+      expect(await rowB()).toBeUndefined();
+    });
+    it('the class is decided again under the lock: a mark added after the listing stops the clear', async () => {
+      await seedB('{}');
+      const row = (await rowB())!;
+      await db.execute(sql`UPDATE field_sources SET data_lineage = '{"ocr":"TEXT"}'::jsonb WHERE ipo_id = ${B}::uuid`);
+      const r = await repairLoneLeg(db, row, { apply: true, includeBelowTotal: true });
+      expect(r.cleared).toEqual([]);
+      expect(Number((await q(sql`SELECT fresh_issue FROM ipo_details WHERE ipo_id = ${B}::uuid`))[0].fresh_issue)).toBe(900000);
+    });
+  });
 });
