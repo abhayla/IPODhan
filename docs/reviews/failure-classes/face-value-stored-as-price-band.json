@@ -1,0 +1,12 @@
+{
+  "class_id": "a face value stored as the price band (floor = cap = face value) on a closed or listed IPO",
+  "feature": "scraper/scripts/repair-face-value-band-chittorgarh.ts (the repair) and the floor check d_band_equals_face_value; the writer was an ingestion path of Aug-Sep 2026 (tool header, lane C item 2 slice 6), with no live writer evidenced since",
+  "symptom": "Stanbik Agro (prod, LISTED 2025-12-19) shows band 1000/1000 and face value 1000 (Chittorgarh: fixed price 30, face value 10); maruti-interior-products-ltd shows band 10/10 with lot 1000. Prod measured 14 Dec 2026: 2 members of 401 rows, staging 0 of 441 (the repair was applied on staging in September, never on prod).",
+  "first_seen": "2026-09-16 (repair tool written); prod members measured 2026-12-14 by an API scan and provenance run 49307877767.",
+  "fix_prs": "A25b: a manual workflow repair-face-value-band-chittorgarh.yml around the existing tool (the cloud could not reach it), the floor check d_band_equals_face_value, and OD-217 (a lot with no provenance row that breaks the SEBI window is replaced from the page like OD-207). The repair itself is run from a release/prod-* branch after the release.",
+  "detection_check": "d_band_equals_face_value in scripts/audit-detection-floor.mjs (P2 notify per member); scripts/tests/audit-detection-floor.test.mjs. Known gap: a real issue priced exactly at its face value also matches the check and is read by a person; the tool only writes where report 82 names a different price.",
+  "status": "guarded",
+  "spec_ref": [
+    "§1.2"
+  ]
+}

@@ -986,7 +986,7 @@ identities/counts measured here — 453ish provenance rows across 13 fields, 39 
 ```bash
 node scripts/assert-repair-held.mjs provenance-parent-not-null --cycles 2 --expect-db ipodhan
 node scripts/assert-repair-held.mjs segment-provenance --cycles 2 --expect-db ipodhan
-node scripts/assert-repair-held.mjs face-value-band-chittorgarh --cycles 2 --expect-db ipodhan
+node scripts/assert-repair-held.mjs scripts/lib/repair-invariants/face-value-band.mjs --cycles 2 --expect-db ipodhan
 ```
 
 ## 14. Staging windows and the manual button (owner standing rule 2026-09-16, "staging deploys in windows, not per merge")

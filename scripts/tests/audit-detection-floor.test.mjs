@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2951,6 +2951,17 @@ test('d_closed_without_close_date: CLOSED with no close date fails; a dated, ope
   assert.equal(checkClosedWithoutCloseDate({ ...base, closeDate: '2026-11-20' }), null);
   assert.equal(checkClosedWithoutCloseDate({ ...base, status: 'OPEN' }), null);
   assert.equal(checkClosedWithoutCloseDate({ ...base, status: 'LISTED' }), null);
+});
+
+test('d_band_equals_face_value: floor = cap = face value fails; a real price, a band, or a blank passes (A25b)', () => {
+  const base = { priceMin: 1000, priceMax: 1000, faceValue: 1000 };
+  assert.match(checkBandEqualsFaceValue(base), /equals the face value 1000/);
+  assert.match(checkBandEqualsFaceValue({ priceMin: '10', priceMax: 10, faceValue: '10' }), /equals the face value 10/);
+  assert.equal(checkBandEqualsFaceValue({ priceMin: 30, priceMax: 30, faceValue: 10 }), null);
+  assert.equal(checkBandEqualsFaceValue({ priceMin: 100, priceMax: 105, faceValue: 100 }), null);
+  assert.equal(checkBandEqualsFaceValue({ priceMin: null, priceMax: null, faceValue: 10 }), null);
+  assert.equal(checkBandEqualsFaceValue({ priceMin: 10, priceMax: 10, faceValue: null }), null);
+  assert.equal(checkBandEqualsFaceValue(null), null);
 });
 
 test('d_listed_by_aged_rule_only: LISTED with no price and no exchange date fails whatever the close date; price or exchange passes', () => {

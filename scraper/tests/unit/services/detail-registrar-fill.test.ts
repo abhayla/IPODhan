@@ -122,7 +122,7 @@ describe('OD-207 replace a Chittorgarh-written lot that breaks the SEBI window',
   });
   it('keeps every lot that is not provably a Chittorgarh impossible lot', () => {
     expect(decideLotReplace({ ...rep, lotSource: 'BSE' })).toBe('KEEP_OTHER_SOURCE'); // aaa-technologies
-    expect(decideLotReplace({ ...rep, lotSource: null })).toBe('KEEP_OTHER_SOURCE');
+    for (const src of ['NSE', 'DRHP', 'DOC', 'ADMIN', 'MONEYCONTROL']) expect(decideLotReplace({ ...rep, lotSource: src })).toBe('KEEP_OTHER_SOURCE');
     expect(decideLotReplace({ ...rep, storedViolates: false })).toBe('KEEP_IN_WINDOW');
     expect(decideLotReplace({ ...rep, held: true })).toBe('KEEP_HELD');
     expect(decideLotReplace({ ...rep, documentReceipt: true })).toBe('KEEP_DOCUMENT');
@@ -137,10 +137,22 @@ describe('OD-207 replace a Chittorgarh-written lot that breaks the SEBI window',
     expect(decideLotReplace({ ...rep, hasPageId: false })).toBe('NO_PAGE_ID');
     expect(decideLotReplace({ ...rep, duplicatePageId: true })).toBe('DUPLICATE_PAGE_ID');
   });
+  it('OD-217: a lot with no provenance row is replaced like a Chittorgarh lot, unless the band is a mis-filed face value', () => {
+    expect(decideLotReplace({ ...rep, lotSource: null })).toBe('REPLACE'); // Stanbik once its band is 30: 100 x 30 = 3,000 -> page 4000 x 30 = 120,000
+    expect(decideLotReplace({ ...rep, lotSource: null, held: true })).toBe('KEEP_HELD');
+    expect(decideLotReplace({ ...rep, lotSource: null, documentReceipt: true })).toBe('KEEP_DOCUMENT');
+    expect(decideLotReplace({ ...rep, lotSource: null, pageViolates: true })).toBe('STILL_OUT_OF_WINDOW');
+    expect(decideLotReplace({ ...rep, lotSource: null, page: null })).toBe('PAGE_NO_LOT');
+    // Stanbik today: cap 1000 = face value 1000, so 100 x 1000 says nothing about the lot; the band repair runs first.
+    expect(decideLotReplace({ ...rep, lotSource: null, capIsFaceValue: true })).toBe('KEEP_BAND_UNSETTLED');
+    expect(decideLotReplace({ ...rep, capIsFaceValue: true })).toBe('KEEP_BAND_UNSETTLED');
+  });
   it('reads a page only for a row that could be replaced', () => {
     const { page: _p, pageViolates: _v, ...pre } = rep;
     expect(isLotReplaceCandidate(pre)).toBe(true);
     expect(isLotReplaceCandidate({ ...pre, lotSource: 'BSE' })).toBe(false);
+    expect(isLotReplaceCandidate({ ...pre, lotSource: null })).toBe(true);
+    expect(isLotReplaceCandidate({ ...pre, lotSource: null, capIsFaceValue: true })).toBe(false);
     expect(isLotReplaceCandidate({ ...pre, storedViolates: false })).toBe(false);
   });
 });

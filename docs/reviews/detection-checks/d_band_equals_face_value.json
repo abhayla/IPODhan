@@ -1,0 +1,9 @@
+{
+  "id": "d_band_equals_face_value",
+  "findingClass": "a face value stored as the price band: floor, cap and face value are one number, which is never an offer price (A25b; repair-face-value-band-chittorgarh.ts)",
+  "round7Findings": [],
+  "failThreshold": "any visible IPO row whose price_range_min = price_range_max = face_value",
+  "severity": "P2",
+  "unverifiableWhen": "never \\u2014 always runs against the ipos table",
+  "section": "checks"
+}
