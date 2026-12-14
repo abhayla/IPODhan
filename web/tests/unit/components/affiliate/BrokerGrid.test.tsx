@@ -34,18 +34,9 @@ describe('BrokerGrid', () => {
     expect(link).toHaveAttribute('rel', expect.stringContaining('sponsored'));
   });
 
-  it('shows the Zerodha-AP disclosure verbatim', () => {
+  it('leaves the Zerodha-AP disclosure to the site footer', () => {
     render(<BrokerGrid brokers={[ZERODHA]} />);
-
-    expect(
-      screen.getByText(/SEBI Registration no\.: INZ000031633/)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/AP2516003693/)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Investments in securities market are subject to market risks/)
-    ).toBeInTheDocument();
+    expect(screen.queryByTestId('zerodha-ap-disclosure')).toBeNull();
   });
 
   it('never renders invented claims', () => {

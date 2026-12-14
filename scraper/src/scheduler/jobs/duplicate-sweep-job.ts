@@ -69,7 +69,7 @@ async function realChildValue(ipoId: string): Promise<number> {
 
 /**
  * Child rows per IPO (subscriptions, GMP-era rows). Returns null when a table could not be read, so
- * the plan HOLDs every pair instead of guessing (OD-207: a merge never takes data off the page).
+ * the plan HOLDs every pair instead of guessing (OD-209: a merge never takes data off the page).
  */
 async function readChildCounts(ids: string[]): Promise<Map<string, number> | null> {
   const out = new Map<string, number>(ids.map((id) => [id, 0]));

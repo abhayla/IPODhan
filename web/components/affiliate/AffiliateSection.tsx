@@ -15,7 +15,6 @@
 
 import { BrokerButton } from './BrokerButton';
 import { affiliateConfig } from '@/lib/config/affiliate-links';
-import { ZerodhaApDisclosure } from '@/components/compliance/ZerodhaApDisclosure';
 
 interface AffiliateSectionProps {
   ipoId: string;
@@ -52,7 +51,6 @@ export function AffiliateSection({ ipoId }: AffiliateSectionProps) {
         <p className="text-xs text-muted-foreground">
           {affiliateConfig.disclaimer.shortText}
         </p>
-        <ZerodhaApDisclosure align="left" />
       </div>
     </div>
   );

@@ -10,11 +10,11 @@
  *     refusal as checkMergeEligibility, duplicate-ipo-merge.ts).
  *  C00. a survivor tie (equal completeness AND equal child data) is a HOLD: no clear survivor.
  *  C0. the row that would be dropped must hold no child data (subscriptions, GMP-era rows), and the
- *     child count must have been read: otherwise HOLD (OD-207, nothing is taken off the page).
+ *     child count must have been read: otherwise HOLD (OD-209, nothing is taken off the page).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
  *     overrides a size, so it never writes an ADMIN value (the merge is refused by
  *     checkMergeEligibility and that refusal is reported, not forced).
- * Symbol and BSE scrip code are NOT merge keys here (symbols are reused across companies; OD-207).
+ * Symbol and BSE scrip code are NOT merge keys here (symbols are reused across companies; OD-209).
  * Close and listing dates, offering-type and identifier disagreements are checked again by
  * mergeDuplicateInto itself, which is the final gate for every MERGE verdict.
  */
@@ -59,7 +59,7 @@ export interface TwinPlan {
 
 const ENDED_STATUSES = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 const SIZE_TOLERANCE = 0.01;
-/** A placeholder ('NA', blank, '-') must never group unrelated rows (OD-207). */
+/** A placeholder ('NA', blank, '-') must never group unrelated rows (OD-209). */
 const CIN_SHAPE = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
 const ISIN_SHAPE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
 
@@ -111,14 +111,14 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
     };
   }
   if (childValue !== null && completenessOf(keep) === completenessOf(drop) && (childValue.get(keep.id) ?? 0) === (childValue.get(drop.id) ?? 0)) {
-    return { verdict: 'HOLD', reason: `no clear survivor: ${keep.slug} and ${drop.slug} are equally complete and hold equal child data (OD-207, owner decision 14 Dec 2026)` };
+    return { verdict: 'HOLD', reason: `no clear survivor: ${keep.slug} and ${drop.slug} are equally complete and hold equal child data (OD-209, owner decision 14 Dec 2026)` };
   }
   if (childValue === null || !childValue.has(drop.id)) {
-    return { verdict: 'HOLD', reason: `child data of ${drop.slug} was not read, so nothing is merged (OD-207)` };
+    return { verdict: 'HOLD', reason: `child data of ${drop.slug} was not read, so nothing is merged (OD-209)` };
   }
   const dropChildren = childValue.get(drop.id) ?? 0;
   if (dropChildren > 0) {
-    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-207)` };
+    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-209)` };
   }
   return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, dropped row has no child data' };
 }

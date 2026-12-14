@@ -22,7 +22,7 @@ export interface TwinMergeRepo {
  * deleting the dropped row's details or demand graph takes them off the page (P-5 review). ipo_scores is
  * derived and recomputed for the survivor, but readers do see it. Any OTHER table the
  * dry run lists under toDelete with a count above 0 (subscriptions, listing_performance, financial_data,
- * documents ...) makes the pair a HOLD: a merge never takes reader-facing data off the page (OD-207).
+ * documents ...) makes the pair a HOLD: a merge never takes reader-facing data off the page (OD-209).
  * Fail closed: an unknown table holds the pair.
  */
 export const SAFE_TO_DELETE_TABLES: ReadonlySet<string> = new Set([

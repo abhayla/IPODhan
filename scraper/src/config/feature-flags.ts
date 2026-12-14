@@ -132,7 +132,7 @@ export const FEATURE_FLAGS = {
 
   /**
    * OD-201 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED SME
-   * rows from the row's own Chittorgarh detail page (fill only, never replaces; defers to any document receipt,
+   * rows from the row's own Chittorgarh detail page (fills a blank; OD-209 also REPLACES a stored lot that Chittorgarh itself wrote when it breaks the SEBI window and the page lot passes it; defers to any document receipt,
    * refuses a lot that fails the lot-economics window against the final band). Same slot-aware default: ON for
    * staging, OFF for production until the owner sets `ENABLE_DETAIL_LOT_FILL=true` on the server.
    */
@@ -309,7 +309,7 @@ export const FEATURE_FLAGS = {
    * The `dryRun: false` apply path was removed from this job (#1003); an
    * actual merge now only ever happens through `mergeDuplicateInto` (the
    * logged, reversible merge tool, OD-92). The one exception is the identity-twin
-   * step (shared CIN or ISIN, OD-207), gated by ENABLE_IDENTITY_TWIN_MERGE below.
+   * step (shared CIN or ISIN, OD-209), gated by ENABLE_IDENTITY_TWIN_MERGE below.
    * Default: false
    */
   ENABLE_DUPLICATE_SWEEP_JOB: process.env.ENABLE_DUPLICATE_SWEEP_JOB === 'true',

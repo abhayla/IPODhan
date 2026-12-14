@@ -278,6 +278,14 @@ function coverHasWord(coverWords: ReadonlySet<string>, word: string): boolean {
 }
 
 /**
+ * False when `coverNamesCompany` refuses to judge this name (it folds to under 6 letters, so the
+ * check answers TRUE for any cover). A caller that needs a positive answer must test this first.
+ */
+export function coverNameJudgeable(companyName: string): boolean {
+  return coverNameWords(companyName, true).join('').length >= MIN_FOLDED_NAME_LENGTH;
+}
+
+/**
  * Matrix §3 step 4 (OD-177 as amended by OD-196) - does the cover print this company's name?
  *
  * ALL of the name, not most of it. It was a 60% token overlap, so a cover naming a near-twin
@@ -294,7 +302,7 @@ function coverHasWord(coverWords: ReadonlySet<string>, word: string): boolean {
 export function coverNamesCompany(coverText: string, companyName: string): boolean {
   const words = coverNameWords(companyName, true);
   const wanted = words.join('');
-  if (wanted.length < MIN_FOLDED_NAME_LENGTH) return true;
+  if (!coverNameJudgeable(companyName)) return true;
   const cover = coverNameWords(coverText, true);
   if (cover.join('').includes(wanted)) return true;
   const coverWords = new Set(cover);

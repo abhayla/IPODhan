@@ -211,7 +211,7 @@ describe('E-A36g review findings', () => {
   });
 });
 
-describe('OD-207 child data and key shape', () => {
+describe('OD-209 child data and key shape', () => {
   const pair = () => [row({ id: 'a', lotSize: 1 }), row({ id: 'b' })];
   it('HOLDs when the dropped row has subscriptions (never takes data off the page)', () => {
     const p = plan(pair(), new Map([['a', 0], ['b', 3]]));
@@ -248,7 +248,7 @@ describe('OD-207 child data and key shape', () => {
   });
 });
 
-describe('OD-207 survivor tie and reader-facing deletes', () => {
+describe('OD-209 survivor tie and reader-facing deletes', () => {
   it('a survivor tie (equal completeness and equal child data) is a HOLD, never a merge', () => {
     const p = plan([row({ id: 'a' }), row({ id: 'b' })]);
     expect(p.pairs[0].verdict).toBe('HOLD');

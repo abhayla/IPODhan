@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { extractLotSizeFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
-import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml } from '../../../src/services/detail-registrar-fill';
+import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml, decideLotReplace, isLotReplaceCandidate } from '../../../src/services/detail-registrar-fill';
 
 const base = { stored: null, held: false, otherSourceTracked: false, hasPageId: true, duplicatePageId: false } as const;
 
@@ -110,5 +110,37 @@ describe('OD-201 anchored extractor on captured live pages', () => {
     const expected = extractLotSizeFromDetailHtml(html);
     expect(expected).toBeGreaterThan(1);
     expect(lotSizeFromDetailHtml(html)).toBe(expected);
+  });
+});
+
+describe('OD-207 replace a Chittorgarh-written lot that breaks the SEBI window', () => {
+  const rep = { stored: 100, storedViolates: true, held: false, lotSource: 'CHITTORGARH', documentReceipt: false, hasPageId: true, duplicatePageId: false, page: 240, pageViolates: false } as const;
+  it('replaces when the page lot passes the window (real narmadesh, stallion and om-power cases)', () => {
+    expect(decideLotReplace(rep)).toBe('REPLACE'); // narmadesh SME 100 x 515 = 51,500 -> page 240 x 515 = 123,600
+    expect(decideLotReplace({ ...rep, stored: 4000, page: 165 })).toBe('REPLACE'); // stallion MAINBOARD 4000 x 90 -> 165 x 90 = 14,850
+    expect(decideLotReplace({ ...rep, stored: 100, page: 85 })).toBe('REPLACE'); // om-power MAINBOARD 100 x 175 -> 85 x 175 = 14,875
+  });
+  it('keeps every lot that is not provably a Chittorgarh impossible lot', () => {
+    expect(decideLotReplace({ ...rep, lotSource: 'BSE' })).toBe('KEEP_OTHER_SOURCE'); // aaa-technologies
+    expect(decideLotReplace({ ...rep, lotSource: null })).toBe('KEEP_OTHER_SOURCE');
+    expect(decideLotReplace({ ...rep, storedViolates: false })).toBe('KEEP_IN_WINDOW');
+    expect(decideLotReplace({ ...rep, held: true })).toBe('KEEP_HELD');
+    expect(decideLotReplace({ ...rep, documentReceipt: true })).toBe('KEEP_DOCUMENT');
+    expect(decideLotReplace({ ...rep, stored: null })).toBe('NOT_STORED');
+  });
+  it('keeps the stored lot when the page cannot confirm a better one', () => {
+    expect(decideLotReplace({ ...rep, pageViolates: true })).toBe('STILL_OUT_OF_WINDOW');
+    expect(decideLotReplace({ ...rep, page: null })).toBe('PAGE_NO_LOT');
+    expect(decideLotReplace({ ...rep, page: undefined })).toBe('PAGE_NO_LOT');
+    expect(decideLotReplace({ ...rep, page: 'FETCH_FAILED' })).toBe('FETCH_FAILED');
+    expect(decideLotReplace({ ...rep, page: 100 })).toBe('PAGE_SAME');
+    expect(decideLotReplace({ ...rep, hasPageId: false })).toBe('NO_PAGE_ID');
+    expect(decideLotReplace({ ...rep, duplicatePageId: true })).toBe('DUPLICATE_PAGE_ID');
+  });
+  it('reads a page only for a row that could be replaced', () => {
+    const { page: _p, pageViolates: _v, ...pre } = rep;
+    expect(isLotReplaceCandidate(pre)).toBe(true);
+    expect(isLotReplaceCandidate({ ...pre, lotSource: 'BSE' })).toBe(false);
+    expect(isLotReplaceCandidate({ ...pre, storedViolates: false })).toBe(false);
   });
 });
