@@ -26,6 +26,7 @@ import {
 } from './timetable-dates-report82-catch-up.js';
 
 import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
+import { requireSkipSlugs } from './unsafe-link-slugs.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -87,6 +88,8 @@ export interface DatesPassDeps {
    * check called LINK_NAME_MISMATCH, LINK_PAGE_SHARED or NAME_UNCHECKABLE: a page that may not be the row's own never fills a blank.
    */
   blankFill?: { skipSlugs: ReadonlySet<string> };
+  /** E1674: rows whose stored link failed the link check; no date is read or written for them (blank fill or replacement). Required: a missing set throws. */
+  skipSlugs: ReadonlySet<string>;
   onlyIpoIds?: ReadonlySet<string>;
   onDecision?: (row: DatesPassRow, d: DateDecision) => void;
   onError?: (row: DatesPassRow, error: unknown) => void;
@@ -209,6 +212,7 @@ class HeldSincePlan extends Error {}
 
 /** The whole pass: decide every CLOSED or LISTED row against the list, then (when `apply`) write. */
 export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesPassResult> {
+  const skipSlugs = requireSkipSlugs(deps.skipSlugs, 'dates pass');
   const windows = collectWindowsByPageId(deps.records);
   if (windows.size === 0) throw new Error('report 82 gave no usable row; refusing to judge any IPO against an empty list');
   // Page ids are counted over EVERY stored row, so a duplicate outside the class or the scope still blocks.
@@ -223,6 +227,7 @@ export async function runTimetableDatesPass(deps: DatesPassDeps): Promise<DatesP
   const readAt = new Date().toISOString();
   const out: DatesPassResult = { pages: windows.size, rows: rows.length, counts: {}, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [], changes: [] };
   for (const row of rows) {
+    if (skipSlugs.has(row.slug)) { out.counts.SKIPPED_UNSAFE_LINK = (out.counts.SKIPPED_UNSAFE_LINK ?? 0) + 1; continue; }
     const pageId = pageIdOf(row.verifierUrl);
     const reference = pageId ? windows.get(pageId) : undefined;
     const decisions = decideRowDates(row, reference, !!pageId && (pageIdCount.get(pageId) ?? 0) > 1, deps.today, deps.replaceRetiredWebsite, deps.recorrect, deps.replaceStaleOrUnsourced, deps.blankFill);

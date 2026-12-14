@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -21,7 +21,13 @@ vi.mock('../../../src/services/price-band-pass.js', () => ({ runPriceBandPass: (
 const registrarFill = vi.fn();
 vi.mock('../../../src/services/detail-registrar-fill.js', () => ({ runRegistrarFillPass: (...a: unknown[]) => registrarFill(...a) }));
 
-import { runClosedRowReconcile } from '../../../src/scheduler/closed-row-reconcile';
+let forceEmptyUnsafeSet = false;
+vi.mock('../../../src/services/unsafe-link-slugs.js', async (importActual) => {
+  const actual = await importActual<typeof import('../../../src/services/unsafe-link-slugs.js')>();
+  return { ...actual, unsafeLinkSlugs: (c: Parameters<typeof actual.unsafeLinkSlugs>[0]) => (forceEmptyUnsafeSet ? new Set<string>() : actual.unsafeLinkSlugs(c)) };
+});
+
+import { runClosedRowReconcile, LINK_GUARDED_PASSES } from '../../../src/scheduler/closed-row-reconcile';
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 const records = Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="/ipo/x-ipo/${i}/">X ${i} IPO</a>` }));
@@ -75,7 +81,7 @@ describe('OD-187 closed-row reconcile, dates step (OD-183, OD-188)', () => {
     // OD-198 is the one-time tool's rule; the daily job never switches it on.
     expect(dates.mock.calls[0][0].replaceStaleOrUnsourced).toBeUndefined();
     expect(r).toMatchObject({ success: true, dates: { written: 1, writtenSlugs: ['a-ltd'] } });
-    expect(logger.info.mock.calls[1]).toEqual([expect.objectContaining({ writtenSlugs: ['a-ltd'], rows: 9 }), 'Closed-row reconcile: dates pass complete']);
+    expect(logger.info.mock.calls.find((c) => c[1] === 'Closed-row reconcile: dates pass complete')).toEqual([expect.objectContaining({ writtenSlugs: ['a-ltd'], rows: 9 }), 'Closed-row reconcile: dates pass complete']);
   });
 
   it('a failed date write fails the step and names the rows', async () => {
@@ -239,6 +245,68 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     await runClosedRowReconcile(deps());
     const skip = dates.mock.calls[dates.mock.calls.length - 1][0].blankFill.skipSlugs as Set<string>;
     expect([...skip].sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  describe('E1674: no step writes from a page whose link failed the check', () => {
+    const mk = (slug: string, verdict: string) => ({ row: { slug }, verdict, reason: 'x', page: { pageId: '9' } });
+    const checks = () => [mk('a', 'LINK_NAME_MISMATCH'), mk('b', 'LINK_PAGE_SHARED'), mk('c', 'NAME_UNCHECKABLE'), mk('d', 'LINK_OK'), mk('e', 'LINK_RENAMED'), mk('f', 'PAGE_NOT_IN_LIST')];
+    const setup = () => { pass.mockResolvedValue(linkResult({ linkedChecks: checks() })); dates.mockResolvedValue(datesResult({ writtenSlugs: [] })); sized.mockResolvedValue(sizeResult({ writtenSlugs: [] })); banded.mockResolvedValue(bandResult({ writtenSlugs: [] })); registrarFill.mockResolvedValue(registrarResult({ writtenSlugs: [] })); };
+    beforeEach(() => { forceEmptyUnsafeSet = false; logger.info.mockClear(); });
+    afterEach(() => { sized.mockResolvedValue(sizeResult()); banded.mockResolvedValue(bandResult()); registrarFill.mockResolvedValue(registrarResult()); dates.mockResolvedValue(datesResult()); });
+
+    it('gives the SAME set of three unsafe slugs to the dates, issue size, price band and registrar steps', async () => {
+      setup();
+      await runClosedRowReconcile(deps());
+      const sets = [dates, sized, banded, registrarFill].map((m) => m.mock.calls[m.mock.calls.length - 1][0].skipSlugs as Set<string>);
+      for (const set of sets) expect([...set].sort()).toEqual(['a', 'b', 'c']);
+      expect(new Set(sets).size).toBe(1);
+      expect(LINK_GUARDED_PASSES).toEqual(['dates', 'issueSize', 'priceBand', 'registrar']);
+    });
+
+    it('prints all six verdict counts and the skipped slugs in one log line', async () => {
+      setup();
+      await runClosedRowReconcile(deps());
+      const line = logger.info.mock.calls.find((c) => c[1] === 'Closed-row reconcile: stored page link verdicts');
+      expect(line?.[0]).toMatchObject({ verdictCounts: { LINK_OK: 1, LINK_RENAMED: 1, LINK_NAME_MISMATCH: 1, LINK_PAGE_SHARED: 1, NAME_UNCHECKABLE: 1, PAGE_NOT_IN_LIST: 1 }, unsafeLinkSkipped: 3 });
+    });
+
+    it('names a NAME_UNCHECKABLE row for review like the other two unsafe verdicts', async () => {
+      setup();
+      const r = await runClosedRowReconcile(deps());
+      expect(r.review).toEqual(expect.arrayContaining(['a:pageLink:LINK_NAME_MISMATCH:page-9', 'b:pageLink:LINK_PAGE_SHARED:page-9', 'c:pageLink:NAME_UNCHECKABLE:page-9']));
+    });
+
+    it.each([['dates', 'a'], ['issueSize', 'b'], ['priceBand', 'c'], ['registrar', 'a']])('a write by the %s step on an unsafe slug fails the run and is announced on its own alert', async (stepName, slug) => {
+      setup();
+      const mocks = { dates, issueSize: sized, priceBand: banded, registrar: registrarFill } as const;
+      const results = { dates: datesResult, issueSize: sizeResult, priceBand: bandResult, registrar: registrarResult } as const;
+      (mocks[stepName as keyof typeof mocks] as ReturnType<typeof vi.fn>).mockResolvedValue((results[stepName as keyof typeof results] as (o: object) => object)({ writtenSlugs: [slug] }));
+      const notify = vi.fn();
+      const r = await runClosedRowReconcile(deps({ notifyReview: notify }));
+      expect(r.success).toBe(false);
+      expect(r.errors.join(' ')).toContain(`${stepName} wrote ${slug}`);
+      const unsafeCall = notify.mock.calls.find((c) => String(c[2]).startsWith('closed-row-reconcile-unsafe-link:'));
+      expect(unsafeCall?.[1]).toContain(`${slug}:${stepName}:UNSAFE_LINK_WRITE`);
+    });
+
+    it('fails closed when the set builder disagrees with the verdict counts: every linked row is skipped and the owner is told', async () => {
+      setup();
+      forceEmptyUnsafeSet = true;
+      const notify = vi.fn();
+      const r = await runClosedRowReconcile(deps({ notifyReview: notify }));
+      const skip = dates.mock.calls[dates.mock.calls.length - 1][0].skipSlugs as Set<string>;
+      expect([...skip].sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+      expect(r.success).toBe(false);
+      expect(r.errors.join(' ')).toContain('unsafe-link set has 0 rows but the verdict counts give 3');
+      expect(notify.mock.calls.find((c) => String(c[2]).startsWith('closed-row-reconcile-unsafe-link:'))?.[1]).toContain('UNSAFE_SET_SIZE_MISMATCH');
+    });
+
+    it('a clean run sends no unsafe-link alert', async () => {
+      setup();
+      const notify = vi.fn();
+      await runClosedRowReconcile(deps({ notifyReview: notify }));
+      expect(notify.mock.calls.some((c) => String(c[2]).startsWith('closed-row-reconcile-unsafe-link:'))).toBe(false);
+    });
   });
 
   it('OD-203: a blank the fill refused (admin-cleared, held, credible witness) is named for review; a stored date is not', async () => {

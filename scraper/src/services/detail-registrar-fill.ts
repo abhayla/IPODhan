@@ -25,6 +25,7 @@ import { extractRegistrarFromDetailHtml } from '../scrapers/chittorgarh-detail-f
 import { sanitizeRegistrar } from '../utils/validators.js';
 import { lotEconomicsViolation } from '../utils/data-validation.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
+import { requireSkipSlugs } from './unsafe-link-slugs.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -141,6 +142,8 @@ export interface RegistrarFillDeps {
   caller: string;
   /** Flag `ENABLE_DETAIL_LOT_FILL`: when set, a blank lot size is filled too. Off: registrar only. */
   fillLotSize?: boolean;
+  /** E1674: rows whose stored link failed the link check are not read or written. Required: a missing set throws. */
+  skipSlugs: ReadonlySet<string>;
   fetchDetailHtml: (url: string) => Promise<string>;
   pageGapMs?: number;
   onDecision?: (row: RegistrarFillRow, field: 'registrar' | 'lotSize', verdict: RegistrarVerdict | LotVerdict, value: string | number | null) => void;
@@ -237,6 +240,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** The whole pass: every CLOSED or LISTED row with a blank registrar (or lot, when on), the page read once for the writable ones. */
 export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<RegistrarFillResult> {
+  const skipSlugs = requireSkipSlugs(deps.skipSlugs, 'registrar pass');
   const pageIdCount = new Map<string, number>();
   for (const r of rowsOf<{ verifierUrl: string | null }>(await deps.db.execute(sql`SELECT verifier_url AS "verifierUrl" FROM ipos WHERE verifier_url IS NOT NULL`))) {
     const id = chittorgarhPageIdOf(r.verifierUrl);
@@ -259,6 +263,7 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
   };
   let consecutiveFailures = 0;
   for (const row of ordered) {
+    if (skipSlugs.has(row.slug)) { out.counts.SKIPPED_UNSAFE_LINK = (out.counts.SKIPPED_UNSAFE_LINK ?? 0) + 1; continue; }
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const duplicate = !!pageId && (pageIdCount.get(pageId) ?? 0) > 1;
     const wantsRegistrar = isRegistrarCandidate(registrarInput(row, duplicate, undefined));

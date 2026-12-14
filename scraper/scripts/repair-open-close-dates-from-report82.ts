@@ -23,6 +23,7 @@ import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/share
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadUnsafeLinkSlugs } from '../src/services/unsafe-link-slugs-loader.js';
 import logger from '../src/utils/logger.js';
 import { REPORT82_CONFIDENCE } from '../src/services/chittorgarh-issue-type-fill.js';
 import {
@@ -80,7 +81,7 @@ const writeProvenance: DatesProvenanceWriter = async (tx, p) => {
 
 const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** One row through the shared write (integration tests drive this directly). */
+/** One row through the shared write (integration tests drive this directly). It does NOT check the link (E1674): only `runTimetableDatesPass` skips unsafe-link rows. */
 export async function applyRow(
   row: DatesPassRow, reference: ReferenceWindow, pageId: string, redis: unknown, readAt: string, today: string, replaceRetiredWebsite: boolean, replaceStaleOrUnsourced = false
 ): Promise<RepairLedgerFieldChange[] | null> {
@@ -124,6 +125,8 @@ async function main(): Promise<number> {
     replaceStaleOrUnsourced,
     caller: TOOL,
     writeProvenance,
+    // E1674: from ALL stored rows, never from --ipo, so a page shared with a row outside the scope is still seen.
+    skipSlugs: await loadUnsafeLinkSlugs(db as never, records),
     onlyIpoIds: new Set(ipoScope.ipoIds),
     onDecision: (row, d) => {
       if (d.verdict === 'NOOP_SAME' || d.verdict === 'NO_PAGE_ID') return;

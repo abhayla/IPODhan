@@ -29,7 +29,7 @@ const band = async () => Object.fromEntries((await q(sql`SELECT slug, price_rang
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od184-%'`);
 const fetched: string[] = [];
 const run = (over = {}) => runPriceBandPass({
-  db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, pageGapMs: 0,
+  db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, pageGapMs: 0, skipSlugs: new Set<string>(),
   fetchDetailHtml: async (url: string) => { fetched.push(url); return pageFor(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
 });
 
@@ -49,6 +49,15 @@ describe.skipIf(!process.env.DATABASE_URL)('daily price band pass (OD-187) on re
     }
   });
   afterAll(async () => { await cleanup(); await cleanupTestDb(); });
+
+  it('E1674: a row in the unsafe-link set is not read or written; a missing set throws', async () => {
+    fetched.length = 0;
+    const r = await run({ skipSlugs: new Set(Object.keys(FIXTURES)) });
+    expect(r.written).toBe(0);
+    expect(fetched).toEqual([]);
+    expect((await band())['od184-own']).toEqual([100, 100]);
+    await expect(run({ skipSlugs: undefined })).rejects.toThrow(/skipSlugs is required/);
+  });
 
   it('dry run writes nothing', async () => {
     const r = await run({ apply: false });

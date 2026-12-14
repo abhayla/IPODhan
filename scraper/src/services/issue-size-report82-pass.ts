@@ -20,6 +20,7 @@ import { HeldByAdminError, assertNotHeld } from '@ipodhan/shared/services/field-
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import logger from '../utils/logger.js';
 import { REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
+import { requireSkipSlugs } from './unsafe-link-slugs.js';
 import {
   CATCH_UP_TOOL, REPORT82_TOTAL_COL, T452_REPAIR_NOTE_PREFIX, chittorgarhPageIdOf, collectIssueTotalsByPageId, decideIssueSizeCatchUp,
   type CatchUpVerdict,
@@ -47,6 +48,8 @@ export interface IssueSizePassDeps {
   caller: string;
   /** Also correct IPOs listed under 30 days ago (flag `ENABLE_LISTED_RECORRECT`); CLOSED rows are always in. */
   includeListed: boolean;
+  /** E1674: rows whose stored link failed the link check are not judged or written. Required: a missing set throws. */
+  skipSlugs: ReadonlySet<string>;
   onDecision?: (row: IssueSizePassRow, d: { verdict: CatchUpVerdict; reason: string }, reference: unknown) => void;
   onError?: (row: IssueSizePassRow, error: unknown) => void;
 }
@@ -119,6 +122,7 @@ async function applyRow(deps: IssueSizePassDeps, row: IssueSizePassRow, referenc
 
 /** The whole pass: decide every in-window row against the list, then (when `apply`) write. */
 export async function runIssueSizePass(deps: IssueSizePassDeps): Promise<IssueSizePassResult> {
+  const skipSlugs = requireSkipSlugs(deps.skipSlugs, 'issue size pass');
   const totals = collectIssueTotalsByPageId(deps.records);
   if (totals.size === 0) throw new Error('report 82 gave no usable total; refusing to judge any row against an empty list');
   const pageIdCount = new Map<string, number>();
@@ -131,6 +135,7 @@ export async function runIssueSizePass(deps: IssueSizePassDeps): Promise<IssueSi
   const readAt = new Date().toISOString();
   const out: IssueSizePassResult = { rows: rows.length, counts: {}, written: 0, writtenSlugs: [], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [] };
   for (const row of rows) {
+    if (skipSlugs.has(row.slug)) { out.counts.SKIPPED_UNSAFE_LINK = (out.counts.SKIPPED_UNSAFE_LINK ?? 0) + 1; continue; }
     const pageId = chittorgarhPageIdOf(row.verifierUrl);
     const reference = pageId ? totals.get(pageId) : undefined;
     const d = decideIssueSizeCatchUp({
