@@ -21,7 +21,7 @@ export const LISTING_PRICE_MIN_SAMPLE = 5;
  * @param {Array<{slug?: string, listingDate?: string|null, listingClose?: number|string|null}>} rows
  * @param {Date} now
  */
-export function listingPriceCoverage(rows, now) {
+export function listingPriceWindow(rows, now) {
   const dayMs = 86_400_000;
   const inWindow = [];
   for (const r of Array.isArray(rows) ? rows : []) {
@@ -31,7 +31,23 @@ export function listingPriceCoverage(rows, now) {
     if (age < LISTING_PRICE_GRACE_DAYS || age > LISTING_PRICE_WINDOW_DAYS) continue;
     inWindow.push(r);
   }
-  const blank = inWindow.filter((r) => !(Number(r.listingClose) > 0));
+  return { inWindow, blank: inWindow.filter((r) => !(Number(r.listingClose) > 0)) };
+}
+
+/**
+ * B22: the blank rows by identity, for the 400-day comparison (report 82 carries no listing price,
+ * so this is a site-side invariant, named per slug so a baseline diff reads NEW / GONE).
+ */
+export function listingPriceBlankRows(rows, now) {
+  return listingPriceWindow(rows, now).blank.map((r) => ({
+    check: 'listed_without_listing_price',
+    slug: r.slug || '(no slug)',
+    detail: `listing date ${String(r.listingDate).slice(0, 10)}, no listing price`,
+  }));
+}
+
+export function listingPriceCoverage(rows, now) {
+  const { inWindow, blank } = listingPriceWindow(rows, now);
   const share = inWindow.length === 0 ? 0 : blank.length / inWindow.length;
   const enough = inWindow.length >= LISTING_PRICE_MIN_SAMPLE;
   const pass = !enough || share <= LISTING_PRICE_MAX_BLANK_SHARE;
