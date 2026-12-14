@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped]
+        options: [ocr, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, documents]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -58,6 +58,7 @@ jobs:
             fills) PATTERN='issue-type fill|fresh/OFS|Fresh/OFS|report 82|reportRows' ;;
             cover-refusals) PATTERN='wrong_company|cover page does not name' ;;
             consolidation-skipped) PATTERN='IPO consolidation skipped|consolidation skipped' ;;
+            documents) PATTERN='Document FOUND|BSE board|not_on_board|no_symbol|[Dd]ocument discovery' ;;
             reconcile) PATTERN='[Cc]losed-row reconcile|create-missing' ;;
             final-subscription) PATTERN='Final-subscription pass|final:subscription' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
