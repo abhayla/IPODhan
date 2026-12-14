@@ -789,7 +789,7 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
       }
     }
     // OD-210 (amends OD-97(b)): a lone leg read only by OCR that is NOT the whole issue (within the tolerance of every
-    // base we know: an all-fresh or all-OFS issue) is probably a misread (Travelstack: OFS 462.65 Cr against about 152 Cr).
+    // base we know: an all-fresh or all-OFS issue) is probably a misread (Travelstack: OFS 462.65 Cr stored, real 447.66 Cr, F-248).
     // It is held and the pair is refilled from the reference. With no base there is nothing to compare: unchanged.
     const loneIsOcr = freshRupees !== null ? input.ocrLegs?.fresh === true : input.ocrLegs?.ofs === true;
     if (lone !== null && input.holdOcrLoneLeg === true && loneIsOcr) {
