@@ -1134,7 +1134,7 @@ export async function runPreRankChecks(input: PreRankCheckInput, deps: PreRankCh
       };
     }
 
-    if (outcome.status === 'PASS') {
+    if (outcome.status === 'PASS' && ipoId !== 'new') {
       // A later rank finally produced a value this rule accepts — close the
       // open failure rows for this exact field so the unresolved index is a
       // list of things still wrong, not a history of everything ever tried.
