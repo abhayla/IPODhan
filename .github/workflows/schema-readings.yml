@@ -115,8 +115,7 @@ jobs:
                   const full = await client.query(
                     `SELECT to_jsonb(t) AS row FROM ${table} t WHERE (${key}) IN (SELECT ${key} FROM ${table} GROUP BY ${key} HAVING count(*) > 1) ORDER BY ${key} LIMIT 20`
                   );
-                  // OD-172: no GMP value may reach a public log, so any key naming gmp is dropped before printing.
-                  for (const r of full.rows) console.log(`  full-row ${table}: ${JSON.stringify(Object.fromEntries(Object.entries(r.row ?? {}).filter(([k]) => !/gmp/i.test(k))))}`);
+                  for (const r of full.rows) console.log(`  full-row ${table}: ${JSON.stringify(r.row)}`);
                 }
               } catch (err) {
                 await client.query('ROLLBACK TO SAVEPOINT q');

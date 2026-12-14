@@ -126,6 +126,7 @@ jobs:
                 `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, left(r.value, 80) AS value, r.source_text
                    FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                   WHERE d.ipo_id = $1 AND ($2::boolean OR r.table_name IN ('ipos', 'ipo_details'))
+                    AND r.table_name !~* 'gmp' AND r.field_name !~* 'gmp'
                   ORDER BY r.table_name, r.field_name, d.type LIMIT 400`,
                 [id, process.env.TABLES === 'all']
               );
@@ -135,6 +136,7 @@ jobs:
                 `SELECT table_name, field_name, row_key, state, chosen_source, chosen_document_type, attempts,
                         last_attempt_at, next_due_at, reason_code, left(cause, 200) AS cause
                    FROM ipo_field_plan WHERE ipo_id = $1 AND ($2::boolean OR table_name = 'ipos')
+                    AND table_name !~* 'gmp' AND field_name !~* 'gmp'
                   ORDER BY table_name, field_name, row_key LIMIT 400`,
                 [id, process.env.TABLES === 'all']
               );
