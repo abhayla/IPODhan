@@ -33,5 +33,6 @@ jobs:
         run: |
           node -e '
           const H={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",Origin:"https://www.bseindia.com",Referer:"https://www.bseindia.com/",Accept:"application/json"};
-          (async()=>{for(const n of [8118,8115,8116,7922]){try{const r=await fetch("https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO="+n,{headers:H});const t=await r.text();console.log("BSE_DETAIL",n,r.status,t.slice(0,1500));}catch(e){console.log("BSE_DETAIL",n,"ERR",e.message)}await new Promise(r=>setTimeout(r,1000));}})();
+          const keep=["IPO_NO","ScripName","Issue_Period","Post_Issue_Modification","Price_Band","Market_Lot","Issue_Size_No_of_shares","Notes","Remarks","Public_Notices","DY1","DY2","IPO_Market_Timings"];
+          (async()=>{for(const n of [8070,8143,8137]){try{const r=await fetch("https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO="+n,{headers:H});const t=await r.text();let o;try{o=JSON.parse(t)}catch{console.log("BSE_DETAIL",n,r.status,"NOT_JSON",t.slice(0,200));continue}const rows=o.IPONO_0||[];const row=rows[0]||{};const out={};for(const k of keep)out[k]=row[k];console.log("BSE_DETAIL",n,r.status,Object.keys(o).join(","),rows.length,JSON.stringify(out));}catch(e){console.log("BSE_DETAIL",n,"ERR",e.message)}await new Promise(r=>setTimeout(r,1000));}})();
           '
