@@ -180,3 +180,93 @@ describe('OD-189 daily dates follow the list (recorrect)', () => {
     expect(v(base({ recorrect: true, open }))[0]).toBe('KEEP_EXCHANGE');
   });
 });
+
+describe('OD-198 stale pre-extension exchange dates and unsourced dates', () => {
+  const on = (over: Partial<DatesInput>) => input({ replaceStaleOrUnsourced: true, today: '2026-12-14', ...over });
+  const bse = (stored: string, written: string | null, over: Partial<DateFieldInput> = {}) => f(stored, 'BSE', { sourceWrittenDay: written, ...over });
+  const full = (i: DatesInput) => decideDatesCatchUp(i).map((d) => [d.verdict, d.reference, d.rule ?? null]);
+
+  it('replaces dates BSE stated before the issue moved (real: Shree TNB Polymers, stated 24 Sep, 25-29 Sep against 28 Sep-5 Oct)', () => {
+    expect(full(on({
+      reference: { openDate: '2026-09-28', closeDate: '2026-10-05' },
+      open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24'), listingDate: '2026-10-08',
+    }))).toEqual([['WRITE', '2026-09-28', 'OD-198'], ['WRITE', '2026-10-05', 'OD-198']]);
+  });
+
+  it('replaces a close stated on the stored close day itself (real: Antala Industries, 2 Nov against 5 Nov)', () => {
+    expect(full(on({
+      reference: { openDate: '2026-10-29', closeDate: '2026-11-05' },
+      open: bse('2026-10-29', '2026-11-02'), close: bse('2026-11-02', '2026-11-02'), listingDate: '2026-11-11',
+    }))).toEqual([['NOOP_SAME', '2026-10-29', null], ['WRITE', '2026-11-05', 'OD-198']]);
+  });
+
+  it('keeps an exchange date stated after the stored close, one the list moves earlier, one with no write day, and every one when the rule is off', () => {
+    const ref = { openDate: '2026-09-28', closeDate: '2026-10-05' };
+    const row = { reference: ref, listingDate: '2026-10-08' };
+    expect(v(on({ ...row, open: bse('2026-09-25', '2026-09-30'), close: bse('2026-09-29', '2026-09-30') }))).toEqual(['KEEP_EXCHANGE', 'KEEP_EXCHANGE']);
+    expect(v(on({ ...row, open: bse('2026-09-25', null), close: bse('2026-09-29', null) }))).toEqual(['KEEP_EXCHANGE', 'KEEP_EXCHANGE']);
+    // list close earlier than the stored close: not an extension
+    expect(v(on({ reference: { openDate: '2026-09-24', closeDate: '2026-09-28' }, listingDate: '2026-10-08', open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24') }))).toEqual(['KEEP_EXCHANGE', 'KEEP_EXCHANGE']);
+    // close moved later but the list open is earlier than the stored open: only the close is the extension case
+    expect(v(on({ reference: { openDate: '2026-09-24', closeDate: '2026-10-05' }, listingDate: '2026-10-08', open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24') }))).toEqual(['KEEP_EXCHANGE', 'WRITE']);
+    expect(v(input({ ...row, today: '2026-12-14', open: bse('2026-09-25', '2026-09-24'), close: bse('2026-09-29', '2026-09-24') }))).toEqual(['KEEP_EXCHANGE', 'KEEP_EXCHANGE']);
+    expect(v(on({ ...row, open: f('2026-09-25', 'NSE', { sourceWrittenDay: '2026-09-24' }), close: f('2026-09-29', 'NSE', { sourceWrittenDay: '2026-09-24' }) }))).toEqual(['WRITE', 'WRITE']);
+  });
+
+  it('replaces a date with no recorded writer (real: Shipwaves Online 9-11 Dec 2025 against 10-12 Dec)', () => {
+    expect(full(on({
+      reference: { openDate: '2025-12-10', closeDate: '2025-12-12' },
+      open: f('2025-12-09', null), close: f('2025-12-11', null), listingDate: '2025-12-17',
+    }))).toEqual([['WRITE', '2025-12-10', 'OD-198'], ['WRITE', '2025-12-12', 'OD-198']]);
+  });
+
+  it('keeps the row for review when a credible source states another date, and writes when it states the list date', () => {
+    const ref = { openDate: '2026-09-28', closeDate: '2026-10-05' };
+    const row = { reference: ref, listingDate: '2026-10-08', open: f('2026-09-28', 'CHITTORGARH') };
+    const w = (source: string, value: string) => ({ witnesses: [{ source, value }] });
+    expect(v(on({ ...row, close: f('2026-09-29', null, w('NSE', '2026-09-29')) }))).toEqual(['NOOP_SAME', 'KEEP_CREDIBLE_WITNESS']);
+    expect(v(on({ ...row, close: f('2026-09-29', null, w('NSE', '2026-10-05T00:00:00.000Z')) }))).toEqual(['NOOP_SAME', 'WRITE']);
+    // the stale exchange repeating its own stored date is the value being replaced
+    expect(v(on({ ...row, close: bse('2026-09-29', '2026-09-24', w('BSE', '2026-09-29')) }))).toEqual(['NOOP_SAME', 'WRITE']);
+    expect(v(on({ ...row, close: bse('2026-09-29', '2026-09-24', w('DOC', '2026-09-29')) }))).toEqual(['NOOP_SAME', 'KEEP_CREDIBLE_WITNESS']);
+    expect(v(on({ ...row, close: bse('2026-09-29', '2026-09-24', w('BSE', '2026-10-01')) }))).toEqual(['NOOP_SAME', 'KEEP_CREDIBLE_WITNESS']);
+  });
+
+  it('still keeps admin, document, held and frozen values, and every window check still applies', () => {
+    const ref = { openDate: '2026-09-28', closeDate: '2026-10-05' };
+    const row = { reference: ref, listingDate: '2026-10-08', open: f('2026-09-28', 'CHITTORGARH') };
+    expect(v(on({ ...row, close: f('2026-09-29', 'ADMIN') }))[1]).toBe('KEEP_ADMIN');
+    expect(v(on({ ...row, close: f('2026-09-29', 'DRHP') }))[1]).toBe('KEEP_DOCUMENT');
+    expect(v(on({ ...row, close: f('2026-09-29', null, { held: true }) }))[1]).toBe('KEEP_HELD');
+    expect(v(on({ ...row, close: f('2026-08-20', null) }))[1]).toBe('REVIEW_IMPLAUSIBLE');
+    // the close the list states is not before the stored listing date
+    expect(v(on({ ...row, listingDate: '2026-10-05', close: f('2026-09-29', null) }))[1]).toBe('REVIEW_IMPLAUSIBLE');
+  });
+
+  it('keeps an exchange date of an issue that closed once exchanges could refresh their own date (OD-73 live day), whatever the list says', () => {
+    const late = on({
+      today: '2027-01-20', reference: { openDate: '2026-12-14', closeDate: '2026-12-18' }, listingDate: '2026-12-23',
+      open: bse('2026-12-11', '2026-12-10'), close: bse('2026-12-15', '2026-12-10'),
+    });
+    expect(v(late)).toEqual(['KEEP_EXCHANGE', 'KEEP_EXCHANGE']);
+    // the last close day before the live day still qualifies
+    expect(v(on({
+      today: '2027-01-20', reference: { openDate: '2026-12-10', closeDate: '2026-12-15' }, listingDate: '2026-12-18',
+      open: bse('2026-12-10', '2026-12-09'), close: bse('2026-12-12', '2026-12-09'),
+    }))).toEqual(['NOOP_SAME', 'WRITE']);
+  });
+
+  it("keeps an exchange open date when the close being corrected is Chittorgarh's own (not an extension)", () => {
+    expect(v(on({
+      reference: { openDate: '2026-09-28', closeDate: '2026-10-05' }, listingDate: '2026-10-08',
+      open: bse('2026-09-25', '2026-09-24'), close: f('2026-09-29', 'CHITTORGARH'),
+    }))).toEqual(['KEEP_EXCHANGE', 'WRITE']);
+  });
+
+  it('keeps an unsourced date an admin edited, protected or not', () => {
+    expect(v(on({
+      reference: { openDate: '2025-12-10', closeDate: '2025-12-12' }, listingDate: '2025-12-17',
+      open: f('2025-12-09', null, { manuallyEdited: true }), close: f('2025-12-11', null),
+    }))).toEqual(['KEEP_ADMIN', 'WRITE']);
+  });
+});

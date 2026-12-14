@@ -248,3 +248,109 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, daily recorrect (OD-189) o
     expect((await closes())['od189-listed-old']).toBe('2026-08-20');
   });
 });
+
+/**
+ * OD-198 on real Postgres: a date an exchange stated before the close moved later, and a date with no
+ * recorded writer, follow the list when the tool's rule is on; the write day is read from the provenance row itself.
+ */
+describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates (OD-198) on real Postgres', () => {
+  // slug -> [page id, source of both dates (null = no provenance row), provenance written at (UTC)]
+  const ROWS: Record<string, [string, string | null, string | null]> = {
+    'od198-stale': ['948601', 'BSE', '2026-08-16 05:00:00'],
+    // 18:00 UTC on the stored close day is 23:30 IST the same day: still "on or before the close day".
+    'od198-close-day': ['948602', 'BSE', '2026-08-19 18:00:00'],
+    'od198-late': ['948603', 'BSE', '2026-08-25 05:00:00'],
+    'od198-nowriter': ['948604', null, null],
+    'od198-admin': ['948605', 'ADMIN', '2026-08-16 05:00:00'],
+    // 18:30 UTC on the close day is 00:00 IST the next day: after the close day, kept.
+    'od198-midnight': ['948606', 'BSE', '2026-08-19 18:30:00'],
+    // No provenance row, but an admin edit is recorded for both fields (not protected): kept.
+    'od198-edited': ['948607', null, null],
+  };
+  const toolRun = (args: string[]) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od198-')), 'report.json');
+    fs.writeFileSync(file, JSON.stringify(records));
+    const r = spawnSync('npx', ['tsx', 'scripts/repair-open-close-dates-from-report82.ts', '--report-file', file, '--ipo', own.join(','), ...args], {
+      cwd: SCRAPER, env: { ...process.env, REDIS_URL: '' }, encoding: 'utf8', shell: process.platform === 'win32', timeout: 120_000,
+    });
+    return { code: r.status, out: `${r.stdout}\n${r.stderr}` };
+  };
+  const records = Object.values(ROWS).map(([id]) => ({
+    Company: `<a href="https://www.chittorgarh.com/ipo/w-ipo/${id}/">W IPO</a>`,
+    '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null,
+  }));
+  const own: string[] = [];
+  const state = async () => Object.fromEntries((await q(sql`SELECT i.slug, i.open_date::text AS open, i.close_date::text AS close,
+      (SELECT f.source::text || ':' || coalesce(f.previous_source::text, '-') || ':' || coalesce(f.previous_value, '-') || ':' || coalesce(f.data_lineage->>'od', '-')
+         FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'closeDate') AS prov
+    FROM ipos i WHERE i.slug LIKE 'od198-%'`)).map((r) => [r.slug, r]));
+  const drop = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od198-%'`);
+  const pass = async (replaceStaleOrUnsourced: boolean) => {
+    const { runTimetableDatesPass, trackedProvenanceWriter } = await import('../../src/services/timetable-dates-pass');
+    return runTimetableDatesPass({
+      db: db as never, redis: null, records, apply: true, today: '2026-12-14', replaceRetiredWebsite: true, replaceStaleOrUnsourced,
+      caller: 'closed-row-reconcile', writeProvenance: trackedProvenanceWriter('closed-row-reconcile'), onlyIpoIds: new Set(own),
+    });
+  };
+
+  beforeAll(async () => {
+    db = await getTestDb();
+    await drop();
+    for (const [slug, [pageId, source, writtenAt]] of Object.entries(ROWS)) {
+      const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
+        VALUES (${slug}, ${slug}, 'LISTED', 'IPO', '2026-08-17'::date, '2026-08-19'::date, '2026-08-26'::date, ${`https://www.chittorgarh.com/ipo/w-ipo/${pageId}/`}) RETURNING id`);
+      if (source) {
+        for (const field of ['openDate', 'closeDate']) {
+          await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, updated_at)
+            VALUES (${rows[0].id}, 'ipos', ${field}, ${source}::scraper_source, 95, ${writtenAt}::timestamp)`);
+        }
+      }
+      if (slug === 'od198-edited') {
+        await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected, manually_edited_at)
+          VALUES ('ipos', 'openDate', ${rows[0].id}, false, now()), ('ipos', 'closeDate', ${rows[0].id}, false, now())`);
+      }
+      own.push(rows[0].id);
+    }
+  });
+  afterAll(async () => { await drop(); });
+
+  it('the real tool, dry run: the rule is on by default and --keep-stale-or-unsourced switches it off; nothing is written', async () => {
+    const before = await state();
+    const on = toolRun([]);
+    expect(on.code, on.out).toBe(0);
+    for (const line of [
+      'WRITE                od198-stale [LISTED] closeDate stored 2026-08-19 (BSE)', 'WRITE                od198-nowriter [LISTED] closeDate stored 2026-08-19 (no source)',
+      'KEEP_EXCHANGE        od198-late [LISTED] closeDate', 'KEEP_EXCHANGE        od198-midnight [LISTED] closeDate', 'KEEP_ADMIN           od198-edited [LISTED] closeDate', 'KEEP_ADMIN           od198-admin [LISTED] closeDate',
+    ]) expect(on.out).toContain(line);
+    const off = toolRun(['--keep-stale-or-unsourced']);
+    expect(off.code, off.out).toBe(0);
+    expect(off.out).not.toContain('WRITE   ');
+    expect(off.out).toContain('KEEP_UNTRACKED       od198-nowriter [LISTED] closeDate');
+    expect(off.out).toContain('KEEP_EXCHANGE        od198-stale [LISTED] closeDate');
+    expect(await state()).toEqual(before);
+  });
+
+  it('with the rule off nothing is written (OD-183 as it stood)', async () => {
+    const before = await state();
+    expect(await pass(false)).toMatchObject({ written: 0, failed: 0 });
+    expect(await state()).toEqual(before);
+  });
+
+  it('with the rule on, the pre-extension exchange dates and the unsourced dates follow the list; a later exchange statement and an admin date stay', async () => {
+    const before = await state();
+    const r = await pass(true);
+    expect(r).toMatchObject({ written: 3, failed: 0 });
+    expect(r.writtenSlugs.sort()).toEqual(['od198-close-day', 'od198-nowriter', 'od198-stale']);
+    const after = await state();
+    expect(after['od198-stale']).toMatchObject({ open: LIST.open, close: LIST.close, prov: 'CHITTORGARH:BSE:2026-08-19:OD-198' });
+    expect(after['od198-close-day']).toMatchObject({ open: LIST.open, close: LIST.close, prov: 'CHITTORGARH:BSE:2026-08-19:OD-198' });
+    expect(after['od198-nowriter']).toMatchObject({ open: LIST.open, close: LIST.close, prov: 'CHITTORGARH:-:2026-08-19:OD-198' });
+    for (const slug of ['od198-late', 'od198-admin', 'od198-midnight', 'od198-edited']) expect(after[slug]).toEqual(before[slug]);
+  });
+
+  it('a second pass writes nothing', async () => {
+    const before = await state();
+    expect(await pass(true)).toMatchObject({ written: 0, failed: 0 });
+    expect(await state()).toEqual(before);
+  });
+});

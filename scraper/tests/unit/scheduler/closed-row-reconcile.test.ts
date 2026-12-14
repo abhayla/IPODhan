@@ -68,6 +68,8 @@ describe('OD-187 closed-row reconcile, dates step (OD-183, OD-188)', () => {
     const r = await runClosedRowReconcile(deps());
     expect(pass.mock.invocationCallOrder[0]).toBeLessThan(dates.mock.invocationCallOrder[0]);
     expect(dates.mock.calls[0][0]).toMatchObject({ apply: true, records, today: '2026-12-13', replaceRetiredWebsite: true, caller: 'closed-row-reconcile', writeProvenance: 'writer:closed-row-reconcile' });
+    // OD-198 is the one-time tool's rule; the daily job never switches it on.
+    expect(dates.mock.calls[0][0].replaceStaleOrUnsourced).toBeUndefined();
     expect(r).toMatchObject({ success: true, dates: { written: 1, writtenSlugs: ['a-ltd'] } });
     expect(logger.info.mock.calls[1]).toEqual([expect.objectContaining({ writtenSlugs: ['a-ltd'], rows: 9 }), 'Closed-row reconcile: dates pass complete']);
   });
