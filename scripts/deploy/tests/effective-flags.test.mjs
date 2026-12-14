@@ -48,13 +48,12 @@ test('CLI: accepted differences pass, unaccepted fail, values are never printed'
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ef-'));
   const w = (n, c) => { fs.writeFileSync(path.join(d, n), c); return path.join(d, n); };
   const src = w('f.ts', SRC), stg = w('s.env', 'ENABLE_PLAIN=true\nENABLE_SECRETISH=supersecretvalue\n'), prod = w('p.env', 'ENABLE_PLAIN=true\n');
-  const script = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'effective-flags.mjs');
-  const bad = spawnSync('node', [script, src, stg, prod], { encoding: 'utf8' });
+  const bad = spawnSync('node', [path.join('scripts', 'deploy', 'effective-flags.mjs'), src, stg, prod], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /FLAG_DIFFERS ENABLE_SLOTTY staging=on prod=off slot-aware-default NOT_ACCEPTED/);
   assert.doesNotMatch(bad.stdout, /supersecretvalue/);
   const acc = w('a.json', JSON.stringify(['ENABLE_SLOTTY', 'ENABLE_OTHER'].map((flag) => ({ flag, staging: 'on', prod: 'off', reason: 'r', tracker: 'T' }))));
-  const good = spawnSync('node', [script, src, stg, prod, acc], { encoding: 'utf8' });
+  const good = spawnSync('node', [path.join('scripts', 'deploy', 'effective-flags.mjs'), src, stg, prod, acc], { encoding: 'utf8' });
   assert.equal(good.status, 0, good.stdout);
   assert.match(good.stdout, /ACCEPTED \(T: r\)/);
 });
