@@ -3,7 +3,7 @@ name: review-release-scope-agent
 description: >
   Independent review of a production release contents at least 2 h before the cut. Dispatch with the candidate sha on main, the PR list and the release row.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
-model: claude-fable-5-2
+model: opus
 color: orange
 version: "1.1.0"
 ---

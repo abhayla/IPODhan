@@ -146,3 +146,19 @@ describe('OD-199 — LISTED only once the Chittorgarh listing date is over 30 da
     expect(assembleHistoricalRecord({ reportRow: row, detailHtml: '', today: '2026-11-15' }).scraped.status).toBe('CLOSED');
   });
 });
+
+describe('A46 — the evidence rule judges the close date the assembler stores', () => {
+  it('a report row with no open or close date stores the listing date as both and still assembles LISTED when aged', () => {
+    const { scraped } = assembleHistoricalRecord({ reportRow: { Company: 'No Dates Ltd', '~IPO_Listing_date': '2026-11-10' }, detailHtml: '', today: '2026-12-14' });
+    expect(scraped.closeDate).toBe('2026-11-10');
+    expect(scraped.status).toBe('LISTED');
+  });
+  it('a row whose open date is after its listing date (corrupt) assembles CLOSED, never LISTED', () => {
+    const { scraped } = assembleHistoricalRecord({
+      reportRow: { Company: 'Corrupt Ltd', '~IPO_Listing_date': '2026-11-10', '~Issue_Open_Date': '2026-11-20', '~Issue_Close_Date': '2026-11-24' },
+      detailHtml: '', today: '2026-12-14',
+    });
+    expect(scraped.status).toBe('CLOSED');
+  });
+});
+

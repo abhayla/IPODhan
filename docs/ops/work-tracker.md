@@ -1,7 +1,7 @@
 # IPODhan work tracker
 
 **Living document. This is the single source of truth for what is pending, what is running, and how far each item has moved.**
-Owner rule (2026-09-08): nothing starts without Abhay's explicit approval. Fable updates this file every 30 minutes
+Owner rule (2026-09-08): nothing starts without Abhay's explicit approval. The coordinator session updates this file every 30 minutes
 with a status comparison against the previous 30-minute snapshot.
 
 - **Progress %** = share of the six defect-fix-contract steps done: RCA, class stated, failing test, fix at class level,
