@@ -185,6 +185,17 @@ export function siteInvariants(siteRows) {
 }
 
 /**
+ * A17: the reference (report 82) has no registrar column, so a blank registrar is judged on the site alone.
+ * A registrar is named in the offer document, so an IPO that has opened (OPEN, CLOSED, LISTED) must carry one;
+ * UPCOMING rows may not have it yet. Input rows: { slug, status, registrar } from the per-IPO detail read.
+ */
+export function registrarBlankRows(reads) {
+  return (reads ?? [])
+    .filter((r) => r && r.slug && r.status !== 'UPCOMING' && String(r.registrar ?? '').trim() === '')
+    .map((r) => ({ check: 'registrar_blank', slug: r.slug, detail: `status ${r.status}, no registrar` }));
+}
+
+/**
  * Exceptions (B7): a difference the reference gets wrong, backed by evidence, is not a failure. Each entry is
  * { ipo (reference slug), field, site (the site value it excuses), reason, evidence (a document or exchange
  * source, never "Chittorgarh is wrong"), expires (YYYY-MM-DD) }. It excuses ONLY a 'differ' of that field while

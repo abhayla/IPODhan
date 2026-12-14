@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -123,6 +123,7 @@ async function main() {
   const closedRows = siteRows.filter((r) => r.status === 'CLOSED');
   invariants.push(...listingPriceBlankRows(withStrandedClosedRows(history, closedRows), now));
   const results = [];
+  const registrarReads = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
@@ -132,7 +133,9 @@ async function main() {
     let details;
     let detailError = null;
     try {
-      details = (await getJson(`${base}/api/ipos/${encodeURIComponent(site.slug)}`)).ipoDetails ?? null;
+      const body = await getJson(`${base}/api/ipos/${encodeURIComponent(site.slug)}`);
+      details = body.ipoDetails ?? null;
+      registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
     } catch (err) {
       detailError = err.message;
     }
@@ -140,6 +143,8 @@ async function main() {
     await sleep(350);
   }
 
+  // A17: report 82 carries no registrar, so a blank one is a site-side invariant by slug (read from the detail already fetched).
+  invariants.push(...registrarBlankRows(registrarReads));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
