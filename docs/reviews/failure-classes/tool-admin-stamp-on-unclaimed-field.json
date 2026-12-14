@@ -1,0 +1,10 @@
+{
+  "class_id": "a tool writes a whole stored row as ADMIN, so every field it never meant to claim gets ADMIN conf 100 provenance",
+  "feature": "scraper/scripts/reconcile-stuck-closed.ts before PR 1705 (the only whole-row ADMIN caller in scraper/scripts)",
+  "symptom": "wrong stored values (Stanbik band 1000/1000, size 75 cr, open 3 Dec 2025) are frozen as ADMIN values that only a human or the owner's override rule can change. After the repair the same rows are unsourced, so r_published_without_provenance and d_segment_provenance list them by name until BSE, NSE or a document supplies a value: they are known under this class and tracker row A52b.",
+  "first_seen": "2026-12-14 -- prod provenance run 49236761074: stanbik-agro-ltd 10 ipos rows source ADMIN conf 100 at 2026-12-13T16:13Z from reconcile run 49132516347, previous_source null on all 10",
+  "fix_prs": "PR 1705 (49d73b8a) claims only status and listingDate; A52b repair removes the stamps the tool wrote over nothing",
+  "detection_check": "d_tool_admin_stamps",
+  "status": "guarded",
+  "spec_ref": ["§2.3"]
+}

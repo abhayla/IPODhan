@@ -433,6 +433,22 @@ export function checkListedByAgedRuleOnly(row) {
   return `LISTED with no listing price and no exchange-stated listing date (source ${row.listingDateSource ?? 'none'}, close_date ${row.closeDate ?? 'none'}); resting on the 30-day rule only`;
 }
 
+// A52b: an ADMIN provenance row the stuck-closed reconcile wrote on a field it never claimed (before PR 1705). Mirrors
+// scraper/src/services/tool-admin-stamp-selection.ts decideToolStamp; scraper/tests/unit/services/tool-admin-stamp-selection.test.ts
+// runs both on the same cases. Reads 0 once the repair has run and stays 0 because the live path no longer stamps them.
+const TOOL_STAMP_WINDOW_MS = 10 * 60 * 1000;
+const toolStampField = (n) => String(n).replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`).replace(/^_/, '').toLowerCase();
+export function checkToolAdminStamp(row) {
+  if (!row || row.source !== 'ADMIN') return null;
+  const f = toolStampField(row.fieldName);
+  if (f === 'status' || f === 'listing_date') return null;
+  const audits = row.toolAuditMs ?? [];
+  if (audits.length === 0 || row.updatedBy !== 'SYSTEM' || row.hasLineage || row.previousSource != null) return null;
+  if (!audits.some((t) => Math.abs(row.updatedAtMs - t) <= TOOL_STAMP_WINDOW_MS)) return null;
+  if ((row.humanEditedFields ?? []).some((h) => toolStampField(h) === f)) return null;
+  return `${row.fieldName} holds an ADMIN stamp written by the stuck-closed tool on a field it never claimed (no earlier source row, no human edit); class tool-admin-stamp-on-unclaimed-field`;
+}
+
 // A35 (2026-12-14): a book-built issue stored with floor equal to cap. A final prospectus prints one offer
 // price; before PR 1612 it was stored as the band floor (mehta-hitech-industries-ltd, 225 to 240 became 240
 // and 240). The 400-day reference comparison cannot see this after close, because the reference list prints

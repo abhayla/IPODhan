@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -840,6 +840,32 @@ async function checkD_listedByAgedRuleOnly() {
     }
   }
   record('d_listed_by_aged_rule_only', 'every LISTED IPO has a listing price or an exchange-stated listing date (A46, OD-199)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A52b: ADMIN stamps the stuck-closed tool left on fields it never claimed (class tool-admin-stamp-on-unclaimed-field).
+async function checkD_toolAdminStamps() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, fs.field_name AS "fieldName", fs.source::text AS source, fs.updated_by AS "updatedBy",
+            (fs.data_lineage IS NOT NULL AND jsonb_typeof(fs.data_lineage) = 'object' AND (fs.data_lineage - 'policyOrigin' - 'sourceKeyIds') <> '{}'::jsonb) AS "hasLineage", fs.previous_source::text AS "previousSource",
+            (extract(epoch FROM fs.updated_at) * 1000)::float8 AS "updatedAtMs",
+            COALESCE((SELECT array_agg(extract(epoch FROM a.timestamp) * 1000) FROM audit_logs a
+                       WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed'), '{}'::float8[]) AS "toolAuditMs",
+            COALESCE((SELECT array_agg(DISTINCT a.field_name) FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'Field Updated' AND a.field_name IS NOT NULL), '{}'::text[])
+              || COALESCE((SELECT array_agg(p.field_name) FROM field_protection_metadata p WHERE p.ipo_id = i.id AND (p.manually_edited_at IS NOT NULL OR p.is_protected)), '{}'::text[]) AS "humanEditedFields"
+       FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id
+      WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND fs.source = 'ADMIN'
+        AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed')`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkToolAdminStamp({ ...r, toolAuditMs: (r.toolAuditMs ?? []).map(Number) });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) ${r.fieldName}`);
+      notify('d_tool_admin_stamps', 'P3', r.id, `tool ADMIN stamp on ${r.fieldName}: ${r.company_name}`, v);
+    }
+  }
+  record('d_tool_admin_stamps', 'no ADMIN provenance row written by the stuck-closed tool on a field it never claimed (A52b)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4358,6 +4384,7 @@ async function main() {
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
+  await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
