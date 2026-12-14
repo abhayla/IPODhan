@@ -6,7 +6,8 @@
  *
  * The list is the payload's own keys (data-persister.ts `ipoData`), not the caller's record keys: `slug`,
  * `listingExchanges` and the others are added inside upsertIPO. Pinned against the real function by
- * tests/unit/services/stuck-closed-admin-claims-a52.test.ts, which fails if the persister adds a key this misses.
+ * tests/unit/services/stuck-closed-admin-claims-a52.test.ts, which fails if the persister adds a key this misses AND
+ * that key is filled for the test's fixture (a key that stays undefined for the fixture is not seen).
  */
 export const LISTED_CLAIMED_FIELDS: readonly string[] = ['status', 'listingDate'];
 
