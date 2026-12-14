@@ -2291,6 +2291,15 @@ CFG
     stage2_state
     return 1
   fi
+  # B16: no deploy step deletes rows without a database dump first. Both dry runs passed; the dump is the
+  # last gate before the first delete, and a failed dump stops the deploy with nothing deleted.
+  log "Stage 2: database dump before any delete"
+  if ! run_with_env_file "$WEB_ENV_FILE" bash "$RELEASE_DIR/scripts/deploy/dump-before-delete.sh" "$ROOT/shared/db-dumps/$SLOT" "$RELEASE_NAME"; then
+    keep_repair_ledgers
+    echo "FATAL: no usable database dump, so no rows were deleted (see the REFUSED line above)." >&2
+    stage2_state
+    return 1
+  fi
   log "Stage 2: collapse duplicate ipo_intermediaries rows sharing (ipo_id, role, normalized_name)"
   # shellcheck disable=SC2086
   if ! ( cd "$RELEASE_DIR/scraper" && run_with_env_file "$SCRAPER_ENV_FILE" npx tsx scripts/dedupe-ipo-intermediaries.ts --apply $allow_prod ); then
