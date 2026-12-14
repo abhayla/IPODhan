@@ -20,10 +20,42 @@ export const BREAKDOWN_COLORS = {
   ofsIssue: "#10B981", // Green
 };
 
+const MIN_LABEL_PERCENT = 8;
+
 export interface BreakdownSlice {
   name: string;
   value: number;
   percentage: string;
+}
+
+// Labels sit inside their slice so a 360 px phone never clips them (A49); a slice under
+// MIN_LABEL_PERCENT is too thin for text and is named by the legend instead.
+export function renderSliceLabel(entry: {
+  cx?: number;
+  cy?: number;
+  midAngle?: number;
+  innerRadius?: number;
+  outerRadius?: number;
+  percentage?: string;
+}) {
+  const pct = Number(entry.percentage);
+  if (!Number.isFinite(pct) || pct < MIN_LABEL_PERCENT) return null;
+  const radius =
+    (entry.innerRadius ?? 0) + ((entry.outerRadius ?? 0) - (entry.innerRadius ?? 0)) * 0.6;
+  const angle = (-(entry.midAngle ?? 0) * Math.PI) / 180;
+  return (
+    <text
+      x={(entry.cx ?? 0) + radius * Math.cos(angle)}
+      y={(entry.cy ?? 0) + radius * Math.sin(angle)}
+      fill="#ffffff"
+      fontSize={14}
+      fontWeight={600}
+      textAnchor="middle"
+      dominantBaseline="central"
+    >
+      {`${entry.percentage}%`}
+    </text>
+  );
 }
 
 export default function IssueBreakdownPie({
@@ -31,11 +63,6 @@ export default function IssueBreakdownPie({
 }: {
   data: BreakdownSlice[];
 }) {
-  // Custom label renderer to show percentages
-  const renderLabel = (entry: { percentage?: string }) => {
-    return `${entry.percentage}%`;
-  };
-
   // Custom tooltip
   const CustomTooltip = ({
     active,
@@ -70,7 +97,7 @@ export default function IssueBreakdownPie({
           cx="50%"
           cy="50%"
           labelLine={false}
-          label={renderLabel}
+          label={renderSliceLabel}
           outerRadius={100}
           fill="#8884d8"
           dataKey="value"
