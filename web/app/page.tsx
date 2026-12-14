@@ -6,7 +6,6 @@ import type { Metadata } from "next";
 import { HomeIPOTablesSection } from "@/components/home/HomeIPOTablesSection";
 import { DataFreshness } from "@/components/shared/DataFreshness";
 import { ListingKpiRibbon, type RibbonCell } from "@/components/listing/ListingKpiRibbon";
-import { IPOTableSkeleton } from "@/components/home/IPOTableSkeleton";
 import { AsyncErrorBoundary } from "@/components/error/AsyncErrorBoundary";
 import {
   generateOrganizationSchema,
@@ -125,7 +124,6 @@ export default async function Home() {
               <DataFreshness asOf={new Date().toISOString()} />
             </div>
             <AsyncErrorBoundary
-              loadingFallback={<IPOTableSkeleton />}
               fallback={
                 <div className="text-center py-12">
                   <p className="text-muted-foreground">

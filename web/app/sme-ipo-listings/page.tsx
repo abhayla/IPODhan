@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
 import { ListingCategoryTabs } from '@/components/listings/ListingCategoryTabs';
 import { YearFilterClient } from '@/components/listings/YearFilterClient';
 import { IPOListingsTableClient } from '@/components/listings/IPOListingsTableClient';
 import { ListingsPaginationClient } from '@/components/listings/ListingsPaginationClient';
 import { fetchIPOListings, fetchAvailableYears } from '@/lib/services/ipo-listings-service';
-import { Skeleton } from '@/components/ui/skeleton';
 
 /**
  * SME IPO Listings Page
@@ -129,13 +127,11 @@ export default async function SMEIPOListingsPage({ searchParams }: Props) {
       {/* Listings Table */}
       {data.length > 0 ? (
         <>
-          <Suspense fallback={<TableSkeleton />}>
-            <IPOListingsTableClient
-              data={data}
-              sortBy={sortBy}
-              sortOrder={sortOrder}
-            />
-          </Suspense>
+          <IPOListingsTableClient
+            data={data}
+            sortBy={sortBy}
+            sortOrder={sortOrder}
+          />
 
           <ListingsPaginationClient
             currentPage={pagination.page}
@@ -158,11 +154,3 @@ export default async function SMEIPOListingsPage({ searchParams }: Props) {
   );
 }
 
-function TableSkeleton() {
-  return (
-    <div className="space-y-4">
-      <Skeleton className="h-12 w-full" />
-      <Skeleton className="h-64 w-full" />
-    </div>
-  );
-}

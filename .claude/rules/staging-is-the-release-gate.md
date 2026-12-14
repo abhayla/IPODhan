@@ -38,7 +38,14 @@ third defect left the production scraper deleted from pm2 for four minutes. Befo
 
 A release cut without these four read on the same day is a defect of the cut, whatever the deploy then does.
 
-Known gap (2026-12-13, run 49125794175): the rehearsal builds its scratch database from migrations, so it cannot see
+**Automated since B8:** `release-preflight.yml` (manual, read-only on the slot) runs steps 1 and 3 against the slot's
+REAL structure: it checks the env files and the ENABLE_ flags staging sets, dumps prod's schema and migration ledger,
+and replays the deploy's migration steps on that copy (`scripts/deploy/replay-on-prod-structure.sh`). `deploy-linux.yml`
+refuses slot=prod without a passing run for the same sha under 24 h old (a rollback to an ancestor of the served sha and
+a written `preflight_waiver` are the only exceptions). Steps 2 (ledger) and 4 (rows) still come from schema-readings.yml
+Reading 3, which needs rows.
+
+Gap (history, 2026-12-13, run 49125794175; closed for structure by the replay above, still open for rows): the rehearsal builds its scratch database from migrations, so it cannot see
 an object production's hand-built schema never had. Production lacked `idx_ipos_slug`; the drift assert refused the
 flip AFTER every migration had committed, leaving the old code on the new schema. Until a pre-flight can replay
 production's real structure (a schema-only dump restored into the scratch database), treat a production deploy as

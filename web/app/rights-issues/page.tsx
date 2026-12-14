@@ -26,7 +26,6 @@
 
 import type { Metadata } from 'next';
 import Script from 'next/script';
-import { Suspense } from 'react';
 import { RightsIssuesTabs } from '@/components/rights/RightsIssuesTabs';
 import {
   getUpcomingRightsIssues,
@@ -113,25 +112,6 @@ const breadcrumbItems: BreadcrumbItem[] = [
   { name: 'Home', url: `${BASE_URL}/` },
   { name: 'Rights Issues', url: `${BASE_URL}/rights-issues` },
 ];
-
-// ==================== LOADING SKELETON (AC#9) ====================
-
-function RightsIssuesPageSkeleton() {
-  return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="mb-8">
-        <div className="h-10 w-64 bg-gray-200 rounded animate-pulse mb-4"></div>
-        <div className="h-6 w-96 bg-gray-200 rounded animate-pulse"></div>
-      </div>
-      <div className="h-12 w-full max-w-md mx-auto bg-gray-200 rounded animate-pulse mb-8"></div>
-      <div className="space-y-4">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-16 w-full bg-gray-200 rounded animate-pulse"></div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // ==================== MAIN COMPONENT ====================
 
@@ -225,13 +205,11 @@ export default async function RightsIssuesPage({
         </div>
 
         {/* Rights Issues Tabs with DataTable (AC#2, AC#3, AC#6, AC#7) */}
-        <Suspense fallback={<RightsIssuesPageSkeleton />}>
-          <RightsIssuesTabs
-            upcomingRights={upcomingRights}
-            liveRights={liveRights}
-            initialTab={initialTab}
-          />
-        </Suspense>
+        <RightsIssuesTabs
+          upcomingRights={upcomingRights}
+          liveRights={liveRights}
+          initialTab={initialTab}
+        />
 
         {/* Empty State (AC#8) - Handled in RightsIssuesTabs via DataTable */}
 
@@ -269,3 +247,4 @@ export default async function RightsIssuesPage({
     </>
   );
 }
+

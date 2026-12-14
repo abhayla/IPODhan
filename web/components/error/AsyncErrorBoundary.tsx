@@ -6,41 +6,28 @@
 
 'use client';
 
-import React, { ReactNode, Suspense } from 'react';
+import React, { ReactNode } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
-import { RotateCw } from 'lucide-react';
 
 interface AsyncErrorBoundaryProps {
   children: ReactNode;
   fallback?: ReactNode;
-  loadingFallback?: ReactNode;
   onError?: (error: Error, errorInfo: React.ErrorInfo) => void;
 }
 
 /**
- * Default loading component
- */
-const DefaultLoadingFallback = () => (
-  <div className="flex items-center justify-center p-8">
-    <RotateCw className="h-8 w-8 animate-spin text-primary" />
-  </div>
-);
-
-/**
- * Async Error Boundary wraps components with both Suspense and ErrorBoundary
- * to handle both loading states and errors gracefully
+ * Async Error Boundary: an ErrorBoundary for sections that fetch data on the server.
+ * It adds no Suspense boundary on purpose: a boundary here makes the server send the
+ * fallback in the first HTML and the real content later (tracker A37).
  */
 export function AsyncErrorBoundary({
   children,
   fallback,
-  loadingFallback = <DefaultLoadingFallback />,
   onError,
 }: AsyncErrorBoundaryProps) {
   return (
     <ErrorBoundary fallback={fallback} onError={onError}>
-      <Suspense fallback={loadingFallback}>
-        {children}
-      </Suspense>
+      {children}
     </ErrorBoundary>
   );
 }
