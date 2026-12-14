@@ -54,7 +54,7 @@ interface Stored {
   [column: string]: { docType?: string; documentId?: string | null; sourceSha?: string | null } | undefined;
 }
 
-function makeDeps(stored: Stored = {}, dates: Record<string, string | null> | null = null) {
+function makeDeps(stored: Stored = {}, dates: Record<string, string | null> | null = null, heldColumns: string[] = []) {
   const detailsUpsert = vi.fn(async () => undefined);
   const deps = {
     ipoRepository: { findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'NSE Ltd', slug: 'nse-ltd', segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING' })) },
@@ -82,6 +82,13 @@ function makeDeps(stored: Stored = {}, dates: Record<string, string | null> | nu
         rows: rows.map((r) => ({ rowKey: r.rowKey, consolidatedData: r.data, fieldsProcessed: 1, fieldsUpdated: 1, conflictsDetected: 0, skipped: false })),
       })),
     },
+    ...(heldColumns.length
+      ? {
+          protectionFilter: vi.fn(async (_i: string, _t: string, data: Record<string, unknown>) => ({
+            filtered: Object.fromEntries(Object.entries(data).filter(([c]) => !heldColumns.includes(c))),
+          })),
+        }
+      : {}),
     ...(dates ? { documentFilingDates: vi.fn(async (ids: readonly string[]) => Object.fromEntries(ids.map((i) => [i, dates[i] ?? null]))) } : {}),
   } as unknown as FilingPersisterDeps;
   return { deps, detailsUpsert };
@@ -158,6 +165,31 @@ for (const flag of [false, true]) {
       await run('PROSPECTUS', NSE, c2);
       expect(written(c2).companyAddress).toContain('Exchange Plaza');
       expect(written(c2).companyCity).toBe('Mumbai');
+    });
+
+    it('mixed case: a PROSPECTUS with a MISSED city keeps its address, and an RHP city fills the blank in either read order', async () => {
+      const { company_city: _city, ...noCity } = NSE;
+      const prospectusFields = { ...noCity, company_city: missed('not printed') };
+      // PROSPECTUS first (city MISSED), then the RHP: the RHP city is written, the PROSPECTUS address stays.
+      const prospectus = { docType: 'PROSPECTUS', documentId: 'doc-p', sourceSha: 'sha-p' };
+      const stored: Stored = Object.fromEntries(COLUMNS.filter((c) => c !== 'companyCity').map((c) => [c, prospectus]));
+      const a = makeDeps(stored);
+      await run('RHP', NSE, a);
+      expect(written(a).companyCity).toBe('Mumbai');
+      for (const c of COLUMNS.filter((c2) => c2 !== 'companyCity')) expect(written(a)).not.toHaveProperty(c);
+      // RHP first (all six stored), then a PROSPECTUS with the city MISSED: the RHP city is kept, the rest are replaced.
+      const rhp = { docType: 'RHP', documentId: 'doc-rhp', sourceSha: 'sha-rhp' };
+      const b = makeDeps(Object.fromEntries(COLUMNS.map((c) => [c, rhp])));
+      await run('PROSPECTUS', prospectusFields, b);
+      expect(written(b)).not.toHaveProperty('companyCity');
+      expect(written(b).companyAddress).toContain('Exchange Plaza');
+    });
+
+    it('an admin-held column stays: the protection filter drops it and the others are still written', async () => {
+      const h = makeDeps({}, null, ['companyAddress']);
+      await run('RHP', NSE, h);
+      expect(written(h)).not.toHaveProperty('companyAddress');
+      expect(written(h).companyCity).toBe('Mumbai');
     });
 
     it('a stored value with no doc-type provenance is kept', async () => {

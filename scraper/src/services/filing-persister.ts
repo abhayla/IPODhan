@@ -319,18 +319,18 @@ export interface FilingPersisterDeps {
    * date. The order itself is scraper/config/listing-sentence-precedence.mjs. Absent or failing
    * = no claim (fail closed).
    */
-  /**
-   * E3 (OD-30): the filing date of each named document, for the tie between two different documents of
-   * one type that both read an issuer address. A plain documents-by-id read (any status). Absent or
-   * failing = the stored value is kept (fail closed).
-   */
-  documentFilingDates?: (documentIds: readonly string[]) => Promise<Readonly<Record<string, string | null>>>;
   listingPrecedence?: {
     listingDocuments(
       ipoId: string,
       documentId: string | null
     ): Promise<{ selfFilingDate: string | null; others: ListingDocumentRef[] }>;
   };
+  /**
+   * E3 (OD-30): the filing date of each named document, for the tie between two different documents of
+   * one type that both read an issuer address. A plain documents-by-id read (any status). Absent or
+   * failing = the stored value is kept (fail closed).
+   */
+  documentFilingDates?: (documentIds: readonly string[]) => Promise<Readonly<Record<string, string | null>>>;
   /**
    * #1233 round 2 (section 2.8, section 9.2 item 18, OD-142): the plan rebuild for a claimed board or
    * exchange set, run by the `ipos` write INSIDE its own transaction, after the update and under
