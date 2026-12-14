@@ -1,0 +1,99 @@
+name: Web log readings (read-only)
+
+# READ-ONLY reading of a slot's web app (ipodhan-web pm2) logs on the VPS runner. Manual only.
+# Why: on 14 Dec 2026 prod /api/ipos/<slug> answered 500 for every IPO between 08:10 and 08:12 IST and
+# the health check said "database unhealthy" (tracker A36 class). No workflow could read the web error
+# log, so the cause could not be traced from the cloud. Same design as scraper-log-readings.yml: the
+# topic is picked from a fixed list, no free text reaches the shell, only the slot's own pm2 web log
+# files are read, and the pm2 process table is printed through a field allow-list (never its env).
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose web logs are read'
+        type: choice
+        options: [staging, prod]
+        default: prod
+      topic:
+        description: 'Which lines to print'
+        type: choice
+        options: [process, errors, database, health, tail]
+        default: errors
+      lines:
+        description: 'How many of the newest matching lines to print'
+        type: choice
+        options: ['50', '200', '500']
+        default: '200'
+
+concurrency:
+  group: web-log-readings
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Web log readings (${{ inputs.slot }}, ${{ inputs.topic }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 2
+    steps:
+      - name: Print matching web log lines
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          TOPIC: ${{ inputs.topic }}
+          LINES: ${{ inputs.lines }}
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) APP="ipodhan-web" ;;
+            staging) APP="ipodhan-web-staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          case "$LINES" in 50|200|500) ;; *) echo "REFUSED: unknown line count"; exit 1 ;; esac
+          case "$TOPIC" in
+            process|tail) PATTERN='' ;;
+            errors) PATTERN='"level":(50|60)|Error|ERROR|FATAL|Unhandled|unhandledRejection|uncaught' ;;
+            database) PATTERN='ECONN|ETIMEDOUT|too many clients|remaining connection slots|connection (terminated|timeout)|timeout exceeded when trying to connect|deadlock|database unhealthy|pool|57P01|53300|08006' ;;
+            health) PATTERN='/api/health|unhealthy|health check' ;;
+            *) echo "REFUSED: unknown topic"; exit 1 ;;
+          esac
+          # Process table through an allow-list of fields: name, status, restarts, uptime, log paths.
+          TABLE="$(pm2 jlist 2>/dev/null | APP="$APP" node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              let j;try{j=JSON.parse(s.slice(s.indexOf("[")))}catch(e){console.log("pm2 jlist unreadable");process.exit(0)}
+              for(const p of j.filter(p=>p.name===process.env.APP)){
+                const e=p.pm2_env||{};
+                console.log(JSON.stringify({name:p.name,pm_id:p.pm_id,pid:p.pid,status:e.status,restarts:e.restart_time,unstable_restarts:e.unstable_restarts,uptime_since:e.pm_uptime?new Date(e.pm_uptime).toISOString():null,memory_mb:p.monit?Math.round(p.monit.memory/1048576):null,err_log:e.pm_err_log_path,out_log:e.pm_out_log_path}));
+              }
+            });' 2>&1)"
+          echo "process_table:"; echo "${TABLE:-no pm2 process named $APP}"
+          if [ "$TOPIC" = "process" ]; then exit 0; fi
+          mask() {
+            sed -E \
+              -e 's#Bearer [A-Za-z0-9._-]+#Bearer ***#g' \
+              -e 's#(://)[^/@ "]+:[^/@ "]+@#\1***@#g' \
+              -e 's#("?(authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key)"?[=:] *"?)[^",} ]+#\1***#Ig'
+          }
+          # Only the app's own pm2 log files, taken from the process table (all instances), are read.
+          FILES="$(printf '%s\n' "$TABLE" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const out=new Set();
+              for(const l of s.split("\n")){try{const o=JSON.parse(l);for(const f of [o.err_log,o.out_log])if(typeof f==="string"&&/\/\.pm2\/logs\/[A-Za-z0-9_.-]+\.log$/.test(f))out.add(f)}catch(e){}}
+              console.log([...out].join("\n"));
+            });')"
+          [ -n "$FILES" ] || { echo "REFUSED: no pm2 log path found for $APP"; exit 1; }
+          while IFS= read -r LOG; do
+            [ -r "$LOG" ] || { echo "log=$LOG unreadable"; continue; }
+            echo "log=$LOG size=$(stat -c %s "$LOG") modified=$(TZ=Asia/Kolkata date -r "$LOG" '+%Y-%m-%d %H:%M:%S IST') topic=$TOPIC"
+            if [ -z "$PATTERN" ]; then
+              tail -n "$LINES" "$LOG" | cut -c1-1500 | mask
+            else
+              MATCHES="$(tail -n 400000 "$LOG" | grep -a -E -- "$PATTERN" || true)"
+              if [ -z "$MATCHES" ]; then echo "no matching lines"; else
+                echo "matching_lines_total=$(printf '%s\n' "$MATCHES" | wc -l) (printing the newest $LINES)"
+                printf '%s\n' "$MATCHES" | tail -n "$LINES" | cut -c1-1500 | mask
+              fi
+            fi
+          done <<< "$FILES"
