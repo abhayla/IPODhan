@@ -37,7 +37,7 @@ const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
 export const metadata: Metadata = {
   title: `NCD Issues ${new Date().getFullYear()} - Non-Convertible Debentures India | IPODhan`,
   description:
-    'Track Non-Convertible Debenture (NCD) public issues in India with open and close dates. Stay updated on NCD opportunities for fixed-income investors seeking regular interest payments.',
+    'Track Non-Convertible Debenture (NCD) public issues in India with open and close dates, for fixed-income investors seeking regular interest.',
   keywords: [
     'NCD',
     'non-convertible debentures',

@@ -48,7 +48,7 @@ const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
 export const metadata: Metadata = {
   title: 'Offer for Sale (OFS) Calendar India | IPODhan',
   description:
-    'Track Offer for Sale (OFS) opportunities in India with Non-Retail and Retail dates. Stay updated on institutional and retail OFS schedules. Real-time data from NSE & BSE.',
+    'Track Offer for Sale (OFS) opportunities in India with Non-Retail and Retail dates and institutional and retail OFS schedules, from NSE and BSE.',
   keywords: [
     'OFS',
     'Offer for Sale',
