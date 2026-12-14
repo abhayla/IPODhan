@@ -591,6 +591,7 @@ jobs:
         run: |
           node --test \
             scripts/tests/seo-surface-checks.test.mjs \
+            scripts/tests/first-html-boundaries.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
