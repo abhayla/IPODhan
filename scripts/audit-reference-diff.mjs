@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, issuerAddressRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuerAddressRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -138,7 +138,7 @@ async function main() {
       const body = await getJson(`${base}/api/ipos/${encodeURIComponent(site.slug)}`);
       details = body.ipoDetails ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
-      lotReads.push({ slug: site.slug, status: site.status, lotSize: body.ipo?.lotSize ?? null });
+      lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
     } catch (err) {
       detailError = err.message;
@@ -151,6 +151,8 @@ async function main() {
   invariants.push(...registrarBlankRows(registrarReads));
   // OD-201 (A17): the same for a blank lot size of CLOSED/LISTED rows.
   invariants.push(...lotBlankRows(lotReads));
+  // E-fl-lot-3: a stored lot x cap outside the SEBI window (a wrong lot report 82 cannot show).
+  invariants.push(...lotEconomicsRows(lotReads));
   // E3: blank company address of an opened IPO, and a PIN that is not six digits.
   invariants.push(...issuerAddressRows(addressReads));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
