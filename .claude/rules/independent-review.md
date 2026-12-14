@@ -65,7 +65,7 @@ retry; never write an array shorter than the one you read. In the same step writ
 collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of existing ids with that prefix, from `db_list`; `db_get` the id first and increment if it exists): `{id, date (IST), stage, model, author_model, row, pr, sha,
 findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
 `findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
-coordinator, who pastes them unchanged with `written-by: coordinator`. Never retype a long array: when the `reviews` array is over 20 KB or the row has a string field `reviews_index`, add ONE line (record id, stage, verdict, sha, finding ids) to `reviews_index`, a short string that starts as `<<END>>` and always ends with that marker: `db_get` the row, put the line before the marker and `db_write` merge the whole string with `ifVersion` (a coordinator or author thread may use `db_str_replace` on the marker instead); the `reviews/` record stays the source of truth. A verdict written by the author thread is
+coordinator, who pastes them unchanged with `written-by: coordinator`. Never retype a long array: when the `reviews` array is over 20 KB or the row has a string field `reviews_index`, add ONE line (record id, stage, verdict, sha, finding ids) to `reviews_index`, a short string that starts as `<<END>>` and always ends with that marker: `db_get` the row, put the line before the marker and `db_write` merge the whole string with `ifVersion` (a coordinator or author thread may use `db_str_replace` on the marker instead); the `reviews/` record stays the source of truth, and a reviewer that writes only `reviews_index` stores the full verdict text in field `block` of that record. A verdict written by the author thread is
 void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
 reviewer's own model, the review is void and the work waits for Abhay to name the reviewer model. The review system's own row is `issues/B24`.
 
@@ -117,8 +117,7 @@ are 2 plus the grants naming that stage (and that PR for P). A grant beyond the 
 also carry `Abhay <message id or IST time>`. Without one the reviewer returns `VERDICT: BLOCK: over budget` and does not
 review. Only Abhay waives a BLOCKER (R5). The red-team lists in its daily scorecard (a) every `budget_ok` grant of the
 last 24 h with its reason, (b) every row or PR whose content records of one stage exceed 2 plus its grants, and (c)
-every demoted WARN whose follow-up row does not exist, per thread. A reviewer that writes only `reviews_index` also
-stores the full verdict text in field `block` of its `reviews/` record.
+every demoted WARN whose follow-up row does not exist, per thread.
 
 ## R11 - Pre-dispatch self-check: the design states what a reviewer would otherwise find
 A tier 1 design carries a section `Self-check` before D is dispatched, stating: the truth table (each input state and
