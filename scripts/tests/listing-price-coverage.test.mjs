@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listingPriceCoverage } from '../lib/listing-price-coverage.mjs';
+import { listingPriceCoverage, withStrandedClosedRows } from '../lib/listing-price-coverage.mjs';
 
 const NOW = new Date('2026-12-14T00:00:00Z');
 const row = (slug, listingDate, listingClose) => ({ slug, listingDate, listingClose });
@@ -64,4 +64,19 @@ test('CLOSED rows past their listing date count as blank, so a full outage canno
   assert.equal(v.blank, 6);
   assert.equal(v.pass, false);
   assert.match(v.detail, /stranded-0/);
+});
+
+test('withStrandedClosedRows adds CLOSED rows as blanks and never counts a slug twice', () => {
+  const history = [row('listed-ok', '2026-11-20', 50)];
+  const closed = [
+    { slug: 'stranded', listingDate: '2026-12-01', listingClose: 99 },
+    { slug: 'listed-ok', listingDate: '2026-11-20' },
+    { slug: 'stranded', listingDate: '2026-12-01' },
+    { listingDate: '2026-12-01' },
+  ];
+  const merged = withStrandedClosedRows(history, closed);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[1].slug, 'stranded');
+  assert.equal(merged[1].listingClose, null);
+  assert.equal(withStrandedClosedRows(null, null).length, 0);
 });

@@ -42,3 +42,24 @@ export function listingPriceCoverage(rows, now) {
       (blank.length ? `: ${names}${blank.length > 10 ? ` and ${blank.length - 10} more` : ''}` : '');
   return { pass, total: inWindow.length, blank: blank.length, share, detail };
 }
+
+/** Pages of 100 CLOSED rows the audit reads before it says the list was cut. */
+export const CLOSED_LIST_MAX_PAGES = 5;
+
+/**
+ * The history list holds LISTED rows only. A CLOSED row carries no listing price by definition,
+ * so it joins the sample as a blank. A slug already in the history list is not added again
+ * (a row can change status between the two reads).
+ * @param {Array<{slug?: string}>} historyRows
+ * @param {Array<{slug?: string, listingDate?: string|null}>} closedRows
+ */
+export function withStrandedClosedRows(historyRows, closedRows) {
+  const out = Array.isArray(historyRows) ? [...historyRows] : [];
+  const seen = new Set(out.map((r) => r?.slug).filter(Boolean));
+  for (const r of Array.isArray(closedRows) ? closedRows : []) {
+    if (!r?.slug || seen.has(r.slug)) continue;
+    seen.add(r.slug);
+    out.push({ slug: r.slug, listingDate: r.listingDate ?? null, listingClose: null });
+  }
+  return out;
+}
