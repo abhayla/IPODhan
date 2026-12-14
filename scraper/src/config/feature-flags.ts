@@ -132,7 +132,7 @@ export const FEATURE_FLAGS = {
 
   /**
    * OD-201 (A17): the daily closed-row reconcile also fills a BLANK lot size of CLOSED/LISTED SME
-   * rows from the row's own Chittorgarh detail page (fills a blank; OD-207 also REPLACES a stored lot that Chittorgarh itself wrote when it breaks the SEBI window and the page lot passes it; defers to any document receipt,
+   * rows from the row's own Chittorgarh detail page (fills a blank; OD-209 also REPLACES a stored lot that Chittorgarh itself wrote when it breaks the SEBI window and the page lot passes it; defers to any document receipt,
    * refuses a lot that fails the lot-economics window against the final band). Same slot-aware default: ON for
    * staging, OFF for production until the owner sets `ENABLE_DETAIL_LOT_FILL=true` on the server.
    */
@@ -308,10 +308,21 @@ export const FEATURE_FLAGS = {
    * this flag only gates whether the job runs AT ALL on the cron schedule.
    * The `dryRun: false` apply path was removed from this job (#1003); an
    * actual merge now only ever happens through `mergeDuplicateInto` (the
-   * logged, reversible merge tool, OD-92), never from this sweep.
+   * logged, reversible merge tool, OD-92). The one exception is the identity-twin
+   * step (shared CIN or ISIN, OD-209), gated by ENABLE_IDENTITY_TWIN_MERGE below.
    * Default: false
    */
   ENABLE_DUPLICATE_SWEEP_JOB: process.env.ENABLE_DUPLICATE_SWEEP_JOB === 'true',
+
+  /**
+   * E-A36g: the daily duplicate sweep merges rows that share a CIN or ISIN when the identity-twin plan
+   * says MERGE (same open date, issue sizes within 1%; never overrides a size). Every applied merge
+   * goes through mergeDuplicateInto (logged, reversible) and posts to the Notifier.
+   * Slot-aware default (owner-gated-feature-flags.md): ON for staging when unset, OFF for production
+   * until the owner sets ENABLE_IDENTITY_TWIN_MERGE=true on the server; a named line of the release brief.
+   * (ENABLE_DUPLICATE_SWEEP_JOB above is read nowhere: the daily sweep runs whatever its value.)
+   */
+  ENABLE_IDENTITY_TWIN_MERGE: slotAwareFlagDefault('ENABLE_IDENTITY_TWIN_MERGE'),
 
   /**
    * Enable the "due-step" cycle (S-02 §5): replaces the flat "run every

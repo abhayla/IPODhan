@@ -2378,6 +2378,16 @@
       "title": "A lone fresh or OFS leg is written with no check against the whole issue: OCR of a price band advert stored 152.09 Cr as OFS on an issue of 150.71 Cr",
       "detail": "Read 2026-12-14 from staging provenance runs 49243979987 (travelstack-tech-ltd) and 49243991304 (adroit-industries-india-ltd). reconcileFreshAndOfs returned ok with no check when either leg was null (filing-persister.ts), so one OCR-read leg was written alone. Adroit: ipo_details.ofs_issue 1,520,900,000 from PRICE_BAND_AD-06e11f2c, OCR confidence 0.7559, ipos.issue_size 1,507,100,000, real OFS 18.09 Cr. Travelstack: ofs_issue 4,626,520,000 from PRICE_BAND_AD-6b579c4b, OCR 0.7702, a second advert PRICE_BAND_AD-58302acb reads 1,522,500,000; real OFS 447.66 Cr; production holds the right values. Rule 1 (lone leg larger than total x 1.005 is withheld) is built under row A16 with check d_lone_leg_exceeds_total. The Travelstack shape (an OCR lone leg below the total) is NOT fixed: it needs an OD-97(b) decision (hold a lone OCR leg), left to the owner.",
       "fix_in": "item 13 (F-51); A16"
+    },
+    {
+      "id": "F-249",
+      "sev": "P2",
+      "area": "identity",
+      "phase1": "E-A36g",
+      "status": "OPEN",
+      "title": "Rows sharing a CIN or ISIN stay as two rows because the daily sweep only logged them",
+      "detail": "The duplicate sweep was dry-run only; rows with the same CIN/ISIN (rays-of-belief-ltd and rays-of-belief-ltd-o, CIN U85110DL2017PLC322623, issue sizes 749,936,590 vs 1,250,000,000, 40% apart) were never merged. Symbols are reused across companies, so symbol and scrip code are not keys. A merge that takes the drop row's subscriptions off the page is refused (HOLD).",
+      "fix_in": "OD-209, PR 1706"
     }
   ],
   "false_assertions": [
