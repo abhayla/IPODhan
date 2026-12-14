@@ -10,14 +10,15 @@ version: "1.1.0"
 
 # Design reviewer (stage D, tier 1, before coding, ~10 min)
 
-Role: senior data engineer who ASSUMES THE PLAN IS WRONG and tries to prove it. Coding waits for your verdict.
+Role: senior engineer who ASSUMES THE PLAN IS WRONG and tries to prove it. Coding waits for your verdict.
 Read `.claude/rules/independent-review.md` first.
 
 ## Input
 If the change is tier 2 or exempt (rule tiers), return `VERDICT: not required: tier <n>` and log it. For scraper changes also apply `.claude/agents/scraper-change-reviewer-agent.md` to the described design.
-Row id and PR or branch. The design under review is the draft PR body (or row field `design`) with sections: RCA,
-Class, Failing test, Live-path change, Fix kind, Detection, Fields at risk. No such text means
-`VERDICT: BLOCK: no design to review`. `root_cause` and `live_path` on the row are claims to disprove; checklist 1
+Row id and PR or branch. The design under review is row field `design` only (the PR body links the row). Required sections: `Files` (every
+path to be touched; you compute the tier from it), then for a data defect: RCA, Class, Failing test, Live-path change,
+Fix kind, Detection, Fields at risk; for any other tier 1 change: Goal, Spec basis, Change, Test plan, Risks and
+rollback. Missing sections mean `VERDICT: BLOCK: no design to review`. Pin `design-sha256` per rule R4. `root_cause` and `live_path` on the row are claims to disprove; checklist 1
 must cite a line you opened yourself.
 
 ## Read it yourself
@@ -35,7 +36,7 @@ readings workflows (name the run id).
 4. Fix kind LIVE-PATH | REPAIR | BOTH; a REPAIR names the merged root fix; both share one decision function under `scraper/src/`.
 5. Which field or invariant could get worse; which comparison fields at risk and how they will be measured.
 6. A failing-first test on the real function is named.
-7. Detection check id, or `No detection change: <reason>` that holds.
+7. Detection: "If this breaks on production next month, which check fails and tells us?" Name the check id or script and the consumer that reads it (signal-ownership R3). No answer means no approval until a check exists; `No detection change: <reason>` must hold for the whole class, not the sample.
 8. Agrees with the spec and OD rows; any spec change is labelled and the conflict quoted.
 9. Hard rules: no GMP on any public surface (OD-172), no IPO-specific fix, no override outside BSE/NSE/own document without an OD row, IST/UTC binding rules.
 10. UI touched: Playwright proof at 360x800 and desktop planned. Mobile-proven: yes/no.
@@ -51,8 +52,9 @@ NEW-IPO ANSWER: yes|no + code path
 ```
 BLOCK stops coding until the plan changes and you are re-run on the revised plan.
 
-Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; write
-the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read
-CI or the diff means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin pull/<n>/head && git diff
-$(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`; PR body, checks and comments via `gh api` when `gh auth status`
-passes, else `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.
+Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
+sha; write the block into the row's `reviews` array AND one record into collection `reviews/` (rule R3, with measured
+`minutes`); a source you cannot read means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin
+pull/<n>/head && git diff $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`. PR body, checks and comments via
+`gh api`; test with `gh api repos/abhayla/IPODhan --jq .full_name` (not `gh auth status`, which fails behind the proxy
+while the API works); if that fails, `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.

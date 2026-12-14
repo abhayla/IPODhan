@@ -3,7 +3,7 @@
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
 version: "1.1.0" (owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
-author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers and a one-week test. OD row for the S1 timing
+author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
@@ -21,16 +21,21 @@ reviewer. The work streams run on Sonnet; reviewers run on other models on purpo
 | M morning red-team | `review-red-team-agent` | Fable | daily 07:30, report to Abhay by 08:00 (scheduled task) |
 
 **Tier 1 (D and P):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
-`web/lib/repositories/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`, `web/middleware.ts`,
-`web/app/api/**`, `web/app/admin/**`, `scripts/deploy/**`, `scripts/deploy-linux.sh`, `scripts/assert-*`,
-`.github/workflows/{deploy-linux,release-preflight,schema-readings}.yml`, `.claude/agents/review-*`,
-`.claude/rules/**`, `.claude/hooks/**`, `.claude/settings.json`, `CLAUDE.md`, `docs/ops/*.json`,
-`docs/reviews/detection-checks/**`, `docs/reviews/failure-classes/**`, `docs/design/findings.json`, the spec
-`docs/design/data-sourcing-pull-model.md`, and anything that changes status or source-priority rules. Test files
-(`**/*.test.*`, `**/tests/**`) never raise a PR to tier 1. **Tier 2 (P only):** everything else not exempt: UI under
-`web/app/**` pages and `web/components/**`, performance, tests, other `scripts/**`, other workflows (CI), other
-`.claude/**`. A path in two lists takes the higher tier. **Exempt (no D, no P):** changes only to `docs/**/*.md` and
-root `*.md`, except `CLAUDE.md`, `5W-*.md` and the spec file. The author never picks the tier: the PR body carries
+`web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
+`web/lib/admin-accounts/**`, `web/lib/middleware/**`, `web/lib/security/**`, `web/middleware.ts`,
+`web/app/api/admin/**`, any `web/app/api/**` route file exporting POST, PUT, PATCH or DELETE, `web/app/admin/**`,
+`scripts/deploy/**`, `scripts/deploy-linux.sh`, `scripts/assert-*`, `scripts/backup-database.sh`,
+`scripts/scraper-wake.sh`, `scripts/vps-*.sh`, `scripts/fix-*`, workflows that deploy or write data
+(`deploy-linux`, `release-preflight`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`,
+`scraper-run-now`, `rating-repair`), `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
+`.claude/hooks/**`, `.claude/settings.json`, `docs/ops/*.json`, the spec file only when the diff changes a rule in
+sections 2-7 or adds an OD row marked SPEC CHANGE, and anything that changes status or source-priority rules. Test
+files (`**/*.test.*`, `**/tests/**`) never raise a PR to tier 1. **Tier 2 (P only):** everything else not exempt: UI
+under `web/app/**` pages and `web/components/**`, read-only API routes, performance, tests, other `scripts/**`,
+workflows that write no data (CI gates, read-only readings), `CLAUDE.md`, other `.claude/**`,
+`docs/reviews/detection-checks/**`, `docs/reviews/failure-classes/**`, `docs/design/findings.json`, other spec
+edits. A path in two lists takes the higher tier. **Exempt (no D, no P):** changes only to `docs/**/*.md` and root
+`*.md`, except `CLAUDE.md`, `5W-*.md` and the spec file. The author never picks the tier: the PR body carries
 `Review tier: 1 | 2 | exempt`; before coding, the design lists the files it will touch and any tier 1 path means D runs
 first. P recomputes the tier from the real file list; tier 1 paths with no D PASS on the row means BLOCK and D runs on
 the plan plus the diff; a missing `Review tier:` line is a FAIL. A change to `.claude/agents/review-*`, this rule or
@@ -39,32 +44,37 @@ the plan plus the diff; a missing `Review tier:` line is a FAIL. A change to `.c
 ## R1 - Dispatch with identifiers only
 Start a reviewer with the tracker row id plus the PR number, candidate sha or release sha, and
 `author-model: <model>` which the author thread writes on the row field `author_model` before dispatch (the reviewer
-copies it from the row and BLOCKs if absent). MUST NOT pass the
+copies it from the row and BLOCKs if absent). A PR with no row: the author thread creates a group E row (`pr`, `author_model`) before dispatch. MUST NOT pass the
 author's conclusion, a summary of the fix or an expected verdict. The reviewer reads code, `CLAUDE.md`, matching
 rules, project memory (`memory_list` path `/channel_private/` with previews, then `memory_read`), comparisons and
 staging evidence itself. Treat `root_cause` and `live_path` on a row as claims to disprove.
 
 ## R2 - A blank or bare answer voids the review
 Every checklist line is `ok: <evidence: file:line, run id or row>` or `FAIL: <reason>`. A bare `ok` or a blank voids
-the review. Always answered: "A new IPO opening next week gets the right value with no tool run: yes/no + the code
+the review. A line that does not apply is `ok: n/a, <reason from the file list>`. Always answered: "A new IPO opening next week gets the right value with no tool run: yes/no + the code
 path.", "which field or invariant could get worse", "mobile-proven".
 
-## R3 - The reviewer writes the verdict on the row
+## R3 - The reviewer writes the verdict on the row and one log record
 Rows live at `issues/<ID>` in the tracker (slug `a9525931-8108-4ab2-adea-d312ef00780f`, recipe
-`/mnt/project-files/tracker/how-to-update.md`). `reviews` is an ARRAY of verdict blocks, newest last: `db_get`, copy
-the array (a missing or empty `reviews` or `catches` is `[]`; an existing non-empty string becomes element 0), push your block, `db_write` merge with `ifVersion` plus `updated` and `updated_ts`; on a version conflict
-re-read and retry; never write an array shorter than the one you read. If you cannot write, return the block verbatim
-to the coordinator, who pastes it unchanged with `written-by: coordinator`. A verdict written by the author thread
-is void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
-reviewer's own model, the review is void and the other reviewer model is dispatched. The review system's own row is
-`issues/B24`; the red-team appends there and the catch log lives there (R7).
+`/mnt/project-files/tracker/how-to-update.md`). Row field `reviews` is an ARRAY of verdict blocks, newest last:
+`db_get`, copy the array (a missing or empty `reviews` is `[]`; an existing non-empty string becomes element 0), push
+your block, `db_write` merge with `ifVersion` plus `updated` and `updated_ts`; on a version conflict re-read and
+retry; never write an array shorter than the one you read. In the same step write ONE review-log record to
+collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>`: `{id, date (IST), stage, model, author_model, row, pr, sha,
+findings: [{id, severity, real: unknown, note}], verdict, minutes, escaped: unknown}` (a review with no finding logs
+`findings: []`; `minutes` is your measured wall time). If you cannot write, return both blocks verbatim to the
+coordinator, who pastes them unchanged with `written-by: coordinator`. A verdict written by the author thread is
+void. Every verdict header carries the pinned sha (R4) and `author-model: <model of the author>`; if it equals the
+reviewer's own model, the review is void and the same brief is dispatched with the model overridden to the other of
+Fable or Opus. The review system's own row is `issues/B24`.
 
 ## R4 - A PASS covers one sha
-D pins `design-sha256: <first 12 hex of sha256sum of the design text>` (PR body via `gh api repos/abhayla/IPODhan/pulls/<n>
---jq .body | sha256sum`, or the row field `design`); P recomputes it, and a different hash without a new D PASS means
-BLOCK unless the changed lines are outside the design sections. P pins the PR head sha; any later commit voids the
-PASS. S1 requires the diff PASS sha to equal the PR's final head sha (`pulls/<n>` `.head.sha`, not the squash
-commit). S2 pins the release sha; after a revert of an OUT item S1 is re-run on the new candidate sha.
+The design lives only in row field `design` (the PR body links the row). D pins `design-sha256`: `db_get` with
+`as_file: true`, then `jq -j .data.design <file> | sha256sum | cut -c1-12`. P recomputes it from the same field; a
+different hash without a new D PASS is BLOCK. P pins the PR head sha; any later commit voids the PASS. S1 requires
+the diff PASS sha to equal the PR's final head sha (`pulls/<n>` `.head.sha`, not the squash commit). S2 pins the
+release sha; after a revert of an OUT item S1 is re-run on the new candidate sha, the 2 h wait does not restart, and
+one staging cycle on the new sha is required.
 
 ## R5 - Findings are fixed or waived, never ignored
 Each BLOCKER is fixed and the reviewer re-run on the new sha, or waived with
@@ -76,12 +86,14 @@ morning red-team lists every waiver of the last 24 h by id.
 PRs opened before it are listed by S1 as `UNREVIEWED: <PR> <reason>`, get S1's per-item lines 2-7 in full, and stay
 IN only with Abhay's word on the row. S1 confirms an exempt PR's paths and lists it `EXEMPT: <PR>`.
 
-## R7 - One-week test (owner, 2026-12-14; 7 days from the merge, first report Mon 21 Dec)
-Every review appends one entry per finding to `issues/B24` field `catches`: `{when, stage, target, finding, severity,
-real: unknown}`; a review with no finding logs one entry `finding: none, real: no`. The re-run on the new sha (R5)
-sets `real: yes` when the diff or plan changed because of the finding, `no` when waived or wrong. The red-team lists
-`unknown` entries older than 24 h. The 21 Dec report gives per stage: reviews run, findings, real catches, still
-unknown. A stage with no real catch is proposed for cut back to Abhay; nothing is cut automatically.
+## R7 - Three-day test with a daily scorecard (owner, 2026-12-14 09:30 IST; first report Thu 17 Dec)
+The log records of R3 are the data. `real` per finding: the re-run on the new sha (R5) sets `yes` when the diff or
+plan changed because of it and `no` when it was wrong; whoever writes a `WAIVED:` line sets `no`; an abandoned plan
+sets `yes`; the red-team sets any `unknown` older than 48 h to `unresolved` and names it. `escaped` on a record is set
+by the red-team to `yes` when a defect found later on staging or production traces to that reviewed change
+(tracker rows citing the PR), else `no` after 3 days. Every morning the red-team posts a scorecard per review type for
+the last 24 h and cumulative: reviews run, real findings, false alarms, escaped bugs, minutes spent. On 17 Dec it
+recommends keep, trim or cut per type to Abhay, who decides; nothing is cut automatically.
 
 ## R8 - Spot checks keep the briefs honest
 The red-team redoes one passed review a day and returns the exact replacement brief line when it finds a miss.
@@ -104,5 +116,5 @@ slot=prod input `final_review` holding the row id.
 - MUST run D (tier 1) and P (all non-exempt) before ready; MUST run S1 and S2 for every prod release.
 - MUST dispatch reviewers with identifiers only, never the author's conclusion.
 - MUST NOT count a review with a blank or bare answer, a missing sha, or a verdict written by the author.
-- MUST log every review's catches on B24; MUST fix or waive (by Abhay, for BLOCKERs) every finding.
+- MUST write a log record for every review (R3); MUST fix or waive (by Abhay, for BLOCKERs) every finding.
 - MUST NOT review with the model that authored the work.

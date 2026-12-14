@@ -19,7 +19,7 @@ PR number and row id. Ignore the PR body's claims until checked. Read the diff a
 row's design verdict (tier 1 needs a PASS on the same design), CI check runs, `CLAUDE.md`, matching rules.
 
 ## Checklist
-1. Tier check: read `Review tier:` in the PR body (missing line = FAIL); recompute it from the file list; tier 1 paths need a design PASS whose `design-sha256` matches. Exempt claim valid?
+1. Tier check: read `Review tier:` in the PR body (missing line = FAIL); recompute it from the file list; tier 1 paths need a design PASS whose `design-sha256` equals the one you recompute from row field `design` (rule R4). Exempt claim valid?
 2. Implements the reviewed design and only that; under 400 lines; one logical change.
 3. Correctness: logic, null/empty/ambiguous source answers, dates, IST vs UTC binding, drizzle Date vs ISO string.
 4. Write path: every scraped value goes through consolidation and `upsertIPO`; no bypass.
@@ -42,8 +42,9 @@ NEW-IPO ANSWER: yes|no + code path | n/a (non-data)
 ```
 A PASS covers only that sha. BLOCK keeps the PR draft. Also post a PR comment ending with the Claude Code footer.
 
-Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; write
-the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read
-CI or the diff means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin pull/<n>/head && git diff
-$(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`; PR body, checks and comments via `gh api` when `gh auth status`
-passes, else `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.
+Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
+sha; write the block into the row's `reviews` array AND one record into collection `reviews/` (rule R3, with measured
+`minutes`); a source you cannot read means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin
+pull/<n>/head && git diff $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`. PR body, checks and comments via
+`gh api`; test with `gh api repos/abhayla/IPODhan --jq .full_name` (not `gh auth status`, which fails behind the proxy
+while the API works); if that fails, `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.

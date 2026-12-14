@@ -43,8 +43,9 @@ FINDINGS: [BLOCKER|WARN] <id> <what> <required change>
 An OUT item is reverted on `main`; the release waits for one staging cycle and a new `release-preflight` on the new sha.
 A comparison taken while staging still served the OUT item does not count.
 
-Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; write
-the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read
-CI or the diff means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin pull/<n>/head && git diff
-$(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`; PR body, checks and comments via `gh api` when `gh auth status`
-passes, else `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.
+Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
+sha; write the block into the row's `reviews` array AND one record into collection `reviews/` (rule R3, with measured
+`minutes`); a source you cannot read means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin
+pull/<n>/head && git diff $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`. PR body, checks and comments via
+`gh api`; test with `gh api repos/abhayla/IPODhan --jq .full_name` (not `gh auth status`, which fails behind the proxy
+while the API works); if that fails, `VERDICT: BLOCK: could not read GitHub`. You have no SSH to the VPS or DB.

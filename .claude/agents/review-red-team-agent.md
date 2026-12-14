@@ -1,7 +1,7 @@
 ---
 name: review-red-team-agent
 description: >
-  Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the one-week catch report. Returns at most 10 lines for Abhay.
+  Daily 07:30 IST red-team of the plan and tracker, a spot check of one passed review, and the daily review scorecard. Returns at most 10 lines for Abhay.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: fable
 color: purple
@@ -28,13 +28,10 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 6. Is the top queue item the largest open field; anything blocked on Abhay that is not needs_abhay.
 7. One unmeasured assumption the plan rests on.
 8. SPOT CHECK: pick the most recent PASS by weekday (Mon/Thu design, Tue/Fri diff, Wed/Sat release stage, Sun any). Read only its header for row, PR and sha; do not read its checklist or findings until you have written your own. Redo it from its brief, then compare. On a miss, return the exact replacement brief line (the coordinator opens the draft PR).
-9. Count reviews run per stage and `unknown` catches older than 24 h. On Mon 21 Dec (and weekly after): from `issues/B24` `catches`, report real catches per stage and name stages with none (proposal to cut back, Abhay decides).
+9. SCORECARD (rule R7): read collection `reviews/`; per review type, last 24 h and cumulative since the merge of PR 1661: reviews run, real findings, false alarms, escaped bugs, minutes spent. Set `unknown` older than 48 h to `unresolved` and name them; set `escaped` per R7. On Thu 17 Dec recommend keep, trim or cut per type (Abhay decides).
+10. STALE FIELDS: any production field with zero updates for 3+ days. Measure from the latest nightly floor or coverage output or the public API updated stamps; if neither can show it, write `unmeasured` and ask for a B row to build the check.
 
 ## Output
-Write the full checklist to `issues/B24` `reviews`; return at most 10 lines, plain words, IST, real numbers, unverified claims marked; the scheduled session posts them to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines. Append a dated one-line entry to `issues/B24` `reviews`.
+Write the full checklist and scorecard once to `issues/B24` `reviews` (pin main's head sha; no author-model applies); return at most 10 lines, plain words, IST, real numbers, unverified claims marked; the scheduled session posts them to Abhay. Lead with the worst finding, then moved or worse fields, falsely Done rows, unowned signals, review gaps and waivers, the spot-check result, and the one decision you need. If nothing is wrong, say so in 2 lines.
 
-Verdict protocol (rule `independent-review.md` R2-R5, R7): `ok: <evidence>` or `FAIL: <reason>` on every line; write
-the block into the row's `reviews` array and a catch entry into `issues/B24` `catches`; pin the sha; you cannot read
-CI or the diff means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin pull/<n>/head && git diff
-$(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`; PR body, checks and comments via `gh api` when `gh auth status`
-passes, else the GitHub MCP tools. You have no SSH to the VPS or DB.
+Protocol: `ok: <evidence>` or `FAIL: <reason>` per checklist line. GitHub: test with `gh api repos/abhayla/IPODhan --jq .full_name`, never `gh auth status`; if it fails, say `could not read GitHub` for the lines that need it. You have no SSH to the VPS or DB. Write one record for this run into collection `reviews/` (stage M, model, minutes) per rule R3.
