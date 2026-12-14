@@ -1176,7 +1176,7 @@ async function runDueStepCycle(
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
-        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fetchDetailHtml: fetchChittorgarhDetailHtml,
+        runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml,
           createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds, reportLookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );

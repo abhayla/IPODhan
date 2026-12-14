@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml } from '../../../src/services/detail-registrar-fill';
+import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml } from '../../../src/services/detail-registrar-fill';
 
 const base = { stored: null, held: false, otherSourceTracked: false, hasPageId: true, duplicatePageId: false } as const;
 
@@ -39,5 +39,57 @@ describe('A17 registrar fill decision', () => {
     const html = '<p><a title="IPO Registrar Review" class="registrar-name" href="/report/ipo-registrar-review/114/2/">Kfin Technologies Ltd.</a></p>';
     expect(registrarFromDetailHtml(html)).toBe('Kfin Technologies Ltd.');
     expect(registrarFromDetailHtml('<html>no registrar</html>')).toBeNull();
+  });
+});
+
+const lotBase = { stored: null, held: false, otherSourceTracked: false, documentReceipt: false, hasPageId: true, duplicatePageId: false, priceRangeMax: 240, economicsViolated: false } as const;
+// The key-details row exactly as the live page prints it (captured 14 Dec 2026, leap-india 94 Shares, farm-peace 2,000 Shares).
+const lotRow = (v: string) => `<tr><td><span class="text-end"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></td><td class="text-end"><span class="text-end">${v} Shares</span></td></tr>`;
+
+describe('OD-200 lot size fill decision', () => {
+  it('fills a blank lot against a settled band', () => {
+    expect(decideLotFill({ ...lotBase, page: 94 })).toBe('FILL');
+  });
+  it('never replaces a stored lot and keeps held, other-source and document-owned blanks', () => {
+    expect(decideLotFill({ ...lotBase, stored: 50, page: 94 })).toBe('KEEP_STORED');
+    expect(decideLotFill({ ...lotBase, held: true, page: 94 })).toBe('KEEP_HELD');
+    expect(decideLotFill({ ...lotBase, otherSourceTracked: true, page: 94 })).toBe('KEEP_OTHER_SOURCE');
+    expect(decideLotFill({ ...lotBase, documentReceipt: true, page: 94 })).toBe('KEEP_DOCUMENT');
+  });
+  it('needs a page id, an unshared page and a final band', () => {
+    expect(decideLotFill({ ...lotBase, hasPageId: false, page: 94 })).toBe('NO_PAGE_ID');
+    expect(decideLotFill({ ...lotBase, duplicatePageId: true, page: 94 })).toBe('DUPLICATE_PAGE_ID');
+    expect(decideLotFill({ ...lotBase, priceRangeMax: null, page: 94 })).toBe('NO_BAND');
+    expect(decideLotFill({ ...lotBase, priceRangeMax: 0, page: 94 })).toBe('NO_BAND');
+  });
+  it('reports a failed read, a page without a lot and an economics refusal', () => {
+    expect(decideLotFill({ ...lotBase, page: 'FETCH_FAILED' })).toBe('FETCH_FAILED');
+    expect(decideLotFill({ ...lotBase, page: null })).toBe('PAGE_NO_LOT');
+    expect(decideLotFill({ ...lotBase, page: 94, economicsViolated: true })).toBe('LOT_ECONOMICS_REFUSED');
+  });
+  it('reads a page only for a blank, writable, banded, unshared row', () => {
+    expect(isLotCandidate(lotBase)).toBe(true);
+    expect(isLotCandidate({ ...lotBase, stored: 10 })).toBe(false);
+    expect(isLotCandidate({ ...lotBase, documentReceipt: true })).toBe(false);
+    expect(isLotCandidate({ ...lotBase, priceRangeMax: null })).toBe(false);
+  });
+});
+
+describe('OD-200 anchored lot extractor', () => {
+  it('reads the key-details row, with a thousands separator', () => {
+    expect(lotSizeFromDetailHtml(lotRow('94'))).toBe(94);
+    expect(lotSizeFromDetailHtml(lotRow('2,000'))).toBe(2000);
+  });
+  it('repeated identical rows are one value', () => {
+    expect(lotSizeFromDetailHtml(lotRow('94') + lotRow('94'))).toBe(94);
+  });
+  it('gives null for no row, for loose text and for conflicting values', () => {
+    expect(lotSizeFromDetailHtml('<html>no lot here</html>')).toBeNull();
+    expect(lotSizeFromDetailHtml('<p>Minimum lot size is 500 Shares for market makers</p>')).toBeNull();
+    expect(lotSizeFromDetailHtml(lotRow('94') + lotRow('188'))).toBeNull();
+  });
+  it('refuses the placeholder 1 and an implausible lot', () => {
+    expect(lotSizeFromDetailHtml(lotRow('1'))).toBeNull();
+    expect(lotSizeFromDetailHtml(lotRow('9,999,999'))).toBeNull();
   });
 });

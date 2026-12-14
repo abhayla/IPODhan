@@ -33,5 +33,12 @@
     "prod": "off",
     "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change (owner tracker D1-D3, Abhay's hands); the release brief names it.",
     "tracker": "D1-D3"
+  },
+  {
+    "flag": "ENABLE_DETAIL_LOT_FILL",
+    "staging": "on",
+    "prod": "off",
+    "reason": "New fill-only lot size step (OD-200). Prod runs it OFF until the owner sets it on the server; staging runs it ON by the slot default.",
+    "tracker": "A17"
   }
 ]
