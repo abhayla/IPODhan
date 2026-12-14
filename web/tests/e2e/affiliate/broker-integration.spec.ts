@@ -70,7 +70,7 @@ test.describe('Broker Affiliate Integration', () => {
         // Check for affiliate section
         await expect(page.getByText('Apply for this IPO')).toBeVisible();
         await expect(
-          page.getByText('Open a demat account or apply through')
+          page.getByText(/open a demat account with Zerodha/i)
         ).toBeVisible();
 
         // Check broker buttons
@@ -115,7 +115,7 @@ test.describe('Broker Affiliate Integration', () => {
         // Check link attributes
         const link = page.locator('a', { has: zerodhaButton }).first();
         await expect(link).toHaveAttribute('target', '_blank');
-        await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        await expect(link).toHaveAttribute('rel', 'sponsored nofollow noopener noreferrer');
       }
     });
 
@@ -212,7 +212,7 @@ test.describe('Broker Affiliate Integration', () => {
         await expect(angelButton).toHaveCount(0);
 
         // Buttons should be full width on mobile
-        const buttonBox = await zerodhaButton.boundingBox();
+        const buttonBox = await page.locator('a', { has: zerodhaButton }).first().boundingBox();
         expect(buttonBox).toBeTruthy();
         if (buttonBox) {
           // Button should take most of the screen width
