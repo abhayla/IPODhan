@@ -899,11 +899,12 @@ async function runOpeningDayCheckWake(): Promise<number> {
     const openingFieldSources = new FieldSourcesRepository(db, redis);
     const openingProvenance = createProvenanceRecorder(openingFieldSources);
     // #1370 (OD-21, spec §5.3): built through the factory, so the per-field validation gate can run here too.
+    const openingFailuresRepository = new FieldExtractionFailuresRepository(db, redis);
     const fieldPriority = createConsolidationService({
       fieldSourcesRepository: openingProvenance.repo,
       dataConflictsRepository: new DataConflictsRepository(db, redis),
       listingPerformanceRepository: new OpeningDayListingPerformanceRepository(db, redis),
-      fieldExtractionFailuresRepository: new FieldExtractionFailuresRepository(db, redis),
+      fieldExtractionFailuresRepository: openingFailuresRepository,
       // #1380 / F-220: the working-day rules need the holiday calendar.
       tradingHolidays: createTradingCalendar(db, redis),
     });
@@ -921,6 +922,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
           noWriteErrorNames: SOURCE_KEY_NO_WRITE_ERROR_NAMES,
           fieldProtection: fieldProtection as any,
           consolidateFields: (input) => fieldPriority.consolidateIPOData(input as any),
+          failureRecorder: openingFailuresRepository,
           fieldSources: openingFieldSources as any,
           sourceTrackingEnabled: FEATURE_FLAGS.ENABLE_SOURCE_TRACKING,
           decisionProvenance: openingProvenance,
