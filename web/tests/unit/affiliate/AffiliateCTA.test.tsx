@@ -35,17 +35,17 @@ describe('AffiliateCTA', () => {
   it('renders banner with title and subtitle', () => {
     render(<AffiliateCTA />);
 
-    expect(screen.getByText('Open a Free Demat Account')).toBeInTheDocument();
+    expect(screen.getByText('Open a demat account')).toBeInTheDocument();
     expect(
-      screen.getByText('Start investing in IPOs today with our trusted broker partners')
+      screen.getByText('Apply for IPOs through a demat account with our partner broker, Zerodha')
     ).toBeInTheDocument();
   });
 
   it('renders broker buttons', () => {
     render(<AffiliateCTA />);
 
-    expect(screen.getByText(/Apply via Zerodha/i)).toBeInTheDocument();
-    expect(screen.getByText(/Apply via Angel One/i)).toBeInTheDocument();
+    expect(screen.getByText(/Open Zerodha account/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Angel One/i)).not.toBeInTheDocument();
   });
 
   it('renders dismiss button', () => {
@@ -63,7 +63,7 @@ describe('AffiliateCTA', () => {
     await user.click(dismissButton);
 
     await waitFor(() => {
-      expect(screen.queryByText('Open a Free Demat Account')).not.toBeInTheDocument();
+      expect(screen.queryByText('Open a demat account')).not.toBeInTheDocument();
     });
   });
 
@@ -84,6 +84,6 @@ describe('AffiliateCTA', () => {
 
     render(<AffiliateCTA />);
 
-    expect(screen.queryByText('Open a Free Demat Account')).not.toBeInTheDocument();
+    expect(screen.queryByText('Open a demat account')).not.toBeInTheDocument();
   });
 });

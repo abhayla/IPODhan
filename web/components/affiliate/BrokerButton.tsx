@@ -85,7 +85,7 @@ export function BrokerButton({
       <a
         href={broker.link}
         target="_blank"
-        rel="noopener noreferrer"
+        rel="sponsored nofollow noopener noreferrer"
         className="flex items-center gap-2"
       >
         <Image

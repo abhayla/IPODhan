@@ -54,7 +54,7 @@ describe('BrokerButton', () => {
     const link = screen.getByRole('link');
     expect(link).toHaveAttribute('href', 'https://test.zerodha.com');
     expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('rel', 'sponsored nofollow noopener noreferrer');
   });
 
   it('tracks click when button is clicked', async () => {
