@@ -1440,15 +1440,18 @@ function spawnExtractor(
 export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme, issueSizeRupees }) => {
   const script = extractorScriptPath();
   const resolved = resolvePythonBin();
-  const pythonBinExplicit = resolved.pinned ? resolved.bin : undefined;
+  const pinnedBin = resolved.pinned ? resolved.bin : undefined;
   const primaryBin = resolved.bin;
+  if (resolved.releaseWithoutVenv) {
+    logger.warn('running from a deployed release but its slot venv python was not found: falling back to the system python, which has no OCR backend');
+  }
 
   let result = spawnExtractor(primaryBin, script, pdfPath, docType, sme, issueSizeRupees);
   const isEnoent = result.error && (result.error as NodeJS.ErrnoException).code === 'ENOENT';
-  if (isEnoent && pythonBinExplicit) {
+  if (isEnoent && pinnedBin) {
     logger.error(
       { triedBin: primaryBin },
-      'PYTHON_BIN explicitly set but not found (ENOENT) — this is the deploy-managed venv; not falling back to system python'
+      'pinned python (PYTHON_BIN or the deploy venv) not found (ENOENT) — this is the deploy-managed venv; not falling back to system python'
     );
   } else if (isEnoent && primaryBin !== 'python3') {
     logger.warn({ triedBin: primaryBin }, 'python binary not found — retrying once with python3');

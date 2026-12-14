@@ -7,6 +7,8 @@
  * Every reader takes its binary from here.
  */
 import { accessSync, constants, realpathSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export function pythonBin(env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): string {
   return resolvePythonBin(env, cwd).bin;
@@ -28,7 +30,9 @@ export function deployVenvPython(
   for (let i = parts.length - 1; i > 0; i--) {
     const m = /^releases(?:-(staging|prod))?$/.exec(parts[i]);
     if (!m) continue;
-    const slot = env.DEPLOY_SLOT?.trim() || m[1] || 'prod';
+    const fromEnv = env.DEPLOY_SLOT?.trim();
+    // A slot that is not a plain word could build a path outside shared/venv; the directory name then decides.
+    const slot = fromEnv && /^[a-z0-9_-]+$/.test(fromEnv) ? fromEnv : m[1] || 'prod';
     const candidate = `${parts.slice(0, i).join('/')}/shared/venv/${slot}/bin/python`;
     return isExecutable(candidate) ? candidate : null;
   }
@@ -43,24 +47,32 @@ export function deployVenvPython(
  */
 export function resolvePythonBin(
   env: NodeJS.ProcessEnv = process.env,
-  cwd: string = process.cwd()
-): { bin: string; pinned: boolean } {
+  cwd: string = process.cwd(),
+  moduleDir: string = dirname(fileURLToPath(import.meta.url))
+): { bin: string; pinned: boolean; releaseWithoutVenv: boolean } {
   const explicit = env.PYTHON_BIN?.trim();
-  if (explicit) return { bin: explicit, pinned: true };
-  let venv: string | null = null;
-  try {
-    venv = deployVenvPython(env, realpathSync(cwd), (p) => {
-      try {
-        accessSync(p, constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-  } catch {
-    venv = null;
+  if (explicit) return { bin: explicit, pinned: true, releaseWithoutVenv: false };
+  const isExecutable = (p: string) => {
+    try {
+      accessSync(p, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let inRelease = false;
+  // The code's own location first (it is the release it runs from whatever the cwd), then the cwd.
+  for (const start of [moduleDir, cwd]) {
+    try {
+      const physical = realpathSync(start);
+      inRelease = inRelease || /\/releases(-[a-z]+)?\//.test(physical);
+      const venv = deployVenvPython(env, physical, isExecutable);
+      if (venv) return { bin: venv, pinned: true, releaseWithoutVenv: false };
+    } catch {
+      /* an unreadable start is skipped; the next one decides */
+    }
   }
-  return venv ? { bin: venv, pinned: true } : { bin: 'python', pinned: false };
+  return { bin: 'python', pinned: false, releaseWithoutVenv: inRelease };
 }
 
 /**

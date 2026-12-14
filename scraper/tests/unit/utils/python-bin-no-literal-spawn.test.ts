@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import os from 'os';
 import path from 'path';
 import { deployVenvPython, pythonBin, resolvePythonBin } from '../../../src/utils/python-bin';
 
@@ -36,10 +37,45 @@ describe('deployVenvPython (readers outside the wake script)', () => {
     expect(deployVenvPython({}, '/home/user/IPODhan/scraper', ok)).toBeNull();
   });
   it('an explicit PYTHON_BIN is pinned and wins; nothing found is plain python, not pinned', () => {
-    expect(resolvePythonBin({ PYTHON_BIN: '/x/python' })).toEqual({ bin: '/x/python', pinned: true });
-    expect(resolvePythonBin({}, '/')).toEqual({ bin: 'python', pinned: false });
+    expect(resolvePythonBin({ PYTHON_BIN: '/x/python' })).toEqual({ bin: '/x/python', pinned: true, releaseWithoutVenv: false });
+    expect(resolvePythonBin({ PYTHON_BIN: '' }, '/', '/')).toEqual({ bin: 'python', pinned: false, releaseWithoutVenv: false });
   });
 });
+
+describe('resolvePythonBin on a real release layout (the `current` symlink case)', () => {
+  function layout() {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'pybin-'));
+    const rel = path.join(root, 'releases-staging', '20261214-000000-abc', 'scraper', 'src', 'utils');
+    mkdirSync(rel, { recursive: true });
+    mkdirSync(path.join(root, 'shared', 'venv', 'staging', 'bin'), { recursive: true });
+    const real = path.join(root, 'shared', 'venv', 'staging', 'bin', 'python3.real');
+    writeFileSync(real, '#!/bin/sh\n');
+    chmodSync(real, 0o755);
+    symlinkSync(real, path.join(root, 'shared', 'venv', 'staging', 'bin', 'python'));
+    symlinkSync(path.join(root, 'releases-staging', '20261214-000000-abc'), path.join(root, 'current-staging'));
+    return { root, rel };
+  }
+  it('resolves through a cwd that is the current symlink, and keeps bin/python itself unresolved', () => {
+    const { root, rel } = layout();
+    const r = resolvePythonBin({}, path.join(root, 'current-staging', 'scraper'), '/nonexistent');
+    expect(r.pinned).toBe(true);
+    expect(r.bin).toBe(path.join(realpathOf(root), 'shared', 'venv', 'staging', 'bin', 'python'));
+    expect(r.bin.endsWith('python3.real')).toBe(false);
+    expect(resolvePythonBin({}, '/', rel).bin).toBe(r.bin);
+  });
+  it('reports a release without its venv, and a hostile DEPLOY_SLOT cannot leave shared/venv', () => {
+    const { root } = layout();
+    const cwd = path.join(root, 'current-staging', 'scraper');
+    const r = resolvePythonBin({ DEPLOY_SLOT: '../x' }, cwd, '/nonexistent');
+    expect(r.bin).toContain('/shared/venv/staging/bin/python');
+    const none = resolvePythonBin({ DEPLOY_SLOT: 'prod' }, cwd, '/nonexistent');
+    expect(none).toEqual({ bin: 'python', pinned: false, releaseWithoutVenv: true });
+  });
+});
+
+function realpathOf(p: string): string {
+  return require('fs').realpathSync(p);
+}
 
 describe('pythonBin', () => {
   it('returns the trimmed PYTHON_BIN, and plain python when it is unset or blank', () => {
