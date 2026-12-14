@@ -2,7 +2,7 @@
 // VPS runner on 14 Dec 2026 (probe runs 49271475148 and 49272931739), trimmed to the fields the reader uses.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIssuePeriod, parsePriceBand, compareBseToSite, judge, parseBseBody, istDate, FIELDS } from '../ops/bse-reference-read.mjs';
+import { parseIssuePeriod, parsePriceBand, compareBseToSite, nameKey, judge, parseBseBody, istDate, FIELDS } from '../ops/bse-reference-read.mjs';
 
 const INTEGRIS = { IPO_NO: '8118', Issue_Period: '04 Dec 2026 to 08 Dec 2026', Price_Band: '450.00-473.00', Market_Lot: '31', Post_Issue_Modification: '' };
 const ANTALA = {
@@ -87,4 +87,13 @@ test('parseBseBody refuses an HTML refusal page and an empty answer, accepts a r
 test('istDate adds the fixed IST offset to the UTC instant', () => {
   assert.equal(istDate(Date.parse('2026-12-14T18:29:59Z')), '2026-12-14');
   assert.equal(istDate(Date.parse('2026-12-14T18:30:00Z')), '2026-12-15');
+});
+
+test('NAMEDIFF: a site name that differs from BSE ScripName by compact key is reported; suffix and punctuation differences are not', () => {
+  assert.equal(nameKey('Integris Medtech Ltd.'), nameKey('INTEGRIS MEDTECH LIMITED'));
+  const same = compareBseToSite({ ...siteIntegris, companyName: 'Integris Medtech Limited' }, { ...INTEGRIS, ScripName: 'INTEGRIS MEDTECH LTD' });
+  assert.equal(same.nameDiff, null);
+  const wrong = compareBseToSite({ ...siteIntegris, companyName: 'Rays of Belief Ltd' }, { ...INTEGRIS, ScripName: 'Rays of Belief O Ltd' });
+  assert.deepEqual(wrong.nameDiff, { site: 'Rays of Belief Ltd', bse: 'Rays of Belief O Ltd' });
+  assert.equal(compareBseToSite(siteIntegris, INTEGRIS).nameDiff, null, 'a blank site name is not a difference');
 });
