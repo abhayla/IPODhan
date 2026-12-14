@@ -954,19 +954,18 @@ async function checkD_loneLegExceedsTotal() {
        FROM ipo_details d
        JOIN ipos i ON i.id = d.ipo_id
       WHERE i.issue_size IS NOT NULL AND i.issue_size > 0
-        AND ((d.fresh_issue IS NULL AND d.ofs_issue > i.issue_size * 1.005)
-          OR (d.ofs_issue IS NULL AND d.fresh_issue > i.issue_size * 1.005))
+        AND (d.fresh_issue > i.issue_size * 1.005 OR d.ofs_issue > i.issue_size * 1.005)
       ORDER BY i.slug`
   );
   for (const r of rows) {
-    const leg = r.ofsIssue !== null ? `ofs_issue ${r.ofsIssue}` : `fresh_issue ${r.freshIssue}`;
+    const leg = `fresh_issue ${r.freshIssue ?? 'null'} / ofs_issue ${r.ofsIssue ?? 'null'}`;
     notify(
       'd_lone_leg_exceeds_total', 'P2', r.slug,
-      `a lone fresh/OFS leg is larger than the whole issue: ${r.companyName}`,
-      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair tool follows in A16 PR 2)`
+      `a fresh or OFS leg is larger than the whole issue: ${r.companyName}`,
+      `slug=${r.slug} ${leg} > issue_size ${r.issueSize} x 1.005 (A16; repair: repair-lone-leg.yml, dry run first)`
     );
   }
-  record('d_lone_leg_exceeds_total', 'no ipo_details row holds a lone fresh or OFS leg larger than ipos.issue_size x 1.005',
+  record('d_lone_leg_exceeds_total', 'no ipo_details row holds a fresh or OFS leg larger than ipos.issue_size x 1.005',
     rows.length === 0 ? 'PASS' : 'FAIL',
     `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
 }
