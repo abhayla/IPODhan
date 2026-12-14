@@ -17,7 +17,7 @@
 // proxy run with NODE_USE_ENV_PROXY=1 and NODE_EXTRA_CA_CERTS set.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
+import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
 import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
@@ -78,13 +78,21 @@ async function fetchSiteList(base) {
   throw new Error('site list: no end of data after 100 pages');
 }
 
-async function fetchHistoryList(base) {
+async function fetchHistoryList(base, now) {
+  // The history list is newest listing first and holds every LISTED IPO; only the last LISTING_PRICE_WINDOW_DAYS
+  // can count, so stop once a page ends older than that. The page cap is a backstop, not the normal exit.
+  const oldest = new Date(now.getTime() - (LISTING_PRICE_WINDOW_DAYS + 1) * 86_400_000).toISOString().slice(0, 10);
   const rows = [];
   for (let page = 1; page <= 20; page++) {
     const body = await getJson(`${base}/api/ipos/history?limit=100&page=${page}`);
     await sleep(350);
-    rows.push(...(body.data ?? []));
-    if (!body.pagination?.hasMore) return rows;
+    const data = body.data ?? [];
+    rows.push(...data);
+    const last = String(data[data.length - 1]?.listingDate ?? '').slice(0, 10);
+    if (!body.pagination?.hasMore || (last && last < oldest)) {
+      if (rows.length === 0) throw new Error('history list: the site returned no rows, so listing prices could not be judged');
+      return rows;
+    }
   }
   throw new Error('history list: no end of data after 20 pages');
 }
@@ -111,7 +119,7 @@ async function main() {
   const index = indexSiteRows(siteRows);
   const invariants = siteInvariants(siteRows);
   // B22: report 82 carries no listing price, so a missing one is a site-side invariant by slug (A38: 98 blank for weeks).
-  const history = await fetchHistoryList(base);
+  const history = await fetchHistoryList(base, now);
   const closedRows = siteRows.filter((r) => r.status === 'CLOSED');
   invariants.push(...listingPriceBlankRows(withStrandedClosedRows(history, closedRows), now));
   const results = [];
