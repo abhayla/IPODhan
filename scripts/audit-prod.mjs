@@ -210,21 +210,29 @@ async function hubMissingForSegment(segment, route, todayIst) {
   for (const status of ['UPCOMING', 'OPEN', 'CLOSED']) {
     for (let page = 1; page <= 10; page++) {
       const res = await get(`/api/ipos?status=${status}&segment=${segment}&offeringType=IPO&limit=100&page=${page}`);
+      if (res.status !== 200) throw new Error(`/api/ipos ${status} ${segment} page ${page} answered HTTP ${res.status}`);
       const data = Array.isArray(res.json?.data) ? res.json.data : [];
       rows.push(...data);
       if (data.length < 100) break;
     }
   }
-  const { text } = await get(route);
-  return hubMissingRows(rows, text, todayIst);
+  const hub = await get(route);
+  if (hub.status !== 200) throw new Error(`${route} answered HTTP ${hub.status}`);
+  return hubMissingRows(rows, hub.text, todayIst);
 }
 async function checkHubLiveCoverage() {
   const todayIst = istDayIso();
   for (const [segment, route] of HUB_SEGMENTS) {
-    let missing = await hubMissingForSegment(segment, route, todayIst);
-    if (missing.length > 0) {
-      await new Promise((r) => setTimeout(r, 310_000));
+    let missing;
+    try {
       missing = await hubMissingForSegment(segment, route, todayIst);
+      if (missing.length > 0) {
+        await new Promise((r) => setTimeout(r, 310_000));
+        missing = await hubMissingForSegment(segment, route, todayIst);
+      }
+    } catch (err) {
+      record(`hub_live_coverage: ${route} links every Upcoming, Open and Closed(30d) IPO`, false, `UNVERIFIABLE: ${err.message}`);
+      continue;
     }
     for (const r of missing) console.log(hubMissingLine(segment, r));
     record(`hub_live_coverage: ${route} links every Upcoming, Open and Closed(30d) IPO`, missing.length === 0,

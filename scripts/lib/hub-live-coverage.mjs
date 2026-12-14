@@ -32,10 +32,16 @@ export function requiredOnHub(row, todayIst) {
   return row.status === 'CLOSED' && !!row.closeDate && row.closeDate > istDayMinus(todayIst, WINDOW_DAYS);
 }
 
+export function linksSlug(html, slug) {
+  const escaped = slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`/ipos/${escaped}(?=["'?#/\\s>]|$)`).test(html || '');
+}
+
 /** Rows the hub must link but its first HTML does not. */
 export function hubMissingRows(rows, html, todayIst) {
   const text = html || '';
-  return rows.filter((r) => requiredOnHub(r, todayIst) && !text.includes(`/ipos/${r.slug}`));
+  // the slug must end at a delimiter: `x-ltd` must not count as linked because `x-ltd-2` is
+  return rows.filter((r) => requiredOnHub(r, todayIst) && !linksSlug(text, r.slug));
 }
 
 export function hubMissingLine(segment, r) {
