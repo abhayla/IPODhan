@@ -28,8 +28,8 @@ export interface TwinRow {
   offeringType: string | null;
   openDate: string | Date | null;
   issueSize: string | null;
-  hiddenAt: Date | null;
-  scraperLocked: boolean | null;
+  /** scraperWriteBlocked(row): hidden (OD-116) or scraper-locked. Computed by the caller. */
+  writeBlocked: boolean;
   createdAt: Date | null;
   companyName?: string | null;
   lotSize?: number | null;
@@ -79,8 +79,7 @@ export function pickTwinSurvivor<T extends TwinRow>(rows: T[], childValue: Map<s
 
 function rowProblem(r: TwinRow): string | null {
   if (ENDED_STATUSES.has(r.status)) return `${r.slug} is ${r.status} (another filing attempt, OD-71/OD-84)`;
-  if (r.hiddenAt) return `${r.slug} is hidden (OD-116)`;
-  if (r.scraperLocked) return `${r.slug} is scraper-locked`;
+  if (r.writeBlocked) return `${r.slug} is hidden or scraper-locked (OD-116)`;
   return null;
 }
 

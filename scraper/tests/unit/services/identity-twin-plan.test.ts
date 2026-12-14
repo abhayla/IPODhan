@@ -13,8 +13,7 @@ function row(o: Partial<TwinRow> & { id: string }): TwinRow {
     offeringType: 'IPO',
     openDate: '2026-09-01',
     issueSize: '1000',
-    hiddenAt: null,
-    scraperLocked: false,
+    writeBlocked: false,
     createdAt: new Date('2026-08-20T00:00:00Z'),
     ...o,
   };
@@ -45,8 +44,7 @@ describe('planIdentityTwins', () => {
   });
 
   it.each([
-    ['hidden', { hiddenAt: new Date() }],
-    ['locked', { scraperLocked: true }],
+    ['hidden or locked', { writeBlocked: true }],
     ['POSTPONED', { status: 'POSTPONED' }],
   ])('a %s row is NOT_TWINS', (_n, o) => {
     const p = planIdentityTwins([row({ id: 'a' }), row({ id: 'b', ...(o as Partial<TwinRow>) })]);

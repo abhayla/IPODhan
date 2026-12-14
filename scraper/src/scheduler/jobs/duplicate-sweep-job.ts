@@ -23,6 +23,7 @@ import { sql } from 'drizzle-orm';
 import logger from '../../utils/logger.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { IPORepository, getRedisClient } from '@ipodhan/shared';
+import { scraperWriteBlocked, scraperWriteBlockColumns } from '@ipodhan/shared/services/scraper-write-block';
 import { notifyOwner } from '../../services/owner-notify.js';
 import { loadPlanManifest } from '../../config/field-manifest-loader.js';
 import { planIdentityTwins, type TwinRow } from '../../services/identity-twin-plan.js';
@@ -154,11 +155,10 @@ export async function runDuplicateSweepJob(
       lotSize: ipos.lotSize,
       priceRangeMax: ipos.priceRangeMax,
       registrar: ipos.registrar,
-      hiddenAt: ipos.hiddenAt,
-      scraperLocked: ipos.scraperLocked,
+      ...scraperWriteBlockColumns(ipos),
       createdAt: ipos.createdAt,
     })
-    .from(ipos)) as unknown as TwinRow[];
+    .from(ipos)).map((r) => ({ ...r, writeBlocked: scraperWriteBlocked(r) })) as unknown as TwinRow[];
   const twinPlan = planIdentityTwins(twinRows);
   for (const p of twinPlan.pairs) {
     logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[identity-twins] plan');
