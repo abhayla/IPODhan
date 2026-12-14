@@ -54,6 +54,13 @@ Manual, **read-only**. Prints the newest lines of a slot's scraper wake log
 whether it imports the OCR backend. No free-text input: the pattern comes from a fixed
 list, so a session without SSH can read a real-data proof from the log.
 
+### Web log readings (`web-log-readings.yml`)
+
+Manual, **read-only**, same design for the web app (`ipodhan-web` / `ipodhan-web-staging` in pm2).
+Topics: `process` (status, restarts, uptime, memory, log paths; never the env), `errors`, `database`
+(connection, timeout, pool, deadlock lines), `health`, `tail`. Added after the 14 Dec 2026 08:10 IST
+prod 500s, which no workflow could trace.
+
 ### PR Gate (`pr-gate.yml`)
 
 **Triggers:**
