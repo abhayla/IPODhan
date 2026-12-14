@@ -1,0 +1,102 @@
+name: BSE IPO number resolve for rows with no BSE key (manual)
+
+# Runs scraper/scripts/link-bse-ipo-no.ts (E-bse-ipo-no-gap) inside the release a slot is serving, on the VPS
+# runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only.
+#
+# apply=false (default) is a dry run: prints one verdict per judged row and the next chunk to run, writes nothing.
+# One run reads at most `cap` BSE records (1 a second, from the VPS: BSE serves Node fetch from there, F-140).
+# apply=true needs expect_db to equal current_database(); the tool refuses otherwise. For slot=prod,
+# apply=true is refused unless this run is on a release/prod-* branch (same line as dedupe-ipo-intermediaries).
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release and database the tool runs against'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      apply:
+        description: 'Write the changes (false = dry run, writes nothing)'
+        type: boolean
+        default: false
+      expect_db:
+        description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
+        type: string
+        default: ipodhan_staging
+      from_no:
+        description: 'Highest BSE IPO_NO to read (empty = derived from the numbers stored rows hold)'
+        type: string
+        default: ''
+      to_no:
+        description: 'Lowest BSE IPO_NO to read (empty = derived)'
+        type: string
+        default: ''
+      cap:
+        description: 'Most BSE records read in this run'
+        type: choice
+        options: ['150', '100', '50']
+        default: '150'
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  bse-key:
+    name: BSE key resolve (${{ inputs.slot }}, apply=${{ inputs.apply }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 30
+    steps:
+      - name: Refuse a prod apply off a release branch
+        if: inputs.slot == 'prod' && inputs.apply
+        shell: bash
+        env:
+          RUN_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$RUN_REF" in
+            refs/heads/release/prod-*) echo "prod apply on $RUN_REF: allowed" ;;
+            *) echo "REFUSED: a prod apply must run from a release/prod-* branch, got $RUN_REF"; exit 1 ;;
+          esac
+
+      - name: Run the BSE key resolve in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          APPLY: ${{ inputs.apply }}
+          EXPECT_DB: ${{ inputs.expect_db }}
+          FROM_NO: ${{ inputs.from_no }}
+          TO_NO: ${{ inputs.to_no }}
+          CAP: ${{ inputs.cap }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          [ -f "$RELEASE/scraper/scripts/link-bse-ipo-no.ts" ] \
+            || { echo "REFUSED: served release has no link-bse-ipo-no.ts (deploy it to this slot first)"; exit 1; }
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE apply=$APPLY"
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            # The range and cap are numbers only (validated here); nothing free-text reaches the shell.
+            RANGE=""
+            [[ -z "$FROM_NO" || "$FROM_NO" =~ ^[0-9]{1,6}$ ]] || { echo "REFUSED: from_no must be digits"; exit 1; }
+            [[ -z "$TO_NO" || "$TO_NO" =~ ^[0-9]{1,6}$ ]] || { echo "REFUSED: to_no must be digits"; exit 1; }
+            [ -z "$FROM_NO" ] || RANGE="$RANGE --from $FROM_NO"
+            [ -z "$TO_NO" ] || RANGE="$RANGE --to $TO_NO"
+            if [ "$APPLY" = "true" ]; then
+              ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
+              npx tsx scripts/link-bse-ipo-no.ts $RANGE --cap "$CAP" --apply --expect-db "$EXPECT_DB" $ALLOW
+            else
+              npx tsx scripts/link-bse-ipo-no.ts $RANGE --cap "$CAP"
+            fi
+          )

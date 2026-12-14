@@ -943,7 +943,7 @@ async function checkT_bseSubscriptionIstShift() {
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
 }
 
-// d_ocr_lone_leg_below_total (OD-210, A16 rule 2): exactly one of fresh_issue and ofs_issue is stored, its provenance
+// d_ocr_lone_leg_below_total (OD-211, A16 rule 2): exactly one of fresh_issue and ofs_issue is stored, its provenance
 // carries a known OCR mark (data_lineage.ocr.sourceText = 'OCR') and it is not the whole issue (within 0.5%). That is the
 // shape the persister now holds back; this finds stored rows from before the rule and any write path that bypasses it.
 async function checkD_ocrLoneLegBelowTotal() {
@@ -964,7 +964,7 @@ async function checkD_ocrLoneLegBelowTotal() {
     notify(
       'd_ocr_lone_leg_below_total', 'P2', r.slug,
       `a lone fresh or OFS leg was read only by OCR and is not the whole issue: ${r.slug}`,
-      `slug=${r.slug} issue_size ${r.issueSize} fresh_issue ${r.freshIssue ?? 'null'} ofs_issue ${r.ofsIssue ?? 'null'} (OD-210; the report 82 fill refills a cleared pair)`
+      `slug=${r.slug} issue_size ${r.issueSize} fresh_issue ${r.freshIssue ?? 'null'} ofs_issue ${r.ofsIssue ?? 'null'} (OD-211; the report 82 fill refills a cleared pair)`
     );
   }
   record('d_ocr_lone_leg_below_total', 'no ipo_details row holds exactly one fresh or OFS leg read only by OCR that is not the whole issue',
