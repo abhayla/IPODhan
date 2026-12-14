@@ -122,7 +122,7 @@ beforeEach(() => {
 const TOTAL = String(646.37 * CR);
 
 describe('OD-210 persister: an OCR-read lone leg below the whole issue is held', () => {
-  // Travelstack on staging: OFS 462.65 Cr read by OCR from a price band advert, issue 646.37 Cr, real OFS about 152 Cr.
+  // Travelstack on staging: OFS 462.65 Cr read by OCR from a price band advert, issue 646.37 Cr, real OFS 447.66 Cr, F-248.
   it('holds an OCR lone OFS leg below the total and logs why', async () => {
     const { details, summary } = await run({ ofs_amount_at_cap: 462.65, price_band_floor: 100, price_band_cap: 110 }, TOTAL, true);
     expect(details.ofsIssue).toBeUndefined();
@@ -141,6 +141,10 @@ describe('OD-210 persister: an OCR-read lone leg below the whole issue is held',
     const { details } = await run({ ofs_amount_at_cap: 646.37, price_band_floor: 100, price_band_cap: 110 }, TOTAL, true);
     expect(details.ofsIssue).toBeDefined();
   });
+  it('holds an OCR lone fresh leg even when ofs_shares is present but no price cap resolves the OFS (W3)', async () => {
+    const { details } = await run({ fresh_issue_amount: 300, ofs_shares: 1000, price_band_floor: 100 }, TOTAL, true);
+    expect(details.freshIssue).toBeUndefined();
+  });
   it('with no stored or printed total there is nothing to compare: written', async () => {
     const { details } = await run({ ofs_amount_at_cap: 152.25, price_band_floor: 100, price_band_cap: 110 }, null, true);
     expect(details.ofsIssue).toBeDefined();
@@ -150,11 +154,12 @@ describe('OD-210 persister: an OCR-read lone leg below the whole issue is held',
 describe('OD-210 pure function', () => {
   const base = { freshRupees: null, ofsRupeesDirect: 100, ofsSharesAtCap: null, priceCap: null, storedTotalRupees: 1000, statedTotalRupees: null };
   it('holds only when the flag input is set', () => {
-    expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: true }).kind).toBe('ocr_lone_leg');
-    expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: false }).kind).toBe('ok');
+    expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: true, ocrLegs: { fresh: false, ofs: true } }).kind).toBe('ocr_lone_leg');
+    expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: false, ocrLegs: { fresh: false, ofs: true } }).kind).toBe('ok');
+    expect(reconcileFreshAndOfs({ ...base, holdOcrLoneLeg: true, ocrLegs: { fresh: false, ofs: false } }).kind).toBe('ok');
     expect(reconcileFreshAndOfs(base).kind).toBe('ok');
   });
   it('a leg near either known base is the whole issue: kept', () => {
-    expect(reconcileFreshAndOfs({ ...base, ofsRupeesDirect: 1003, holdOcrLoneLeg: true }).kind).toBe('ok');
+    expect(reconcileFreshAndOfs({ ...base, ofsRupeesDirect: 1003, holdOcrLoneLeg: true, ocrLegs: { fresh: false, ofs: true } }).kind).toBe('ok');
   });
 });

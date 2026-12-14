@@ -679,8 +679,10 @@ export interface ReconciliationInput {
   storedTotalRupees: number | null;
   /** The total this document itself PRINTS (total_offer_amount_at_cap), rupees. */
   statedTotalRupees: number | null;
-  /** OD-210: the lone leg's value mark is a known OCR read, and the hold is switched on. */
+  /** OD-210: the hold is switched on (ENABLE_OCR_LONE_LEG_HOLD). */
   holdOcrLoneLeg?: boolean;
+  /** OD-210: which legs carry a known OCR mark (ocr-value-mark.ts). */
+  ocrLegs?: { fresh: boolean; ofs: boolean };
 }
 
 export interface ReconciliationResult {
@@ -789,7 +791,8 @@ export function reconcileFreshAndOfs(input: ReconciliationInput): Reconciliation
     // OD-210 (amends OD-97(b)): a lone leg read only by OCR that is NOT the whole issue (within the tolerance of every
     // base we know: an all-fresh or all-OFS issue) is probably a misread (Travelstack: OFS 462.65 Cr against about 152 Cr).
     // It is held and the pair is refilled from the reference. With no base there is nothing to compare: unchanged.
-    if (lone !== null && input.holdOcrLoneLeg === true) {
+    const loneIsOcr = freshRupees !== null ? input.ocrLegs?.fresh === true : input.ocrLegs?.ofs === true;
+    if (lone !== null && input.holdOcrLoneLeg === true && loneIsOcr) {
       const bases = [
         { name: 'stated_total', value: input.statedTotalRupees },
         { name: 'stored_issue_size', value: input.storedTotalRupees },
@@ -1895,13 +1898,11 @@ export async function persistFilingExtraction(
     priceCap: cap ?? (onePriceOnBookBuilt ? rawCap : null),
     storedTotalRupees: storedIssueSizeRupees,
     statedTotalRupees: inRupees(statedTotalMn),
-    holdOcrLoneLeg:
-      FEATURE_FLAGS.ENABLE_OCR_LONE_LEG_HOLD &&
-      (freshMn !== null && ofsAtCapMn === null && ofsSharesCount === null
-        ? columnMark(extraction, 'ipo_details', 'freshIssue')?.sourceText === 'OCR'
-        : freshMn === null && (ofsAtCapMn !== null || ofsSharesCount !== null)
-          ? columnMark(extraction, 'ipo_details', 'ofsIssue')?.sourceText === 'OCR'
-          : false),
+    holdOcrLoneLeg: FEATURE_FLAGS.ENABLE_OCR_LONE_LEG_HOLD,
+    ocrLegs: {
+      fresh: columnMark(extraction, 'ipo_details', 'freshIssue')?.sourceText === 'OCR',
+      ofs: columnMark(extraction, 'ipo_details', 'ofsIssue')?.sourceText === 'OCR',
+    },
   });
   const reconLog = {
     ipoId,
