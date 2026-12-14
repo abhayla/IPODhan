@@ -92,18 +92,21 @@ export function assembleHistoricalRecord(input: {
     input.segment ??
     (issueType ? (/\bSME\b/i.test(issueType) ? 'SME' : 'MAINBOARD') : null);
 
+  // A46: the evidence rule sees the close date that is STORED (the fallback included), the same one the web status
+  // updater reads next cycle, so the two never disagree about the row. Archive report rows are listed IPOs by construction.
+  const storedCloseDate = closeDate ?? openDate ?? listingDate;
   const scraped: ScrapedIPO = {
     companyName,
     issueSize: issueSizeRupees ?? 0,
     openDate: openDate ?? listingDate,
-    closeDate: closeDate ?? openDate ?? listingDate,
+    closeDate: storedCloseDate,
     // W-145: the historical report row does not state the listing board, so the
     // assembler must report unknown rather than assert both.
     listingExchange: undefined,
     segment,
     offeringType: 'IPO',
     // OD-190 / OD-199: LISTED only on evidence; a Chittorgarh listing date is evidence once it is over 30 days old.
-    status: hasListingEvidence({ today: input.today, closeDate, listingDate, listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null }) ? 'LISTED' : 'CLOSED',
+    status: hasListingEvidence({ today: input.today, closeDate: storedCloseDate, openDate: openDate ?? listingDate, listingDate, listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null }) ? 'LISTED' : 'CLOSED',
     listingDate,
     ...(allotmentDate ? { allotmentDate } : {}),
     ...(lot ? { lotSize: lot } : {}),

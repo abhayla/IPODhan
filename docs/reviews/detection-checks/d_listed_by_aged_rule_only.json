@@ -1,0 +1,9 @@
+{
+  "id": "d_listed_by_aged_rule_only",
+  "findingClass": "a row is LISTED only because a website listing date is more than 30 days old (OD-199): a cancelled issue never marked WITHDRAWN looks the same",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row with status LISTED, no listing price in listing_performance or listing_price_historical, and a listing date whose source is not NSE or BSE and has no NSE/BSE witness of the same date",
+  "severity": "P3",
+  "unverifiableWhen": "never \\u2014 always runs against the ipos table",
+  "section": "checks"
+}

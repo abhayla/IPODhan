@@ -1,0 +1,9 @@
+{
+  "id": "d_live_past_listing_date",
+  "findingClass": "an UPCOMING or OPEN row keeps showing as live after its listing date has passed (the A46 fallback, a relaunch that never moved the date)",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row with status UPCOMING or OPEN, a listing_date on or before today (IST) and not before its open_date",
+  "severity": "P2",
+  "unverifiableWhen": "never \\u2014 always runs against the ipos table",
+  "section": "checks"
+}
