@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2942,6 +2942,15 @@ test('d_live_past_listing_date: UPCOMING/OPEN with a passed listing date fails; 
   assert.equal(checkLivePastListingDate({ ...base, listingDate: '2026-12-20' }), null);
   assert.equal(checkLivePastListingDate({ ...base, status: 'CLOSED' }), null);
   assert.equal(checkLivePastListingDate({ ...base, listingDate: null }), null);
+});
+
+test('d_closed_without_close_date: CLOSED with no close date fails; a dated, open or listed row passes (A46-W6)', () => {
+  const base = { status: 'CLOSED', closeDate: null, listingDate: '2026-12-01' };
+  assert.match(checkClosedWithoutCloseDate(base), /CLOSED but close_date is empty/);
+  assert.match(checkClosedWithoutCloseDate({ ...base, listingDate: null }), /listing_date none/);
+  assert.equal(checkClosedWithoutCloseDate({ ...base, closeDate: '2026-11-20' }), null);
+  assert.equal(checkClosedWithoutCloseDate({ ...base, status: 'OPEN' }), null);
+  assert.equal(checkClosedWithoutCloseDate({ ...base, status: 'LISTED' }), null);
 });
 
 test('d_listed_by_aged_rule_only: LISTED with no price and no exchange date fails whatever the close date; price or exchange passes', () => {

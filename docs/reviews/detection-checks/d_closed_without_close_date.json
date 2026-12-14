@@ -1,0 +1,9 @@
+{
+  "id": "d_closed_without_close_date",
+  "findingClass": "a CLOSED row with no close date: a website listing date closed an issue whose bidding may still be open (A46-W6)",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row with status CLOSED and close_date NULL",
+  "severity": "P2",
+  "unverifiableWhen": "never \\u2014 always runs against the ipos table",
+  "section": "checks"
+}

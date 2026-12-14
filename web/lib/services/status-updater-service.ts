@@ -197,10 +197,8 @@ export function computeTargetStatus(
 
   // OD-190: a listing date alone (a website's tentative date) never makes an IPO LISTED.
   if (listingDate && listingDate <= today && listingEvidence) return 'LISTED';
-  // A46: a passed listing date with NO close date and no evidence: the issue cannot have listed before it closed,
-  // so it is CLOSED, never an endless OPEN. Only when open <= listing; a listing date before the open date is stale
-  // (a relaunched issue's old date) and is ignored, and any row with a close date keeps the date ladder below.
-  if (!closeDate && listingDate && listingDate <= today && openDate && openDate <= listingDate) return 'CLOSED';
+  // A46-W6: a passed listing date that only a website stated never decides CLOSED; only a close date that has passed does.
+  // With no close date the ladder below reads OPEN (open date arrived), never CLOSED while bidding may still be open.
   if (closeDate && closeDate < today) return 'CLOSED';
   if (openDate && openDate <= today && (!closeDate || closeDate >= today)) return 'OPEN';
   if (openDate && openDate > today) return 'UPCOMING';

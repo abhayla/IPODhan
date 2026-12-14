@@ -78,6 +78,8 @@ jobs:
           const expectDb = process.env.EXPECT_DB;
           const slugs = process.env.SLUGS.split(',');
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
+          // OD-172: no GMP value may reach a public log. Keys and rows that carry one are dropped before printing.
+          const noGmp = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => !/gmp/i.test(k)));
           const cut = (v, n) => (v == null ? v : String(v).length > n ? String(v).slice(0, n) + '...' : String(v));
           let rc = 0;
           try {
@@ -98,14 +100,15 @@ jobs:
                 [slug]
               );
               if (ipo.rows.length === 0) { console.log('NOT FOUND in ipos'); rc = 1; continue; }
-              console.log(`ipos: ${JSON.stringify(ipo.rows[0].row)}`);
+              console.log(`ipos: ${JSON.stringify(noGmp(ipo.rows[0].row))}`);
               const id = ipo.rows[0].id;
               const det = await client.query('SELECT to_jsonb(d) AS row FROM ipo_details d WHERE ipo_id = $1', [id]);
-              for (const r of det.rows) console.log(`ipo_details: ${cut(JSON.stringify(r.row), 3000)}`);
+              for (const r of det.rows) console.log(`ipo_details: ${cut(JSON.stringify(noGmp(r.row)), 3000)}`);
               const fs = await client.query(
                 `SELECT table_name, row_key, field_name, source, confidence, previous_value, previous_source,
                         verdict, updated_at, updated_by, data_lineage::text AS lineage, witnesses::text AS witnesses
                    FROM field_sources WHERE ipo_id = $1 AND ($2::boolean OR table_name IN ('ipos', 'ipo_details'))
+                    AND table_name !~* 'gmp' AND field_name !~* 'gmp' AND source::text !~* 'gmp'
                   ORDER BY table_name, field_name, row_key LIMIT 600`,
                 [id, process.env.TABLES === 'all']
               );
@@ -123,6 +126,7 @@ jobs:
                 `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, left(r.value, 80) AS value, r.source_text
                    FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                   WHERE d.ipo_id = $1 AND ($2::boolean OR r.table_name IN ('ipos', 'ipo_details'))
+                    AND r.table_name !~* 'gmp' AND r.field_name !~* 'gmp'
                   ORDER BY r.table_name, r.field_name, d.type LIMIT 400`,
                 [id, process.env.TABLES === 'all']
               );
@@ -132,6 +136,7 @@ jobs:
                 `SELECT table_name, field_name, row_key, state, chosen_source, chosen_document_type, attempts,
                         last_attempt_at, next_due_at, reason_code, left(cause, 200) AS cause
                    FROM ipo_field_plan WHERE ipo_id = $1 AND ($2::boolean OR table_name = 'ipos')
+                    AND table_name !~* 'gmp' AND field_name !~* 'gmp'
                   ORDER BY table_name, field_name, row_key LIMIT 400`,
                 [id, process.env.TABLES === 'all']
               );
@@ -141,13 +146,13 @@ jobs:
               // evidence for which source stated what when two disagree (E-band-xchg).
               const conf = await client.query(
                 `SELECT to_jsonb(c) AS row FROM data_conflicts c
-                  WHERE c.ipo_id = $1 AND c.suggestion_key IS NULL AND c.field_name !~* 'gmp'
+                  WHERE c.ipo_id = $1 AND c.suggestion_key IS NULL AND c.table_name !~* 'gmp' AND c.field_name !~* 'gmp' AND c.source1::text !~* 'gmp' AND c.source2::text !~* 'gmp'
                     AND ($2::boolean OR c.table_name IN ('ipos', 'ipo_details'))
                   ORDER BY c.table_name, c.field_name, c.row_key, c.detected_at DESC LIMIT 200`,
                 [id, process.env.TABLES === 'all']
               );
               console.log(`data_conflicts rows: ${conf.rows.length} (timestamps in the rows are UTC; GMP fields are never read, OD-172)`);
-              for (const r of conf.rows) console.log(`  conflict ${cut(JSON.stringify(r.row), 600)}`);
+              for (const r of conf.rows) console.log(`  conflict ${cut(JSON.stringify(noGmp(r.row)), 600)}`);
               console.log(`field_sources rows: ${fs.rows.length}`);
               for (const r of fs.rows) {
                 console.log(
