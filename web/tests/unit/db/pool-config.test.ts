@@ -10,15 +10,22 @@ import {
 // worst-case total connections across web(instances x pool) + shared +
 // calendar MUST stay under the server's 97 usable connections, with a
 // safety margin. See the T-242 PR description for the full accounting.
+// A36 (14 Dec 2026): the limit that actually bites is the per-ROLE limit of ipodhan_app (50, read from
+// pg_roles by db-connection-readings.yml). Prod and staging (web and scraper each) share that one role, so the
+// budget below counts BOTH slots. At the old defaults (15 per web instance, 15 shared) it came to 79 and prod
+// answered 500 with SQLSTATE 53300 during the 08:10 IST data job.
 const USABLE_CONNECTIONS = 97;
 const TARGET_CEILING = 90; // contract-mandated ceiling
-const WEB_INSTANCES_WORST_CASE = 2; // matches current Windows prod cluster size
+const ROLE_CONNECTION_LIMIT = 50; // pg_roles.rolconnlimit for ipodhan_app, measured 14 Dec 2026
+const ROLE_HEADROOM = 5; // PC-session tunnels, tests, psql
+const WEB_INSTANCES_WORST_CASE = 2; // per slot: prod cluster size, staging cluster size
+const SLOTS_SHARING_THE_ROLE = 2; // prod + staging
 const CALENDAR_POOL_MAX = 2; // scraper/src/jobs/refresh-calendar.ts (unchanged, transient)
 
 describe('pool-cap arithmetic (T-242 M3)', () => {
   it('resolveWebPoolSize defaults to a safe max/min when env is unset', () => {
     const { max, min } = resolveWebPoolSize({} as NodeJS.ProcessEnv);
-    expect(max).toBe(15);
+    expect(max).toBe(6);
     expect(min).toBe(2);
   });
 
@@ -29,8 +36,8 @@ describe('pool-cap arithmetic (T-242 M3)', () => {
   });
 
   it('resolveWebPoolSize falls back to defaults on invalid/non-positive values', () => {
-    expect(resolveWebPoolSize({ DB_POOL_MAX: '0' } as NodeJS.ProcessEnv).max).toBe(15);
-    expect(resolveWebPoolSize({ DB_POOL_MAX: 'nope' } as NodeJS.ProcessEnv).max).toBe(15);
+    expect(resolveWebPoolSize({ DB_POOL_MAX: '0' } as NodeJS.ProcessEnv).max).toBe(6);
+    expect(resolveWebPoolSize({ DB_POOL_MAX: 'nope' } as NodeJS.ProcessEnv).max).toBe(6);
     expect(resolveWebPoolSize({ DB_POOL_MIN: '-1' } as NodeJS.ProcessEnv).min).toBe(2);
   });
 
@@ -46,24 +53,25 @@ describe('pool-cap arithmetic (T-242 M3)', () => {
   });
 
   it('resolveSharedPoolSize defaults to a safe max when env is unset', () => {
-    expect(resolveSharedPoolSize({} as NodeJS.ProcessEnv).max).toBe(15);
+    expect(resolveSharedPoolSize({} as NodeJS.ProcessEnv).max).toBe(8);
   });
 
   it('resolveSharedPoolSize honors SHARED_DB_POOL_MAX override', () => {
     expect(resolveSharedPoolSize({ SHARED_DB_POOL_MAX: '30' } as NodeJS.ProcessEnv).max).toBe(30);
   });
 
-  it('worst-case default total stays under the 90-connection contract ceiling', () => {
+  it('worst-case default total of BOTH slots stays under the per-role limit (A36)', () => {
     const webPoolMax = resolveWebPoolSize({} as NodeJS.ProcessEnv).max;
     const sharedPoolMax = resolveSharedPoolSize({} as NodeJS.ProcessEnv).max;
 
-    const webTotal = WEB_INSTANCES_WORST_CASE * webPoolMax;
-    const scraperTotal = sharedPoolMax + CALENDAR_POOL_MAX;
+    const webTotal = SLOTS_SHARING_THE_ROLE * WEB_INSTANCES_WORST_CASE * webPoolMax;
+    const scraperTotal = SLOTS_SHARING_THE_ROLE * (sharedPoolMax + CALENDAR_POOL_MAX);
     const grandTotal = webTotal + scraperTotal;
 
-    expect(webTotal).toBe(30);
-    expect(scraperTotal).toBe(17);
-    expect(grandTotal).toBe(47);
+    expect(webTotal).toBe(24);
+    expect(scraperTotal).toBe(20);
+    expect(grandTotal).toBe(44);
+    expect(grandTotal).toBeLessThanOrEqual(ROLE_CONNECTION_LIMIT - ROLE_HEADROOM);
     expect(grandTotal).toBeLessThan(TARGET_CEILING);
     expect(grandTotal).toBeLessThan(USABLE_CONNECTIONS);
   });
