@@ -176,7 +176,7 @@ export async function applyBseKey(db: Db, decision: KeyDecision, boundBy: string
       { boundVia: 'NAME', boundBy }
     );
     // The repository is built over the OPEN transaction so the column write sees the key just written.
-    await recordBseDiscoveryMetadata(new IPORepository(tx as never, NO_CACHE), row.id, { bseIpoNo: detail.ipoNo });
+    await recordBseDiscoveryMetadata(new IPORepository(tx, NO_CACHE), row.id, { bseIpoNo: detail.ipoNo });
     return keys.insertedIds.map((id) => ({
       table: 'ipo_source_keys',
       rowKey: id,
