@@ -2,13 +2,13 @@
 
 # Independent review: every change is reviewed by a different model, from files, not from the author's summary
 
-version: "1.3.0" (owner, 2026-12-14 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
+version: "1.4.0" (owner, 2026-12-14 12:12 IST: no Fable anywhere; every reviewer Opus, Fable only when Abhay asks for it or approves a recommendation) (1.3.0 12:10 IST: Fable only for S1) (1.2.0 owner, 2026-12-14 11:27 IST: Fable only for S1 and for D of data-writing tier 1; Opus for every other review) (1.1.0 owner, 2026-12-14 08:50 IST: independent reviewers at fixed stages, models different from the
 author's, replacing the 3-hourly self-review; 09:00 IST: risk tiers; 09:30 IST: detection question, review log, three-day test. OD row for the S1 timing
 is OD-200 in spec 0.0.1)
 
 A review that sees only what the author chose to show it agrees with a wrong fix. So each stage has one brief in
 `.claude/agents/`, the reviewer collects its own context, and the verdict is written on the tracker row by the
-reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: Fable only for S1 (release scope review of a production release), Opus for every other review (D, P, S2, M, the workflows-page reviews). Threads and sessions never run on Fable. Authors run on Sonnet, so a reviewer is never the author's model. Work authored on any other model is not reviewed until Abhay says which model reviews it.
+reviewer. The work streams run on Sonnet; reviewers run on other models on purpose: every reviewer (D, P, S1, S2, M, the workflows-page reviews) runs on Opus. No thread, session, brief or scheduled task runs on Fable unless Abhay asks for it or approves a recommendation to use it, and the row or PR then cites his words. Authors run on Sonnet, so a reviewer is never the author's model. Work authored on any other model is not reviewed until Abhay says which model reviews it.
 
 ## Stages and tiers (times IST)
 
@@ -16,7 +16,7 @@ reviewer. The work streams run on Sonnet; reviewers run on other models on purpo
 |---|---|---|---|
 | D design | `review-design-agent` | Opus | tier 1 only: after the root cause, before any code; coding waits (~10 min) |
 | P diff | `review-diff-agent` | Opus | every non-exempt PR, before it is marked ready (~5 min) |
-| S1 release scope | `review-release-scope-agent` | Fable | every prod release, at least 2 h before the cut (~15 min) |
+| S1 release scope | `review-release-scope-agent` | Opus | every prod release, at least 2 h before the cut (~15 min) |
 | S2 release final | `review-release-final-agent` | Opus | every prod release, after staging proofs, before the deploy dispatch (~5 min) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
