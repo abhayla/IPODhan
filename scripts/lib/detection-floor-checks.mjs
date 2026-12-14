@@ -414,6 +414,25 @@ export function checkClosedPastListingDate(row) {
   return `status is CLOSED ${days} days after listing_date ${row.listingDate} with no listing price (limit ${CLOSED_PAST_LISTING_DAYS}) — the listing price job has not found it, or the date is tentative`;
 }
 
+// A46 (2026-12-14): an UPCOMING or OPEN row whose listing date has already passed. The CLOSED-only check above
+// cannot see it. A relaunched issue legitimately keeps an older listing date until the exchange moves it, so the
+// date must be later than the row's open date to count as stale-live; every hit is named for the owner (R1).
+export function checkLivePastListingDate(row) {
+  if (!row || !['UPCOMING', 'OPEN'].includes(row.status) || !row.listingDate || !row.todayIst) return null;
+  if (row.listingDate > row.todayIst) return null;
+  if (row.openDate && row.listingDate < row.openDate) return null;
+  return `status is ${row.status} but listing_date ${row.listingDate} has passed (today ${row.todayIst})`;
+}
+
+// A46: LISTED on the OD-199 aged-date rule alone: no listing price, and a listing date that no exchange stated.
+// Whatever its close date. A cancelled issue whose WITHDRAWN flag was never seen looks exactly like this, so the
+// owner reads the whole list; the price job removes a row from it by finding a real listing price.
+export function checkListedByAgedRuleOnly(row) {
+  if (!row || row.status !== 'LISTED' || row.hasListingPrice) return null;
+  if (row.listingDateSource === 'NSE' || row.listingDateSource === 'BSE' || row.exchangeWitnessesDate) return null;
+  return `LISTED with no listing price and no exchange-stated listing date (source ${row.listingDateSource ?? 'none'}, close_date ${row.closeDate ?? 'none'}); resting on the 30-day rule only`;
+}
+
 // A35 (2026-12-14): a book-built issue stored with floor equal to cap. A final prospectus prints one offer
 // price; before PR 1612 it was stored as the band floor (mehta-hitech-industries-ltd, 225 to 240 became 240
 // and 240). The 400-day reference comparison cannot see this after close, because the reference list prints

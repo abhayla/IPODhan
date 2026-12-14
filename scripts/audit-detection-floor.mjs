@@ -99,7 +99,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkLivePastListingDate, checkListedByAgedRuleOnly, checkBookBuiltBandCollapsed,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -795,6 +795,51 @@ async function checkD_closedPastListingDate() {
     }
   }
   record('d_closed_past_listing_date', 'no visible CLOSED IPO is 3+ days past its listing_date without a listing price (OD-190)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A46: UPCOMING or OPEN with a passed listing date. Names each IPO (signal-ownership.md R1).
+async function checkD_livePastListingDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status,
+            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate", to_char(i.open_date, 'YYYY-MM-DD') AS "openDate"
+       FROM ipos i
+      WHERE i.status IN ('UPCOMING', 'OPEN') AND i.listing_date IS NOT NULL AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkLivePastListingDate({ status: r.status, listingDate: r.listingDate, openDate: r.openDate, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, listing_date=${r.listingDate}) — ${v}`);
+      notify('d_live_past_listing_date', 'P2', r.id, `${r.status} past its listing date: ${r.company_name}`, v);
+    }
+  }
+  record('d_live_past_listing_date', 'no visible UPCOMING or OPEN IPO has a listing_date that already passed (A46)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A46: LISTED resting on the OD-199 aged-date rule alone. Names EVERY such IPO with its close date.
+async function checkD_listedByAgedRuleOnly() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            fs.source::text AS "listingDateSource",
+            (COALESCE(i.listing_price_historical, 0) > 0
+             OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
+            EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
+                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate"
+       FROM ipos i
+       LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
+      WHERE i.status = 'LISTED' AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkListedByAgedRuleOnly({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: r.exchangeWitnessesDate, closeDate: r.closeDate });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_listed_by_aged_rule_only', 'P3', r.id, `LISTED on the 30-day rule only: ${r.company_name}`, v);
+    }
+  }
+  record('d_listed_by_aged_rule_only', 'every LISTED IPO has a listing price or an exchange-stated listing date (A46, OD-199)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4311,6 +4356,8 @@ async function main() {
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
+  await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
+  await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);

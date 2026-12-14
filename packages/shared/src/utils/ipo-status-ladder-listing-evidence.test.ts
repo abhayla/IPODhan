@@ -30,14 +30,40 @@ describe('OD-190 hasListingEvidence', () => {
 describe('OD-199 aged listing date', () => {
   const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null };
   it('is evidence when more than 30 days before today', () => {
-    expect(hasListingEvidence({ ...facts, today: '2026-12-11' })).toBe(true);
+    expect(hasListingEvidence({ ...facts, today: '2026-12-11', closeDate: '2026-11-05' })).toBe(true);
   });
   it('is not evidence when the issue closed after that listing date (stale or corrupt)', () => {
     expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-12-02' })).toBe(false);
     expect(hasListingEvidence({ ...facts, today: '2026-12-14', closeDate: '2026-11-05' })).toBe(true);
   });
   it('is not evidence at exactly 30 days, or without a today', () => {
-    expect(hasListingEvidence({ ...facts, today: '2026-12-10' })).toBe(false);
+    expect(hasListingEvidence({ ...facts, today: '2026-12-10', closeDate: '2026-11-05' })).toBe(false);
     expect(hasListingEvidence(facts)).toBe(false);
+  });
+});
+
+describe('A46 aged listing date guards', () => {
+  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null, today: '2026-12-14', closeDate: '2026-11-05' };
+  it('needs a close date', () => {
+    expect(hasListingEvidence({ ...facts, closeDate: null })).toBe(false);
+    expect(hasListingEvidence({ ...facts, closeDate: undefined })).toBe(false);
+  });
+  it('is refused when the open date is after the listing date', () => {
+    expect(hasListingEvidence({ ...facts, openDate: '2026-11-20' })).toBe(false);
+    expect(hasListingEvidence({ ...facts, openDate: '2026-11-01' })).toBe(true);
+  });
+  it.each(['WITHDRAWN', 'POSTPONED', 'DELISTED', 'withdrawn'])('is refused for a %s row', (status) => {
+    expect(hasListingEvidence({ ...facts, status })).toBe(false);
+  });
+  it.each(['UPCOMING', 'OPEN', 'CLOSED'])('still counts for a %s row with a close date', (status) => {
+    expect(hasListingEvidence({ ...facts, status })).toBe(true);
+  });
+  it('is unchanged for a price or an exchange date, whatever the close date', () => {
+    expect(hasListingEvidence({ ...facts, closeDate: null, listingPrice: 100 })).toBe(true);
+    expect(hasListingEvidence({ ...facts, closeDate: null, listingDateSource: 'NSE' })).toBe(true);
+    expect(hasListingEvidence({ ...facts, status: 'WITHDRAWN', listingPrice: 100 })).toBe(true);
+  });
+  it('close equal to listing (archive row with a fallback close) still counts', () => {
+    expect(hasListingEvidence({ ...facts, closeDate: '2026-11-10' })).toBe(true);
   });
 });
