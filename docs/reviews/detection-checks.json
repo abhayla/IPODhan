@@ -279,9 +279,9 @@
       "id": "d_tool_admin_stamps",
       "findingClass": "a repair or reconcile tool stamps ADMIN provenance on fields it never claimed, freezing wrong stored values against the BSE/NSE/document rule (A52, prod Stanbik)",
       "round7Findings": [],
-      "failThreshold": "any ipos field_sources row with source ADMIN, written by SYSTEM with no lineage and no previous source, within 10 minutes of a stuck-closed 'IPO Listing Reconciled' audit row, on a field other than status and listing date, with no human edit or protection",
+      "failThreshold": "any ipos field_sources row with source ADMIN, written by SYSTEM with no lineage other than policyOrigin or sourceKeyIds and no previous source, within 10 minutes of a stuck-closed 'IPO Listing Reconciled' audit row, on a field other than status and listing date, with no human edit or protection",
       "severity": "P3",
-      "unverifiableWhen": "never \\u2014 always runs against field_sources and audit_logs"
+      "unverifiableWhen": "never - always runs against field_sources and audit_logs"
     },
     {
       "id": "design_traceability",

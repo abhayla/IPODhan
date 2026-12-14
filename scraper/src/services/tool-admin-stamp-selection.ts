@@ -18,6 +18,7 @@ export interface ToolStampCandidate {
   fieldName: string;
   source: string;
   updatedBy: string | null;
+  /** lineage other than policyOrigin and sourceKeyIds (staging runs the policy writer, so the tool's own stamps carry those) */
   hasLineage: boolean;
   previousSource: string | null;
   previousValue: string | null;

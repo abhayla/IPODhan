@@ -847,7 +847,7 @@ async function checkD_listedByAgedRuleOnly() {
 async function checkD_toolAdminStamps() {
   const rows = await q(
     `SELECT i.id, i.company_name, i.slug, fs.field_name AS "fieldName", fs.source::text AS source, fs.updated_by AS "updatedBy",
-            (fs.data_lineage IS NOT NULL) AS "hasLineage", fs.previous_source::text AS "previousSource",
+            (fs.data_lineage IS NOT NULL AND jsonb_typeof(fs.data_lineage) = 'object' AND (fs.data_lineage - 'policyOrigin' - 'sourceKeyIds') <> '{}'::jsonb) AS "hasLineage", fs.previous_source::text AS "previousSource",
             (extract(epoch FROM fs.updated_at) * 1000)::float8 AS "updatedAtMs",
             COALESCE((SELECT array_agg(extract(epoch FROM a.timestamp) * 1000) FROM audit_logs a
                        WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed'), '{}'::float8[]) AS "toolAuditMs",

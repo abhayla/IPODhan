@@ -7,6 +7,8 @@
  * and d_segment_provenance after this run carry that class).
  *
  * Dry run by default; --apply needs --expect-db <name>; a prod apply also needs --allow-prod (openRepairDb).
+ * The LEDGER lines printed on apply (stdout of the run) are the restore record; assert-repair-held invariant: the
+ * d_tool_admin_stamps count (0 after this run).
  * Idempotent. Every KEPT candidate is printed with its reason; every removed row is printed as a ledger line.
  */
 import { db } from '@ipodhan/shared';
@@ -14,7 +16,7 @@ import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import { decideToolStamp, type ToolStampCandidate } from '../src/services/tool-admin-stamp-selection.js';
-import { openRepairDb } from './lib/repair-tool.js';
+import { openRepairDb, guardCacheInvalidation, createNoopRedisClient } from './lib/repair-tool.js';
 
 const TOOL = 'repair-tool-admin-stamps-a52';
 const APPLY = process.argv.includes('--apply');
@@ -24,7 +26,7 @@ const EXPECT_DB = expectIdx >= 0 ? process.argv[expectIdx + 1] : undefined;
 
 async function loadCandidates(): Promise<ToolStampCandidate[]> {
   const res = await db.execute(sql`
-    SELECT fs.ipo_id, i.slug, fs.field_name, fs.source::text AS source, fs.updated_by, (fs.data_lineage IS NOT NULL) AS has_lineage,
+    SELECT fs.ipo_id, i.slug, fs.field_name, fs.source::text AS source, fs.updated_by, (fs.data_lineage IS NOT NULL AND jsonb_typeof(fs.data_lineage) = 'object' AND (fs.data_lineage - 'policyOrigin' - 'sourceKeyIds') <> '{}'::jsonb) AS has_lineage,
            fs.previous_source::text AS previous_source, fs.previous_value,
            (extract(epoch FROM fs.updated_at) * 1000)::float8 AS updated_ms,
            COALESCE((SELECT array_agg(extract(epoch FROM a.timestamp) * 1000) FROM audit_logs a
@@ -63,13 +65,16 @@ async function main(): Promise<void> {
   }
   if (!APPLY) { console.log(`DRY RUN: nothing written. Re-run with --apply --expect-db ${dbName}.`); process.exit(0); }
 
-  const repo = new FieldSourcesRepository(db as never, getRedisClient() as never);
+  // #715: the repository invalidates caches inside delete(); the guard swaps in a no-op client where this box's Redis is not the slot's.
+  const guard = guardCacheInvalidation({ dbName, toolName: TOOL, keys: ['field-source*'] });
+  const redis = guard.blocked ? createNoopRedisClient() : getRedisClient();
+  const repo = new FieldSourcesRepository(db as never, redis as never);
   let deleted = 0, failed = 0;
   for (const c of selected) {
     try {
-      if (await repo.delete(c.ipoId, 'ipos', c.fieldName, '')) { deleted++; console.log(`LEDGER ${JSON.stringify({ ipoId: c.ipoId, slug: c.slug, field: c.fieldName, source: 'ADMIN', updatedAtMs: c.updatedAtMs })}`); }
+      if (await repo.delete(c.ipoId, 'ipos', c.fieldName, '')) { deleted++; console.log(`LEDGER ${JSON.stringify({ ipoId: c.ipoId, slug: c.slug, field: c.fieldName, source: 'ADMIN', updatedBy: c.updatedBy, previousSource: c.previousSource, previousValue: c.previousValue, updatedAtMs: c.updatedAtMs })}`); }
       else console.error(`  no-op: ${c.slug} ${c.fieldName}`);
-    } catch (err) { failed++; console.error(`  FAILED: ${c.slug} ${c.fieldName}: ${(err as Error).message}`); }
+    } catch (err) { failed++; const e = err as Error & { code?: string; cause?: { message?: string; code?: string } }; console.error(`  FAILED: ${c.slug} ${c.fieldName}: ${e.message} code=${e.code ?? e.cause?.code ?? 'none'} cause=${e.cause?.message ?? 'none'}`); }
   }
   const after = (await loadCandidates()).filter((c) => decideToolStamp(c).select);
   console.log(`DELETED ${deleted}; ${failed} failure(s); AFTER: ${after.length} selected remain`);
