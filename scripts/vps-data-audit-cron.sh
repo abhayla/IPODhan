@@ -317,6 +317,8 @@ run_audit >> "$LOG" 2>&1
 RESULT=$?
 
 if [[ $RESULT -ne 0 ]]; then
+  # E1676: the audit-prod hub check prints its identities mid-log; put them first so the 1200 char alert keeps them.
+  HUB_LINES="$(grep -h "^HUB_MISSING" "$LOG" | tail -n 10)"
   TAIL="$(tail -c 1500 "$LOG")"
   if [[ -n "${NOTIFIER_KEY_IPODHAN:-}" ]]; then
     PAYLOAD=$(python3 -c "
@@ -325,11 +327,11 @@ print(json.dumps({
   'project': 'ipodhan',
   'severity': 'P2',
   'title': 'data-integrity audit FAILED',
-  'body': sys.argv[1][-1200:],
+  'body': (sys.argv[3] + chr(10) if sys.argv[3] else '') + sys.argv[1][-max(200, 1200 - len(sys.argv[3])):],
   'type': 'data-audit',
   'dedupeKey': 'data-audit-' + sys.argv[2],
 }))
-" "$TAIL" "$DATE_TAG")
+" "$TAIL" "$DATE_TAG" "$HUB_LINES")
     curl -s -m 15 -X POST "http://127.0.0.1:3300/notify" \
       -H "X-Api-Key: $NOTIFIER_KEY_IPODHAN" -H "Content-Type: application/json" \
       -d "$PAYLOAD" >> "$LOG" 2>&1

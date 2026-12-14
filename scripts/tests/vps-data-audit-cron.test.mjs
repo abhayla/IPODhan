@@ -93,3 +93,9 @@ test('audit-alert-drill step never sets failed=1 on its own exit', () => {
   const line = SOURCE.slice(anchorIdx, lineEnd);
   assert.doesNotMatch(line, /failed=1/, 'audit-alert-drill must never fail the whole cron run');
 });
+
+test('E1676: the failure alert carries the HUB_MISSING identities first', () => {
+  assert.match(SOURCE, /HUB_LINES="\$\(grep -h "\^HUB_MISSING" "\$LOG" \| tail -n 10\)"/);
+  assert.match(SOURCE, /'body': \(sys\.argv\[3\] \+ chr\(10\) if sys\.argv\[3\] else ''\)/);
+  assert.match(SOURCE, /"\$TAIL" "\$DATE_TAG" "\$HUB_LINES"\)/);
+});
