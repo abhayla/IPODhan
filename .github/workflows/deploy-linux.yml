@@ -75,6 +75,10 @@ on:
         description: 'slot=prod only: written reason (20+ chars) to deploy WITHOUT a passing release-preflight run for this sha. Leave blank normally.'
         type: string
         default: ''
+      final_review:
+        description: 'slot=prod only: <release row id>@<first 12 hex of the sha being deployed> of the S2 final-check record (review-release-final-agent prints it). Not needed for a rollback or redeploy of the served sha or an ancestor. Outage with /api/version unreadable: ROLLBACK@<12 hex> plus preflight_waiver.'
+        type: string
+        default: ''
 
 # One in-flight deploy per SLOT. There is no automatic trigger any more, so
 # every event reaching this workflow is a workflow_dispatch and `inputs.slot`
@@ -123,6 +127,31 @@ jobs:
         run: |
           echo "FATAL: mode=window may only target slot=staging. A staging cron window must never deploy prod - the only route to prod is a manual (mode=manual, the default) workflow_dispatch with slot=prod." >&2
           exit 1
+
+      # OD-200 (independent-review.md Enforcement): a forward prod release names the S2 final-check record for
+      # THIS sha. The runner cannot read the tracker, so this proves a row and the right sha were named, not that
+      # the row holds a GO; the daily red-team checks that. A rollback or redeploy of the served sha or an
+      # ancestor is exempt while /api/version is readable. The input and the waiver reach the scripts through
+      # env only (free text on the box that serves prod); the waiver's LENGTH, never its text, goes to the gate.
+      # Any result other than 0 or 1 from the exemption script counts as unknown (never a pass).
+      - name: Require the final release check pointer (slot=prod)
+        if: inputs.slot == 'prod'
+        shell: bash --noprofile --norc -o pipefail {0}
+        env:
+          FINAL_REVIEW: ${{ inputs.final_review }}
+          WAIVER: ${{ inputs.preflight_waiver }}
+          REF: ${{ inputs.ref != '' && inputs.ref || github.sha }}
+        run: |
+          set -u
+          SHA="$(git rev-parse "${REF}^{commit}")" || { echo "REFUSED: cannot resolve the ref to a commit"; exit 1; }
+          RC=0
+          bash scripts/deploy/is-rollback-or-redeploy.sh "$SHA" || RC=$?
+          case "$RC" in
+            0) exit 0 ;;
+            1) STATE=forward ;;
+            *) STATE=unknown ;;
+          esac
+          node scripts/deploy/final-review-gate.mjs "$FINAL_REVIEW" "$SHA" "$STATE" "${#WAIVER}"
 
       # R0b (staging-is-the-release-gate.md): a prod deploy needs a passing release-preflight run
       # for the exact sha, no older than 24 h. The run replays this release's migration steps on a

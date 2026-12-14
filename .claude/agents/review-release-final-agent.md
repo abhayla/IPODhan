@@ -31,6 +31,7 @@ Role: gatekeeper who confirms the deployed sha is exactly what was reviewed and 
 REVIEW: release-final | <release branch> @ <sha> | row <ID> | reviewer: review-release-final-agent (opus) | author-model: <x> | <IST time>
 VERDICT: GO | NO-GO
 CHECKLIST: 1..11
+final_review pointer: <release row>@<first 12 hex of sha>   (GO only; the deploy input `final_review`)
 ```
 NO-GO means no prod dispatch until each FAIL is fixed and this check is re-run on the same sha.
 

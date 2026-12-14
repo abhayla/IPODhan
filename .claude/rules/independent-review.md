@@ -120,7 +120,12 @@ the record exists and is a PASS stays with the morning red-team (line 5, which a
 merged PR, failed or ABSENT). The gate does not compute "anything that changes status or source-priority rules" in an
 unlisted file; the diff reviewer decides. It flags only until Abhay makes it a required check. A parity test
 (`scripts/ci/tests/require-review-lines.test.mjs`, run by pr-gate and docs-gate) fails when the tier 1 list above and
-the code disagree. Still open: a `deploy-linux.yml` slot=prod input `final_review` holding the row id (row B24).
+the code disagree. `deploy-linux.yml` slot=prod takes input `final_review` = `<release row>@<first 12 hex of the sha>` (B24), checked by
+`scripts/deploy/final-review-gate.mjs` before the pre-flight. It proves a pointer, not a verdict: the red-team checks the
+row holds a GO S2 record for that sha. Exempt: a sha that is the served sha or an ancestor of it (read from /api/version;
+`scripts/deploy/is-rollback-or-redeploy.sh`, exit 2 = unknown, which also covers a served sha or target not a commit in
+the clone). Outage path: `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars), accepted only when
+the exemption state is unknown. The step exists only on release branches cut after this merge.
 
 ## CRITICAL RULES
 - MUST run D (tier 1) and P (all non-exempt) before ready; MUST run S1 and S2 for every prod release.

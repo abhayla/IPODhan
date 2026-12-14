@@ -63,10 +63,12 @@ git fetch origin && git rev-parse --short origin/release/prod-<date>          # 
 # single dispatch+watch command (T-501) — start in the background, do not block the session on it:
 scripts/ops/deploy-and-watch.sh <date> <sha>
 #   refuses if origin/release/prod-<date> != <sha>; dispatches gh workflow run deploy-linux.yml
-#   --ref release/prod-<date> -f slot=prod -f ref=<sha>; watches with gh run watch <id> --exit-status;
+#   --ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12> (required: deploy-and-watch.sh --final-review); watches with gh run watch <id> --exit-status;
 #   prints the proof-line grep; writes the run id to scripts/ops/state/last-deploy-run.json;
 #   on a failed run, exits non-zero and prints the rollback command with -f ref=<previous prod tag sha>
 ```
+Rollback to a commit that is NOT the served sha or an ancestor of it needs that release's own
+`-f final_review=<row>@<sha12>` plus a pre-flight run or `preflight_waiver` (OD-200, B24).
 Rollback = the same command with `-f ref=<previous sha>` (must be an ancestor on the same release branch),
 or `scripts/ops/deploy-and-watch.sh <date> <sha> --rollback-to <prev-sha>` to control which sha the
 printed rollback command names.
