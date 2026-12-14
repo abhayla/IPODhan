@@ -5,10 +5,8 @@
  * with tooltips and percentages.
  */
 
-'use client';
-
 import React from 'react';
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts';
+import { IssueBreakdownPieLazy } from './IssueBreakdownPieLazy';
 
 interface IssueBreakdownChartProps {
   freshIssue: string | number | null | undefined;
@@ -59,68 +57,9 @@ export function IssueBreakdownChart({
     },
   ].filter((item) => item.value > 0); // Only show non-zero values
 
-  // Custom label renderer to show percentages
-  const renderLabel = (entry: { percentage?: string }) => {
-    return `${entry.percentage}%`;
-  };
-
-  // Custom tooltip
-  const CustomTooltip = ({
-    active,
-    payload,
-  }: {
-    active?: boolean;
-    payload?: Array<{ name: string; value: number; payload: { percentage: string } }>;
-  }) => {
-    if (active && payload && payload.length) {
-      const data = payload[0];
-      return (
-        <div className="bg-white p-3 border border-gray-200 rounded-lg shadow-lg">
-          <p className="font-semibold text-gray-800">{data.name}</p>
-          <p className="text-sm text-gray-600">
-            ₹{data.value.toFixed(2)} Cr ({data.payload.percentage}%)
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div className={className}>
-      <ResponsiveContainer width="100%" height={300}>
-        <PieChart>
-          <Pie
-            data={data}
-            cx="50%"
-            cy="50%"
-            labelLine={false}
-            label={renderLabel}
-            outerRadius={100}
-            fill="#8884d8"
-            dataKey="value"
-          >
-            {data.map((entry, index) => (
-              <Cell
-                key={`cell-${index}`}
-                fill={
-                  entry.name === 'Fresh Issue'
-                    ? COLORS.freshIssue
-                    : COLORS.ofsIssue
-                }
-              />
-            ))}
-          </Pie>
-          <Tooltip content={<CustomTooltip />} />
-          <Legend
-            verticalAlign="bottom"
-            height={36}
-            formatter={(value: string) => (
-              <span className="text-sm text-gray-700">{value}</span>
-            )}
-          />
-        </PieChart>
-      </ResponsiveContainer>
+      <IssueBreakdownPieLazy data={data} />
 
       {/* Breakdown summary */}
       <div className="mt-4 space-y-2">

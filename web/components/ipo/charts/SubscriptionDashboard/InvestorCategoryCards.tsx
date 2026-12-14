@@ -7,7 +7,7 @@
  * Shows QIB, NII, Retail, and other categories with visual indicators
  */
 
-import { LineChartBase } from '../base/LineChartBase';
+import { LineChartBase } from '../base/lazy-charts';
 import { formatSubscription, getCategoryTrend } from './utils';
 import type { InvestorCategoryCardsProps } from './types';
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react';
