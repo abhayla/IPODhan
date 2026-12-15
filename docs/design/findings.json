@@ -2398,6 +2398,17 @@
       "title": "Production still holds two rows whose price band is their face value (Stanbik 1000/1000, maruti-interior 10/10)",
       "detail": "API scan 14 Dec 2026 19:50 IST of 401 prod and 441 staging rows: floor = cap = face value on prod stanbik-agro-ltd (1000/1000, face value 1000, lot 100) and maruti-interior-products-ltd (10/10, lot 1000); staging 0 (the Sep repair ran there: Stanbik 30/30). Provenance run 49307877767 (prod): Stanbik has 10 ADMIN rows by SYSTEM at 2026-12-13T16:13:11Z with no lineage (the stuck-closed tool, A52) and none for priceRangeMin, lotSize or faceValue; its row was created 2025-12-13 and lastManualEditAt is 2026-08-25T21:02Z (unexplained). Reference guard run 49291205821 states FIXED_PRICE for Stanbik. The three other prod window failures (om-power 100, stallion 4000, narmadesh 100) are CHITTORGARH-sourced lots: OD-207 replaces them where ENABLE_DETAIL_LOT_FILL is on.",
       "fix_in": "OD-217, tracker A25b"
+    },
+    {
+      "id": "F-251",
+      "sev": "P1",
+      "area": "data",
+      "phase1": "E-ocr-date",
+      "status": "OPEN",
+      "title": "An OCR read of a price band advert replaced a website-confirmed close date",
+      "detail": "Staging provenance run 49623796341 (15 Dec 2026): ksh-international-ltd close 2025-12-18 (CHITTORGARH) became 2025-12-19 from PRICE_BAND_AD-812f1814 (OCR mark; ad CIN equals the RHP CIN, so the right company and a misread); behari-lal-engineering-ltd close 08-14 (MONEYCONTROL) became 08-17 from PRICE_BAND_AD-5b3fd8f7 (OCR CIN L18100WB2005PLC106448 differs from the RHP text CIN U27109PB1995PLC016490, another company's advert). data_conflicts WARNING rows existed but the value was written. Cause: dropOcrOutranked drops an OCR value only when a TEXT receipt supports the stored one; an advert has no text twin. Fix: OD-221, ocrValueKeepsWebsiteOwner.",
+      "source": "staging provenance readings; filing-persister.ts dropOcrOutranked",
+      "date": "2026-12-16"
     }
   ],
   "false_assertions": [

@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3049,4 +3049,16 @@ test('A46-W7: a live row whose listing date precedes its open date is named; oth
   assert.equal(checkLiveListingBeforeOpen({ status: 'CLOSED', openDate: '2026-12-10', listingDate: '2026-11-20' }), null);
   assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: null, listingDate: '2026-11-20' }), null);
   assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: '2026-12-10', listingDate: null }), null);
+});
+
+test('E-ocr-date: an OCR or MIXED document value over an open website conflict is named; other shapes are not', () => {
+  const row = { winnerSource: 'DRHP', ocrKind: 'OCR', conflictSource1: 'CHITTORGARH', conflictValue1: '2025-12-18', conflictSource2: 'DRHP', conflictValue2: '2025-12-19', fieldName: 'closeDate' };
+  assert.match(checkOcrValueOverWebsite(row), /closeDate holds a document OCR value 2025-12-19, while CHITTORGARH stated 2025-12-18/);
+  assert.match(checkOcrValueOverWebsite({ ...row, ocrKind: 'MIXED' }), /E-ocr-date/);
+  assert.equal(checkOcrValueOverWebsite({ ...row, ocrKind: 'TEXT' }), null);
+  assert.equal(checkOcrValueOverWebsite({ ...row, ocrKind: null }), null);
+  assert.equal(checkOcrValueOverWebsite({ ...row, winnerSource: 'CHITTORGARH' }), null);
+  assert.equal(checkOcrValueOverWebsite({ ...row, conflictSource1: 'ADMIN' }), null);
+  assert.equal(checkOcrValueOverWebsite({ ...row, conflictValue2: '2025-12-18' }), null);
+  assert.equal(checkOcrValueOverWebsite(null), null);
 });

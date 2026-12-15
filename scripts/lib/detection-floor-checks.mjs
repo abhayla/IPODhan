@@ -439,6 +439,19 @@ export function checkLiveListingBeforeOpen(row) {
   return `status is ${row.status} but listing_date ${row.listingDate} is before open_date ${row.openDate}; a listing cannot precede the open (A46-W7)`;
 }
 
+// E-ocr-date (OD-161(b) in the persister): an OCR-read or mixed document value that sits in a stored column while an
+// open conflict says a website source (NSE, BSE, Chittorgarh, Moneycontrol) stated another value. The persister now keeps
+// the website value (scraper/src/services/ocr-value-mark.ts ocrValueKeepsWebsiteOwner); a member is a row written
+// before that guard or by a path that bypasses it. Names the field and both values (signal-ownership R1).
+const OCR_WEBSITE_SOURCES = new Set(['NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'INVESTORGAIN_GMP', 'API_FALLBACK']);
+export function checkOcrValueOverWebsite(row) {
+  if (!row || row.winnerSource !== 'DRHP') return null;
+  if (!['OCR', 'MIXED'].includes(row.ocrKind)) return null;
+  if (!OCR_WEBSITE_SOURCES.has(row.conflictSource1) || row.conflictSource2 !== 'DRHP') return null;
+  if (row.conflictValue1 === null || row.conflictValue1 === undefined || row.conflictValue1 === row.conflictValue2) return null;
+  return `${row.fieldName} holds a document ${row.ocrKind} value ${row.conflictValue2}, while ${row.conflictSource1} stated ${row.conflictValue1}; an OCR value never replaces a website value (E-ocr-date)`;
+}
+
 // A46-W6: a CLOSED row with no close date. A website listing date alone must never close an issue (the close date
 // decides), so this row either shows CLOSED while bidding may still be open or was closed by a writer with no close date.
 export function checkClosedWithoutCloseDate(row) {
