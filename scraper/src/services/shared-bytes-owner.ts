@@ -62,6 +62,14 @@ export function decideSharedBytesOwner(args: { ipo: GuardIpo; other: GuardIpo; c
 export interface EvidenceField { id: string; value: string }
 export type ValueEvidenceVerdict = SharedBytesVerdict & { matched: string[]; ownHits: string[]; neutral: string[] };
 
+/**
+ * Only values that belong to ONE company are evidence. A registrar, lead managers, bankers, the exchange, a city or a
+ * sector are shared by many IPOs, so a match on them proves nothing and could name the true owner foreign.
+ */
+const EVIDENCE_COLUMNS = new Set([
+  'ipo_details.companyDescription', 'ipos.companyDescription', 'ipo_details.complianceOfficer', 'ipo_details.complianceOfficerEmail',
+  'ipo_details.complianceOfficerPhone', 'ipo_details.companyAddress', 'ipo_details.companyPhone', 'ipo_details.companyEmail', 'ipos.objectives',
+]);
 const MIN_MATCHED = 2;
 const WORD_COVERAGE = 0.85;
 const MIN_WORDS_FOR_COVERAGE = 8;
@@ -111,7 +119,8 @@ class SearchText {
   private words: string[] | null = null;
   constructor(readonly raw: string) {
     this.norm = alnum(raw);
-    this.numbers = (raw.match(/\+?\d[\d\s().-]{6,}\d/g) ?? []).map((m) => m.replace(/\D/g, ''));
+    // One printed number: digit groups joined by a single space, tab, hyphen or bracket on ONE line; a dot or line break ends it.
+    this.numbers = (raw.match(/\+?\(?\d(?:[\d()\- \t]*\d)?/g) ?? []).map((m) => m.replace(/\D/g, '')).filter((d) => d.length >= 8);
   }
   has(n: Needle): boolean {
     if (n.kind === 'phone') return this.numbers.some((d) => d.includes(n.key));
@@ -137,7 +146,7 @@ export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText
   const neutral: string[] = [];
   let distinctive = 0;
   for (const f of args.fields) {
-    const n = needleOf(f.value);
+    const n = EVIDENCE_COLUMNS.has(f.id) ? needleOf(f.value) : null;
     if (!n) continue;
     distinctive++;
     const inOwn = own.has(n);

@@ -125,4 +125,16 @@ describe('decideByValueEvidence', () => {
     expect(v.matched).toEqual(['ipo_details.complianceOfficer']);
     expect(v.verdict).toBe('UNDECIDED');
   });
+  it('a phone is never joined across a dot or a line break (probe from the diff review)', () => {
+    const f = [{ id: 'ipo_details.complianceOfficerPhone', value: '98200 12345' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Revenue 98.2 0012 345.1\nSagar Lambole', ownText: '' });
+    expect(v.matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('registrar and lead managers shared by many IPOs are not evidence (probe from the diff review)', () => {
+    const f = [{ id: 'ipos.registrar', value: 'Bigshare Services Private Limited' }, { id: 'ipos.leadManagers', value: 'Hem Securities Limited' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Registrar Bigshare Services Private Limited. Lead manager Hem Securities Limited', ownText: '' });
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.matched).toEqual([]);
+  });
 });
