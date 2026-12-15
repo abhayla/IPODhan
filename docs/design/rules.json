@@ -1,6 +1,6 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-12-15T19:07:21.474Z",
+  "generated_at": "2026-12-15T19:25:57.558Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
     "live": 222,
@@ -990,12 +990,12 @@
       "retired": false
     },
     {
-      "id": "R-292",
-      "hash": "17f15b99eea6",
+      "id": "R-237",
+      "hash": "94310fa344f0",
       "section": "2.5.5 Two documents of the same type, and what a corrigendum does (OD-30)",
       "kind": "prose",
-      "text": "Follow-up (OD-98, 2026-09-25): #989 put CORRIGENDUM on the extractable list, but a corrigendum stranded NOT_EXTRACTABLE before that fix is never re-admitted by anything, and the document cycle's discovery/extraction candidate set is live-window only — a LISTED IPO past LIVE_WINDOW_DAYS_AFTER_LISTING (10 days) is never revisited, so re-admitting the row to PENDING alone would leave it PENDING forever (measured: skyways-air-services-ltd, listed 2026-09-01, 24 days before this decision). OD-98 widens PASS 2 (extraction) only — never discovery — to also consider any IPO holding a stored, never-read, extractable document (PENDING, purged_unread=false), regardless of live window. Amended 2026-12-14 (see the decision row on never-settled LISTED discovery): a LISTED IPO past the live window with an exchange key and no document and no concluded fetch outcome is also a discovery candidate (the never-settled backlog); everything else here stands.",
-      "first_seen": "2026-12-14",
+      "text": "Follow-up (OD-98, 2026-09-25): #989 put CORRIGENDUM on the extractable list, but a corrigendum stranded NOT_EXTRACTABLE before that fix is never re-admitted by anything, and the document cycle's discovery/extraction candidate set is live-window only — a LISTED IPO past LIVE_WINDOW_DAYS_AFTER_LISTING (10 days) is never revisited, so re-admitting the row to PENDING alone would leave it PENDING forever (measured: skyways-air-services-ltd, listed 2026-09-01, 24 days before this decision). OD-98 widens PASS 2 (extraction) only — never discovery — to also consider any IPO holding a stored, never-read, extractable document (PENDING, purged_unread=false), regardless of live window.",
+      "first_seen": "2026-09-24",
       "retired": false
     },
     {
@@ -2007,6 +2007,15 @@
       "retired": false
     },
     {
+      "id": "R-292",
+      "hash": "17f15b99eea6",
+      "section": "2.5.5 Two documents of the same type, and what a corrigendum does (OD-30)",
+      "kind": "prose",
+      "text": "Follow-up (OD-98, 2026-09-25): #989 put CORRIGENDUM on the extractable list, but a corrigendum stranded NOT_EXTRACTABLE before that fix is never re-admitted by anything, and the document cycle's discovery/extraction candidate set is live-window only — a LISTED IPO past LIVE_WINDOW_DAYS_AFTER_LISTING (10 days) is never revisited, so re-admitting the row to PENDING alone would leave it PENDING forever (measured: skyways-air-services-ltd, listed 2026-09-01, 24 days before this decision). OD-98 widens PASS 2 (extraction) only — never discovery — to also consider any IPO holding a stored, never-read, extractable document (PENDING, purged_unread=false), regardless of live window. Amended 2026-12-14 (see the decision row on never-settled LISTED discovery): a LISTED IPO past the live window with an exchange key and no document and no concluded fetch outcome is also a discovery candidate (the never-settled backlog); everything else here stands.",
+      "first_seen": "2026-12-14",
+      "retired": true
+    },
+    {
       "id": "R-291",
       "hash": "978946bea5ce",
       "section": "2.5.5 Two documents of the same type, and what a corrigendum does (OD-30)",
@@ -2040,15 +2049,6 @@
       "kind": "prose",
       "text": "Follow-up (OD-98, 2026-09-25): #989 put CORRIGENDUM on the extractable list, but a corrigendum stranded NOT_EXTRACTABLE before that fix is never re-admitted by anything, and the document cycle's discovery/extraction candidate set is live-window only — a LISTED IPO past LIVE_WINDOW_DAYS_AFTER_LISTING (10 days) is never revisited, so re-admitting the row to PENDING alone would leave it PENDING forever (measured: skyways-air-services-ltd, listed 2026-09-01, 24 days before this decision). OD-98 widens PASS 2 (extraction) only — never discovery — to also consider any IPO holding a stored, never-read, extractable document (PENDING, purged_unread=false), regardless of live window. Amended by OD-211 (2026-12-14): a LISTED IPO past the live window with an exchange key and no document and no concluded fetch outcome is also a discovery candidate (the never-settled backlog); everything else here stands.",
       "first_seen": "2026-12-14",
-      "retired": true
-    },
-    {
-      "id": "R-237",
-      "hash": "94310fa344f0",
-      "section": "2.5.5 Two documents of the same type, and what a corrigendum does (OD-30)",
-      "kind": "prose",
-      "text": "Follow-up (OD-98, 2026-09-25): #989 put CORRIGENDUM on the extractable list, but a corrigendum stranded NOT_EXTRACTABLE before that fix is never re-admitted by anything, and the document cycle's discovery/extraction candidate set is live-window only — a LISTED IPO past LIVE_WINDOW_DAYS_AFTER_LISTING (10 days) is never revisited, so re-admitting the row to PENDING alone would leave it PENDING forever (measured: skyways-air-services-ltd, listed 2026-09-01, 24 days before this decision). OD-98 widens PASS 2 (extraction) only — never discovery — to also consider any IPO holding a stored, never-read, extractable document (PENDING, purged_unread=false), regardless of live window.",
-      "first_seen": "2026-09-24",
       "retired": true
     },
     {
