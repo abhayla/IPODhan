@@ -268,3 +268,35 @@ test.describe('Status label follows the bidding cut-off (OD-220)', () => {
     await expect(after).not.toContainText('Closing soon');
   });
 });
+
+// E-status-closeday-2 (OD-220 clarification) // detection-check: c_timeline_after_cutoff
+// The detail-page timeline reaches "Bidding Close" at the bidding cut-off of the close day, not at midnight and not at
+// 05:30 IST. Pins the browser clock on the close day of a real recent IPO and reads each step's data-status.
+// Assumes the IPO's cut-off is the 17:00 IST default: the list API carries no per-IPO cut-off, so an IPO with an
+// earlier cut-off of its own would fail the 16:59 step falsely (follow-up row E-status-closeday-2b).
+// Fails on production until the release that adds data-step to the timeline is live (run it against staging first).
+test.describe('Detail timeline follows the bidding cut-off (OD-220)', () => {
+  test('Bidding Close step: upcoming at 16:59 IST, current at 17:01 IST on a real close day', async ({ page, request }) => {
+    const res = await request.get(`${BASE}/api/ipos?status=CLOSED&segment=MAINBOARD&sortBy=closeDate&sortOrder=desc&limit=5`);
+    expect(res.ok(), 'ipos API').toBeTruthy();
+    const body = await res.json();
+    const ipo = (body.data as Array<{ slug: string; companyName: string; openDate: string | null; closeDate: string | null; allotmentDate: string | null }>)
+      .find((i) => i.openDate && i.closeDate && i.openDate < i.closeDate && (!i.allotmentDate || i.allotmentDate.slice(0, 10) > i.closeDate.slice(0, 10)));
+    expect(ipo, 'a recent closed mainboard IPO with open and close dates').toBeTruthy();
+    const closeDay = ipo!.closeDate!.slice(0, 10);
+
+    const closeStepAt = async (isoInstant: string) => {
+      await page.clock.install({ time: new Date(isoInstant) });
+      await page.goto(`${BASE}/ipos/${ipo!.slug}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const step = page.locator('[data-step="close"]').first();
+      await expect(step, `timeline close step for ${ipo!.slug}`).toBeVisible({ timeout: 20000 });
+      return step;
+    };
+
+    // 16:59 IST = 11:29Z, 17:01 IST = 11:31Z on the close day
+    const before = await closeStepAt(`${closeDay}T11:29:00Z`);
+    await expect(before).toHaveAttribute('data-status', 'upcoming');
+    const after = await closeStepAt(`${closeDay}T11:31:00Z`);
+    await expect(after).toHaveAttribute('data-status', 'current');
+  });
+});

@@ -164,7 +164,7 @@ export function TimelineBase({
             const formattedDate = formatDate(milestone.date);
 
             return (
-              <div key={milestone.id} className="flex items-start flex-1">
+              <div key={milestone.id} data-status={milestone.status} data-step={milestone.id} className="flex items-start flex-1">
                 {/* Milestone */}
                 <div className="flex flex-col items-center text-center flex-shrink-0">
                   {/* Dot */}
@@ -243,7 +243,7 @@ export function TimelineBase({
             const formattedDate = formatDate(milestone.date);
 
             return (
-              <div key={milestone.id} className="relative flex items-start gap-4">
+              <div key={milestone.id} data-status={milestone.status} data-step={milestone.id} className="relative flex items-start gap-4">
                 {/* Dot */}
                 <div
                   className={cn(
