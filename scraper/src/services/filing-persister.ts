@@ -41,6 +41,7 @@ import {
   textValuesAtOrAboveRank,
   type OcrMark,
   type TextReceipt,
+  ocrValueKeepsWebsiteOwner,
 } from './ocr-value-mark.js';
 import type {
   FinancialStatementsRepository,
@@ -1590,11 +1591,62 @@ export async function persistFilingExtraction(
   };
   /** Item 44 / OD-164(f): identifier columns an OCR read never overwrites against a text read. */
   const OCR_IDENTIFIER_COLUMNS: ReadonlySet<string> = new Set(['ipos.cin']);
+  /** OD-161(c): the exchange-first timetable dates; a document never writes them, so their kept difference is not listed. */
+  const EXCHANGE_FIRST_COLUMNS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
+  /**
+   * OD-161(b) (E-ocr-date): an OCR-only or MIXED value never replaces a stored value that a website or exchange
+   * source owns, for any column of this table. Runs before the OD-97 text-receipt gate and needs no `ocrPrecedence`
+   * reader. Fails closed: when the owner cannot be read the OCR value is not written.
+   */
+  const keepWebsiteOwnedAgainstOcr = async (
+    tableName: string,
+    candidate: Record<string, unknown>,
+    stored: Record<string, unknown> | null
+  ): Promise<void> => {
+    for (const col of Object.keys(candidate)) {
+      const mark = columnMark(extraction, tableName, col);
+      if (mark?.sourceText !== 'OCR' && mark?.sourceText !== 'MIXED') continue;
+      const storedNormalized = normalizeReceiptValue(stored?.[col]);
+      const incomingNormalized = normalizeReceiptValue(candidate[col]);
+      if (storedNormalized === null || storedNormalized === incomingNormalized) continue;
+      let ownerSource: string | null;
+      try {
+        ownerSource = ((await deps.fieldSources.findByField(ipoId, tableName, col))?.source as string | undefined) ?? null;
+      } catch {
+        delete candidate[col];
+        skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value; owner of the stored value unreadable, kept the stored value, OD-161(b))`);
+        continue;
+      }
+      if (!ocrValueKeepsWebsiteOwner({ incomingMark: mark, ownerSource, storedNormalized, incomingNormalized })) continue;
+      delete candidate[col];
+      skippedLowerPriority.push(
+        `${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' never replaces the ${ownerSource} value ` +
+          `'${storedNormalized}', OD-161(b))`
+      );
+      if (apply && options.documentId && deps.adminListing && !(tableName === 'ipos' && EXCHANGE_FIRST_COLUMNS.has(col))) {
+        try {
+          await deps.adminListing.listForAdmin({
+            ipoId,
+            documentId: options.documentId,
+            source,
+            tableName,
+            fieldName: col,
+            value: incomingNormalized,
+            rule: 'OD-161(b)',
+            detail: { stored: storedNormalized, owner: ownerSource, mark: mark.sourceText, confidence: mark.confidence },
+          });
+        } catch (error) {
+          logger.warn({ ipoId, tableName, col, err: error instanceof Error ? error.message : String(error) }, 'OD-161(b) admin listing failed; the stored value is kept anyway');
+        }
+      }
+    }
+  };
   const dropOcrOutranked = async (
     tableName: string,
     candidate: Record<string, unknown>,
     stored: Record<string, unknown> | null
   ): Promise<void> => {
+    await keepWebsiteOwnedAgainstOcr(tableName, candidate, stored);
     if (!deps.ocrPrecedence) return;
     for (const col of Object.keys(candidate)) {
       const mark = columnMark(extraction, tableName, col);

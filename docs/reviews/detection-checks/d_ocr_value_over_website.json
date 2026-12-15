@@ -1,0 +1,9 @@
+{
+  "id": "d_ocr_value_over_website",
+  "findingClass": "a stored value that is an OCR or MIXED document read while an open conflict says a website source (NSE, BSE, Chittorgarh, Moneycontrol) stated another value: an OCR misread or a foreign advert overrode a correct date or number (E-ocr-date)",
+  "round7Findings": [],
+  "failThreshold": "any visible IPO with a field_sources row from DRHP whose lineage carries an OCR or MIXED mark and an unresolved data_conflicts row for the same field with a website source1 and a different value",
+  "severity": "P2",
+  "unverifiableWhen": "never \\u2014 always runs against field_sources and data_conflicts",
+  "section": "checks"
+}

@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -836,6 +836,30 @@ async function checkD_liveListingBeforeOpen() {
     }
   }
   record('d_live_listing_before_open', 'no visible UPCOMING or OPEN IPO has a listing_date earlier than its open_date (A46-W7)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// E-ocr-date: an OCR or MIXED document value stored over a website-stated value (open conflict). Names every member.
+async function checkD_ocrValueOverWebsite() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, fs.field_name AS "fieldName", fs.source::text AS "winnerSource",
+            fs.data_lineage->'ocr'->>'sourceText' AS "ocrKind",
+            c.source1::text AS "conflictSource1", c.value1 AS "conflictValue1", c.source2::text AS "conflictSource2", c.value2 AS "conflictValue2"
+       FROM field_sources fs
+       JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL AND i.${REAL_IPO}
+       JOIN data_conflicts c ON c.ipo_id = fs.ipo_id AND c.table_name = fs.table_name AND c.resolved_at IS NULL
+                            AND lower(replace(c.field_name, '_', '')) = lower(replace(fs.field_name, '_', ''))
+      WHERE fs.table_name = 'ipos' AND fs.source = 'DRHP' AND fs.data_lineage->'ocr'->>'sourceText' IN ('OCR', 'MIXED')`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkOcrValueOverWebsite(r);
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_ocr_value_over_website', 'P2', r.id, `OCR document value over a website value: ${r.company_name}`, v);
+    }
+  }
+  record('d_ocr_value_over_website', 'no stored value is an OCR or MIXED document read that overrode a website-stated value (E-ocr-date)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4607,6 +4631,7 @@ async function main() {
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
   await runCheck(checkD_liveListingBeforeOpen, ['d_live_listing_before_open']);
   await runCheck(checkD_closedWithoutCloseDate, ['d_closed_without_close_date']);
+  await runCheck(checkD_ocrValueOverWebsite, ['d_ocr_value_over_website']);
   await runCheck(checkD_bandEqualsFaceValue, ['d_band_equals_face_value']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);

@@ -49,6 +49,7 @@ import { bestPlanDocument, decidePlanRowSupersession, isFixedPriceIssue, type Pl
 import { logger } from '../utils/logger.js';
 import { DOC_TYPE_FAMILIES, docTypeFamily as sharedDocTypeFamily, familyForField, normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
 import { legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { WEBSITE_OWNER_SOURCES, ocrValueKeepsWebsiteOwner } from './ocr-value-mark.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
 import { rereadSinceFor, versionAtLeast } from './extractor-version-floors.js';
@@ -427,7 +428,7 @@ async function isFixedPriceFor(deps: DocFetcherDeps, ipoId: string): Promise<boo
  * Item 41: the website sources that can own a stored value the document may replace (OD-161(b)). Any
  * other owner (ADMIN, a source this list does not name) is never replaced and keeps today's answer.
  */
-const WEBSITE_OWNERS: ReadonlySet<string> = new Set(['NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'INVESTORGAIN_GMP', 'API_FALLBACK']);
+const WEBSITE_OWNERS: ReadonlySet<string> = WEBSITE_OWNER_SOURCES;
 
 /** The exchanges: a field that ranks one of them above DOC is exchange-first (E-1, S-05) -- OD-161(c). */
 const EXCHANGE_SOURCES: ReadonlySet<string> = new Set(['NSE', 'BSE']);
@@ -559,7 +560,17 @@ async function answerFromOwnRecord(deps: DocFetcherDeps, a: OwnRecordArgs): Prom
     mark,
     outcome: 'KEPT',
   };
-  if (mark !== 'TEXT') return kept(`mark ${mark ?? 'unknown'}, not a text page, OD-97`, listing);
+  if (
+    ocrValueKeepsWebsiteOwner({
+      incomingMark: mark === 'OCR' || mark === 'MIXED' || mark === 'TEXT' ? { sourceText: mark, confidence: null } : null,
+      ownerSource: a.owner,
+      storedNormalized: normalizeReceiptValue(read.value),
+      incomingNormalized: receipted,
+      unknownMarkHolds: true,
+    })
+  ) {
+    return kept(`mark ${mark ?? 'unknown'}, not a text page, OD-97`, listing);
+  }
   const decoded = decodeReceiptForColumn(receipted, read.value);
   if (!decoded) return kept('the value does not decode to the column shape, fail closed', listing);
   const tooLarge = await loneLegTooLargeReason(deps, a.ipoId, a.tableName, a.camelFieldName, decoded.value);

@@ -253,6 +253,44 @@ export function ocrValueLoses(args: {
   return args.textValues.includes(args.storedNormalized);
 }
 
+/**
+ * OD-161(b) (E-ocr-date): the website and exchange sources whose stored value a document replaces only when it
+ * is read from a text page. One list for the persister, the field walk and the repair, so they cannot disagree.
+ */
+export const WEBSITE_OWNER_SOURCES: ReadonlySet<string> = new Set([
+  'NSE',
+  'BSE',
+  'CHITTORGARH',
+  'MONEYCONTROL',
+  'INVESTORGAIN_GMP',
+  'API_FALLBACK',
+]);
+
+/**
+ * OD-161(b): a document value read by OCR (or mixed text and OCR) never replaces a stored value that a website
+ * or exchange source owns; the difference goes to the admin list. The ONE decision, called by the filing
+ * persister (a document door), the field walk and the stored-row repair.
+ *
+ * Fires only on a different value against a non-null stored value of a website owner. A text mark, an ADMIN or
+ * unknown owner, a blank stored value (F-240 is the walk's own rule), an identical value (OD-73) never fire.
+ * `unknownMarkHolds`: the walk holds a value whose mark is unknown (fail closed, OD-97); the persister keeps
+ * its older behaviour for an envelope with no mark.
+ */
+export function ocrValueKeepsWebsiteOwner(args: {
+  incomingMark: OcrMark | null;
+  ownerSource: string | null;
+  storedNormalized: string | null;
+  incomingNormalized: string | null;
+  unknownMarkHolds?: boolean;
+}): boolean {
+  if (args.ownerSource === null || !WEBSITE_OWNER_SOURCES.has(args.ownerSource)) return false;
+  if (args.storedNormalized === null || args.incomingNormalized === null) return false;
+  if (args.storedNormalized === args.incomingNormalized) return false;
+  const kind = args.incomingMark?.sourceText ?? null;
+  if (kind === 'OCR' || kind === 'MIXED') return true;
+  return kind === null && args.unknownMarkHolds === true;
+}
+
 /** One text-layer receipt for a field, with the document that wrote it. */
 export interface TextReceipt {
   value: string;

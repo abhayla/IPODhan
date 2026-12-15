@@ -1,0 +1,12 @@
+{
+  "class_id": "an OCR-read document value replaces a value a website source owns",
+  "feature": "filing persister dropOcrOutranked (OD-97) only dropped an OCR value when a text receipt supported the stored one; a price band advert has no text twin, so its OCR value passed and outranked the website source in the matrix",
+  "symptom": "Staging 15 Dec 2026: KSH International close date 2025-12-18 (Chittorgarh) became 2025-12-19 from an OCR read of a price band advert, Behari Lal close date 08-14 (Moneycontrol) became 08-17 from another company's advert. The release thread reverted PR 1731, which let the document reader re-read LISTED rows.",
+  "first_seen": "2026-12-15 (staging provenance run 49623796341)",
+  "fix_prs": "E-ocr-date: ocrValueKeepsWebsiteOwner in scraper/src/services/ocr-value-mark.ts, used by the filing persister and the field walk",
+  "detection_check": "d_ocr_value_over_website in scripts/audit-detection-floor.mjs (P2 notify per member); scripts/tests/audit-detection-floor.test.mjs",
+  "status": "guarded",
+  "spec_ref": [
+    "§2.5"
+  ]
+}
