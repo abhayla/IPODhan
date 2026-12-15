@@ -47,3 +47,94 @@ describe('decideSharedBytesOwner', () => {
     expect(decideSharedBytesOwner({ ipo: kross, other: KANOHAR, coverText: 'Some Unrelated Company Limited price band advertisement' }).verdict).toBe('UNDECIDED');
   });
 });
+
+/**
+ * Value evidence (OD-222): the pair has no cover text, so each distinctive value the shared document wrote
+ * onto IPO A is searched in the stored page text of B's other documents and of A's other documents.
+ * Real values: prod provenance run 49656777566 (Kanohar fields from sha acd5ae37, Glass Wall advert text).
+ */
+import { decideByValueEvidence } from '../../../src/services/shared-bytes-owner';
+
+const DESC = 'We are a facade solutions and fenestration provider in India and across markets in the USA and Australia. Our offerings include curtain wall facades, storefront wall facades, unitized and semi-unitized curtain wall facades and frameless facades.';
+const GLASS_TEXT = `Glass Wall Systems Limited. Price band advertisement. ${DESC.replace(' in India', ' n India')} Company Secretary and Compliance Officer ... almondz global securities anand rathi place: mumbai sagar lambole asit c mehta compiance@glasswallsystem.com Tel: +91 226103 3456`;
+const KANOHAR_TEXT = 'Kanohar Electricals Limited prospectus. We manufacture switchgear, cables, wires and electrical equipment. Compliance officer Ravi Kumar Sharma, secretary@kanohar.com, +91 11 4000 1234.';
+const FIELDS = [
+  { id: 'ipo_details.companyDescription', value: DESC },
+  { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' },
+  { id: 'ipo_details.complianceOfficerEmail', value: 'compliance@glasswallsystem.com' },
+  { id: 'ipo_details.complianceOfficerPhone', value: '+91 22 6103 3456' },
+  { id: 'ipo_details.freshIssue', value: '600000000' },
+  { id: 'ipo_details.upiCutoffTime', value: '17:00' },
+  { id: 'ipo_details.initiationOfRefundsDate', value: '2026-09-15' },
+];
+
+describe('decideByValueEvidence', () => {
+  it('FOREIGN: distinctive values are in B\'s text (OCR noise included) and absent from A\'s own text', () => {
+    const v = decideByValueEvidence({ fields: FIELDS, otherText: GLASS_TEXT, ownText: KANOHAR_TEXT });
+    expect(v).toMatchObject({ verdict: 'FOREIGN', by: 'value_match' });
+    expect(v.matched).toEqual(expect.arrayContaining(['ipo_details.companyDescription', 'ipo_details.complianceOfficer', 'ipo_details.complianceOfficerEmail', 'ipo_details.complianceOfficerPhone']));
+    expect(v.matched).not.toContain('ipo_details.freshIssue'); // numbers and times are never distinctive
+  });
+  it('UNDECIDED: only one distinctive value is found in B\'s text', () => {
+    const v = decideByValueEvidence({ fields: [FIELDS[1], FIELDS[4]], otherText: GLASS_TEXT, ownText: KANOHAR_TEXT });
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('UNDECIDED: A\'s own documents also print one of the values (mixed)', () => {
+    const v = decideByValueEvidence({ fields: FIELDS, otherText: GLASS_TEXT, ownText: `${KANOHAR_TEXT} Sagar Lambole` });
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.ownHits).toContain('ipo_details.complianceOfficer');
+  });
+  it('UNDECIDED: B has no page text, or only non-distinctive fields exist', () => {
+    expect(decideByValueEvidence({ fields: FIELDS, otherText: '', ownText: KANOHAR_TEXT }).verdict).toBe('UNDECIDED');
+    expect(decideByValueEvidence({ fields: [FIELDS[4], FIELDS[5], FIELDS[6]], otherText: GLASS_TEXT, ownText: '' }).verdict).toBe('UNDECIDED');
+  });
+  it('a value found in neither text is neutral, not a mismatch', () => {
+    const v = decideByValueEvidence({ fields: [...FIELDS, { id: 'ipo_details.companyAddress', value: 'Plot 77 Unseen Industrial Estate, Nowhere City' }], otherText: GLASS_TEXT, ownText: KANOHAR_TEXT });
+    expect(v.verdict).toBe('FOREIGN');
+    expect(v.neutral).toContain('ipo_details.companyAddress');
+  });
+  it('a long unrelated text is not found by word coverage: the words must sit in one window', () => {
+    // every word of DESC occurs somewhere in this long prospectus text, but spread over thousands of words
+    const words = DESC.toLowerCase().replace(/[^a-z ]/g, '').split(' ');
+    const filler = Array.from({ length: 4000 }, (_, i) => `filler${i}`);
+    const spread = words.flatMap((w, i) => [w, ...filler.slice(i * 100, i * 100 + 100)]).join(' ');
+    const v = decideByValueEvidence({ fields: [FIELDS[0], FIELDS[1]], otherText: spread, ownText: '' });
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('never both FOREIGN: the other copy\'s own values are in its own text', () => {
+    // Glass Wall holds the same document's values; Kanohar's text has none of them, Glass Wall's text has all
+    const v = decideByValueEvidence({ fields: FIELDS, otherText: KANOHAR_TEXT, ownText: GLASS_TEXT });
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('a free-mail domain is not distinctive: gmail.com in both texts proves nothing', () => {
+    const v = decideByValueEvidence({
+      fields: [{ id: 'ipo_details.complianceOfficerEmail', value: 'cs.abc@gmail.com' }, { id: 'ipo_details.complianceOfficerPhone', value: '98200 12345' }],
+      otherText: 'Contact ipo.xyz@gmail.com. Issue size Rs 98 crore; 200 shares; lot 12345 equity', ownText: '',
+    });
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.matched).toEqual([]);
+  });
+  it('a phone is found only inside one printed number, never across separate numbers', () => {
+    const f = [{ id: 'ipo_details.complianceOfficerPhone', value: '+91 22 6103 3456' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    expect(decideByValueEvidence({ fields: f, otherText: 'Rs 91 crore, 22 shares 6103 and 3456 lots; Sagar Lambole', ownText: '' }).matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(decideByValueEvidence({ fields: f, otherText: 'Tel +91 22 6103 3456; Sagar Lambole', ownText: '' }).verdict).toBe('FOREIGN');
+  });
+  it('an exchange or place name alone is not distinctive', () => {
+    const f = [{ id: 'ipo_details.designatedExchange', value: 'NSE Emerge' }, { id: 'ipos.registrar', value: 'Mumbai Pune' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Listing on NSE Emerge, Mumbai Pune; Sagar Lambole', ownText: '' });
+    expect(v.matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('a phone is never joined across a dot or a line break (probe from the diff review)', () => {
+    const f = [{ id: 'ipo_details.complianceOfficerPhone', value: '98200 12345' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Revenue 98.2 0012 345.1\nSagar Lambole', ownText: '' });
+    expect(v.matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(v.verdict).toBe('UNDECIDED');
+  });
+  it('registrar and lead managers shared by many IPOs are not evidence (probe from the diff review)', () => {
+    const f = [{ id: 'ipos.registrar', value: 'Bigshare Services Private Limited' }, { id: 'ipos.leadManagers', value: 'Hem Securities Limited' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Registrar Bigshare Services Private Limited. Lead manager Hem Securities Limited', ownText: '' });
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.matched).toEqual([]);
+  });
+});
