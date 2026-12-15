@@ -60,6 +60,7 @@ import {
   type SmeCollapseEvidence,
 } from './listing-exchange-resolution.js';
 import logger from '../utils/logger.js';
+import { sanitizeLeadManagers } from '../utils/validators.js';
 import { resolveTradingHolidays, type TradingCalendar } from './trading-calendar.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { OUTCOME_CODE, outcomeCategoryOf, outcomeCodeNameOf } from './consolidation-outcome-codes.js';
@@ -1768,9 +1769,16 @@ export class DataConsolidationService {
       };
 
       // Process each field in incoming data
-      for (const [fieldName, incomingValue] of Object.entries(
+      for (const [fieldName, rawIncomingValue] of Object.entries(
         input.incomingData
       )) {
+        // E-fl-lm: the write path (sanitizeIpoWriteFields) turns a lead-manager list with no
+        // usable company name into null. Decide and record provenance on THAT value, so a
+        // source is never credited with a list that never reaches the column.
+        const incomingValue =
+          input.tableName === 'ipos' && fieldName === 'leadManagers' && Array.isArray(rawIncomingValue)
+            ? sanitizeLeadManagers(rawIncomingValue)
+            : rawIncomingValue;
         if (contextFields.has(fieldName)) continue;
         if (degenerateBandFields.has(fieldName)) continue;
         if (widenBandFields.has(fieldName)) continue;
