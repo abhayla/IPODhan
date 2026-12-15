@@ -94,3 +94,61 @@ describe('DELISTED display (#983)', () => {
     expect(screen.getByLabelText('Delisted')).toBeTruthy();
   });
 });
+
+// E-status-closeday-tz (OD-220): the label turns Closed at the bidding cut-off of the close day, in IST, whatever the
+// viewer's time zone. The stored status stays OPEN to day end; only the label moves.
+describe('getDisplayStatus at the bidding cut-off (OD-220)', () => {
+  const ipo = { openDate: '2026-12-11', closeDate: '2026-12-15', status: 'OPEN' };
+  const at = (iso: string) => new Date(iso).getTime();
+
+  it.each([
+    ['00:00 IST on the close day (18:30Z the day before)', '2026-12-14T18:30:00Z', 'Closing soon'],
+    ['14:03 IST on the close day', '2026-12-15T08:33:00Z', 'Closing soon'],
+    ['16:59 IST on the close day', '2026-12-15T11:29:00Z', 'Closing soon'],
+    ['17:00 IST on the close day', '2026-12-15T11:30:00Z', 'Closed'],
+    ['23:15 IST on the close day (Abhay report, Atomberg)', '2026-12-15T17:45:00Z', 'Closed'],
+    ['23:59 IST on the close day', '2026-12-15T18:29:00Z', 'Closed'],
+    ['00:00 IST the day after (stored status CLOSED then)', '2026-12-15T18:30:00Z', 'Closed'],
+  ])('%s reads %s', (_l, iso, label) => {
+    const stored = iso >= '2026-12-15T18:30:00Z' ? { ...ipo, status: 'CLOSED' } : ipo;
+    expect(getDisplayStatus(stored, at(iso)).label).toBe(label);
+  });
+
+  it('without a clock only the IST day rule applies (server render and first client render agree)', () => {
+    expect(getDisplayStatus({ ...ipo, closeDate: '2099-01-02', openDate: '2000-01-01' }).label).toBe('Open');
+  });
+
+  it("an IPO's own upi_cutoff_time wins over the 17:00 default", () => {
+    const own = { ...ipo, upiCutoffTime: '4:30 PM' };
+    expect(getDisplayStatus(own, at('2026-12-15T10:59:00Z')).label).toBe('Closing soon');
+    expect(getDisplayStatus(own, at('2026-12-15T11:00:00Z')).label).toBe('Closed');
+  });
+
+  it('withdrawn and postponed issues keep their own label after the cut-off', () => {
+    expect(getDisplayStatus({ ...ipo, status: 'WITHDRAWN' }, at('2026-12-15T12:00:00Z')).label).toBe('Withdrawn');
+    expect(getDisplayStatus({ ...ipo, status: 'POSTPONED' }, at('2026-12-15T12:00:00Z')).label).toBe('Postponed');
+  });
+
+  it('a full ISO close date is read by its date part', () => {
+    const iso = { ...ipo, openDate: '2026-12-11T00:00:00.000Z', closeDate: '2026-12-15T00:00:00.000Z' };
+    expect(getDisplayStatus(iso, at('2026-12-15T11:30:00Z')).label).toBe('Closed');
+  });
+});
+
+describe('IpoStatusChip clock (OD-220): first render is the day rule, then the cut-off applies', () => {
+  it('server and first client render show Closing soon; after mount at 17:01 IST it shows Closed', async () => {
+    const { vi } = await import('vitest');
+    const { renderToString } = await import('react-dom/server');
+    const { IpoStatusChip } = await import('@/components/listing/ipo-status');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-15T11:31:00Z'));
+      const ipo = { openDate: '2026-12-11', closeDate: '2026-12-15', status: 'OPEN' };
+      expect(renderToString(<IpoStatusChip ipo={ipo} />)).toContain('Closing soon');
+      render(<IpoStatusChip ipo={ipo} />);
+      expect(await screen.findByText('Closed')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

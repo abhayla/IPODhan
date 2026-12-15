@@ -34,7 +34,7 @@ import { formatIPODate, getAccessibleDate } from '@/lib/utils/date-formatter';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
 import { useAdminSession } from '@/hooks/useAdminSession';
-import { IpoStatusChip, StatusDot, StatusSrLabel, getDisplayStatus } from './ipo-status';
+import { IpoStatusChip, StatusDot, StatusSrLabel, getDisplayStatus, useCutoffNow } from './ipo-status';
 import { ListingKpiRibbon, type RibbonCell } from './ListingKpiRibbon';
 
 const PAGE_SIZE = 25;
@@ -283,6 +283,8 @@ export function ListingIndexClient({
     });
   };
 
+  // OD-220: tabs follow the same cut-off clock as the chips (null until hydrated, then the current minute).
+  const cutoffNow = useCutoffNow();
   const { openIpos, upcomingIpos, closedIpos, listedIpos } = useMemo(() => {
     const openIpos: IPO[] = [];
     const upcomingIpos: IPO[] = [];
@@ -290,7 +292,7 @@ export function ListingIndexClient({
     const listedIpos: IPO[] = [];
     const cutoff = Date.now() - CLOSED_WINDOW_DAYS * 24 * 60 * 60 * 1000;
     for (const ipo of data) {
-      const s = getDisplayStatus(ipo).status;
+      const s = getDisplayStatus(ipo, cutoffNow).status;
       if (s === 'open' || s === 'closingSoon') openIpos.push(ipo);
       else if (s === 'upcoming') upcomingIpos.push(ipo);
       else if (s === 'closed' && ipo.closeDate && new Date(ipo.closeDate).getTime() >= cutoff) {
@@ -306,7 +308,7 @@ export function ListingIndexClient({
     closedIpos.sort(byDate('closeDate', -1)); // newest first
     listedIpos.sort(byDate('listingDate', -1));
     return { openIpos, upcomingIpos, closedIpos, listedIpos };
-  }, [data]);
+  }, [data, cutoffNow]);
 
   const gainColumn: ColumnDef<IPO> = {
     key: 'listingGainPercent',

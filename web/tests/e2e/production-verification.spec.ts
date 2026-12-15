@@ -237,3 +237,34 @@ test.describe('Production verification — every page renders correctly', () => 
     });
   }
 });
+
+// E-status-closeday-tz (OD-220) // detection-check: c_label_after_cutoff
+// The label of an IPO turns Closed at the 17:00 IST bidding cut-off of its close day (not at midnight, not at 05:30).
+// Pins the browser clock on the close day of a real recent IPO (read from the live API) and reads the real list page:
+// 16:59 IST must read "Closing soon", 17:01 IST "Closed". Fails if the label ever goes back to date-only.
+test.describe('Status label follows the bidding cut-off (OD-220)', () => {
+  test('mainboard list: Closing soon at 16:59 IST, Closed at 17:01 IST on a real close day', async ({ page, request }) => {
+    const res = await request.get(`${BASE}/api/ipos?status=CLOSED&segment=MAINBOARD&sortBy=closeDate&sortOrder=desc&limit=5`);
+    expect(res.ok(), 'ipos API').toBeTruthy();
+    const body = await res.json();
+    const ipo = (body.data as Array<{ slug: string; companyName: string; openDate: string | null; closeDate: string | null }>)
+      .find((i) => i.openDate && i.closeDate && i.openDate < i.closeDate);
+    expect(ipo, 'a recent closed mainboard IPO with open and close dates').toBeTruthy();
+    const closeDay = ipo!.closeDate!.slice(0, 10);
+
+    const chipFor = async (isoInstant: string) => {
+      await page.clock.install({ time: new Date(isoInstant) });
+      await page.goto(`${BASE}/mainboard-ipos`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const row = page.locator('tr', { hasText: ipo!.companyName }).first();
+      await expect(row, `row for ${ipo!.companyName}`).toBeVisible({ timeout: 20000 });
+      return row;
+    };
+
+    // 16:59 IST = 11:29Z, 17:01 IST = 11:31Z on the close day
+    const before = await chipFor(`${closeDay}T11:29:00Z`);
+    await expect(before).toContainText('Closing soon');
+    const after = await chipFor(`${closeDay}T11:31:00Z`);
+    await expect(after).toContainText(/Closed/);
+    await expect(after).not.toContainText('Closing soon');
+  });
+});

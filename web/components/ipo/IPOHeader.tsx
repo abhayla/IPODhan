@@ -1,5 +1,8 @@
 'use client';
 
+import { useCutoffNow } from '@/components/listing/ipo-status';
+import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
+
 import { IPO, IPOStatus, IpoDetails } from '@/lib/db/types';
 import { Badge } from '@/components/ui/badge';
 import { RatingDisplay } from './RatingDisplay';
@@ -77,7 +80,13 @@ const getOfferingTypeConfig = (offeringType: string | null) => {
  * Includes company name, logo (or placeholder), status badge, and rating
  */
 export function IPOHeader({ ipo }: IPOHeaderProps) {
-  const statusConfig = getStatusConfig(ipo.status);
+  // OD-220: a stored OPEN reads Closed once the bidding cut-off of the close day has passed (the stored status stays
+  // OPEN to day end). `now` is null until hydrated so server and first client render agree.
+  const cutoffNow = useCutoffNow();
+  const biddingOver =
+    ipo.status === 'OPEN' && !!ipo.closeDate && cutoffNow != null &&
+    biddingEnded(String(ipo.closeDate), cutoffNow, ipo.ipoDetails?.upiCutoffTime);
+  const statusConfig = getStatusConfig(biddingOver ? 'CLOSED' : ipo.status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
 
   return (

@@ -1,9 +1,15 @@
+'use client';
+
 /**
  * IPO display-status derivation + status chip (spec G6).
  *
  * One status system shared across listing tables: Open = green dot,
  * Closing soon = amber, Upcoming = accent blue, Closed/Listed = muted.
  */
+
+import { useSyncExternalStore } from 'react';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
 
 export type DisplayStatus =
   | 'open'
@@ -21,6 +27,31 @@ export interface StatusInput {
   openDate: string | null;
   closeDate: string | null;
   status: string;
+  /** ipo_details.upi_cutoff_time when the payload carries it; the 17:00 IST default otherwise. */
+  upiCutoffTime?: string | null;
+}
+
+// E-status-closeday-tz (OD-220): the label turns Closed at the bidding cut-off of the close day. The clock is read
+// only in the browser, after hydration, so the server render and the first client render agree: until `now` is a
+// number, getDisplayStatus applies the IST day rule only. One shared 60 s ticker serves every chip on the page.
+const tickListeners = new Set<() => void>();
+let tickTimer: ReturnType<typeof setInterval> | null = null;
+const subscribeToTick = (cb: () => void) => {
+  tickListeners.add(cb);
+  if (!tickTimer) tickTimer = setInterval(() => tickListeners.forEach((l) => l()), 60_000);
+  return () => {
+    tickListeners.delete(cb);
+    if (tickListeners.size === 0 && tickTimer) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+  };
+};
+const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
+
+/** null on the server and on the first client render, then the current minute (ms), refreshed every 60 s. */
+export function useCutoffNow(): number | null {
+  return useSyncExternalStore<number | null>(subscribeToTick, minuteNow, () => null);
 }
 
 interface StatusMeta {
@@ -28,19 +59,23 @@ interface StatusMeta {
   label: string;
 }
 
-const startOfDay = (d: Date): Date => {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const dayNumber = (day: string): number => {
+  const [y, m, d] = day.slice(0, 10).split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / DAY_MS;
 };
 
 /**
  * Derive the display status from dates + stored status.
  * Dates decide "open"/"closing soon" (they are the ground truth for an active
  * window); the stored status decides upcoming/listed/closed.
+ *
+ * Days are IST market dates, never the browser's zone. When `nowMs` is a number, an IPO whose close day is today
+ * reads Closed from the bidding cut-off (17:00 IST by default, or its own upi_cutoff_time); the stored status stays
+ * OPEN until the day ends (OD-220). Without `nowMs` only the day rule applies.
  */
-export function getDisplayStatus(ipo: StatusInput): StatusMeta {
-  const today = startOfDay(new Date());
+export function getDisplayStatus(ipo: StatusInput, nowMs?: number | null): StatusMeta {
+  const today = istDayIso(new Date(nowMs ?? Date.now()));
 
   // I4 / W-41: a pulled issue is checked BEFORE the dates. Its bidding window
   // still exists and still passes, so date-first logic would label a withdrawn
@@ -53,12 +88,13 @@ export function getDisplayStatus(ipo: StatusInput): StatusMeta {
   if (stored === 'DELISTED') return { status: 'delisted', label: 'Delisted' };
 
   if (ipo.openDate && ipo.closeDate) {
-    const open = startOfDay(new Date(ipo.openDate));
-    const close = startOfDay(new Date(ipo.closeDate));
-    if (today >= open && today <= close) {
-      const daysToClose = Math.ceil(
-        (close.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
-      );
+    const openDay = String(ipo.openDate).slice(0, 10);
+    const closeDay = String(ipo.closeDate).slice(0, 10);
+    if (today >= openDay && today <= closeDay) {
+      if (nowMs != null && biddingEnded(closeDay, nowMs, ipo.upiCutoffTime)) {
+        return { status: 'closed', label: 'Closed' };
+      }
+      const daysToClose = dayNumber(closeDay) - dayNumber(today);
       if (daysToClose <= 1) return { status: 'closingSoon', label: 'Closing soon' };
       return { status: 'open', label: 'Open' };
     }
@@ -104,7 +140,7 @@ export function StatusDot({
   className?: string;
   decorative?: boolean;
 }) {
-  const { status, label } = getDisplayStatus(ipo);
+  const { status, label } = getDisplayStatus(ipo, useCutoffNow());
   return (
     <span
       className={`h-2 w-2 shrink-0 rounded-full ${TONE[status].dot} ${className}`}
@@ -130,12 +166,12 @@ export function StatusDot({
  * column appears — a screen-reader user hears the status exactly once,
  * from whichever of the two is actually present at the current viewport. */
 export function StatusSrLabel({ ipo }: { ipo: StatusInput }) {
-  const { label } = getDisplayStatus(ipo);
+  const { label } = getDisplayStatus(ipo, useCutoffNow());
   return <span className="sr-only md:hidden">{label}</span>;
 }
 
 export function IpoStatusChip({ ipo }: { ipo: StatusInput }) {
-  const { status, label } = getDisplayStatus(ipo);
+  const { status, label } = getDisplayStatus(ipo, useCutoffNow());
   const tone = TONE[status];
   // On mobile the label text is hidden (dot only) so the value column has room to
   // render its FULL number, not a clipped "+30" (R23 #2). Full chip returns at sm+.
