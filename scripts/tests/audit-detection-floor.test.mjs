@@ -446,6 +446,22 @@ test('(e) PASSES a clean 200 JSON body', () => {
   assert.equal(r.fail, false);
 });
 
+test('(e) PASSES a 200 body whose company text has the words select ... from and update ... set (prose, 15 Dec 2026 /api/performance/mainboard)', () => {
+  const prose = '{"success":true,"data":[{"businessSummary":"Digital platforms for Government entities and enterprises in India and select overseas markets (Source: D&B Report). Shares will update the register and set the record date; proceeds from the issue.","x":"y from z"}]}';
+  assert.equal(classifyRouteResponse('/api/performance/mainboard', 200, prose).fail, false);
+});
+
+test('(e) still FAILS the real SQL shapes drizzle and node-postgres print (lowercase, quoted identifiers, escaped inside JSON)', () => {
+  for (const body of [
+    'select "id", "slug" from "ipos" where "ipos"."id" = $1',
+    '{"error":"Failed query: select \\"id\\" from \\"ipos\\" where slug = $1"}',
+    'SELECT * FROM ipos WHERE id = 1',
+    'update "ipos" set "status" = $1 where "id" = $2',
+    'UPDATE ipos SET status = 1',
+    'DELETE FROM ipos', 'insert into "ipos" ("a") values ($1)',
+  ]) assert.equal(classifyRouteResponse('/api/x', 500, body).fail, true, body);
+});
+
 // ---- (e, OD-61 / S7) verdict-leak sweep ---------------------------------------
 // S7 half 2 (docs/design/s7-consensus-check-plan.md): a public payload must never carry a
 // "verdict" or "witnesses" key -- the owner's rule that disagreement stays admin-only.

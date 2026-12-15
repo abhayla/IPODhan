@@ -281,9 +281,12 @@ export function checkCorporateActionShape(row) {
 // hit(status, bodyText) is done by the orchestrator (needs fetch); this pure
 // function only classifies an already-fetched response, so it is fixture-testable.
 export const SQL_LEAK_PATTERNS = [
-  /\bSELECT\b.+\bFROM\b/i,
+  // Real statements only (a SELECT list that starts with *, count( or a quoted identifier; an UPDATE that sets
+  // `col =`). The bare words (select ... from, update ... set) are ordinary English in a company's business summary:
+  // /api/performance/mainboard failed the floor on 15 Dec 2026 for "select overseas markets ... from".
+  /\bselect\s+(?:\*|count\s*\(|\\?["`])[^\n]{0,400}?\bfrom\b/i,
   /\bINSERT\s+INTO\b/i,
-  /\bUPDATE\b.+\bSET\b/i,
+  /\bupdate\s+(?:\\?["`]\w+\\?["`]|\w+)\s+set\s+\\?["`]?\w+\\?["`]?\s*=/i,
   /\bDELETE\s+FROM\b/i,
   /\$\d+\s*[,)]/, // bound-param placeholders ($1, $2, ...) leaking into a response
   /at\s+[\w./\\-]+\.(?:ts|js|mjs):\d+:\d+/, // a stack-trace frame
