@@ -5,6 +5,7 @@
  * Anything short of a proven answer is `unavailable`: a failed read concludes nothing.
  */
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { canonicalNseSeries } from '../utils/nse-series.js';
 import { parseNseDetailFields } from '../scrapers/nse-detail-fields.js';
 import { parsePriceBand, fetchBSEDetail, type BSEDetailRow } from '../scrapers/bse-api-scraper.js';
 import { fetchNSEIPODetailPayload } from '../scrapers/nse-api-client.js';
@@ -38,8 +39,10 @@ export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: Exchan
       const keys = [...new Set(await deps.nseIssueKeys(row.id))];
       if (keys.length === 0) return unavailable('no ACTIVE NSE_ISSUE key', true);
       if (keys.length > 1) return unavailable(`${keys.length} ACTIVE NSE keys`, true);
-      const [symbol, series, ...rest] = keys[0].split('|');
-      if (!symbol || rest.length > 0 || (series !== 'EQ' && series !== 'SME')) return unavailable(`NSE key ${keys[0]} is not an EQ/SME issue`, true);
+      const [symbol, rawSeries, ...rest] = keys[0].split('|');
+      // OD-214: NSE sends EQUITY for mainboard since Dec 2026; canonicalNseSeries is the one place that reads it.
+      const series = canonicalNseSeries(rawSeries);
+      if (!symbol || rest.length > 0 || series === null) return unavailable(`NSE key ${keys[0]} is not a mainboard (EQ or EQUITY) or SME issue`, true);
       const parsed = parseNseDetailFields(await deps.fetchNseDetail(symbol, series), symbol, row.companyName, {
         series, storedOpenDate: row.openDate, storedCloseDate: row.closeDate,
       });

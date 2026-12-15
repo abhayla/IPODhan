@@ -32,6 +32,11 @@ describe('readExchangeBand', () => {
       deps({ nseIssueKeys: async () => ['RUNWALENTR|MAIN'] }),
       deps({ nseIssueKeys: async () => ['MALFORMED'] }),
     ]) expect(await readExchangeBand(d, row, 'NSE')).toMatchObject({ status: 'unavailable', noKey: true });
+    // OD-214: a mainboard key stored as SYM|EQUITY is a real issue and is asked (with the canonical series EQ)
+    const asked: string[] = [];
+    const equity = deps({ nseIssueKeys: async () => ['RUNWALENTR|EQUITY'], fetchNseDetail: async (sym: string, series: string) => { asked.push(`${sym}|${series}`); return runwalPayload; } });
+    expect(await readExchangeBand(equity, row, 'NSE')).toMatchObject({ status: 'read', exchange: 'NSE', max: 305 });
+    expect(asked).toEqual(['RUNWALENTR|EQ']);
     // a request that fails or answers nothing is a real failed read: no noKey
     expect(await readExchangeBand(deps({ fetchNseDetail: async () => ({}) }), row, 'NSE')).not.toHaveProperty('noKey');
   });
