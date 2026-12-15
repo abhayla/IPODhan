@@ -61,7 +61,7 @@ export default async function MainboardIPOsLandingPage({ searchParams }: PagePro
 
     const gainsMap = await getListingGainsByIds(detailedData.data.map((ipo) => ipo.id));
     const liveMetricsMap = await getLiveMetricsByIds(
-      detailedData.data.filter(isLiveIPO).map((ipo) => ipo.id)
+      detailedData.data.filter((ipo) => isLiveIPO(ipo)).map((ipo) => ipo.id)
     );
 
     return (

@@ -1,0 +1,10 @@
+{
+  "id": "c_timeline_after_cutoff",
+  "findingClass": "the IPO detail timeline and the hub live-figures selection read the close day by the host clock or by a date at UTC midnight instead of the IST day and the bidding cut-off (E-status-closeday-2, OD-220 clarification, 16 Dec 2026): the Bidding Close step turned current at 05:30 IST on the close day (before bidding ended) and live figures stopped at 05:30 IST the day after. Only the rendered step shows the class, and the 03:45 IST floor cannot see the daytime window, so the check is a prod-verify Playwright step that pins the browser clock on the close day of a real recent IPO",
+  "round7Findings": [],
+  "failThreshold": "the real detail page, with the clock pinned at 16:59 IST on a recent IPO's close day, shows the Bidding Close step as anything but upcoming, or at 17:01 IST does not show it as current",
+  "severity": "P2",
+  "unverifiableWhen": "no closed mainboard IPO with open and close dates and a later allotment date in the live API",
+  "auditScript": "web/tests/e2e/production-verification.spec.ts",
+  "section": "checks"
+}

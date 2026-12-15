@@ -13,6 +13,8 @@ import {
   Download
 } from 'lucide-react';
 import type { IPO } from '@/lib/db/types';
+import { useCutoffNow } from '@/components/listing/ipo-status';
+import { getCurrentMilestone } from '@/components/ipo/timeline-milestone';
 
 interface IPOTimelineWidgetProps {
   /** IPO data containing dates */
@@ -92,39 +94,24 @@ export function IPOTimelineWidget({
     { label: 'RHP filed', value: formatDate(rhpFilingDate) ?? '' },
     { label: 'UPI mandate cut-off', value: upiCutoffTime ?? '' },
   ].filter((d) => d.value !== '');
-  // Determine current milestone based on IPO status and dates
-  const getCurrentMilestone = (): number => {
-    const now = new Date();
-
-    // If IPO is listed, all milestones are complete
-    if (ipo.status === 'LISTED') return 8;
-
-    // If we have listing date and it's passed
-    if (ipo.listingDate && new Date(ipo.listingDate) <= now) return 8;
-
-    // If we have credit of shares date and it's passed
-    if (ipoDetails?.creditOfSharesDate && new Date(ipoDetails.creditOfSharesDate) <= now) return 7;
-
-    // If we have initiation of refunds date and it's passed
-    if (ipoDetails?.initiationOfRefundsDate && new Date(ipoDetails.initiationOfRefundsDate) <= now) return 6;
-
-    // If we have allotment date and it's passed
-    if (ipo.allotmentDate && new Date(ipo.allotmentDate) <= now) return 5;
-
-    // If we have basis of allotment date and it's passed
-    if (ipoDetails?.basisOfAllotmentDate && new Date(ipoDetails.basisOfAllotmentDate) <= now) return 4;
-
-    // If we have close date and it's passed (status would be CLOSED)
-    if (ipo.closeDate && new Date(ipo.closeDate) <= now) return 3;
-
-    // If we have open date and it's passed (status would be OPEN)
-    if (ipo.openDate && new Date(ipo.openDate) <= now) return 2;
-
-    // Otherwise, we're in announced/upcoming stage
-    return 1;
-  };
-
-  const currentMilestone = getCurrentMilestone();
+  // First render uses the IST day only; after hydration the bidding cut-off applies (OD-220).
+  const cutoffNow = useCutoffNow();
+  const currentMilestone = getCurrentMilestone(
+    {
+      status: ipo.status,
+      openDate: ipo.openDate,
+      closeDate: ipo.closeDate,
+      allotmentDate: ipo.allotmentDate,
+      listingDate: ipo.listingDate,
+      basisOfAllotmentDate: ipoDetails?.basisOfAllotmentDate,
+      initiationOfRefundsDate: ipoDetails?.initiationOfRefundsDate,
+      creditOfSharesDate: ipoDetails?.creditOfSharesDate,
+      upiCutoffTime,
+    },
+    cutoffNow
+  );
+  // React 18 keeps server attributes when hydration finds a difference, so the track remounts when the clock arrives.
+  const trackKey = cutoffNow === null ? 'server' : 'clock';
 
   // Build timeline milestones
   const milestones: TimelineMilestone[] = [
@@ -200,6 +187,7 @@ export function IPOTimelineWidget({
       <Card className={className}>
         <CardContent className="pt-6">
           <TimelineBase
+            key={trackKey}
             milestones={milestones}
             orientation="horizontal"
             showConnectors
@@ -229,6 +217,7 @@ export function IPOTimelineWidget({
         {/* Spec D4.1: compact timeline — dots + short labels, no descriptions
             (desktop clipped the last steps; mobile showed 2 of 8) */}
         <TimelineBase
+          key={trackKey}
           milestones={milestones}
           orientation="horizontal"
           showConnectors
