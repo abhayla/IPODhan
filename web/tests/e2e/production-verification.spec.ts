@@ -272,7 +272,9 @@ test.describe('Status label follows the bidding cut-off (OD-220)', () => {
 // E-status-closeday-2 (OD-220 clarification) // detection-check: c_timeline_after_cutoff
 // The detail-page timeline reaches "Bidding Close" at the bidding cut-off of the close day, not at midnight and not at
 // 05:30 IST. Pins the browser clock on the close day of a real recent IPO and reads each step's data-status.
-// Assumes the IPO's cut-off is the 17:00 IST default (an IPO with its own earlier cut-off is skipped by the filter).
+// Assumes the IPO's cut-off is the 17:00 IST default: the list API carries no per-IPO cut-off, so an IPO with an
+// earlier cut-off of its own would fail the 16:59 step falsely (follow-up row E-status-closeday-2b).
+// Fails on production until the release that adds data-step to the timeline is live (run it against staging first).
 test.describe('Detail timeline follows the bidding cut-off (OD-220)', () => {
   test('Bidding Close step: upcoming at 16:59 IST, current at 17:01 IST on a real close day', async ({ page, request }) => {
     const res = await request.get(`${BASE}/api/ipos?status=CLOSED&segment=MAINBOARD&sortBy=closeDate&sortOrder=desc&limit=5`);
