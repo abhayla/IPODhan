@@ -58,6 +58,15 @@
       "note": "Item 14 (2026-09-24, staging measurement): 8 LISTED + 7 CLOSED IPO rows currently source issueSize from BSE, which the manifest marks capable:false (BSE measured 41-76% below the printed total offer on 6/6 live mainboard IPOs, review round 5 item C). Reads the capable-source set from field-manifest.json rather than hard-coding BSE, so the check tracks the manifest, not one incident."
     },
     {
+      "id": "c_label_after_cutoff",
+      "findingClass": "the status label of an IPO on its close day does not follow the bidding cut-off: date-only ladders in the list chip, tab, home chip and detail badge read Closing soon or Open until midnight although bidding ended at about 17:00 IST (E-status-closeday-tz, OD-220, 15 Dec 2026, atomberg-technologies-ltd read Closing soon at 23:15 IST). The stored status stays OPEN to day end by design, so only the rendered label shows the class; the 03:45 IST floor cannot see the 17:00-23:59 window, so the check is a prod-verify Playwright step that pins the browser clock on the close day of a real recent IPO",
+      "round7Findings": [],
+      "failThreshold": "the real mainboard list page, with the clock pinned at 16:59 IST on a recent IPO's close day, does not read Closing soon for that IPO, or at 17:01 IST does not read Closed",
+      "severity": "P2",
+      "unverifiableWhen": "no closed mainboard IPO with open and close dates in the live API",
+      "auditScript": "web/tests/e2e/production-verification.spec.ts"
+    },
+    {
       "id": "c_upcoming_source_drift",
       "findingClass": "a live (UPCOMING/OPEN) IPO's stored ipos.issue_size has drifted from the issuer's current figure because the pipeline never re-checked an already-populated row after the issuer revised the size (#349, Karamtara: 1,750 Cr stored vs 875 Cr on the issuer's page, stale 4+ days)",
       "round7Findings": [],

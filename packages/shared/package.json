@@ -37,6 +37,7 @@
     "./services/relaunch-reapply": "./src/services/relaunch-reapply.ts",
     "./utils/slug": "./src/utils/slug.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
+    "./utils/bidding-cutoff": "./src/utils/bidding-cutoff.ts",
     "./utils/registrar-display": "./src/utils/registrar-display.ts",
     "./utils/company-name-normalizer": "./src/utils/company-name-normalizer.ts",
     "./utils/identity-decoration": "./src/utils/identity-decoration.ts",

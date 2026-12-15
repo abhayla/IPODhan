@@ -5,6 +5,7 @@ import { format, parseISO } from 'date-fns';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Clock, AlertTriangle, CheckCircle } from 'lucide-react';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 
 interface UPIDeadlineTimerProps {
   closeDate: string; // IPO close date (ISO string)
@@ -19,57 +20,9 @@ interface TimerState {
   urgencyLevel: UrgencyLevel;
 }
 
-// India does not observe DST — IST is a fixed UTC+5:30 offset year-round.
-const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
-
-/**
- * Parse the UPI cutoff time. Handles "5:00 PM", "17:00", "5 PM" formats.
- * Defaults to 5:00 PM (the standard UPI mandate cutoff) if parsing fails.
- */
-function parseUPITime(timeStr: string): { hours: number; minutes: number } {
-  const cleanTime = timeStr.trim().toUpperCase();
-
-  // Check if it's 24-hour format
-  if (cleanTime.match(/^\d{1,2}:\d{2}$/)) {
-    const [hours, minutes] = cleanTime.split(':').map(Number);
-    return { hours, minutes };
-  }
-
-  // Handle 12-hour format
-  const match = cleanTime.match(/^(\d{1,2}):?(\d{0,2})\s*(AM|PM)$/);
-  if (match) {
-    let hours = parseInt(match[1]);
-    const minutes = parseInt(match[2] || '0');
-    const isPM = match[3] === 'PM';
-
-    if (isPM && hours !== 12) {
-      hours += 12;
-    } else if (!isPM && hours === 12) {
-      hours = 0;
-    }
-
-    return { hours, minutes };
-  }
-
-  // Default to 5:00 PM if parsing fails
-  return { hours: 17, minutes: 0 };
-}
-
-/**
- * Compute the UPI cutoff instant as an absolute UTC timestamp (ms since epoch),
- * anchored to India Standard Time regardless of the viewer's local timezone.
- *
- * P2-9: the previous implementation built the cutoff via date-fns `set()` on a
- * `parseISO`'d Date, which applies the cutoff hour/minute in the BROWSER's local
- * timezone — a viewer outside IST would get the wrong deadline (e.g. "5:00 PM"
- * local instead of 5:00 PM IST). Computing the offset explicitly makes the
- * cutoff timezone-correct for every viewer.
- */
-function getCutoffTimestampMs(closeDate: string, upiCutoffTime: string): number {
-  const { hours, minutes } = parseUPITime(upiCutoffTime);
-  const [year, month, day] = closeDate.slice(0, 10).split('-').map(Number);
-  return Date.UTC(year, month - 1, day, hours, minutes, 0) - IST_OFFSET_MS;
-}
+// The cut-off instant (IST-anchored, default 17:00) comes from the one shared function the status labels also use
+// (E-status-closeday-tz, OD-220), so the timer and the badge always agree.
+const getCutoffTimestampMs = biddingCutoffMs;
 
 /**
  * Pure, side-effect-free computation of the timer state at "now". Callable
