@@ -113,6 +113,8 @@ export interface PriceDecision {
   restoresCollapsedBand?: true;
   /** OD-218: the written value is the owning exchange's own statement; it is stored with this source, not CHITTORGARH. */
   writeSource?: 'NSE' | 'BSE';
+  /** E-band-xchg-3: the credible witness a KEEP_CREDIBLE_WITNESS was kept for, so the review line can name it. */
+  witness?: { source: string; value: unknown };
 }
 
 /**
@@ -161,7 +163,7 @@ function decideCollapsedField(field: PriceField, f: PriceFieldInput, ref: number
   // A credible source that stated this end as something other than the collapsed price and other than
   // the page's figure knows a third band; that is a disagreement for a person, not a restore.
   const third = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref && Number(w.value) !== f.stored);
-  if (third) return say('KEEP_CREDIBLE_WITNESS', `${third.source} has stated ${String(third.value)} for this field; left for review`);
+  if (third) return { ...say('KEEP_CREDIBLE_WITNESS', `${third.source} has stated ${String(third.value)} for this field; left for review`), witness: { source: third.source, value: third.value } };
   return {
     ...say('WRITE', `book-built band stored as one price (${String(f.stored)}); restored from the band the page states (OD-197)`),
     restoresCollapsedBand: true,
@@ -178,7 +180,7 @@ function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number,
   // The owning exchange's own earlier statement of the stored figure is the very answer being re-asked, so it never
   // blocks the question (the walk records every ranked answer as a witness); any other credible source of a third figure does.
   const other = credibleWitnessValues(f.witnesses).find((w) => Number(w.value) !== ref && !(w.source === owner && Number(w.value) === f.stored));
-  if (other) return say('KEEP_CREDIBLE_WITNESS', `${other.source} has stated ${String(other.value)} for this field; left for review`);
+  if (other) return { ...say('KEEP_CREDIBLE_WITNESS', `${other.source} has stated ${String(other.value)} for this field; left for review`), witness: { source: other.source, value: other.value } };
   const x = f.exchange;
   if (!x) return say('EXCHANGE_RECHECK', `${owner} owns this end and the page states another figure; ${owner} is asked again`);
   if (x.status === 'unavailable') return say('KEEP_EXCHANGE', `${owner} stated this price; its current statement could not be read (${x.cause})`);
@@ -199,7 +201,7 @@ function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorre
     if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin owns this blank; it is never filled');
     const stated = credibleWitnessValues(f.witnesses);
     const differing = stated.find((w) => Number(w.value) !== ref);
-    if (differing) return say('KEEP_CREDIBLE_WITNESS', `${differing.source} has stated ${String(differing.value)} for this field; a website does not fill over it`);
+    if (differing) return { ...say('KEEP_CREDIBLE_WITNESS', `${differing.source} has stated ${String(differing.value)} for this field; a website does not fill over it`), witness: { source: differing.source, value: differing.value } };
     return say('FILL', 'nothing stored; Chittorgarh is a ranked source for the band and fills the blank');
   }
   const exchangeOwned = f.source === 'NSE' || f.source === 'BSE';

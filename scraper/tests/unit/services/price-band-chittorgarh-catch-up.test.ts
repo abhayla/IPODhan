@@ -288,6 +288,15 @@ describe('OD-218: an exchange-owned end the page disputes is put back to the own
     // the OTHER exchange's old statement of the stored figure is still a third voice
     expect(dec(runwal({ witnesses: [{ source: 'BSE', value: 302, confidence: 90 }], exchange: read(305) })).verdict).toBe('KEEP_CREDIBLE_WITNESS');
   });
+  it('E-band-xchg-3: a witness-kept decision carries the witness it was kept for (source and value), the verdict is unchanged', () => {
+    expect(dec(runwal({ witnesses: [{ source: 'BSE', value: 302, confidence: 90 }], exchange: read(305) }))).toMatchObject({ verdict: 'KEEP_CREDIBLE_WITNESS', witness: { source: 'BSE', value: 302 } });
+    expect(dec(runwal({ witnesses: [{ source: 'DOC', value: 300, confidence: 100 }], exchange: read(305) }))).toMatchObject({ verdict: 'KEEP_CREDIBLE_WITNESS', witness: { source: 'DOC', value: 300 } });
+    // collapsed OD-197 path on an NSE-owned end with a third figure
+    const collapsed = decidePriceBandCatchUp(input({
+      listPrice: 305, min: nse(305, { witnesses: [{ source: 'DOC', value: 290, confidence: 100 }] }), max: nse(305), page: { kind: 'BAND', min: 280, max: 305 },
+    })).find((d) => d.field === 'priceRangeMin')!;
+    expect(collapsed.verdict === 'KEEP_CREDIBLE_WITNESS' ? collapsed.witness : null).toMatchObject({ source: 'DOC', value: 290 });
+  });
   it('the one-time freeze does not apply to an exchange-owned end (order pinned)', () => {
     const lineage = { tool: PRICE_BAND_CATCH_UP_TOOL };
     expect(dec(runwal({ lineage, exchange: read(305) }))).toMatchObject({ verdict: 'WRITE', writeSource: 'NSE' });
