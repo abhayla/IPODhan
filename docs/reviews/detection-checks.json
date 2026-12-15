@@ -254,6 +254,14 @@
       "unverifiableWhen": "never \\u2014 always runs against the ipos table"
     },
     {
+      "id": "d_live_listing_before_open",
+      "findingClass": "an UPCOMING or OPEN IPO whose listing date is earlier than its open date: a leftover date of a withdrawn or postponed issue that was relaunched (A46-W7; d_live_past_listing_date skips it on purpose)",
+      "round7Findings": [],
+      "failThreshold": "any visible UPCOMING or OPEN IPO with listing_date < open_date",
+      "severity": "P2",
+      "unverifiableWhen": "never \\u2014 always runs against the ipos table"
+    },
+    {
       "id": "d_live_past_listing_date",
       "findingClass": "an UPCOMING or OPEN row keeps showing as live after its listing date has passed (the A46 fallback, a relaunch that never moved the date)",
       "round7Findings": [],
