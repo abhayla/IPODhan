@@ -76,6 +76,12 @@ jobs:
             const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
             console.log(`connected database: ${db}`);
             if (db !== process.env.EXPECT_DB) { console.log(`REFUSED: expected ${process.env.EXPECT_DB}, got ${db}`); rc = 2; throw new Error('wrong database'); }
+            const cols = new Map();
+            for (const t of ['ipos', 'ipo_details']) {
+              const c = await client.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name !~* 'gmp'", [t]);
+              cols.set(t, new Set(c.rows.map((r) => r.column_name)));
+            }
+            const EXCHANGE_OWNED = new Set(['open_date', 'close_date', 'listing_date', 'allotment_date']);
             const rec = await client.query(`
               SELECT d.ipo_id, i.slug, d.type::text AS dtype, d.filing_date, r.table_name, r.field_name, r.value, d.id AS rid
                 FROM document_field_receipts r
@@ -85,20 +91,21 @@ jobs:
                  AND r.table_name IN ('ipos','ipo_details')
                  AND r.field_name !~* 'gmp'`);
             console.log(`receipts read: ${rec.rows.length}`);
-            // latest receipt per (ipo, table, field, stage): draft = DRHP, final = RHP or PROSPECTUS
+            // latest receipt per (ipo, table, field, document type)
             const best = new Map();
             for (const r of rec.rows) {
-              const stage = r.dtype === 'DRHP' ? 'draft' : 'final';
-              const key = `${r.ipo_id}|${r.table_name}|${snake(r.field_name)}|${stage}`;
-              const rank = `${r.filing_date ? new Date(r.filing_date).toISOString() : ''}|${r.dtype === 'PROSPECTUS' ? 1 : 0}|${String(r.rid).padStart(12, '0')}`;
+              const key = `${r.ipo_id}|${r.table_name}|${snake(r.field_name)}|${r.dtype}`;
+              const rank = `${r.filing_date ? new Date(r.filing_date).toISOString() : ''}|${String(r.rid).padStart(12, '0')}`;
               const cur = best.get(key);
               if (!cur || rank > cur.rank) best.set(key, { rank, value: r.value, slug: r.slug, ipo_id: r.ipo_id, table: r.table_name, field: snake(r.field_name) });
             }
+            // The reading does not rank RHP against PROSPECTUS (OD-154 orders them per field): both values are kept and printed.
             const pairs = [];
             for (const [key, v] of best) {
-              if (!key.endsWith('|draft')) continue;
-              const fin = best.get(key.replace(/\|draft$/, '|final'));
-              if (fin) pairs.push({ ...v, draft: v.value, final: fin.value });
+              if (!key.endsWith('|DRHP')) continue;
+              const base = key.slice(0, -5);
+              const rhp = best.get(`${base}|RHP`), pro = best.get(`${base}|PROSPECTUS`);
+              if (rhp || pro) pairs.push({ ...v, draft: v.value, rhp: rhp?.value, pro: pro?.value });
             }
             const cov = await client.query(`
               SELECT count(*) FILTER (WHERE has_draft AND has_final)::int AS docs_both,
@@ -110,28 +117,22 @@ jobs:
                              bool_or(d.type::text IN ('RHP','PROSPECTUS') AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) AS rec_final
                         FROM documents d GROUP BY d.ipo_id) x`);
             console.log(`COVERAGE ipos_with_draft_and_final_document=${cov.rows[0].docs_both} ipos_with_receipts_for_both=${cov.rows[0].receipts_both} (STALE_DRAFT=0 only speaks for the second number)`);
-            console.log(`ipo-field pairs with both a draft and a final receipt: ${pairs.length}`);
-            const cache = new Map();
-            const stored = async (p) => {
-              const ck = `${p.table}|${p.ipo_id}`;
-              if (!cache.has(ck)) {
-                const q = p.table === 'ipos'
-                  ? await client.query('SELECT to_jsonb(t) AS row FROM ipos t WHERE id = $1', [p.ipo_id])
-                  : await client.query('SELECT to_jsonb(t) AS row FROM ipo_details t WHERE ipo_id = $1', [p.ipo_id]);
-                cache.set(ck, q.rows[0]?.row ?? {});
-              }
-              return cache.get(ck)[p.field];
+            console.log(`ipo-field pairs with a DRHP receipt and an RHP or PROSPECTUS receipt: ${pairs.length}`);
+            const storedValue = async (p) => {
+              const keyCol = p.table === 'ipos' ? 'id' : 'ipo_id';
+              const q = await client.query(`SELECT "${p.field}"::text AS v FROM ${p.table} WHERE ${keyCol} = $1`, [p.ipo_id]);
+              return q.rows[0]?.v;
             };
-            const counts = { OK: 0, STALE_DRAFT: 0, OTHER: 0, SAME_IN_BOTH: 0, NO_STORED: 0, UNMAPPED_FIELD: 0 };
+            const counts = { OK: 0, STALE_DRAFT: 0, OTHER: 0, SAME_IN_BOTH: 0, NO_STORED: 0, UNMAPPED_FIELD: 0, EXCHANGE_OWNED: 0 };
             const stale = [], other = [];
             for (const p of pairs) {
-              const d = norm(p.draft), f = norm(p.final);
-              if (d === f) { counts.SAME_IN_BOTH++; continue; }
-              const s = norm(await stored(p));
-              const rowNow = cache.get(`${p.table}|${p.ipo_id}`) ?? {};
-              if (!(p.field in rowNow)) { counts.UNMAPPED_FIELD++; continue; }
+              if (EXCHANGE_OWNED.has(p.field)) { counts.EXCHANGE_OWNED++; continue; }
+              const d = norm(p.draft), fins = [norm(p.rhp), norm(p.pro)].filter((x) => x != null);
+              if (fins.every((f) => f === d)) { counts.SAME_IN_BOTH++; continue; }
+              if (!cols.get(p.table)?.has(p.field)) { counts.UNMAPPED_FIELD++; continue; }
+              const s = norm(await storedValue(p));
               if (s == null) { counts.NO_STORED++; continue; }
-              if (s === f) counts.OK++;
+              if (fins.includes(s)) counts.OK++;
               else if (s === d) { counts.STALE_DRAFT++; stale.push(p); }
               else { counts.OTHER++; other.push({ ...p, stored: s }); }
             }
@@ -141,11 +142,11 @@ jobs:
               [p.ipo_id, p.table, [p.field, p.field.replace(/_([a-z])/g, (_, c) => c.toUpperCase())]])).rows[0];
             for (const p of stale) {
               const s = await srcOf(p);
-              console.log(`STALE_DRAFT slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} final=${p.final} source=${s?.source ?? 'none'} by=${s?.updated_by ?? ''}`);
+              console.log(`STALE_DRAFT slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} rhp=${p.rhp ?? '-'} prospectus=${p.pro ?? '-'} source=${s?.source ?? 'none'} by=${s?.updated_by ?? ''}`);
             }
             for (const p of other.slice(0, 60)) {
               const s = await srcOf(p);
-              console.log(`OTHER slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} final=${p.final} stored=${p.stored} source=${s?.source ?? 'none'}`);
+              console.log(`OTHER slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} rhp=${p.rhp ?? '-'} prospectus=${p.pro ?? '-'} stored=${p.stored} source=${s?.source ?? 'none'}`);
             }
             if (other.length > 60) console.log(`OTHER lines cut: ${other.length - 60} more`);
             console.log(`DRAFTFINAL_VERDICT ${counts.STALE_DRAFT === 0 ? 'OK' : 'STALE_DRAFT_PRESENT'}`);
