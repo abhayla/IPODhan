@@ -497,6 +497,26 @@ export function checkBookBuiltBandCollapsed(row) {
   return `price band stored as ${floor} to ${cap} on a BOOK_BUILDING issue: floor equals cap, so one price (often the final offer price) replaced the band`;
 }
 
+// E-status-closeday (15 Dec 2026): Chittorgarh's date ladder read an IPO as CLOSED from 05:30 IST on its own close day
+// (UTC midnight of the date string), while the offer stays open until the IST day changes. Stored values heal on their
+// own, so the only trace is the write: a status CLOSED whose recorded writer is CHITTORGARH and whose write instant
+// falls on or before the close day in IST. `updatedAtUtc` is field_sources.updated_at, a plain `timestamp` that holds
+// UTC (not timestamptz), so the IST day is computed here in JS from the UTC instant, never in SQL (design D-5).
+// `todayIst` is passed in (read once per run) so the predicate stays pure. Only a close date inside the last
+// CHITTORGARH_CLOSE_DAY_WINDOW_DAYS days is judged; older rows were written before the window and heal as rows age out.
+export const CHITTORGARH_CLOSE_DAY_WINDOW_DAYS = 7;
+export function checkChittorgarhClosedOnCloseDay(row) {
+  if (!row || row.status !== 'CLOSED' || row.source !== 'CHITTORGARH') return null;
+  if (!row.closeDate || !row.updatedAtUtc || !row.todayIst) return null;
+  const written = Date.parse(String(row.updatedAtUtc).replace(' ', 'T').replace(/Z?$/, 'Z'));
+  if (!Number.isFinite(written)) return null;
+  const windowStart = istDay(Date.parse(`${row.todayIst}T00:00:00Z`) - CHITTORGARH_CLOSE_DAY_WINDOW_DAYS * 86_400_000);
+  if (row.closeDate < windowStart) return null;
+  const writtenDay = istDay(written);
+  if (writtenDay > row.closeDate) return null;
+  return `status CLOSED was written by CHITTORGARH on ${writtenDay} IST, on or before close_date ${row.closeDate}: the offer was still open (E-status-closeday)`;
+}
+
 // ---- (h): pm2 env TZ + log size ---------------------------------------------
 //
 // Scope (owner decision 2026-09-29, closes #1115's scope question): h_pm2_env_tz

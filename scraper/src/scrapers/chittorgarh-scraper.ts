@@ -14,6 +14,7 @@ import { isVerifierUrl } from '../services/company-host-source.js';
 import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import type { ChittorgarhIPO } from '../utils/validators.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 /** OD-85: the CG_PAGE_ID key from the row's page URL, or none when the URL carries no numeric id. */
 export function chittorgarhSourceKeys(
@@ -313,35 +314,29 @@ export function parseListingInfo(listingAt: string): {
 }
 
 /**
- * Determine IPO status based on dates
+ * Determine IPO status based on dates.
+ *
+ * The open and close dates are Indian market dates ('YYYY-MM-DD'). They are compared with today's IST day string,
+ * never with `new Date('YYYY-MM-DD')`, which is UTC midnight = 05:30 IST and flipped an IPO to CLOSED from 05:30 IST on
+ * its own close day while the offer was still open until 5 PM (E-status-closeday, 15 Dec 2026). NSE and BSE already
+ * compare IST day strings. `now` is a parameter so the instant can be pinned in tests.
  */
-function determineStatus(
+export function determineStatus(
   openDate: string,
   closeDate: string | undefined,
-  listingDate: string
+  listingDate: string,
+  now: Date = new Date()
 ): 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED' {
-  const now = new Date();
+  const today = istDayIso(now);
 
   // A46-W6: a listing date Chittorgarh prints is tentative (OD-190), so it never decides a status here. Only a close
   // date that has passed reads CLOSED. A row with an open date that has arrived and no close date yet is OPEN, never
   // CLOSED and never UPCOMING; the web status updater alone moves it on and is the only writer of LISTED.
   if (!openDate) return 'UPCOMING';
-  if (!closeDate) return now >= new Date(openDate) ? 'OPEN' : 'UPCOMING';
+  if (!closeDate) return today >= openDate ? 'OPEN' : 'UPCOMING';
 
-  const open = new Date(openDate);
-  const close = new Date(closeDate);
-
-  // If current date is within open-close range, status is OPEN
-  if (now >= open && now <= close) {
-    return 'OPEN';
-  }
-
-  // If close date has passed, status is CLOSED
-  if (now > close) {
-    return 'CLOSED';
-  }
-
-  // Otherwise, status is UPCOMING
+  if (today > closeDate) return 'CLOSED';
+  if (today >= openDate) return 'OPEN';
   return 'UPCOMING';
 }
 

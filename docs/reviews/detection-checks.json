@@ -124,6 +124,14 @@
       "unverifiableWhen": "never — always runs against the ipos and ipo_details tables"
     },
     {
+      "id": "d_chittorgarh_closed_on_close_day",
+      "findingClass": "an IPO marked CLOSED by CHITTORGARH on or before its own close day (IST): the Chittorgarh date ladder compared the clock with UTC midnight of the close date, so status read CLOSED from 05:30 IST while the offer was open until the IST day changed (E-status-closeday, 15 Dec 2026: govindah-nutrition-ltd, atomberg-technologies-ltd, oravel-stays-ltd, lalbaba-engineering-ltd, each written at about 14:03 IST on its close day, read from field_sources on production). Stored values heal after the close day, so only the write trace shows the class; the floor runs at 03:45 IST the next day and still sees it because an identical restamp keeps source and updated_at (#1311). FAIL lines before the fix reaches production cite tracker row E-status-closeday as the known cause (signal-ownership R2).",
+      "round7Findings": [],
+      "failThreshold": "any visible ipos row with status CLOSED, a close_date in the last 7 days (IST), a field_sources status row whose source is CHITTORGARH and whose updated_at falls, in IST, on or before the close date",
+      "severity": "P2",
+      "unverifiableWhen": "never — always runs against the ipos and field_sources tables"
+    },
+    {
       "id": "d_closed_past_listing_date",
       "findingClass": "an IPO row stays status=CLOSED days after its listing_date because no listing price (the OD-190 evidence) ever arrived: the price job missed it, or the Chittorgarh date was tentative",
       "round7Findings": [],

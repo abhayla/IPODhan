@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3016,4 +3016,27 @@ test('d_intermediary_bank_names: a bank name with a label or a bullet fails; a c
   assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'HDFC Bank Limited \u25a0 X' }), /separator/);
   assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name: "Mahindra & Mahindra Bank (India) Ltd, Mumbai" }), null);
   assert.equal(checkIntermediaryBankName({ role: 'BRLM', name: 'A : B' }), null);
+});
+
+test('d_chittorgarh_closed_on_close_day (E-status-closeday): CLOSED by CHITTORGARH on or before the close day fails; later, other writers, old closes pass', () => {
+  const base = { status: 'CLOSED', source: 'CHITTORGARH', closeDate: '2026-12-15', updatedAtUtc: '2026-12-15T08:33:55', todayIst: '2026-12-16' };
+  // the real prod write: 14:03 IST on the close day
+  assert.match(checkChittorgarhClosedOnCloseDay(base), /written by CHITTORGARH on 2026-12-15 IST, on or before close_date 2026-12-15/);
+  // 05:30 IST on the close day, the instant the old ladder flipped
+  assert.match(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-15T00:00:00' }), /on or before/);
+  // 18:45Z on the close day is 00:15 IST the next day: a correct write, must PASS (design D-5)
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-15T18:45:00' }), null);
+  // 18:29:59Z is still 23:59:59 IST on the close day: fails
+  assert.match(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-15T18:29:59' }), /on or before/);
+  // a write the day after the close day, a write by NSE, and a status that is not CLOSED pass
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-16T03:00:00' }), null);
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, source: 'NSE' }), null);
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, status: 'OPEN' }), null);
+  // a close date older than the 7-day window is not judged
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, closeDate: '2026-12-08', updatedAtUtc: '2026-12-08T08:33:55', todayIst: '2026-12-16' }), null);
+  assert.match(checkChittorgarhClosedOnCloseDay({ ...base, closeDate: '2026-12-09', updatedAtUtc: '2026-12-09T08:33:55', todayIst: '2026-12-16' }), /on or before/);
+  // missing inputs and a space-separated timestamp
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: null }), null);
+  assert.equal(checkChittorgarhClosedOnCloseDay(null), null);
+  assert.match(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-15 08:33:55' }), /on or before/);
 });

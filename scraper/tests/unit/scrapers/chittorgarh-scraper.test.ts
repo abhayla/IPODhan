@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { scrapeChittorgarhIPOs, parseListingInfo } from '../../../src/scrapers/chittorgarh-scraper.js';
+import { scrapeChittorgarhIPOs, parseListingInfo, determineStatus } from '../../../src/scrapers/chittorgarh-scraper.js';
 import { validateChittorgarhIPOData } from '../../../src/utils/validators.js';
 import * as scraperUtils from '../../../src/utils/scraper-utils.js';
 
@@ -371,5 +371,50 @@ describe('item 2 slice 3a round 3 — Emerge is an SME signal, board match is wo
     const info = parseListingInfo('Absent');
     expect(info.segment).toBeNull();
     expect(info.exchange).toBeUndefined();
+  });
+});
+
+// E-status-closeday (15 Dec 2026): the date ladder compared `new Date()` with UTC midnight of the date string, so an
+// IPO read CLOSED from 05:30 IST on its own close day (three live IPOs on 15 Dec 2026 14:03 IST). The close day is
+// still OPEN until the IST day changes. Instants are given in UTC; the IST day is what decides.
+describe('E-status-closeday: determineStatus compares IST days, not UTC midnight', () => {
+  const OPEN = '2026-12-11';
+  const CLOSE = '2026-12-15';
+  const at = (iso: string) => new Date(iso);
+
+  it.each([
+    ['00:00 IST on the close day (18:30Z the day before)', '2026-12-14T18:30:00Z', 'OPEN'],
+    ['05:30 IST on the close day (00:00Z, the old flip)', '2026-12-15T00:00:00Z', 'OPEN'],
+    ['14:03 IST on the close day (the real prod write)', '2026-12-15T08:33:00Z', 'OPEN'],
+    ['23:59 IST on the close day (18:29Z)', '2026-12-15T18:29:59Z', 'OPEN'],
+    ['00:00 IST the day after the close day (18:30Z)', '2026-12-15T18:30:00Z', 'CLOSED'],
+    ['23:59 IST the day before the open day', '2026-12-10T18:29:59Z', 'UPCOMING'],
+    ['00:00 IST on the open day', '2026-12-10T18:30:00Z', 'OPEN'],
+  ])('with a close date: %s reads %s', (_label, iso, expected) => {
+    expect(determineStatus(OPEN, CLOSE, '', at(iso))).toBe(expected);
+  });
+
+  it('with no close date: UPCOMING before the open day, OPEN from 00:00 IST on it (not from 05:30 IST)', () => {
+    expect(determineStatus(OPEN, undefined, '', at('2026-12-10T18:29:59Z'))).toBe('UPCOMING');
+    expect(determineStatus(OPEN, undefined, '', at('2026-12-10T18:30:00Z'))).toBe('OPEN');
+  });
+
+  it('with no open date: UPCOMING at every instant', () => {
+    expect(determineStatus('', CLOSE, '', at('2026-12-15T08:33:00Z'))).toBe('UPCOMING');
+  });
+
+  it('scrape level: a row closing today is OPEN at 14:03 IST on its close day', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(at('2026-12-15T08:33:00Z'));
+      mockApiResponse([
+        apiRecord({ '~Issue_Open_Date': '2026-12-11T00:00:00.000Z', '~IssueCloseDate': '2026-12-15T00:00:00.000Z' }),
+      ]);
+      const result = await scrapeChittorgarhIPOs();
+      expect(result.ipos[0].closeDate).toBe('2026-12-15');
+      expect(result.ipos[0].status).toBe('OPEN');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -947,6 +947,31 @@ async function checkD_bookBuiltBandCollapsed() {
   }
   record('d_book_built_band_collapsed', 'no visible BOOK_BUILDING IPO has a stored price band with floor equal to cap (A35, OD-184)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// E-status-closeday: a CLOSED status written by CHITTORGARH on or before the IPO's close day (IST). Known cause for FAIL
+// lines written before the fix reached production: tracker row E-status-closeday (signal-ownership R2); they age out
+// of the 7-day window. field_sources.updated_at is a plain UTC timestamp, so it is read as text and the IST day is
+// computed in the pure predicate.
+async function checkD_chittorgarhClosedOnCloseDay() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            fs.source AS source, to_char(fs.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS "updatedAtUtc"
+       FROM ipos i
+       JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'status' AND fs.row_key = ''
+      WHERE i.status = 'CLOSED' AND i.close_date IS NOT NULL AND fs.source = 'CHITTORGARH' AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkChittorgarhClosedOnCloseDay({ ...r, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, close_date=${r.closeDate}) — ${v}`);
+      notify('d_chittorgarh_closed_on_close_day', 'P2', r.id, `CLOSED by Chittorgarh on its close day: ${r.company_name}`, v);
+    }
+  }
+  record('d_chittorgarh_closed_on_close_day', 'no IPO closing in the last 7 days was marked CLOSED by Chittorgarh on or before its close day (IST) (E-status-closeday)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : '') +
+    (offenders.length ? ' [known cause until the fix is on prod and the rows age out: tracker row E-status-closeday]' : ''));
 }
 
 // ---- (d, segment provenance): a non-NULL ipos.segment with no field_sources
@@ -4566,6 +4591,7 @@ async function main() {
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
+  await runCheck(checkD_chittorgarhClosedOnCloseDay, ['d_chittorgarh_closed_on_close_day']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
