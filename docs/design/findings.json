@@ -2404,7 +2404,7 @@
       "sev": "P1",
       "area": "data",
       "phase1": "E-ocr-date",
-      "status": "FIXED_ON_MAIN_PENDING",
+      "status": "OPEN",
       "title": "An OCR read of a price band advert replaced a website-confirmed close date",
       "detail": "Staging provenance run 49623796341 (15 Dec 2026): ksh-international-ltd close 2025-12-18 (CHITTORGARH) became 2025-12-19 from PRICE_BAND_AD-812f1814 (OCR mark; ad CIN equals the RHP CIN, so the right company and a misread); behari-lal-engineering-ltd close 08-14 (MONEYCONTROL) became 08-17 from PRICE_BAND_AD-5b3fd8f7 (OCR CIN L18100WB2005PLC106448 differs from the RHP text CIN U27109PB1995PLC016490, another company's advert). data_conflicts WARNING rows existed but the value was written. Cause: dropOcrOutranked drops an OCR value only when a TEXT receipt supports the stored one; an advert has no text twin. Fix: OD-221, ocrValueKeepsWebsiteOwner.",
       "source": "staging provenance readings; filing-persister.ts dropOcrOutranked",

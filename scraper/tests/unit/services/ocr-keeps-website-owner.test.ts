@@ -66,7 +66,7 @@ function makeDeps(owner: string | null) {
       findById: vi.fn(async () => ({
         id: IPO_ID, companyName: 'SteamHouse India Limited', slug: 'steamhouse-india-ltd',
         segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', listingExchanges: ['BSE', 'NSE'],
-        priceRangeMax: '83.00', priceRangeMin: '77.00',
+        priceRangeMax: '83.00', priceRangeMin: '77.00', closeDate: '2026-09-12',
       })),
     },
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
@@ -78,7 +78,7 @@ function makeDeps(owner: string | null) {
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     fieldSources: {
       findByField: vi.fn(async (_i: string, t: string, c: string) =>
-        owner && t === 'ipos' && c === 'priceRangeMax' ? { source: owner } : null),
+        owner && t === 'ipos' && (c === 'priceRangeMax' || c === 'closeDate') ? { source: owner } : null),
       trackFieldUpdate: vi.fn(async () => ({})),
     },
     ipoDetailsWriter: { upsert: vi.fn(async () => undefined) },
@@ -100,6 +100,12 @@ describe('persister: OCR never replaces a website-owned value', () => {
     expect(written().priceRangeMin).toBe(77); // equal value is not a conflict
     expect(summary.skipped_lower_priority_source.join('\n')).toContain('ipos.priceRangeMax (OCR value');
     expect(listForAdmin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a close date read by OCR never replaces the website close date (the KSH case)', async () => {
+    const { deps } = makeDeps('CHITTORGARH');
+    await run(ocrEnvelope(), deps);
+    expect(written().closeDate).toBe('2026-09-12'); // the stored value rides as context, never the OCR 2026-09-11
   });
 
   it('a text-page read of the same value still writes', async () => {

@@ -1612,7 +1612,8 @@ export async function persistFilingExtraction(
       let ownerSource: string | null;
       try {
         ownerSource = ((await deps.fieldSources.findByField(ipoId, tableName, col))?.source as string | undefined) ?? null;
-      } catch {
+      } catch (err) {
+        logger.warn({ ipoId, tableName, col, err: err instanceof Error ? err.message : String(err) }, 'OD-161(b): owner of the stored value unreadable, OCR value withheld');
         delete candidate[col];
         skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value; owner of the stored value unreadable, kept the stored value, OD-161(b))`);
         continue;

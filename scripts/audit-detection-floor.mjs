@@ -849,7 +849,7 @@ async function checkD_ocrValueOverWebsite() {
        JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL AND i.${REAL_IPO}
        JOIN data_conflicts c ON c.ipo_id = fs.ipo_id AND c.table_name = fs.table_name AND c.resolved_at IS NULL
                             AND lower(replace(c.field_name, '_', '')) = lower(replace(fs.field_name, '_', ''))
-      WHERE fs.table_name = 'ipos' AND fs.source = 'DRHP' AND fs.data_lineage->'ocr'->>'sourceText' IN ('OCR', 'MIXED')`
+      WHERE fs.table_name IN ('ipos', 'ipo_details') AND fs.source = 'DRHP' AND fs.data_lineage->'ocr'->>'sourceText' IN ('OCR', 'MIXED')`
   );
   const offenders = [];
   for (const r of rows) {
