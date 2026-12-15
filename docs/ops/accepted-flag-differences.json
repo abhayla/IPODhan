@@ -40,5 +40,19 @@
     "prod": "off",
     "reason": "New fill-only lot size step (OD-201). Prod runs it OFF until the owner sets it on the server; staging runs it ON by the slot default.",
     "tracker": "A17"
+  },
+  {
+    "flag": "ENABLE_IDENTITY_TWIN_MERGE",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
+    "tracker": "E-A36g, OD-209"
+  },
+  {
+    "flag": "ENABLE_OCR_LONE_LEG_HOLD",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
+    "tracker": "A16, OD-210"
   }
 ]
