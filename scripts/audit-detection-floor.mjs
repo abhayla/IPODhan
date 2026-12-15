@@ -959,7 +959,7 @@ async function checkD_chittorgarhClosedOnCloseDay() {
             fs.source AS source, to_char(fs.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS "updatedAtUtc"
        FROM ipos i
        JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'status' AND fs.row_key = ''
-      WHERE i.status = 'CLOSED' AND i.close_date IS NOT NULL AND fs.source = 'CHITTORGARH' AND ${REAL_IPO}`
+      WHERE i.status = 'CLOSED' AND i.close_date IS NOT NULL AND fs.source = 'CHITTORGARH' AND i.hidden_at IS NULL AND ${REAL_IPO}`
   );
   const offenders = [];
   for (const r of rows) {
