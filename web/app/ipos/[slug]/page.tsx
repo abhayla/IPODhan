@@ -560,7 +560,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         <ZerodhaReferralBar source="ipo_detail" ipoId={ipo.id} />
 
         {/* Tier 1: Above Fold Content (SSR) */}
-        <IPOHeader ipo={ipo} />
+        <IPOHeader ipo={{ ...ipo, ipoDetails }} />
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
