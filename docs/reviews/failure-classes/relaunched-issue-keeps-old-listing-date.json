@@ -1,0 +1,12 @@
+{
+  "class_id": "a relaunched UPCOMING or OPEN issue keeps a listing date earlier than its open date",
+  "feature": "floor check d_live_listing_before_open; the listing-date rule of OD-199 and the status gate of PR 1703 leave the row OPEN or UPCOMING",
+  "symptom": "The row shows a listing date before the issue even opens. Read 15 Dec 2026 23:5x IST through the public API: 0 members on prod (13 live rows) and 0 on staging (16 live rows), so this is a guard on a latent class.",
+  "first_seen": "2026-12-14 (follow-up W7 of the PR 1703 review)",
+  "fix_prs": "detection only in this change; the display rule for a member is decided only if a member appears",
+  "detection_check": "d_live_listing_before_open in scripts/audit-detection-floor.mjs (P2 notify per member); scripts/tests/audit-detection-floor.test.mjs",
+  "status": "guarded",
+  "spec_ref": [
+    "\u00a71.2"
+  ]
+}

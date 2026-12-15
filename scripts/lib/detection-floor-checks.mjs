@@ -430,6 +430,15 @@ export function checkLivePastListingDate(row) {
   return `status is ${row.status} but listing_date ${row.listingDate} has passed (today ${row.todayIst})`;
 }
 
+// A46-W7: an UPCOMING or OPEN row whose listing date is EARLIER than its open date. A listing cannot precede the issue
+// opening, so such a date is a leftover of a withdrawn or postponed issue that was relaunched. checkLivePastListingDate
+// skips it on purpose (a relaunch keeps the old date until the exchange moves it), which left nothing naming it.
+export function checkLiveListingBeforeOpen(row) {
+  if (!row || !['UPCOMING', 'OPEN'].includes(row.status) || !row.listingDate || !row.openDate) return null;
+  if (row.listingDate >= row.openDate) return null;
+  return `status is ${row.status} but listing_date ${row.listingDate} is before open_date ${row.openDate}; a listing cannot precede the open (A46-W7)`;
+}
+
 // A46-W6: a CLOSED row with no close date. A website listing date alone must never close an issue (the close date
 // decides), so this row either shows CLOSED while bidding may still be open or was closed by a writer with no close date.
 export function checkClosedWithoutCloseDate(row) {

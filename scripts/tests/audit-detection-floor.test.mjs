@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3039,4 +3039,14 @@ test('d_chittorgarh_closed_on_close_day (E-status-closeday): CLOSED by CHITTORGA
   assert.equal(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: null }), null);
   assert.equal(checkChittorgarhClosedOnCloseDay(null), null);
   assert.match(checkChittorgarhClosedOnCloseDay({ ...base, updatedAtUtc: '2026-12-15 08:33:55' }), /on or before/);
+});
+
+test('A46-W7: a live row whose listing date precedes its open date is named; other shapes are not', () => {
+  assert.match(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: '2026-12-10', listingDate: '2026-11-20' }), /before open_date 2026-12-10/);
+  assert.match(checkLiveListingBeforeOpen({ status: 'UPCOMING', openDate: '2026-12-20', listingDate: '2026-12-19' }), /A46-W7/);
+  assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: '2026-12-10', listingDate: '2026-12-10' }), null);
+  assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: '2026-12-10', listingDate: '2026-12-17' }), null);
+  assert.equal(checkLiveListingBeforeOpen({ status: 'CLOSED', openDate: '2026-12-10', listingDate: '2026-11-20' }), null);
+  assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: null, listingDate: '2026-11-20' }), null);
+  assert.equal(checkLiveListingBeforeOpen({ status: 'OPEN', openDate: '2026-12-10', listingDate: null }), null);
 });

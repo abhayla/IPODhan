@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -816,6 +816,26 @@ async function checkD_livePastListingDate() {
     }
   }
   record('d_live_past_listing_date', 'no visible UPCOMING or OPEN IPO has a listing_date that already passed (A46)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// A46-W7: UPCOMING or OPEN with a listing date before its open date. Names each IPO (signal-ownership.md R1).
+async function checkD_liveListingBeforeOpen() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status,
+            to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate", to_char(i.open_date, 'YYYY-MM-DD') AS "openDate"
+       FROM ipos i
+      WHERE i.status IN ('UPCOMING', 'OPEN') AND i.listing_date IS NOT NULL AND i.open_date IS NOT NULL AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkLiveListingBeforeOpen({ status: r.status, listingDate: r.listingDate, openDate: r.openDate });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}, open_date=${r.openDate}, listing_date=${r.listingDate}) — ${v}`);
+      notify('d_live_listing_before_open', 'P2', r.id, `${r.status} with listing date before open date: ${r.company_name}`, v);
+    }
+  }
+  record('d_live_listing_before_open', 'no visible UPCOMING or OPEN IPO has a listing_date earlier than its open_date (A46-W7)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4585,6 +4605,7 @@ async function main() {
   await runCheck(checkD_closedWithoutListingDate, ['d_closed_without_listing_date']);
   await runCheck(checkD_closedPastListingDate, ['d_closed_past_listing_date']);
   await runCheck(checkD_livePastListingDate, ['d_live_past_listing_date']);
+  await runCheck(checkD_liveListingBeforeOpen, ['d_live_listing_before_open']);
   await runCheck(checkD_closedWithoutCloseDate, ['d_closed_without_close_date']);
   await runCheck(checkD_bandEqualsFaceValue, ['d_band_equals_face_value']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
