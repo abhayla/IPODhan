@@ -281,9 +281,14 @@ export function checkCorporateActionShape(row) {
 // hit(status, bodyText) is done by the orchestrator (needs fetch); this pure
 // function only classifies an already-fetched response, so it is fixture-testable.
 export const SQL_LEAK_PATTERNS = [
-  /\bSELECT\b.+\bFROM\b/i,
+  // Real statements only. The bare words (select ... from, update ... set) are ordinary English in a company's business
+  // summary: /api/performance/mainboard failed the floor on 15 Dec 2026 (HTTP 200, no leak) for "select overseas markets
+  // ... from". A SELECT counts when its FROM names a quoted table (drizzle prints every column, so no length cap) or when it
+  // starts like SQL (*, distinct, an aggregate call); an UPDATE counts when it sets `col =`, schema-qualified or not.
+  /\bselect\b[\s\S]*?\bfrom\s+\\?["`]\w/i,
+  /\bselect\s+(?:\*|distinct\b|(?:count|max|min|sum|avg)\s*\()[\s\S]*?\bfrom\b/i,
   /\bINSERT\s+INTO\b/i,
-  /\bUPDATE\b.+\bSET\b/i,
+  /\bupdate\s+\\?["`]?\w+\\?["`]?(?:\.\\?["`]?\w+\\?["`]?)?\s+set\s+\\?["`]?\w+\\?["`]?\s*=/i,
   /\bDELETE\s+FROM\b/i,
   /\$\d+\s*[,)]/, // bound-param placeholders ($1, $2, ...) leaking into a response
   /at\s+[\w./\\-]+\.(?:ts|js|mjs):\d+:\d+/, // a stack-trace frame
