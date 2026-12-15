@@ -6,6 +6,8 @@ name: Draft vs final document readings (read-only)
 #   OK          = stored equals the final value
 #   OTHER       = stored equals neither (printed with its field_sources source)
 # Nothing is written: one READ ONLY transaction, rolled back, run inside the served release on the VPS runner.
+# It shares the deploy group of its slot, so it never runs mid-deploy; a deploy queued behind it can be replaced by a newer
+# queued one (GitHub keeps one pending run per group), as with schema-readings.yml.
 # Consumer: the thread that owns A13 reads the STALE_DRAFT lines and decides the root fix or repair. No GMP field is read.
 on:
   workflow_dispatch:
@@ -98,6 +100,16 @@ jobs:
               const fin = best.get(key.replace(/\|draft$/, '|final'));
               if (fin) pairs.push({ ...v, draft: v.value, final: fin.value });
             }
+            const cov = await client.query(`
+              SELECT count(*) FILTER (WHERE has_draft AND has_final)::int AS docs_both,
+                     count(*) FILTER (WHERE rec_draft AND rec_final)::int AS receipts_both
+                FROM (SELECT d.ipo_id,
+                             bool_or(d.type::text = 'DRHP') AS has_draft,
+                             bool_or(d.type::text IN ('RHP','PROSPECTUS')) AS has_final,
+                             bool_or(d.type::text = 'DRHP' AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) AS rec_draft,
+                             bool_or(d.type::text IN ('RHP','PROSPECTUS') AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) AS rec_final
+                        FROM documents d GROUP BY d.ipo_id) x`);
+            console.log(`COVERAGE ipos_with_draft_and_final_document=${cov.rows[0].docs_both} ipos_with_receipts_for_both=${cov.rows[0].receipts_both} (STALE_DRAFT=0 only speaks for the second number)`);
             console.log(`ipo-field pairs with both a draft and a final receipt: ${pairs.length}`);
             const cache = new Map();
             const stored = async (p) => {
@@ -110,12 +122,14 @@ jobs:
               }
               return cache.get(ck)[p.field];
             };
-            const counts = { OK: 0, STALE_DRAFT: 0, OTHER: 0, SAME_IN_BOTH: 0, NO_STORED: 0 };
+            const counts = { OK: 0, STALE_DRAFT: 0, OTHER: 0, SAME_IN_BOTH: 0, NO_STORED: 0, UNMAPPED_FIELD: 0 };
             const stale = [], other = [];
             for (const p of pairs) {
               const d = norm(p.draft), f = norm(p.final);
               if (d === f) { counts.SAME_IN_BOTH++; continue; }
               const s = norm(await stored(p));
+              const rowNow = cache.get(`${p.table}|${p.ipo_id}`) ?? {};
+              if (!(p.field in rowNow)) { counts.UNMAPPED_FIELD++; continue; }
               if (s == null) { counts.NO_STORED++; continue; }
               if (s === f) counts.OK++;
               else if (s === d) { counts.STALE_DRAFT++; stale.push(p); }
@@ -142,10 +156,11 @@ jobs:
             try { await client.query('ROLLBACK'); } catch {}
             await client.end().catch(() => {});
           }
-          process.exit(rc);
+          process.exitCode = rc;
           JS
-            cp "$QJS" ./draft-vs-final-read.mjs
-            node ./draft-vs-final-read.mjs; rc=$?
-            rm -f ./draft-vs-final-read.mjs "$QJS"
-            exit $rc
+            node --input-type=module -e "$(cat "$QJS")"
+            RC=$?
+            rm -f "$QJS"
+            echo "DRAFTFINAL_EXIT=$RC"
+            exit "$RC"
           )
