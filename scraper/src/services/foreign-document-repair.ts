@@ -78,6 +78,8 @@ export interface ForeignDocument {
   owner: OtherIpoOwner;
   /** Which finder named it, and on what evidence (printed in the dry run and in the retired-provenance reason). */
   leg: 'cin' | 'sha256';
+  /** The evidence class that named it: the mirror clear of OD-222 runs only for 'value_match'. */
+  by?: 'cin' | 'cover_name' | 'value_match';
   basis: string;
 }
 
@@ -145,7 +147,7 @@ export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: Sha
   for (const c of candidates) {
     const ipo: GuardIpo = { id: String(c.ipo_id), cin: text(c.cin), slug: text(c.slug), companyName: text(c.company_name), openDate: text(c.open_date) };
     const owner = await otherIpoOwningDocument(ipo, text(c.printed_cin), findByCin);
-    if (owner) found.push({ documentId: String(c.document_id), docType: String(c.doc_type), sha256: text(c.sha256), ipo, owner, leg: 'cin', basis: `prints CIN ${owner.cin}` });
+    if (owner) found.push({ documentId: String(c.document_id), docType: String(c.doc_type), sha256: text(c.sha256), ipo, owner, leg: 'cin', by: 'cin', basis: `prints CIN ${owner.cin}` });
   }
   // The shared-bytes leg: the same decision the nightly floor's sha256 leg is raised on, made from the stored cover.
   const known = new Set(found.map((f) => f.documentId));
@@ -154,7 +156,7 @@ export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: Sha
     found.push({
       documentId: p.documentId, docType: p.docType, sha256: p.sha256, ipo: p.ipo,
       owner: { id: p.other.id, slug: p.other.slug ?? null, companyName: p.other.companyName ?? null, cin: String(p.other.cin ?? '') },
-      leg: 'sha256', basis: `has the same bytes as document ${p.otherDocumentId} of another IPO and its cover says so (${p.verdict.reason})`,
+      leg: 'sha256', by: p.verdict.by, basis: `has the same bytes as document ${p.otherDocumentId} of another IPO and its cover says so (${p.verdict.reason})`,
     });
   }
   return found;
@@ -358,7 +360,7 @@ export async function repairForeignDocument(
     // ipo_details.companyDescription. Cleared with it only when it holds the very same text and still has no lineage.
     const mirrorOf = clearedValues.get('ipo_details.companyDescription');
     const mirror = REPAIRABLE.find((c) => c.tableName === 'ipos' && c.column === 'companyDescription');
-    if (mirrorOf !== undefined && mirror && !ipoHold.hidden && !ipoHold.protectedFields.has('companyDescription') && !ipoHold.writeBlocked) {
+    if (doc.by === 'value_match' && mirrorOf !== undefined && mirror && !ipoHold.hidden && !ipoHold.protectedFields.has('companyDescription') && !ipoHold.writeBlocked) {
       const cur = text(rowsOf(await tx.execute(sql`SELECT ${sql.identifier(mirror.sqlColumn)}::text AS v FROM ipos WHERE id = ${doc.ipo.id}::uuid`))[0]?.v);
       const prov = rowsOf(
         await tx.execute(sql`
@@ -377,6 +379,13 @@ export async function repairForeignDocument(
               RETURNING *)
             INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
             SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
+          const reopened = await tx.execute(sql`
+            UPDATE ipo_field_plan
+               SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
+             WHERE ipo_id = ${doc.ipo.id}::uuid AND table_name = 'ipos' AND row_key = ''
+               AND field_name = ${mirror.sqlColumn} AND state <> 'PENDING'
+            RETURNING id`);
+          result.reopenedPlanRows += reopened.rows.length;
         }
       }
     }

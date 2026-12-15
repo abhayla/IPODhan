@@ -106,4 +106,23 @@ describe('decideByValueEvidence', () => {
     const v = decideByValueEvidence({ fields: FIELDS, otherText: KANOHAR_TEXT, ownText: GLASS_TEXT });
     expect(v.verdict).toBe('UNDECIDED');
   });
+  it('a free-mail domain is not distinctive: gmail.com in both texts proves nothing', () => {
+    const v = decideByValueEvidence({
+      fields: [{ id: 'ipo_details.complianceOfficerEmail', value: 'cs.abc@gmail.com' }, { id: 'ipo_details.complianceOfficerPhone', value: '98200 12345' }],
+      otherText: 'Contact ipo.xyz@gmail.com. Issue size Rs 98 crore; 200 shares; lot 12345 equity', ownText: '',
+    });
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.matched).toEqual([]);
+  });
+  it('a phone is found only inside one printed number, never across separate numbers', () => {
+    const f = [{ id: 'ipo_details.complianceOfficerPhone', value: '+91 22 6103 3456' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    expect(decideByValueEvidence({ fields: f, otherText: 'Rs 91 crore, 22 shares 6103 and 3456 lots; Sagar Lambole', ownText: '' }).matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(decideByValueEvidence({ fields: f, otherText: 'Tel +91 22 6103 3456; Sagar Lambole', ownText: '' }).verdict).toBe('FOREIGN');
+  });
+  it('an exchange or place name alone is not distinctive', () => {
+    const f = [{ id: 'ipo_details.designatedExchange', value: 'NSE Emerge' }, { id: 'ipos.registrar', value: 'Mumbai Pune' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    const v = decideByValueEvidence({ fields: f, otherText: 'Listing on NSE Emerge, Mumbai Pune; Sagar Lambole', ownText: '' });
+    expect(v.matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(v.verdict).toBe('UNDECIDED');
+  });
 });

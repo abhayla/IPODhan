@@ -80,12 +80,16 @@ describe.skipIf(!RUN)('OD-222 value evidence for a shared pair with no cover tex
   });
 
   it('apply clears every field the document wrote, the description mirror, deactivates it, and leaves the other IPO alone', async () => {
+    await db.execute(sql`
+      INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, rank1_source, rank2_source, state, manifest_version)
+      VALUES (${A}::uuid, 'ipos', '', 'company_description', 'DOC', 'CHITTORGARH', 'SUPPLIED'::field_plan_state, 2)`);
     const [doc] = (await findForeignDocuments(db)).filter((d) => d.ipo.id === A);
     const dry = await repairForeignDocument(db, doc, { apply: false });
     expect(dry.cleared).toEqual(expect.arrayContaining(['ipo_details.freshIssue', 'ipo_details.upiCutoffTime', 'ipos.companyDescription (mirror of ipo_details.companyDescription)']));
     expect((await q(sql`SELECT compliance_officer FROM ipo_details WHERE ipo_id = ${A}::uuid`))[0].compliance_officer).toBe('Sagar Lambole'); // dry run writes nothing
     const r = await repairForeignDocument(db, doc, { apply: true });
     expect(r.deactivated).toBe(true);
+    expect((await q(sql`SELECT state FROM ipo_field_plan WHERE ipo_id = ${A}::uuid AND field_name = 'company_description'`))[0].state).toBe('PENDING');
     const d = (await q(sql`SELECT company_description, compliance_officer, compliance_officer_email, compliance_officer_phone, fresh_issue, upi_cutoff_time FROM ipo_details WHERE ipo_id = ${A}::uuid`))[0];
     expect(Object.values(d).every((v) => v === null)).toBe(true);
     expect((await q(sql`SELECT company_description FROM ipos WHERE id = ${A}::uuid`))[0].company_description).toBeNull();

@@ -65,6 +65,10 @@ export type ValueEvidenceVerdict = SharedBytesVerdict & { matched: string[]; own
 const MIN_MATCHED = 2;
 const WORD_COVERAGE = 0.85;
 const MIN_WORDS_FOR_COVERAGE = 8;
+/** A mailbox domain shared by everyone says nothing about whose document it is. */
+const FREE_MAIL_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.in', 'hotmail.com', 'outlook.com', 'live.com', 'rediffmail.com', 'icloud.com', 'protonmail.com', 'aol.com']);
+/** Words that name a place, an exchange or a legal form, never one company: a value made of these alone is not distinctive. */
+const GENERIC_WORDS = new Set(['nse', 'bse', 'sme', 'emerge', 'platform', 'mainboard', 'main', 'board', 'stock', 'exchange', 'india', 'indian', 'limited', 'ltd', 'private', 'pvt', 'mumbai', 'delhi', 'pune', 'chennai', 'kolkata', 'bengaluru', 'bangalore', 'ahmedabad', 'hyderabad', 'maharashtra', 'gujarat', 'karnataka']);
 const alnum = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const wordsOf = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== '');
 
@@ -77,14 +81,15 @@ function needleOf(raw: string): Needle | null {
   const email = /^[^@\s]+@([^@\s]+\.[^@\s]+)$/.exec(v);
   if (email) {
     const key = alnum(email[1]);
-    return key.length >= 8 ? { kind: 'email', key, words: [] } : null;
+    return key.length >= 8 && !FREE_MAIL_DOMAINS.has(email[1].toLowerCase()) ? { kind: 'email', key, words: [] } : null;
   }
   const digits = v.replace(/\D/g, '');
   if (/^[+\d][\d\s()+-]*$/.test(v)) {
     return /[+\s()-]/.test(v) && digits.length >= 8 && digits.length <= 15 ? { kind: 'phone', key: digits, words: [] } : null;
   }
   const key = alnum(v);
-  return key.length >= 8 && /[a-z]{4}/.test(key) ? { kind: 'text', key, words: wordsOf(v) } : null;
+  const own = wordsOf(v).filter((w) => !GENERIC_WORDS.has(w));
+  return key.length >= 8 && /[a-z]{4}/.test(key) && own.join('').length >= 8 ? { kind: 'text', key, words: wordsOf(v) } : null;
 }
 
 /** Long text survives OCR dropping a letter: 85% of its distinct words inside ONE window of the text, never spread over a book. */
@@ -101,14 +106,15 @@ function coveredInWindow(words: string[], textWords: string[]): boolean {
 
 class SearchText {
   readonly norm: string;
-  readonly digits: string;
+  /** The digits of each printed number (a run of digits with spaces, dots, dashes, brackets), never digits joined across words. */
+  readonly numbers: string[];
   private words: string[] | null = null;
   constructor(readonly raw: string) {
     this.norm = alnum(raw);
-    this.digits = raw.replace(/\D/g, '');
+    this.numbers = (raw.match(/\+?\d[\d\s().-]{6,}\d/g) ?? []).map((m) => m.replace(/\D/g, ''));
   }
   has(n: Needle): boolean {
-    if (n.kind === 'phone') return this.digits.includes(n.key);
+    if (n.kind === 'phone') return this.numbers.some((d) => d.includes(n.key));
     if (this.norm.includes(n.key)) return true;
     if (n.kind === 'text' && n.words.length >= MIN_WORDS_FOR_COVERAGE) return coveredInWindow(n.words, (this.words ??= wordsOf(this.raw)));
     return false;
