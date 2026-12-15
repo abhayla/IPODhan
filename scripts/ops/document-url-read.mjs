@@ -44,12 +44,13 @@ for (const raw of urls) {
   try { host = new URL(url).hostname; } catch { host = ''; }
   if (!ALLOWED_HOSTS.has(host)) { console.log(`URL ${raw} REFUSED host_not_allowed=${host}`); failed++; continue; }
   try {
-    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, redirect: 'follow' });
+    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, redirect: 'manual' });
+    if (res.status >= 300 && res.status < 400) { console.log(`URL ${url} status=${res.status} REDIRECT_NOT_FOLLOWED location=${res.headers.get('location')}`); failed++; continue; }
     const buf = Buffer.from(await res.arrayBuffer());
     console.log(`URL ${url} status=${res.status} bytes=${buf.length} sha256=${sha(buf).slice(0, 8)} full=${sha(buf)}`);
     if (res.ok && buf.subarray(0, 2).toString() === 'PK') {
       for (const m of zipMembers(buf)) {
-        console.log(`  MEMBER ${m.name} bytes=${m.data.length} sha256=${sha(m.data).slice(0, 8)}`);
+        console.log(`  MEMBER ${JSON.stringify(m.name)} bytes=${m.data.length} sha256=${sha(m.data).slice(0, 8)}`);
       }
     }
     if (!res.ok) failed++;
