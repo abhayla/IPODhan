@@ -1258,7 +1258,7 @@ async function runDueStepCycle(
     issueTypeDeps.loadUnsafeLinks = (records) => (sharedVerdicts ??= sharedLoadUnsafe(records));
     const result = await runIssueTypeFillJob(issueTypeDeps);
     // Fresh / OFS split from the same report 82 read (one fetch, shared). Reasons, never bare counts (signal-ownership R1).
-    const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, protect));
+    const split = await runFreshOfsFillJob(makeFreshOfsJobDeps(issueTypeDeps, ipoDetailsWriter, new DataConflictsRepository(db, redis), protect));
     // THE STEP VERDICT MUST BE ABLE TO FAIL FOR THE CLAIM IT SUPPORTS.
     //
     // I originally failed the step only on `abortedReason`, which meant a

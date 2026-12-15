@@ -52,6 +52,8 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
   const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
   const fill = vi.fn(async () => ({ fresh: true, ofs: true }));
   const track = vi.fn(async () => {});
+  const refresh = vi.fn(async () => ({ wrote: false as const }));
+  const record = vi.fn(async () => {});
   const deps: FreshOfsJobDeps = {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
     loadCandidates: async () => [
@@ -63,11 +65,13 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
     fillFreshOfsIfNull: fill,
+    refreshFreshOfsFromOwnReport: refresh,
+    recordOwnSplitChange: record,
     trackFieldUpdate: track,
     logger: { info: () => {}, warn: () => {} },
     ...over,
   };
-  return { deps, fill, track };
+  return { deps, fill, track, refresh, record };
 }
 
 describe('runFreshOfsFillJob', () => {
@@ -165,5 +169,47 @@ describe('E1675: fresh/OFS fill skips a row whose stored link failed the check',
     const { deps, fill } = makeDeps({ loadUnsafeLinks: async () => { throw new Error('db down'); } });
     await expect(runFreshOfsFillJob(deps)).rejects.toThrow('db down');
     expect(fill).not.toHaveBeenCalled();
+  });
+});
+
+describe('runFreshOfsFillJob refresh branch (OD-180)', () => {
+  const stored = (over: Record<string, unknown>) => ({
+    id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null,
+    verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/',
+    hasSplit: true, status: 'UPCOMING', storedFresh: '6800000000', storedOfs: '3000000000', ownFill: true, ...over,
+  });
+  const run = (c: Record<string, unknown>, over: Partial<FreshOfsJobDeps> = {}) => {
+    const m = makeDeps({ loadCandidates: async () => [stored(c) as never], ...over });
+    return { ...m, p: runFreshOfsFillJob(m.deps) };
+  };
+  it('replaces the pair, tracks only the changed leg with its previous value, never probes admin', async () => {
+    const probe = vi.fn(async () => true);
+    const r = run({}, { isWriteAllowed: probe, refreshFreshOfsFromOwnReport: vi.fn(async () => ({ wrote: true as const, old: { fresh: '6800000000', ofs: '3000000000' } })) });
+    const s = await r.p;
+    expect(s.refreshedIds).toEqual(['lal']);
+    expect(probe).not.toHaveBeenCalled();
+    expect(r.track).toHaveBeenCalledTimes(1);
+    expect(r.track.mock.calls[0][0]).toMatchObject({ fieldName: 'ofsIssue', previousValue: '3000000000', incomingValue: '2870000000', previousSource: 'CHITTORGARH' });
+  });
+  it('two runs over a held row (writer refuses) file no notification and write nothing', async () => {
+    const probe = vi.fn(async () => true);
+    const r = run({}, { isWriteAllowed: probe });
+    await r.p; await runFreshOfsFillJob(r.deps);
+    expect(probe).not.toHaveBeenCalled();
+    expect(r.track).not.toHaveBeenCalled();
+  });
+  it('LISTED: kept, one OD-75 record per differing leg, nothing written', async () => {
+    const r = run({ status: 'LISTED' });
+    const s = await r.p;
+    expect(s.keptListedIds).toEqual(['lal']);
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.record).toHaveBeenCalledTimes(1);
+    expect(r.record).toHaveBeenCalledWith('lal', 'ofsIssue', '3000000000', '2870000000');
+  });
+  it('a pair not written by the fill is left alone', async () => {
+    const r = run({ ownFill: false });
+    await r.p;
+    expect(r.refresh).not.toHaveBeenCalled();
+    expect(r.record).not.toHaveBeenCalled();
   });
 });

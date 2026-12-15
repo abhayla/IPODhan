@@ -109,6 +109,37 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
         return { fresh: fillFresh, ofs: fillOfs };
       });
     },
+    async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next) {
+      // OD-180: Chittorgarh replaces ITS OWN earlier pair until the IPO lists. Compare-and-swap under the row lock:
+      // writes only while the stored pair still equals the pair the job decided on, the status is still
+      // refreshable and both legs still carry the fill's own provenance. filterPatchUnderHold files no notification.
+      return db.transaction(async (tx) => {
+        const none = { wrote: false as const };
+        const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'ipo_details', { ...next }, { honourScraperLock: true });
+        if (dropped.length > 0) return none;
+        const [row] = await tx
+          .select({ f: schema.ipoDetails.freshIssue, o: schema.ipoDetails.ofsIssue })
+          .from(schema.ipoDetails)
+          .where(eq(schema.ipoDetails.ipoId, ipoId))
+          .for('update');
+        if (!row || row.f === null || row.o === null) return none;
+        if (Number(row.f) !== Number(expectedOld.fresh) || Number(row.o) !== Number(expectedOld.ofs)) return none;
+        const st = await tx.execute(sql`select status::text as status from ${schema.ipos} where id = ${ipoId} for update`);
+        if (!['UPCOMING', 'OPEN', 'CLOSED'].includes(String(st.rows[0]?.status))) return none;
+        const own = await tx.execute(
+          sql`select count(*)::int as n from ${schema.fieldSources}
+              where ipo_id = ${ipoId} and table_name = 'ipo_details' and row_key = ''
+                and field_name in ('freshIssue', 'ofsIssue') and source = 'CHITTORGARH'
+                and data_lineage->>'method' = 'CHITTORGARH_REPORT_82'`
+        );
+        if (Number(own.rows[0]?.n) !== 2) return none;
+        await tx
+          .update(schema.ipoDetails)
+          .set({ freshIssue: next.freshIssue, ofsIssue: next.ofsIssue, updatedAt: sql`now()` })
+          .where(eq(schema.ipoDetails.ipoId, ipoId));
+        return { wrote: true as const, old: { fresh: row.f, ofs: row.o } };
+      });
+    },
     async fillIssueTypeIfNull(ipoId, issueType) {
       // NEVER an upsert: an upsert would overwrite a filing-sourced value with a
       // list-page one, and NOTHING ON THIS PATH would stop it.

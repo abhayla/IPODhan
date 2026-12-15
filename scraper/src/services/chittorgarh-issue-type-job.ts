@@ -35,7 +35,9 @@ import {
 
 export interface IssueTypeJobDeps {
   /** Every stored IPO the report could name. Read once; matching is in memory. */
-  loadCandidates(): Promise<Array<MatchCandidate & { slug: string; openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean }>>;
+  loadCandidates(): Promise<Array<MatchCandidate & { slug: string; openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean;
+    /** OD-180 refresh inputs (fresh/OFS fill only). */
+    status?: string | null; storedFresh?: string | null; storedOfs?: string | null; ownFill?: boolean }>>;
   /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
   loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
@@ -50,6 +52,9 @@ export interface IssueTypeJobDeps {
     confidence: number;
     dataLineage: unknown;
     updatedBy: string;
+    previousValue?: string | null;
+    previousSource?: string | null;
+    incomingValue?: string | null;
   }): Promise<void>;
   fetchReport(): Promise<ReadonlyArray<Record<string, unknown>>>;
   logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
@@ -229,9 +234,15 @@ export function makeIssueTypeJobDeps(
       const res = await db.execute(
         sql`select i.id::text as id, i.slug as slug, i.company_name as "companyName",
                    to_char(i.open_date, 'YYYY-MM-DD') as "openDate",
-                   i.verifier_url as "verifierUrl",
+                   i.verifier_url as "verifierUrl", i.status::text as "status",
                    exists (select 1 from ${schema.ipoDetails} d where d.ipo_id = i.id
-                           and (d.fresh_issue is not null and d.ofs_issue is not null)) as "hasSplit"
+                           and (d.fresh_issue is not null and d.ofs_issue is not null)) as "hasSplit",
+                   (select d.fresh_issue::text from ${schema.ipoDetails} d where d.ipo_id = i.id) as "storedFresh",
+                   (select d.ofs_issue::text from ${schema.ipoDetails} d where d.ipo_id = i.id) as "storedOfs",
+                   (select count(*) from ${schema.fieldSources} f
+                     where f.ipo_id = i.id and f.table_name = 'ipo_details' and f.row_key = ''
+                       and f.field_name in ('freshIssue', 'ofsIssue') and f.source = 'CHITTORGARH'
+                       and f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2 as "ownFill"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({
@@ -241,6 +252,10 @@ export function makeIssueTypeJobDeps(
         openDate: r.openDate == null ? null : String(r.openDate),
         verifierUrl: r.verifierUrl == null ? null : String(r.verifierUrl),
         hasSplit: r.hasSplit === true,
+        status: r.status == null ? null : String(r.status),
+        storedFresh: r.storedFresh == null ? null : String(r.storedFresh),
+        storedOfs: r.storedOfs == null ? null : String(r.storedOfs),
+        ownFill: r.ownFill === true,
       }));
     },
     async ensureDetailsRow(ipoId, source) {
