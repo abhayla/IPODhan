@@ -371,6 +371,23 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(over.errors.join(' ')).toContain('inserted 3 rows for 1 missing pages');
   });
 
+  it('E-A36f: a create run that inserts fewer pages than it was given, with no failure, is a named gap, not silence', async () => {
+    const two = [
+      { page: { pageId: '77', name: 'Zeta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' },
+      { page: { pageId: '78', name: 'Eta Ltd', url: 'u', openDate: '2026-01-01', closeDate: '2026-01-03' }, verdict: 'MISSING_CLOSED' },
+    ];
+    pass.mockResolvedValue(linkResult({ missing: two as any }));
+    banded.mockResolvedValue(bandResult()); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    const r = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposProcessed: 1, iposInserted: 1, iposFailed: 0, iposSkipped: 1 }) }));
+    expect(r.success).toBe(true);
+    expect(r.review).toContain('create-missing:gap:1');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('create-missing-rows left pages with no row');
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('78:Eta Ltd');
+    const full = await runClosedRowReconcile(deps({ createMissingRows: async () => ({ iposProcessed: 2, iposInserted: 2, iposFailed: 0 }) }));
+    expect(full.review ?? []).not.toContain('create-missing:gap:0');
+    expect((full.review ?? []).join(' ')).not.toContain('create-missing:gap');
+  });
+
   it('A17: runs the registrar fill in apply mode and reports it; an aborted read fails the run with the unread count', async () => {
     pass.mockResolvedValue(linkResult());
     const ok = await runClosedRowReconcile(deps());

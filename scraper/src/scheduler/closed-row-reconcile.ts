@@ -50,7 +50,7 @@ type LinkGuardedPass = (typeof LINK_GUARDED_PASSES)[number];
 
 export interface ClosedRowReconcileDeps {
   /** Flag `ENABLE_CREATE_MISSING_ROWS`: when set, list pages with no stored row are created (new rows only, as CLOSED). */
-  createMissingRows?: (pageIds: string[]) => Promise<{ iposProcessed?: number; iposInserted?: number; iposFailed?: number; errors?: string[] }>;
+  createMissingRows?: (pageIds: string[]) => Promise<{ iposProcessed?: number; iposInserted?: number; iposFailed?: number; iposSkipped?: number; errors?: string[] }>;
   db: NodePgDatabase<typeof schema>;
   redis: Redis | null;
   /** One read of report 82 (the caller's row floor has already refused a short read). */
@@ -195,14 +195,21 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // a whole day for them (staging 14 Dec 2026: 36 new rows had no price band until the next run).
   // Root fix for the gap above: the Chittorgarh scraper already reads every list row, but its status gate dropped a
   // row the database had never seen unless it was UPCOMING or OPEN. This run lets it create only the new CLOSED ones.
-  let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number } | null = null;
+  let created: { iposProcessed?: number; iposInserted?: number; iposFailed?: number; iposSkipped?: number } | null = null;
   if (missingClosed.length > 0 && deps.createMissingRows) {
     try {
       // Only the pages named above: the run cannot create a row the plan did not call missing.
       const r = await deps.createMissingRows(missingClosed.map((m) => m.page.pageId));
-      created = { iposProcessed: r.iposProcessed, iposInserted: r.iposInserted, iposFailed: r.iposFailed };
+      created = { iposProcessed: r.iposProcessed, iposInserted: r.iposInserted, iposFailed: r.iposFailed, iposSkipped: r.iposSkipped };
       deps.logger.info({ missing: missingClosed.length, pageIds: missingClosed.map((m) => m.page.pageId), ...created }, 'Closed-row reconcile: create-missing-rows run complete');
       if ((r.iposInserted ?? 0) > missingClosed.length) errors.push(`closed-row reconcile: create-missing-rows inserted ${r.iposInserted} rows for ${missingClosed.length} missing pages`);
+      // E-A36f: pages named missing that the run neither inserted nor failed are a silent gap (prod 15 Dec 2026: 37 named, 36 inserted, 0 failed).
+      // The run cannot say which page it left, so the log names every page of the run with the counts, and a person reads the gap.
+      const gap = missingClosed.length - (r.iposInserted ?? 0) - (r.iposFailed ?? 0);
+      if (gap > 0) {
+        deps.logger.warn({ gap, skipped: r.iposSkipped ?? null, inserted: r.iposInserted ?? 0, failed: r.iposFailed ?? 0, pages: missingClosed.map((m) => `${m.page.pageId}:${m.page.name}`) }, 'Closed-row reconcile: create-missing-rows left pages with no row');
+        review.push(`create-missing:gap:${gap}`);
+      }
       if ((r.iposFailed ?? 0) > 0) {
         // A row that cannot be written is named for a person; it does not fail the run, or the whole reconcile would rerun every wake.
         deps.logger.error({ failed: r.iposFailed, errors: (r.errors ?? []).slice(0, 10) }, 'Closed-row reconcile: missing rows failed to write');
