@@ -95,6 +95,8 @@ jobs:
           import pg from 'pg';
           const expectDb = process.env.EXPECT_DB;
           const slugs = process.env.SLUGS.split(',');
+          // Naive timestamp columns hold UTC; read them as UTC whatever the runner's zone (ist-timezone rule).
+          pg.types.setTypeParser(1114, (v) => new Date(v.replace(' ', 'T') + 'Z'));
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
           // OD-172: no GMP value may reach a public log. Keys and rows that carry one are dropped before printing.
           const noGmp = (o) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => !/gmp/i.test(k)));
@@ -124,8 +126,10 @@ jobs:
                 console.log(`FIELDWRITES table=${table} field=${f} ${JSON.stringify(fw.rows)}`);
                 if (table === 'ipos' && f === 'leadManagers') {
                   // Provenance that names a source while the stored list is empty (floor check m_brlm_nse_provenance).
-                  const orph = await client.query("SELECT fs.source::text AS source, i.slug, fs.confidence, fs.updated_at FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE fs.table_name = 'ipos' AND fs.field_name = 'leadManagers' AND coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0) = 0 ORDER BY fs.updated_at DESC LIMIT 60");
-                  console.log(`LM_EMPTY_WITH_PROVENANCE rows=${orph.rows.length} newest=${orph.rows[0] ? orph.rows[0].updated_at.toISOString() : 'none'}`);
+                  const emptyList = "coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0) = 0";
+                  const tot = await client.query("SELECT fs.source::text AS source, count(*)::int AS n FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE fs.table_name = 'ipos' AND fs.field_name = 'leadManagers' AND " + emptyList + " GROUP BY 1 ORDER BY 1");
+                  const orph = await client.query("SELECT fs.source::text AS source, i.slug, fs.confidence, fs.updated_at FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE fs.table_name = 'ipos' AND fs.field_name = 'leadManagers' AND " + emptyList + " ORDER BY fs.updated_at DESC LIMIT 60");
+                  console.log(`LM_EMPTY_WITH_PROVENANCE total=${tot.rows.reduce((a, r) => a + r.n, 0)} by_source=${JSON.stringify(tot.rows)} shown=${orph.rows.length} (newest first, capped at 60) newest=${orph.rows[0] ? orph.rows[0].updated_at.toISOString() : 'none'}`);
                   for (const r of orph.rows) console.log(`  ${r.source} conf=${r.confidence} at=${r.updated_at.toISOString()} slug=${r.slug}`);
                 }
               }
