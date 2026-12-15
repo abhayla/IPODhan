@@ -9,14 +9,16 @@
  *   - a printed CIN is another IPO's stored CIN (`otherIpoOwningDocument`, the OD-177 guard), or
  *   - no CIN is printed and the cover names the OTHER company and not this one
  *     (`coverNamesCompany`, the OD-196 download check, all of the name must appear).
- * Everything else is UNDECIDED and is listed, never repaired.
+ * Everything else is UNDECIDED and is listed, never repaired, except a pair with no cover text at all:
+ * OD-222 (amends OD-208) decides that one from the stored page text of each IPO's OTHER documents,
+ * `decideByValueEvidence` below.
  */
 import { readCins } from './document-identity-binding.js';
 import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import type { GuardIpo } from './document-other-ipo-guard.js';
 
 export type SharedBytesVerdict =
-  | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name'; reason: string }
+  | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name' | 'value_match'; reason: string }
   | { verdict: 'UNDECIDED'; reason: string };
 
 const normalizeCin = (cin: string | null | undefined): string | null => {
@@ -50,4 +52,95 @@ export function decideSharedBytesOwner(args: { ipo: GuardIpo; other: GuardIpo; c
   const namesThis = coverNamesCompany(cover, ipo.companyName ?? '');
   if (namesOther && !namesThis) return { verdict: 'FOREIGN', by: 'cover_name', reason: `no CIN printed; the cover names ${other.companyName}, not ${ipo.companyName}` };
   return { verdict: 'UNDECIDED', reason: `no CIN printed; cover names ${namesOther ? 'both companies' : namesThis ? 'this company only' : 'neither company'}` };
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// OD-222: value evidence for a pair with no cover text (documents read before page text was stored, 10 Sep 2026).
+// ---------------------------------------------------------------------------------------------------------
+
+/** A value the shared document wrote onto IPO A: `id` is `<table>.<column>`. */
+export interface EvidenceField { id: string; value: string }
+export type ValueEvidenceVerdict = SharedBytesVerdict & { matched: string[]; ownHits: string[]; neutral: string[] };
+
+const MIN_MATCHED = 2;
+const WORD_COVERAGE = 0.85;
+const MIN_WORDS_FOR_COVERAGE = 8;
+const alnum = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+const wordsOf = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w !== '');
+
+type Needle = { kind: 'text' | 'email' | 'phone'; key: string; words: string[] };
+
+/** Distinctive values only: text of 8+ characters, an email (by its domain) or a phone number. Never a date, time, number or JSON. */
+function needleOf(raw: string): Needle | null {
+  const v = raw.trim();
+  if (v === '' || /^\d{4}-\d{2}-\d{2}/.test(v) || /^\d{1,2}:\d{2}/.test(v) || /^[[{]/.test(v)) return null;
+  const email = /^[^@\s]+@([^@\s]+\.[^@\s]+)$/.exec(v);
+  if (email) {
+    const key = alnum(email[1]);
+    return key.length >= 8 ? { kind: 'email', key, words: [] } : null;
+  }
+  const digits = v.replace(/\D/g, '');
+  if (/^[+\d][\d\s()+-]*$/.test(v)) {
+    return /[+\s()-]/.test(v) && digits.length >= 8 && digits.length <= 15 ? { kind: 'phone', key: digits, words: [] } : null;
+  }
+  const key = alnum(v);
+  return key.length >= 8 && /[a-z]{4}/.test(key) ? { kind: 'text', key, words: wordsOf(v) } : null;
+}
+
+/** Long text survives OCR dropping a letter: 85% of its distinct words inside ONE window of the text, never spread over a book. */
+function coveredInWindow(words: string[], textWords: string[]): boolean {
+  const need = [...new Set(words)];
+  const size = Math.ceil(words.length * 1.5);
+  const step = Math.max(1, Math.floor(size / 4));
+  for (let at = 0; at < Math.max(1, textWords.length - size + step); at += step) {
+    const win = new Set(textWords.slice(at, at + size));
+    if (need.filter((w) => win.has(w)).length / need.length >= WORD_COVERAGE) return true;
+  }
+  return false;
+}
+
+class SearchText {
+  readonly norm: string;
+  readonly digits: string;
+  private words: string[] | null = null;
+  constructor(readonly raw: string) {
+    this.norm = alnum(raw);
+    this.digits = raw.replace(/\D/g, '');
+  }
+  has(n: Needle): boolean {
+    if (n.kind === 'phone') return this.digits.includes(n.key);
+    if (this.norm.includes(n.key)) return true;
+    if (n.kind === 'text' && n.words.length >= MIN_WORDS_FOR_COVERAGE) return coveredInWindow(n.words, (this.words ??= wordsOf(this.raw)));
+    return false;
+  }
+}
+
+/**
+ * `fields` are what the shared document wrote onto this IPO (A). `otherText` is the stored page text of the other
+ * holder's (B's) OTHER documents, `ownText` that of A's other documents; both exclude the shared bytes. FOREIGN only
+ * when at least MIN_MATCHED distinctive values are printed in B's text and none is printed in A's own text. A value
+ * in neither text is neutral. B's OCR receipts are never used: they are noisy, the page text is not a guess.
+ */
+export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText: string; ownText: string }): ValueEvidenceVerdict {
+  const empty = { matched: [] as string[], ownHits: [] as string[], neutral: [] as string[] };
+  if (args.otherText.trim() === '') return { verdict: 'UNDECIDED', reason: "no page text stored for the other IPO's other documents: no value can be checked", ...empty };
+  const other = new SearchText(args.otherText);
+  const own = new SearchText(args.ownText);
+  const matched: string[] = [];
+  const ownHits: string[] = [];
+  const neutral: string[] = [];
+  let distinctive = 0;
+  for (const f of args.fields) {
+    const n = needleOf(f.value);
+    if (!n) continue;
+    distinctive++;
+    const inOwn = own.has(n);
+    if (inOwn) ownHits.push(f.id);
+    if (other.has(n)) matched.push(f.id);
+    else if (!inOwn) neutral.push(f.id);
+  }
+  const detail = { matched, ownHits, neutral };
+  if (ownHits.length > 0) return { verdict: 'UNDECIDED', reason: `${ownHits.join(', ')} also printed in this IPO's own documents: a mixed document`, ...detail };
+  if (matched.length < MIN_MATCHED) return { verdict: 'UNDECIDED', reason: `${matched.length} of ${distinctive} distinctive values found in the other IPO's documents (needs ${MIN_MATCHED})`, ...detail };
+  return { verdict: 'FOREIGN', by: 'value_match', reason: `${matched.join(', ')} printed in the other IPO's own documents and in none of this IPO's`, ...detail };
 }

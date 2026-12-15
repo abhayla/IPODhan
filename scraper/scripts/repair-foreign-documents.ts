@@ -62,6 +62,13 @@ async function main() {
         `${p.printedCins.length > 0 && !p.hasCinReceipt ? ' -- EXTRACTOR GAP: CIN printed, no receipt' : ''}; ` +
         `verdict ${p.verdict.verdict}${p.verdict.verdict === 'FOREIGN' ? ` by ${p.verdict.by}` : ''}: ${p.verdict.reason}`
     );
+    if (p.evidence) {
+      console.log(
+        `  EVIDENCE (OD-222, ${p.evidence.fields} values the shared file wrote here): found in ${p.other.slug}'s other documents: ${p.evidence.matched.join(', ') || 'none'}; ` +
+          `found in this IPO's own other documents: ${p.evidence.ownHits.join(', ') || 'none'}; in neither: ${p.evidence.neutral.join(', ') || 'none'}; ` +
+          `pages read, ${p.other.slug}: ${p.evidence.otherPages}; this IPO: ${p.evidence.ownPages}`
+      );
+    }
   }
   const repairedSlugs = new Set<string>();
   let failed = 0;
