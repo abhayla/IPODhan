@@ -600,11 +600,6 @@ export interface DiscoveryIpo {
    * the board fetch entirely.
    */
   bseIpoNo?: number | null;
-  /**
-   * E1687: set by the cycle for a LISTED row admitted only because it never settled a discovery attempt (outside the
-   * 10-day live window). The runner never reads it; the cycle orders and enriches these rows behind in-window ones.
-   */
-  backlog?: boolean;
   /** Issuer website from `ipos` / `ipo_details`, when we store one (G2). */
   companyWebsite?: string | null;
   /**

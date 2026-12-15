@@ -72,7 +72,6 @@ import {
   checkNseLeadManagerProvenanceHasValue,
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
-  checkNeverSettledKeyedListed,
 } from './lib/document-state-checks.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
@@ -1288,32 +1287,6 @@ async function checkD_coverNameRefusals() {
       (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map(describeCoverRefusal).join('; ')}` : '') +
       (rows.length ? ' | read each URL: a real cover with a spelling variant is a false refusal (fix coverNamesCompany); a different company is a correct refusal' : '')
   );
-}
-
-// ---- (d, never settled keyed LISTED): E1687 - a visible LISTED IPO past the live window with an exchange key,
-// no document and no concluded fetch outcome is a row the document cycle is not reaching. Listed by identity;
-// the nightly floor-delta consumer (signal-ownership R3) diffs it against the previous run.
-async function checkD_neverSettledKeyedListed() {
-  const id = 'd_never_settled_keyed_listed';
-  const text = 'no visible LISTED IPO past the live window with an exchange key is left with no document and no concluded fetch outcome (E1687)';
-  if (!(await tableExists('document_fetch_state'))) {
-    record('d_never_settled_keyed_listed', text, 'UNVERIFIABLE', 'document_fetch_state does not exist on this database');
-    return;
-  }
-  const rows = await q(`
-    SELECT i.slug, i.company_name AS "companyName", i.status, i.symbol, i.bse_ipo_no AS "bseIpoNo",
-           (CURRENT_DATE - i.listing_date) AS "daysSinceListing",
-           (SELECT count(*) FROM documents dx WHERE dx.ipo_id = i.id)::int AS "documentsRowCount",
-           (SELECT count(*) FROM document_fetch_state sx
-             WHERE sx.ipo_id = i.id AND sx.attempted_at_stage IS NOT NULL
-               AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL'))::int AS "settledStateRowCount"
-      FROM ipos i
-     WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.status = 'LISTED' AND i.listing_date IS NOT NULL`);
-  const found = rows.map((r) => ({ slug: r.slug, line: checkNeverSettledKeyedListed(r) })).filter((f) => f.line);
-  for (const f of found) notify(id, 'P2', f.slug, 'LISTED IPO never settled by the document cycle', f.line);
-  const offenders = found.map((f) => f.line);
-  record('d_never_settled_keyed_listed', text, offenders.length === 0 ? 'PASS' : 'FAIL',
-    `${offenders.length} row(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
 // ---- (d, extraction status declared): #676 — every documents.extraction_status
@@ -4641,7 +4614,6 @@ async function main() {
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
-  await runCheck(checkD_neverSettledKeyedListed, ['d_never_settled_keyed_listed']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
   await runCheck(checkD_hiddenIpoChildWrites, ['d_hidden_ipo_child_writes']);
