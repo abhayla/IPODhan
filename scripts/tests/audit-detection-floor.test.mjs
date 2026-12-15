@@ -451,15 +451,24 @@ test('(e) PASSES a 200 body whose company text has the words select ... from and
   assert.equal(classifyRouteResponse('/api/performance/mainboard', 200, prose).fail, false);
 });
 
-test('(e) still FAILS the real SQL shapes drizzle and node-postgres print (lowercase, quoted identifiers, escaped inside JSON)', () => {
+test('(e) still FAILS real SQL shapes at HTTP 200 (a 500 would fail on the status alone, so every case here is 200)', () => {
+  const cols = Array.from({ length: 150 }, (_, i) => `"ipos"."col_${i}"`).join(', ');
   for (const body of [
     'select "id", "slug" from "ipos" where "ipos"."id" = $1',
+    `Failed query: select ${cols} from "ipos" where "ipos"."slug" = $1 limit $2`,
     '{"error":"Failed query: select \\"id\\" from \\"ipos\\" where slug = $1"}',
     'SELECT * FROM ipos WHERE id = 1',
+    'select distinct slug from ipos',
+    'select max(close_date) from ipos',
     'update "ipos" set "status" = $1 where "id" = $2',
+    'update "public"."ipos" set "status" = $1',
     'UPDATE ipos SET status = 1',
     'DELETE FROM ipos', 'insert into "ipos" ("a") values ($1)',
-  ]) assert.equal(classifyRouteResponse('/api/x', 500, body).fail, true, body);
+  ]) {
+    const r = classifyRouteResponse('/api/x', 200, body);
+    assert.equal(r.fail, true, body.slice(0, 80));
+    assert.ok(r.reasons.some((x) => x.includes('leak pattern')), body.slice(0, 80));
+  }
 });
 
 // ---- (e, OD-61 / S7) verdict-leak sweep ---------------------------------------
