@@ -114,25 +114,25 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter {
       // writes only while the stored pair still equals the pair the job decided on, the status is still
       // refreshable and both legs still carry the fill's own provenance. filterPatchUnderHold files no notification.
       return db.transaction(async (tx) => {
-        const none = { wrote: false as const };
+        const no = (reason: string) => ({ wrote: false as const, reason });
         const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'ipo_details', { ...next }, { honourScraperLock: true });
-        if (dropped.length > 0) return none;
+        if (dropped.length > 0) return no('held');
         const [row] = await tx
           .select({ f: schema.ipoDetails.freshIssue, o: schema.ipoDetails.ofsIssue })
           .from(schema.ipoDetails)
           .where(eq(schema.ipoDetails.ipoId, ipoId))
           .for('update');
-        if (!row || row.f === null || row.o === null) return none;
-        if (Number(row.f) !== Number(expectedOld.fresh) || Number(row.o) !== Number(expectedOld.ofs)) return none;
+        if (!row || row.f === null || row.o === null) return no('no_pair');
+        if (Number(row.f) !== Number(expectedOld.fresh) || Number(row.o) !== Number(expectedOld.ofs)) return no('pair_changed');
         const st = await tx.execute(sql`select status::text as status from ${schema.ipos} where id = ${ipoId} for update`);
-        if (!['UPCOMING', 'OPEN', 'CLOSED'].includes(String(st.rows[0]?.status))) return none;
+        if (!['UPCOMING', 'OPEN', 'CLOSED'].includes(String(st.rows[0]?.status))) return no('status');
         const own = await tx.execute(
           sql`select count(*)::int as n from ${schema.fieldSources}
               where ipo_id = ${ipoId} and table_name = 'ipo_details' and row_key = ''
                 and field_name in ('freshIssue', 'ofsIssue') and source = 'CHITTORGARH'
                 and data_lineage->>'method' = 'CHITTORGARH_REPORT_82'`
         );
-        if (Number(own.rows[0]?.n) !== 2) return none;
+        if (Number(own.rows[0]?.n) !== 2) return no('provenance');
         await tx
           .update(schema.ipoDetails)
           .set({ freshIssue: next.freshIssue, ofsIssue: next.ofsIssue, updatedAt: sql`now()` })

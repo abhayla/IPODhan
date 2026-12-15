@@ -28,7 +28,7 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }>;
   /** OD-180: replace the fill's own earlier pair (compare-and-swap, silent hold check). */
   refreshFreshOfsFromOwnReport(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string })
-    : Promise<{ wrote: false } | { wrote: true; old: { fresh: string; ofs: string } }>;
+    : Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
   /** OD-75: a LISTED/other-status own-source difference is kept and recorded (INFO, upsert per field). */
   recordOwnSplitChange(ipoId: string, fieldName: 'freshIssue' | 'ofsIssue', stored: string, report: string): Promise<void>;
 }
@@ -50,6 +50,8 @@ export interface FreshOfsFillSummary {
   refreshedIds: string[];
   /** OD-180: differing own pair kept because the IPO is LISTED/other; OD-75 row recorded. */
   keptListedIds: string[];
+  /** OD-180: refresh decided but not written, with the reason (held / pair_changed / status / provenance / no_pair). */
+  refreshNotWritten: Array<{ id: string; reason: string }>;
   blockedByAdmin: number;
   dateMismatch: number;
   /** Name match refused because an open date is blank on one side (B10). A page-id match is identity already. */
@@ -67,7 +69,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
   const s: FreshOfsFillSummary = {
     reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
-    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, failed: 0,
+    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
   const records = await deps.fetchReport();
@@ -163,13 +165,14 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       try {
         if (verdict === 'KEEP_LISTED') {
           s.keptListedIds.push(ipoId);
-          if (Number(c.storedFresh) !== Number(values.freshIssue)) await deps.recordOwnSplitChange(ipoId, 'freshIssue', String(c.storedFresh), values.freshIssue);
-          if (Number(c.storedOfs) !== Number(values.ofsIssue)) await deps.recordOwnSplitChange(ipoId, 'ofsIssue', String(c.storedOfs), values.ofsIssue);
+          const tol = 0.005 * (Number(values.freshIssue) + Number(values.ofsIssue));
+          if (Math.abs(Number(c.storedFresh) - Number(values.freshIssue)) > tol) await deps.recordOwnSplitChange(ipoId, 'freshIssue', String(c.storedFresh), values.freshIssue);
+          if (Math.abs(Number(c.storedOfs) - Number(values.ofsIssue)) > tol) await deps.recordOwnSplitChange(ipoId, 'ofsIssue', String(c.storedOfs), values.ofsIssue);
           s.alreadySet++;
           continue;
         }
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
-        if (!res.wrote) { s.alreadySet++; continue; }
+        if (!res.wrote) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);
         for (const [fieldName, column, oldV, newV] of [['freshIssue', 'Fresh Capital (Rs.cr.)', res.old.fresh, values.freshIssue], ['ofsIssue', 'Offer for sale (Rs.cr.)', res.old.ofs, values.ofsIssue]] as const) {
           if (Number(oldV) === Number(newV)) continue; // OD-73: an unchanged leg is never re-stamped
@@ -218,6 +221,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   }
   s.unsafeLinkWrites = s.writtenIds.filter((id) => unsafe.has(id));
   deps.logger.info({ ...s, writtenIds: s.writtenIds.length }, 'fresh/OFS fill complete');
+  deps.logger.info({ refreshedIds: s.refreshedIds, keptListedIds: s.keptListedIds, refreshNotWritten: s.refreshNotWritten }, 'fresh/OFS refresh (OD-180): ids this run');
   return s;
 }
 

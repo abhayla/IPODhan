@@ -1298,7 +1298,7 @@ async function runDueStepCycle(
     if (!split.abortedReason && split.withSplit > 0 && split.matched === 0) {
       splitReasons.push(`0 of ${split.withSplit} report splits matched any stored IPO`);
     }
-    if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0) {
+    if (!split.abortedReason && split.matched > 0 && split.filled === 0 && split.alreadySet === 0 && split.refreshedIds.length === 0) {
       splitReasons.push(`${split.matched} matched but none written or already set (dateMismatch=${split.dateMismatch}, dateUnknown=${split.dateUnknown}, blockedByAdmin=${split.blockedByAdmin}, reportAmbiguous=${split.reportAmbiguous})`);
     }
     reasons.push(...splitReasons.map((r) => `fresh/OFS ${r}`));

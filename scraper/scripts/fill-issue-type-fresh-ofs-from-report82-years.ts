@@ -124,7 +124,7 @@ async function main(): Promise<number> {
   };
   const split = makeFreshOfsJobDeps(base, writer, { upsertConflict: async () => undefined }, protect);
   // This tool only fills blanks (OD-180 refresh is the live job's work): never refresh or record from here.
-  split.refreshFreshOfsFromOwnReport = async () => ({ wrote: false });
+  split.refreshFreshOfsFromOwnReport = async () => ({ wrote: false, reason: 'tool' });
   const liveFillSplit = split.fillFreshOfsIfNull;
   split.fillFreshOfsIfNull = async (ipoId, values) => {
     if (refuse.noOpenDate.has(ipoId)) return { fresh: false, ofs: false };

@@ -52,7 +52,7 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
   const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
   const fill = vi.fn(async () => ({ fresh: true, ofs: true }));
   const track = vi.fn(async () => {});
-  const refresh = vi.fn(async () => ({ wrote: false as const }));
+  const refresh = vi.fn(async () => ({ wrote: false as const, reason: 'held' }));
   const record = vi.fn(async () => {});
   const deps: FreshOfsJobDeps = {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
@@ -197,6 +197,7 @@ describe('runFreshOfsFillJob refresh branch (OD-180)', () => {
     await r.p; await runFreshOfsFillJob(r.deps);
     expect(probe).not.toHaveBeenCalled();
     expect(r.track).not.toHaveBeenCalled();
+    expect((await runFreshOfsFillJob(r.deps)).refreshNotWritten).toEqual([{ id: 'lal', reason: 'held' }]);
   });
   it('LISTED: kept, one OD-75 record per differing leg, nothing written', async () => {
     const r = run({ status: 'LISTED' });

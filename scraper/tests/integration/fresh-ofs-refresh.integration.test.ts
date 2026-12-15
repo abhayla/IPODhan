@@ -4,6 +4,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from '../test-utils/db';
 import { FieldSourcesRepository } from '@ipodhan/shared';
+import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { makeIpoDetailsWriter } from '../../src/services/filing-persist-deps.js';
 import { makeIssueTypeJobDeps } from '../../src/services/chittorgarh-issue-type-job.js';
 import { makeFreshOfsJobDeps, runFreshOfsFillJob } from '../../src/services/chittorgarh-fresh-ofs-fill.js';
@@ -51,9 +52,7 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
     const base = makeIssueTypeJobDeps(db, writer, new FieldSourcesRepository(db, noop) as never,
       (async (id: string, _t: string, data: Record<string, unknown>) => ({ filtered: protect && protect(id) ? {} : data })) as never, logger as never);
     base.fetchReport = async () => report;
-    const conflicts = { upsertConflict: async (i: Record<string, any>) => { await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, resolution_reason, severity)
-      VALUES (${i.ipoId}::uuid, ${i.tableName}, '', ${i.fieldName}, ${i.source1}, ${i.value1}, ${i.source2}, ${i.value2}, ${i.resolutionReason}, ${i.severity})
-      ON CONFLICT DO NOTHING`); } };
+    const conflicts = new DataConflictsRepository(db, noop);
     return runFreshOfsFillJob(makeFreshOfsJobDeps(base, writer, conflicts as never, (async (_i: string, _t: string, d: Record<string, unknown>) => ({ filtered: d })) as never));
   }
   const pair = async (n: number) => (await q(sql`SELECT fresh_issue::text f, ofs_issue::text o FROM ipo_details WHERE ipo_id = ${ids(n)}::uuid`))[0];
@@ -81,19 +80,29 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
     await q(sql`DELETE FROM data_conflicts WHERE ipo_id = ${ids(2)}::uuid`);
     await runJob(); await runJob();
     expect(Number((await pair(2)).o)).toBe(3000000000);
-    const rows = await q(sql`SELECT resolution_reason r FROM data_conflicts WHERE ipo_id = ${ids(2)}::uuid AND field_name = 'ofsIssue'`);
-    expect(rows.length).toBeLessThanOrEqual(2);
-    expect(rows.every((r) => r.r === 'SOURCE_CHANGED_OWN_VALUE')).toBe(true);
+    const rows = await q(sql`SELECT field_name f, resolution_reason r, severity sv FROM data_conflicts WHERE ipo_id = ${ids(2)}::uuid`);
+    expect(rows.filter((r) => r.f === 'ofsIssue')).toEqual([{ f: 'ofsIssue', r: 'SOURCE_CHANGED_OWN_VALUE', sv: 'INFO' }]);
+    expect(rows.filter((r) => r.f === 'freshIssue')).toHaveLength(0);
   });
   it('compare-and-swap: a pair changed between the read and the write is not overwritten', async () => {
     const w = makeIpoDetailsWriter();
     const r = await w.refreshFreshOfsFromOwnReport!(ids(1), { fresh: '9250000000', ofs: '2900000000' }, { freshIssue: '9250000000', ofsIssue: '1750000000' });
-    expect(r.wrote).toBe(false);
+    expect(r).toEqual({ wrote: false, reason: 'pair_changed' });
     expect(Number((await pair(1)).o)).toBe(3000000000);
   });
   it('the writer re-reads status: a row that turned LISTED is not refreshed', async () => {
     await q(sql`UPDATE ipos SET status = 'LISTED' WHERE id = ${ids(1)}::uuid`);
     const r = await makeIpoDetailsWriter().refreshFreshOfsFromOwnReport!(ids(1), { fresh: '9250000000', ofs: '3000000000' }, { freshIssue: '9250000000', ofsIssue: '1750000000' });
-    expect(r.wrote).toBe(false);
+    expect(r).toEqual({ wrote: false, reason: 'status' });
+  });
+  it('a locked IPO over two runs: nothing written, no notification, reason held', async () => {
+    await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${ids(1)}::uuid`);
+    const n0 = (await q(sql`SELECT count(*)::int n FROM admin_notifications`).catch(() => [{ n: 0 }]))[0].n;
+    const s1 = await runJob(); const s2 = await runJob();
+    expect(Number((await pair(1)).o)).toBe(3000000000);
+    expect(s1.refreshNotWritten).toContainEqual({ id: ids(1), reason: 'held' });
+    expect(s2.refreshNotWritten).toContainEqual({ id: ids(1), reason: 'held' });
+    const n1 = (await q(sql`SELECT count(*)::int n FROM admin_notifications`).catch(() => [{ n: 0 }]))[0].n;
+    expect(n1).toBe(n0);
   });
 });
