@@ -153,6 +153,27 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     expect(r.errors).toContain('closed-row reconcile: price band write failed for b-ltd');
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('b-ltd:priceRangeMax:REVIEW_IMPLAUSIBLE:99');
   });
+  it('E-band-xchg-3: a witness-kept NSE or BSE end is a review line, split by what the witness states', async () => {
+    pass.mockResolvedValue(linkResult());
+    logger.info.mockReset(); logger.warn.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());
+    type Row = Record<string, unknown>;
+    banded.mockImplementation(async (d: { onDecision: (row: Row, v: Row) => void }) => {
+      const kept = (witness: { source: string; value: number }) => ({ field: 'priceRangeMax', verdict: 'KEEP_CREDIBLE_WITNESS', reason: 'r', reference: 305, witness });
+      d.onDecision({ slug: 'a-ltd', priceRangeMax: 302, maxSource: 'NSE' }, kept({ source: 'DRHP', value: 302 }));
+      d.onDecision({ slug: 'b-ltd', priceRangeMax: 302, maxSource: 'BSE' }, kept({ source: 'NSE', value: 300 }));
+      d.onDecision({ slug: 'c-ltd', priceRangeMin: 280, minSource: 'NSE' }, { ...kept({ source: 'BSE', value: 279 }), field: 'priceRangeMin' });
+      d.onDecision({ slug: 'd-ltd', priceRangeMax: 302, maxSource: 'CHITTORGARH' }, kept({ source: 'DRHP', value: 300 }));
+      d.onDecision({ slug: 'e-ltd', priceRangeMax: null, maxSource: 'NSE' }, kept({ source: 'DRHP', value: 300 }));
+      return bandResult();
+    });
+    await runClosedRowReconcile(deps());
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('a-ltd:priceRangeMax:EXCHANGE_END_WITNESS_CONFIRMS_STORED:305:DRHP=302');
+    expect(logged).toContain('b-ltd:priceRangeMax:EXCHANGE_END_WITNESS_THIRD_FIGURE:305:NSE=300');
+    expect(logged).toContain('c-ltd:priceRangeMin:EXCHANGE_END_WITNESS_THIRD_FIGURE:305:BSE=279');
+    expect(logged).not.toContain('d-ltd');
+    expect(logged).not.toContain('e-ltd');
+  });
   it('a price band pass that stopped on failed page reads fails the run and names the slugs and the unread count', async () => {
     pass.mockResolvedValue(linkResult());
     logger.info.mockReset(); sized.mockResolvedValue(sizeResult()); dates.mockResolvedValue(datesResult());

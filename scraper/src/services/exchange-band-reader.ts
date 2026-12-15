@@ -37,9 +37,9 @@ export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: Exchan
     if (exchange === 'NSE') {
       const keys = [...new Set(await deps.nseIssueKeys(row.id))];
       if (keys.length === 0) return unavailable('no ACTIVE NSE_ISSUE key', true);
-      if (keys.length > 1) return unavailable(`${keys.length} ACTIVE NSE keys`);
+      if (keys.length > 1) return unavailable(`${keys.length} ACTIVE NSE keys`, true);
       const [symbol, series, ...rest] = keys[0].split('|');
-      if (!symbol || rest.length > 0 || (series !== 'EQ' && series !== 'SME')) return unavailable(`NSE key ${keys[0]} is not an EQ/SME issue`);
+      if (!symbol || rest.length > 0 || (series !== 'EQ' && series !== 'SME')) return unavailable(`NSE key ${keys[0]} is not an EQ/SME issue`, true);
       const parsed = parseNseDetailFields(await deps.fetchNseDetail(symbol, series), symbol, row.companyName, {
         series, storedOpenDate: row.openDate, storedCloseDate: row.closeDate,
       });

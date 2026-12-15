@@ -299,6 +299,16 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       if (d.verdict.startsWith('REVIEW_') || d.verdict === 'KEEP_UNTRACKED' || d.verdict === 'DUPLICATE_PAGE_ID') {
         review.push(`${row.slug}:${d.field}:${d.verdict}:${String(d.reference)}`);
       }
+      // E-band-xchg-3: a stored NSE/BSE figure kept because a credible witness speaks to it was silent before.
+      if (d.verdict === 'KEEP_CREDIBLE_WITNESS' && d.witness) {
+        const minEnd = d.field === 'priceRangeMin';
+        const source = minEnd ? row.minSource : row.maxSource;
+        const stored = minEnd ? row.priceRangeMin : row.priceRangeMax;
+        if ((source === 'NSE' || source === 'BSE') && stored !== null && stored !== undefined) {
+          const kind = Number(d.witness.value) === Number(stored) ? 'EXCHANGE_END_WITNESS_CONFIRMS_STORED' : 'EXCHANGE_END_WITNESS_THIRD_FIGURE';
+          review.push(`${row.slug}:${d.field}:${kind}:${String(d.reference)}:${d.witness.source}=${String(d.witness.value)}`);
+        }
+      }
     },
     onError: (row, e) => {
       const cause = (e as { cause?: { message?: string; code?: string } })?.cause;

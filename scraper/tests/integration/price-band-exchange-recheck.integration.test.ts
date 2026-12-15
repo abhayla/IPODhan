@@ -83,6 +83,25 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-218 exchange re-check on real Pos
     expect((await caps())['od218-confirms']).toBe(302);
   });
 
+  it('E-band-xchg-3: answers that made no request (noKey) spend no read and add no failure, so later rows are still asked', async () => {
+    const answers = new Map<string, ExchangeBand>();
+    const order: string[] = [];
+    const noKey = (cause: string): ExchangeBand => ({ status: 'unavailable', cause, noKey: true });
+    const r = await run({
+      apply: false,
+      readExchange: async (row: { slug: string }) => {
+        order.push(row.slug);
+        // the first rows answer "2 ACTIVE NSE keys" / "not an EQ/SME issue" (no request); the last one is a real answer
+        const a = answers.get(row.slug) ?? (order.length < 3 ? noKey('2 ACTIVE NSE keys') : FX[row.slug][3]);
+        answers.set(row.slug, a);
+        return a;
+      },
+    });
+    // three no-request answers did not trip the 3-failure stop: every candidate was asked, and only real reads counted
+    expect(order.length).toBeGreaterThanOrEqual(3);
+    expect(r.exchangeReads).toBe(order.length - 2);
+  });
+
   it('never asks more than the per-run cap of exchanges', async () => {
     asked.length = 0;
     await run({ apply: false });

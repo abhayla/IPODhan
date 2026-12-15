@@ -25,6 +25,16 @@ describe('readExchangeBand', () => {
     ]) expect((await readExchangeBand(d, row, 'NSE')).status).toBe('unavailable');
     expect((await readExchangeBand(deps(), { ...row, companyName: 'Some Other Limited' }, 'NSE')).status).toBe('unavailable');
   });
+  it('E-band-xchg-3: the answers that make no request carry noKey, so the pass spends no read and counts no failure on them', async () => {
+    for (const d of [
+      deps({ nseIssueKeys: async () => [] }),
+      deps({ nseIssueKeys: async () => ['A|EQ', 'B|EQ'] }),
+      deps({ nseIssueKeys: async () => ['RUNWALENTR|MAIN'] }),
+      deps({ nseIssueKeys: async () => ['MALFORMED'] }),
+    ]) expect(await readExchangeBand(d, row, 'NSE')).toMatchObject({ status: 'unavailable', noKey: true });
+    // a request that fails or answers nothing is a real failed read: no noKey
+    expect(await readExchangeBand(deps({ fetchNseDetail: async () => ({}) }), row, 'NSE')).not.toHaveProperty('noKey');
+  });
   it('BSE: needs the issue number and a matching scrip name; reads the printed band', async () => {
     const bse = (over = {}) => deps({ fetchBseDetail: async () => ({ ScripName: 'Runwal Enterprises Limited', Price_Band: '290.00-305.00', ...over }) as never });
     expect((await readExchangeBand(bse(), row, 'BSE')).status).toBe('unavailable');
