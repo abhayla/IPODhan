@@ -1,0 +1,167 @@
+name: Draft vs final document readings (read-only)
+
+# READ-ONLY class reading (tracker row A13). For every IPO that has a draft document (DRHP) and a final one (RHP or
+# PROSPECTUS) with a stored receipt for the same field, compare the two receipt values with the stored value:
+#   STALE_DRAFT = stored equals the draft value and differs from the final value (the defect class A13)
+#   OK          = stored equals the final value
+#   OTHER       = stored equals neither (printed with its field_sources source)
+# Nothing is written: one READ ONLY transaction, rolled back, run inside the served release on the VPS runner.
+# It shares the deploy group of its slot, so it never runs mid-deploy; a deploy queued behind it can be replaced by a newer
+# queued one (GitHub keeps one pending run per group), as with schema-readings.yml.
+# Consumer: the thread that owns A13 reads the STALE_DRAFT lines and decides the root fix or repair. No GMP field is read.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Draft vs final (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Compare draft receipts, final receipts and stored values (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB
+          cd "$RELEASE"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set"; exit 1; }
+            QJS="$(mktemp)"
+            cat > "$QJS" <<'JS'
+          import pg from 'pg';
+          const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
+          const snake = (s) => String(s).replace(/([A-Z])/g, '_$1').toLowerCase();
+          const norm = (v) => {
+            if (v == null) return null;
+            let s = String(v).trim().toLowerCase();
+            if (s === '') return null;
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const n = Number(s.replace(/,/g, ''));
+            return Number.isFinite(n) ? String(n) : s;
+          };
+          let rc = 0;
+          try {
+            await client.connect();
+            await client.query('BEGIN READ ONLY');
+            await client.query("SET LOCAL statement_timeout = '60s'");
+            const db = (await client.query('SELECT current_database() AS db')).rows[0].db;
+            console.log(`connected database: ${db}`);
+            if (db !== process.env.EXPECT_DB) { console.log(`REFUSED: expected ${process.env.EXPECT_DB}, got ${db}`); rc = 2; throw new Error('wrong database'); }
+            const cols = new Map();
+            for (const t of ['ipos', 'ipo_details']) {
+              const c = await client.query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name !~* 'gmp'", [t]);
+              cols.set(t, new Set(c.rows.map((r) => r.column_name)));
+            }
+            const EXCHANGE_OWNED = new Set(['open_date', 'close_date', 'listing_date', 'allotment_date']);
+            const rec = await client.query(`
+              SELECT d.ipo_id, i.slug, d.type::text AS dtype, d.filing_date, r.table_name, r.field_name, r.value, d.id AS rid
+                FROM document_field_receipts r
+                JOIN documents d ON d.id = r.document_id
+                JOIN ipos i ON i.id = d.ipo_id
+               WHERE d.type::text IN ('DRHP','RHP','PROSPECTUS')
+                 AND r.table_name IN ('ipos','ipo_details')
+                 AND r.field_name !~* 'gmp'`);
+            console.log(`receipts read: ${rec.rows.length}`);
+            // latest receipt per (ipo, table, field, document type)
+            const best = new Map();
+            for (const r of rec.rows) {
+              const key = `${r.ipo_id}|${r.table_name}|${snake(r.field_name)}|${r.dtype}`;
+              const rank = `${r.filing_date ? new Date(r.filing_date).toISOString() : ''}|${String(r.rid).padStart(12, '0')}`;
+              const cur = best.get(key);
+              if (!cur || rank > cur.rank) best.set(key, { rank, value: r.value, slug: r.slug, ipo_id: r.ipo_id, table: r.table_name, field: snake(r.field_name) });
+            }
+            // The reading does not rank RHP against PROSPECTUS (OD-154 orders them per field): both values are kept and printed.
+            const pairs = [];
+            for (const [key, v] of best) {
+              if (!key.endsWith('|DRHP')) continue;
+              const base = key.slice(0, -5);
+              const rhp = best.get(`${base}|RHP`), pro = best.get(`${base}|PROSPECTUS`);
+              if (rhp || pro) pairs.push({ ...v, draft: v.value, rhp: rhp?.value, pro: pro?.value });
+            }
+            const cov = await client.query(`
+              SELECT count(*) FILTER (WHERE has_draft AND has_final)::int AS docs_both,
+                     count(*) FILTER (WHERE rec_draft AND rec_final)::int AS receipts_both
+                FROM (SELECT d.ipo_id,
+                             bool_or(d.type::text = 'DRHP') AS has_draft,
+                             bool_or(d.type::text IN ('RHP','PROSPECTUS')) AS has_final,
+                             bool_or(d.type::text = 'DRHP' AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) AS rec_draft,
+                             bool_or(d.type::text IN ('RHP','PROSPECTUS') AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) AS rec_final
+                        FROM documents d GROUP BY d.ipo_id) x`);
+            console.log(`COVERAGE ipos_with_draft_and_final_document=${cov.rows[0].docs_both} ipos_with_receipts_for_both=${cov.rows[0].receipts_both} (STALE_DRAFT=0 only speaks for the second number)`);
+            console.log(`ipo-field pairs with a DRHP receipt and an RHP or PROSPECTUS receipt: ${pairs.length}`);
+            const storedValue = async (p) => {
+              const keyCol = p.table === 'ipos' ? 'id' : 'ipo_id';
+              const q = await client.query(`SELECT "${p.field}"::text AS v FROM ${p.table} WHERE ${keyCol} = $1`, [p.ipo_id]);
+              return q.rows[0]?.v;
+            };
+            const counts = { OK: 0, STALE_DRAFT: 0, OTHER: 0, SAME_IN_BOTH: 0, NO_STORED: 0, UNMAPPED_FIELD: 0, EXCHANGE_OWNED: 0 };
+            const stale = [], other = [];
+            for (const p of pairs) {
+              if (EXCHANGE_OWNED.has(p.field)) { counts.EXCHANGE_OWNED++; continue; }
+              const d = norm(p.draft), fins = [norm(p.rhp), norm(p.pro)].filter((x) => x != null);
+              if (fins.every((f) => f === d)) { counts.SAME_IN_BOTH++; continue; }
+              if (!cols.get(p.table)?.has(p.field)) { counts.UNMAPPED_FIELD++; continue; }
+              const s = norm(await storedValue(p));
+              if (s == null) { counts.NO_STORED++; continue; }
+              if (fins.includes(s)) counts.OK++;
+              else if (s === d) { counts.STALE_DRAFT++; stale.push(p); }
+              else { counts.OTHER++; other.push({ ...p, stored: s }); }
+            }
+            console.log(`DRAFTFINAL counts ${JSON.stringify(counts)}`);
+            const srcOf = async (p) => (await client.query(
+              'SELECT source::text AS source, updated_by FROM field_sources WHERE ipo_id = $1 AND table_name = $2 AND field_name = ANY($3) ORDER BY updated_at DESC LIMIT 1',
+              [p.ipo_id, p.table, [p.field, p.field.replace(/_([a-z])/g, (_, c) => c.toUpperCase())]])).rows[0];
+            for (const p of stale) {
+              const s = await srcOf(p);
+              console.log(`STALE_DRAFT slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} rhp=${p.rhp ?? '-'} prospectus=${p.pro ?? '-'} source=${s?.source ?? 'none'} by=${s?.updated_by ?? ''}`);
+            }
+            for (const p of other.slice(0, 60)) {
+              const s = await srcOf(p);
+              console.log(`OTHER slug=${p.slug} ${p.table}.${p.field} draft=${p.draft} rhp=${p.rhp ?? '-'} prospectus=${p.pro ?? '-'} stored=${p.stored} source=${s?.source ?? 'none'}`);
+            }
+            if (other.length > 60) console.log(`OTHER lines cut: ${other.length - 60} more`);
+            console.log(`DRAFTFINAL_VERDICT ${counts.STALE_DRAFT === 0 ? 'OK' : 'STALE_DRAFT_PRESENT'}`);
+          } catch (e) {
+            console.log(`ERROR: ${e.message}`);
+            rc = rc || 1;
+          } finally {
+            try { await client.query('ROLLBACK'); } catch {}
+            await client.end().catch(() => {});
+          }
+          process.exitCode = rc;
+          JS
+            node --input-type=module -e "$(cat "$QJS")"
+            RC=$?
+            rm -f "$QJS"
+            echo "DRAFTFINAL_EXIT=$RC"
+            exit "$RC"
+          )
