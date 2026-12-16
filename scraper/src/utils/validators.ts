@@ -583,8 +583,14 @@ export function sanitizeLeadManagers(value: string[] | null | undefined): string
       // company-keyword test. A standalone entry is a list item in its own right, and many real
       // lead managers carry no legal keyword ("BNP Paribas", "JP Morgan India", "Nuvama Wealth").
       const pollutionShape = cells.length > 1 || hadContact;
-      if (pollutionShape && !COMPANY_ENTITY_KEYWORDS.test(cell)) continue;
-      if (/[@\d]{3,}|@/.test(cell)) continue;
+      const hasKeyword = COMPANY_ENTITY_KEYWORDS.test(cell);
+      if (pollutionShape && !hasKeyword) continue;
+      if (!hasKeyword) {
+        // A keyword-less standalone entry must still read like a firm: at least two words (a
+        // lone token is a split fragment such as "Batlivala" from "Batlivala & Karani"), no
+        // e-mail or phone digits.
+        if (cell.split(/\s+/).length < 2 || /@|\d{3,}/.test(cell)) continue;
+      }
       kept.push(cell);
     }
   }
