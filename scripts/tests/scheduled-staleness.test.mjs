@@ -69,3 +69,10 @@ test('a failed run on main counts as a completed reading and prints its conclusi
   assert.match(formatLine('floor-reading.yml', 26, j), /^FRESH floor-reading\.yml: last completed run .*\(schedule, failure\)/);
   assert.equal(judgeWorkflow([{ conclusion: 'failure', created_at: hAgo(5), head_branch: 'claude/x' }], NOW, 26).status, 'STALE');
 });
+
+test('--now that cannot be parsed exits 2 instead of reading every workflow as fresh', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [new URL('../ops/scheduled-staleness.mjs', import.meta.url).pathname, '--repo', 'x/y', '--now', 'garbage'], { env: { ...process.env, GITHUB_TOKEN: 'x' }, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /--now must be an ISO instant/);
+});
