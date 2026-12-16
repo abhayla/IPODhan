@@ -1,0 +1,65 @@
+name: Listing existence readings (read-only)
+
+# READ-ONLY reading of whether the exchanges list the IPOs whose LISTED status rests on the
+# 30-day rule alone (OD-199, A46, floor check d_listed_by_aged_rule_only): LISTED, no listing
+# price, no exchange-stated listing date. Runs on the VPS runner (the cloud container cannot
+# reach nseindia.com, and api.bseindia.com answers it 403) inside the release the slot serves,
+# using that slot's own web/.env.local. Manual only. The reading is scraper/scripts/read-listing-existence.ts, so the
+# served release must contain it (it exists on a slot only after a deploy that includes this change). Nothing here writes: the database is read
+# in one READ ONLY transaction that is rolled back, and the exchanges are read with GET only.
+# No apply input exists on purpose. Nothing GMP is read or printed (OD-172).
+#
+# Why: Twinkle Papers (TWINKLE) and Sri Priyanka Geo Commex (SPGCL) are LISTED with no price and
+# no source row anywhere; they may never have listed. Row E-listed-no-price-source-absent.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+# Shares the deploy's per-slot group, so a reading never runs mid-deploy; a run waits for a running deploy, but GitHub keeps one pending run per group, so a queued reading can displace a pending deploy of that slot: do not dispatch while a deploy is queued.
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Listing existence readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Run the read-only reading in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -f "$RELEASE/scraper/scripts/read-listing-existence.ts" ] \
+            || { echo "REFUSED: served release has no read-listing-existence.ts (deploy it to this slot first)"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            npx tsx scripts/read-listing-existence.ts --expect-db "$EXPECT_DB"
+            RC=$?
+            echo "LISTING_EXISTENCE_EXIT=$RC"
+            exit "$RC"
+          )
