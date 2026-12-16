@@ -340,7 +340,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         listingDate: ipo.listingDate ? String(ipo.listingDate).slice(0, 10) : null,
         listingDateSource: dateRow?.source ?? null,
         listingDateWitnesses: dateRow?.witnesses ?? null,
-        listingPrice: listingPerformance?.listingPrice ?? null,
+        // The same choice as the ladder's own loader (status-updater-service.ts dbListingEvidenceLoader): the listing
+        // performance price, else the price stored on the IPO row.
+        listingPrice: Number(listingPerformance?.listingPrice) > 0 ? (listingPerformance?.listingPrice ?? null) : (ipo.listingPriceHistorical ?? null),
       });
     } catch (e) {
       // Fail open (the page shows Listed as before), but say why (signal-ownership R6).
@@ -885,7 +887,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <>
               {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="listing" label="Edit listing" /></div>}
               <ListingDetailsSection
-                listingDate={ipo.listingDate}
+                listingDate={listingDateShown}
                 symbol={ipo.symbol}
                 issuePrice={listingPerformance.issuePrice}
                 listingPrice={listingPerformance.listingPrice}
@@ -940,7 +942,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 openDate: ipo.openDate,
                 closeDate: ipo.closeDate,
                 allotmentDate: ipo.allotmentDate,
-                listingDate: ipo.listingDate,
+                listingDate: listingDateShown,
                 priceRangeMin: ipo.priceRangeMin,
                 priceRangeMax: ipo.priceRangeMax,
                 lotSize: ipo.lotSize,
