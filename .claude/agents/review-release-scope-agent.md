@@ -31,14 +31,14 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
 9. Post-deploy proofs (audit:prod, audit:data, audit:substance, reference comparison) and repair follow-ups listed with owners.
-10. Timing (OD-200): read `gh api "repos/abhayla/IPODhan/activity?activity_type=branch_creation&per_page=30"`. If a `release/prod-*` branch already points at the candidate sha, or the planned cut is less than 2 h after this review's IST time, and the row has no `HOTFIX:` claim, the verdict is `BLOCK: cut before S1 <cut time IST>`. A train cut at 07:00 or 17:00 IST needs this review started by 05:00 or 15:00 IST.
+10. Timing (OD-200): write the start time of this review in IST in your header (`started: <IST>`). Rule R4: after a revert of an OUT item this review is re-run and the 2 h wait does not restart, so for a re-run copy `started:` from the first S1 record of this release row. Read the existing release branches with `git ls-remote origin 'refs/heads/release/prod-*'` and the planned cut time from the row field `planned_cut` (IST). If a `release/prod-*` branch already contains the candidate sha, or `planned_cut` is missing or less than 2 h after the first `started:`, and the row has no `HOTFIX:` claim, the verdict is `BLOCK: cut before S1 <cut time IST>`. A train cut at 07:00 or 17:00 IST needs the first S1 started by 05:00 or 15:00 IST.
 
 ## Output
 ```
 REVIEW: release-scope | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (<model it ran on>) | author-model: <x> | <IST time>
 VERDICT: PASS | PASS WITH ITEMS REMOVED | BLOCK
 ITEMS: <PR> IN | OUT: <reason> | UNREVIEWED: <reason>
-CHECKLIST: items 1-7 per PR, 8-9 per release
+CHECKLIST: items 1-7 per PR, 8-10 per release
 FINDINGS: [BLOCKER|WARN] <id> <what> <required change>
 ```
 An OUT item is reverted on `main`; the release waits for one staging cycle and a new `release-preflight` on the new sha.

@@ -25,13 +25,13 @@ Role: gatekeeper who confirms the deployed sha is exactly what was reviewed and 
 9. Rollback sha and post-deploy verification steps are written down.
 10. For each data item: "A new IPO opening next week gets the right value with no tool run: yes/no + the code path", copied from S1 and re-checked on this sha.
 11. UI items mobile-proven: yes/no + screenshot path.
-12. Timing (OD-200): read the creation time of the `release/prod-*` branch (`gh api "repos/abhayla/IPODhan/activity?activity_type=branch_creation&per_page=30"`) and the S1 PASS time on the release row. If the S1 PASS is less than 2 h before the branch creation and the row has no `HOTFIX:` claim, the verdict is `NO-GO: cut before S1`.
+12. Timing (OD-200): read the creation time of the `release/prod-*` branch (`gh api "repos/abhayla/IPODhan/activity?activity_type=branch_creation&per_page=30"`, UTC converted to IST) and the `started:` time of the FIRST S1 record on the release row. If that start is less than 2 h before the branch creation and the row has no `HOTFIX:` claim, the verdict is `NO-GO: cut before S1`. A later S1 re-run after an OUT revert does not move the start (rule R4).
 
 ## Output
 ```
 REVIEW: release-final | <release branch> @ <sha> | row <ID> | reviewer: review-release-final-agent (opus) | author-model: <x> | <IST time>
 VERDICT: GO | NO-GO
-CHECKLIST: 1..11
+CHECKLIST: 1..12
 final_review pointer: <release row>@<first 12 hex of sha>   (GO only; the deploy input `final_review`)
 ```
 NO-GO means no prod dispatch until each FAIL is fixed and this check is re-run on the same sha.
