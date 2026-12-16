@@ -194,9 +194,9 @@ describe('T-503 — discovered BSE lead managers reach ipos.lead_managers', () =
     expect(
       await recordDiscoveredLeadManagers(ipoRepository as never, 'ipo-1', null, 'BSE', dbLike as never)
     ).toEqual({ written: false });
-    // A bare contact fragment with no legal-entity keyword sanitizes to nothing.
+    // A bare contact fragment (phone/e-mail row) sanitizes to nothing.
     expect(
-      await recordDiscoveredLeadManagers(ipoRepository as never, 'ipo-1', ['Rahul Sharma'], 'BSE', dbLike as never)
+      await recordDiscoveredLeadManagers(ipoRepository as never, 'ipo-1', ['Tel: +91 22 6807 7100'], 'BSE', dbLike as never)
     ).toEqual({
       written: false,
     });

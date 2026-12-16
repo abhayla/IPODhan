@@ -39,6 +39,27 @@ describe('sanitizeLeadManagers (T-299 P2-8 — strip a tab-split contact block, 
     ).toEqual(['ICICI Securities Limited']);
   });
 
+  it('keeps standalone lead managers that carry no legal-entity keyword (jio-platforms-ltd class)', () => {
+    const names = ['BNP Paribas', 'JP Morgan India Private Limited', 'Nuvama Wealth Management', 'Goldman Sachs (India)', 'Citigroup Global Markets India'];
+    expect(sanitizeLeadManagers(names)).toEqual(names);
+  });
+
+  it('keeps a firm whose name carries digits plus a legal keyword (360 ONE WAM Limited)', () => {
+    expect(sanitizeLeadManagers(['360 ONE WAM Limited', 'BNP Paribas'])).toEqual(['360 ONE WAM Limited', 'BNP Paribas']);
+  });
+
+  it('drops a lone-token fragment and an e-mail-like standalone entry', () => {
+    expect(sanitizeLeadManagers(['Batlivala', 'ipo@x.com', 'Karani Securities India Private Limited'])).toEqual(['Karani Securities India Private Limited']);
+  });
+
+  it('still drops a contact row while keeping a keyword-less standalone manager beside it', () => {
+    expect(sanitizeLeadManagers(['BNP Paribas', 'Rahul Sharma\tTel: +91 22 6807 7100E-mail: x@y.com'])).toEqual(['BNP Paribas']);
+  });
+
+  it('drops a standalone entry that is only contact detail', () => {
+    expect(sanitizeLeadManagers(['ICICI Securities Limited', 'Tel: +91 22 6807 7100'])).toEqual(['ICICI Securities Limited']);
+  });
+
   it('returns null when nothing survives the company-keyword filter', () => {
     expect(sanitizeLeadManagers(['Kishan Rastogi\tRahul Sharma'])).toBeNull();
   });
