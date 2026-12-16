@@ -1,7 +1,7 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ciReading, shaMatches, cutTiming, waiverOk } from '../review-mechanical.mjs';
+import { ciReading, shaMatches, cutTiming, waiverOk, parseZoned } from '../review-mechanical.mjs';
 
 test('ciReading names every non-green check and every missing required check', () => {
   const r = ciReading([
@@ -36,6 +36,37 @@ test('cutTiming: 2 h gap, HOTFIX, and unmeasured never passes', () => {
   assert.equal(cutTiming({ started: s, plannedCut: '2026-12-16T09:40:00Z', hotfix: true }).ok, true);
   assert.equal(cutTiming({ plannedCut: '2026-12-16T11:30:00Z' }).ok, false);
   assert.equal(cutTiming({ started: s }).ok, false);
+});
+
+test('cutTiming rejects times without a zone (B39), same answer on any host zone', () => {
+  // B37 W1 case: 05:30 IST vs a 07:00 cut is 90 min (FAIL); read as UTC it was 420 min (false pass).
+  const noZone = cutTiming({ started: '2026-12-17T05:30:00', plannedCut: '2026-12-17T07:00:00' });
+  assert.equal(noZone.ok, false);
+  assert.match(noZone.why, /zone/);
+  assert.equal(cutTiming({ started: '2026-12-17T05:30:00+05:30', plannedCut: '2026-12-17T07:00:00+05:30' }).ok, false);
+  assert.equal(cutTiming({ started: '2026-12-17T05:30:00+05:30', plannedCut: '2026-12-17T07:00:00Z' }).ok, true);
+  assert.equal(cutTiming({ started: '2026-12-16T09:30:00Z', plannedCut: '2026-12-16T17:00:00' }).ok, false);
+  assert.equal(cutTiming({ started: '2026-12-16T09:30:00Z', plannedCut: '2026-12-16T17:00:00Z', branchCreated: '2026-12-16T12:00' }).ok, false);
+  assert.equal(cutTiming({ started: '2026-12-16', plannedCut: '2026-12-17' }).ok, false);
+  assert.equal(cutTiming({ started: '16 Dec 2026 09:30', plannedCut: '2026-12-16T17:00:00Z' }).ok, false);
+  assert.equal(cutTiming({ started: '2026-12-16T15:00:00+05:30', plannedCut: '2026-12-16T17:00:00+05:30' }).ok, true);
+  assert.equal(cutTiming({ started: '2026-12-16T05:00:00Z', plannedCut: '2026-12-16T07:00:00Z' }).ok, true);
+  assert.equal(cutTiming({ started: '2026-12-16T05:00:01Z', plannedCut: '2026-12-16T07:00:00Z' }).ok, false);
+});
+
+test('cutTiming gives the same answer under TZ=UTC and TZ=Asia/Kolkata', async () => {
+  const { execFileSync } = await import('node:child_process'); // install-order-ok: builtins-only child, imports no package
+  const code = "import('./scripts/ci/review-mechanical.mjs').then(m=>console.log(JSON.stringify([m.cutTiming({started:'2026-12-17T05:30:00',plannedCut:'2026-12-17T07:00:00'}).ok,m.cutTiming({started:'2026-12-17T05:30:00+05:30',plannedCut:'2026-12-17T07:00:00+05:30'}).ok])))";
+  const run = (tz) => execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim();
+  assert.equal(run('UTC'), '[false,false]');
+  assert.equal(run('Asia/Kolkata'), '[false,false]');
+});
+
+test('parseZoned accepts Z, offsets and a space separator only', () => {
+  assert.equal(parseZoned('2026-12-16T09:30:00Z'), Date.parse('2026-12-16T09:30:00Z'));
+  assert.equal(parseZoned('2026-12-16 15:00:00+0530'), Date.parse('2026-12-16T09:30:00Z'));
+  assert.ok(Number.isNaN(parseZoned('2026-12-16T09:30:00')));
+  assert.ok(Number.isNaN(parseZoned(undefined)));
 });
 
 test('waiverOk requires the R5 wording with an IST time', () => {
