@@ -99,10 +99,14 @@ export class ScraperMetricsTracker {
    * consecutive-zero-yield streak. A non-zero yield resets the streak to 0.
    * Best-effort — mirrors recordFailure()'s error handling (never throws).
    */
-  async recordZeroYieldCycle(source: ScraperSource, iposProcessed: number): Promise<number> {
+  async recordZeroYieldCycle(
+    source: ScraperSource,
+    iposProcessed: number,
+    opts: { healthyEmptyRead?: boolean } = {},
+  ): Promise<number> {
     const key = this.getConsecutiveZeroYieldKey(source);
     try {
-      if (iposProcessed > 0) {
+      if (iposProcessed > 0 || opts.healthyEmptyRead) {
         await this.redis.del(key);
         return 0;
       }
