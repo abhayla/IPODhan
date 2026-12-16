@@ -14,7 +14,7 @@
  * while an unresolved CRITICAL issue-size conflict exists. That is a reader-visible class with its own tracker row.
  *
  * `--expect-db <name>` is mandatory with `--apply`; `openRepairDb` refuses a prod apply without `--allow-prod`.
- * Deletes go through FieldSourcesRepository.delete (cache-invalidating), the column write through drizzle.
+ * Each pair is blanked in one transaction under the field-hold lock (blankUnverifiedPair); provenance is retired to field_sources_retired and the plan rows reopen.
  * Idempotent. dry-run by default.
  *
  * Exit codes: 0 done or dry run complete; 1 a write failed or rows remain; 2 usage or guard refusal.
@@ -23,6 +23,7 @@ import { db } from '@ipodhan/shared';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
+import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
@@ -74,6 +75,48 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
   return { checked: rows.length, refused };
 }
 
+type TxDb = { transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> };
+
+/**
+ * Blanks ONE own pair atomically, under the same field-hold lock the sibling repair-lone-leg uses: re-reads the facts
+ * under the lock, refuses a held, hidden, locked or ADMIN-owned pair, blanks both legs only if they still equal the
+ * planned values, retires exactly the two own provenance rows (kept in field_sources_retired with the cause) and reopens
+ * their plan rows so the next source is asked.
+ */
+export async function blankUnverifiedPair(
+  database: TxDb, r: UnverifiedSplit
+): Promise<'BLANKED' | 'HELD' | 'CHANGED'> {
+  const cause = `OD-237: stored fresh/OFS pair was written by the Chittorgarh report-82 fill and the stored issue size (${r.issueSize ?? 'null'}, ${r.issueSizeSource ?? 'no provenance'}) cannot verify it (${r.verdict}); blanked, the next source is asked.`;
+  return database.transaction(async (tx) => {
+    const ipoHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], 'ipos')).get(r.ipoId);
+    const detailHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], protectionTableName('ipo_details', ''))).get(r.ipoId);
+    if (!ipoHold || !detailHold) return 'HELD';
+    if (ipoHold.hidden || ipoHold.writeBlocked || detailHold.hidden || detailHold.protectedFields.has('freshIssue') || detailHold.protectedFields.has('ofsIssue')) return 'HELD';
+    const admin = await tx.execute(sql`
+      SELECT 1 FROM field_sources WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+         AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'ADMIN'`);
+    if ((admin.rows as unknown[]).length > 0) return 'HELD';
+    const upd = await tx.execute(sql`
+      UPDATE ipo_details SET fresh_issue = NULL, ofs_issue = NULL, updated_at = now()
+       WHERE ipo_id = ${r.ipoId}::uuid AND fresh_issue::text = ${r.fresh} AND ofs_issue::text = ${r.ofs}
+       RETURNING ipo_id`);
+    if ((upd.rows as unknown[]).length === 0) return 'CHANGED';
+    await tx.execute(sql`
+      WITH gone AS (
+        DELETE FROM field_sources
+         WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+           AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'CHITTORGARH'
+        RETURNING *)
+      INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
+      SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
+    await tx.execute(sql`
+      UPDATE ipo_field_plan SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
+       WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+         AND field_name IN ('fresh_issue', 'ofs_issue') AND state <> 'PENDING'`);
+    return 'BLANKED';
+  });
+}
+
 /** READ ONLY: a Chittorgarh-owned issue size with an unresolved CRITICAL conflict (reader-visible class, own row). */
 export async function findChittorgarhSizeWithOpenCritical(conn: Db): Promise<Array<{ slug: string; status: string; issueSize: string }>> {
   const res = await conn.execute(sql`
@@ -122,18 +165,8 @@ async function main(): Promise<void> {
   let blanked = 0, failed = 0;
   for (const r of before.refused) {
     try {
-      // Re-check inside the write so a pair that changed since the read is left alone.
-      const facts = await conn.execute(sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${r.ipoId}::uuid`);
-      if (scraperWriteBlockedRaw((facts.rows as unknown[])[0] as never).blocked) { console.error(`  skipped: ${r.slug} is locked or hidden`); continue; }
-      const upd = await conn.execute(sql`
-        UPDATE ipo_details SET fresh_issue = NULL, ofs_issue = NULL
-         WHERE ipo_id = ${r.ipoId}::uuid AND fresh_issue::text = ${r.fresh} AND ofs_issue::text = ${r.ofs}
-         RETURNING ipo_id`);
-      if ((upd.rows as unknown[]).length === 0) { console.error(`  no-op: ${r.slug} changed since the read`); continue; }
-      await conn.execute(sql`
-        DELETE FROM field_sources
-         WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
-           AND field_name IN ('freshIssue', 'ofsIssue')`);
+      const out = await blankUnverifiedPair(db as never, r);
+      if (out !== 'BLANKED') { console.error(`  ${out}: ${r.slug}`); continue; }
       blanked++;
       try {
         const guard = guardCacheInvalidation({
@@ -147,7 +180,7 @@ async function main(): Promise<void> {
       }
     } catch (err) {
       failed++;
-      console.error(`  FAILED: ${r.slug} — ${(err as Error).message}`);
+      console.error(`  FAILED: ${r.slug} - ${(err as Error).message}`);
     }
   }
   const after = await findUnverifiedOwnSplits(conn);

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { findUnverifiedOwnSplits, findChittorgarhSizeWithOpenCritical } from '../../scripts/repair-fresh-ofs-unverified';
+import { findUnverifiedOwnSplits, findChittorgarhSizeWithOpenCritical, blankUnverifiedPair } from '../../scripts/repair-fresh-ofs-unverified';
 
 /**
  * OD-237 repair planner on real Postgres (ipodhan_test). The guard decision is the live fill's own function; this proves
@@ -62,5 +62,25 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-237 repair planner on real Postgr
   it('the read-only second class names a Chittorgarh-owned size with an open CRITICAL conflict', async () => {
     const slugs = (await findChittorgarhSizeWithOpenCritical(db as never)).map((r) => r.slug).filter((s) => s.startsWith('rfu-'));
     expect(slugs.sort()).toEqual(['rfu-doc-pair', 'rfu-kanohar', 'rfu-locked']);
+  });
+
+  it('apply: blanks a planned pair atomically, retires its provenance, then a second run is a no-op', async () => {
+    const { refused } = await findUnverifiedOwnSplits(db as never);
+    const k = refused.find((r) => r.slug === 'rfu-kanohar')!;
+    expect(await blankUnverifiedPair(db as never, k)).toBe('BLANKED');
+    const d = await q(sql`SELECT fresh_issue, ofs_issue FROM ipo_details WHERE ipo_id = ${k.ipoId}::uuid`);
+    expect(d[0]).toEqual({ fresh_issue: null, ofs_issue: null });
+    expect(await q(sql`SELECT 1 FROM field_sources WHERE ipo_id = ${k.ipoId}::uuid AND table_name = 'ipo_details' AND field_name IN ('freshIssue','ofsIssue')`)).toHaveLength(0);
+    expect(await q(sql`SELECT 1 FROM field_sources_retired WHERE ipo_id = ${k.ipoId}::uuid AND field_name IN ('freshIssue','ofsIssue')`)).toHaveLength(2);
+    expect(await blankUnverifiedPair(db as never, k)).toBe('CHANGED');
+  });
+
+  it('apply: an ADMIN-owned leg is held, nothing is written', async () => {
+    const { refused } = await findUnverifiedOwnSplits(db as never);
+    const c = refused.find((r) => r.slug === 'rfu-conflict')!;
+    await q(sql`UPDATE field_sources SET source = 'ADMIN'::scraper_source WHERE ipo_id = ${c.ipoId}::uuid AND table_name = 'ipo_details' AND field_name = 'freshIssue'`);
+    expect(await blankUnverifiedPair(db as never, c)).toBe('HELD');
+    const d = await q(sql`SELECT fresh_issue::text AS f FROM ipo_details WHERE ipo_id = ${c.ipoId}::uuid`);
+    expect(d[0].f).toBe(c.fresh);
   });
 });
