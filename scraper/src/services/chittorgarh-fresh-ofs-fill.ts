@@ -11,7 +11,7 @@
  * check lives in `collectFreshOfsFromReport`). Pair is written whole or not.
  */
 
-import { shouldRefreshOwnSplit } from './fresh-ofs-refresh-decision.js';
+import { shouldRefreshOwnSplit, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
 import { openDateIdentity } from './open-date-identity.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
@@ -165,14 +165,14 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       try {
         if (verdict === 'KEEP_LISTED') {
           s.keptListedIds.push(ipoId);
-          const tol = 0.005 * (Number(values.freshIssue) + Number(values.ofsIssue));
+          const tol = SPLIT_TOLERANCE * (Number(values.freshIssue) + Number(values.ofsIssue));
           if (Math.abs(Number(c.storedFresh) - Number(values.freshIssue)) > tol) await deps.recordOwnSplitChange(ipoId, 'freshIssue', String(c.storedFresh), values.freshIssue);
           if (Math.abs(Number(c.storedOfs) - Number(values.ofsIssue)) > tol) await deps.recordOwnSplitChange(ipoId, 'ofsIssue', String(c.storedOfs), values.ofsIssue);
           s.alreadySet++;
           continue;
         }
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
-        if (!res.wrote) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
+        if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);
         for (const [fieldName, column, oldV, newV] of [['freshIssue', 'Fresh Capital (Rs.cr.)', res.old.fresh, values.freshIssue], ['ofsIssue', 'Offer for sale (Rs.cr.)', res.old.ofs, values.ofsIssue]] as const) {
           if (Number(oldV) === Number(newV)) continue; // OD-73: an unchanged leg is never re-stamped
