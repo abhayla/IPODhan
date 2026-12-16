@@ -56,6 +56,7 @@ import { createConsolidationOrchestrator, createTradingCalendar } from '../servi
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { computeBlankFieldStats, evaluateAndRecordDegradation } from '../services/selector-degradation-monitor.js';
+import { isHealthyEmptyRead } from '../services/healthy-empty-read.js';
 import type Redis from 'ioredis';
 
 /**
@@ -77,6 +78,8 @@ export interface ScraperResult {
   conflictsDetected?: number;
   fieldsConsolidated?: number;
   avgConsolidationTimeMs?: number;
+  /** E-aggregator-quiet-week: a status-restricted run that read rows but had none in scope (a quiet week); not a dead source. */
+  healthyEmptyRead?: boolean;
 }
 
 /**
@@ -311,6 +314,15 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
           result.errors.push(`Processing error: ${errorMsg}`);
         }
       }
+
+      result.healthyEmptyRead = isHealthyEmptyRead({
+        statusRestricted: !!this.allowedStatuses,
+        scrapedRows: scrapedData.ipos.length,
+        statusRestrictedSkips,
+        iposProcessed: result.iposProcessed,
+        iposFailed: result.iposFailed,
+        errorCount: result.errors.length,
+      });
 
       // Round-3 H1: one line per run, not per row.
       if (this.allowedStatuses) {
@@ -992,7 +1004,9 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     // crash an otherwise-successful scrape run or corrupt its recorded status.
     let isZeroYieldDegraded = false;
     try {
-      const zeroYieldStreak = await this.metricsTracker.recordZeroYieldCycle(scraperName, result.iposProcessed);
+      const zeroYieldStreak = await this.metricsTracker.recordZeroYieldCycle(scraperName, result.iposProcessed, {
+        healthyEmptyRead: result.healthyEmptyRead === true,
+      });
       isZeroYieldDegraded = this.metricsTracker.isZeroYieldDegraded(zeroYieldStreak);
       if (isZeroYieldDegraded) {
         logger.warn(
