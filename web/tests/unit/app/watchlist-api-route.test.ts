@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const findBySlug = vi.fn();
+const limiter = vi.fn();
+vi.mock('@/lib/middleware/rate-limiter', () => ({ searchRateLimiter: (r: unknown) => limiter(r) }));
 vi.mock('@/lib/db/index', () => ({ db: {} }));
 vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
 vi.mock('@/lib/repositories/ipo-repository', () => ({ IPORepository: class { findBySlug = findBySlug; } }));
@@ -18,6 +20,8 @@ const row = (slug: string, over: Record<string, unknown> = {}) => ({
 describe('GET /api/ipos/watchlist', () => {
   beforeEach(() => {
     findBySlug.mockReset();
+    limiter.mockReset();
+    limiter.mockResolvedValue(null);
   });
 
   it('returns slim card data, including a listed IPO the home page no longer shows', async () => {
@@ -42,6 +46,13 @@ describe('GET /api/ipos/watchlist', () => {
   it('answers an empty list without touching the repository when no slug is given', async () => {
     const json = await (await call('')).json();
     expect(json.data).toEqual([]);
+    expect(findBySlug).not.toHaveBeenCalled();
+  });
+
+  it('answers 429 and does no lookup when the caller is over the limit', async () => {
+    limiter.mockResolvedValue(new Response('{"error":"rate_limit_exceeded"}', { status: 429 }));
+    const res = await call('?slugs=a-b');
+    expect(res.status).toBe(429);
     expect(findBySlug).not.toHaveBeenCalled();
   });
 });
