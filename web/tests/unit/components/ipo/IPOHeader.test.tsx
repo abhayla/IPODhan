@@ -115,9 +115,9 @@ describe('IPOHeader', () => {
     }
   });
 
-  it('the detail page hands ipoDetails to the header, or the own cut-off never reaches the badge (OD-220)', async () => {
+  it('the detail page hands only upiCutoffTime to the header, or the own cut-off never reaches the badge (OD-220)', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync('app/ipos/[slug]/page.tsx', 'utf8');
-    expect(src).toContain('<IPOHeader ipo={{ ...ipo, ipoDetails }} />');
+    expect(src).toMatch(/<IPOHeader\s+ipo=\{\{\s*\.\.\.ipo,\s*ipoDetails:\s*ipoDetails\s*\?\s*\{\s*upiCutoffTime:\s*ipoDetails\.upiCutoffTime\s*\}\s*:\s*null/);
   });
 });

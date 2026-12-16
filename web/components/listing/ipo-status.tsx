@@ -49,7 +49,11 @@ const subscribeToTick = (cb: () => void) => {
 };
 const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
 
-/** null on the server and on the first client render, then the current minute (ms), refreshed every 60 s. */
+/**
+ * null on the server and on the first client render, then the current minute (ms), refreshed every 60 s.
+ * The first client render agrees with the server only while both are on the same IST day (both use the day rule);
+ * a page cached on an earlier IST day can differ at the day boundary, and the next tick repairs it.
+ */
 export function useCutoffNow(): number | null {
   return useSyncExternalStore<number | null>(subscribeToTick, minuteNow, () => null);
 }
