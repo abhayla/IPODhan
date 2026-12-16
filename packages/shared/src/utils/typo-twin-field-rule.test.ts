@@ -77,4 +77,8 @@ describe('planTypoTwinFieldRule (OD-233)', () => {
     expect(r.hold).toEqual([]);
     expect(r.patch.map((p) => [p.column, p.source])).toEqual([['issue_size', 'ADMIN']]);
   });
+  it('survivor fully sourced but the dropped row holds an ADMIN band end: held, the admin value is not lost silently', () => {
+    const r = planTypoTwinFieldRule({ keep, drop, keepRecorded: new Set(['issueSize', 'priceRangeMin', 'priceRangeMax']), keepSources: new Map([['issueSize', 'NSE'], ['priceRangeMin', 'NSE'], ['priceRangeMax', 'NSE']]), dropProv: new Map([prov('priceRangeMax', 'ADMIN', 100)]), droppedId: 'drop-id' });
+    expect(r.hold.join(' ')).toMatch(/price band/);
+  });
 });

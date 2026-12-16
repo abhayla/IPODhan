@@ -62,7 +62,12 @@ export function planTypoTwinFieldRule(input: TypoTwinFieldRuleInput): { patch: C
     });
     if (!disagree) continue;
     const keepSourced = group.columns.every(({ key }) => num(input.keep[key]) === null || input.keepRecorded.has(key));
-    if (keepSourced) continue;
+    if (keepSourced) {
+      if (group.columns.some(({ key }) => dropAdmin(key))) {
+        hold.push(`${group.label}: the dropped row holds an admin-entered value that would be deleted with it; held for review, not merged`);
+      }
+      continue;
+    }
     const dropSourced = group.columns.every(({ key }) => num(input.drop[key]) === null || input.dropProv.has(key));
     const dropTakesAll = dropSourced && group.columns.every(({ key }) => !keepAdmin(key));
     const adminAtRisk = group.columns.some(({ key }) => keepAdmin(key)) || (!dropSourced && group.columns.some(({ key }) => dropAdmin(key)));

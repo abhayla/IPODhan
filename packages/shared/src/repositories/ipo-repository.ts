@@ -2286,6 +2286,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // OD-233: a typo twin's disagreeing issue size or price band is settled by recorded source, never guessed:
     // survivor sourced = it stands; only the dropped row sourced = that value replaces it; neither = blank and awaited.
     let typoPlannedRecorded: Set<string> | null = null;
+    let typoPlannedSources: Map<string, string> | null = null;
     if (opts.typoTwin === true) {
       const keepRecordedRows = await this.db
         .select({ fieldName: fieldSources.fieldName, source: fieldSources.source })
@@ -2295,7 +2296,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         keep: keep as unknown as Record<string, unknown>,
         drop: drop as unknown as Record<string, unknown>,
         keepRecorded: (typoPlannedRecorded = new Set(keepRecordedRows.map((r) => r.fieldName))),
-        keepSources: new Map(keepRecordedRows.map((r) => [r.fieldName, r.source])),
+        keepSources: (typoPlannedSources = new Map(keepRecordedRows.map((r) => [r.fieldName, r.source]))),
         dropProv,
         droppedId: dropId,
       });
@@ -2424,7 +2425,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .map((r) => String(r.field_name))
         );
         const was = [...typoPlannedRecorded].filter((f) => judged.has(f));
-        if (was.length !== nowRecorded.size || was.some((f) => !nowRecorded.has(f))) {
+        const nowSources = new Map(
+          keepFieldSources
+            .map((t) => JSON.parse(t) as { table_name?: string; field_name?: string; source?: string })
+            .filter((r) => r.table_name === 'ipos' && judged.has(String(r.field_name)))
+            .map((r) => [String(r.field_name), String(r.source)] as const)
+        );
+        const sourceMoved = [...nowSources].some(([f, src]) => typoPlannedSources?.get(f) !== src);
+        if (sourceMoved || was.length !== nowRecorded.size || was.some((f) => !nowRecorded.has(f))) {
           throw new DatabaseError(
             `mergeDuplicateInto: the survivor's recorded sources for issue size or price band changed after the plan was made — re-run the plan`,
             undefined
