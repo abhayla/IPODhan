@@ -320,7 +320,8 @@ export function decideCacheInvalidationBlock(input: {
 }): { block: boolean; reason?: string } {
   const isLocalTestDb = (input.dbName ?? '').toLowerCase() === LOCAL_TEST_DATABASE_NAME;
   if (isLocalTestDb) return { block: false };
-  if (input.onServingBox && (!input.redisHost || LOCAL_REDIS_HOSTS.has(input.redisHost))) return { block: false };
+  // Unset is NOT allowed on the box: the factory would fall back to db 0 (prod's db) for a staging run.
+  if (input.onServingBox && input.redisHost && LOCAL_REDIS_HOSTS.has(input.redisHost)) return { block: false };
   if (input.redisHost && !LOCAL_REDIS_HOSTS.has(input.redisHost)) return { block: false };
   return {
     block: true,

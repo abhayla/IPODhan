@@ -1226,9 +1226,12 @@ describe('serving box: loopback Redis is the slot Redis (E-repair-cache-1070)', 
     expect(isRunningOnServingBox({ cwd: '/var/www/ipodhan-evil/x' })).toBe(false);
     expect(isRunningOnServingBox({ cwd: '/var/www/ipodhan' })).toBe(false);
   });
-  it.each(['127.0.0.1', 'localhost', '::1', null])('does not block a prod run on the box with Redis host %s', (host) => {
+  it.each(['127.0.0.1', 'localhost', '::1'])('does not block a prod run on the box with Redis host %s', (host) => {
     expect(decideCacheInvalidationBlock({ dbName: PRODUCTION_DATABASE_NAME, redisHost: host, onServingBox: true }).block).toBe(false);
     expect(decideCacheInvalidationBlock({ dbName: 'ipodhan_staging', redisHost: host, onServingBox: true }).block).toBe(false);
+  });
+  it('still blocks an unset Redis target on the box (factory would fall back to db 0)', () => {
+    expect(decideCacheInvalidationBlock({ dbName: 'ipodhan_staging', redisHost: null, onServingBox: true }).block).toBe(true);
   });
   it('still blocks the same loopback host off the box (laptop tunnel)', () => {
     expect(decideCacheInvalidationBlock({ dbName: PRODUCTION_DATABASE_NAME, redisHost: '127.0.0.1', onServingBox: false }).block).toBe(true);
