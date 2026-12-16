@@ -79,6 +79,11 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     const nd = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type) VALUES ('Yr82 Epsilon Gadgets Limited', ${NO_DATE_SLUG}, 'UPCOMING', 'IPO') RETURNING id`);
     idOf[NO_DATE_SLUG] = nd[0].id;
     await q(sql`INSERT INTO ipo_details (ipo_id, issue_type, fresh_issue, ofs_issue, data_source) VALUES (${idOf['yr82-has-value']}, 'FIXED_PRICE', 1000000000, 0, 'DRHP')`);
+    // OD-237: the split is only written against an exchange-owned issue size (3,000,000,000 + 1,000,000,000).
+    for (const slug of ['yr82-old-blank', 'yr82-locked', 'yr82-date-off', NO_DATE_SLUG]) {
+      await q(sql`UPDATE ipos SET issue_size = 4000000000 WHERE id = ${idOf[slug]}`);
+      await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by) VALUES (${idOf[slug]}, 'ipos', '', 'issueSize', 'NSE', 90, 'seed')`);
+    }
     await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${idOf['yr82-locked']}`);
     reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'yr82-')), 'report.json');
     fs.writeFileSync(reportFile, JSON.stringify(REPORT));

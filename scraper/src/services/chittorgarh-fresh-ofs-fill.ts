@@ -12,6 +12,7 @@
  */
 
 import { shouldRefreshOwnSplit, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
+import { decideSplitAgainstIssueSize } from './fresh-ofs-issue-size-guard.js';
 import { openDateIdentity } from './open-date-identity.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
@@ -58,6 +59,8 @@ export interface FreshOfsFillSummary {
   dateUnknown: number;
   /** Two report rows fold together and disagree, or a second row hits an IPO already handled. */
   reportAmbiguous: number;
+  /** OD-237: split withheld because the stored issue size could not verify it, by verdict. */
+  withheldByIssueSize: Record<string, number>;
   failed: number;
   /** Ids this run wrote that are in the unsafe set. Must be empty: the skip is before the write (E1675). */
   unsafeLinkWrites: string[];
@@ -69,7 +72,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
   const s: FreshOfsFillSummary = {
     reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
-    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, failed: 0,
+    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
   const records = await deps.fetchReport();
@@ -150,6 +153,19 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     handled.add(ipoId);
 
     const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
+    // OD-237: the report's split is checked against the STORED issue size, not against the report's own total.
+    // Applied where a value would be written (fill, OD-180 replace); a row that keeps what it holds is not judged here.
+    const withheldByIssueSize = (): boolean => {
+      const cand = byId0.get(ipoId);
+      const guard = decideSplitAgainstIssueSize({
+        issueSize: cand?.issueSize, issueSizeSource: cand?.issueSizeSource,
+        openCriticalIssueSizeConflict: cand?.openCriticalIssueSizeConflict === true, fresh: values.freshIssue, ofs: values.ofsIssue,
+      });
+      if (guard === 'WRITE') return false;
+      s.withheldByIssueSize[guard] = (s.withheldByIssueSize[guard] ?? 0) + 1;
+      deps.logger.warn({ ipoId, slug: cand?.slug, verdict: guard }, 'fresh/OFS fill: split withheld, stored issue size cannot verify it (OD-237)');
+      return true;
+    };
     let written = { fresh: false, ofs: false };
     // Already holds a value: nothing to fill, so do NOT run the admin probe. Every probe of a held or
     // locked IPO appends a blocked-update notification (no dedupe), which would repeat every cycle.
@@ -171,6 +187,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
           s.alreadySet++;
           continue;
         }
+        if (withheldByIssueSize()) { s.alreadySet++; continue; }
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
         if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);
@@ -193,6 +210,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       continue;
     }
     try {
+      if (withheldByIssueSize()) continue;
       if (!(await deps.isWriteAllowed(ipoId, values))) { s.blockedByAdmin++; continue; }
       await deps.ensureDetailsRow(ipoId, 'CHITTORGARH');
       const wrote = await deps.fillFreshOfsIfNull(ipoId, values);

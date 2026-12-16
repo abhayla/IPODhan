@@ -35,6 +35,10 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
       await q(sql`INSERT INTO ipos (id, company_name, slug, status, offering_type, open_date, verifier_url)
         VALUES (${id}::uuid, ${`Ofsrefresh ${c.n} Ltd`}, ${`ofs-refresh-${c.n}`}, ${c.status}, 'IPO', '2026-12-18',
                 ${`https://www.chittorgarh.com/ipo/ofs-refresh-${c.n}-ipo/${PAGE(c.n)}/`})`);
+      // OD-237: the split is checked against an exchange-owned issue size (the report's total, Rs 1,100 cr).
+      await q(sql`UPDATE ipos SET issue_size = 11000000000 WHERE id = ${id}::uuid`);
+      await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by)
+        VALUES (${id}::uuid, 'ipos', '', 'issueSize', 'NSE', 90, 'seed')`);
       await q(sql`INSERT INTO ipo_details (ipo_id, fresh_issue, ofs_issue, data_source) VALUES (${id}::uuid, ${c.fresh}, ${c.ofs}, 'CHITTORGARH')`);
       for (const [f, col] of [['freshIssue', 'Fresh Capital (Rs.cr.)'], ['ofsIssue', 'Offer for sale (Rs.cr.)']]) {
         await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by, updated_at)

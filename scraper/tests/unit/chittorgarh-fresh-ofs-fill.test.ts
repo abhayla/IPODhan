@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { collectFreshOfsFromReport } from '../../src/scrapers/chittorgarh-report82-fields.js';
 import { extractTextFromAnchor } from '../../src/scrapers/chittorgarh-scraper.js';
+import { decideSplitAgainstIssueSize } from '../../src/services/fresh-ofs-issue-size-guard.js';
 import { runFreshOfsFillJob, type FreshOfsJobDeps } from '../../src/services/chittorgarh-fresh-ofs-fill.js';
 
 // Real rows captured from the live report on 2026-12-12 (see the fixture's `why`).
@@ -47,6 +48,9 @@ describe('collectFreshOfsFromReport (real report-82 rows)', () => {
   });
 });
 
+// OD-237: the fill checks the split against the stored issue size, so a candidate carries an exchange-owned one.
+const NSE_SIZE = (n: number) => ({ issueSize: String(n), issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false });
+
 function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
   // Pad to the row floor with rows that carry no split, so the short-read guard passes.
   const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
@@ -58,8 +62,8 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
     fetchReport: async () => [...fixture.reportTableData, ...pad],
     loadCandidates: async () => [
       // Stored names differ from the report's ("... IPO"); the page id in the verifier URL is the identity.
-      { id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' },
-      { id: 'enc', slug: 'encube', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/' },
+      { id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/', ...NSE_SIZE(9670000000) },
+      { id: 'enc', slug: 'encube', companyName: 'Encube Ethicals Ltd.', openDate: null, verifierUrl: 'https://www.chittorgarh.com/ipo/encube-ethicals-ipo/3211/', ...NSE_SIZE(28300000000) },
     ],
     loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
     ensureDetailsRow: async () => false,
@@ -99,7 +103,7 @@ describe('runFreshOfsFillJob', () => {
     const probe = vi.fn(async () => true);
     const { deps, fill } = makeDeps({
       isWriteAllowed: probe,
-      loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null, hasSplit: true, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/' }],
+      loadCandidates: async () => [{ id: 'lal', companyName: 'Lalbaba Engineering Ltd.', openDate: null, hasSplit: true, verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/', ...NSE_SIZE(9670000000) }],
     });
     const s = await runFreshOfsFillJob(deps);
     expect(s.alreadySet).toBe(1);
@@ -176,7 +180,7 @@ describe('runFreshOfsFillJob refresh branch (OD-180)', () => {
   const stored = (over: Record<string, unknown>) => ({
     id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null,
     verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/',
-    hasSplit: true, status: 'UPCOMING', storedFresh: '6800000000', storedOfs: '3000000000', ownFill: true, ...over,
+    hasSplit: true, status: 'UPCOMING', storedFresh: '6800000000', storedOfs: '3000000000', ownFill: true, ...NSE_SIZE(9670000000), ...over,
   });
   const run = (c: Record<string, unknown>, over: Partial<FreshOfsJobDeps> = {}) => {
     const m = makeDeps({ loadCandidates: async () => [stored(c) as never], ...over });
@@ -212,5 +216,38 @@ describe('runFreshOfsFillJob refresh branch (OD-180)', () => {
     await r.p;
     expect(r.refresh).not.toHaveBeenCalled();
     expect(r.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('OD-237: the split is checked against the stored issue size (Kanohar, prod 16 Dec 2026)', () => {
+  const lal = (over: Record<string, unknown>) => ({ id: 'lal', slug: 'lalbaba', companyName: 'Lalbaba Engineering Ltd.', openDate: null,
+    verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/', ...over });
+  it('Kanohar as stored: Chittorgarh-owned issue size 10,557,400,000 + open CRITICAL conflict against NSE 7,027,688,926 -> blank', () => {
+    const kanohar = { issueSize: '10557400000.00', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: true, fresh: '3000000000', ofs: '7557400000' };
+    expect(decideSplitAgainstIssueSize(kanohar)).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE' })).toBe('ISSUE_SIZE_CONFLICT');
+    expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false, issueSize: '7027688926' })).toBe('SPLIT_NOT_EQUAL_ISSUE_SIZE');
+  });
+  it('states: no issue size, no provenance row, ADMIN and document owners, a blank leg', () => {
+    const ok = { issueSize: '9670000000', issueSizeSource: 'BSE', openCriticalIssueSizeConflict: false, fresh: '6800000000', ofs: '2870000000' };
+    expect(decideSplitAgainstIssueSize(ok)).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...ok, issueSize: null })).toBe('NO_ISSUE_SIZE');
+    expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: null })).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: 'DRHP' })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: 'ADMIN' })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...ok, ofs: null })).toBe('SPLIT_NOT_EQUAL_ISSUE_SIZE');
+  });
+  it.each([
+    ['Chittorgarh-owned issue size', { issueSize: '9670000000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false }, 'ISSUE_SIZE_NOT_VERIFIED'],
+    ['open CRITICAL conflict', { issueSize: '9670000000', issueSizeSource: 'NSE', openCriticalIssueSizeConflict: true }, 'ISSUE_SIZE_CONFLICT'],
+    ['no stored issue size', { issueSize: null, issueSizeSource: null, openCriticalIssueSizeConflict: false }, 'NO_ISSUE_SIZE'],
+  ])('the job writes nothing and counts the withheld split: %s', async (_n, size, verdict) => {
+    const { deps, fill, track } = makeDeps({ loadCandidates: async () => [lal(size) as never] });
+    const s = await runFreshOfsFillJob(deps);
+    expect(s.filled).toBe(0);
+    expect(fill).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(s.withheldByIssueSize).toEqual({ [verdict]: 1 });
   });
 });
