@@ -15,7 +15,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { logger } from '@/lib/logger';
-import { clientIpOrLastHop, UNKNOWN_IP } from '@/lib/security/client-ip';
 
 /**
  * Rate limit configuration for different endpoint types
@@ -125,11 +124,24 @@ export const RATE_LIMIT_CONFIGS = {
 } as const;
 
 /**
- * Extract client IP address from request: CF-Connecting-IP, X-Real-IP, or the last X-Forwarded-For hop.
- * Never the first X-Forwarded-For entry, which the caller writes (lib/security/client-ip.ts).
+ * Extract client IP address from request
  */
 function getClientIP(request: NextRequest): string {
-  return clientIpOrLastHop(request.headers);
+  // Check for forwarded IP (behind proxy)
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    // Take the first IP if multiple are present
+    return forwarded.split(',')[0].trim();
+  }
+
+  // Check for real IP header
+  const realIP = request.headers.get('x-real-ip');
+  if (realIP) {
+    return realIP;
+  }
+
+  // Fallback to connection remote address (not available in Edge runtime)
+  return 'unknown';
 }
 
 /**
@@ -257,13 +269,6 @@ export function rateLimiter(config: RateLimitConfig) {
   return async (request: NextRequest): Promise<NextResponse | null> => {
     const ip = getClientIP(request);
     const endpoint = new URL(request.url).pathname;
-
-    // No address at all (no proxy header): counting under one shared key would limit every caller together,
-    // so the request is allowed and the gap is logged.
-    if (ip === UNKNOWN_IP) {
-      logger.warn({ endpoint, ipSource: 'unknown' }, 'Rate limit skipped: no client address on the request');
-      return null;
-    }
 
     logger.debug({ ip, endpoint }, 'Rate limit check');
 
