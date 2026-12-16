@@ -2,7 +2,7 @@ name: Plan readings (read-only)
 
 # READ-ONLY (SELECT inside BEGIN READ ONLY). Resolves the pull_plan_stuck_reclaim count and the ipos.sector fill rate
 # to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, STUCK_TOP_IPOS_NOT_GAP, SECTOR_PLAN,
-# SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES lines. Slot is chosen by input; the database name is asserted.
+# SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES, NAY_LISTED_BY_FIELD lines. Slot is chosen by input; the database name is asserted.
 on:
   workflow_dispatch:
     inputs:
@@ -85,6 +85,12 @@ jobs:
               FROM ipos i WHERE i.offering_type = 'IPO' AND (i.sector IS NULL OR i.sector = '') GROUP BY 1,2 ORDER BY ipos DESC`],
             ['SECTOR_PLAN_CAUSES', `SELECT p.state::text AS state, left(coalesce(p.cause, '-'), 90) AS cause, count(*)::int AS rows FROM ipo_field_plan p
               WHERE p.table_name = 'ipos' AND p.field_name = 'sector' AND p.state::text NOT IN ('SUPPLIED') GROUP BY 1,2 ORDER BY rows DESC LIMIT 15`],
+            ['NAY_LISTED_BY_FIELD', `SELECT p.table_name || '.' || p.field_name AS field, count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos,
+              count(*) FILTER (WHERE p.table_name = 'ipos' AND coalesce(to_jsonb(i) ->> p.field_name, '') = '')::int AS ipos_column_blank_rows,
+              count(*) FILTER (WHERE i.listing_date >= current_date - 10)::int AS listed_within_10d, left(mode() WITHIN GROUP (ORDER BY coalesce(p.cause, '-')), 80) AS top_cause
+              FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
+              WHERE p.state = 'NOT_AVAILABLE_YET' AND i.status = 'LISTED' AND i.offering_type = 'IPO' AND p.claimed_at IS NULL
+                AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours') GROUP BY 1 ORDER BY rows DESC LIMIT 60`],
           ];
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
           let rc = 0;
