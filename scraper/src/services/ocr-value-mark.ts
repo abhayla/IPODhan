@@ -271,8 +271,9 @@ export const WEBSITE_OWNER_SOURCES: ReadonlySet<string> = new Set([
  * or exchange source owns; the difference goes to the admin list. The ONE decision, called by the filing
  * persister (a document door), the field walk and the stored-row repair.
  *
- * Fires only on a different value against a non-null stored value of a website owner. A text mark, an ADMIN or
- * unknown owner, a blank stored value (F-240 is the walk's own rule), an identical value (OD-73) never fire.
+ * Fires only on a different value against a non-null stored value of a website owner, or (OD-224, `unownedHolds`,
+ * the persister) of no recorded owner. A text mark, an ADMIN or DRHP owner, a blank stored value (F-240 is the walk's
+ * own rule), an identical value (OD-73) never fire.
  * `unknownMarkHolds`: the walk holds a value whose mark is unknown (fail closed, OD-97); the persister keeps
  * its older behaviour for an envelope with no mark.
  */
@@ -282,9 +283,16 @@ export function ocrValueKeepsWebsiteOwner(args: {
   storedNormalized: string | null;
   incomingNormalized: string | null;
   unknownMarkHolds?: boolean;
+  /**
+   * OD-224: a stored value with NO provenance row has no known writer, so an OCR value never replaces it either
+   * (fail closed: when unsure, keep what readers see). The persister passes true; the walk keeps its own rule.
+   */
+  unownedHolds?: boolean;
 }): boolean {
-  if (args.ownerSource === null || !WEBSITE_OWNER_SOURCES.has(args.ownerSource)) return false;
   if (args.storedNormalized === null || args.incomingNormalized === null) return false;
+  if (args.ownerSource === null) {
+    if (!args.unownedHolds) return false;
+  } else if (!WEBSITE_OWNER_SOURCES.has(args.ownerSource)) return false;
   if (args.storedNormalized === args.incomingNormalized) return false;
   const kind = args.incomingMark?.sourceText ?? null;
   if (kind === 'OCR' || kind === 'MIXED') return true;

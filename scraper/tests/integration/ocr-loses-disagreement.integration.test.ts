@@ -135,8 +135,9 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
       SELECT price_range_min::text AS min, price_range_max::text AS max, lot_size FROM ipos WHERE id = ${IPO}::uuid`))[0];
     expect(Number(ipo.max)).toBe(80);
     expect(Number(ipo.min)).toBe(77);
-    // The DRHP's text read of 190 is outranked by the ad: the OCR-only 185 is written.
-    expect(ipo.lot_size).toBe(185);
+    // OD-224: the stored 190 has no field_sources row (no recorded writer), so the OCR-only 185 never replaces it.
+    // The receipt above still records the OCR read (185); the stored value stays (a text read or exchange decides).
+    expect(ipo.lot_size).toBe(190);
 
     const lineage = rows(await db.execute(sql`
       SELECT data_lineage->'ocr' AS ocr FROM field_sources
