@@ -128,7 +128,7 @@ function rupeesToCrore(v) {
  * Compare one reference row with the site's list row (and detail payload, when read).
  * Returns one entry per field: { field, reference, site, verdict }.
  */
-export function compareRow(ref, site, details) {
+export function compareRow(ref, site, details, issuePrice = null) {
   const out = [];
   const add = (field, r, s, same) => out.push({ field, reference: r, site: s, verdict: verdict(r, s, same) });
   add('segment', ref.segment, site.segment, sameText);
@@ -141,7 +141,11 @@ export function compareRow(ref, site, details) {
   // or the issue is fixed-price.
   const refStatesFloor = ref.priceMin !== ref.priceMax || ref.issueType === 'FIXED_PRICE';
   add('priceMin', refStatesFloor ? ref.priceMin : null, num(site.priceRangeMin), sameRupee);
-  add('priceMax', ref.priceMax, num(site.priceRangeMax), sameRupee);
+  // A single printed price is the final issue price, not the band cap: once the site stores
+  // its own issue price (listing performance) that is the figure the reference describes.
+  const siteIssuePrice = num(issuePrice);
+  const refSingle = !refStatesFloor && ref.priceMax !== null && siteIssuePrice !== null && siteIssuePrice > 0;
+  add('priceMax', ref.priceMax, refSingle ? siteIssuePrice : num(site.priceRangeMax), sameRupee);
   add('issueSizeCr', ref.issueSizeCr, rupeesToCrore(site.issueSize), sameCrore);
   if (details !== undefined) {
     add('issueType', ref.issueType, details?.issueType ?? null, sameText);
@@ -228,6 +232,27 @@ export function lotEconomicsRows(reads) {
     const value = lot * cap;
     if (value < win.min || value > win.max) {
       out.push({ check: 'lot_economics_window', slug: r.slug, detail: `${r.segment} lot ${lot} x cap ${cap} = ${value}, outside the SEBI window` });
+    }
+  }
+  return out;
+}
+
+/**
+ * E-cmp-capvsfinal W1: a priced IPO's stored issue price (listing performance) must lie inside its stored band.
+ * An issue price above the cap or below the floor means one end is wrong (prod 16 Dec 2026: Runwal cap 302 under
+ * issue price 305; Global Ocean Logistics 74-74 under 78). The single-price comparison uses the issue price, so
+ * this reads the pair on the site itself. Input rows: { slug, status, priceRangeMin, priceRangeMax, issuePrice }.
+ */
+export function issuePriceBandRows(reads) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug || (r.status !== 'CLOSED' && r.status !== 'LISTED')) continue;
+    const price = Number(r.issuePrice);
+    const cap = Number(r.priceRangeMax);
+    const floor = Number(r.priceRangeMin);
+    if (!(price > 0) || !(cap > 0)) continue;
+    if (price > cap || (floor > 0 && price < floor)) {
+      out.push({ check: 'issue_price_outside_band', slug: r.slug, detail: `${r.status}, band ${floor > 0 ? floor : '?'}-${cap}, issue price ${price}` });
     }
   }
   return out;

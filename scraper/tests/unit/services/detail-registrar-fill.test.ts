@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { extractLotSizeFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
 import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml, decideLotReplace, isLotReplaceCandidate } from '../../../src/services/detail-registrar-fill';
 
-const base = { stored: null, held: false, otherSourceTracked: false, hasPageId: true, duplicatePageId: false } as const;
+const base = { stored: null, held: false, registrarSource: null, hasPageId: true, duplicatePageId: false } as const;
 
 describe('A17 registrar fill decision', () => {
   it('fills a blank registrar from the page', () => {
@@ -19,9 +19,19 @@ describe('A17 registrar fill decision', () => {
   it('keeps a held or locked value', () => {
     expect(decideRegistrarFill({ ...base, held: true, page: 'Kfin Technologies Ltd.' })).toBe('KEEP_HELD');
   });
-  it('leaves a blank that another source already tracks to that source', () => {
-    expect(decideRegistrarFill({ ...base, otherSourceTracked: true, page: 'Kfin Technologies Ltd.' })).toBe('KEEP_OTHER_SOURCE');
-    expect(isRegistrarCandidate({ ...base, otherSourceTracked: true })).toBe(false);
+  it('keeps a blank an admin cleared out of the fill', () => {
+    expect(decideRegistrarFill({ ...base, registrarSource: 'ADMIN', page: 'Kfin Technologies Ltd.' })).toBe('KEEP_OTHER_SOURCE');
+    expect(isRegistrarCandidate({ ...base, registrarSource: 'ADMIN' })).toBe(false);
+  });
+  it('OD-223: a value-less provenance row of NSE, a document or a retired source owns nothing on a blank, so the fill proceeds', () => {
+    // Real prod rows, 16 Dec 2026: vedant-poly-fabs-ltd NSE, vaibhav-vyapaar-ltd DRHP, farm-peace-ltd MONEYCONTROL, all with a NULL column.
+    for (const src of ['NSE', 'BSE', 'DRHP', 'MONEYCONTROL', 'CHITTORGARH', null]) {
+      expect(decideRegistrarFill({ ...base, registrarSource: src, page: 'Kfin Technologies Ltd.' })).toBe('FILL');
+      expect(isRegistrarCandidate({ ...base, registrarSource: src })).toBe(true);
+    }
+  });
+  it('OD-223: a stored registrar is still kept whatever the provenance source', () => {
+    expect(decideRegistrarFill({ ...base, stored: 'MUFG Intime India Pvt Ltd', registrarSource: 'NSE', page: 'Kfin Technologies Ltd.' })).toBe('KEEP_STORED');
   });
   it('refuses without a page id and on a shared page id', () => {
     expect(decideRegistrarFill({ ...base, hasPageId: false, page: 'X Ltd' })).toBe('NO_PAGE_ID');
@@ -45,7 +55,7 @@ describe('A17 registrar fill decision', () => {
   });
 });
 
-const lotBase = { stored: null, held: false, otherSourceTracked: false, documentReceipt: false, segment: 'SME', hasPageId: true, duplicatePageId: false, priceRangeMax: 240, economicsViolated: false } as const;
+const lotBase = { stored: null, held: false, lotSource: null, documentReceipt: false, segment: 'SME', hasPageId: true, duplicatePageId: false, priceRangeMax: 240, economicsViolated: false } as const;
 // The key-details row exactly as the live page prints it (captured 14 Dec 2026, leap-india 94 Shares, farm-peace 2,000 Shares).
 const lotRow = (v: string) => `<tr><td><span class="text-end"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></td><td class="text-end"><span class="text-end">${v} Shares</span></td></tr>`;
 
@@ -56,7 +66,9 @@ describe('OD-201 lot size fill decision', () => {
   it('never replaces a stored lot and keeps held, other-source and document-owned blanks', () => {
     expect(decideLotFill({ ...lotBase, stored: 50, page: 94 })).toBe('KEEP_STORED');
     expect(decideLotFill({ ...lotBase, held: true, page: 94 })).toBe('KEEP_HELD');
-    expect(decideLotFill({ ...lotBase, otherSourceTracked: true, page: 94 })).toBe('KEEP_OTHER_SOURCE');
+    expect(decideLotFill({ ...lotBase, lotSource: 'ADMIN', page: 94 })).toBe('KEEP_OTHER_SOURCE');
+    // OD-223: any other source's value-less row on a blank lot owns nothing.
+    for (const src of ['NSE', 'BSE', 'DRHP', 'MONEYCONTROL']) expect(decideLotFill({ ...lotBase, lotSource: src, page: 94 })).toBe('FILL');
     expect(decideLotFill({ ...lotBase, documentReceipt: true, page: 94 })).toBe('KEEP_DOCUMENT');
   });
   it('fills SME rows only: mainboard and no-segment rows are left to their ranked sources', () => {

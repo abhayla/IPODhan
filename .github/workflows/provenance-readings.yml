@@ -124,6 +124,19 @@ jobs:
                 // When each source last wrote the field, and how many rows were written in the last 3 days.
                 const fw = await client.query("SELECT source::text AS source, max(updated_at) AS newest, count(*) FILTER (WHERE updated_at > now() - interval '3 days')::int AS last_3_days FROM field_sources WHERE table_name = $1 AND field_name = $2 GROUP BY 1 ORDER BY 1", [table, f]);
                 console.log(`FIELDWRITES table=${table} field=${f} ${JSON.stringify(fw.rows)}`);
+                if (table === 'documents' && f === 'receipts') {
+                  // Documents read before the field manifest went live carry no receipts (read-only count, class-wide re-read decision).
+                  const has = 'EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)';
+                  const byType = await client.query("SELECT d.type::text AS type, d.extraction_status::text AS status, " + has + " AS has_receipts, count(*)::int AS n FROM documents d WHERE d.is_active GROUP BY 1, 2, 3 ORDER BY 1, 2, 3");
+                  console.log(`DOC_RECEIPTS by_type_status=${JSON.stringify(byType.rows)}`);
+                  const edge = await client.query("SELECT min(d.extracted_at) FILTER (WHERE " + has + ") AS first_with_receipts, max(d.extracted_at) FILTER (WHERE NOT " + has + ") AS last_without_receipts, count(*) FILTER (WHERE NOT " + has + ")::int AS completed_without_receipts FROM documents d WHERE d.is_active AND d.extraction_status = 'COMPLETED'");
+                  console.log(`DOC_RECEIPTS completed edge=${JSON.stringify(edge.rows[0])}`);
+                  const ipoLevel = await client.query("SELECT i.status::text AS status, count(*)::int AS n FROM ipos i WHERE i.offering_type = 'IPO' AND EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.is_active AND d.extraction_status = 'COMPLETED') AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.is_active AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)) GROUP BY 1 ORDER BY 1");
+                  console.log(`DOC_RECEIPTS ipos_with_completed_docs_but_no_receipts_at_all by_status=${JSON.stringify(ipoLevel.rows)}`);
+                  const sample = await client.query("SELECT i.slug, i.status::text AS status, string_agg(d.type::text, ',' ORDER BY d.type) AS types, max(d.extracted_at) AS newest FROM ipos i JOIN documents d ON d.ipo_id = i.id AND d.is_active AND d.extraction_status = 'COMPLETED' WHERE i.offering_type = 'IPO' AND NOT EXISTS (SELECT 1 FROM documents d2 WHERE d2.ipo_id = i.id AND d2.is_active AND EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d2.id)) GROUP BY 1, 2 ORDER BY max(d.extracted_at) DESC LIMIT 60");
+                  console.log(`DOC_RECEIPTS sample_shown=${sample.rows.length} (newest first, capped at 60)`);
+                  for (const r of sample.rows) console.log(`  ${r.status} slug=${r.slug} types=${r.types} newest=${r.newest ? r.newest.toISOString() : 'none'}`);
+                }
                 if (table === 'ipos' && f === 'leadManagers') {
                   // Provenance that names a source while the stored list is empty (floor check m_brlm_nse_provenance).
                   const emptyList = "coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0) = 0";

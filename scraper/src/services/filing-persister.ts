@@ -1596,8 +1596,8 @@ export async function persistFilingExtraction(
   /** OD-161(c): the exchange-first timetable dates; a document never writes them, so their kept difference is not listed. */
   const EXCHANGE_FIRST_COLUMNS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
   /**
-   * OD-161(b) (E-ocr-date): an OCR-only or MIXED value never replaces a stored value that a website or exchange
-   * source owns, for any column of this table. Runs before the OD-97 text-receipt gate and needs no `ocrPrecedence`
+   * OD-161(b) (E-ocr-date) and OD-224: an OCR-only or MIXED value never replaces a stored value that a website or
+   * exchange source owns, or that has no recorded owner, for any column of this table. Runs before the OD-97 text-receipt gate and needs no `ocrPrecedence`
    * reader. Fails closed: when the owner cannot be read the OCR value is not written.
    */
   const keepWebsiteOwnedAgainstOcr = async (
@@ -1620,11 +1620,11 @@ export async function persistFilingExtraction(
         skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value; owner of the stored value unreadable, kept the stored value, OD-161(b))`);
         continue;
       }
-      if (!ocrValueKeepsWebsiteOwner({ incomingMark: mark, ownerSource, storedNormalized, incomingNormalized })) continue;
+      if (!ocrValueKeepsWebsiteOwner({ incomingMark: mark, ownerSource, storedNormalized, incomingNormalized, unownedHolds: true })) continue;
       delete candidate[col];
       skippedLowerPriority.push(
-        `${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' never replaces the ${ownerSource} value ` +
-          `'${storedNormalized}', OD-161(b))`
+        `${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' never replaces the ${ownerSource ?? 'unowned'} value ` +
+          `'${storedNormalized}', ${ownerSource ? 'OD-161(b)' : 'OD-224'})`
       );
       if (apply && options.documentId && deps.adminListing && !(tableName === 'ipos' && EXCHANGE_FIRST_COLUMNS.has(col))) {
         try {
@@ -1635,7 +1635,7 @@ export async function persistFilingExtraction(
             tableName,
             fieldName: col,
             value: incomingNormalized,
-            rule: 'OD-161(b)',
+            rule: ownerSource ? 'OD-161(b)' : 'OD-224',
             detail: { stored: storedNormalized, owner: ownerSource, mark: mark.sourceText, confidence: mark.confidence },
           });
         } catch (error) {

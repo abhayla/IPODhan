@@ -13,7 +13,8 @@ import { MonogramChip } from '@/components/shared/MonogramChip';
 
 interface IPOHeaderProps {
   ipo: IPO & {
-    ipoDetails?: IpoDetails | null;
+    /** Only the cut-off crosses into this client component; the rest of the details row stays on the server. */
+    ipoDetails?: Pick<IpoDetails, 'upiCutoffTime'> | null;
   };
 }
 
