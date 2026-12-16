@@ -30,6 +30,8 @@ export interface Cli {
   allowProd: boolean;
   expectDb: string | null;
   servedSince: string | null;
+  /** E1688b W8: print the raw stored last_attempt of the first N rows per verdict, so real fixtures can be captured. 0 = off. */
+  printRungs: number;
 }
 
 function valueAfter(argv: readonly string[], flag: string): string | null {
@@ -43,6 +45,7 @@ export function parseArgs(argv: readonly string[]): Cli {
     allowProd: argv.includes('--allow-prod'),
     expectDb: valueAfter(argv, '--expect-db'),
     servedSince: valueAfter(argv, '--served-since'),
+    printRungs: Math.min(10, Math.max(0, parseInt(valueAfter(argv, '--print-rungs') ?? '0', 10) || 0)),
   };
 }
 
@@ -128,6 +131,7 @@ async function main(): Promise<void> {
 
   const tally = new Map<string, number>();
   const cleared: string[] = [];
+  const rungSamples = new Map<string, string[]>();
   for (const r of stateRows) {
     const row: OutageStampRow = {
       docType: String(r.doc_type),
@@ -142,6 +146,10 @@ async function main(): Promise<void> {
     const d = decideOutageStamp(row, { servedSince: cutoff, now });
     const key = d.clear ? 'WOULD_CLEAR' : `HELD ${d.reason}`;
     tally.set(key, (tally.get(key) ?? 0) + 1);
+    if (cli.printRungs > 0) {
+      const seen = rungSamples.get(key) ?? [];
+      if (seen.length < cli.printRungs) { seen.push(`${String(r.slug)} ${row.docType} attempted_at_stage=${row.attemptedAtStage} state=${row.state} last_attempt=${JSON.stringify(r.last_attempt).slice(0, 1500)}`); rungSamples.set(key, seen); }
+    }
     if (d.clear) cleared.push(`${String(r.slug)} ${row.docType} last_attempt_at=${row.lastAttemptAt?.toISOString()}`);
   }
   console.log(`${TOOL}: DRY RUN on ${actual}; served-since ${cutoff.toISOString()}; ${stateRows.length} BLOCKED_ALL or marker rows read, ${candidateIds.size} candidate IPOs.`);
@@ -149,6 +157,10 @@ async function main(): Promise<void> {
   for (const [k, n] of [...tally.entries()].sort()) console.log(`  ${k}: ${n}`);
   console.log(`${TOOL}: WOULD_CLEAR rows (${cleared.length}):`);
   for (const line of cleared.slice(0, 200)) console.log(`  ${line}`);
+  for (const [k, lines] of [...rungSamples.entries()].sort()) {
+    console.log(`${TOOL}: stored last_attempt samples for ${k} (${lines.length}):`);
+    for (const line of lines) console.log(`  ${line}`);
+  }
   console.log(`${TOOL}: nothing was written.`);
 }
 
