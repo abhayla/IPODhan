@@ -154,6 +154,10 @@ export function extractTextFromAnchor(html: string): string {
  * Returns undefined for missing/invalid dates to ensure proper database handling
  */
 export function parseChittorgarhDate(displayDate: string, isoDate?: string): string | undefined {
+  // A blank display cell with a time-of-day in the ISO field is Chittorgarh's placeholder for "date not announced":
+  // the value is made from the clock at read time (Transline Technologies, 16 Dec 2026: 2027-03-26T12:42:50Z on one
+  // read, 12:49:21Z on the next), not a date anyone stated. Real dates are midnight. Never store it (blank beats a guess).
+  if (isPlaceholderIsoDate(displayDate, isoDate)) return undefined;
   // Prefer ISO date from metadata (already in correct format)
   if (isoDate) {
     return isoDate.split('T')[0]; // "2025-10-07T00:00:00.000Z" → "2025-10-07"
@@ -179,6 +183,24 @@ export function parseChittorgarhDate(displayDate: string, isoDate?: string): str
     return `${y}-${m}-${d}`;
   } catch {
     return undefined;
+  }
+}
+
+/** True when the display cell is blank and the ISO field carries a non-midnight time (a clock-made placeholder). */
+export function isPlaceholderIsoDate(displayDate: string | undefined, isoDate: string | undefined): boolean {
+  if (!isoDate || (displayDate ?? '').trim() !== '') return false;
+  const time = /T(\d{2}:\d{2}:\d{2})/.exec(isoDate);
+  return !!time && time[1] !== '00:00:00';
+}
+
+/**
+ * One place for every reader of report 82 (list scrape, fills, timetable catch-up, link plan): a placeholder open or
+ * close date becomes an empty string, so no caller can store or compare a date nobody stated.
+ */
+export function blankPlaceholderDates(records: ChittorgarhAPIRecord[] | undefined): void {
+  for (const r of records ?? []) {
+    if (isPlaceholderIsoDate(r['Opening Date'], r['~Issue_Open_Date'])) r['~Issue_Open_Date'] = '';
+    if (isPlaceholderIsoDate(r['Closing Date'], r['~IssueCloseDate'])) r['~IssueCloseDate'] = '';
   }
 }
 
@@ -378,6 +400,7 @@ export async function fetchChittorgarhAPI(
   }
 
   const data = await response.json() as ChittorgarhAPIResponse;
+  blankPlaceholderDates(data.reportTableData);
 
   logger.debug(
     {

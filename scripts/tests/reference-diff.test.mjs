@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -334,4 +334,12 @@ test('issue price outside the stored band is named per slug (Runwal cap 302 unde
   ]);
   assert.deepEqual(rows.map((r) => r.slug), ['runwal-enterprises-ltd', 'global-ocean-logistics-inda-ltd']);
   assert.equal(rows[0].check, 'issue_price_outside_band');
+});
+
+test('Transline placeholder open date is not a stated date (16 Dec 2026), a midnight date is', () => {
+  const row = { Company: '<a href="https://www.chittorgarh.com/ipo/transline-technologies-ipo/2575/">Transline Technologies IPO</a>', '~IPO': 'Transline Technologies IPO', 'Opening Date': '', 'Closing Date': '', '~Issue_Open_Date': '2027-03-26T12:42:50.000Z', '~IssueCloseDate': '' };
+  const p = parseReport82Row(row);
+  assert.equal(p.openDate, null);
+  assert.equal(statedIsoDate('22-Dec-2026', '2026-12-22T00:00:00.000Z'), '2026-12-22');
+  assert.equal(statedIsoDate('', '2025-12-04T00:00:00.000Z'), '2025-12-04');
 });

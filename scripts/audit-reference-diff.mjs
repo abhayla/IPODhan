@@ -113,7 +113,12 @@ async function main() {
   const refRaw = [...seen.values()];
   if (refRaw.length === 0) throw new Error('report 82 returned no rows: the reference is unreadable, not empty');
   // In scope: opened on or after the cutoff, or not opened yet.
-  const refs = refRaw.map(parseReport82Row).filter((r) => !r.openDate || r.openDate >= cutoff);
+  const parsedRefs = refRaw.map(parseReport82Row).filter((r) => !r.openDate || r.openDate >= cutoff);
+  // An IPO announced with no open date has nothing to show and cannot be identified (OD-35: a row is told apart by its
+  // open date; the scraper skips it). It is named here, never counted as missing, until a date is printed.
+  const undated = parsedRefs.filter((r) => !r.openDate);
+  const refs = parsedRefs.filter((r) => r.openDate);
+  console.log(`Announced with no open date yet (${undated.length}, not expected on site): ${undated.map((r) => r.name).join('; ') || 'none'}`);
 
   const siteRows = await fetchSiteList(base);
   const index = indexSiteRows(siteRows);
