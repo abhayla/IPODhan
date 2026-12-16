@@ -31,6 +31,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
 9. Post-deploy proofs (audit:prod, audit:data, audit:substance, reference comparison) and repair follow-ups listed with owners.
+10. Timing (OD-200): read `gh api "repos/abhayla/IPODhan/activity?activity_type=branch_creation&per_page=30"`. If a `release/prod-*` branch already points at the candidate sha, or the planned cut is less than 2 h after this review's IST time, and the row has no `HOTFIX:` claim, the verdict is `BLOCK: cut before S1 <cut time IST>`. A train cut at 07:00 or 17:00 IST needs this review started by 05:00 or 15:00 IST.
 
 ## Output
 ```
