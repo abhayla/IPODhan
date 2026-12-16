@@ -1,0 +1,128 @@
+/**
+ * Typo-twin plan (E-typo-twin, OD-233): two visible rows that are one IPO under a misspelt name and share no
+ * CIN or ISIN, so the identity-twin plan (OD-209) never groups them. Pure decision; the daily duplicate sweep
+ * (live path) and any repair call it, and `applyTwinPairs` applies its MERGE verdicts through the same gate.
+ *
+ * Truth table, per candidate pair (same segment and offering type, close dates within one day, equal listing
+ * dates or both blank, folded names at least 0.9 similar: the same predicate as the nightly check d_typo_twin_pair):
+ *  A. a row that is WITHDRAWN, POSTPONED, DELISTED, hidden or scraper-locked: NOT_TWINS (OD-71, OD-116).
+ *  B. exactly one row carries an exchange identity (ISIN, NSE symbol or BSE scrip code): it survives.
+ *     Both or neither: HOLD, named, never guessed (OD-233).
+ *  C. the dropped row's child data was not read, or it holds some: HOLD (OD-209 e).
+ *  D. otherwise MERGE. The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
+ */
+import { createHash } from 'node:crypto';
+import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
+import type { TwinPair, TwinPlan, TwinRow } from './identity-twin-plan.js';
+
+export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
+const ENDED = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
+
+export interface TypoTwinRow extends TwinRow {
+  symbol?: string | null;
+  bseScripCode?: string | null;
+  closeDate?: string | Date | null;
+  listingDate?: string | Date | null;
+}
+
+export function foldTypoName(name: string | null | undefined): string {
+  return String(name ?? '')
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\b(limited|ltd|private|pvt|the)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+
+export function nameSimilarity(a: string | null | undefined, b: string | null | undefined): number {
+  const fa = foldTypoName(a);
+  const fb = foldTypoName(b);
+  if (!fa || !fb) return 0;
+  return 1 - editDistance(fa, fb) / Math.max(fa.length, fb.length);
+}
+
+function dayGap(x: unknown, y: unknown): number | null {
+  const a = isoDay(x);
+  const b = isoDay(y);
+  if (!a || !b) return null;
+  return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+}
+
+export function hasExchangeIdentity(r: TypoTwinRow): boolean {
+  return Boolean(r.isin?.trim() || r.symbol?.trim() || r.bseScripCode?.trim());
+}
+
+function isCandidate(a: TypoTwinRow, b: TypoTwinRow): boolean {
+  if ((a.segment ?? null) !== (b.segment ?? null) || (a.offeringType ?? null) !== (b.offeringType ?? null)) return false;
+  const closeGap = dayGap(a.closeDate, b.closeDate);
+  if (closeGap === null || closeGap > 1) return false;
+  const listGap = dayGap(a.listingDate, b.listingDate);
+  if (listGap !== null && listGap > 0) return false;
+  if ((isoDay(a.listingDate) === null) !== (isoDay(b.listingDate) === null)) return false;
+  return nameSimilarity(a.companyName, b.companyName) >= TYPO_TWIN_MIN_SIMILARITY;
+}
+
+function problem(r: TypoTwinRow): string | null {
+  if (ENDED.has(r.status)) return `${r.slug} is ${r.status} (OD-71)`;
+  if (r.writeBlocked) return `${r.slug} is hidden or scraper-locked (OD-116)`;
+  return null;
+}
+
+export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, number> | null = null): TwinPlan {
+  const pairs: TwinPair[] = [];
+  const used = new Set<string>();
+  const sorted = [...rows].sort((x, y) => x.id.localeCompare(y.id));
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const a = sorted[i];
+      const b = sorted[j];
+      if (used.has(a.id) || used.has(b.id) || !isCandidate(a, b)) continue;
+      const key = `typo:${foldTypoName(a.companyName)}~${foldTypoName(b.companyName)}`;
+      const bad = problem(a) ?? problem(b);
+      const ea = hasExchangeIdentity(a);
+      const eb = hasExchangeIdentity(b);
+      let keep = a;
+      let drop = b;
+      let verdict: TwinPair['verdict'] = 'MERGE';
+      let reason = 'typo twin: one exchange identity, close within a day, same listing date; exchange dates win (OD-233)';
+      if (bad) {
+        verdict = 'NOT_TWINS';
+        reason = bad;
+      } else if (ea === eb) {
+        verdict = 'HOLD';
+        reason = ea
+          ? `both ${a.slug} and ${b.slug} carry an exchange identity, so no row can be named the survivor (OD-233)`
+          : `neither ${a.slug} nor ${b.slug} carries an exchange identity, so no row can be named the survivor (OD-233)`;
+      } else {
+        if (eb) [keep, drop] = [b, a];
+        if (childValue === null || !childValue.has(drop.id)) {
+          verdict = 'HOLD';
+          reason = `child data of ${drop.slug} was not read, so nothing is merged (OD-209)`;
+        } else if ((childValue.get(drop.id) ?? 0) > 0) {
+          verdict = 'HOLD';
+          reason = `${drop.slug} holds ${childValue.get(drop.id)} child row(s) (subscriptions); a merge would take them off the page (OD-209)`;
+        }
+      }
+      used.add(a.id);
+      used.add(b.id);
+      pairs.push({ keepId: keep.id, keepSlug: keep.slug, dropId: drop.id, dropSlug: drop.slug, key, verdict, reason });
+    }
+  }
+  pairs.sort((x, y) => x.dropId.localeCompare(y.dropId));
+  const digest = createHash('sha256').update(pairs.map((p) => `${p.keepId}>${p.dropId}:${p.verdict}`).join('|')).digest('hex').slice(0, 12);
+  return { pairs, digest };
+}
