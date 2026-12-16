@@ -5,7 +5,7 @@
   "failThreshold": "Any watched workflow whose newest completed run on main (success or failure, any trigger) is older than 26 h, or has none, is one STALE line naming the workflow; an unreadable run list is UNKNOWN, never fresh. First reading 16 Dec 2026 11:20 IST: see the first run of scheduled-staleness.yml on main; with completed runs counted the three nightlies read FRESH (their 16 Dec 07:40 IST dispatches failed with their own verdict) and mutation-guard-sweep FRESH.",
   "severity": "P1",
   "unverifiableWhen": "The GitHub run list of a workflow cannot be read: UNKNOWN for that workflow.",
-  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: scripts/ops/scheduled-staleness.mjs run by .github/workflows/scheduled-staleness.yml every 3 h, after each reference-diff-guard run and by hand; red run = stale (no completed run in the limit). Only runs on branch main count (a success on a claude/ branch is not fresh). Consumer: the morning red-team reads the latest run (signal-ownership R3); brief line owed on row E-nightly-staleness. No record() call in the floor script, so it stays in notCoveredByThisManifest.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: scripts/ops/scheduled-staleness.mjs run by .github/workflows/scheduled-staleness.yml every 3 h, after each reference-diff-guard run and by hand; red run = stale (no completed run in the limit). Only runs on branch main count (a success on a claude/ branch is not fresh). Consumer: the morning red-team reads the latest run (signal-ownership R3); red-team brief item 14. No record() call in the floor script, so it stays in notCoveredByThisManifest.",
   "owner": "tracker row E-nightly-staleness",
   "section": "notCoveredByThisManifest"
 }

@@ -5,6 +5,6 @@
   "first_seen": "2026-12-16 (floor-reading cron fired 17 h late, bse-reference-read 19 h late)",
   "fix_prs": "scheduled-staleness.mjs plus scheduled-staleness.yml",
   "detection_check": "`scheduled_workflow_stale` (`scripts/ops/scheduled-staleness.mjs`)",
-  "status": "detected, consumer owed (red-team brief line)",
+  "status": "guarded",
   "spec_ref": []
 }

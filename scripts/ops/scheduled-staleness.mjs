@@ -65,6 +65,7 @@ async function main() {
   const token = process.env.GITHUB_TOKEN;
   if (!repo || !token) { console.error('usage: GITHUB_TOKEN=... scheduled-staleness.mjs --repo owner/name'); process.exit(2); }
   const now = arg('--now') ? new Date(arg('--now')) : new Date();
+  if (!Number.isFinite(now.getTime())) { console.error('--now must be an ISO instant'); process.exit(2); }
   const fetchRuns = async (file) => {
     const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?branch=${BRANCH}&per_page=50`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },

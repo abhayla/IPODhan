@@ -6,15 +6,15 @@ import { judgeWorkflow, checkAll, formatLine, WATCHED } from '../ops/scheduled-s
 const NOW = new Date('2026-12-16T06:00:00Z');
 const hAgo = (h) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
 
-test('a success inside the limit is FRESH, whatever started it', () => {
+test('a completed run inside the limit is FRESH, whatever started it', () => {
   const j = judgeWorkflow([{ conclusion: 'success', created_at: hAgo(3), event: 'workflow_dispatch' }], NOW, 26);
   assert.equal(j.status, 'FRESH');
 });
-test('the newest success decides, not list order', () => {
+test('the newest completed run decides, not list order', () => {
   const j = judgeWorkflow([{ conclusion: 'success', created_at: hAgo(40) }, { conclusion: 'success', created_at: hAgo(5) }], NOW, 26);
   assert.equal(j.status, 'FRESH');
 });
-test('a success older than the limit is STALE (the 17 h late nightly of 15 Dec is still inside 26 h; 30 h is not)', () => {
+test('a completed run older than the limit is STALE (the 17 h late nightly of 15 Dec is still inside 26 h; 30 h is not)', () => {
   assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(30) }], NOW, 26).status, 'STALE');
   assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(26) }], NOW, 26).status, 'FRESH');
 });
