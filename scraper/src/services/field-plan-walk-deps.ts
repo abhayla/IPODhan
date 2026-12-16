@@ -70,6 +70,7 @@ import type { FieldFetcher, FieldPlanWalkDeps, FieldPlanWalkOrchestrator } from 
 import { fieldPlanWriterCapability } from './field-plan-walk.js';
 import { findSupersessorForReopenedRow } from './plan-supersession.js';
 import type { Witness } from './witness-verdict.js';
+import { carryNotListedWitnesses } from './listing-existence-witness.js';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { createHash } from 'node:crypto';
@@ -154,16 +155,22 @@ export function buildFieldPlanWalkWitnessVerdictWriter(
   verdict: string;
 }) => Promise<unknown> {
   const fieldSources = new FieldSourcesRepository(db, redis);
-  return (input) =>
-    fieldSources.trackFieldUpdate({
+  return async (input) => {
+    let witnesses: Witness[] = input.witnesses;
+    if (input.tableName === 'ipos' && input.fieldName === 'listingDate') {
+      const existing = await fieldSources.readWitnesses(input.ipoId, input.tableName, input.fieldName, input.rowKey);
+      witnesses = carryNotListedWitnesses(existing, witnesses) as Witness[];
+    }
+    return fieldSources.trackFieldUpdate({
       ipoId: input.ipoId,
       tableName: input.tableName,
       rowKey: input.rowKey,
       fieldName: input.fieldName,
       source: input.source as never,
-      witnesses: input.witnesses,
+      witnesses,
       verdict: input.verdict,
     });
+  };
 }
 
 /** `${tableName}.${fieldName}` -> the manifest entry, built once and reused by every lookup below. */
@@ -478,7 +485,13 @@ export function buildFieldPlanWalkHoldDeps(
         tableName: input.tableName,
         rowKey: input.rowKey,
         fieldName: input.fieldName,
-        merge: input.merge,
+        merge:
+          input.tableName === 'ipos' && input.fieldName === 'listingDate'
+            ? (existing) => {
+                const next = input.merge(existing);
+                return next === null ? next : { ...next, witnesses: carryNotListedWitnesses(existing, next.witnesses) as Witness[] };
+              }
+            : input.merge,
       }),
     // §9.2 item 9 (a newer document disagreeing becomes a queue suggestion) and OD-106/OD-141 (the
     // top-ranked stating exchange's newer value replaces the admin value) share the held-field seam.

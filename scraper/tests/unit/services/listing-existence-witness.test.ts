@@ -34,3 +34,23 @@ describe('mergeExistenceWitnesses (OD-234 answer states)', () => {
     expect(hasListingEvidence({ ...facts, listingDateWitnesses: mergeExistenceWitnesses(w, 'FOUND_ON_EXCHANGE', NOW) })).toBe(true);
   });
 });
+
+import { carryNotListedWitnesses } from '../../../src/services/listing-existence-witness.js';
+import { bseListIsUp, MIN_BSE_ROWS } from '../../../src/services/listing-existence-match.js';
+
+describe('review B2/B3 of PR 1858', () => {
+  const nl = (source: string) => ({ source, value: null, outcome: 'NOT_LISTED', at: '2026-12-16T10:00:00.000Z' });
+  it('a walk snapshot keeps the stored NOT_LISTED witnesses', () => {
+    const out = carryNotListedWitnesses([{ source: 'CHITTORGARH', value: '2026-11-01' }, nl('NSE'), nl('BSE')], [{ source: 'CHITTORGARH', value: '2026-11-02' }]);
+    expect(out).toEqual([{ source: 'CHITTORGARH', value: '2026-11-02' }, nl('NSE'), nl('BSE')]);
+  });
+  it('no stored NOT_LISTED witness leaves the snapshot unchanged', () => {
+    const inc = [{ source: 'BSE', value: '2026-11-02' }];
+    expect(carryNotListedWitnesses([{ source: 'CHITTORGARH', value: 'x' }], inc)).toBe(inc);
+    expect(carryNotListedWitnesses(null, inc)).toBe(inc);
+  });
+  it('a truncated BSE list is not up', () => {
+    expect(bseListIsUp(new Array(MIN_BSE_ROWS - 1).fill({}) as never)).toBe(false);
+    expect(bseListIsUp(new Array(MIN_BSE_ROWS).fill({}) as never)).toBe(true);
+  });
+});

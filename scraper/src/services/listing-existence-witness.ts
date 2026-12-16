@@ -25,3 +25,15 @@ export function mergeExistenceWitnesses(existing: unknown, verdict: ListingExist
   if (verdict === 'FOUND_ON_EXCHANGE') return others.length === list.length ? null : others;
   return null;
 }
+
+/**
+ * B3 (review of PR 1858): the field-plan walk stores a fresh witness snapshot on the listing date row and would drop the
+ * existence answers between two daily reads. Every walk write on ipos.listingDate keeps the stored NOT_LISTED witnesses
+ * (a source the walk itself answered for is not overridden). The ladder ages them out after 7 days, the daily job renews
+ * or removes them.
+ */
+export function carryNotListedWitnesses(existing: unknown, incoming: unknown[]): unknown[] {
+  const kept = (Array.isArray(existing) ? existing : []).filter(isNotListed);
+  if (kept.length === 0) return incoming;
+  return [...incoming.filter((w) => !isNotListed(w)), ...kept];
+}

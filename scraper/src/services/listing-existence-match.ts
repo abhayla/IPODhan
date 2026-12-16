@@ -10,6 +10,8 @@ import type { ExchangeHit } from './listing-existence-verdict.js';
 
 /** A board under this many rows counts as unavailable (a half-loaded list must never say "not found"). */
 export const MIN_NSE_ROWS_PER_BOARD = 50;
+/** The BSE scrip master holds thousands of active equity scrips; a list under this is truncated and counts as unavailable. */
+export const MIN_BSE_ROWS = 1000;
 
 export interface ExistenceCandidate {
   slug: string; company_name: string; symbol: string | null; isin: string | null; bse_scrip_code: string | null;
@@ -53,6 +55,10 @@ export function buildNseIndex(rows: NseMasterRow[]): NseIndex {
 
 export function buildBseIndex(rows: BseScripRow[]): BseIndex {
   return { isin: byKey(rows, (r) => r.isin), code: byKey(rows, (r) => r.scripCode), name: byKey(rows, (r) => normalizeCompanyName(r.name)) };
+}
+
+export function bseListIsUp(rows: BseScripRow[]): boolean {
+  return rows.length >= MIN_BSE_ROWS;
 }
 
 export function nseListIsUp(rows: NseMasterRow[]): boolean {

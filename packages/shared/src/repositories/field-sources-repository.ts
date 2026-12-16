@@ -599,6 +599,16 @@ export class FieldSourcesRepository extends BaseRepository {
     return { updated };
   }
 
+  /** The row's stored witnesses, read straight from the table (never from the cache). null when no row. */
+  async readWitnesses(ipoId: string, tableName: string, fieldName: string, rowKey: string = ''): Promise<unknown | null> {
+    const rows = await this.db
+      .select({ witnesses: fieldSources.witnesses })
+      .from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, tableName), eq(fieldSources.rowKey, rowKey), eq(fieldSources.fieldName, fieldName)))
+      .limit(1);
+    return rows.length === 0 ? null : (rows[0].witnesses ?? null);
+  }
+
   /**
    * Invalidate caches related to field sources
    */

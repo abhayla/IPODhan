@@ -13,7 +13,7 @@ import { configureUtcTimestampParsing } from '@ipodhan/shared';
 import { createUtcPool } from '../../scripts/lib/pg-utc.mjs';
 import { fetchNseEquityMasters, type NseMasterRow } from '../src/scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../src/scrapers/bse-scrip-master.js';
-import { MIN_NSE_ROWS_PER_BOARD, nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, isAmbiguous, type ExistenceCandidate as Candidate } from '../src/services/listing-existence-match.js';
+import { MIN_NSE_ROWS_PER_BOARD, nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, bseListIsUp, isAmbiguous, type ExistenceCandidate as Candidate } from '../src/services/listing-existence-match.js';
 import { hitConflict, listingExistenceVerdict, type ExchangeHit } from '../src/services/listing-existence-verdict.js';
 
 configureUtcTimestampParsing();
@@ -52,7 +52,7 @@ async function main(): Promise<number> {
   let bseRows: BseScripRow[] = [];
   let bseStatus = 'ok';
   try { bseRows = (await fetchBseScripMaster()).rows; } catch (e) { bseStatus = `UNAVAILABLE ${describeError(e)}`; }
-  const bseUp = bseStatus === 'ok';
+  const bseUp = bseStatus === 'ok' && bseListIsUp(bseRows);
   console.log(`NSE masters: rows=${JSON.stringify(nseBoards)} up=${nseUp} (a board under ${MIN_NSE_ROWS_PER_BOARD} rows counts as unavailable)`);
   console.log(`BSE master: rows=${bseRows.length} status=${bseStatus}`);
 

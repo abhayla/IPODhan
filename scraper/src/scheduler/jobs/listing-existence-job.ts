@@ -1,7 +1,7 @@
 /**
  * Daily listing-existence witness job (OD-234, row E-listed-no-exchange-evidence).
  *
- * For every LISTED IPO that rests on the 30-day rule alone (no listing price, no exchange-stated listing date; the
+ * For every LISTED IPO (and every CLOSED one whose listing date is about to age past 30 days, so the witness exists before the ladder promotes it) that rests on the 30-day rule alone (no listing price, no exchange-stated listing date; the
  * same predicate as floor check d_listed_by_aged_rule_only) it asks the NSE and BSE security masters whether the issue is
  * listed, with the same matching as scraper/scripts/read-listing-existence.ts (services/listing-existence-match.ts), and
  * records the answer as a witness on the listing date's field_sources row. Writes witnesses only (updateWitnessesOnly:
@@ -16,7 +16,7 @@ import { fetchNseEquityMasters } from '../../scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../../scrapers/bse-scrip-master.js';
 import { listingExistenceVerdict } from '../../services/listing-existence-verdict.js';
 import { mergeExistenceWitnesses } from '../../services/listing-existence-witness.js';
-import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, isAmbiguous, type ExistenceCandidate } from '../../services/listing-existence-match.js';
+import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, bseListIsUp, isAmbiguous, type ExistenceCandidate } from '../../services/listing-existence-match.js';
 
 /** Same predicate as scripts/audit-detection-floor.mjs checkD_listedByAgedRuleOnly and scraper/scripts/read-listing-existence.ts. */
 const candidatesSql = () => sql`
@@ -25,7 +25,8 @@ const candidatesSql = () => sql`
          to_char(i.listing_date, 'YYYY-MM-DD') AS listing_date, fs.source::text AS listing_date_source
     FROM ipos i
     LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
-   WHERE i.status = 'LISTED' AND i.hidden_at IS NULL AND i.offering_type = 'IPO'
+   WHERE i.hidden_at IS NULL AND i.offering_type = 'IPO'
+     AND (i.status = 'LISTED' OR (i.status = 'CLOSED' AND i.listing_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date - 20))
      AND NOT (COALESCE(i.listing_price_historical, 0) > 0
               OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0))
      AND COALESCE(fs.source::text, '') NOT IN ('NSE', 'BSE')
@@ -49,9 +50,10 @@ export async function runListingExistenceJob(opts: { fieldSources?: Pick<FieldSo
   let bseRows: BseScripRow[] = [];
   try {
     bseRows = (await fetchBseScripMaster()).rows;
-    result.bseUp = bseRows.length > 0;
+    result.bseUp = bseListIsUp(bseRows);
   } catch (e) {
-    logger.warn({ err: e instanceof Error ? e.message : String(e) }, '[listing-existence] BSE master unavailable, nothing is written');
+    const cause = (e as { cause?: { message?: string; code?: string } } | null)?.cause;
+    logger.warn({ err: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code }, '[listing-existence] BSE master unavailable, nothing is written');
   }
   result.nseUp = nseListIsUp(nse.rows);
   const nseIdx = buildNseIndex(nse.rows);
