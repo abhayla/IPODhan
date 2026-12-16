@@ -19,19 +19,23 @@ export const WATCHED = [
  * Returns { status: 'FRESH'|'STALE'|'UNKNOWN', ageHours, lastSuccess, event }.
  * runs === null means the run list could not be read: UNKNOWN, never FRESH (a failed read concludes nothing).
  */
-export function judgeWorkflow(runs, now, maxAgeHours) {
-  if (!Array.isArray(runs)) return { status: 'UNKNOWN', ageHours: null, lastSuccess: null, event: null };
+export function judgeWorkflow(runs, now, maxAgeHours, cause = null) {
+  if (!Array.isArray(runs)) return { status: 'UNKNOWN', ageHours: null, lastSuccess: null, event: null, cause };
+  const newest = runs.filter((r) => r && Number.isFinite(Date.parse(r.created_at)))
+    .reduce((a, b) => (a && Date.parse(a.created_at) >= Date.parse(b.created_at) ? a : b), null);
+  const newestAny = newest ? { at: newest.created_at, event: newest.event ?? null, conclusion: newest.conclusion ?? newest.status ?? null, id: newest.id ?? null } : null;
   const ok = runs.filter((r) => r && r.conclusion === 'success' && Number.isFinite(Date.parse(r.created_at)));
-  if (ok.length === 0) return { status: 'STALE', ageHours: null, lastSuccess: null, event: null };
+  if (ok.length === 0) return { status: 'STALE', ageHours: null, lastSuccess: null, event: null, newestAny };
   const latest = ok.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a));
   const ageHours = (now.getTime() - Date.parse(latest.created_at)) / 3_600_000;
-  return { status: ageHours > maxAgeHours ? 'STALE' : 'FRESH', ageHours, lastSuccess: latest.created_at, event: latest.event ?? null };
+  return { status: ageHours > maxAgeHours ? 'STALE' : 'FRESH', ageHours, lastSuccess: latest.created_at, event: latest.event ?? null, newestAny };
 }
 
 export function formatLine(file, maxAgeHours, j) {
-  if (j.status === 'UNKNOWN') return `UNKNOWN ${file}: the run list could not be read; nothing concluded`;
-  if (j.lastSuccess === null) return `STALE ${file}: no successful run in the list (limit ${maxAgeHours} h)`;
-  return `${j.status} ${file}: last success ${j.lastSuccess} (${j.event}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h`;
+  if (j.status === 'UNKNOWN') return `UNKNOWN ${file}: the run list could not be read (${j.cause ?? 'no cause given'}); nothing concluded`;
+  const n = j.newestAny ? `; newest run of any outcome: ${j.newestAny.at} ${j.newestAny.event} ${j.newestAny.conclusion} id ${j.newestAny.id}` : '; no run on record';
+  if (j.lastSuccess === null) return `STALE ${file}: no successful run on record (limit ${maxAgeHours} h)${n}`;
+  return `${j.status} ${file}: last success ${j.lastSuccess} (${j.event}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h${j.status === 'STALE' ? n : ''}`;
 }
 
 export async function checkAll({ fetchRuns, now = new Date(), watched = WATCHED }) {
@@ -39,8 +43,9 @@ export async function checkAll({ fetchRuns, now = new Date(), watched = WATCHED 
   let bad = 0;
   for (const w of watched) {
     let runs = null;
-    try { runs = await fetchRuns(w.file); } catch { runs = null; }
-    const j = judgeWorkflow(runs, now, w.maxAgeHours);
+    let cause = null;
+    try { runs = await fetchRuns(w.file); } catch (e) { cause = `${e?.message ?? e}${e?.cause?.code ? ` ${e.cause.code}` : ''}`; }
+    const j = judgeWorkflow(runs, now, w.maxAgeHours, cause);
     if (j.status !== 'FRESH') bad++;
     lines.push(formatLine(w.file, w.maxAgeHours, j));
   }
@@ -55,7 +60,7 @@ async function main() {
   if (!repo || !token) { console.error('usage: GITHUB_TOKEN=... scheduled-staleness.mjs --repo owner/name'); process.exit(2); }
   const now = arg('--now') ? new Date(arg('--now')) : new Date();
   const fetchRuns = async (file) => {
-    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?status=success&per_page=30`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=50`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
