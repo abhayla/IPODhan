@@ -310,3 +310,44 @@ describe('OD-218: an exchange-owned end the page disputes is put back to the own
     expect(dec(input({ min: own(100), max: own(100, { source: 'CHITTORGARH' }), page: { kind: 'BAND', min: 100, max: 105 }, listPrice: 105 })).verdict).toBe('WRITE');
   });
 });
+
+describe('OD-225: an impossible pair (cap below the final issue price) when no exchange request can be made (Runwal 302 vs 305)', () => {
+  const nse = (stored: number, over: Partial<PriceFieldInput> = {}): PriceFieldInput => ({ stored, source: 'NSE', lineage: null, held: false, witnesses: null, ...over });
+  const runwal = (maxOver: Partial<PriceFieldInput> = {}, listPrice = 305): PriceBandInput => input({
+    listPrice, min: { ...nse(290), source: 'BSE' }, max: nse(302, maxOver), page: { kind: 'BAND', min: 290, max: 305 },
+  });
+  const noKey = (cause: string): ExchangeAnswer => ({ status: 'unavailable', cause, noKey: true });
+  const dec = (i: PriceBandInput) => decidePriceBandCatchUp(i).find((d) => d.field === 'priceRangeMax')!;
+
+  it.each([
+    'no ACTIVE NSE_ISSUE key',
+    '2 ACTIVE NSE keys',
+    'NSE key ABC|IPO is not a mainboard (EQ or EQUITY) or SME issue',
+  ])('no request made (%s) and cap 302 under price 305 -> WRITE 305 flagged impossiblePair', (cause) => {
+    expect(dec(runwal({ exchange: noKey(cause) }))).toMatchObject({ verdict: 'WRITE', reference: 305, impossiblePair: true });
+  });
+  it('a failed, capped or unwired read (no noKey) stays KEEP_EXCHANGE: unknown, nothing concluded', () => {
+    for (const cause of ['fetch failed', 'exchange read cap reached this run', 'exchange reads stopped after repeated failures', 'no exchange reader wired']) {
+      expect(dec(runwal({ exchange: { status: 'unavailable', cause } })).verdict).toBe('KEEP_EXCHANGE');
+    }
+  });
+  it('the list price is not the page cap -> not an impossible pair, KEEP_EXCHANGE', () => {
+    expect(dec(runwal({ exchange: noKey('no ACTIVE NSE_ISSUE key') }, 303)).verdict).toBe('KEEP_EXCHANGE');
+  });
+  it('stored cap not below the price -> unchanged path (no impossiblePair)', () => {
+    const d = dec(input({ listPrice: 305, min: nse(290), max: nse(305), page: { kind: 'BAND', min: 290, max: 305 } }));
+    expect(d.verdict).toBe('NOT_A_CANDIDATE');
+  });
+  it('a credible witness of a third figure keeps the end before anything', () => {
+    const d = dec(runwal({ exchange: noKey('no ACTIVE NSE_ISSUE key'), witnesses: [{ source: 'DOC', value: 304, at: '2026-10-04T00:00:00Z' }] }));
+    expect(d.verdict).toBe('KEEP_CREDIBLE_WITNESS');
+  });
+  it('an ADMIN-owned cap and a held cap are kept', () => {
+    expect(dec(runwal({ source: 'ADMIN', exchange: noKey('x') })).verdict).toBe('KEEP_ADMIN');
+    expect(dec(runwal({ held: true, exchange: noKey('x') })).verdict).toBe('KEEP_HELD');
+  });
+  it('only the cap is judged: a floor end is untouched', () => {
+    const floor = decidePriceBandCatchUp(runwal({ exchange: noKey('x') })).find((d) => d.field === 'priceRangeMin')!;
+    expect(floor.verdict).toBe('NOOP_SAME');
+  });
+});

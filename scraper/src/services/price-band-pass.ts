@@ -141,7 +141,7 @@ async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned:
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp
       const lineage = exchange
         ? { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-218', method: 'EXCHANGE_RECHECK', exchange, pageId, readAt, replacedSource, replacedValue: before, pageStates: page, exchangeStates: reads?.[exchange] ?? null } // app-clock-ok: readAt is a lineage note, not an ordering timestamp
-        : { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) }; // app-clock-ok: readAt is a lineage note, not an ordering timestamp
+        : { tool: PRICE_BAND_CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}), ...(w.impossiblePair ? { rule: 'OD-225', replacedValue: before, listPrice } : {}) }; // app-clock-ok: readAt is a lineage note, not an ordering timestamp
       const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', fieldName: w.field, source: exchange ?? 'CHITTORGARH', confidence: exchange ? BASE_SOURCE_CONFIDENCE[exchange] : DETAIL_CONFIDENCE,
         previousValue: before === null ? null : String(before), incomingValue: String(w.reference), dataLineage: lineage, updatedBy: deps.caller,

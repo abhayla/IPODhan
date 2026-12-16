@@ -102,6 +102,22 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-218 exchange re-check on real Pos
     expect(r.exchangeReads).toBe(order.length - 2);
   });
 
+  it('OD-225: an exchange with no usable key cannot be asked, and the list price sits above the stored cap: the page cap is written with the OD-225 lineage', async () => {
+    const slug = 'od218-nokey';
+    const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, price_range_min, price_range_max, verifier_url)
+      VALUES (${slug}, ${slug}, 'CLOSED'::ipo_status, 'IPO', 290, 302, 'https://www.chittorgarh.com/ipo/x-ipo/958506/') RETURNING id`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence, previous_value, previous_source)
+      VALUES (${rows[0].id}, 'ipos', 'priceRangeMax', 'NSE'::scraper_source, 90, '305', 'BSE')`);
+    const records = [...REPORT, { Company: '<a href="https://www.chittorgarh.com/ipo/x-ipo/958506/">X IPO</a>', 'Issue Price (Rs.)': '305' }];
+    const noKey = { status: 'unavailable', cause: 'no ACTIVE NSE_ISSUE key', noKey: true } as ExchangeBand;
+    const r = await run({ records, readExchange: async (row: { slug: string }) => (row.slug === slug ? noKey : FX[row.slug][3]) });
+    expect(r.writtenSlugs).toContain(slug);
+    expect((await caps())[slug]).toBe(305);
+    const [lin] = await q(sql`SELECT fs.data_lineage AS lin FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = ${slug} AND fs.field_name = 'priceRangeMax'`);
+    expect(lin.lin).toMatchObject({ rule: 'OD-225', replacedValue: 302, listPrice: 305 });
+    await q(sql`DELETE FROM ipos WHERE slug = ${slug}`);
+  });
+
   it('never asks more than the per-run cap of exchanges', async () => {
     asked.length = 0;
     await run({ apply: false });

@@ -78,7 +78,8 @@ export function extractPriceBandFromDetailHtml(html: string): PageBand | null {
 /** OD-218: what the owning exchange states NOW for one band end. `unavailable` = no key, failed, empty, ambiguous or capped read. */
 export type ExchangeAnswer =
   | { status: 'read'; exchange: 'NSE' | 'BSE'; value: number | null }
-  | { status: 'unavailable'; cause: string };
+  /** `noKey`: no request was made (no key, several keys, a non-EQ/SME key, no BSE number); not a failed read (OD-225). */
+  | { status: 'unavailable'; cause: string; noKey?: true };
 
 export interface PriceFieldInput {
   /** Absent until the pass has asked the owning exchange; see `decideField`. */
@@ -111,6 +112,8 @@ export interface PriceDecision {
   reference: number | null;
   /** OD-197: this write restores a book-built band that was stored as one price; the lineage records it. */
   restoresCollapsedBand?: true;
+  /** OD-225: the stored cap was below the final issue price both the list and the page state; no exchange could be asked. */
+  impossiblePair?: true;
   /** OD-218: the written value is the owning exchange's own statement; it is stored with this source, not CHITTORGARH. */
   writeSource?: 'NSE' | 'BSE';
   /** E-band-xchg-3: the credible witness a KEEP_CREDIBLE_WITNESS was kept for, so the review line can name it. */
@@ -175,7 +178,7 @@ function decideCollapsedField(field: PriceField, f: PriceFieldInput, ref: number
  * an exchange owns. Only that exchange's own current statement may change it; Chittorgarh only triggers the question.
  * A credible witness of another figure (a document, the other exchange) is checked first: nothing is written over it.
  */
-function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number, owner: 'NSE' | 'BSE'): PriceDecision {
+function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number, owner: 'NSE' | 'BSE', listPrice: number | null = null): PriceDecision {
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
   // The owning exchange's own earlier statement of the stored figure is the very answer being re-asked, so it never
   // blocks the question (the walk records every ranked answer as a witness); any other credible source of a third figure does.
@@ -183,7 +186,14 @@ function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number,
   if (other) return { ...say('KEEP_CREDIBLE_WITNESS', `${other.source} has stated ${String(other.value)} for this field; left for review`), witness: { source: other.source, value: other.value } };
   const x = f.exchange;
   if (!x) return say('EXCHANGE_RECHECK', `${owner} owns this end and the page states another figure; ${owner} is asked again`);
-  if (x.status === 'unavailable') return say('KEEP_EXCHANGE', `${owner} stated this price; its current statement could not be read (${x.cause})`);
+  if (x.status === 'unavailable') {
+    // OD-225: a cap below the final issue price the list and the page both print is impossible, whoever wrote it. Only when no
+    // request was made at all (noKey) can the exchange not be asked; a failed or capped read stays unknown (OD-145, OD-218).
+    if (x.noKey && field === 'priceRangeMax' && f.stored !== null && f.stored < ref && listPrice === ref) {
+      return { ...say('WRITE', `stored cap ${f.stored} is below the final issue price ${ref} that the list and the page state; ${owner} cannot be asked (${x.cause}) (OD-225)`), impossiblePair: true };
+    }
+    return say('KEEP_EXCHANGE', `${owner} stated this price; its current statement could not be read (${x.cause})`);
+  }
   if (x.exchange !== owner || x.value === null) return say('KEEP_EXCHANGE', `${owner} stated this price; it states nothing now for this end`);
   if (x.value === ref) {
     return { ...say('WRITE', `${owner} now states ${ref}, the figure the page states; the exchange corrects its own earlier figure (OD-218)`), writeSource: owner };
@@ -192,7 +202,7 @@ function decideExchangeOwned(field: PriceField, f: PriceFieldInput, ref: number,
   return say('REVIEW_THREE_FIGURES', `stored ${String(f.stored)}, ${owner} now ${x.value}, page ${ref}; nothing written`);
 }
 
-function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorrect = false): PriceDecision {
+function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorrect = false, listPrice: number | null = null): PriceDecision {
   const say = (verdict: PriceVerdict, reason: string): PriceDecision => ({ field, verdict, reason, reference: ref });
   if (f.stored === ref) return say('NOOP_SAME', 'same price');
   if (f.held) return say('KEEP_HELD', 'locked IPO or admin-held field');
@@ -211,7 +221,7 @@ function decideField(field: PriceField, f: PriceFieldInput, ref: number, recorre
   if (f.source === null) return say('KEEP_UNTRACKED', 'stored price has no provenance row; left for review');
   if (f.source === 'ADMIN') return say('KEEP_ADMIN', 'an admin value is never replaced');
   if (f.source === 'DRHP') return say('KEEP_DOCUMENT', "the IPO's own document stated this price");
-  if (f.source === 'NSE' || f.source === 'BSE') return decideExchangeOwned(field, f, ref, f.source);
+  if (f.source === 'NSE' || f.source === 'BSE') return decideExchangeOwned(field, f, ref, f.source, listPrice);
   const witness = credibleWitness(f.witnesses);
   if (witness) return say('KEEP_CREDIBLE_WITNESS', `${witness} has stated a price for this field; a website does not overrule it`);
   if (f.source === 'CHITTORGARH') return say('WRITE', "Chittorgarh's earlier figure, replaced by the band its own page states");
@@ -256,7 +266,7 @@ export function decidePriceBandCatchUp(input: PriceBandInput): PriceDecision[] {
 
   const out = isCollapsedBookBuiltBand(input, input.page)
     ? [decideCollapsedField('priceRangeMin', input.min, refMin), decideCollapsedField('priceRangeMax', input.max, refMax)]
-    : [decideField('priceRangeMin', input.min, refMin, input.recorrect), decideField('priceRangeMax', input.max, refMax, input.recorrect)];
+    : [decideField('priceRangeMin', input.min, refMin, input.recorrect, input.listPrice), decideField('priceRangeMax', input.max, refMax, input.recorrect, input.listPrice)];
   if (!out.some(isWrite)) return out;
   // The band as it would stand after the writes must itself be a legal band: a kept end beside a
   // written end can otherwise leave floor above cap.
