@@ -7,6 +7,7 @@
  *
  *   npx tsx scripts/read-listing-existence.ts --expect-db ipodhan
  */
+// repair-tool-exempt: 2026-12-16 read-only reading: BEGIN READ ONLY, one constant SELECT, always ROLLBACK, no write path
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { configureUtcTimestampParsing } from '@ipodhan/shared';
 import { createUtcPool } from '../../scripts/lib/pg-utc.mjs';
@@ -127,7 +128,7 @@ async function main(): Promise<number> {
         bse: bHit && { by: bHit.by, name: bHit.name, code: bHit.code, group: bHit.group },
         conflicts, verdict,
         // BSE rows carry no listing date, so a BSE-only FOUND is not date-checked: read it by hand.
-        found_basis: verdict === 'FOUND_ON_EXCHANGE' && !nseConfirmed ? 'bse_only_unconfirmed_date' : undefined,
+        found_basis: verdict === 'FOUND_ON_EXCHANGE' && !nseConfirmed ? 'unconfirmed_date_bse_only_or_nse_date_unparsed' : undefined,
       })}`);
     }
     console.log(`SUMMARY ${JSON.stringify(tally)} nse_up=${nseUp} bse_up=${bseUp} (the exchange lists hold only currently active securities: a suspended, delisted or renamed issue reads NOT_FOUND, so NOT_FOUND is evidence, not proof the issue was cancelled)`);
