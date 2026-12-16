@@ -35,12 +35,12 @@ export const lotSizeAndPriceBand: Guide = {
     {
       heading: 'Price band is not the listing price',
       paragraphs: [
-        'The price band sets the issue price at which shares are allotted. The price at which a share trades after listing is set by the market on the listing day.',
+        'The price band is the range in which bids are accepted. The issue price at which shares are allotted is fixed inside the band after bidding closes. The price at which a share trades after listing is set by the market on the listing day.',
       ],
     },
     {
       heading: 'Check each issue',
-      paragraphs: ['Lot size and price band differ for every issue and can be revised before it opens. The offer document is the record. This page is general education, not investment advice.'],
+      paragraphs: ['Lot size and price band differ for every issue and can be revised by the company, including while bidding is open. The offer document is the record. This page is general education, not investment advice.'],
     },
   ],
   sources: [

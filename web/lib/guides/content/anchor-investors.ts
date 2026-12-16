@@ -12,13 +12,13 @@ export const anchorInvestors: Guide = {
     {
       heading: 'How the anchor book works',
       paragraphs: [
-        'The company and its bankers allot part of the QIB portion to anchor investors at a price in the band, one working day before the issue opens. Up to 60 percent of the QIB portion can go to anchors, and one third of the anchor portion is reserved for domestic mutual funds.',
+        'The company and its bankers allot part of the QIB portion to anchor investors at a price in the band, one working day before the issue opens. Up to 60 percent of the QIB portion can go to anchors. Part of the anchor portion is reserved for domestic institutions: mutual funds, and since the SEBI amendment of late 2025 also insurers and pension funds. The exact split for an issue is in its offer document.',
       ],
     },
     {
       heading: 'Where you see it',
       paragraphs: [
-        'The anchor allocation is published before the issue opens, with the names of the investors and the price. IPODhan shows it on an IPO page when it is available.',
+        'The anchor allocation is published before the issue opens, with the investors and the price. On an IPO page IPODhan shows the anchor bid date, the shares offered, the amount raised and the number of anchors when they are available.',
       ],
     },
     {
@@ -29,7 +29,7 @@ export const anchorInvestors: Guide = {
     },
     {
       heading: 'Check each issue',
-      paragraphs: ['Anchor rules change from time to time, and SEBI has consulted on changes to anchor allocation. Use the offer document of the issue. This page is general education, not investment advice.'],
+      paragraphs: ['Anchor rules change from time to time, most recently in late 2025. Use the offer document of the issue. This page is general education, not investment advice.'],
     },
   ],
   sources: [
