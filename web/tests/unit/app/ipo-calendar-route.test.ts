@@ -41,7 +41,9 @@ describe('GET /ipos/[slug]/calendar.ics', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/calendar');
     const body = await res.text();
-    expect(body.match(/STATUS:CANCELLED/g)).toHaveLength(6);
+    expect(body.match(/STATUS:CANCELLED/g)).toHaveLength(2);
+    expect(body).toContain('DTSTART;VALUE=DATE:20261218');
+    expect(body).toContain('SUMMARY:Withdrawn: Acme Ltd IPO opens');
   });
 
   it('redirects a retired slug to the current feed with a 308', async () => {
@@ -60,10 +62,11 @@ describe('GET /ipos/[slug]/calendar.ics', () => {
     expect((await call('acme-ncd')).status).toBe(404);
   });
 
-  it('keeps live events for a dated IPO', async () => {
+  it('sends only the stored dates for a live IPO', async () => {
     findBySlug.mockResolvedValue(ipo());
     const body = await (await call('acme-ltd')).text();
     expect(body).toContain('DTSTART;VALUE=DATE:20261218');
-    expect(body.match(/STATUS:CANCELLED/g)).toHaveLength(4);
+    expect(body).not.toContain('STATUS:CANCELLED');
+    expect(body.match(/BEGIN:VEVENT/g)).toHaveLength(2);
   });
 });

@@ -1,7 +1,8 @@
 /**
  * Calendar feed for one IPO (RFC 5545), built only from stored dates.
  *
- * A blank date produces no event, never a guess. Events are all-day with a stable UID, so a
+ * A blank date produces no event, never a guess. A withdrawn or delisted IPO keeps its stored dates, marked
+ * cancelled and titled with the state; a feed that would hold no event gets one cancelled placeholder. Events are all-day with a stable UID, so a
  * calendar that re-reads the feed moves an event when its date changes instead of duplicating it.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -61,14 +62,31 @@ export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): I
     listing: [ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
   };
   const today = toDay(now) as string;
+  const stateLabel = terminal ? `${(ipo.status || '').toUpperCase() === 'DELISTED' ? 'Delisted' : 'Withdrawn'}: ` : '';
   const events: IpoCalendarEvent[] = [];
   for (const kind of EVENT_KINDS) {
     const [date, summary, description] = spec[kind];
+    const day = toDay(date);
+    // A blank date sends nothing: leaving an event out of a valid feed already removes it from a subscriber.
+    if (!day) continue;
     const uid = `${ipo.slug}-${kind}@ipodhan.com`;
-    const day = terminal ? null : toDay(date);
-    // A kind with no date is sent as a cancelled event: a subscribed calendar removes its older copy,
-    // and the feed always holds a component (RFC 5545 3.6).
-    events.push(day ? { uid, day, summary, description } : { uid, day: today, summary, description, cancelled: true });
+    events.push(
+      terminal
+        ? { uid, day, summary: `${stateLabel}${summary}`, description: `${stateLabel}this IPO is no longer going ahead. ${description}`, cancelled: true }
+        : { uid, day, summary, description },
+    );
+  }
+  if (events.length === 0) {
+    // RFC 5545 3.6 needs at least one component. The placeholder is cancelled and its title says why, so an
+    // app that ignores STATUS still shows the truth.
+    const reason = terminal ? `${stateLabel}${name} IPO` : `${name} IPO: dates not announced yet`;
+    events.push({
+      uid: `${ipo.slug}-status@ipodhan.com`,
+      day: today,
+      summary: reason,
+      description: terminal ? 'This IPO is no longer going ahead.' : 'No dates have been announced yet; they will appear here when they are.',
+      cancelled: true,
+    });
   }
   return events;
 }
