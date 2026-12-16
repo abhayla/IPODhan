@@ -46,12 +46,17 @@ export function nseDataListValue(
   return null;
 }
 
+const JOINER_AFTER_COMPLETE_FIRM =
+  /,|(?<=\b(?:limited|ltd|pvt|private|llp|inc|corporation|corp|company|co)\.?)\s+(?:and|&)\s+/i;
+
 /**
  * The book running lead managers NSE lists, in order.
  *
  * Returns [] when the field is absent — never a partial guess. Splitting is on
- * commas and on a standalone " and "/" & ", which is how the exchange writes a
- * list of firms; "Private Limited" and other firm suffixes contain neither.
+ * commas and on a standalone " and "/" & " that follows a complete firm name
+ * (one ending in a legal suffix), which is how the exchange writes a list of
+ * firms. An ampersand inside a firm name ("Batlivala & Karani Securities India
+ * Pvt Ltd") is not a separator: the left side has no legal suffix.
  */
 export function parseNseLeadManagers(
   issueInfo: Record<string, unknown> | null | undefined
@@ -60,7 +65,7 @@ export function parseNseLeadManagers(
   if (!raw) return [];
 
   return raw
-    .split(/,|\s+\band\b\s+|\s+&\s+/i)
+    .split(JOINER_AFTER_COMPLETE_FIRM)
     .map((part) => part.replace(/\s+/g, ' ').trim())
     .filter((part) => part.length > 2);
 }
