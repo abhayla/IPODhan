@@ -22,6 +22,29 @@ export function ciReading(checkRuns, required = []) {
   return { ok: bad.length === 0, bad };
 }
 
+// Checks every non-draft PR into main must show (pr-gate.yml, review-gate.yml). A workflow that never started
+// (path filter, conflict, startup failure) leaves no check run, so absence is named here, never read as green (B40 W4).
+export const REQUIRED_PR_CHECKS = ['Lint, Type-check & Unit Tests', 'Scan PR added lines for credentials'];
+
+// Legacy commit statuses (the combined-status API) are not check runs; a pending or failed one is not green either.
+export function statusReading(statuses = []) {
+  const bad = [];
+  for (const st of statuses) if (st.state !== 'success') bad.push(`status ${st.context}: ${st.state}`);
+  return { ok: bad.length === 0, bad };
+}
+
+// check-runs and statuses are paged (100 max per page); a PR with more must not read as green from page 1 alone.
+export async function readAllPages(fetchPage, key, perPage = 100, maxPages = 20) {
+  const all = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const body = await fetchPage(page);
+    const items = body[key] ?? [];
+    all.push(...items);
+    if (items.length < perPage) return all;
+  }
+  throw new Error(`more than ${maxPages * perPage} ${key}: refusing to read a partial list`);
+}
+
 // A pinned sha is a prefix (7+ hex) of the live head sha.
 export function shaMatches(pinned, head) {
   return /^[0-9a-f]{7,40}$/i.test(pinned ?? '') && String(head ?? '').toLowerCase().startsWith(pinned.toLowerCase());
@@ -68,11 +91,14 @@ async function main(argv) {
     if (!/^\d+$/.test(n ?? '')) throw new Error('usage: review-mechanical.mjs pr <number>');
     const repo = process.env.REPO || 'abhayla/IPODhan';
     const pr = await gh(`repos/${repo}/pulls/${n}`);
-    const runs = (await gh(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100`)).check_runs;
-    const r = ciReading(runs);
+    const runs = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100&page=${pg}`), 'check_runs');
+    const statuses = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/status?per_page=100&page=${pg}`), 'statuses');
+    const r = ciReading(runs, REQUIRED_PR_CHECKS);
+    const st = statusReading(statuses);
+    const bad = [...r.bad, ...st.bad];
     console.log(`HEAD ${pr.head.sha}`);
-    console.log(r.ok ? 'CI: all checks green' : `CI: ${r.bad.join('; ')}`);
-    process.exit(r.ok ? 0 : 1);
+    console.log(bad.length === 0 ? 'CI: all checks green' : `CI: ${bad.join('; ')}`);
+    process.exit(bad.length === 0 ? 0 : 1);
   } else if (cmd === 'timing') {
     const a = Object.fromEntries(rest.map((x) => x.replace(/^--/, '').split('=')));
     const r = cutTiming({ started: a.started, plannedCut: a.cut, branchCreated: a.branch, hotfix: a.hotfix === 'true' });
