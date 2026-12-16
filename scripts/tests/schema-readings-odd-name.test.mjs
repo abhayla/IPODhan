@@ -10,19 +10,28 @@ assert.ok(line, 'const odd line not found in schema-readings.yml');
 const cls = line.match(/~ '(\[[^']+\])'/)?.[1];
 assert.ok(cls, 'cannot read the regex class from the odd clause');
 const re = new RegExp(cls.replace(/\\\\/g, '\\'));
+// Second part of the clause: after stripping ASCII, any remaining letter or digit is a non-ASCII word character.
+const wordPart = line.includes(`regexp_replace(\${col}, '[\\\\x00-\\\\x7F]', '', 'g') ~ '\\\\w'`);
+const nonAsciiWord = (v) => /[\p{L}\p{N}_]/u.test(v.replace(/[\x00-\x7F]/g, ''));
+const isOdd = (v) => v !== v.trim() || re.test(v) || nonAsciiWord(v);
 
 test('odd clause flags whitespace-like and control characters', () => {
   for (const bad of ['A B', 'A B', 'A​B', 'A﻿B', 'A\tB', 'A\u0000B', 'A　B', 'A B']) {
-    assert.equal(re.test(bad), true, JSON.stringify(bad));
+    assert.equal(isOdd(bad), true, JSON.stringify(bad));
   }
 });
 
-test('odd clause leaves legitimate non-ASCII names alone (Leela Palaces curly quotes, accents, rupee, dashes)', () => {
-  for (const ok of ['Leela ’Palaces’ Hotels', 'Café India Ltd', 'ITC – Hotels', 'Rs₹ Corp', 'Plain Name Ltd']) {
-    assert.equal(re.test(ok), false, JSON.stringify(ok));
+test('odd clause leaves legitimate non-ASCII names alone (Leela Palaces curly quotes, bullets, rupee, dashes)', () => {
+  for (const ok of ['Leela ’Palaces’ Hotels', 'Fund • Mgr', 'ITC – Hotels', 'Rs₹ Corp', 'Plain Name Ltd']) {
+    assert.equal(isOdd(ok), false, JSON.stringify(ok));
   }
 });
 
 test('the clause still trims-checks (btrim comparison kept)', () => {
   assert.ok(line.includes('<> btrim('));
+});
+
+test('non-ASCII letters stay odd: JS \\b is ASCII-only, Postgres \\y is not, so such a name can key differently (A54 review B1)', () => {
+  assert.ok(wordPart, 'the clause must keep the non-ASCII word character part');
+  for (const bad of ['Caf\u00e9 India Ltd', 'co\u00e9 ltd', '\u65e5\u672c Ltd']) assert.equal(isOdd(bad), true, JSON.stringify(bad));
 });
