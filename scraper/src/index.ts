@@ -102,6 +102,7 @@ import { initStepLedger } from './services/step-ledger.js';
 import { recordDiscoverySteps } from './services/step-ledger-recorders.js';
 import { normalizeCompanyNameForMatching, computeIpoIdentitySlug } from './services/data-persister.js';
 import type { ClosedIpoResourceResult } from './scheduler/closed-ipo-job.js';
+import { reconcileClosedIpoPlans } from './scheduler/closed-ipo-plan-reconcile.js';
 import { readPlanSettlement } from './scheduler/closed-ipo-plan-settlement.js';
 import { createRunScopedWalkDeps } from './scheduler/closed-run-walk-deps.js';
 import { plantFieldPlanForIpo, createIpoTypeShareLock } from './services/field-plan-planting.js';
@@ -787,6 +788,7 @@ async function runClosedIpoWake(): Promise<number> {
         // acquiring the lock already proved. See the doc comment above.
         isCycleLockHeld: async () => false,
         resourceIpo: resourceClosedIpoLive,
+        reconcilePlans: () => reconcileClosedIpoPlans({ db: db as never, plantPlan: plantClosedIpoPlanLive }),
         resourcedAtVersion: currentClosedIpoResourcingVersion(),
         snapshotFieldSources: (ipoIds) => writeFieldSourcesSnapshot(db as never, ipoIds, { now }),
         // Item 42 (OD-163(b)): answers-only picks only while the verdict writer can record answers;
@@ -2671,37 +2673,40 @@ async function runClosedIpoAnswersRoundLive(ipoId: string) {
   );
 }
 
-async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceResult> {
-  const resourceStartedAt = Date.now(); // app-clock-ok: duration for the resourceMs log field only, never stored
+/** One plant for a closed IPO: the closed job's per-IPO resourcing and its nightly plan reconcile call this. */
+async function plantClosedIpoPlanLive(id: string) {
   const redis = getRedisClient();
   const fieldPlanRepository = new IpoFieldPlanRepository(db, redis);
   const overrides = createFieldSourceOverridesReader(new FieldSourceOverridesRepository({ db: db }));
+  const [ipo] = await db
+    .select({ id: ipos.id, segment: ipos.segment, listingExchanges: ipos.listingExchanges })
+    .from(ipos)
+    .where(eq(ipos.id, id));
+  if (!ipo) throw new Error(`IPO ${id} not found`);
+  return plantFieldPlanForIpo(
+    {
+      id: ipo.id,
+      segment: (ipo.segment as 'MAINBOARD' | 'SME' | null) ?? null,
+      listingExchanges: (ipo.listingExchanges as ('NSE' | 'BSE')[] | null) ?? null,
+    },
+    {
+      overrides,
+      fieldPlanRepository: fieldPlanRepository as never,
+      // Tier A MAJOR-1 (§2.8): the type is re-read under the ipos lock inside the plant.
+      lockIpoType: createIpoTypeShareLock(db as never, (tx) => new IpoFieldPlanRepository(tx as never, redis)),
+    }
+  );
+}
+
+async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceResult> {
+  const resourceStartedAt = Date.now(); // app-clock-ok: duration for the resourceMs log field only, never stored
 
   const result = await resourceClosedIpo(ipoId, {
     countPlanRows: async (id) => {
       const [row] = await db.select({ n: count() }).from(ipoFieldPlan).where(eq(ipoFieldPlan.ipoId, id));
       return Number(row?.n ?? 0);
     },
-    plantPlan: async (id) => {
-      const [ipo] = await db
-        .select({ id: ipos.id, segment: ipos.segment, listingExchanges: ipos.listingExchanges })
-        .from(ipos)
-        .where(eq(ipos.id, id));
-      if (!ipo) throw new Error(`IPO ${id} not found`);
-      return plantFieldPlanForIpo(
-        {
-          id: ipo.id,
-          segment: (ipo.segment as 'MAINBOARD' | 'SME' | null) ?? null,
-          listingExchanges: (ipo.listingExchanges as ('NSE' | 'BSE')[] | null) ?? null,
-        },
-        {
-          overrides,
-          fieldPlanRepository: fieldPlanRepository as never,
-          // Tier A MAJOR-1 (§2.8): the type is re-read under the ipos lock inside the plant.
-          lockIpoType: createIpoTypeShareLock(db as never, (tx) => new IpoFieldPlanRepository(tx as never, redis)),
-        }
-      );
-    },
+    plantPlan: plantClosedIpoPlanLive,
     // Round 4 M-2: the ONE settlement query (stored + unsettled, state NOT IN the
     // exported terminal list), shared with the integration test and the repair tool.
     readPlanSettlement: (id) => readPlanSettlement(db as never, id),
