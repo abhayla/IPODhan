@@ -101,7 +101,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -1046,6 +1046,30 @@ async function checkD_chittorgarhClosedOnCloseDay() {
   record('d_chittorgarh_closed_on_close_day', 'no IPO closing in the last 7 days was marked CLOSED by Chittorgarh on or before its close day (IST) (E-status-closeday)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : '') +
     (offenders.length ? ' [known cause until the fix is on prod and the rows age out: tracker row E-status-closeday]' : ''));
+}
+
+// E-status-updater-prov: an OPEN or CLOSED status whose status field_sources row is older than the date that drives it.
+// Rows flipped before the fix reached production appear until their date leaves the 7-day window (known cause:
+// tracker row E-status-updater-prov, signal-ownership R2).
+async function checkD_statusRowOlderThanDrivingDate() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.open_date, 'YYYY-MM-DD') AS "openDate", to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            to_char(fs.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS "updatedAtUtc"
+       FROM ipos i
+       JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'status' AND fs.row_key = ''
+      WHERE i.status IN ('OPEN', 'CLOSED') AND i.hidden_at IS NULL AND fs.source <> 'ADMIN' AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkStatusRowOlderThanDrivingDate({ ...r, todayIst: RUN_DATE });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_status_row_older_than_driving_date', 'P3', r.id, `status row older than its driving date: ${r.company_name}`, v);
+    }
+  }
+  record('d_status_row_older_than_driving_date', 'no OPEN or CLOSED IPO in the last 7 days has a status provenance row written before the open or close date that drives it (E-status-updater-prov)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : '') +
+    (offenders.length ? ' [known cause until the fix is on prod and the rows age out: tracker row E-status-updater-prov]' : ''));
 }
 
 // ---- (d, segment provenance): a non-NULL ipos.segment with no field_sources
@@ -4686,6 +4710,7 @@ async function main() {
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_chittorgarhClosedOnCloseDay, ['d_chittorgarh_closed_on_close_day']);
+  await runCheck(checkD_statusRowOlderThanDrivingDate, ['d_status_row_older_than_driving_date']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);

@@ -146,7 +146,52 @@ function dbEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): StatusEvidence
   };
 }
 
+/**
+ * E-status-updater-prov (OD-88, OD-73): the lineage a status flip records on the (ipos, '', status)
+ * field_sources row. The row's source stays what the last scraper write set (every rank rule keeps
+ * working); the last flip by the updater is recorded here as history (`lastFlip`), so a later scraper write that merges its own lineage never leaves a stale 'derived' claim.
+ */
+export function statusFlipLineage(from: string, to: string): Record<string, unknown> {
+  return { lastFlip: { by: 'status-updater', from, to } };
+}
+
+/** Rows the refresh UPDATE changed. A flip over an ADMIN row, or an old row with no status row, changes 0. */
+export type StatusFlipWriter = (
+  db: Awaited<ReturnType<typeof getDb>>,
+  row: { id: string; status: string },
+  target: string
+) => Promise<{ provenanceRowsRefreshed: number }>;
+
+/**
+ * One transaction per flip: the ipos write as before, then the status provenance row's time and previous
+ * value. updated_at is the DATABASE clock (the one every other writer of this column uses, F-210). The
+ * ADMIN guard is in the WHERE, so a row an admin took over is never overwritten (OD-131). source and
+ * confidence are NOT touched.
+ */
+export const dbStatusFlipWriter: StatusFlipWriter = async (db, row, target) => {
+  return db.transaction(async (tx) => {
+    await tx.update(ipos).set({ status: target as never, updatedAt: sql`now()` }).where(eq(ipos.id, row.id));
+    const lineage = JSON.stringify(statusFlipLineage(row.status, target));
+    const res = await tx.execute(sql`
+      UPDATE field_sources
+         SET previous_value = ${row.status}, previous_source = source, updated_at = now(),
+             updated_by = 'SYSTEM_STATUS_UPDATER',
+             data_lineage = COALESCE(data_lineage, '{}'::jsonb) || ${lineage}::jsonb
+       WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND row_key = '' AND field_name = 'status'
+         AND source <> 'ADMIN'
+      RETURNING id`);
+    const rows = (res as { rows?: unknown[] }).rows ?? (res as unknown as unknown[]);
+    return { provenanceRowsRefreshed: Array.isArray(rows) ? rows.length : 0 };
+  });
+};
+
 export interface StatusUpdateResult {
+  /** Flips whose status field_sources row got its time and previous value refreshed. */
+  statusProvenanceRefreshed: number;
+  /** Flips that found no refreshable row (an old row with none, or an ADMIN row). Nothing is created or guessed. */
+  statusProvenanceMissing: number;
+  /** Flips whose transaction failed; the loop carried on. */
+  failedFlips: number;
   upcomingToOpen: number;
   openToClosed: number;
   closedToListed: number;
@@ -249,7 +294,7 @@ async function resolveTargetStatus(
 }
 
 export async function updateIPOStatuses(
-  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader; loadListingEvidence?: ListingEvidenceLoader }
+  deps?: { revalidatePath?: (path: string) => void; now?: Date; loadEvidence?: StatusEvidenceLoader; loadListingEvidence?: ListingEvidenceLoader; writeFlip?: StatusFlipWriter }
 ): Promise<StatusUpdateResult> {
   console.log('[Status Updater] Starting status update...');
 
@@ -280,6 +325,9 @@ export async function updateIPOStatuses(
   const changedSlugs: { slug: string; id: string }[] = [];
   let pagesRevalidated = 0;
   let refusedBackward = 0;
+  let statusProvenanceRefreshed = 0;
+  let statusProvenanceMissing = 0;
+  let failedFlips = 0;
 
   for (const r of rows) {
     if (scraperWriteBlocked(r)) continue; // respect manual lock and a hidden row (§9.2 item 23)
@@ -325,7 +373,15 @@ export async function updateIPOStatuses(
       }
     }
 
-    await db.update(ipos).set({ status: target, updatedAt: now }).where(eq(ipos.id, r.id));
+    try {
+      const wrote = await (deps?.writeFlip ?? dbStatusFlipWriter)(db, { id: r.id, status: r.status }, target);
+      if (wrote.provenanceRowsRefreshed > 0) statusProvenanceRefreshed++;
+      else statusProvenanceMissing++;
+    } catch (error) {
+      failedFlips++;
+      console.error(`[Status Updater] flip failed, nothing written: ${r.companyName} (${r.id}) ${r.status} → ${target}:`, error);
+      continue;
+    }
     updatedIPOs.push({ id: r.id, companyName: r.companyName, oldStatus: r.status, newStatus: target });
     changedSlugs.push({ slug: r.slug, id: r.id });
     console.log(`[Status Updater] ${r.status} → ${target}: ${r.companyName}`);
@@ -371,6 +427,9 @@ export async function updateIPOStatuses(
     updatedIPOs.filter((u) => u.oldStatus === from && u.newStatus === to).length;
 
   const result: StatusUpdateResult = {
+    statusProvenanceRefreshed,
+    statusProvenanceMissing,
+    failedFlips,
     upcomingToOpen: countTransition('UPCOMING', 'OPEN'),
     openToClosed: countTransition('OPEN', 'CLOSED'),
     closedToListed: countTransition('CLOSED', 'LISTED'),
@@ -380,7 +439,7 @@ export async function updateIPOStatuses(
     updatedIPOs,
   };
 
-  console.log('[Status Updater] Completed:', { total: result.total, refusedBackward, istDay: today });
+  console.log('[Status Updater] Completed:', { total: result.total, refusedBackward, statusProvenanceRefreshed, statusProvenanceMissing, failedFlips, istDay: today });
   return result;
 }
 

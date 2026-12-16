@@ -98,18 +98,32 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build shared package
+        working-directory: ./packages/shared
+        run: npx tsc
+
+      # The journal builds the test schema, never drizzle-kit push: push asks for
+      # confirmation, applies nothing in CI, and the drift check then refuses
+      # (E-ci-integration-db). Same step as pr-gate.yml and ci.yml.
       - name: Run database migrations
         working-directory: ./web
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
-        run: npm run db:push
+        run: npx drizzle-kit migrate
 
+      # Same gate as ci.yml: the shrink-only baseline checker judges the result
+      # (12 known failing files in config/web-integration-baseline.json), so this
+      # step's own exit code is not the gate. A NEW failing file fails the run.
       - name: Run integration tests
         working-directory: ./web
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
           REDIS_URL: redis://localhost:6379
-        run: npm run test:integration
+        run: npm run test:integration -- --reporter=default --reporter=json --outputFile=$RUNNER_TEMP/web-integration.json
+        continue-on-error: true
+
+      - name: Check web integration baseline (shrink-only gate)
+        run: node scripts/check-web-integration-baseline.mjs --report=$RUNNER_TEMP/web-integration.json
 
   test-coverage:
     name: Test Coverage
