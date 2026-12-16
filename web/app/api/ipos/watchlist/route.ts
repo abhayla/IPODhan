@@ -3,6 +3,7 @@ import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
+import { searchRateLimiter } from '@/lib/middleware/rate-limiter';
 import { parseWatchlist, WATCHLIST_MAX } from '@/lib/watchlist/watchlist-storage';
 
 /**
@@ -10,6 +11,10 @@ import { parseWatchlist, WATCHLIST_MAX } from '@/lib/watchlist/watchlist-storage
  * the home page no longer lists (listed or closed long ago). Unknown, hidden and non-IPO slugs are left out.
  */
 export async function GET(request: NextRequest) {
+  // One call can run up to 20 lookups, so it shares the search limit (50 a minute per IP).
+  const limited = await searchRateLimiter(request);
+  if (limited) return limited;
+
   const raw = request.nextUrl.searchParams.get('slugs') ?? '';
   const slugs = parseWatchlist(JSON.stringify(raw.split(',').slice(0, WATCHLIST_MAX)));
   if (slugs.length === 0) return NextResponse.json({ success: true, data: [] });
