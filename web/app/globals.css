@@ -879,3 +879,8 @@
     @apply bg-muted-foreground/50;
   }
 }
+
+/* My IPOs strip: reserve its height before paint when the reader has saved IPOs (set by an inline script), so the page does not jump. */
+html[data-has-watchlist] .my-ipos-slot {
+  min-height: 8.5rem; /* measured strip height at 360px: about 131px with its margin */
+}
