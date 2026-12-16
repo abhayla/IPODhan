@@ -195,6 +195,16 @@ function agedListingDateCounts(f: ListingEvidenceFacts): boolean {
   return !openDay || openDay <= listingDay;
 }
 
+/**
+ * OD-234 part 3: the reader label "Listing not confirmed" for a stored LISTED row. One predicate, shared with the
+ * ladder: both exchanges hold a fresh NOT_LISTED witness AND nothing else counts as listing evidence (no listing price,
+ * no exchange-stated listing date, no exchange witness carrying the listing date). A stored LISTED row is not walked
+ * back (OD-83); this only changes what the reader is shown.
+ */
+export function listingNotConfirmed(f: ListingEvidenceFacts): boolean {
+  return String(f.status ?? '').toUpperCase() === 'LISTED' && exchangeNotListed(f.listingDateWitnesses, f.today) && !hasListingEvidence(f);
+}
+
 export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   const price = f.listingPrice === null || f.listingPrice === undefined ? NaN : Number(f.listingPrice);
   if (Number.isFinite(price) && price > 0) return true;
