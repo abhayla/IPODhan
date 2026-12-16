@@ -1,0 +1,126 @@
+name: Staging nightly audit (read-only)
+
+# READ-ONLY. Tracker row B9. The prod nightly (scripts/vps-data-audit-cron.sh) sources only the prod env, so staging, where every
+# fix is proven first, had no nightly invariant / substance / detection-floor read. This runs the same three audits against
+# ipodhan_staging at 04:15 IST (after the 00:00 staging data job, before the 08:00 one) and diffs the floor against the
+# previous night with scripts/ops/floor-delta.mjs (signal-ownership R3). It pages nobody: the notifier key is unset.
+# Run conclusion = verdict (green OK / OK_NO_DELTA; red NEW, RED, BLIND, UNMEASURED). Consumers: scheduled-staleness.yml
+# (silence), the run conclusion, the release final check (OD-186 check 2). A red-team line is a separate row.
+# Writes only under $HOME/ipodhan-staging-audit on the runner (floor/, state/); NEVER under /root/data-audit-ipodhan (prod's
+# floor state: audit-detection-floor.mjs defaults there, so DETECTION_FLOOR_STATE_DIR is set and checked).
+# Limits: some floor checks read the shared VPS (pm2, crontab, deploy status), so a box-level fault shows as NEW here too;
+# a staging migration without a symlink flip during the run is not detected. The first night is the baseline: judge NEW from night two.
+on:
+  schedule:
+    # 22:45 UTC = 04:15 IST
+    - cron: '45 22 * * *'
+  workflow_dispatch:
+    inputs:
+      force_refusal:
+        description: 'Proof only: make the database guard refuse (the job exits before any audit runs)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: staging-nightly-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Staging nightly audit
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 40
+    steps:
+      - name: Run the three audits on staging and diff the floor
+        shell: bash
+        env:
+          FORCE_REFUSAL: ${{ inputs.force_refusal || 'false' }}
+          LINK: /var/www/ipodhan/current-staging
+          EXPECT_DB: ipodhan_staging
+          SITE: https://staging.ipodhan.com
+        run: |
+          set +e
+          set -uo pipefail
+          verdict() { echo "STAGING_AUDIT_VERDICT=$1"; exit "$2"; }
+          ROOT="$HOME/ipodhan-staging-audit"
+          STATE="$ROOT/state"; FLOOR="$ROOT/floor"
+          PROD_STATE="/root/data-audit-ipodhan/state"
+          mkdir -p "$STATE" "$FLOOR" || verdict "UNMEASURED cause=cannot create $ROOT" 1
+          [ "$(readlink -f "$STATE")" != "$(readlink -f "$PROD_STATE" 2>/dev/null)" ] || verdict "UNMEASURED cause=state dir resolves to prod's" 1
+          case "$(readlink -f "$STATE")" in "$(readlink -f "$ROOT")"/*) ;; *) verdict "UNMEASURED cause=state dir not under $ROOT" 1 ;; esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || verdict "UNMEASURED cause=no served release at $LINK" 1
+          [ -r "$ENV_FILE" ] || verdict "UNMEASURED cause=$ENV_FILE missing or unreadable" 1
+          IST_DAY="$(date -u -d "@$(( $(date +%s) + 19800 ))" +%F)"
+          echo "release=$RELEASE ist_day=$IST_DAY expected_db=$EXPECT_DB"
+          cd "$RELEASE" || exit 1
+          COVERAGE_JS="scripts/audit-ipo-coverage.mjs"; SUBSTANCE_JS="scripts/audit-substance-plausibility.mjs"
+          FLOOR_JS="scripts/audit-detection-floor.mjs"; DELTA_JS="scripts/ops/floor-delta.mjs"
+          for f in "$COVERAGE_JS" "$SUBSTANCE_JS" "$FLOOR_JS" "$DELTA_JS"; do
+            [ -f "$f" ] || verdict "UNMEASURED cause=$f is not in the served release" 1
+          done
+          # The audits re-read this same env file and fill any variable that is unset, so an unset below would be undone:
+          # refuse before any audit runs when the file itself can page or can bypass the DATABASE_URL guard.
+          if grep -qE '^[[:space:]]*(export[[:space:]]+)?(NOTIFIER_KEY_IPODHAN|NOTIFIER_KEY|NOTIFIER_URL|DATABASE_HOST)[[:space:]]*=' "$ENV_FILE"; then
+            verdict "REFUSED cause=$ENV_FILE defines a notifier or DATABASE_HOST variable; no audit ran" 1
+          fi
+          (
+            set -a; . "$ENV_FILE" || exit 90; set +a
+            unset DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER DATABASE_PASSWORD
+            unset NOTIFIER_KEY_IPODHAN NOTIFIER_URL NOTIFIER_KEY
+            [ -n "${DATABASE_URL:-}" ] || exit 91
+            [ "$FORCE_REFUSAL" != "true" ] || exit 92
+            case "$DATABASE_URL" in */"$EXPECT_DB"|*/"$EXPECT_DB"\?*) ;; *) exit 92 ;; esac
+            export BASE_URL="$SITE" DETECTION_FLOOR_STATE_DIR="$STATE"
+            node "$COVERAGE_JS" --gate > "$ROOT/coverage.txt" 2>&1; echo "COVERAGE_EXIT=$?" > "$ROOT/exits.txt"
+            node "$SUBSTANCE_JS" --gate > "$ROOT/substance.txt" 2>&1; echo "SUBSTANCE_EXIT=$?" >> "$ROOT/exits.txt"
+            node "$FLOOR_JS" --gate > "$ROOT/floor.tmp" 2>&1; echo "FLOOR_EXIT=$?" >> "$ROOT/exits.txt"
+          )
+          SRC=$?
+          case "$SRC" in
+            0) ;;
+            90) verdict "UNMEASURED cause=env file could not be sourced" 1 ;;
+            91) verdict "UNMEASURED cause=DATABASE_URL not set" 1 ;;
+            92) verdict "REFUSED cause=DATABASE_URL does not name $EXPECT_DB (or forced refusal); no audit ran" 1 ;;
+            *) verdict "UNMEASURED cause=audit subshell exited $SRC" 1 ;;
+          esac
+          [ "$(readlink -f "$LINK")" = "$RELEASE" ] || verdict "UNMEASURED cause=staging release changed during the run (a deploy ran); nothing recorded" 1
+          cat "$ROOT/exits.txt"
+          CRC="$(sed -n 's/^COVERAGE_EXIT=//p' "$ROOT/exits.txt")"; SRCX="$(sed -n 's/^SUBSTANCE_EXIT=//p' "$ROOT/exits.txt")"; FRC="$(sed -n 's/^FLOOR_EXIT=//p' "$ROOT/exits.txt")"
+          echo "----- coverage tail -----"; tail -25 "$ROOT/coverage.txt" | cut -c1-300
+          echo "----- substance tail -----"; tail -25 "$ROOT/substance.txt" | cut -c1-300
+          echo "----- floor [FAIL]/[UNVERIFIABLE] (first 80) -----"; grep -E '^\[FAIL\]|^\[UNVERIFIABLE\]' "$ROOT/floor.tmp" | cut -c1-300 | head -80
+          # Only a completed floor run is recorded (exit 0, 1 or 3); a crash or kill leaves no file, so no false NEW/MISSING next night.
+          case "$FRC" in 0|1|3) mv "$ROOT/floor.tmp" "$FLOOR/$IST_DAY.txt" ;; *) verdict "UNMEASURED cause=floor audit exited $FRC (no floor file recorded)" 1 ;; esac
+          # A real send prints "[NOTIFY] sent" or "[NOTIFY-FAIL]"; with no key the floor prints "[NOTIFY-SKIP]" instead.
+          if grep -qE '^\[NOTIFY\] sent|^\[NOTIFY-FAIL\]' "$FLOOR/$IST_DAY.txt"; then
+            verdict "UNMEASURED cause=the floor tried to page the notifier from staging; its output is not trusted" 1
+          fi
+          VERDICT=OK; RC=0
+          REDS=""
+          [ "$CRC" = 0 ] || REDS="$REDS coverage(exit=$CRC)"
+          [ "$SRCX" = 0 ] || REDS="$REDS substance(exit=$SRCX)"
+          [ "$FRC" != 1 ] || REDS="$REDS detection-floor(exit=1)"
+          [ -z "$REDS" ] || { VERDICT="RED audits:$REDS"; RC=1; }
+          [ "$FRC" != 3 ] || { VERDICT="BLIND audit=detection-floor exit=3 (a check was UNVERIFIABLE)"; RC=1; }
+          mapfile -t FILES < <(ls -1 "$FLOOR" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}\.txt$' | sort | grep -v "^$IST_DAY.txt$")
+          if [ "${#FILES[@]}" -ge 1 ]; then
+            PREV="$FLOOR/${FILES[$((${#FILES[@]}-1))]}"
+            echo "----- floor-delta: $IST_DAY against $(basename "$PREV") -----"
+            node "$DELTA_JS" "$FLOOR/$IST_DAY.txt" "$PREV" > "$ROOT/delta.txt" 2>&1
+            DRC=$?
+            cut -c1-6000 "$ROOT/delta.txt" | head -300
+            echo "FLOOR_DELTA_EXIT=$DRC"
+            case "$DRC" in
+              0) ;;
+              3) [ "$RC" -eq 0 ] && VERDICT="NEW (floor-delta: a NEW or MISSING check id, or a NEW entity, since $(basename "$PREV"))"; RC=1 ;;
+              *) VERDICT="UNMEASURED cause=floor-delta exited $DRC"; RC=1 ;;
+            esac
+          else
+            [ "$RC" -eq 0 ] && VERDICT="OK_NO_DELTA (first recorded night: nothing to compare)"
+          fi
+          verdict "$VERDICT" "$RC"
