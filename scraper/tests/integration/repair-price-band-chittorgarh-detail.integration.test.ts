@@ -119,7 +119,7 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
     for (const line of [
       'NOOP_SAME               od184-collapsed [LISTED] priceRangeMin', 'WRITE                   od184-collapsed [LISTED] priceRangeMax stored 227 (CHITTORGARH) page 239',
       'FILL                    od184-fixed [LISTED] priceRangeMin stored none (no source) page 203', 'FILL                    od184-fixed [LISTED] priceRangeMax',
-      'SINGLE_PRICE_BOOK_BUILT od184-single-bb', 'KEEP_EXCHANGE           od184-exchange [LISTED] priceRangeMax', 'KEEP_HELD               od184-held [LISTED] priceRangeMax',
+      'SINGLE_PRICE_BOOK_BUILT od184-single-bb', 'WRITE                   od184-exchange [LISTED] priceRangeMax stored 235 (BSE) page 239', 'KEEP_HELD               od184-held [LISTED] priceRangeMax',
       'KEEP_HELD               od184-locked', 'KEEP_CREDIBLE_WITNESS   od184-confirmed [LISTED] priceRangeMax', 'FETCH_FAILED            od184-no-page',
       'KEEP_CREDIBLE_WITNESS   od184-document [LISTED] priceRangeMax', 'KEEP_ADMIN              od184-admin-blank [LISTED] priceRangeMax',
       'WRITE                   od184-exchange-one-price [LISTED] priceRangeMax stored 227 (BSE) page 239',
@@ -135,14 +135,15 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
     const before = await snapshot();
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('IPOs written 3;');
+    expect(r.out).toContain('IPOs written 4;');
     const after = await snapshot();
     expect(after['od184-collapsed']).toMatchObject({ min: 227, max: 239, status: 'LISTED', prov: 'priceRangeMax:CHITTORGARH:CHITTORGARH:227,priceRangeMin:CHITTORGARH:-:-' });
     expect(after['od184-fixed']).toMatchObject({ min: 203, max: 203, prov: 'priceRangeMax:CHITTORGARH:-:-,priceRangeMin:CHITTORGARH:-:-' });
     expect(after['od184-exchange-one-price']).toMatchObject({ min: 227, max: 239, prov: 'priceRangeMax:CHITTORGARH:BSE:227,priceRangeMin:BSE:-:-' });
+    expect(after['od184-exchange']).toMatchObject({ min: 227, max: 239 }); // OD-225: BSE has no issue number, cap 235 is below the final price 239
     const rule = await q(sql`SELECT fs.data_lineage->>'rule' AS rule FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od184-exchange-one-price' AND fs.field_name = 'priceRangeMax'`);
     expect(rule[0].rule).toBe('OD-197');
-    const WRITTEN = ['od184-collapsed', 'od184-fixed', 'od184-exchange-one-price'];
+    const WRITTEN = ['od184-collapsed', 'od184-fixed', 'od184-exchange-one-price', 'od184-exchange'];
     for (const slug of Object.keys(FIXTURES).filter((s) => !WRITTEN.includes(s))) expect(after[slug], slug).toEqual(before[slug]);
 
     const again = run(['--apply', '--expect-db', 'ipodhan_test']);
