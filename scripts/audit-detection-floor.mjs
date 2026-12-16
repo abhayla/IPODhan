@@ -981,7 +981,7 @@ async function checkD_toolAdminStamps() {
                        WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed'), '{}'::float8[]) AS "toolAuditMs",
             COALESCE((SELECT array_agg(DISTINCT a.field_name) FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'Field Updated' AND a.field_name IS NOT NULL), '{}'::text[])
               || COALESCE((SELECT array_agg(p.field_name) FROM field_protection_metadata p WHERE p.ipo_id = i.id AND (p.manually_edited_at IS NOT NULL OR p.is_protected)), '{}'::text[]) AS "humanEditedFields"
-       FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id
+       FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
       WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND fs.source = 'ADMIN'
         AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.ipo_id = i.id AND a.action_type = 'IPO Listing Reconciled' AND a.details->>'tool' = 'reconcile-stuck-closed')`
   );
@@ -1119,7 +1119,7 @@ async function checkT_bseSubscriptionIstShift() {
   const rows = await q(
     `SELECT s.id, s.ipo_id AS "ipoId", i.slug, i.company_name AS "companyName", s."timestamp"
        FROM subscriptions s
-       JOIN ipos i ON i.id = s.ipo_id
+       JOIN ipos i ON i.id = s.ipo_id AND i.hidden_at IS NULL
       WHERE s.scope = 'BSE_ONLY'
         AND to_char(s."timestamp", 'HH24:MI:SS') = '17:00:00'`
   );
@@ -1237,7 +1237,7 @@ async function checkD_iposDocLineageDocumentId() {
     `SELECT fs.id, fs.ipo_id AS "ipoId", i.slug, i.company_name AS "companyName", fs.field_name AS "fieldName",
             to_char(fs.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS "updatedAt"
        FROM field_sources fs
-       JOIN ipos i ON i.id = fs.ipo_id
+       JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
       WHERE fs.table_name = 'ipos'
         AND fs.source = 'DRHP'
         AND (fs.data_lineage->>'documentId') IS NULL
@@ -1272,7 +1272,7 @@ async function checkR_provenanceWithoutValue() {
             fs.source::text AS source, to_char(fs.updated_at, 'YYYY-MM-DD HH24:MI:SS') AS "updatedAt",
             (fs.updated_at >= now() - interval '24 hours') AS fresh
        FROM field_sources fs
-       JOIN ipos i ON i.id = fs.ipo_id
+       JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
        CROSS JOIN LATERAL (SELECT lower(regexp_replace(fs.field_name, '([A-Z])', '_' || chr(92) || '1', 'g')) AS col) c
       WHERE fs.table_name = 'ipos'
         AND fs.row_key = ''
@@ -1309,7 +1309,7 @@ async function checkD_strandedReadmit() {
     `SELECT d.id, i.company_name AS "companyName", i.slug, d.type::text AS type,
             d.extraction_status AS "extractionStatus", d.updated_at AS "updatedAt"
        FROM documents d
-       JOIN ipos i ON i.id = d.ipo_id
+       JOIN ipos i ON i.id = d.ipo_id AND i.hidden_at IS NULL
       WHERE d.extraction_status = 'NOT_EXTRACTABLE'
         AND d.type::text IN (${placeholders})`,
     AUTO_PERSIST_DOC_TYPES_MIRROR
@@ -1417,7 +1417,8 @@ async function checkD_extractionStatusDeclared() {
   const rows = await q(
     `SELECT d.id, d.ipo_id AS "ipoId", i.slug, d.type::text AS type, d.extraction_status AS "extractionStatus"
        FROM documents d LEFT JOIN ipos i ON i.id = d.ipo_id
-      WHERE d.extraction_status IS NULL OR NOT (d.extraction_status = ANY($1::text[]))`,
+      WHERE (d.extraction_status IS NULL OR NOT (d.extraction_status = ANY($1::text[])))
+        AND (i.id IS NULL OR i.hidden_at IS NULL)`,
     [declared]
   );
   const offenders = [];
@@ -1514,7 +1515,7 @@ async function checkD_segmentProvenance() {
                WHERE fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'segment'
             ) AS "hasSegmentProvenance"
        FROM ipos i
-      WHERE i.segment IS NOT NULL`
+      WHERE i.segment IS NOT NULL AND i.hidden_at IS NULL`
   );
   const offenders = [];
   for (const r of rows) {
@@ -2168,7 +2169,7 @@ async function checkM() {
     SELECT i.company_name, fs.source AS provenance_source,
            coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0)::int AS stored_count
       FROM field_sources fs
-      JOIN ipos i ON i.id = fs.ipo_id
+      JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
      WHERE fs.table_name = 'ipos' AND fs.field_name = 'leadManagers' AND fs.source = 'NSE'
   `);
   const nseOffenders = nseProvenance
@@ -2633,7 +2634,7 @@ async function checkL() {
     `SELECT company_name AS "companyName", symbol, status, segment,
             listing_exchanges AS "listingExchanges"
        FROM ipos
-      WHERE status IN ('OPEN', 'UPCOMING')`
+      WHERE hidden_at IS NULL AND status IN ('OPEN', 'UPCOMING')`
   );
 
   const mismatches = crossCheckNseStatuses({ ourRows, nseCurrent: current, nseUpcoming: upcoming });
@@ -2668,7 +2669,7 @@ async function checkClosedIpoDoneWithoutWalk() {
               WHERE p.ipo_id = r.ipo_id AND p.last_attempt_at IS NOT NULL) AS "walkedRows",
             (SELECT count(*)::int FROM ipo_field_plan p
               WHERE p.ipo_id = r.ipo_id AND p.state::text NOT IN ('SUPPLIED', 'NOT_PRINTED', 'EXHAUSTED')) AS "unsettledRows"
-       FROM closed_ipo_resourcing r JOIN ipos i ON i.id = r.ipo_id
+       FROM closed_ipo_resourcing r JOIN ipos i ON i.id = r.ipo_id AND i.hidden_at IS NULL
       WHERE r.outcome = 'DONE'`
   );
   const bad = findClosedIpoDoneWithoutWalk(rows);
@@ -2708,7 +2709,7 @@ async function checkSettledFieldRewrites() {
               fs.previous_source::text AS "previousSource", fs.previous_value AS "previousValue",
               fs.updated_at::text AS "updatedAt",
               ${settledCurrentValueSql()} AS "currentValue"
-         FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id
+         FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
         WHERE fs.table_name = 'ipos' AND fs.row_key = ''
           AND fs.field_name = ANY($1)
           AND fs.updated_at > (now() AT TIME ZONE 'UTC') - make_interval(hours => $2)`,
@@ -2758,7 +2759,7 @@ async function checkIdentity() {
             bse_scrip_code AS "bseScripCode", offering_type AS "offeringType",
             status, open_date::text AS "openDate",
             (SELECT count(*)::int FROM documents d WHERE d.ipo_id = ipos.id) AS "documentCount"
-       FROM ipos`
+       FROM ipos WHERE hidden_at IS NULL`
   );
 
   // i_same_ipo_two_rows (F-103 standing sweep + S1/S2/S7)
@@ -2889,7 +2890,7 @@ async function checkSourceKeyConflicts() {
     keys = await q(
       `SELECT i.slug, k.ipo_id AS "ipoId", k.source, k.key_type::text AS "keyType", k.key_value AS "value",
               k.state::text AS state, k.state_reason AS reason, k.state_changed_at AS "changedAt"
-         FROM ipo_source_keys k JOIN ipos i ON i.id = k.ipo_id
+         FROM ipo_source_keys k JOIN ipos i ON i.id = k.ipo_id AND i.hidden_at IS NULL
         WHERE k.state = 'ACTIVE' OR (k.state = 'DISPUTED' AND k.state_changed_at > now() - interval '30 days')`
     );
   } catch (e) {
@@ -3391,7 +3392,7 @@ async function checkS_pullWritePolicy() {
       `SELECT fs.table_name AS "tableName", fs.row_key AS "rowKey", fs.field_name AS "fieldName",
               fs.source, i.segment, i.listing_exchanges AS "listingExchanges"
          FROM field_sources fs
-         JOIN ipos i ON i.id = fs.ipo_id
+         JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
         WHERE fs.updated_at >= now() - interval '24 hours'`
     );
   } catch (e) {
@@ -3428,7 +3429,7 @@ async function checkS_pullPlanRank() {
               p.rank1_source AS "rank1Source", p.rank2_source AS "rank2Source", p.rank3_source AS "rank3Source",
               p.manifest_version AS "manifestVersion", i.segment, i.listing_exchanges AS "listingExchanges"
          FROM ipo_field_plan p
-         JOIN ipos i ON i.id = p.ipo_id
+         JOIN ipos i ON i.id = p.ipo_id AND i.hidden_at IS NULL
         WHERE p.state <> 'SUPPLIED' AND p.manifest_version = $1`,
       [manifest.version]
     );
@@ -3508,7 +3509,7 @@ async function checkPullPlanConfigGapAtCap() {
               p.state::text AS state, p.attempts, p.cause
          FROM ipo_field_plan p
          LEFT JOIN ipos i ON i.id = p.ipo_id
-        WHERE p.state = 'CHECK_FAILED' AND p.attempts >= $1`,
+        WHERE p.state = 'CHECK_FAILED' AND p.attempts >= $1 AND (i.id IS NULL OR i.hidden_at IS NULL)`,
       [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS]
     );
   } catch (e) {
@@ -3545,7 +3546,7 @@ async function checkPullPlanGapStalled() {
               p.state::text AS state, p.cause, p.last_attempt_at AS "lastAttemptAt"
          FROM ipo_field_plan p
          LEFT JOIN ipos i ON i.id = p.ipo_id
-        WHERE p.state = 'CHECK_FAILED' AND left(p.cause, 9) = '[gap-key:'`
+        WHERE p.state = 'CHECK_FAILED' AND left(p.cause, 9) = '[gap-key:' AND (i.id IS NULL OR i.hidden_at IS NULL)`
     );
   } catch (e) {
     record('pull_plan_gap_stalled', title, 'UNVERIFIABLE', `ipo_field_plan not readable: ${e.message}`);
@@ -3661,7 +3662,7 @@ async function checkS_pullPlanPendingStranded() {
               p.state, p.attempts, p.claimed_at AS "claimedAt", p.created_at AS "createdAt",
               p.next_due_at AS "nextDueAt", p.last_attempt_at AS "lastAttemptAt", p.reason_code AS "reasonCode"
          FROM ipo_field_plan p
-         JOIN ipos i ON i.id = p.ipo_id
+         JOIN ipos i ON i.id = p.ipo_id AND i.hidden_at IS NULL
         WHERE p.state = 'PENDING' AND p.claimed_at IS NULL AND i.status::text = ANY($1::text[])`,
       [LIVE_IPO_STATUSES]
     );
@@ -3697,7 +3698,7 @@ async function checkPullDocNayWithOfferDoc() {
     rows = await q(
       `SELECT i.slug, p.table_name AS "tableName", p.field_name AS "fieldName", p.state::text AS state
          FROM ipo_field_plan p
-         JOIN ipos i ON i.id = p.ipo_id
+         JOIN ipos i ON i.id = p.ipo_id AND i.hidden_at IS NULL
         WHERE p.rank1_source = 'DOC'
           AND left(p.cause, 27) = 'rank1:DOC:NOT_AVAILABLE_YET'
           AND EXISTS (SELECT 1 FROM documents d
@@ -3861,7 +3862,7 @@ async function checkS_pullPlanOrigin() {
     rows = await q(
       `SELECT i.slug, p.table_name AS "tableName", p.field_name AS "fieldName", p.state::text AS state
          FROM ipo_field_plan p
-         JOIN ipos i ON i.id = p.ipo_id
+         JOIN ipos i ON i.id = p.ipo_id AND i.hidden_at IS NULL
         WHERE p.manifest_version = $1
           AND p.state NOT IN ('EXHAUSTED')
           AND p.policy_origin IS NULL
@@ -3953,7 +3954,7 @@ async function checkS_pullNoop() {
               fs.source::text AS "source",
               EXISTS (SELECT 1 FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                        WHERE d.ipo_id = fs.ipo_id AND r.created_at > now() - interval '24 hours') AS "hasReceipt",
-              EXISTS (SELECT 1 FROM ipos i WHERE i.id = fs.ipo_id
+              EXISTS (SELECT 1 FROM ipos i WHERE i.id = fs.ipo_id AND i.hidden_at IS NULL
                        AND i.answers_round_at > now() - interval '24 hours') AS "answersRound"
          FROM field_sources fs
         WHERE fs.updated_at > now() - interval '24 hours'`
@@ -4026,7 +4027,7 @@ async function checkS_e1Source() {
     rows = await q(
       `SELECT i.slug, f.table_name AS "tableName", f.field_name AS "fieldName", f.source::text AS source
          FROM field_sources f
-         JOIN ipos i ON i.id = f.ipo_id
+         JOIN ipos i ON i.id = f.ipo_id AND i.hidden_at IS NULL
         WHERE (f.table_name, f.field_name) IN (${e1.map((_, n) => `($${n * 2 + 1}, $${n * 2 + 2})`).join(', ')})
           AND f.source::text = ANY($${e1.length * 2 + 1})
         ORDER BY i.slug`,
@@ -4196,7 +4197,7 @@ async function checkS_pullNoblank() {
       `SELECT fs.ipo_id AS "ipoId", i.slug, fs.table_name AS "tableName",
               fs.field_name AS "fieldName", fs.previous_value AS "previousValue"
          FROM field_sources fs
-         JOIN ipos i ON i.id = fs.ipo_id
+         JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
         WHERE fs.updated_at > now() - interval '${PULL_NOBLANK_WINDOW_HOURS} hours'
           AND fs.row_key = ''`
     );
@@ -4317,7 +4318,7 @@ async function checkS_incompletePagesUnretried() {
               jsonb_array_length(coalesce(s.evidence->'unreadPages', '[]'::jsonb))::int AS "unreadCount",
               (s.evidence->>'sha256') AS sha256
          FROM ipo_pipeline_steps s
-         JOIN ipos i ON i.id = s.ipo_id
+         JOIN ipos i ON i.id = s.ipo_id AND i.hidden_at IS NULL
         WHERE jsonb_array_length(coalesce(s.evidence->'unreadPages', '[]'::jsonb)) > 0
         ORDER BY s.last_run_at DESC`
     );
@@ -4558,7 +4559,7 @@ async function checkZipMemberRows() {
   try {
     zips = await q(`
       SELECT d.id, d.ipo_id, d.url, d.type, d.part_number, i.slug
-        FROM documents d JOIN ipos i ON i.id = d.ipo_id
+        FROM documents d JOIN ipos i ON i.id = d.ipo_id AND i.hidden_at IS NULL
        WHERE d.url NOT LIKE '%#member=%' AND d.url ILIKE '%.zip'
          AND d.is_active = true AND d.zip_members_checked_at IS NOT NULL
        ORDER BY d.zip_members_checked_at DESC
@@ -4662,7 +4663,7 @@ async function checkD_segmentDocumentBoard() {
             json_agg(json_build_object('docType', d.type::text, 'value', r.value, 'filingDate', d.filing_date::text, 'extractedAt', d.extracted_at::text)) AS receipts
        FROM document_field_receipts r
        JOIN documents d ON d.id = r.document_id AND d.is_active IS NOT FALSE
-       JOIN ipos i ON i.id = d.ipo_id
+       JOIN ipos i ON i.id = d.ipo_id AND i.hidden_at IS NULL
       WHERE r.table_name = 'ipos' AND r.field_name = 'segment' AND r.row_key = ''
       GROUP BY i.id, i.company_name, i.segment`
   );

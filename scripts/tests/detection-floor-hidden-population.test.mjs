@@ -1,9 +1,8 @@
 // Hidden IPOs (ipos.hidden_at set) answer 410 and are off every public page, so a nightly floor
 // check must not count them (PR 1871 did this for audit-substance-plausibility.mjs; this is the
-// floor's half). Static instrument: every SQL literal in audit-detection-floor.mjs that selects the
-// genuine-IPO population from `ipos` (REAL_IPO or offering_type = 'IPO') must also filter hidden_at.
-// The checks that look AT hidden rows (d_hidden_ipo_child_writes, the hidden-row counts) select on
-// `hidden_at IS NOT NULL` and use no population predicate, so they are not caught by this rule.
+// floor's half). Static instrument: EVERY SQL literal in audit-detection-floor.mjs that reads FROM or
+// JOINs `ipos` must mention hidden_at, unless it is in KEPT_ON_PURPOSE below with a reason. A new
+// status-only or child-table query therefore fails here until it filters hidden rows or is justified.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,19 +12,25 @@ import path from 'node:path';
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'audit-detection-floor.mjs');
 const source = readFileSync(FILE, 'utf8');
 
+const KEPT_ON_PURPOSE = [
+  ["FROM ipos WHERE status::text = 'DELISTED'", 'delisting-strike integrity is independent of visibility (OD-132)'],
+  ['SELECT offering_type AS "offeringType", MAX(created_at) AS newest FROM ipos GROUP BY', 'pipeline liveness per offering type, not a reader-facing value'],
+  ['FROM ipos WHERE id = ', 'single-row lookup by id'],
+];
+
 function ipoPopulationLiterals() {
   const out = [];
   for (const m of source.matchAll(/`([^`]*)`/g)) {
     const t = m[1];
     if (!/\b(FROM|JOIN)\s+ipos\b/i.test(t)) continue;
-    if (!/\$\{REAL_IPO\}|offering_type = 'IPO'/.test(t)) continue;
-    out.push({ line: source.slice(0, m.index).split('\n').length, sql: t.replace(/\s+/g, ' ').slice(0, 120) });
-    out[out.length - 1].hasFilter = /hidden_at IS NULL/.test(t);
+    const flat = t.replace(/\s+/g, ' ');
+    if (KEPT_ON_PURPOSE.some(([frag]) => flat.includes(frag))) continue;
+    out.push({ line: source.slice(0, m.index).split('\n').length, sql: flat.slice(0, 120), hasFilter: /hidden_at/.test(t) });
   }
   return out;
 }
 
-test('every IPO-population query in the nightly floor excludes hidden rows', () => {
+test('every query that reads ipos in the nightly floor excludes hidden rows (or is kept on purpose)', () => {
   const lits = ipoPopulationLiterals();
   assert.ok(lits.length > 20, `expected to find the floor's population queries, found ${lits.length}`);
   const missing = lits.filter((l) => !l.hasFilter).map((l) => `L${l.line}: ${l.sql}`);
