@@ -87,6 +87,7 @@ import {
 import {
   planIpoCycle,
   applyOutcome,
+  outageStaysDue,
   toPersistedState,
   dueDocTypesForStage,
   exchangeNoLinkDecision,
@@ -2873,7 +2874,11 @@ export class DocumentDiscoveryRunner {
         // LISTED IPO's row is attempted once after entering LISTED and not
         // every slot. A chain that concluded nothing (`chain_incomplete`)
         // learned nothing, so it does not count as the stage's attempt.
-        ...(outcome !== 'chain_incomplete' ? { attemptedAtStage: ipo.stage } : {}),
+        // E1688: a pure outage (all_sources_failed) is not a concluded read either; it stays due for
+        // the next data slots, bounded by OUTAGE_MAX_ATTEMPTS (outageStaysDue).
+        ...(outcome !== 'chain_incomplete' && !outageStaysDue(outcome, transition.blockedSinceAt, now)
+          ? { attemptedAtStage: ipo.stage }
+          : {}),
         // Only the attempts that concern THIS document type, plus the shared
         // exchange calls (N8 — storing the whole cycle's log on every row grew
         // with the number of due types and buried the relevant lines).

@@ -629,6 +629,32 @@ export function listedRowDue(
   return newestDocumentSeenAt.getTime() > row.lastAttemptAt.getTime();
 }
 
+/** A pure outage (every source failed) is retried at most this many visits before the stage is stamped (E1688). */
+export const OUTAGE_MAX_ATTEMPTS = 3;
+
+/**
+ * E1688 (OD-56): `all_sources_failed` is an outage, not a concluded read, so it must not stamp
+ * `attempted_at_stage` and lock a LISTED row out for good (`listedRowDue`). The row stays due for the
+ * next data-job slots: visits 1 .. OUTAGE_MAX_ATTEMPTS-1 leave it unstamped; once
+ * OUTAGE_MAX_ATTEMPTS-1 slot starts have passed since the outage began, the visit stamps the stage and
+ * the row waits for the normal OD-56 events. Counted in data-job slots from `blockedSinceAt`, never a timer.
+ */
+export function outageStaysDue(
+  outcome: AttemptOutcome,
+  blockedSinceAt: Date | null,
+  now: Date
+): boolean {
+  if (outcome !== 'all_sources_failed') return false;
+  const since = blockedSinceAt ?? now;
+  let slotsPassed = 0;
+  let boundary = nextDataJobSlotBoundary(since);
+  while (boundary.getTime() <= now.getTime() && slotsPassed < OUTAGE_MAX_ATTEMPTS) {
+    slotsPassed++;
+    boundary = nextDataJobSlotBoundary(boundary);
+  }
+  return slotsPassed < OUTAGE_MAX_ATTEMPTS - 1;
+}
+
 export interface Transition {
   state: DocumentFetchStateValue;
   nextRetryAt: Date | null;
