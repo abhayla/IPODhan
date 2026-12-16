@@ -77,7 +77,7 @@ import {
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
-  summariseIssueSizeConsistency,
+  summariseIssueSizeConsistency, summariseFreshOfsReconciliation,
   checkNoUnresolvedConflictOnLiveIpo, HIGH_VALUE_FIELDS, LIVE_STATUSES,
   checkIssueSizeSegmentFloor, checkIssueSizeSharesConsistency,
   checkIssueSizeSourceCapability,
@@ -515,6 +515,21 @@ async function checkC() {
     `${floorOffenders.length} violation(s)` + (floorOffenders.length ? `: ${floorOffenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
   record('c_issue_size_consistency', 'issue_size (total incl. OFS) is within 0.75x-3.0x of shares_offered (net public offer) x price_range_max', consistency.status,
     consistency.detail + (consistencyOffenders.length ? `: ${consistencyOffenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// ---- (c): fresh issue + OFS = issue size (F-51). Reads only stored values, never report 82. -------------
+async function checkC_freshOfsReconciliation() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.issue_size AS "issueSize", d.fresh_issue AS "freshIssue", d.ofs_issue AS "ofsIssue"
+       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE i.${REAL_IPO}`
+  );
+  const result = summariseFreshOfsReconciliation(rows);
+  for (const { row, message } of result.violations) {
+    notify('c_fresh_ofs_reconciliation', 'P1', row.id, `fresh + OFS does not equal issue size: ${row.company_name}`, message);
+  }
+  record('c_fresh_ofs_reconciliation', 'fresh issue + OFS equals issue size within 0.5% (stored values only)', result.status,
+    result.detail + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => `"${v.row.company_name}" - ${v.message}`).join('; ')}` : ''));
 }
 
 // ---- (c, source capability): current issueSize provenance vs field-manifest -
@@ -4623,6 +4638,7 @@ async function main() {
   await runCheck(checkA_B, ['a_b_live_conflict', 'a_b_min_application']);
   await runCheck(checkC, ['c_issue_size_floor', 'c_issue_size_consistency']);
   await runCheck(checkC_issueSizeSourceCapability, ['c_issue_size_noncapable_source']);
+  await runCheck(checkC_freshOfsReconciliation, ['c_fresh_ofs_reconciliation']);
   await runCheck(checkUpcomingSourceDrift, ['c_upcoming_source_drift']);
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
