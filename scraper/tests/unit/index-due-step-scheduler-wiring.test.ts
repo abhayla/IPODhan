@@ -313,14 +313,13 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
       expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
     });
 
-    it('aggregators: cadence due but zero UPCOMING/OPEN IPOs -> skipped (zero network calls)', async () => {
+    it('aggregators (E-aggregator-cadence): zero UPCOMING/OPEN IPOs -> the Chittorgarh list scrape STILL runs (a quiet period must discover)', async () => {
       isDiscoveryDueMock.mockReturnValue(true); // item 7 S2b: a data-job slot wake
-      isCatchUpCadenceDueMock.mockResolvedValue(true);
       dbCountRowsMock.mockResolvedValue([{ c: 0 }]);
       const { main } = await import('../../src/index.js');
       await main();
       expect(runMoneycontrolScraperMock).not.toHaveBeenCalled();
-      expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
+      expect(runChittorgarhScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['UPCOMING', 'OPEN'] });
     });
 
     it('aggregators: cadence due + UPCOMING/OPEN IPOs present -> Chittorgarh runs restricted, Moneycontrol NEVER', async () => {
@@ -665,20 +664,32 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
         expectNoListScraper();
       });
 
-      it('24h cadence keys are stamped at the SLOT boundary, so the same slot tomorrow is due and cannot slip a slot', async () => {
+      it('the Chittorgarh list stamp is the SLOT boundary (08:00 IST for an 08:15:42 wake), so the next slot is due and cannot slip', async () => {
         store.set('due-step:last-discovery', istToUtc('2026-09-23T00:05:00').toISOString());
         vi.setSystemTime(istToUtc('2026-09-23T08:15:42'));
         const { main } = await import('../../src/index.js');
         await main();
 
-        const slot = istToUtc('2026-09-23T08:00:00').getTime();
-        for (const key of ['due-step-aggregators']) {
-          const call = markCatchUpCadenceRanMock.mock.calls.find((c) => c[1] === key);
-          expect(call, key).toBeDefined();
-          expect((call![3] as Date).getTime(), key).toBe(slot);
-        }
+        expect(store.get('due-step:chittorgarh-list-last-run')).toBe(istToUtc('2026-09-23T08:00:00').toISOString());
         // #240: API_FALLBACK is retired — its cadence key is never stamped.
         expect(markCatchUpCadenceRanMock.mock.calls.some((c) => c[1] === 'due-step-api-fallback')).toBe(false);
+      });
+
+      it('a second wake in the same slot (discovery failed, slot still open) does not run Chittorgarh again; the next slot does', async () => {
+        store.set('due-step:last-discovery', istToUtc('2026-09-23T00:05:00').toISOString());
+        store.set('due-step:chittorgarh-list-last-run', istToUtc('2026-09-23T08:00:00').toISOString());
+        vi.setSystemTime(istToUtc('2026-09-23T08:20:00'));
+        const same = await import('../../src/index.js');
+        await same.main();
+        expect(runChittorgarhScraperMock).not.toHaveBeenCalled();
+
+        vi.clearAllMocks();
+        vi.resetModules();
+        store.set('due-step:last-discovery', istToUtc('2026-09-23T08:05:00').toISOString());
+        vi.setSystemTime(istToUtc('2026-09-23T14:10:00'));
+        const next = await import('../../src/index.js');
+        await next.main();
+        expect(runChittorgarhScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['UPCOMING', 'OPEN'] });
       });
     });
 
