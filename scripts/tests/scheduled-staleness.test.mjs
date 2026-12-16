@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeWorkflow, checkAll, formatLine } from '../ops/scheduled-staleness.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { judgeWorkflow, checkAll, formatLine, WATCHED } from '../ops/scheduled-staleness.mjs';
 
 const NOW = new Date('2026-12-16T06:00:00Z');
 const hAgo = (h) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -52,4 +53,12 @@ test('a success on another branch is not FRESH (floor-reading succeeded once, on
 test('times are also printed in IST', () => {
   const line = formatLine('f.yml', 26, judgeWorkflow([{ conclusion: 'success', created_at: '2026-12-14T09:33:49Z', head_branch: 'main', event: 'schedule' }], NOW, 26));
   assert.match(line, /2026-12-14 15:03 IST/);
+});
+
+test('every workflow with a schedule: block is watched (a new nightly cannot be added without a staleness limit)', () => {
+  const dir = new URL('../../.github/workflows/', import.meta.url);
+  const scheduled = readdirSync(dir).filter((f) => f.endsWith('.yml') && /^\s*schedule:\s*$/m.test(readFileSync(new URL(f, dir), 'utf8')) && f !== 'scheduled-staleness.yml');
+  const watched = WATCHED.map((w) => w.file);
+  for (const f of scheduled) assert.ok(watched.includes(f), `${f} has a schedule: block but is not in WATCHED`);
+  assert.ok(scheduled.length >= 4);
 });
