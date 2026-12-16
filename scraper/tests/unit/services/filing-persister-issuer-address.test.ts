@@ -167,6 +167,22 @@ for (const flag of [false, true]) {
       expect(written(c2).companyCity).toBe('Mumbai');
     });
 
+    it('A13 (Yogiraj): a DRHP read after the PROSPECTUS never replaces the compliance officer contact; a PROSPECTUS replaces a DRHP one', async () => {
+      const cols = ['complianceOfficer', 'complianceOfficerPhone', 'complianceOfficerEmail'];
+      const contact = (phone: string) => ({
+        compliance_officer: value('Vikash Jain'),
+        compliance_officer_phone: value(phone),
+        compliance_officer_email: value('cs@yogirajpowertech.com'),
+      });
+      const stored = (lin: { docType: string; documentId: string; sourceSha: string }): Stored => Object.fromEntries(cols.map((c) => [c, lin]));
+      const a = makeDeps(stored({ docType: 'PROSPECTUS', documentId: 'doc-p', sourceSha: 'sha-p' }));
+      await run('DRHP', contact('022 2780 1213'), a);
+      for (const c of cols) expect(written(a)).not.toHaveProperty(c);
+      const b = makeDeps(stored({ docType: 'DRHP', documentId: 'doc-d', sourceSha: 'sha-d' }));
+      await run('PROSPECTUS', contact('022 2780 1213 / 1218'), b);
+      expect(written(b).complianceOfficerPhone).toBe('022 2780 1213 / 1218');
+    });
+
     it('mixed case: a PROSPECTUS with a MISSED city keeps its address, and an RHP city fills the blank in either read order', async () => {
       const { company_city: _city, ...noCity } = NSE;
       const prospectusFields = { ...noCity, company_city: missed('not printed') };

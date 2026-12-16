@@ -101,7 +101,12 @@ function makeDeps(): FilingPersisterDeps {
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     // The REAL guard, not a stub that swallows everything.
-    fieldSources: new FieldSourcesRepository(makeStubFieldSourcesDb(), stubRedis),
+    fieldSources: (() => {
+      const repo = new FieldSourcesRepository(makeStubFieldSourcesDb(), stubRedis);
+      // No stored provenance for the compliance columns (OD-154 order guard reads it); the guard under test is the E-1 one.
+      vi.spyOn(repo, 'findByField').mockResolvedValue(null as never);
+      return repo;
+    })(),
     ipoDetailsWriter: { upsert: vi.fn(async () => undefined) },
   } as unknown as FilingPersisterDeps;
 }
