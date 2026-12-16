@@ -2,7 +2,7 @@
 
 Moved verbatim from `.claude/rules/engineering-roles.md` (E-rules-size, 16 Dec 2026) so the router rule loads lighter on every turn. Read this file when you adopt a role and need its mandate, or when a task spans several roles and you need the canonical sequence and the hard wiring. The router table and the CRITICAL RULES stay in the rule file.
 
-## Role mandates (condensed — the WHEN is the table above)
+## Role mandates (condensed — the WHEN is the router table in `.claude/rules/engineering-roles.md`)
 
 - **Systems Architect** — design the scalable system, then the minimal production version:
   architecture, component structure, data flow, API design, DB schema, caching. ADR for

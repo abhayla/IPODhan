@@ -46,7 +46,11 @@ narrow concerns into existing roles rather than spawning new ones).
 
 ## Role mandates and canonical sequences (on demand)
 
-The condensed mandate of each role, the canonical role sequences (feature, bug fix, refactor, UI/UX, ship) and the hard wiring ("never skip the verifier edge": every builder role goes through the Code-Quality Reviewer before "done"; a domain-critical change also dispatches the domain analyst in parallel; the Delivery / Project Manager threads every multi-role chain) are in `docs/ops/rule-details/engineering-roles-mandates.md`. Read it when you adopt a role or sequence several roles. The CRITICAL RULES below still apply in full.
+The condensed mandate of each role, the canonical role sequences (feature, bug fix, refactor, UI/UX, ship) and the hard wiring are in `docs/ops/rule-details/engineering-roles-mandates.md`; read it when you adopt a role or sequence several roles. The CRITICAL RULES below still apply in full. Three limits that matter before you open it:
+
+- **Hard wiring:** never skip the verifier edge. Every builder role goes through the Code-Quality Reviewer before "done"; a domain-critical change also dispatches the domain analyst in parallel; the Delivery / Project Manager threads every multi-role chain.
+- **Production testing limits (DevOps and QA):** production gets smoke + synthetic monitoring only, never the full UI suite, load testing, or active pentest; heavy testing runs pre-merge against local/staging, never against production.
+- **Product Manager asking rule:** research the real-world domain BEFORE asking; decide domain, best-practice and math matters yourself as overridable assumptions; NEVER ask the user a fact a BA should verify, and make tactical product calls instead of bouncing them to the user (`decision-authority.md`).
 
 ## Routing feedback loop
 
