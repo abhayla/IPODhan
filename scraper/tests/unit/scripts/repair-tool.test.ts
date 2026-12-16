@@ -17,6 +17,7 @@ import {
   buildIpoScopeCondition,
   collectFlagValues,
   decideCacheInvalidationBlock,
+  isRunningOnServingBox,
   decideProdWriteRefusal,
   decideSchemaDriftRefusal,
   decideStaleCorrectionSkip,
@@ -1211,5 +1212,35 @@ describe('OD-131: a non-ADMIN repair never relabels an ADMIN provenance row (ite
     tx.returning.mockResolvedValueOnce([]);
     const r = await upsertFieldSource(tx as never, { ipoId: 'ipo-9', fieldName: 'faceValue', source: 'CHITTORGARH', previousValue: '10', dataLineage: { note: 'x' }, updatedBy: 'tool' });
     expect(r.changes).toEqual([]);
+  });
+});
+
+describe('serving box: loopback Redis is the slot Redis (E-repair-cache-1070)', () => {
+  const release = '/var/www/ipodhan/releases/abc/scraper';
+  it('recognises a repair run from a release dir under /var/www/ipodhan', () => {
+    expect(isRunningOnServingBox({ cwd: release })).toBe(true);
+    expect(isRunningOnServingBox({ cwd: '/var/www/ipodhan/current-staging/scraper' })).toBe(true);
+  });
+  it('does not treat a laptop or lookalike path as the serving box', () => {
+    expect(isRunningOnServingBox({ cwd: '/home/u/IPODhan/scraper' })).toBe(false);
+    expect(isRunningOnServingBox({ cwd: '/var/www/ipodhan-evil/x' })).toBe(false);
+    expect(isRunningOnServingBox({ cwd: '/var/www/ipodhan' })).toBe(false);
+  });
+  it.each(['127.0.0.1', 'localhost', '::1', null])('does not block a prod run on the box with Redis host %s', (host) => {
+    expect(decideCacheInvalidationBlock({ dbName: PRODUCTION_DATABASE_NAME, redisHost: host, onServingBox: true }).block).toBe(false);
+    expect(decideCacheInvalidationBlock({ dbName: 'ipodhan_staging', redisHost: host, onServingBox: true }).block).toBe(false);
+  });
+  it('still blocks the same loopback host off the box (laptop tunnel)', () => {
+    expect(decideCacheInvalidationBlock({ dbName: PRODUCTION_DATABASE_NAME, redisHost: '127.0.0.1', onServingBox: false }).block).toBe(true);
+  });
+  it('guardCacheInvalidation reads the box from cwd', () => {
+    const log = vi.fn();
+    const spy = vi.spyOn(process, 'cwd').mockReturnValue('/var/www/ipodhan/releases/abc/scraper');
+    try {
+      expect(guardCacheInvalidation({ dbName: PRODUCTION_DATABASE_NAME, toolName: 't', keys: ['k'], redisHost: '127.0.0.1', log }).blocked).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(log).not.toHaveBeenCalled();
   });
 });
