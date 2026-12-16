@@ -16,6 +16,11 @@ import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
 import type { TwinPair, TwinPlan, TwinRow } from './identity-twin-plan.js';
 
 export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
+/** Same insertion guard as packages/shared company-name-similarity.ts (MAX_TYPO_EDIT_DISTANCE): a typo is a short absolute distance. */
+const MAX_TYPO_EDIT_DISTANCE = 3;
+const CIN_SHAPE = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
+const ISIN_SHAPE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+const PLACEHOLDER = /^(na|n\/a|nil|null|none|-+|0+)$/i;
 const ENDED = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
 export interface TypoTwinRow extends TwinRow {
@@ -52,7 +57,9 @@ export function nameSimilarity(a: string | null | undefined, b: string | null | 
   const fa = foldTypoName(a);
   const fb = foldTypoName(b);
   if (!fa || !fb) return 0;
-  return 1 - editDistance(fa, fb) / Math.max(fa.length, fb.length);
+  const d = editDistance(fa, fb);
+  if (d > MAX_TYPO_EDIT_DISTANCE) return 0;
+  return 1 - d / Math.max(fa.length, fb.length);
 }
 
 function dayGap(x: unknown, y: unknown): number | null {
@@ -63,7 +70,10 @@ function dayGap(x: unknown, y: unknown): number | null {
 }
 
 export function hasExchangeIdentity(r: TypoTwinRow): boolean {
-  return Boolean(r.isin?.trim() || r.symbol?.trim() || r.bseScripCode?.trim());
+  const isin = r.isin?.trim().toUpperCase() ?? '';
+  const symbol = r.symbol?.trim() ?? '';
+  const scrip = r.bseScripCode?.trim() ?? '';
+  return ISIN_SHAPE.test(isin) || (symbol !== '' && !PLACEHOLDER.test(symbol)) || (/^\d{5,6}$/.test(scrip) && !PLACEHOLDER.test(scrip));
 }
 
 function sharesCinOrIsin(a: TypoTwinRow, b: TypoTwinRow): boolean {
@@ -74,6 +84,10 @@ function sharesCinOrIsin(a: TypoTwinRow, b: TypoTwinRow): boolean {
 function isCandidate(a: TypoTwinRow, b: TypoTwinRow): boolean {
   // A pair that shares a CIN or ISIN is the identity-twin plan's (OD-209); this plan is for pairs that share none.
   if (sharesCinOrIsin(a, b)) return false;
+  // Two different well-formed CINs are two companies (OD-233): never a typo twin.
+  const ca = a.cin?.trim().toUpperCase() ?? '';
+  const cb = b.cin?.trim().toUpperCase() ?? '';
+  if (CIN_SHAPE.test(ca) && CIN_SHAPE.test(cb) && ca !== cb) return false;
   if ((a.segment ?? null) !== (b.segment ?? null) || (a.offeringType ?? null) !== (b.offeringType ?? null)) return false;
   const closeGap = dayGap(a.closeDate, b.closeDate);
   if (closeGap === null || closeGap > 1) return false;

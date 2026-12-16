@@ -36,6 +36,17 @@ describe('planTypoTwins (OD-233)', () => {
   it('a pair sharing an ISIN belongs to the identity-twin plan, not this one', () => {
     expect(planTypoTwins([{ ...page, isin: 'INE1ITY01011' }, exch], kids).pairs).toHaveLength(0);
   });
+  it('placeholder identifiers do not name a survivor (HOLD)', () => {
+    expect(planTypoTwins([page, { ...exch, isin: 'NA', symbol: '-', bseScripCode: '0' }], kids).pairs[0].verdict).toBe('HOLD');
+  });
+  it('two different well-formed CINs are two companies', () => {
+    const a = { ...page, cin: 'U23121MH2003PLC138953' };
+    const b = { ...exch, cin: 'U74999MH2010PTC200001' };
+    expect(planTypoTwins([a, b], kids).pairs).toHaveLength(0);
+  });
+  it('a long insertion is not a typo (absolute edit cap)', () => {
+    expect(planTypoTwins([{ ...page, companyName: 'Sun Pharmaceutical Industries' }, { ...exch, companyName: 'Sunrise Pharmaceutical Industries' }], kids).pairs).toHaveLength(0);
+  });
   it('not a candidate: other segment, close two days apart, different listing date, dissimilar name', () => {
     expect(planTypoTwins([page, { ...exch, segment: 'MAINBOARD' }], kids).pairs).toHaveLength(0);
     expect(planTypoTwins([page, { ...exch, closeDate: '2025-12-22' }], kids).pairs).toHaveLength(0);
