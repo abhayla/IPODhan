@@ -11,7 +11,6 @@
  * @returns {IPOResponse} IPO data
  */
 
-import { clientIpOrNull } from '@/lib/security/client-ip';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminAuth } from '@/lib/auth/admin-auth';
@@ -291,7 +290,7 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
       overrideReason: typeof overrideReason === 'string' ? overrideReason : undefined,
       actor: { name: adminContext.adminName, adminId: adminContext.adminId },
       entryPoint: 'api/admin/ipos/[id]',
-      ipAddress: clientIpOrNull(request.headers),
+      ipAddress: request.headers.get('x-forwarded-for'),
       userAgent: request.headers.get('user-agent'),
     });
     if (outcome.refused) return adminFieldsSaveResponse(outcome);

@@ -5,7 +5,7 @@
   "failThreshold": "audit-prod.mjs, after every deploy and nightly via vps-data-audit-cron.sh: FAIL when 55 requests to /api/ipos/watchlist (limit 50 a minute per address), each with a different X-Forwarded-For and a unique URL, produce no 429 from the app limiter (body error rate_limit_exceeded, X-RateLimit-Limit 50). Also FAILs when Redis is down and the limiter fails open. Static half (unit test): no file under web/app, web/lib or web/middleware.ts reads x-forwarded-for outside web/lib/security/client-ip.ts.",
   "severity": "P2",
   "unverifiableWhen": "More than 5 of the 55 probe requests fail on the network.",
-  "note": "Implemented as record('rate_limit_ignores_forwarded_for: ...') in scripts/audit-prod.mjs, not in scripts/audit-detection-floor.mjs, so it is listed here and not counted as floor coverage. Follow-up E-client-ip-origin covers an origin reachable around Cloudflare.",
+  "note": "PARKED (release 10, 16 Dec 2026): PR 1806, 1808 and 1818 were reverted on main with the release branch until the nginx real_ip read is recorded (row C17 hold_1806); the audit-prod probe returns with PR 1806. Original note: Implemented as record('rate_limit_ignores_forwarded_for: ...') in scripts/audit-prod.mjs, not in scripts/audit-detection-floor.mjs, so it is listed here and not counted as floor coverage. Follow-up E-client-ip-origin covers an origin reachable around Cloudflare.",
   "owner": "E-client-ip",
   "section": "notCoveredByThisManifest"
 }
