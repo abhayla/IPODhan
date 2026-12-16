@@ -21,6 +21,8 @@ export interface StoredRow {
   openDate: string | null;
   closeDate?: string | null;
   verifierUrl: string | null;
+  /** OD-235: the row's ISIN, when stored; a second way to reach a list page when the folded names differ. */
+  isin?: string | null;
   held: boolean;
   /**
    * OD-211: true only when no BSE, NSE or document stated this row's open date (no such provenance row and no such
@@ -37,6 +39,8 @@ export interface ReportPage {
   name: string;
   openDate: string | null;
   closeDate?: string | null;
+  /** OD-235: the list row's own ISIN (report 82 `~isin`), when it prints one. */
+  isin?: string | null;
 }
 
 export type PageLinkVerdict =
@@ -91,6 +95,7 @@ export function collectReportPages(
     text: (html: string) => string;
     openDate: (r: Record<string, unknown>) => string | null;
     closeDate?: (r: Record<string, unknown>) => string | null;
+    isin?: (r: Record<string, unknown>) => string | null;
   }
 ): ReportPage[] {
   const byId = new Map<string, ReportPage>();
@@ -102,8 +107,9 @@ export function collectReportPages(
     if (!url || !pageId || !name) continue;
     const openDate = read.openDate(r);
     const closeDate = read.closeDate ? read.closeDate(r) : undefined;
+    const isin = read.isin ? normalizeIsin(read.isin(r)) : null;
     const seen = byId.get(pageId);
-    if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}) });
+    if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}), ...(isin ? { isin } : {}) });
     // Two list rows for one page that disagree on a date: the date is not a fact, so it links nothing.
     else {
       if (seen.openDate !== openDate) seen.openDate = null;
@@ -111,6 +117,13 @@ export function collectReportPages(
     }
   }
   return [...byId.values()];
+}
+
+const ISIN_SHAPE = /^IN[A-Z0-9]{10}$/;
+/** OD-235: an ISIN in its one shape (upper case, 12 characters), else null; a malformed value never identifies a page. */
+export function normalizeIsin(raw: unknown): string | null {
+  const v = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return ISIN_SHAPE.test(v) ? v : null;
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -149,6 +162,19 @@ export function planPageLinks(
     const k = fold(p.name);
     if (k) pagesByFold.set(k, [...(pagesByFold.get(k) ?? []), p]);
   }
+  const pagesByIsin = new Map<string, ReportPage[]>();
+  for (const p of pages) {
+    const i = normalizeIsin(p.isin);
+    if (i) pagesByIsin.set(i, [...(pagesByIsin.get(i) ?? []), p]);
+  }
+  /** Pages that carry the row's name; when none does, pages that carry the row's own ISIN (OD-235). Name stays first. */
+  const pagesOf = (r: Pick<StoredRow, 'companyName' | 'isin'>): ReportPage[] => {
+    const k = fold(r.companyName);
+    const byName = k ? pagesByFold.get(k) ?? [] : [];
+    if (byName.length > 0) return byName;
+    const i = normalizeIsin(r.isin);
+    return i ? pagesByIsin.get(i) ?? [] : [];
+  };
   const linkedPageOwner = new Map<string, string>();
   for (const r of rows) {
     const id = pageIdOfLink(r.verifierUrl);
@@ -160,11 +186,11 @@ export function planPageLinks(
   const claims = new Map<string, number>();
   for (const r of rows) {
     if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
-    const k = fold(r.companyName);
+    const reach = pagesOf(r);
     // A claim needs the open date only (same day, or one day early): a twin with no close date still claims.
-    for (const p of k ? pagesByFold.get(k) ?? [] : []) {
+    for (const p of reach) {
       if (p.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
-      else if (od211Page(r, pagesByFold.get(k) ?? [])?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+      else if (od211Page(r, reach)?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
     }
   }
 
@@ -176,9 +202,10 @@ export function planPageLinks(
     if (row.held) { say('KEEP_HELD', 'row is locked or its page link is held by an admin'); continue; }
     if (row.verifierUrl) { say('OTHER_LINK', 'row holds a link that is not a Chittorgarh IPO page; left for review'); continue; }
     if (rowsWithKey.has(row.id)) { say('KEY_ON_ROW', 'row already carries a Chittorgarh page key (any state); left for review'); continue; }
-    const key = fold(row.companyName);
-    const named = key ? pagesByFold.get(key) ?? [] : [];
-    if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name'); continue; }
+    const named = pagesOf(row);
+    const nameKey = fold(row.companyName);
+    const by = nameKey && (pagesByFold.get(nameKey) ?? []).length > 0 ? 'name' : 'ISIN';
+    if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name and none carries this ISIN'); continue; }
     if (!row.openDate) { say('NO_OPEN_DATE', 'stored row has no open date; a name alone never links'); continue; }
     let sameDay = named.filter((p) => windowAgreement(row, p) === 'SAME_DAY');
     let shifted = false;
@@ -208,8 +235,8 @@ export function planPageLinks(
       continue;
     }
     say('LINK', shifted
-      ? `name agrees and the stored window ${row.openDate} to ${row.closeDate} is page ${page.pageId}'s window ${page.openDate} to ${page.closeDate} one day early (OD-185)`
-      : `name and open date ${row.openDate} agree with page ${page.pageId}`, page);
+      ? `${by} agrees and the stored window ${row.openDate} to ${row.closeDate} is page ${page.pageId}'s window ${page.openDate} to ${page.closeDate} one day early (OD-185)`
+      : `${by} and open date ${row.openDate} agree with page ${page.pageId}`, page);
   }
 
   // Two unlinked rows reaching one page: the list cannot tell them apart, so neither is linked.

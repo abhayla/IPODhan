@@ -60,6 +60,19 @@ export function listingDateStated(row) {
   return stripTags(cell) !== '' && !/<span[^>]*>\s*T\s*<\/span>/i.test(cell);
 }
 
+/** OD-235: an ISIN in its one shape, else null (a malformed value never identifies an issue). */
+export function normalizeIsin(raw) {
+  const v = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+  return /^IN[A-Z0-9]{10}$/.test(v) ? v : null;
+}
+
+const DAY_MS = 86400000;
+const withinOneDay = (a, b) => {
+  const x = Date.parse(`${a}T00:00:00Z`);
+  const y = Date.parse(`${b}T00:00:00Z`);
+  return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= DAY_MS;
+};
+
 export function parseReport82Row(row) {
   const href = String(row.Company ?? '').match(/\/ipo\/([^/]+)\/(\d+)\//);
   const [priceMin, priceMax] = parsePrice(row['Issue Price (Rs.)']);
@@ -76,6 +89,7 @@ export function parseReport82Row(row) {
     // or carries the "T" badge; only a displayed, unbadged date is a stated one.
     listingDate: listingDateStated(row) ? isoDate(row['~ListingDate']) : null,
     compareName: stripTags(row['~compare_name'] ?? ''),
+    isin: normalizeIsin(row['~isin']),
     priceMin,
     priceMax,
     issueSizeCr: num(row['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']),
@@ -96,14 +110,17 @@ export function parseReport82Row(row) {
 export function indexSiteRows(siteRows) {
   const bySlug = new Map();
   const byName = new Map();
+  const byIsin = new Map();
   for (const r of siteRows) {
     const m = String(r.verifierUrl ?? '').match(/chittorgarh\.com\/ipo\/([^/]+)\//);
     const entry = { row: r, refSlug: m ? m[1] : null };
     if (m && !bySlug.has(m[1])) bySlug.set(m[1], entry);
     const k = nameKey(r.companyName);
     if (k && !byName.has(k)) byName.set(k, entry);
+    const isin = normalizeIsin(r.isin);
+    if (isin && !byIsin.has(isin)) byIsin.set(isin, entry);
   }
-  return { bySlug, byName };
+  return { bySlug, byName, byIsin };
 }
 
 /**
@@ -117,6 +134,10 @@ export function matchSiteRow(ref, index) {
     const hit = key ? index.byName.get(key) : null;
     if (hit && (hit.refSlug === null || hit.refSlug === ref.refSlug)) return hit.row;
   }
+  // OD-235: the same ISIN and an open date within a day is the same issue even when the names differ
+  // (a re-listed company keeps its ISIN, so the date keeps the second offering apart).
+  const byIsin = ref.isin ? index.byIsin?.get(ref.isin) : null;
+  if (byIsin && (byIsin.refSlug === null || byIsin.refSlug === ref.refSlug) && ref.openDate && byIsin.row.openDate && withinOneDay(ref.openDate, String(byIsin.row.openDate).slice(0, 10))) return byIsin.row;
   return null;
 }
 
