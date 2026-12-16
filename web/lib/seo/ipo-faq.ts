@@ -5,6 +5,8 @@
  * every fact its answer states is present. No advice wording, no GMP.
  */
 
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+
 export interface IpoFaqInput {
   companyName: string;
   status: string;
@@ -40,15 +42,23 @@ function inr(n: number): string {
   return `₹${n.toLocaleString('en-IN')}`;
 }
 
-export function buildIpoFaq(ipo: IpoFaqInput): IpoFaqItem[] {
+/** A stored date is still ahead when it is today (IST) or later; only then is it worded as expected. */
+function isUpcoming(day: string, todayIst: string): boolean {
+  return day.slice(0, 10) >= todayIst;
+}
+
+export function buildIpoFaq(ipo: IpoFaqInput, now: Date = new Date()): IpoFaqItem[] {
   if (NO_FAQ_STATUSES.has((ipo.status || '').toUpperCase())) return [];
   const name = ipo.companyName;
+  const today = istDayIso(now);
   const items: IpoFaqItem[] = [];
 
   if (ipo.openDate && ipo.closeDate) {
     items.push({
       question: `What are the open and close dates of the ${name} IPO?`,
-      answer: `The ${name} IPO subscription window is scheduled from ${fmtDate(ipo.openDate)} to ${fmtDate(ipo.closeDate)}. Dates can change until the exchange confirms them.`,
+      answer: isUpcoming(ipo.closeDate, today)
+        ? `The ${name} IPO subscription window is scheduled from ${fmtDate(ipo.openDate)} to ${fmtDate(ipo.closeDate)}. Dates can change until the exchange confirms them.`
+        : `The ${name} IPO subscription window ran from ${fmtDate(ipo.openDate)} to ${fmtDate(ipo.closeDate)}.`,
     });
   }
 
@@ -77,14 +87,18 @@ export function buildIpoFaq(ipo: IpoFaqInput): IpoFaqItem[] {
       : '';
     items.push({
       question: `What is the allotment date of the ${name} IPO?`,
-      answer: `The basis of allotment for the ${name} IPO is expected on ${fmtDate(ipo.allotmentDate)}; the date is tentative.${registrar}`,
+      answer: isUpcoming(ipo.allotmentDate, today)
+        ? `The basis of allotment for the ${name} IPO is expected on ${fmtDate(ipo.allotmentDate)}; the date is tentative.${registrar}`
+        : `The basis of allotment for the ${name} IPO was dated ${fmtDate(ipo.allotmentDate)}.${registrar}`,
     });
   }
 
   if (ipo.listingDate) {
     items.push({
       question: `What is the listing date of the ${name} IPO?`,
-      answer: `The ${name} IPO listing is expected on ${fmtDate(ipo.listingDate)}; the date is tentative.`,
+      answer: isUpcoming(ipo.listingDate, today)
+        ? `The ${name} IPO listing is expected on ${fmtDate(ipo.listingDate)}; the date is tentative.`
+        : `The ${name} IPO listing date was ${fmtDate(ipo.listingDate)}.`,
     });
   }
 
