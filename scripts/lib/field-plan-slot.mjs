@@ -109,7 +109,7 @@ export const FIELD_PLAN_CONFIG_GAP_CAUSE_MARKERS = Object.freeze([
   'no documentType in manifest for this field',
   'DOC column read not implemented for ',
   '(extractor gap or field absent)',
-  ' is not an EQ/SME issue ipo-detail serves',
+  '|EQUITY is not an EQ/SME issue ipo-detail serves',
 ]);
 
 /** #884 review round 1: the prefix recordOutcome stamps on a gap row's cause (FIELD_PLAN_GAP_KEY_PREFIX). */

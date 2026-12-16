@@ -39,6 +39,9 @@ describe('isFieldPlanConfigGapCause: the pre-PR-1740 EQUITY refusal (E3d)', () =
     const old = 'rank2:NSE:CHECK_FAILED:ipo-detail not asked: NSE key ATOMBERG|EQUITY is not an EQ/SME issue ipo-detail serves';
     expect(isFieldPlanConfigGapCause(old)).toBe(true);
   });
+  it('the old wording for a series NSE never served (BE) is not a gap', () => {
+    expect(isFieldPlanConfigGapCause('rank2:NSE:CHECK_FAILED:ipo-detail not asked: NSE key X|BE is not an EQ/SME issue ipo-detail serves')).toBe(false);
+  });
   it('the current wording (a genuinely unserved series) is not', () => {
     const now = 'rank2:NSE:CHECK_FAILED:ipo-detail not asked: NSE key X|BE is not an EQ/EQUITY/SME issue ipo-detail serves';
     expect(isFieldPlanConfigGapCause(now)).toBe(false);
