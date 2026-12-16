@@ -1034,3 +1034,25 @@ export function isInLiveWindow(params: {
   const days = ((params.now ?? new Date()).getTime() - listed.getTime()) / 86_400_000;
   return days <= LIVE_WINDOW_DAYS_AFTER_LISTING;
 }
+
+/**
+ * E1687 (A53 group 3): a keyed LISTED row that has never SETTLED a discovery attempt is a candidate even
+ * outside the live window. Rows created after their listing window (create-missing, a late scrape) otherwise
+ * never get a document_fetch_state row or a document, so every document-only field stays blank. SETTLED is
+ * decided in SQL (`never_settled` in CANDIDATE_IPOS_SQL): no documents row, and no fetch-state row with
+ * `attempted_at_stage` set and a state other than WANTED or BLOCKED_ALL. Keyless rows stay out: the exchange
+ * routes need `bse_ipo_no` or an NSE symbol, which another step (E-bse-ipo-no-gap) writes.
+ */
+export function isDiscoveryCandidate(params: {
+  status: string | null;
+  listingDate: Date | string | null;
+  neverSettled: boolean;
+  bseIpoNo: number | null;
+  symbol: string | null;
+  now?: Date;
+}): boolean {
+  if (isInLiveWindow({ status: params.status, listingDate: params.listingDate, now: params.now })) return true;
+  if (String(params.status ?? '').toUpperCase() !== 'LISTED') return false;
+  if (params.neverSettled !== true) return false;
+  return params.bseIpoNo !== null || String(params.symbol ?? '').trim() !== '';
+}

@@ -5,9 +5,9 @@
   "failThreshold": "any visible LISTED IPO with listing_date more than 10 days ago, an exchange key, zero documents rows and zero settled fetch-state rows. Reported per IPO by slug, never as a bare count.",
   "severity": "P2",
   "unverifiableWhen": "document_fetch_state does not exist on the database.",
-  "note": "Withdrawn with OD-216 by the E1687 revert (PR 1763): the check and its record() call are not on the release branch; the redo on row E1687 brings it back. Original note: Pure predicate checkNeverSettledKeyedListed in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_neverSettledKeyedListed (scripts/audit-detection-floor.mjs). Consumer: the nightly floor-delta diff (scripts/ops/floor-delta.mjs, signal-ownership R3). Blind spots (PASS does not cover them): a LISTED row with no exchange key (key resolution is the E-bse-ipo-no-gap class); a row whose only fetch outcome was BLOCKED_ALL (E1688). The check is expected to FAIL on staging and production until the backlog drains (about 185 rows at one extraction per cycle); the proof is the list shrinking night by night.",
+  "note": "Pure predicate checkNeverSettledKeyedListed in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_neverSettledKeyedListed (scripts/audit-detection-floor.mjs). Consumer: the nightly floor-delta diff (scripts/ops/floor-delta.mjs, signal-ownership R3). Blind spots (PASS does not cover them): a LISTED row with no exchange key (key resolution is the E-bse-ipo-no-gap class); a row whose only fetch outcome was BLOCKED_ALL (E1688). The check is expected to FAIL on staging and production until the backlog drains (about 185 rows at one extraction per cycle); the proof is the list shrinking night by night. History: parked as notCoveredByThisManifest on 16 Dec while PR 1731 was withdrawn (revert 14ab3aad); restored to checks with the re-land.",
   "owner": "E1687 / thread Build and run the new data workflows",
-  "section": "notCoveredByThisManifest",
+  "section": "checks",
   "spec_ref": [
     "§2.7"
   ]

@@ -7,8 +7,8 @@
  *   - its OCR-only band cap (Rs 81) does NOT overwrite the stored Rs 80 that a
  *     text-layer read of a SAME-RANK document (a price band ad of the same filing
  *     day) supports; its agreeing values still write;
- *   - its OCR-only lot (185) DOES overwrite a stored 190 that only a DRHP text read
- *     supports: a lower-ranked document's text never beats a better document (OD-30).
+ *   - its OCR-only lot (185) does NOT overwrite a stored 190 that has no recorded writer
+ *     (OD-224); the OCR receipt still records 185.
  *
  * The document is SteamHouse India's price band advertisement (all 4 pages OCR'd).
  * Default: the extractor is replaced by its real captured envelope
