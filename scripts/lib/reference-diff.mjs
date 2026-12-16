@@ -31,7 +31,7 @@ function num(v) {
  * Report 82 prints a clock-made placeholder in `~Issue_Open_Date` when the displayed date cell is blank (an IPO whose
  * dates are not announced: Transline Technologies, 16 Dec 2026, 2027-03-26T12:42:50Z, moving on every read). Real dates
  * are midnight. Same rule as scraper/src/scrapers/chittorgarh-scraper.ts isPlaceholderIsoDate; the audit may not import
- * the scraper, so the two are held equal by scripts/tests/reference-diff.test.mjs.
+ * the scraper; both are tested on the same real Transline row (scraper parse-chittorgarh-date.test.ts, scripts/tests/reference-diff.test.mjs).
  */
 export function statedIsoDate(display, iso) {
   const m = /T(\d{2}:\d{2}:\d{2})/.exec(String(iso ?? ''));
