@@ -61,9 +61,24 @@ describe('CLOSED_IPO_CANDIDATES_SQL — the four selection rules', () => {
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
         )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
+             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
+        )
       ), false) AS due`);
     expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toContain(clause);
     expect(norm(renderedSelection().sql)).toContain(clause);
+  });
+
+  it('E-j-sector-populated: a plan row created after the last attempt and never asked makes the IPO due (rule 5)', () => {
+    const rule5 = norm(`OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
+             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
+        )`);
+    expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toContain(rule5);
+    expect(norm(renderedSelection().sql)).toContain(rule5);
   });
 
   it('(b) close_date is STRICTLY before today — an IPO that closed TODAY is excluded', () => {
@@ -189,6 +204,44 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
 
   it('a NULL re-pick test is "not due", never unknown (coalesce), so an answers-only row is labelled answersOnly=true', () => {
     expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toMatch(/SELECT coalesce\(\( r\.ipo_id IS NULL OR .* \), false\) AS due/);
+  });
+});
+
+describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-populated)', () => {
+  it('runs reconcilePlans BEFORE the selection query', async () => {
+    const order: string[] = [];
+    const stub = makeStubDb([]);
+    stub.execute.mockImplementation(async () => {
+      order.push('select');
+      return { rows: [] };
+    });
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async () => okResult,
+      reconcilePlans: async () => {
+        order.push('reconcile');
+        return { ipos: 3, inserted: 3, failed: 0 };
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(order).toEqual(['reconcile', 'select']);
+  });
+
+  it('a throwing reconcile is non-fatal: selection still runs', async () => {
+    const stub = makeStubDb([]);
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async () => okResult,
+      reconcilePlans: async () => {
+        throw new Error('db down');
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(stub.execute).toHaveBeenCalledTimes(1);
   });
 });
 

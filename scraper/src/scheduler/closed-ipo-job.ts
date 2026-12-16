@@ -87,6 +87,11 @@ export interface ClosedIpoJobDeps {
     recorded: number;
     skipReason?: string;
   }>;
+  /**
+   * E-j-sector-populated: before selection, plant any plan row the current manifest ranks for an
+   * already-resourced IPO that has none (reconciled, never regenerated). Non-fatal; absent = skipped.
+   */
+  reconcilePlans?: () => Promise<{ ipos: number; inserted: number; failed: number }>;
   now?: Date;
   cap?: number;
 }
@@ -170,6 +175,10 @@ export const CLOSED_IPO_JOB_DEFAULT_CAP = 10;
  *       `next_due_at` and `last_attempt_at` with the same moment. Measured on staging 2026-12-13: Kanohar's 9 fields reopened by
  *       the foreign-document repair stayed unasked through two data runs. Once the job attempts the
  *       IPO its new `last_attempt_at` is later than the reopen, so the event fires once per reopen.
+ *   (5) E-j-sector-populated: a plan row of the IPO was CREATED after the last attempt and has never
+ *       been asked (PENDING, attempts 0, no last_attempt_at). A manifest change that adds a field
+ *       (ipos.sector) plants rows only through `reconcilePlans` below; without this event the new row
+ *       of a DONE IPO is never walked. Fires once: the attempt sets `last_attempt_at` later than the row.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
  * the slots first (ORDER BY), at most `cap` (ten) a night.
  *
@@ -202,6 +211,11 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
+        )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
+             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
         )
       ), false) AS due
     ) c
@@ -278,6 +292,11 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
         )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
+             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
+        )
       ), false) AS due
     ) c
     CROSS JOIN LATERAL (
@@ -330,6 +349,18 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
 
   const cap = deps.cap ?? CLOSED_IPO_JOB_DEFAULT_CAP;
   const now = deps.now ?? new Date();
+
+  if (deps.reconcilePlans) {
+    try {
+      const rec = await deps.reconcilePlans();
+      logger.info(rec, 'closed-IPO job: plan reconcile (new manifest fields planted on already-resourced IPOs)');
+    } catch (error) {
+      logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        'closed-IPO job: plan reconcile FAILED (non-fatal); selection continues without it'
+      );
+    }
+  }
 
   const candidates = await selectClosedIpoCandidates(deps.db, deps.resourcedAtVersion, cap, Boolean(deps.runAnswersRound));
   summary.candidatesConsidered = candidates.length;
@@ -531,27 +562,29 @@ export interface ClosedIpoResourceResult {
 export async function resourceClosedIpo(ipoId: string, deps: ResourceClosedIpoDeps): Promise<ClosedIpoResourceResult> {
   const existing = await deps.countPlanRows(ipoId);
   let planted: { rowsGenerated: number; inserted: number } | null = null;
-  if (existing === 0) {
-    try {
-      planted = await deps.plantPlan(ipoId);
-    } catch (error) {
-      return {
-        outcome: 'FAILED',
-        causeClass: 'WRITE_SKIPPED',
-        causeDetail: `plan generation threw: ${error instanceof Error ? error.message : String(error)}`,
-        fieldsWritten: 0,
-        fieldsLeftEmpty: 0,
-      };
-    }
-    if (planted.rowsGenerated === 0) {
-      return {
-        outcome: 'FAILED',
-        causeClass: 'EXTRACTOR_MISSING',
-        causeDetail: 'plan generation produced 0 rows for this IPO: the manifest ranks no field for its type, so the walk has nothing to ask',
-        fieldsWritten: 0,
-        fieldsLeftEmpty: 0,
-      };
-    }
+  // Reconcile EVERY time (E-j-sector-populated): `plantPlan` inserts only missing keys and re-ranks
+  // only on a real order change, so an already-planned IPO gains the fields a later manifest added
+  // (ipos.sector on 376 LISTED IPOs) and nothing else changes. Planting only when `existing === 0`
+  // left those IPOs without the row forever.
+  try {
+    planted = await deps.plantPlan(ipoId);
+  } catch (error) {
+    return {
+      outcome: 'FAILED',
+      causeClass: 'WRITE_SKIPPED',
+      causeDetail: `plan generation threw: ${error instanceof Error ? error.message : String(error)}`,
+      fieldsWritten: 0,
+      fieldsLeftEmpty: 0,
+    };
+  }
+  if (existing === 0 && planted.rowsGenerated === 0) {
+    return {
+      outcome: 'FAILED',
+      causeClass: 'EXTRACTOR_MISSING',
+      causeDetail: 'plan generation produced 0 rows for this IPO: the manifest ranks no field for its type, so the walk has nothing to ask',
+      fieldsWritten: 0,
+      fieldsLeftEmpty: 0,
+    };
   }
 
   const walk = await deps.walk(ipoId);

@@ -1,0 +1,31 @@
+import { describe, it, expect, vi } from 'vitest';
+import { reconcileClosedIpoPlans, listResourcedClosedIpoIds } from '../../../src/scheduler/closed-ipo-plan-reconcile.js';
+
+const dbWith = (ids: string[]) => ({ execute: vi.fn().mockResolvedValue({ rows: ids.map((id) => ({ id })) }) });
+
+describe('reconcileClosedIpoPlans (E-j-sector-populated)', () => {
+  it('plants every resourced closed IPO and counts only the IPOs that gained rows', async () => {
+    const plantPlan = vi.fn(async (id: string) => ({ rowsGenerated: 41, inserted: id === 'b' ? 0 : 1, updated: 0 }));
+    const r = await reconcileClosedIpoPlans({ db: dbWith(['a', 'b', 'c']), plantPlan });
+    expect(plantPlan.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'c']);
+    expect(r).toEqual({ ipos: 2, inserted: 2, failed: 0 });
+  });
+
+  it('one IPO failing does not stop the rest and is counted', async () => {
+    const plantPlan = vi.fn(async (id: string) => {
+      if (id === 'a') throw new Error('lock timeout');
+      return { rowsGenerated: 41, inserted: 1, updated: 0 };
+    });
+    const r = await reconcileClosedIpoPlans({ db: dbWith(['a', 'b']), plantPlan });
+    expect(r).toEqual({ ipos: 1, inserted: 1, failed: 1 });
+  });
+
+  it('selects only visible LISTED/CLOSED IPOs that already have a resourcing row', async () => {
+    const db = dbWith([]);
+    await listResourcedClosedIpoIds(db);
+    const text = JSON.stringify(db.execute.mock.calls[0][0]);
+    expect(text).toContain('closed_ipo_resourcing');
+    expect(text).toContain('hidden_at IS NULL');
+    expect(text).toContain("'LISTED', 'CLOSED'");
+  });
+});
