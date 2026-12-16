@@ -56,6 +56,24 @@ export function checkBlockedAllAge(row, now) {
 }
 
 /**
+ * FAIL (E1688) — a LISTED row was stamped `attempted_at_stage = LISTED` while still BLOCKED_ALL, less than
+ * OUTAGE_STAMP_MIN_HOURS after its outage began. An all-sources outage is not a concluded read (OD-56): the
+ * live path leaves such a row due for its first two visits at the stage (data slots are 00:00, 08:00 and 14:00
+ * IST, so three visits span at least 14 h). A row stamped inside that span lost its retries, which is the
+ * lock-out E1688 removed. Ages are measured from `blockedSinceAt`; a clock carried over from an earlier stage
+ * only makes the span longer, so this never flags a legitimate stamp.
+ */
+export const OUTAGE_STAMP_MIN_HOURS = 12;
+
+export function checkOutageStampedEarly(row) {
+  if (row.state !== 'BLOCKED_ALL' || row.attemptedAtStage !== 'LISTED' || row.ipoStatus !== 'LISTED') return null;
+  if (!row.blockedSinceAt || !row.lastAttemptAt) return null;
+  const hours = hoursBetween(row.lastAttemptAt, row.blockedSinceAt);
+  if (hours >= OUTAGE_STAMP_MIN_HOURS) return null;
+  return `"${entityOf(row)}": ${row.docType} stamped LISTED after only ${hours.toFixed(1)}h of outage (needs ${OUTAGE_STAMP_MIN_HOURS}h): its retries were skipped`;
+}
+
+/**
  * FAIL — a document was found over 48 h ago and still has not been extracted.
  *
  * Only meaningful once the extractor is wired (WP C): while extraction is off,

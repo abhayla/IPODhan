@@ -629,30 +629,41 @@ export function listedRowDue(
   return newestDocumentSeenAt.getTime() > row.lastAttemptAt.getTime();
 }
 
-/** A pure outage (every source failed) is retried at most this many visits before the stage is stamped (E1688). */
+/** A pure outage (every source failed) is visited at most this many times before the stage is stamped (E1688). */
 export const OUTAGE_MAX_ATTEMPTS = 3;
 
+/** The CHAIN line a still-due outage visit leaves in `last_attempt`, so the next visit can count this stage's visits. */
+export function outageVisitMarker(stage: string, visit: number): string {
+  return `outage_visit[${stage}]: ${visit}`;
+}
+
 /**
- * E1688 (OD-56): `all_sources_failed` is an outage, not a concluded read, so it must not stamp
- * `attempted_at_stage` and lock a LISTED row out for good (`listedRowDue`). The row stays due for the
- * next data-job slots: visits 1 .. OUTAGE_MAX_ATTEMPTS-1 leave it unstamped; once
- * OUTAGE_MAX_ATTEMPTS-1 slot starts have passed since the outage began, the visit stamps the stage and
- * the row waits for the normal OD-56 events. Counted in data-job slots from `blockedSinceAt`, never a timer.
+ * How many outage visits at `stage` the row's last attempt already made. Only a row that is still
+ * BLOCKED_ALL carries a count; any other state, an earlier stage or a concluded visit reads 0.
+ * The count lives in the existing `last_attempt` log (no column), scoped to the stage so a row
+ * blocked at OPEN starts its LISTED outage at 0.
  */
-export function outageStaysDue(
-  outcome: AttemptOutcome,
-  blockedSinceAt: Date | null,
-  now: Date
-): boolean {
-  if (outcome !== 'all_sources_failed') return false;
-  const since = blockedSinceAt ?? now;
-  let slotsPassed = 0;
-  let boundary = nextDataJobSlotBoundary(since);
-  while (boundary.getTime() <= now.getTime() && slotsPassed < OUTAGE_MAX_ATTEMPTS) {
-    slotsPassed++;
-    boundary = nextDataJobSlotBoundary(boundary);
-  }
-  return slotsPassed < OUTAGE_MAX_ATTEMPTS - 1;
+export function priorOutageVisits(
+  lastAttempt: readonly { source?: string; outcome?: string }[] | null | undefined,
+  stage: string,
+  priorState: string | null | undefined
+): number {
+  if (priorState !== 'BLOCKED_ALL' || !Array.isArray(lastAttempt)) return 0;
+  const prefix = `outage_visit[${stage}]: `;
+  const line = lastAttempt.find((a) => a?.source === 'CHAIN' && String(a.outcome ?? '').startsWith(prefix));
+  const n = line ? Number.parseInt(String(line.outcome).slice(prefix.length), 10) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * E1688 (OD-56): `all_sources_failed` is an outage, not a concluded read, so its first
+ * OUTAGE_MAX_ATTEMPTS - 1 visits at a stage must not stamp `attempted_at_stage` (that would lock a
+ * LISTED row out through `listedRowDue`). The row stays due on the next data slots; the
+ * OUTAGE_MAX_ATTEMPTS-th visit stamps and the row then waits for the normal OD-56 events. Counted in
+ * visits at this stage, never a timer.
+ */
+export function outageStaysDue(outcome: AttemptOutcome, priorVisits: number): boolean {
+  return outcome === 'all_sources_failed' && priorVisits + 1 < OUTAGE_MAX_ATTEMPTS;
 }
 
 export interface Transition {

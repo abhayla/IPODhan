@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import {
   checkBlockedAllAge,
+  checkOutageStampedEarly,
   checkFoundNotExtracted,
   checkLiveIpoHasStateRows,
   checkListedRotationStall,
@@ -1165,4 +1166,26 @@ test('never_settled_keyed_listed: clean shapes pass', () => {
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, daysSinceListing: 5 }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: '  ' }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, status: 'CLOSED' }), null);
+});
+
+test('(E1688) checkOutageStampedEarly flags a LISTED row stamped inside its first 12h of outage, names the entity', () => {
+  const row = {
+    state: 'BLOCKED_ALL', docType: 'PROSPECTUS', ipoStatus: 'LISTED', attemptedAtStage: 'LISTED',
+    blockedSinceAt: new Date('2026-12-16T02:30:00Z'), lastAttemptAt: new Date('2026-12-16T02:31:00Z'),
+    companyName: 'Acme Industries Ltd.',
+  };
+  const v = checkOutageStampedEarly(row);
+  assert.ok(v && v.includes('"Acme Industries Ltd."'), String(v));
+});
+
+test('(E1688) checkOutageStampedEarly passes a legitimate third-visit stamp, an unstamped row and other states', () => {
+  const base = {
+    state: 'BLOCKED_ALL', docType: 'PROSPECTUS', ipoStatus: 'LISTED', attemptedAtStage: 'LISTED',
+    blockedSinceAt: new Date('2026-12-15T18:30:00Z'), lastAttemptAt: new Date('2026-12-16T08:30:00Z'), companyName: 'X',
+  };
+  assert.equal(checkOutageStampedEarly(base), null, '14h outage, three visits: legitimate');
+  assert.equal(checkOutageStampedEarly({ ...base, attemptedAtStage: null, lastAttemptAt: new Date('2026-12-15T18:31:00Z') }), null);
+  assert.equal(checkOutageStampedEarly({ ...base, state: 'NOT_FOUND', lastAttemptAt: new Date('2026-12-15T18:31:00Z') }), null);
+  assert.equal(checkOutageStampedEarly({ ...base, ipoStatus: 'CLOSED', lastAttemptAt: new Date('2026-12-15T18:31:00Z') }), null);
+  assert.equal(checkOutageStampedEarly({ ...base, blockedSinceAt: null }), null);
 });

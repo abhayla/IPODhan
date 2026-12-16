@@ -116,4 +116,23 @@ describe('E1688 an all_sources_failed visit does not lock a LISTED row out', () 
       expect(listedRowDue(r, null)).toBe(false);
     }
   }, 60_000);
+
+  it('a row blocked at an earlier stage (older outage clock) still gets its own LISTED retries', async () => {
+    const { runner, store, setNow } = build();
+    const visit = async (stage: DiscoveryIpo['stage'], at: Date) => {
+      setNow(at);
+      return runner.runIpo(ipo(stage), await store.listForIpo('ipo-e1688'));
+    };
+    await visit('UPCOMING', SLOT0); // DRHP -> BLOCKED_ALL, outage clock starts at SLOT0
+    await visit('UPCOMING', SLOT1);
+    await visit('UPCOMING', SLOT2); // third UPCOMING visit stamps UPCOMING, not LISTED
+    const drhp = async () => (await store.listForIpo('ipo-e1688')).find((r) => r.docType === 'DRHP')!;
+    expect((await drhp()).attemptedAtStage).toBe('UPCOMING');
+
+    // Listed three slots later: the old blocked_since_at is days old, yet LISTED visit 1 must not stamp.
+    await visit('LISTED', new Date('2026-12-17T08:30:00Z'));
+    const row = await drhp();
+    expect(row.attemptedAtStage).toBe('UPCOMING');
+    expect(listedRowDue(row, null)).toBe(true);
+  }, 60_000);
 });
