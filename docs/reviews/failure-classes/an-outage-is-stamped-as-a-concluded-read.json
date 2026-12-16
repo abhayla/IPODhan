@@ -1,0 +1,10 @@
+{
+  "class_id": "an all-sources outage is stamped as a concluded read, so the stage is never visited again",
+  "feature": "document_fetch_state rows of LISTED IPOs: the once-per-stage rule (OD-56) read an all_sources_failed visit as the stage's one read",
+  "symptom": "a LISTED IPO whose sources were all down on its single LISTED visit keeps state BLOCKED_ALL with attempted_at_stage = LISTED and no document, for good: listedRowDue returns false and no retry ladder exists (F-151). Prod floor m_blocked_all_age lists PROSPECTUS rows blocked 1846-2230 h (Pooja Logistics, Elevate Campuses, Karamtara; the three are probably outside the 10-day live window and held by rule, OD-98).",
+  "first_seen": "2026-12-16 -- E1688, prod floor reading run 49759912338. An outage reads nothing, so it cannot conclude a stage (OD-56, OD-226).",
+  "fix_prs": "PR 1805 (E1688, live path: an outage visit leaves the row due for up to 3 visits). Repair of rows stamped before it: E1688b, scraper/scripts/repair-outage-stamped-listed-rows.ts (dry run only first; apply after per-slot counts), decision function scraper/src/services/outage-stamp-decision.ts.",
+  "detection_check": "m_outage_stamped_early (stamped LISTED within 6 h of the outage start) and m_blocked_all_age; both must fall after the repair apply.",
+  "status": "partly-guarded",
+  "spec_ref": ["§2.5.1"]
+}
