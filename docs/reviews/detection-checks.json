@@ -416,6 +416,14 @@
       "unverifiableWhen": "never - always runs against field_sources and audit_logs"
     },
     {
+      "id": "d_typo_twin_pair",
+      "findingClass": "two visible rows are one IPO under a misspelt name and share no CIN or ISIN, so the identity-twin plan never groups them (E-typo-twin; prod global-ocean-logistics-india + global-ocean-logistics-inda-ltd)",
+      "round7Findings": [],
+      "failThreshold": "any pair of visible, non-ended rows with the same segment and offering type, close dates within one day, equal listing dates (or both missing) and names at least 0.9 similar after folding legal suffixes",
+      "severity": "P3",
+      "unverifiableWhen": "never - always runs against ipos"
+    },
+    {
       "id": "design_traceability",
       "designId": "OD-52",
       "findingClass": "a design rule has no build item, a build item's rule has no test, a test names a rule that does not exist, or a rule's wording changes without its card and test being touched in the same change",

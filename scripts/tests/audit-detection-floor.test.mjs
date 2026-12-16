@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3061,4 +3061,20 @@ test('E-ocr-date: an OCR or MIXED document value over an open website conflict i
   assert.equal(checkOcrValueOverWebsite({ ...row, conflictSource1: 'ADMIN' }), null);
   assert.equal(checkOcrValueOverWebsite({ ...row, conflictValue2: '2025-12-18' }), null);
   assert.equal(checkOcrValueOverWebsite(null), null);
+});
+
+test('d_typo_twin_pair names the Global Ocean pair and nothing else (E-typo-twin)', () => {
+  const base = { segment: 'SME', offeringType: 'IPO', status: 'LISTED', listingDate: '2025-12-24' };
+  const india = { ...base, slug: 'global-ocean-logistics-india', companyName: 'Global Ocean Logistics India', openDate: '2025-12-17', closeDate: '2025-12-19' };
+  const inda = { ...base, slug: 'global-ocean-logistics-inda-ltd', companyName: 'GLOBAL OCEAN LOGISTICS INDA LIMITED', openDate: '2025-12-16', closeDate: '2025-12-18' };
+  const pairs = findTypoTwinPairs([india, inda]);
+  assert.equal(pairs.length, 1);
+  assert.equal(pairs[0].a, 'global-ocean-logistics-india');
+  assert.ok(pairs[0].similarity >= 0.9);
+  const other = { ...base, slug: 'global-tech-ltd', companyName: 'Global Tech Limited', openDate: '2025-12-17', closeDate: '2025-12-19' };
+  assert.equal(findTypoTwinPairs([india, other]).length, 0, 'different company');
+  assert.equal(findTypoTwinPairs([india, { ...inda, listingDate: '2026-01-05' }]).length, 0, 'different listing date');
+  assert.equal(findTypoTwinPairs([india, { ...inda, closeDate: '2025-12-30' }]).length, 0, 'close dates far apart');
+  assert.equal(findTypoTwinPairs([india, { ...inda, status: 'WITHDRAWN' }]).length, 0, 'ended row');
+  assert.equal(findTypoTwinPairs([india, { ...inda, segment: 'MAINBOARD' }]).length, 0, 'other segment');
 });
