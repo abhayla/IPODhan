@@ -25,7 +25,7 @@ export const howAllotmentWorks: Guide = {
     {
       heading: 'Other categories',
       paragraphs: [
-        'For categories other than retail, allotment is on a proportionate basis, with the number of shares rounded to the nearest whole number as the offer document states.',
+        'Institutional and non-institutional categories follow their own allotment methods, which differ from the retail draw. The offer document describes each method, and the basis of allotment published after the issue closes shows how it was applied.',
       ],
     },
     {
@@ -43,7 +43,7 @@ export const howAllotmentWorks: Guide = {
     {
       heading: 'Reading the numbers',
       paragraphs: [
-        'On an IPO page the retail subscription multiple shows how many times the retail category was bid. After the issue closes the page works out the arithmetic of that multiple. It is a ratio and not a result for any one application, and nothing here is investment advice.',
+        'On an IPO page the retail subscription multiple shows how many times the retail category was bid. It is the ratio of bids to shares on offer and says nothing about any one application. Nothing here is investment advice.',
       ],
     },
   ],

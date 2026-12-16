@@ -25,7 +25,7 @@ describe('guides registry', () => {
   it('cites official sources only and an https URL each', () => {
     for (const g of GUIDES) {
       expect(g.sources.length, g.slug).toBeGreaterThan(0);
-      for (const s of g.sources) expect(s.url, g.slug).toMatch(/^https:\/\/([a-z.]*)(sebi\.gov\.in|nseindia\.com|bseindia\.com)\//);
+      for (const s of g.sources) expect(s.url, g.slug).toMatch(/^https:\/\/([a-z0-9-]+\.)*(sebi\.gov\.in|nseindia\.com|bseindia\.com)\//);
     }
   });
 
