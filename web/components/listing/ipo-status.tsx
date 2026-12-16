@@ -52,7 +52,9 @@ const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
 /**
  * null on the server and on the first client render, then the current minute (ms), refreshed every 60 s.
  * The first client render agrees with the server only while both are on the same IST day (both use the day rule);
- * a page cached on an earlier IST day can differ at the day boundary, and the next tick repairs it.
+ * a page cached on an earlier IST day can differ at the day boundary and log a recoverable mismatch. The hook switches
+ * to the client clock right after hydration (not on the 60 s tick); the detail timeline remounts its track then, other
+ * components just re-render.
  */
 export function useCutoffNow(): number | null {
   return useSyncExternalStore<number | null>(subscribeToTick, minuteNow, () => null);

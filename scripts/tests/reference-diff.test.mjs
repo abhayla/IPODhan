@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -322,4 +322,16 @@ test('nseDetailTickSizeBlankRows judges NSE-listed mainboard IPOs that are open 
     { ...base, slug: 'upcoming', status: 'UPCOMING' },
   ], now);
   assert.deepEqual(v.map((x) => x.slug), ['open-blank', 'closed-recent-blank', 'listing-exchanges-only']);
+});
+
+test('issue price outside the stored band is named per slug (Runwal cap 302 under issue price 305)', () => {
+  const rows = issuePriceBandRows([
+    { slug: 'runwal-enterprises-ltd', status: 'LISTED', priceRangeMin: 290, priceRangeMax: 302, issuePrice: 305 },
+    { slug: 'global-ocean-logistics-inda-ltd', status: 'LISTED', priceRangeMin: 74, priceRangeMax: 74, issuePrice: 78 },
+    { slug: 'dove-soft-ltd', status: 'LISTED', priceRangeMin: 104, priceRangeMax: 111, issuePrice: 110 },
+    { slug: 'open-one', status: 'OPEN', priceRangeMin: 100, priceRangeMax: 110, issuePrice: 120 },
+    { slug: 'no-price', status: 'LISTED', priceRangeMin: 100, priceRangeMax: 110, issuePrice: null },
+  ]);
+  assert.deepEqual(rows.map((r) => r.slug), ['runwal-enterprises-ltd', 'global-ocean-logistics-inda-ltd']);
+  assert.equal(rows[0].check, 'issue_price_outside_band');
 });
