@@ -89,6 +89,9 @@ export const FIELD_PLAN_CONFIG_GAP_CAUSE_MARKERS: readonly string[] = [
   'no documentType in manifest for this field',
   'DOC column read not implemented for ',
   '(extractor gap or field absent)',
+  // E3d: the NSE walk fetcher refused an `EQUITY` series key before PR 1740 read it as the mainboard series. The new
+  // refusal text names `EQ/EQUITY/SME`, so this old wording matches only rows refused before the fix.
+  ' is not an EQ/SME issue ipo-detail serves',
 ];
 
 /** LEGACY ONLY (see above): is this pre-stamp recorded cause a gap? A stamped cause always is. */
