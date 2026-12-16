@@ -528,6 +528,16 @@ export function checkListedByAgedRuleOnly(row) {
   return `LISTED with no listing price and no exchange-stated listing date (source ${row.listingDateSource ?? 'none'}, close_date ${row.closeDate ?? 'none'}); resting on the 30-day rule only`;
 }
 
+// OD-234: LISTED while both NSE and BSE answered "not listed" within the last 7 days (witnesses written by the daily
+// listing-existence job). Mirrors packages/shared exchangeNotListed (EXCHANGE_NOT_LISTED_MAX_AGE_DAYS = 7). The reader sees
+// "Listing not confirmed" for these rows; the owner reads the list until an exchange lists the issue or an admin decides.
+export function checkListedButNotOnExchange(row) {
+  if (!row || row.status !== 'LISTED' || row.hasListingPrice) return null;
+  if (row.listingDateSource === 'NSE' || row.listingDateSource === 'BSE' || row.exchangeWitnessesDate) return null;
+  if (!row.nseNotListedFresh || !row.bseNotListedFresh) return null;
+  return `LISTED, but NSE and BSE both answered "not listed" within 7 days (close_date ${row.closeDate ?? 'none'}); the reader sees "Listing not confirmed" (OD-234)`;
+}
+
 // A52b: an ADMIN provenance row the stuck-closed reconcile wrote on a field it never claimed (before PR 1705). Mirrors
 // scraper/src/services/tool-admin-stamp-selection.ts decideToolStamp; scraper/tests/unit/services/tool-admin-stamp-selection.test.ts
 // runs both on the same cases. Reads 0 once the repair has run and stays 0 because the live path no longer stamps them.

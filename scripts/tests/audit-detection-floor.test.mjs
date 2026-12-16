@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -2997,6 +2997,18 @@ test('d_listed_by_aged_rule_only: LISTED with no price and no exchange date fail
   assert.equal(checkListedByAgedRuleOnly({ ...base, listingDateSource: 'NSE' }), null);
   assert.equal(checkListedByAgedRuleOnly({ ...base, exchangeWitnessesDate: true }), null);
   assert.equal(checkListedByAgedRuleOnly({ ...base, status: 'CLOSED' }), null);
+});
+
+test('d_listed_but_not_on_exchange (OD-234): LISTED with fresh NOT_LISTED answers from both exchanges fails; one exchange, a price or an exchange date passes', () => {
+  const base = { status: 'LISTED', hasListingPrice: false, listingDateSource: 'CHITTORGARH', exchangeWitnessesDate: false, nseNotListedFresh: true, bseNotListedFresh: true, closeDate: '2026-11-05' };
+  assert.match(checkListedButNotOnExchange(base), /Listing not confirmed/);
+  assert.equal(checkListedButNotOnExchange({ ...base, bseNotListedFresh: false }), null);
+  assert.equal(checkListedButNotOnExchange({ ...base, nseNotListedFresh: false }), null);
+  assert.equal(checkListedButNotOnExchange({ ...base, hasListingPrice: true }), null);
+  assert.equal(checkListedButNotOnExchange({ ...base, listingDateSource: 'BSE' }), null);
+  assert.equal(checkListedButNotOnExchange({ ...base, exchangeWitnessesDate: true }), null);
+  assert.equal(checkListedButNotOnExchange({ ...base, status: 'CLOSED' }), null);
+  assert.equal(checkListedButNotOnExchange(null), null);
 });
 
 test('d_tool_admin_stamps: only the stuck-closed tool stamp on an unclaimed field, with nothing under it, fails', () => {

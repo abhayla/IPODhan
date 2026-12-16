@@ -1,0 +1,27 @@
+/**
+ * OD-234: turns a listing-existence verdict into the witness answers stored on the listing date's field_sources row.
+ * Pure. The daily job (scheduler/jobs/listing-existence-job.ts) calls it inside FieldSourcesRepository.updateWitnessesOnly,
+ * so the write is witnesses only: never a value, never a status, never an insert.
+ *
+ * Answer states (spec OD-234): NOT_FOUND on both exchange lists (both up) = two fresh NOT_LISTED witnesses replace any older
+ * ones; FOUND_ON_EXCHANGE = every NOT_LISTED witness is removed (the label goes at the next read); FOUND_CONFLICT,
+ * UNDETERMINED_* = nothing changes (an older NOT_LISTED witness is not renewed and ages out after 7 days).
+ */
+import { EXCHANGE_NOT_LISTED_OUTCOME } from '@ipodhan/shared/utils/ipo-status-ladder';
+import type { ListingExistenceVerdict } from './listing-existence-verdict.js';
+
+const isNotListed = (w: unknown): boolean => {
+  const x = w as { source?: unknown; outcome?: unknown } | null;
+  return !!x && (x.source === 'NSE' || x.source === 'BSE') && x.outcome === EXCHANGE_NOT_LISTED_OUTCOME;
+};
+
+/** The witness list to store, or null when nothing should be written. */
+export function mergeExistenceWitnesses(existing: unknown, verdict: ListingExistenceVerdict, nowIso: string): unknown[] | null {
+  const list: unknown[] = Array.isArray(existing) ? existing : [];
+  const others = list.filter((w) => !isNotListed(w));
+  if (verdict === 'NOT_FOUND_ON_NSE_OR_BSE') {
+    return [...others, { source: 'NSE', value: null, outcome: EXCHANGE_NOT_LISTED_OUTCOME, at: nowIso }, { source: 'BSE', value: null, outcome: EXCHANGE_NOT_LISTED_OUTCOME, at: nowIso }];
+  }
+  if (verdict === 'FOUND_ON_EXCHANGE') return others.length === list.length ? null : others;
+  return null;
+}

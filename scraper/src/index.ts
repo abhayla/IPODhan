@@ -61,6 +61,7 @@ import {
 import { raceWithTimeout, DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS } from './utils/race-with-timeout.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { reserveDailyAttempt } from './scheduler/daily-attempt-cap.js';
+import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import {
   isDiscoveryDue,
@@ -182,6 +183,7 @@ export const STEP_NAMES = [
   'registrarHealthCheck',
   'listingPerformanceUpdate',
   'duplicateSweep',
+  'listingExistence',
   'stageReconciler',
   'primarySourceDiscovery',
   'documentPurge',
@@ -1877,6 +1879,7 @@ export async function main() {
       await runStep(cycleId, 'registrarHealthCheck', triggerRegistrarHealthCheck);
       await runStep(cycleId, 'listingPerformanceUpdate', triggerListingPerformanceUpdate);
       await runStep(cycleId, 'duplicateSweep', triggerDuplicateSweep);
+      await runStep(cycleId, 'listingExistence', triggerListingExistence);
       await runStep(cycleId, 'stageReconciler', triggerStageReconciler);
       await runStep(cycleId, 'primarySourceDiscovery', triggerPrimarySourceDiscovery);
       await runStep(cycleId, 'documentPurge', triggerDocumentPurge);
@@ -2157,6 +2160,23 @@ export async function triggerRegistrarHealthCheck(): Promise<StepResult> {
  * fires roughly once a day, matching the original schedule's intent.
  */
 const DUPLICATE_SWEEP_INTERVAL_MINUTES = 24 * 60;
+
+const LISTING_EXISTENCE_INTERVAL_MINUTES = 24 * 60;
+
+/** OD-234: the daily listing-existence witness read; flag ENABLE_LISTING_EXISTENCE_WITNESS (staging on, prod off). */
+export async function triggerListingExistence(): Promise<StepResult> {
+  if (!FEATURE_FLAGS.ENABLE_LISTING_EXISTENCE_WITNESS) return { status: 'skipped', reason: 'ENABLE_LISTING_EXISTENCE_WITNESS is off' };
+  const shouldRun = await shouldRunOnCatchUpCadence(getRedisClient(), 'listing-existence', LISTING_EXISTENCE_INTERVAL_MINUTES);
+  if (!shouldRun) return { status: 'skipped', reason: 'outside catch-up cadence window' };
+  try {
+    const result = await runListingExistenceJob();
+    logger.info({ result }, 'Listing existence read triggered from one-shot cycle');
+    return { status: 'ok' };
+  } catch (error) {
+    logger.error({ error: error instanceof Error ? error.message : String(error) }, 'Listing existence read failed (non-fatal)');
+    return { status: 'failed', reason: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 export async function triggerDuplicateSweep(): Promise<StepResult> {
   const redis = getRedisClient();
