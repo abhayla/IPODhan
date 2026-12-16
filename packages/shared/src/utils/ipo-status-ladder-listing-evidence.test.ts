@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasListingEvidence } from './ipo-status-ladder';
+import { hasListingEvidence, listingNotConfirmed } from './ipo-status-ladder';
 
 const base = { listingDate: '2026-12-09', listingDateSource: 'CHITTORGARH', listingDateWitnesses: null, listingPrice: null };
 
@@ -90,5 +90,23 @@ describe('OD-234 exchangeNotListed', () => {
     const w = [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')];
     expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingPrice: 212.5 })).toBe(true);
     expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingDateSource: 'NSE' })).toBe(true);
+  });
+});
+
+describe('OD-234 part 3 listingNotConfirmed', () => {
+  const nl = (source: string) => ({ source, value: null, outcome: 'NOT_LISTED', at: '2026-12-15T10:00:00.000Z' });
+  const f = { status: 'LISTED', today: '2026-12-16', closeDate: '2026-11-01', openDate: '2026-10-29', listingDate: '2026-11-06', listingDateSource: 'CHITTORGARH', listingDateWitnesses: [nl('NSE'), nl('BSE')], listingPrice: null };
+  it('true only for LISTED with both fresh NOT_LISTED answers and no other evidence', () => {
+    expect(listingNotConfirmed(f)).toBe(true);
+  });
+  it('a listing price, an exchange-stated date or a same-date exchange witness keeps the row confirmed', () => {
+    expect(listingNotConfirmed({ ...f, listingPrice: 120 })).toBe(false);
+    expect(listingNotConfirmed({ ...f, listingDateSource: 'NSE' })).toBe(false);
+    expect(listingNotConfirmed({ ...f, listingDateWitnesses: [nl('NSE'), nl('BSE'), { source: 'BSE', value: '2026-11-06', outcome: 'SUPPLIED' }] })).toBe(false);
+  });
+  it('one exchange, stale answers or a non-LISTED row are not "not confirmed"', () => {
+    expect(listingNotConfirmed({ ...f, listingDateWitnesses: [nl('NSE')] })).toBe(false);
+    expect(listingNotConfirmed({ ...f, today: '2026-12-30' })).toBe(false);
+    expect(listingNotConfirmed({ ...f, status: 'CLOSED' })).toBe(false);
   });
 });

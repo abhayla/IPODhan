@@ -4,26 +4,19 @@
  * A stored LISTED row that rests on the 30-day rule alone, while both the NSE and the BSE security lists answered
  * "not listed" within the last 7 days, is shown as LISTED with this notice: the reader is told the exchange lists do not
  * carry the issue yet, not that the IPO failed (the lists hold only active securities, so a suspended or renamed
- * issue reads the same). The decision is `exchangeNotListed` in packages/shared (the same function the status ladder
- * uses); this component only renders it. The day is the IST market day, read on the server.
+ * issue reads the same). The decision is `listingNotConfirmed` in packages/shared (built on the status ladder's own
+ * evidence rule); this component only renders it. The page also shows this label in place of the Listed chip and the
+ * listing facts (spec OD-234).
  */
 import { Info } from 'lucide-react';
-import { exchangeNotListed } from '@ipodhan/shared/utils/ipo-status-ladder';
 
 interface ListingNotConfirmedNoticeProps {
-  status: string;
-  /** field_sources.witnesses of the ipos.listingDate row. */
-  witnesses: unknown;
-  /** IST market day, YYYY-MM-DD. */
-  today: string;
+  /** `listingNotConfirmed(...)` from packages/shared (the page computes it with the full listing facts). */
+  show: boolean;
 }
 
-export function showListingNotConfirmed(status: string | null | undefined, witnesses: unknown, today: string): boolean {
-  return (status || '').toUpperCase() === 'LISTED' && exchangeNotListed(witnesses, today);
-}
-
-export function ListingNotConfirmedNotice({ status, witnesses, today }: ListingNotConfirmedNoticeProps) {
-  if (!showListingNotConfirmed(status, witnesses, today)) return null;
+export function ListingNotConfirmedNotice({ show }: ListingNotConfirmedNoticeProps) {
+  if (!show) return null;
   return (
     <div
       role="status"

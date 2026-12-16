@@ -16,6 +16,8 @@ interface IPOHeaderProps {
     /** Only the cut-off crosses into this client component; the rest of the details row stays on the server. */
     ipoDetails?: Pick<IpoDetails, 'upiCutoffTime'> | null;
   };
+  /** OD-234: a stored LISTED row with fresh NSE and BSE "not listed" answers shows this label in place of the Listed chip. */
+  listingNotConfirmed?: boolean;
 }
 
 // Light tonal chips matching the listing-table status system (ipo-status.tsx) —
@@ -80,14 +82,14 @@ const getOfferingTypeConfig = (offeringType: string | null) => {
  * IPOHeader component displays the hero section with company information
  * Includes company name, logo (or placeholder), status badge, and rating
  */
-export function IPOHeader({ ipo }: IPOHeaderProps) {
+export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) {
   // OD-220: a stored OPEN reads Closed once the bidding cut-off of the close day has passed (the stored status stays
   // OPEN to day end). `now` is null until hydrated so server and first client render agree.
   const cutoffNow = useCutoffNow();
   const biddingOver =
     ipo.status === 'OPEN' && !!ipo.closeDate && cutoffNow != null &&
     biddingEnded(String(ipo.closeDate), cutoffNow, ipo.ipoDetails?.upiCutoffTime);
-  const statusConfig = getStatusConfig(biddingOver ? 'CLOSED' : ipo.status);
+  const statusConfig = listingNotConfirmed ? { color: 'bg-amber-50 text-amber-800', label: 'Listing not confirmed' } : getStatusConfig(biddingOver ? 'CLOSED' : ipo.status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
 
   return (
