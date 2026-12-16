@@ -58,16 +58,23 @@ export function formatChancePercent(percent: number): string {
 }
 
 /**
- * Whether the allotment is already done, so a forward-looking ratio would mislead. Done once the IST calendar day is
- * AFTER the allotment date (the allotment day itself still shows the card). With no allotment date, the listing date
- * stands in; with neither, never done. Dates are YYYY-MM-DD or Date; `todayIst` is the IST day, YYYY-MM-DD.
+ * Whether the allotment is already done, so a forward-looking ratio would mislead (OD-227). Done once the IST calendar
+ * day is AFTER the allotment date (the allotment day itself still shows the card). With no usable allotment date, the
+ * listing date stands in; with neither, never done. A stored date earlier than the close date is bad data and is not
+ * trusted (it would show the note right after close). Dates are YYYY-MM-DD or Date; `todayIst` is the IST day.
  */
 export function isAllotmentDone(input: {
   allotmentDate?: string | Date | null;
   listingDate?: string | Date | null;
+  closeDate?: string | Date | null;
   todayIst: string;
 }): boolean {
-  const reference = closeDayIso(input.allotmentDate) ?? closeDayIso(input.listingDate);
+  const close = closeDayIso(input.closeDate);
+  const usable = (value: string | Date | null | undefined): string | null => {
+    const day = closeDayIso(value);
+    return day !== null && (close === null || day >= close) ? day : null;
+  };
+  const reference = usable(input.allotmentDate) ?? usable(input.listingDate);
   return reference !== null && input.todayIst > reference;
 }
 

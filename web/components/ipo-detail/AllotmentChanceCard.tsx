@@ -17,13 +17,18 @@ export function AllotmentChanceCard(
   props: AllotmentChanceInput & {
     allotmentDate?: string | Date | null;
     listingDate?: string | Date | null;
-    /** Test hook; the page uses the current time. */
+    /** The clock; the page leaves it out and the card reads the current time (tests pass a fixed one). */
     now?: Date;
   },
 ) {
   if (isAllotmentCardIssue(props)) {
     const todayIst = istDateIso(props.now ?? new Date());
-    if (isAllotmentDone({ allotmentDate: props.allotmentDate, listingDate: props.listingDate, todayIst })) {
+    if (isAllotmentDone({
+        allotmentDate: props.allotmentDate,
+        listingDate: props.listingDate,
+        closeDate: props.closeDate,
+        todayIst,
+      })) {
       return (
         <p className="text-sm text-gray-600" data-testid="allotment-done-note">
           Allotment done; check status with the registrar.
