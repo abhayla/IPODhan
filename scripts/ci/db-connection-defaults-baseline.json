@@ -84,13 +84,6 @@
     "reason": "Operator-run one-off script with its own pool/client (not a server or cron path). Route it through the sanctioned module when the file is next touched (#1142 follow-up)."
   },
   {
-    "file": "scraper/scripts/repair-lead-managers-from-payload.ts",
-    "variable": "new",
-    "text": "new Pool({ options: '-c timezone=UTC', ...resolveDiscreteDbParams(), })",
-    "kind": "construction",
-    "reason": "Operator-run one-off script with its own pool/client (not a server or cron path). Route it through the sanctioned module when the file is next touched (#1142 follow-up)."
-  },
-  {
     "file": "scraper/scripts/repair-subscription-regressions-t299.ts",
     "variable": "new",
     "text": "new Pool({ options: '-c timezone=UTC', // GitHub #28: session UTC so the naive `timestamp` column reads/compares as UTC, matching app writes ...resolveDiscreteDbParams(), })",
