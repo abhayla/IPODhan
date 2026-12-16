@@ -20,8 +20,9 @@ const FX: Record<string, { pageId: string; owner: 'NSE' | 'BSE' }> = {
   'od218t-nse': { pageId: '948601', owner: 'NSE' },
   'od218t-bse-confirms': { pageId: '948602', owner: 'BSE' },
   'od218t-nse-unread': { pageId: '948603', owner: 'NSE' },
+  'od218t-nokey': { pageId: '948604', owner: 'NSE' }, // OD-225: no usable exchange key, list price above the stored cap
 };
-const EXCHANGE = { 'od218t-nse': { NSE: { min: 227, max: 239 } }, 'od218t-bse-confirms': { BSE: { min: 227, max: 235 } } };
+const EXCHANGE = { 'od218t-nse': { NSE: { min: 227, max: 239 } }, 'od218t-bse-confirms': { BSE: { min: 227, max: 235 } }, 'od218t-nokey': { NSE: { noKey: true } } };
 const REPORT = [
   ...Object.entries(FX).map(([slug, f]) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">${slug}</a>`, 'Issue Price (Rs.)': '239.00' })),
   ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${991000 + i}/">od218t filler ${i}</a>`, 'Issue Price (Rs.)': '10.00' })),
@@ -73,9 +74,12 @@ describe.skipIf(!process.env.DATABASE_URL)('repair tool, OD-218 exchange re-chec
   it('apply: the exchange corrects its own end (source NSE, OD-218 lineage), the others are untouched, a second run writes nothing', async () => {
     const r = run(['--apply', '--expect-db', 'ipodhan_test']);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('IPOs written 1;');
+    expect(r.out).toContain('IPOs written 2;');
     const a = await snap();
     expect(a['od218t-nse']).toMatchObject({ max: 239, prov: 'NSE:OD-218' });
+    expect(a['od218t-nokey']).toMatchObject({ max: 239, prov: 'CHITTORGARH:OD-184' });
+    const [lin] = await q(sql`SELECT fs.data_lineage AS lin FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od218t-nokey' AND fs.field_name = 'priceRangeMax'`);
+    expect(lin.lin).toMatchObject({ rule: 'OD-225', replacedValue: 235, listPrice: 239 });
     expect(a['od218t-bse-confirms']).toMatchObject({ max: 235 });
     expect(a['od218t-nse-unread']).toMatchObject({ max: 235 });
     const again = run(['--apply', '--expect-db', 'ipodhan_test']);

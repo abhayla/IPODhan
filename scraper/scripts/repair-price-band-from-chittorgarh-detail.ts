@@ -16,7 +16,7 @@
  *   npx tsx scripts/repair-price-band-from-chittorgarh-detail.ts
  *   npx tsx scripts/repair-price-band-from-chittorgarh-detail.ts --apply --expect-db ipodhan_staging
  * Options: --ipo <uuid[,uuid]>; --report-file <json> (saved list rows) with --pages-dir <dir>
- * (saved detail pages named <page id>.html), no network; --exchange-file <json> (OD-218: slug -> {NSE|BSE: {min,max}})
+ * (saved detail pages named <page id>.html), no network; --exchange-file <json> (OD-218: slug -> {NSE|BSE: {min,max} or {noKey:true}})
  * replaces the live exchange reads, for offline runs.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
@@ -187,7 +187,7 @@ export async function applyRow(
         previousValue: before === null ? null : String(before),
         dataLineage: w.writeSource
           ? { tool: TOOL, od: 'OD-218', method: 'EXCHANGE_RECHECK', exchange: w.writeSource, pageId, readAt, replacedSource, replacedValue: before, pageStates: page, exchangeStates: reads?.[w.writeSource] ?? null }
-          : { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}) },
+          : { tool: TOOL, od: 'OD-184', method: 'CHITTORGARH_DETAIL_PAGE', pageId, readAt, replacedSource, pageStates: page, ...(w.restoresCollapsedBand ? { rule: 'OD-197' } : {}), ...(w.impossiblePair ? { rule: 'OD-225', replacedValue: before, listPrice } : {}) },
         updatedBy: TOOL,
       });
       if (upserted.changes.length === 0) throw new Error(`provenance row of ${row.slug} ${w.field} was not updated; nothing written`);
@@ -220,7 +220,7 @@ async function main(): Promise<number> {
   }
   const exchangeFile = collectFlagValues(process.argv, '--exchange-file')[0];
   const exchangeFixture = exchangeFile
-    ? (JSON.parse(fs.readFileSync(exchangeFile, 'utf8')) as Record<string, Partial<Record<'NSE' | 'BSE', { min?: number | null; max?: number | null }>>>)
+    ? (JSON.parse(fs.readFileSync(exchangeFile, 'utf8')) as Record<string, Partial<Record<'NSE' | 'BSE', { min?: number | null; max?: number | null; noKey?: boolean }>>>)
     : null;
   const { dbName } = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
   await assertNoSchemaDrift(db, { apply: APPLY, toolName: TOOL });
@@ -284,7 +284,7 @@ async function main(): Promise<number> {
       for (const exchange of new Set(decisions.filter((d) => d.verdict === 'EXCHANGE_RECHECK').map((d) => (d.field === 'priceRangeMin' ? row.minSource : row.maxSource)))) {
         if (exchange !== 'NSE' && exchange !== 'BSE') continue;
         reads[exchange] = exchangeFixture
-          ? ((): ExchangeBand => { const f = exchangeFixture[row.slug]?.[exchange]; return f ? { status: 'read', exchange, min: f.min ?? null, max: f.max ?? null } : { status: 'unavailable', cause: 'not in --exchange-file' }; })()
+          ? ((): ExchangeBand => { const f = exchangeFixture[row.slug]?.[exchange]; if (f?.noKey) return { status: 'unavailable', cause: 'no ACTIVE key (fixture)', noKey: true }; return f ? { status: 'read', exchange, min: f.min ?? null, max: f.max ?? null } : { status: 'unavailable', cause: 'not in --exchange-file' }; })()
           : await readExchangeBand(liveExchangeBandDeps(db), row, exchange);
         exchangeReads++;
         const r = reads[exchange];
