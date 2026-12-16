@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Decides whether a production dispatch names the S2 final-check record for THIS sha (OD-200,
+// Decides whether a production dispatch names the release review (REL) record for THIS sha (OD-200,
 // independent-review.md Enforcement; tracker row E-final-review-input).
 //
 //   final-review-gate.mjs <final_review> <full sha> <state> <waiver length>
@@ -9,7 +9,7 @@
 //     <waiver length> LENGTH of the preflight_waiver text (never the text)
 //
 // What it proves: that the dispatcher named a row and the right sha. It does NOT prove the row holds a GO:
-// the runner cannot read the tracker. The daily red-team compares every prod dispatch with the S2 records.
+// the runner cannot read the tracker. The daily red-team compares every prod dispatch with the REL records.
 // Row id ROLLBACK is the outage path: accepted only when state is unknown and a written waiver of 20+ chars
 // came with it. Any other spelling of "rollback" is reserved. A refusal never echoes the raw input (free text
 // typed on the box that serves production): it prints the length and the expected form.
@@ -54,6 +54,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     process.exit(0);
   }
   console.error(`FINAL_REVIEW_REFUSED ${res.reason}`);
-  console.error('S2 (review-release-final-agent) prints the pointer to pass; a forward release cannot be dispatched without it.');
+  console.error('The release review (REL, review-release-scope-agent) prints the pointer to pass; a forward release cannot be dispatched without it.');
   process.exit(1);
 }
