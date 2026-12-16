@@ -36,10 +36,27 @@ export async function listResourcedClosedIpoIds(db: ClosedPlanReconcileDeps['db'
   return rows.map((r) => r.id);
 }
 
+/** Every plan-row key each listed IPO holds BEFORE the planting pass (one query, not one per IPO). */
+async function readPlanKeys(db: ClosedPlanReconcileDeps['db'], ids: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (ids.length === 0) return out;
+  const res = await db.execute(sql`
+    SELECT ipo_id::text AS ipo_id, array_agg(table_name || '|' || row_key || '|' || field_name) AS keys
+      FROM ipo_field_plan
+     WHERE ipo_id IN (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})
+     GROUP BY ipo_id
+  `);
+  const rows = (Array.isArray(res) ? res : (res.rows ?? [])) as { ipo_id: string; keys: string[] }[];
+  for (const r of rows) out.set(r.ipo_id, r.keys);
+  return out;
+}
+
 export async function reconcileClosedIpoPlans(
   deps: ClosedPlanReconcileDeps
-): Promise<{ ipos: number; inserted: number; failed: number }> {
+): Promise<{ ipos: number; inserted: number; failed: number; durationMs: number }> {
+  const startedAt = Date.now(); // app-clock-ok: duration for the log line only, never stored
   const ids = await listResourcedClosedIpoIds(deps.db);
+  const keysBefore = await readPlanKeys(deps.db, ids);
   let inserted = 0;
   let failed = 0;
   let iposWithNewRows = 0;
@@ -49,12 +66,15 @@ export async function reconcileClosedIpoPlans(
       if (r.inserted > 0) {
         iposWithNewRows += 1;
         inserted += r.inserted;
+        const held = keysBefore.get(id) ?? [];
+        // Exactly the rows this pass inserted: keys the IPO did not hold before. The cycle lock is held,
+        // so no other writer plants meanwhile.
         await deps.db.execute(sql`
           UPDATE ipo_field_plan
              SET next_due_at = (now() AT TIME ZONE 'UTC')
            WHERE ipo_id = ${id}::uuid AND state = 'PENDING' AND attempts = 0
              AND last_attempt_at IS NULL AND next_due_at IS NULL
-             AND created_at >= (now() AT TIME ZONE 'UTC') - interval '10 minutes'`);
+             AND ${held.length === 0 ? sql`TRUE` : sql`(table_name || '|' || row_key || '|' || field_name) NOT IN (${sql.join(held.map((k) => sql`${k}`), sql`, `)})`}`);
       }
     } catch (error) {
       failed += 1;
@@ -64,5 +84,5 @@ export async function reconcileClosedIpoPlans(
       );
     }
   }
-  return { ipos: iposWithNewRows, inserted, failed };
+  return { ipos: iposWithNewRows, inserted, failed, durationMs: Date.now() - startedAt };
 }

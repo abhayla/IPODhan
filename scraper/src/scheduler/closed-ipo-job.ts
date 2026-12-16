@@ -91,7 +91,7 @@ export interface ClosedIpoJobDeps {
    * E-j-sector-populated: before selection, plant any plan row the current manifest ranks for an
    * already-resourced IPO that has none (reconciled, never regenerated). Non-fatal; absent = skipped.
    */
-  reconcilePlans?: () => Promise<{ ipos: number; inserted: number; failed: number }>;
+  reconcilePlans?: () => Promise<{ ipos: number; inserted: number; failed: number; durationMs?: number }>;
   now?: Date;
   cap?: number;
 }

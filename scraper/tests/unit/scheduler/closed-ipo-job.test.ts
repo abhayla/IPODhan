@@ -66,6 +66,38 @@ describe('CLOSED_IPO_CANDIDATES_SQL — the four selection rules', () => {
     expect(norm(renderedSelection().sql)).toContain(clause);
   });
 
+  it('(b) close_date is STRICTLY before today — an IPO that closed TODAY is excluded', () => {
+    // `<=` here would pull in an IPO still settling, on the same evening the
+    // live path is working it. The strictness is the rule, not a detail.
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/i\.close_date < CURRENT_DATE/);
+    expect(CLOSED_IPO_CANDIDATES_SQL).not.toMatch(/close_date <= CURRENT_DATE/);
+  });
+
+  it('(d) a DONE outcome is never re-selected — only PARTIAL and FAILED are', () => {
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/r\.outcome IN \('PARTIAL', 'FAILED'\)/);
+  });
+
+  it('(e,f) a failed IPO returns only when the version that failed it has changed', () => {
+    // IS DISTINCT FROM, not <>: a NULL version on either side must still count
+    // as "different", and <> would silently drop those rows.
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/resourced_at_version IS DISTINCT FROM/);
+    expect(CLOSED_IPO_CANDIDATES_SQL).not.toMatch(/resourced_at_version <>/);
+  });
+
+  it('never-attempted IPOs are included — the LEFT JOIN is what makes the first pass possible', () => {
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/LEFT JOIN closed_ipo_resourcing/);
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/r\.ipo_id IS NULL/);
+  });
+
+  it('(g) never-walked first (OD-78), then newest closed first -- close_date DESC, per spec §6.1 rules 2-3', () => {
+    // `false` sorts before `true`: rows with no closed_ipo_resourcing row lead,
+    // so a re-pickable PARTIAL/FAILED never takes a slot a never-walked IPO wants.
+    // Walk picks first (NOT w.walk = false); among them never-walked first (OD-78), then newest closed.
+    expect(CLOSED_IPO_CANDIDATES_SQL).toMatch(/ORDER BY\s+\(NOT w\.walk\),\s+\(r\.ipo_id IS NOT NULL\),\s+i\.close_date DESC,\s+i\.id/);
+    // #873's pending-document ranking is gone: OD-76's walk never reads a
+    // document, so that count ranked IPOs by work this job cannot do.
+    expect(CLOSED_IPO_CANDIDATES_SQL).not.toMatch(/extraction_status = 'PENDING'/);
+  });
 });
 
 // OD-81 (owner 2026-09-23): a FIELDS_PENDING IPO is re-picked only on an event.

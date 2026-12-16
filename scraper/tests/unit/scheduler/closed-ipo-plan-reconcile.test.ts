@@ -1,14 +1,21 @@
 import { describe, it, expect, vi } from 'vitest';
 import { reconcileClosedIpoPlans, listResourcedClosedIpoIds } from '../../../src/scheduler/closed-ipo-plan-reconcile.js';
 
-const dbWith = (ids: string[]) => ({ execute: vi.fn().mockResolvedValue({ rows: ids.map((id) => ({ id })) }) });
+const dbWith = (ids: string[]) => ({
+  // First call lists IPO ids; the key read returns no held keys; later calls are the stamping UPDATE.
+  execute: vi.fn().mockImplementation(async (q: unknown) => {
+    const t = JSON.stringify(q);
+    if (t.includes('closed_ipo_resourcing')) return { rows: ids.map((id) => ({ id })) };
+    return { rows: [] };
+  }),
+});
 
 describe('reconcileClosedIpoPlans (E-j-sector-populated)', () => {
   it('plants every resourced closed IPO and counts only the IPOs that gained rows', async () => {
     const plantPlan = vi.fn(async (id: string) => ({ rowsGenerated: 41, inserted: id === 'b' ? 0 : 1, updated: 0 }));
     const r = await reconcileClosedIpoPlans({ db: dbWith(['a', 'b', 'c']), plantPlan });
     expect(plantPlan.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'c']);
-    expect(r).toEqual({ ipos: 2, inserted: 2, failed: 0 });
+    expect(r).toMatchObject({ ipos: 2, inserted: 2, failed: 0 });
   });
 
   it('stamps next_due_at only for an IPO that gained rows (OD-81 event 4), not for an unchanged one', async () => {
@@ -27,7 +34,7 @@ describe('reconcileClosedIpoPlans (E-j-sector-populated)', () => {
       return { rowsGenerated: 41, inserted: 1, updated: 0 };
     });
     const r = await reconcileClosedIpoPlans({ db: dbWith(['a', 'b']), plantPlan });
-    expect(r).toEqual({ ipos: 1, inserted: 1, failed: 1 });
+    expect(r).toMatchObject({ ipos: 1, inserted: 1, failed: 1 });
   });
 
   it('selects only visible LISTED/CLOSED IPOs that already have a resourcing row', async () => {
