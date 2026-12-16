@@ -144,7 +144,9 @@ describe('columns with no matrix entry but a DOC rank in the field manifest', ()
     for (const [table, col] of docCols) {
       if (['symbol', 'openDate', 'closeDate', 'listingDate', 'allotmentDate'].includes(camel(col))) continue;
       expect(allowsSameSourceRefresh(col, 'DRHP', table), `${table}.${col}`).toBe(true);
-      expect(allowsSameSourceRefresh(col, 'CHITTORGARH', table), `${table}.${col} website`).toBe(false);
+      // OD-240: Chittorgarh may refresh only its OWN earlier value of the KPI rows it republishes after the RHP.
+      const od240 = table === 'financial_data' && ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps'].includes(camel(col));
+      expect(allowsSameSourceRefresh(col, 'CHITTORGARH', table), `${table}.${col} website`).toBe(od240);
     }
   });
 

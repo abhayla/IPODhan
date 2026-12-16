@@ -472,3 +472,76 @@ export function guardExitCode({ baselineNew, worse }) {
   if (baselineNew > 0) return 1;
   return worse > 0 ? 3 : 0;
 }
+
+/**
+ * OD-240 (E-fin-kpi-stale): the KPI and valuation cards of a Chittorgarh IPO page, as numbers. Chittorgarh prints the
+ * KPI table early and republishes it after the RHP, so a value stored while the IPO was upcoming can go stale.
+ * Returns { roe, ronw, debtToEquity, preIpoEps, postIpoEps }, each an array of the printed numeric cells (empty cells
+ * and non-numbers dropped), or null when the page prints no such row. Read from a real page fixture, never a typed format.
+ */
+export function parseKpiPage(html) {
+  const text = String(html);
+  const card = (marker) => {
+    const i = text.indexOf(marker);
+    if (i < 0) return { headers: [], rows: [] };
+    const end = text.indexOf('</table>', i);
+    const body = text.slice(i, end < 0 ? undefined : end);
+    const clean = (c) => c.replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, '').trim();
+    const headers = [...(body.match(/<thead.*?<\/thead>/s)?.[0] ?? '').matchAll(/<th[^>]*>(.*?)<\/th>/gs)].map((m) => clean(m[1]));
+    const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => {
+      const cells = [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => clean(c[1]));
+      return { label: (cells[0] ?? '').toLowerCase(), cells: cells.slice(1) };
+    }).filter((r) => r.label);
+    return { headers, rows };
+  };
+  const num = (v) => (v === undefined || v === '' ? NaN : Number(String(v).replace(/[%,]/g, '')));
+  const kpi = card('Key Performance Indicator');
+  const val = card('IPO Valuation');
+  // The scraper reads the latest 31-March column (chittorgarh-detail-financials.ts); a stub-period column is not the stored value.
+  let idx = -1;
+  let latest = 0;
+  kpi.headers.slice(1).forEach((h, k) => {
+    const m = /^Mar 31, (\d{4})$/.exec(h);
+    if (m && Number(m[1]) > latest) { latest = Number(m[1]); idx = k; }
+  });
+  const pick = (card1, label) => {
+    const row = card1.rows.find((r) => r.label === label);
+    if (!row) return null;
+    const cells = idx >= 0 ? [row.cells[idx]] : row.cells;
+    const out = cells.map(num).filter((n) => Number.isFinite(n));
+    return out.length > 0 ? out : null;
+  };
+  const eps = val.rows.find((r) => r.label.startsWith('eps'));
+  const e = eps ? eps.cells.map(num) : [];
+  return {
+    roe: pick(kpi, 'roe'),
+    ronw: pick(kpi, 'ronw'),
+    debtToEquity: pick(kpi, 'debt/equity'),
+    preIpoEps: Number.isFinite(e[0]) ? [e[0]] : null,
+    postIpoEps: Number.isFinite(e[1]) ? [e[1]] : null,
+  };
+}
+
+/**
+ * OD-240 (E-fin-kpi-stale): a CLOSED or LISTED IPO whose stored roe, ronw, debt/equity or EPS matches NONE of the cells its
+ * Chittorgarh page prints today is stale (the page was republished after the stored value was written). When the page prints
+ * no ROE row, ROE is judged against RoNW (OD-164(e), OD-167). A value a document stated may legitimately differ from the page
+ * (OD-73); such a row goes in the exceptions file with its evidence. A page with no KPI table, or a blank stored value, is not judged.
+ * Input rows: { slug, status, stored: { roe, ronw, debtToEquity, preIpoEps, postIpoEps }, page: parseKpiPage(...) | null }.
+ */
+export function kpiStaleRows(reads) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug || !r.page || (r.status !== 'CLOSED' && r.status !== 'LISTED')) continue;
+    const bad = [];
+    for (const f of ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps']) {
+      const stored = r.stored?.[f];
+      if (stored === null || stored === undefined || stored === '' || !Number.isFinite(Number(stored))) continue;
+      const printed = r.page[f] ?? (f === 'roe' ? r.page.ronw : null);
+      if (!printed || printed.length === 0) continue;
+      if (!printed.some((p) => Math.abs(p - Number(stored)) < 0.006)) bad.push(`${f} stored ${Number(stored)}, page ${printed.join('/')}`);
+    }
+    if (bad.length > 0) out.push({ check: 'kpi_stale_vs_chittorgarh', slug: r.slug, detail: `${r.status}: ${bad.join('; ')}` });
+  }
+  return out;
+}
