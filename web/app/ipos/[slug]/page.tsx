@@ -53,6 +53,9 @@ import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSec
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
 import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
+import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
+import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
@@ -318,6 +321,17 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     subscriptionValue !== null && Number(subscriptionValue) > 1 ? 'up' : 'neutral';
 
 
+  // OD-234: a LISTED row whose NSE and BSE existence answers are both fresh "not listed" carries a neutral notice.
+  // Only LISTED rows read the row (cached by the repository); a failed read shows nothing (fail open).
+  let listingDateWitnesses: unknown = null;
+  if ((ipo.status || '').toUpperCase() === 'LISTED') {
+    try {
+      listingDateWitnesses = ((await new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'listingDate'))as { witnesses?: unknown } | null)?.witnesses ?? null;
+    } catch {
+      listingDateWitnesses = null;
+    }
+  }
+
   // OD-61 (owner, 2026-09-18): the reader NEVER sees a cross-source
   // disagreement. T-328 used to read `data_conflicts` here and mark the price
   // band and the open/close dates "Under verification" on a live IPO; that
@@ -572,6 +586,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* #975 / OD-8: a WITHDRAWN or DELISTED row is frozen — the notice
                 stays at the top, above every figure it applies to. */}
             <TerminalIpoNotice status={ipo.status} delistedAt={ipo.delistedAt} />
+            <ListingNotConfirmedNotice status={ipo.status} witnesses={listingDateWitnesses} today={istDayIso(new Date())} />
             {admin && (
               <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="admin-edit-bar">
                 <AdminEditButton section="all" label="Edit this IPO" />
