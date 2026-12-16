@@ -52,6 +52,9 @@ describe('status updater refreshes status provenance on a flip', () => {
 
   test('flip writes both tables, keeps source, stamps the database clock, ADMIN row untouched, absent row counted', async () => {
     const nse = await seed(db, 'nse', 'NSE');
+    await db.execute(sql`
+      INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_at)
+      VALUES (${nse}, 'ipos', '', 'closeDate', 'NSE'::scraper_source, 100, now() - interval '1 hour')`);
     const admin = await seed(db, 'admin', 'ADMIN');
     const none = await seed(db, 'none', null);
     const result = await updateIPOStatuses({ now: new Date('2026-12-16T05:00:00+05:30'), loadListingEvidence: async () => false });
@@ -65,7 +68,11 @@ describe('status updater refreshes status provenance on a flip', () => {
     expect(row?.previous_source).toBe('NSE');
     expect(row?.updated_by).toBe('SYSTEM_STATUS_UPDATER');
     expect(row?.fresh).toBe(true); // one clock: the database's own now()
-    expect(JSON.stringify(row?.data_lineage)).toContain('status-updater');
+    const after = (await db.execute(sql`
+      SELECT (s.updated_at > d.updated_at) AS later FROM field_sources s, field_sources d
+       WHERE s.ipo_id = ${nse} AND s.field_name = 'status' AND d.ipo_id = ${nse} AND d.field_name = 'closeDate'`)).rows[0] as { later: boolean };
+    expect(after.later).toBe(true); // the refreshed status row sorts after a date row the database stamped earlier (F-210)
+    expect(JSON.stringify(row?.data_lineage)).toContain('lastFlip');
 
     const [adm] = await db.select({ status: schema.ipos.status }).from(schema.ipos).where(eq(schema.ipos.id, admin));
     expect(adm.status).toBe('CLOSED'); // the flip itself proceeds as before

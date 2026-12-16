@@ -149,10 +149,10 @@ function dbEvidenceLoader(db: Awaited<ReturnType<typeof getDb>>): StatusEvidence
 /**
  * E-status-updater-prov (OD-88, OD-73): the lineage a status flip records on the (ipos, '', status)
  * field_sources row. The row's source stays what the last scraper write set (every rank rule keeps
- * working); the derivation by the updater is recorded here, as a derived value.
+ * working); the last flip by the updater is recorded here as history (`lastFlip`), so a later scraper write that merges its own lineage never leaves a stale 'derived' claim.
  */
-export function statusFlipLineage(from: string, to: string): Record<string, string> {
-  return { derivedBy: 'status-updater', from, to };
+export function statusFlipLineage(from: string, to: string): Record<string, unknown> {
+  return { lastFlip: { by: 'status-updater', from, to } };
 }
 
 /** Rows the refresh UPDATE changed. A flip over an ADMIN row, or an old row with no status row, changes 0. */
@@ -160,7 +160,7 @@ export type StatusFlipWriter = (
   db: Awaited<ReturnType<typeof getDb>>,
   row: { id: string; status: string },
   target: string,
-  now: Date
+  now?: Date
 ) => Promise<{ provenanceRowsRefreshed: number }>;
 
 /**
@@ -169,9 +169,9 @@ export type StatusFlipWriter = (
  * ADMIN guard is in the WHERE, so a row an admin took over is never overwritten (OD-131). source and
  * confidence are NOT touched.
  */
-export const dbStatusFlipWriter: StatusFlipWriter = async (db, row, target, now) => {
+export const dbStatusFlipWriter: StatusFlipWriter = async (db, row, target) => {
   return db.transaction(async (tx) => {
-    await tx.update(ipos).set({ status: target as never, updatedAt: now }).where(eq(ipos.id, row.id));
+    await tx.update(ipos).set({ status: target as never, updatedAt: sql`now()` }).where(eq(ipos.id, row.id));
     const lineage = JSON.stringify(statusFlipLineage(row.status, target));
     const res = await tx.execute(sql`
       UPDATE field_sources
