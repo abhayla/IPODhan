@@ -57,7 +57,7 @@ import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotCon
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '@/lib/logger';
-import { listingNotConfirmed as isListingNotConfirmed } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
@@ -331,18 +331,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       const dateRow = (await new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'listingDate')) as
         | { witnesses?: unknown; source?: string | null }
         | null;
-      const closeDay = ipo.closeDate ? String(ipo.closeDate).slice(0, 10) : null;
-      listingNotConfirmed = isListingNotConfirmed({
-        status: ipo.status,
+      listingNotConfirmed = computeListingNotConfirmed({
+        ipo,
+        listingPerformancePrice: listingPerformance?.listingPrice ?? null,
+        dateRow,
         today: istDayIso(new Date()),
-        closeDate: closeDay,
-        openDate: ipo.openDate ? String(ipo.openDate).slice(0, 10) : null,
-        listingDate: ipo.listingDate ? String(ipo.listingDate).slice(0, 10) : null,
-        listingDateSource: dateRow?.source ?? null,
-        listingDateWitnesses: dateRow?.witnesses ?? null,
-        // The same choice as the ladder's own loader (status-updater-service.ts dbListingEvidenceLoader): the listing
-        // performance price, else the price stored on the IPO row.
-        listingPrice: Number(listingPerformance?.listingPrice) > 0 ? (listingPerformance?.listingPrice ?? null) : (ipo.listingPriceHistorical ?? null),
       });
     } catch (e) {
       // Fail open (the page shows Listed as before), but say why (signal-ownership R6).
