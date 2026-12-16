@@ -56,7 +56,7 @@ describe('on-demand wake', () => {
     expect(ON_DEMAND_STAMP_KEYS.data).toEqual([
       constant('DISCOVERY_LAST_RUN_KEY'),
       constant('DOCUMENT_CYCLE_LAST_RUN_KEY'),
-      `${prefix}${constant('AGGREGATOR_CADENCE_KEY')}`,
+      /CHITTORGARH_LIST_LAST_RUN_KEY = '([^']+)'/.exec(read('scheduler/aggregator-cadence.ts'))?.[1],
       `${prefix}${constant('ISSUE_TYPE_FILL_CADENCE_KEY')}`,
       `${prefix}${constant('CLOSED_ROW_RECONCILE_CADENCE_KEY')}`,
     ]);

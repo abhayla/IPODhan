@@ -117,9 +117,9 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
   const src = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/index.ts'), 'utf8');
   const flags = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/config/feature-flags.ts'), 'utf8');
 
-  it('runs before the aggregator branch, outside its zero-UPCOMING/OPEN skip, on its own cadence key', () => {
+  it('runs before the aggregator branch, on its own cadence key', () => {
     const step = src.indexOf("'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE'");
-    const aggregators = src.indexOf('const aggregatorsDue = await isCatchUpCadenceDue');
+    const aggregators = src.indexOf('isChittorgarhListDue(now, chittorgarhListLastRun)');
     expect(step).toBeGreaterThan(0);
     expect(step).toBeLessThan(aggregators);
     expect(src).toMatch(/if \(reconcileOk\) await markCatchUpCadenceRan\(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY/);

@@ -113,21 +113,19 @@ export const FRESHNESS_SLOS: FreshnessSLO[] = [
  *    00:00 = 10h, plus one hour of margin for a slow or skipped cycle. Computed
  *    by `dataJobFreshnessMaxAgeMinutes()` from the one slot definition, so a
  *    slot change moves this threshold with it.
- *  - CHITTORGARH / MONEYCONTROL / API_FALLBACK: 26h. Cadence is once per 24h;
- *    26h allows one late cycle without paging but still catches a dead source
- *    inside a day and a half.
+ *  - CHITTORGARH: the same 11h as NSE/BSE: its list scrape now runs at every
+ *    data-job slot (E-aggregator-cadence). MONEYCONTROL / API_FALLBACK: retired.
  *  - INVESTORGAIN_GMP: retired (OD-172, SEBI PR No. 76/2026); no SLO.
  */
 export const DUE_STEP_DISCOVERY_MAX_STALENESS_MS = dataJobFreshnessMaxAgeMinutes() * MIN;
-const DUE_STEP_DAILY_MAX_STALENESS_MS = 26 * HOUR;
 
 export const DUE_STEP_FRESHNESS_SLOS: FreshnessSLO[] = [
   // OD-172: INVESTORGAIN_GMP retired — see the removal note in FRESHNESS_SLOS.
   {
     source: 'CHITTORGARH',
     dataClass: 'open-ipo-subscription',
-    maxStalenessMs: DUE_STEP_DAILY_MAX_STALENESS_MS,
-    justification: 'Due-step scheduler: aggregator refresh cadence is once per 24h; 26h = one late cycle of margin (round-3 C4).',
+    maxStalenessMs: DUE_STEP_DISCOVERY_MAX_STALENESS_MS,
+    justification: 'Due-step scheduler: the Chittorgarh list scrape runs at every data-job slot (OD-19, E-aggregator-cadence); same limit as NSE/BSE, derived from the slot list.',
   },
   {
     source: 'NSE',
