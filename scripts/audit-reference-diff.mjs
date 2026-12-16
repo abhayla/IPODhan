@@ -97,15 +97,16 @@ async function fetchHistoryList(base, now) {
   throw new Error('history list: no end of data after 20 pages');
 }
 
+// OD-240: returns { page } (null when the page prints no KPI table) or { error } when it could not be read at all.
 async function readKpiPage(url) {
-  if (!/^https:\/\/www\.chittorgarh\.com\//.test(url)) return null;
+  if (!/^https:\/\/www\.chittorgarh\.com\//.test(url)) return { error: 'verifierUrl is not a chittorgarh.com page' };
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': REF_HEADERS['User-Agent'] } });
-    if (!res.ok) return null;
+    const res = await fetch(url, { headers: { 'User-Agent': REF_HEADERS['User-Agent'] }, signal: AbortSignal.timeout(30000) });
+    if (!res.ok) return { error: `HTTP ${res.status}` };
     const html = await res.text();
-    return html.includes('Key Performance Indicator') ? parseKpiPage(html) : null;
-  } catch {
-    return null;
+    return { page: html.includes('Key Performance Indicator') ? parseKpiPage(html) : null };
+  } catch (err) {
+    return { error: err?.cause?.code ?? err?.message ?? 'fetch failed' };
   }
 }
 
@@ -146,6 +147,8 @@ async function main() {
   const addressReads = [];
   const tickReads = [];
   const kpiReads = [];
+  const kpiUnread = [];
+  const kpiNoTable = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
@@ -167,8 +170,11 @@ async function main() {
       if (site.status === 'CLOSED' || site.status === 'LISTED') {
         // OD-240: the stored KPI against the Chittorgarh page of the same IPO (a failed page read is not judged, never a pass).
         const pageUrl = body.ipo?.verifierUrl;
-        const page = pageUrl ? await readKpiPage(pageUrl) : null;
-        kpiReads.push({ slug: site.slug, status: site.status, stored: body.financialData ?? {}, page });
+        const read = pageUrl ? await readKpiPage(pageUrl) : { page: null };
+        if (pageUrl) await sleep(350);
+        if (read.error) kpiUnread.push({ check: 'kpi_page_unread', slug: site.slug, detail: `${site.status}: Chittorgarh page not read (${read.error}); its KPI was not judged` });
+        else if (!read.page) kpiNoTable.push(site.slug);
+        kpiReads.push({ slug: site.slug, status: site.status, stored: body.financialData ?? {}, page: read.page ?? null });
       }
     } catch (err) {
       detailError = err.message;
@@ -190,6 +196,9 @@ async function main() {
   invariants.push(...nseDetailTickSizeBlankRows(tickReads, now));
   // OD-240 (E-fin-kpi-stale): a stored KPI the Chittorgarh page no longer prints.
   invariants.push(...kpiStaleRows(kpiReads));
+  // Signal-ownership R1/R6: a page that could not be read is named with its cause, never a silent pass.
+  invariants.push(...kpiUnread);
+  console.log(`KPI check: ${kpiReads.length - kpiUnread.length - kpiNoTable.length} of ${kpiReads.length} CLOSED/LISTED pages judged, ${kpiUnread.length} unread, ${kpiNoTable.length} print no KPI table${kpiNoTable.length ? ` (${kpiNoTable.join('; ')})` : ''}`);
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }

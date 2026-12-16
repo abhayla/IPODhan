@@ -366,9 +366,10 @@ const kpiHtml = readFileSync(join(here, 'fixtures', 'chittorgarh-integris-kpi-20
 
 test('parseKpiPage reads the KPI and valuation cards of a live page', () => {
   const p = parseKpiPage(kpiHtml);
-  assert.deepEqual(p.roe, [1.88, 12.63]);
-  assert.deepEqual(p.ronw, [1.08, 7.47]);
-  assert.deepEqual(p.debtToEquity, [0.36, 0.36]);
+  // the latest 31-March column (12.63, 7.47), not the Jun 30 stub period
+  assert.deepEqual(p.roe, [12.63]);
+  assert.deepEqual(p.ronw, [7.47]);
+  assert.deepEqual(p.debtToEquity, [0.36]);
   assert.deepEqual(p.preIpoEps, [26.92]);
   assert.deepEqual(p.postIpoEps, [14.51]);
 });
@@ -388,7 +389,7 @@ test('kpiStaleRows names the Integris values stored before the RHP (5.35, 1.48, 
   assert.equal(v.length, 1);
   assert.equal(v[0].check, 'kpi_stale_vs_chittorgarh');
   assert.equal(v[0].slug, 'integris-medtech-ltd');
-  assert.match(v[0].detail, /roe stored 5.35, page 1.88\/12.63/);
+  assert.match(v[0].detail, /roe stored 5.35, page 12.63/);
   assert.match(v[0].detail, /preIpoEps stored 6.52, page 26.92/);
 });
 

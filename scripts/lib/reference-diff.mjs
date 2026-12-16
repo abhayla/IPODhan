@@ -480,26 +480,45 @@ export function guardExitCode({ baselineNew, worse }) {
  * and non-numbers dropped), or null when the page prints no such row. Read from a real page fixture, never a typed format.
  */
 export function parseKpiPage(html) {
-  const cardRows = (marker) => {
-    const i = String(html).indexOf(marker);
-    if (i < 0) return [];
-    const end = String(html).indexOf('</table>', i);
-    const body = String(html).slice(i, end < 0 ? undefined : end);
-    return [...body.matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => {
-      const cells = [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => c[1].replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, '').trim());
-      return { label: (cells[0] ?? '').toLowerCase(), values: cells.slice(1).map((v) => Number(v.replace(/[%,]/g, ''))).filter((n, k) => cells[k + 1] !== '' && Number.isFinite(n)) };
-    });
+  const text = String(html);
+  const card = (marker) => {
+    const i = text.indexOf(marker);
+    if (i < 0) return { headers: [], rows: [] };
+    const end = text.indexOf('</table>', i);
+    const body = text.slice(i, end < 0 ? undefined : end);
+    const clean = (c) => c.replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, '').trim();
+    const headers = [...(body.match(/<thead.*?<\/thead>/s)?.[0] ?? '').matchAll(/<th[^>]*>(.*?)<\/th>/gs)].map((m) => clean(m[1]));
+    const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => {
+      const cells = [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => clean(c[1]));
+      return { label: (cells[0] ?? '').toLowerCase(), cells: cells.slice(1) };
+    }).filter((r) => r.label);
+    return { headers, rows };
   };
-  const kpi = cardRows('Key Performance Indicator');
-  const val = cardRows('IPO Valuation');
-  const pick = (rows, label) => rows.find((r) => r.label === label && r.values.length > 0)?.values ?? null;
-  const eps = val.find((r) => r.label.startsWith('eps') && r.values.length > 0)?.values ?? null;
+  const num = (v) => (v === undefined || v === '' ? NaN : Number(String(v).replace(/[%,]/g, '')));
+  const kpi = card('Key Performance Indicator');
+  const val = card('IPO Valuation');
+  // The scraper reads the latest 31-March column (chittorgarh-detail-financials.ts); a stub-period column is not the stored value.
+  let idx = -1;
+  let latest = 0;
+  kpi.headers.slice(1).forEach((h, k) => {
+    const m = /^Mar 31, (\d{4})$/.exec(h);
+    if (m && Number(m[1]) > latest) { latest = Number(m[1]); idx = k; }
+  });
+  const pick = (card1, label) => {
+    const row = card1.rows.find((r) => r.label === label);
+    if (!row) return null;
+    const cells = idx >= 0 ? [row.cells[idx]] : row.cells;
+    const out = cells.map(num).filter((n) => Number.isFinite(n));
+    return out.length > 0 ? out : null;
+  };
+  const eps = val.rows.find((r) => r.label.startsWith('eps'));
+  const e = eps ? eps.cells.map(num) : [];
   return {
     roe: pick(kpi, 'roe'),
     ronw: pick(kpi, 'ronw'),
     debtToEquity: pick(kpi, 'debt/equity'),
-    preIpoEps: eps ? [eps[0]] : null,
-    postIpoEps: eps && eps.length > 1 ? [eps[1]] : null,
+    preIpoEps: Number.isFinite(e[0]) ? [e[0]] : null,
+    postIpoEps: Number.isFinite(e[1]) ? [e[1]] : null,
   };
 }
 
