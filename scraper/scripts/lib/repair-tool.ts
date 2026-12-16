@@ -383,6 +383,15 @@ export function guardCacheInvalidation(input: {
         reason: decision.reason!,
       })
     );
+    // On the serving box a block is a config defect (no explicit Redis host), never a laptop: the write above
+    // succeeded but readers keep a stale page. Turn the run red with an annotation so the workflow's own
+    // failure notice is the consumer of this signal (signal-ownership R3; E-repair-cache-1070 W3).
+    if (isRunningOnServingBox()) {
+      log(
+        `::error title=Cache not invalidated::${input.toolName}: writes succeeded but cache invalidation was BLOCKED on the serving box (${decision.reason}). Delete the keys by hand (see the notice above) and set REDIS_URL or REDIS_HOST for this run (#1070).`
+      );
+      process.exitCode = 1;
+    }
     return { blocked: true };
   }
   return { blocked: false };

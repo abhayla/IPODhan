@@ -1247,3 +1247,33 @@ describe('serving box: loopback Redis is the slot Redis (E-repair-cache-1070)', 
     expect(log).not.toHaveBeenCalled();
   });
 });
+
+describe('a block on the serving box is a red workflow run (E-repair-cache-1070 W3, signal-ownership R3)', () => {
+  const onBox = () => vi.spyOn(process, 'cwd').mockReturnValue('/var/www/ipodhan/releases/abc/scraper');
+  it('on the box an unset Redis target prints a ::error annotation and sets a non-zero exit code', () => {
+    const log = vi.fn();
+    const spy = onBox();
+    const before = process.exitCode;
+    try {
+      const r = guardCacheInvalidation({ dbName: PRODUCTION_DATABASE_NAME, toolName: 't', keys: ['k'], redisHost: null, log });
+      expect(r.blocked).toBe(true);
+      expect(process.exitCode).toBe(1);
+      expect(log.mock.calls.some((c) => String(c[0]).startsWith('::error'))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      process.exitCode = before;
+    }
+  });
+  it('off the box (a laptop) a block stays a notice and leaves the exit code alone', () => {
+    const log = vi.fn();
+    const spy = vi.spyOn(process, 'cwd').mockReturnValue('/home/u/IPODhan/scraper');
+    const before = process.exitCode;
+    try {
+      expect(guardCacheInvalidation({ dbName: PRODUCTION_DATABASE_NAME, toolName: 't', keys: ['k'], redisHost: '127.0.0.1', log }).blocked).toBe(true);
+      expect(process.exitCode).toBe(before);
+      expect(log.mock.calls.some((c) => String(c[0]).startsWith('::error'))).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
