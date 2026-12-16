@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 // TEMP: AffiliateCTAWrapper commented out - causes webpack error (Session 5)
 // import { AffiliateCTAWrapper } from "@/components/affiliate/AffiliateCTAWrapper";
 import { HomeIPOTablesSection } from "@/components/home/HomeIPOTablesSection";
+import { MyIposStrip } from "@/components/watchlist/MyIposStrip";
 import { DataFreshness } from "@/components/shared/DataFreshness";
 import { ListingKpiRibbon, type RibbonCell } from "@/components/listing/ListingKpiRibbon";
 import { AsyncErrorBoundary } from "@/components/error/AsyncErrorBoundary";
@@ -117,6 +118,17 @@ export default async function Home() {
         {/* IPO Tables Section — flat white, quiet title (spec G1/G2) */}
         <section className="py-6">
           <div className="container mx-auto px-4">
+            <MyIposStrip
+              candidates={allIPOs.map((i) => ({
+                slug: i.slug,
+                companyName: i.companyName,
+                status: i.status,
+                openDate: i.openDate,
+                closeDate: i.closeDate,
+                listingDate: i.listingDate,
+                totalSubscription: i.totalSubscription,
+              }))}
+            />
             {/* Market pulse — data at pixel-1 (R24 #5) */}
             <div className="mb-4">
               <ListingKpiRibbon cells={pulseCells} />
