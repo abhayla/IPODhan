@@ -2,11 +2,17 @@ import { describe, it, expect, vi } from 'vitest';
 import { isHealthyEmptyRead } from '../../../src/services/healthy-empty-read.js';
 import { ScraperMetricsTracker } from '../../../src/services/scraper-metrics-tracker.js';
 
-const quiet = { statusRestricted: true, scrapedRows: 400, statusRestrictedSkips: 400, iposProcessed: 0, iposFailed: 0, errorCount: 0 };
+const quiet = { statusRestricted: true, inScopeDbCount: 0, scrapedRows: 400, statusRestrictedSkips: 400, iposProcessed: 0, iposFailed: 0, errorCount: 0 };
 
 describe('isHealthyEmptyRead truth table (E-aggregator-quiet-week)', () => {
   it('quiet week: whole list read, every row skipped by the status restriction -> healthy', () => {
     expect(isHealthyEmptyRead(quiet)).toBe(true);
+  });
+  it('the database still holds an in-scope IPO the source no longer lists: strike (R1845-1)', () => {
+    expect(isHealthyEmptyRead({ ...quiet, inScopeDbCount: 2 })).toBe(false);
+  });
+  it('the in-scope count could not be read: strike (fail closed)', () => {
+    expect(isHealthyEmptyRead({ ...quiet, inScopeDbCount: null })).toBe(false);
   });
   it('empty list (0 rows scraped) stays a strike', () => {
     expect(isHealthyEmptyRead({ ...quiet, scrapedRows: 0, statusRestrictedSkips: 0 })).toBe(false);

@@ -57,6 +57,8 @@ import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories'
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { computeBlankFieldStats, evaluateAndRecordDegradation } from '../services/selector-degradation-monitor.js';
 import { isHealthyEmptyRead } from '../services/healthy-empty-read.js';
+import { count, inArray } from 'drizzle-orm';
+import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 
 /**
@@ -315,8 +317,18 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
         }
       }
 
+      let inScopeDbCount: number | null = null;
+      if (this.allowedStatuses && this.allowedStatuses.size > 0) {
+        try {
+          const [row] = await db.select({ c: count() }).from(ipos).where(inArray(ipos.status, [...this.allowedStatuses] as never));
+          inScopeDbCount = row ? Number(row.c) : 0;
+        } catch (error) {
+          logger.warn({ scraperName, error: error instanceof Error ? error.message : String(error) }, 'In-scope IPO count failed (non-fatal): run is not counted as a healthy empty read');
+        }
+      }
       result.healthyEmptyRead = isHealthyEmptyRead({
         statusRestricted: !!this.allowedStatuses,
+        inScopeDbCount,
         scrapedRows: scrapedData.ipos.length,
         statusRestrictedSkips,
         iposProcessed: result.iposProcessed,
@@ -332,6 +344,8 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
             allowedStatuses: [...this.allowedStatuses],
             createMissingStatuses: [...(this.createMissingStatuses ?? [])],
             statusRestrictedSkips,
+            healthyEmptyRead: result.healthyEmptyRead,
+            inScopeDbCount,
             createdUnderRestriction,
             scrapedRows: scrapedData.ipos.length,
           },
