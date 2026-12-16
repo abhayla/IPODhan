@@ -70,11 +70,6 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
     await db.execute(sql`
       INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text)
       VALUES (${drhp}::uuid, 'ipos', '', 'lotSize', '190', 'TEXT')`);
-    // OD-224: a stored value with no recorded writer is kept against an OCR read, so a row that models a value a
-    // document text read wrote carries that writer (a DRHP provenance row), as the real persister leaves it.
-    await db.execute(sql`
-      INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence)
-      VALUES (${IPO}::uuid, 'ipos', '', 'lotSize', 'DRHP', 90), (${IPO}::uuid, 'ipos', '', 'priceRangeMax', 'DRHP', 90)`);
     // The OCR'd price band advertisement, pending extraction.
     await db.execute(sql`
       INSERT INTO documents (ipo_id, type, title, url, extraction_status, sequence_number, sha256, filing_date)
@@ -140,8 +135,9 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
       SELECT price_range_min::text AS min, price_range_max::text AS max, lot_size FROM ipos WHERE id = ${IPO}::uuid`))[0];
     expect(Number(ipo.max)).toBe(80);
     expect(Number(ipo.min)).toBe(77);
-    // The DRHP's text read of 190 is outranked by the ad: the OCR-only 185 is written.
-    expect(ipo.lot_size).toBe(185);
+    // OD-224: the stored 190 has no field_sources row (no recorded writer), so the OCR-only 185 never replaces it.
+    // The receipt above still records the OCR read (185); the stored value stays (a text read or exchange decides).
+    expect(ipo.lot_size).toBe(190);
 
     const lineage = rows(await db.execute(sql`
       SELECT data_lineage->'ocr' AS ocr FROM field_sources
