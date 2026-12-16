@@ -14,7 +14,9 @@ const [K1, D1] = ['00000000-0000-4000-9901-0000000000a1', '00000000-0000-4000-99
 const [K2, D2] = ['00000000-0000-4000-9901-0000000000b1', '00000000-0000-4000-9901-0000000000b2'];
 const [K3, D3] = ['00000000-0000-4000-9901-0000000000c1', '00000000-0000-4000-9901-0000000000c2'];
 const [K4, D4] = ['00000000-0000-4000-9901-0000000000d1', '00000000-0000-4000-9901-0000000000d2'];
-const IDS = [K1, D1, K2, D2, K3, D3, K4, D4];
+const [K5, D5] = ['00000000-0000-4000-9901-0000000000e1', '00000000-0000-4000-9901-0000000000e2'];
+const [K6, D6] = ['00000000-0000-4000-9901-0000000000f1', '00000000-0000-4000-9901-0000000000f2'];
+const IDS = [K1, D1, K2, D2, K3, D3, K4, D4, K5, D5, K6, D6];
 
 let pool: Pool;
 let repo: IPORepository;
@@ -95,5 +97,24 @@ describe.skipIf(!DATABASE_URL)('typo-twin merge settles disagreeing issue size a
     expect(await survivor(K4)).toEqual({ s: '288540800.00', lo: 74, hi: 74 });
     const back = await pool.query(`SELECT field_name, source FROM field_sources WHERE ipo_id = $1 AND field_name = 'priceRangeMin'`, [K4]);
     expect(back.rows).toEqual([{ field_name: 'priceRangeMin', source: 'NSE' }]);
+  });
+  it('admin-entered band end on the survivor: the merge is refused, nothing is blanked and the ADMIN marker stays', async () => {
+    await plant(K5, D5, 'e');
+    await source(K5, 'issueSize', 'NSE');
+    await source(K5, 'priceRangeMin', 'ADMIN');
+    await expect(merge(K5, D5)).rejects.toThrow(/held for review/);
+    expect(await survivor(K5)).toEqual({ s: '288540800.00', lo: 74, hi: 74 });
+    const fs = await pool.query(`SELECT source FROM field_sources WHERE ipo_id = $1 AND field_name = 'priceRangeMin'`, [K5]);
+    expect(fs.rows).toEqual([{ source: 'ADMIN' }]);
+    const dropped = await pool.query(`SELECT 1 FROM ipos WHERE id = $1`, [D5]);
+    expect(dropped.rows).toHaveLength(1);
+  });
+  it('survivor fully sourced by NSE, dropped row holds an ADMIN band end: refused, the dropped row and its ADMIN marker stay', async () => {
+    await plant(K6, D6, 'f');
+    for (const f of ['issueSize', 'priceRangeMin', 'priceRangeMax']) await source(K6, f, 'NSE');
+    await source(D6, 'priceRangeMax', 'ADMIN');
+    await expect(merge(K6, D6)).rejects.toThrow(/held for review/);
+    expect((await pool.query(`SELECT 1 FROM ipos WHERE id = $1`, [D6])).rows).toHaveLength(1);
+    expect((await pool.query(`SELECT source FROM field_sources WHERE ipo_id = $1 AND field_name = 'priceRangeMax'`, [D6])).rows).toEqual([{ source: 'ADMIN' }]);
   });
 });
