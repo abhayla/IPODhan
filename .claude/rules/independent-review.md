@@ -60,7 +60,7 @@ right value with no tool run: yes/no + the code path.", "which field or invarian
 
 ## R3 - Mechanical items are read by a script, never reviewed by Opus
 `node scripts/ci/review-mechanical.mjs pr <n>` prints the head sha and names every red or missing CI check; `timing
---started=<iso> --cut=<iso> [--branch=<iso>] [--hotfix=true]` applies the 2 h rule; `waiver "<line>"` checks the R5 wording.
+--started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true]` applies the 2 h rule (a time without Z or an offset is rejected as unmeasured); `waiver "<line>"` checks the R5 wording.
 The review gate checks the PR body lines (tier, row, sha prefix). A Haiku subagent may run these and paste the output; the
 reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording, a `planned_cut`
 less than 2 h after the review start) is fixed by the author and NEVER costs a review round; the reviewer is dispatched
