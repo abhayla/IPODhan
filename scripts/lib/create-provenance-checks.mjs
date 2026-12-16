@@ -31,11 +31,6 @@ export const CREATE_PROVENANCE_COLUMNS = Object.freeze([
 ]);
 
 /**
- * SQL listing one row per (ipo, column) that holds a value and has no field_sources row
- * (table_name 'ipos', row_key ''). Every status, segment and offering type: the class is "every
- * ipos row", not a subset. Column names come from the constant list above, never from input.
- */
-/**
  * Rows created before the create door tracked provenance everywhere (#1196; production served that code from
  * its 13 Dec 2026 21:20 IST release = 15:50 UTC) are a documented legacy class, not backfilled (owner decision
  * 16 Dec 2026, tracker E-fl-prov: a backfill would credit a source for values later writers set untracked, and
@@ -43,7 +38,31 @@ export const CREATE_PROVENANCE_COLUMNS = Object.freeze([
  */
 export const CREATE_PROVENANCE_LEGACY_CUTOFF_UTC = '2026-12-13 16:00:00';
 
+/** Production ceilings of that legacy class (floor run 49734867442, 16 Dec 2026). Growth means a later untracked write. */
+export const CREATE_PROVENANCE_LEGACY_CEILING = Object.freeze({ database: 'ipodhan', ipoCount: 113, columnCount: 438 });
+
 /**
+ * Pure verdict on the legacy class: on production it may only shrink or stay; any growth FAILS (an old row
+ * gained a value with no provenance row after the cutoff). Elsewhere it is reported only.
+ * @param {{ipoCount: number, columnCount: number}} legacy result of evaluateUnprovenancedColumns on legacy rows
+ * @param {string|null} database current_database()
+ */
+export function evaluateLegacyCeiling(legacy, database, ceiling = CREATE_PROVENANCE_LEGACY_CEILING) {
+  if (database !== ceiling.database) return { status: 'PASS', grew: false, note: `not judged on database ${database}` };
+  const grew = legacy.ipoCount > ceiling.ipoCount || legacy.columnCount > ceiling.columnCount;
+  return {
+    status: grew ? 'FAIL' : 'PASS',
+    grew,
+    note: grew
+      ? `legacy class GREW past its ceiling (${ceiling.ipoCount} rows / ${ceiling.columnCount} columns): an old row gained an unsourced value`
+      : `within ceiling ${ceiling.ipoCount} rows / ${ceiling.columnCount} columns`,
+  };
+}
+
+/**
+ * SQL listing one row per (ipo, column) that holds a value and has no field_sources row
+ * (table_name 'ipos', row_key ''). Every status, segment and offering type: the class is "every
+ * ipos row", not a subset. Column names come from the constant list above, never from input.
  * @param {{createdOnOrAfter?: string, createdBefore?: string}} [opts] optional created_at bounds (naive UTC
  *   'YYYY-MM-DD HH:MM:SS'); no bounds = every row (the repair tool).
  */

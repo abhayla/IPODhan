@@ -41,7 +41,7 @@ import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-
 import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS } from './lib/field-plan-slot.mjs';
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
-import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
+import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
 import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
@@ -3256,9 +3256,10 @@ async function checkR_publishedWithoutProvenance() {
 // covers 7 date/price columns of offering_type=IPO rows; it could not see companyName. This check is the
 // standing detector for the whole create-door column list (scripts/lib/create-provenance-checks.mjs), all
 // statuses, segments and offering types. Rows created before the fix FAIL until
-// scraper/scripts/repair-create-provenance-1196.ts has run; a row created after it means the class recurred.
-// OWNER DECISION 16 Dec 2026 (E-fl-prov): rows created before CREATE_PROVENANCE_LEGACY_CUTOFF_UTC are a legacy
-// baseline that is counted and never backfilled; the check FAILS only for rows created on or after the cutoff.
+// a row created after the fix means the class recurred.
+// DECISION 16 Dec 2026 (coordinator, row E-fl-prov): rows created before CREATE_PROVENANCE_LEGACY_CUTOFF_UTC are a
+// legacy class that is never backfilled. The check FAILS for rows created on or after the cutoff, and on production
+// when the legacy class grows past its ceiling (evaluateLegacyCeiling).
 const CREATE_COLUMN_PROVENANCE_NAME =
   `every set column in the create door's list (${CREATE_PROVENANCE_COLUMNS.length} ipos columns) carries a field_sources row, on every ipos row`;
 
@@ -3285,8 +3286,11 @@ async function checkU_createColumnWithoutProvenance() {
       `${o.slug} [${o.status}/${o.offeringType}] ${o.fields.join(',')}`);
   }
   const legacy = evaluateUnprovenancedColumns(legacyRows, 0);
-  record('u_create_column_without_provenance', CREATE_COLUMN_PROVENANCE_NAME, verdict.status,
-    `${verdict.detail} | legacy baseline (rows created before ${CREATE_PROVENANCE_LEGACY_CUTOFF_UTC} UTC, not failing, never backfilled by owner decision 16 Dec 2026): ${legacy.ipoCount} rows, ${legacy.columnCount} columns`);
+  const dbName = (await q('SELECT current_database() AS d'))[0]?.d ?? null;
+  const ceiling = evaluateLegacyCeiling(legacy, dbName);
+  record('u_create_column_without_provenance', CREATE_COLUMN_PROVENANCE_NAME,
+    verdict.status === 'FAIL' || ceiling.status === 'FAIL' ? 'FAIL' : 'PASS',
+    `${verdict.detail} | legacy class (E-fl-prov, registry class absence-that-looks-like-a-value; rows created before ${CREATE_PROVENANCE_LEGACY_CUTOFF_UTC} UTC; never backfilled, coordinator decision 16 Dec 2026): ${legacy.ipoCount} rows, ${legacy.columnCount} columns; ${ceiling.note}`);
 }
 
 // ---- (S) item 3 slice S6: PULL-POLICY / PULL-WRITE-POLICY / PULL-PLAN-RANK --

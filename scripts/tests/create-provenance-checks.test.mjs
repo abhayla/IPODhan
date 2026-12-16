@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from '../lib/create-provenance-checks.mjs';
+import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from '../lib/create-provenance-checks.mjs';
 
 test('(u_create_column_without_provenance) no rows -> PASS', () => {
   const v = evaluateUnprovenancedColumns([]);
@@ -46,4 +46,14 @@ test('(u_create_column_without_provenance) the nightly check bounds rows by crea
   const before = buildUnprovenancedColumnsSql({ createdBefore: CREATE_PROVENANCE_LEGACY_CUTOFF_UTC });
   assert.match(before, /i\.created_at < '2026-12-13 16:00:00'/);
   assert.throws(() => buildUnprovenancedColumnsSql({ createdBefore: "x'; DROP TABLE ipos;--" }), /bad created_at bound/);
+});
+
+test('(u_create_column_without_provenance) legacy class may shrink or stay on production, growth FAILS, other databases are not judged', () => {
+  assert.equal(evaluateLegacyCeiling({ ipoCount: 113, columnCount: 438 }, 'ipodhan').status, 'PASS');
+  assert.equal(evaluateLegacyCeiling({ ipoCount: 100, columnCount: 300 }, 'ipodhan').status, 'PASS');
+  const grown = evaluateLegacyCeiling({ ipoCount: 113, columnCount: 439 }, 'ipodhan');
+  assert.equal(grown.status, 'FAIL');
+  assert.equal(grown.grew, true);
+  assert.equal(evaluateLegacyCeiling({ ipoCount: 114, columnCount: 438 }, 'ipodhan').status, 'FAIL');
+  assert.equal(evaluateLegacyCeiling({ ipoCount: 999, columnCount: 9999 }, 'ipodhan_staging').status, 'PASS');
 });
