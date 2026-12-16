@@ -130,3 +130,5 @@ Never hand-save a page again. Use
 `node scripts/create-fixture-from-capture.mjs` (see its `--help`) — it writes
 the fixture AND its `.meta.json` in one step, from either a local file (e.g.
 a path copied out of the scraper's `document-store`) or a live URL fetch.
+
+- `chittorgarh/eaaa-india-alternatives-key-stats-2026-12-16.html`: the key-stats `<ul>` copied byte for byte from https://www.chittorgarh.com/ipo/eaaa-india-alternatives-ipo/2061/ on 16 Dec 2026 (HTTP 200); Lot Size 9 Shares. Used by the OD-236 lot reader test.

@@ -126,7 +126,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     'lot17-held': ['959108', 'LISTED', 'SME', 1500, null],
     'lot17-prov': ['959111', 'LISTED', 'SME', 1500, null],       // blank lot with an NSE provenance row and no value: fills (OD-223)
     'lot17-admin': ['959112', 'LISTED', 'SME', 1500, null],      // blank lot an admin cleared: kept
-    'lot17-main': ['959109', 'LISTED', 'MAINBOARD', 140, null],  // mainboard: never read, never filled
+    'lot17-main': ['959109', 'LISTED', 'MAINBOARD', 140, null],  // mainboard: filled since OD-236 (lot 94 x cap 140 is inside the mainboard window)
     'lot17-noseg': ['959110', 'LISTED', null, 140, null],        // no segment: never read, never filled
   };
   const lotPage = (id: string) => {
@@ -165,7 +165,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     const r = await runLot();
     const now = await lots();
     expect(now['lot17-sme2']).toBe(94);
-    expect(now['lot17-main']).toBeNull();
+    expect(now['lot17-main']).toBe(94); // OD-236
     expect(now['lot17-noseg']).toBeNull();
     expect(now['lot17-sme']).toBe(2000);
     expect(now['lot17-refused']).toBeNull();
@@ -177,7 +177,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(now['lot17-admin']).toBeNull();
     expect(now['lot17-doc']).toBeNull();
     expect(r.counts['lotSize:NO_BAND']).toBeGreaterThanOrEqual(1);
-    expect(r.counts).toMatchObject({ 'lotSize:FILL': 3, 'lotSize:KEEP_OTHER_SOURCE': 1, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
+    expect(r.counts).toMatchObject({ 'lotSize:FILL': 4, 'lotSize:KEEP_OTHER_SOURCE': 1, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
     const provOverNse = await q(sql`SELECT f.source::text AS source, f.confidence AS confidence, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
       WHERE i.slug = 'lot17-prov' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
     expect(provOverNse).toEqual([{ source: 'CHITTORGARH', confidence: 60, od: 'OD-201' }]);

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { lotEconomicsViolation } from '../../../src/utils/data-validation';
 import { extractLotSizeFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
 import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml, decideLotReplace, isLotReplaceCandidate } from '../../../src/services/detail-registrar-fill';
 
@@ -71,10 +72,21 @@ describe('OD-201 lot size fill decision', () => {
     for (const src of ['NSE', 'BSE', 'DRHP', 'MONEYCONTROL']) expect(decideLotFill({ ...lotBase, lotSource: src, page: 94 })).toBe('FILL');
     expect(decideLotFill({ ...lotBase, documentReceipt: true, page: 94 })).toBe('KEEP_DOCUMENT');
   });
-  it('fills SME rows only: mainboard and no-segment rows are left to their ranked sources', () => {
-    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', page: 94 })).toBe('NOT_SME');
-    expect(decideLotFill({ ...lotBase, segment: null, page: 94 })).toBe('NOT_SME');
-    expect(isLotCandidate({ ...lotBase, segment: 'MAINBOARD' })).toBe(false);
+  it('OD-236: fills SME and MAINBOARD blanks; a row with no segment is left alone', () => {
+    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', priceRangeMax: 1665, page: 9 })).toBe('FILL');
+    expect(isLotCandidate({ ...lotBase, segment: 'MAINBOARD' })).toBe(true);
+    expect(decideLotFill({ ...lotBase, segment: null, page: 94 })).toBe('NO_SEGMENT');
+    expect(isLotCandidate({ ...lotBase, segment: null })).toBe(false);
+  });
+  it('OD-236: a mainboard blank is still refused when the page lot breaks the window, held or stored', () => {
+    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', page: 9, economicsViolated: true })).toBe('LOT_ECONOMICS_REFUSED');
+    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', stored: 9, page: 10 })).toBe('KEEP_STORED');
+    expect(decideLotFill({ ...lotBase, segment: 'MAINBOARD', held: true, page: 9 })).toBe('KEEP_HELD');
+  });
+  it('OD-236: reads the lot from the key-stats markup the live page prints (real EAAA fixture, lot 9)', () => {
+    const html = readFileSync(fileURLToPath(new URL('../../fixtures/chittorgarh/eaaa-india-alternatives-key-stats-2026-12-16.html', import.meta.url)), 'utf8');
+    expect(lotSizeFromDetailHtml(html)).toBe(9);
+    expect(lotEconomicsViolation({ lotSize: 9, priceRangeMax: 1665, segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], offeringType: 'IPO' })).toBeNull();
   });
   it('needs a page id, an unshared page and a final band', () => {
     expect(decideLotFill({ ...lotBase, hasPageId: false, page: 94 })).toBe('NO_PAGE_ID');
