@@ -53,6 +53,7 @@ import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
+import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
@@ -876,6 +877,23 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 brlmTrackRecords={brlmTrackRecordRows}
               />
             )}
+
+            {/* Per-IPO FAQ: answers only from fields we hold; blank fields are left out */}
+            <IpoFaq
+              ipo={{
+                companyName: ipo.companyName,
+                status: ipo.status,
+                openDate: ipo.openDate,
+                closeDate: ipo.closeDate,
+                allotmentDate: ipo.allotmentDate,
+                listingDate: ipo.listingDate,
+                priceRangeMin: ipo.priceRangeMin,
+                priceRangeMax: ipo.priceRangeMax,
+                lotSize: ipo.lotSize,
+                registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
+                upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
+              }}
+            />
 
             {/* 19. Company Contact Section */}
             <CompanyContactSection
