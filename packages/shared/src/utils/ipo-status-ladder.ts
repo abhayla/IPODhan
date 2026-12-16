@@ -154,6 +154,33 @@ export function isAgedListingDate(listingDate: string | null, today: string | nu
   return days > AGED_LISTING_DATE_DAYS;
 }
 
+/** OD-234: the outcome a witness carries when an exchange list was read and the issue is not on it. */
+export const EXCHANGE_NOT_LISTED_OUTCOME = 'NOT_LISTED';
+/** OD-234: an exchange "not listed" answer older than this many days is UNREAD (fail open: the read must be repeated). */
+export const EXCHANGE_NOT_LISTED_MAX_AGE_DAYS = 7;
+
+/**
+ * OD-234: true only when BOTH exchanges answered "not listed" for this issue, each answer no older than
+ * EXCHANGE_NOT_LISTED_MAX_AGE_DAYS before `today`. One exchange, a stale answer, an unreadable witness list or a
+ * missing `today` is false: the ladder then behaves as before (OD-199/OD-206 stand). The answers are written by the
+ * daily listing-existence read (`outcome` NOT_LISTED, `value` null), only when both exchange lists were up and
+ * complete, so a list outage never produces one.
+ */
+export function exchangeNotListed(witnesses: unknown, today: string | null | undefined): boolean {
+  const t = ladderDay(today ?? null);
+  if (!t || !Array.isArray(witnesses)) return false;
+  const fresh = (exchange: string): boolean =>
+    witnesses.some((w) => {
+      const x = w as { source?: unknown; outcome?: unknown; at?: unknown } | null;
+      if (!x || x.source !== exchange || x.outcome !== EXCHANGE_NOT_LISTED_OUTCOME) return false;
+      const at = ladderDay(x.at);
+      if (!at || at > t) return false;
+      const age = Math.floor((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${at}T00:00:00Z`)) / 86400000);
+      return age <= EXCHANGE_NOT_LISTED_MAX_AGE_DAYS;
+    });
+  return fresh('NSE') && fresh('BSE');
+}
+
 const AGED_RULE_REFUSED_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
 /** A46: the OD-199 rule, with its guards. Needs a close date that is not after the listing date, an open date that
@@ -173,7 +200,8 @@ export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   if (Number.isFinite(price) && price > 0) return true;
   if (!f.listingDate) return false;
   if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
-  if (agedListingDateCounts(f)) return true;
+  // OD-234: the 30-day rule is a guess; two fresh exchange "not listed" answers outweigh it.
+  if (agedListingDateCounts(f) && !exchangeNotListed(f.listingDateWitnesses, f.today)) return true;
   if (!Array.isArray(f.listingDateWitnesses)) return false;
   return f.listingDateWitnesses.some((w) => {
     const x = w as { source?: unknown; value?: unknown } | null;
