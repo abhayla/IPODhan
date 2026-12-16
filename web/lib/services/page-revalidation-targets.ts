@@ -49,6 +49,7 @@ export const NOT_REVALIDATED: Readonly<Record<string, string>> = {
   '/terms': 'static legal text, changed by a human edit and a deploy, never by a cycle',
   '/disclaimer': 'static legal text, changed by a human edit and a deploy, never by a cycle',
   '/affiliates': 'static partner copy; affiliate links are configuration, not scraped IPO rows',
+  '/guides': 'static educational guides; the copy is written and reviewed by a person, never scraped or changed by a cycle',
   '/resources': 'static explainer index; its content is written, not scraped',
   '/ipo-gmp': 'static explainer (OD-172); it carries no IPO figure',
   '/tools': 'a landing page listing the tools; the tools themselves are classified separately',
