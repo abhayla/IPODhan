@@ -1168,7 +1168,7 @@ test('never_settled_keyed_listed: clean shapes pass', () => {
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, status: 'CLOSED' }), null);
 });
 
-test('(E1688) checkOutageStampedEarly flags a LISTED row stamped inside its first 12h of outage, names the entity', () => {
+test('(E1688) checkOutageStampedEarly flags a LISTED row stamped inside its first 6h of outage, names the entity', () => {
   const row = {
     state: 'BLOCKED_ALL', docType: 'PROSPECTUS', ipoStatus: 'LISTED', attemptedAtStage: 'LISTED',
     blockedSinceAt: new Date('2026-12-16T02:30:00Z'), lastAttemptAt: new Date('2026-12-16T02:31:00Z'),

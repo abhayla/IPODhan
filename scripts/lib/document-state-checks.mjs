@@ -58,12 +58,15 @@ export function checkBlockedAllAge(row, now) {
 /**
  * FAIL (E1688) — a LISTED row was stamped `attempted_at_stage = LISTED` while still BLOCKED_ALL, less than
  * OUTAGE_STAMP_MIN_HOURS after its outage began. An all-sources outage is not a concluded read (OD-56): the
- * live path leaves such a row due for its first two visits at the stage (data slots are 00:00, 08:00 and 14:00
- * IST, so three visits span at least 14 h). A row stamped inside that span lost its retries, which is the
- * lock-out E1688 removed. Ages are measured from `blockedSinceAt`; a clock carried over from an earlier stage
- * only makes the span longer, so this never flags a legitimate stamp.
+ * live path leaves such a row due for its first two visits at the stage. Visits can land anywhere inside a slot
+ * (data slots are 00:00, 08:00 and 14:00 IST), so three visits can span as little as about 6 h (07:59, 08:00,
+ * 14:00); the limit is the shortest slot gap, 6 h. A row stamped sooner lost its retries, the lock-out E1688
+ * removed. KNOWN FALSE POSITIVES (P2 notify only): a W-28 NOT_FOUND escalation (BLOCKED_ALL with
+ * `blocked_since_at` = now; `attempts` is never reset between stages) and hand-started staging runs (OD-178)
+ * can stamp legitimately inside 6 h. On the first night every row stamped before the fix is listed too
+ * (E1688b clears them), so a NEW company after that is the regression signal.
  */
-export const OUTAGE_STAMP_MIN_HOURS = 12;
+export const OUTAGE_STAMP_MIN_HOURS = 6;
 
 export function checkOutageStampedEarly(row) {
   if (row.state !== 'BLOCKED_ALL' || row.attemptedAtStage !== 'LISTED' || row.ipoStatus !== 'LISTED') return null;

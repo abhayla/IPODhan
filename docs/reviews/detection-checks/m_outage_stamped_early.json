@@ -3,7 +3,7 @@
   "findingClass": "a LISTED document row whose every source failed is stamped with its stage on the first outage visit, so it is never retried again (E1688, OD-56)",
   "round7Findings": [],
   "sourceTask": "E1688",
-  "failThreshold": "a document_fetch_state row in BLOCKED_ALL of a LISTED IPO with attempted_at_stage = LISTED and last_attempt_at less than 12h after blocked_since_at (the live path leaves such a row due for its first two visits; three visits at the 00:00, 08:00 and 14:00 IST slots span at least 14h)",
+  "failThreshold": "a document_fetch_state row in BLOCKED_ALL of a LISTED IPO with attempted_at_stage = LISTED and last_attempt_at less than 6h after blocked_since_at (the live path leaves such a row due for its first two visits; three visits can span about 6h at the shortest slot gap). Known false positives: W-28 escalation stamps and hand-started staging runs; expect every pre-fix stamped row on the first night (E1688b clears them)",
   "severity": "P2",
   "unverifiableWhen": "document_fetch_state table not present",
   "section": "checks"
