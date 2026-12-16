@@ -213,20 +213,23 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
   totalAssets: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'currency', confidenceThreshold: 85, description: 'Total assets — most recent reported (₹ Cr)', validation: { ...FINANCIAL_FIELD_BOUNDS.totalAssets } },
   totalBorrowing: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'currency', confidenceThreshold: 85, description: 'Total borrowing — most recent reported (₹ Cr)', validation: { ...FINANCIAL_FIELD_BOUNDS.totalBorrowing } },
   eps: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'number', confidenceThreshold: 85, description: 'Earnings per share (post-issue ₹)', validation: { ...FINANCIAL_FIELD_BOUNDS.eps } },
-  preIpoEps: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'number', confidenceThreshold: 85, description: 'Pre-IPO EPS (₹)', validation: { ...FINANCIAL_FIELD_BOUNDS.eps } },
-  postIpoEps: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'number', confidenceThreshold: 85, description: 'Post-IPO EPS (₹)', validation: { ...FINANCIAL_FIELD_BOUNDS.eps } },
+  // OD-240: the KPI rows Chittorgarh prints (EPS, ROE, RoNW, debt/equity) are first written while the IPO is
+  // UPCOMING/OPEN and republished after the RHP, so CHITTORGARH may replace its OWN earlier value (never a document's,
+  // never ADMIN's: the sources differ, so the cross-source rank still decides).
+  preIpoEps: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], sameSourceRefresh: true, sameSourceRefreshSources: ['CHITTORGARH'], normalization: 'number', confidenceThreshold: 85, description: 'Pre-IPO EPS (₹)', validation: { ...FINANCIAL_FIELD_BOUNDS.eps } },
+  postIpoEps: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], sameSourceRefresh: true, sameSourceRefreshSources: ['CHITTORGARH'], normalization: 'number', confidenceThreshold: 85, description: 'Post-IPO EPS (₹)', validation: { ...FINANCIAL_FIELD_BOUNDS.eps } },
   // W-55: canonical entry for pe_ratio/peRatio (was two diverging entries —
   // pe_ratio used {min:0,max:1000}, peRatio used FINANCIAL_FIELD_BOUNDS.peRatio
   // {min:0,max:100000}). Sources/threshold from the camelCase rule (consolidation's
   // actual lookup key); validation is the STRICTER of the two bounds.
   peRatio: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'number', confidenceThreshold: 85, description: 'Price-to-Earnings ratio (post-issue)', validation: { min: 0, max: 1000 } },
-  roe: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'percentage', confidenceThreshold: 85, description: 'Return on Equity (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.roe } },
-  ronw: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'percentage', confidenceThreshold: 85, description: 'Return on Net Worth (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.ronw } },
+  roe: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], sameSourceRefresh: true, sameSourceRefreshSources: ['CHITTORGARH'], normalization: 'percentage', confidenceThreshold: 85, description: 'Return on Equity (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.roe } },
+  ronw: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], sameSourceRefresh: true, sameSourceRefreshSources: ['CHITTORGARH'], normalization: 'percentage', confidenceThreshold: 85, description: 'Return on Net Worth (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.ronw } },
   // W-55: canonical entry for debt_to_equity/debtToEquity (was two diverging
   // entries — debt_to_equity used {min:0,max:50}, debtToEquity used
   // FINANCIAL_FIELD_BOUNDS.debtToEquity {min:0,max:1000}). Sources/threshold from
   // the camelCase rule; validation is the STRICTER of the two bounds.
-  debtToEquity: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'number', confidenceThreshold: 85, description: 'Debt-to-Equity ratio', validation: { min: 0, max: 50 } },
+  debtToEquity: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], sameSourceRefresh: true, sameSourceRefreshSources: ['CHITTORGARH'], normalization: 'number', confidenceThreshold: 85, description: 'Debt-to-Equity ratio', validation: { min: 0, max: 50 } },
   promoterHoldingPreIssue: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'percentage', confidenceThreshold: 85, description: 'Promoter holding pre-issue (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.promoterHolding } },
   promoterHoldingPostIssue: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'percentage', confidenceThreshold: 85, description: 'Promoter holding post-issue (%)', validation: { ...FINANCIAL_FIELD_BOUNDS.promoterHolding } },
   marketCap: { sources: ['ADMIN', 'DRHP', 'CHITTORGARH', 'NSE', 'BSE', 'MONEYCONTROL'], normalization: 'currency', confidenceThreshold: 85, description: 'Market capitalization (₹ Cr)', validation: { ...FINANCIAL_FIELD_BOUNDS.marketCap } },

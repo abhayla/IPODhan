@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -97,6 +97,18 @@ async function fetchHistoryList(base, now) {
   throw new Error('history list: no end of data after 20 pages');
 }
 
+async function readKpiPage(url) {
+  if (!/^https:\/\/www\.chittorgarh\.com\//.test(url)) return null;
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': REF_HEADERS['User-Agent'] } });
+    if (!res.ok) return null;
+    const html = await res.text();
+    return html.includes('Key Performance Indicator') ? parseKpiPage(html) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const base = String(arg('base', 'https://staging.ipodhan.com')).replace(/\/$/, '');
   const sinceDays = Number(arg('since-days', '60'));
@@ -133,6 +145,7 @@ async function main() {
   const priceReads = [];
   const addressReads = [];
   const tickReads = [];
+  const kpiReads = [];
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
@@ -151,6 +164,12 @@ async function main() {
       lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
       tickReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, closeDate: body.ipo?.closeDate ?? null, exchanges: body.ipoDetails?.exchanges ?? null, listingExchanges: body.ipo?.listingExchanges ?? null, tickSize: body.ipoDetails?.tickSize ?? null });
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
+      if (site.status === 'CLOSED' || site.status === 'LISTED') {
+        // OD-240: the stored KPI against the Chittorgarh page of the same IPO (a failed page read is not judged, never a pass).
+        const pageUrl = body.ipo?.verifierUrl;
+        const page = pageUrl ? await readKpiPage(pageUrl) : null;
+        kpiReads.push({ slug: site.slug, status: site.status, stored: body.financialData ?? {}, page });
+      }
     } catch (err) {
       detailError = err.message;
     }
@@ -169,6 +188,8 @@ async function main() {
   invariants.push(...issuerAddressRows(addressReads));
   // E3c: NSE-listed MAINBOARD IPO (open or closed within 30 days) with no tick size: the NSE detail rank answered nothing.
   invariants.push(...nseDetailTickSizeBlankRows(tickReads, now));
+  // OD-240 (E-fin-kpi-stale): a stored KPI the Chittorgarh page no longer prints.
+  invariants.push(...kpiStaleRows(kpiReads));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }

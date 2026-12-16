@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -359,4 +359,44 @@ test('matchSiteRow: an ISIN match with an open date within a day finds the row w
 test('parseReport82Row carries a well-formed ISIN only', () => {
   assert.equal(parseReport82Row({ Company: '', '~isin': ' ine346a01027 ' }).isin, 'INE346A01027');
   assert.equal(parseReport82Row({ Company: '', '~isin': 'bad' }).isin, null);
+});
+
+// OD-240 (E-fin-kpi-stale): real KPI and valuation cards captured from the live Chittorgarh page of Integris Medtech on 2026-12-16.
+const kpiHtml = readFileSync(join(here, 'fixtures', 'chittorgarh-integris-kpi-2026-12-16.html'), 'utf8');
+
+test('parseKpiPage reads the KPI and valuation cards of a live page', () => {
+  const p = parseKpiPage(kpiHtml);
+  assert.deepEqual(p.roe, [1.88, 12.63]);
+  assert.deepEqual(p.ronw, [1.08, 7.47]);
+  assert.deepEqual(p.debtToEquity, [0.36, 0.36]);
+  assert.deepEqual(p.preIpoEps, [26.92]);
+  assert.deepEqual(p.postIpoEps, [14.51]);
+});
+
+test('parseKpiPage returns null rows for a page with no KPI table', () => {
+  const p = parseKpiPage('<html>nothing</html>');
+  assert.equal(p.roe, null);
+  assert.equal(p.preIpoEps, null);
+});
+
+test('kpiStaleRows names the Integris values stored before the RHP (5.35, 1.48, 6.52) and not the matching ones', () => {
+  const page = parseKpiPage(kpiHtml);
+  const v = kpiStaleRows([
+    { slug: 'integris-medtech-ltd', status: 'LISTED', stored: { roe: '5.35', ronw: '1.48', debtToEquity: '0.36', preIpoEps: '6.52' }, page },
+    { slug: 'ok-ltd', status: 'LISTED', stored: { roe: '12.63', ronw: '7.47', debtToEquity: '0.36', preIpoEps: '26.92' }, page },
+  ]);
+  assert.equal(v.length, 1);
+  assert.equal(v[0].check, 'kpi_stale_vs_chittorgarh');
+  assert.equal(v[0].slug, 'integris-medtech-ltd');
+  assert.match(v[0].detail, /roe stored 5.35, page 1.88\/12.63/);
+  assert.match(v[0].detail, /preIpoEps stored 6.52, page 26.92/);
+});
+
+test('kpiStaleRows: no ROE row falls back to RoNW; open IPOs, blank stored values and unread pages are not judged', () => {
+  const noRoe = { roe: null, ronw: [7.47], debtToEquity: null, preIpoEps: null, postIpoEps: null };
+  assert.equal(kpiStaleRows([{ slug: 'a', status: 'LISTED', stored: { roe: '7.47' }, page: noRoe }]).length, 0);
+  assert.equal(kpiStaleRows([{ slug: 'a', status: 'LISTED', stored: { roe: '9' }, page: noRoe }]).length, 1);
+  assert.equal(kpiStaleRows([{ slug: 'b', status: 'OPEN', stored: { roe: '9' }, page: noRoe }]).length, 0);
+  assert.equal(kpiStaleRows([{ slug: 'c', status: 'LISTED', stored: { roe: null }, page: noRoe }]).length, 0);
+  assert.equal(kpiStaleRows([{ slug: 'd', status: 'LISTED', stored: { roe: '9' }, page: null }]).length, 0);
 });

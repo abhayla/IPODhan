@@ -1,0 +1,11 @@
+{
+  "id": "kpi_stale_vs_chittorgarh",
+  "findingClass": "A CLOSED or LISTED IPO whose stored roe, ronw, debt_to_equity, pre_ipo_eps or post_ipo_eps matches none of the cells its Chittorgarh page prints today: the value was written while the IPO was upcoming and the page was republished after the RHP (OD-240). Report 82 carries no KPI, so only a page read sees it.",
+  "round7Findings": [],
+  "failThreshold": "Every IPO with status CLOSED or LISTED whose stored value differs from every printed cell is one invariant item `kpi_stale_vs_chittorgarh | <slug>` naming the fields and both values; never a bare count (signal-ownership.md R1). First reading 16 Dec 2026: staging 9 of 69 with values.",
+  "severity": "P2",
+  "unverifiableWhen": "The Chittorgarh page of an IPO cannot be read or prints no KPI table: that IPO is not judged (it is not a pass either).",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (kpiStaleRows in scripts/lib/reference-diff.mjs) and consumed by reference-diff-guard.yml (nightly 03:45 IST and after each staging deploy), which diffs it against the slot baseline as NEW/GONE/SAME by slug and fails on any NEW item. No record('kpi_stale_vs_chittorgarh') call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest (scripts/tests/audit-detection-floor.test.mjs case 79). A document-stated value that legitimately differs from the page (OD-73) goes in docs/reviews/reference-diff-exceptions.json with its evidence. Fix: matrix sameSourceRefresh for CHITTORGARH on these fields (OD-240), then the repair of stored rows.",
+  "owner": "tracker row E-fin-kpi-stale",
+  "section": "notCoveredByThisManifest"
+}

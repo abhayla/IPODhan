@@ -472,3 +472,57 @@ export function guardExitCode({ baselineNew, worse }) {
   if (baselineNew > 0) return 1;
   return worse > 0 ? 3 : 0;
 }
+
+/**
+ * OD-240 (E-fin-kpi-stale): the KPI and valuation cards of a Chittorgarh IPO page, as numbers. Chittorgarh prints the
+ * KPI table early and republishes it after the RHP, so a value stored while the IPO was upcoming can go stale.
+ * Returns { roe, ronw, debtToEquity, preIpoEps, postIpoEps }, each an array of the printed numeric cells (empty cells
+ * and non-numbers dropped), or null when the page prints no such row. Read from a real page fixture, never a typed format.
+ */
+export function parseKpiPage(html) {
+  const cardRows = (marker) => {
+    const i = String(html).indexOf(marker);
+    if (i < 0) return [];
+    const end = String(html).indexOf('</table>', i);
+    const body = String(html).slice(i, end < 0 ? undefined : end);
+    return [...body.matchAll(/<tr>(.*?)<\/tr>/gs)].map((m) => {
+      const cells = [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/gs)].map((c) => c[1].replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, '').trim());
+      return { label: (cells[0] ?? '').toLowerCase(), values: cells.slice(1).map((v) => Number(v.replace(/[%,]/g, ''))).filter((n, k) => cells[k + 1] !== '' && Number.isFinite(n)) };
+    });
+  };
+  const kpi = cardRows('Key Performance Indicator');
+  const val = cardRows('IPO Valuation');
+  const pick = (rows, label) => rows.find((r) => r.label === label && r.values.length > 0)?.values ?? null;
+  const eps = val.find((r) => r.label.startsWith('eps') && r.values.length > 0)?.values ?? null;
+  return {
+    roe: pick(kpi, 'roe'),
+    ronw: pick(kpi, 'ronw'),
+    debtToEquity: pick(kpi, 'debt/equity'),
+    preIpoEps: eps ? [eps[0]] : null,
+    postIpoEps: eps && eps.length > 1 ? [eps[1]] : null,
+  };
+}
+
+/**
+ * OD-240 (E-fin-kpi-stale): a CLOSED or LISTED IPO whose stored roe, ronw, debt/equity or EPS matches NONE of the cells its
+ * Chittorgarh page prints today is stale (the page was republished after the stored value was written). When the page prints
+ * no ROE row, ROE is judged against RoNW (OD-164(e), OD-167). A value a document stated may legitimately differ from the page
+ * (OD-73); such a row goes in the exceptions file with its evidence. A page with no KPI table, or a blank stored value, is not judged.
+ * Input rows: { slug, status, stored: { roe, ronw, debtToEquity, preIpoEps, postIpoEps }, page: parseKpiPage(...) | null }.
+ */
+export function kpiStaleRows(reads) {
+  const out = [];
+  for (const r of reads ?? []) {
+    if (!r || !r.slug || !r.page || (r.status !== 'CLOSED' && r.status !== 'LISTED')) continue;
+    const bad = [];
+    for (const f of ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps']) {
+      const stored = r.stored?.[f];
+      if (stored === null || stored === undefined || stored === '' || !Number.isFinite(Number(stored))) continue;
+      const printed = r.page[f] ?? (f === 'roe' ? r.page.ronw : null);
+      if (!printed || printed.length === 0) continue;
+      if (!printed.some((p) => Math.abs(p - Number(stored)) < 0.006)) bad.push(`${f} stored ${Number(stored)}, page ${printed.join('/')}`);
+    }
+    if (bad.length > 0) out.push({ check: 'kpi_stale_vs_chittorgarh', slug: r.slug, detail: `${r.status}: ${bad.join('; ')}` });
+  }
+  return out;
+}
