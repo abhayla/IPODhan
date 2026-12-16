@@ -1912,3 +1912,58 @@ export async function evaluatePlanNotPrintedOverFailedRead(q, reasons = readStat
   const rows = [...planRows.map((r) => ({ ...r, leg: 'plan' })), ...reasonRows.map((r) => ({ ...r, leg: 'reason' }))];
   return { status: rows.length === 0 ? 'PASS' : 'FAIL', rows, planRows, reasonRows, lines };
 }
+
+
+// ---- E-typo-twin: two visible rows that are one IPO under a misspelt name ---------------------------------
+//
+// Prod 16 Dec 2026: global-ocean-logistics-india (page-linked, open 2025-12-17) and global-ocean-logistics-inda-ltd
+// (exchange row, name typo "INDA", open 2025-12-16, ISIN and symbol only on this one) are both LISTED with the same
+// listing date. Neither shares a CIN or ISIN with the other, so the identity-twin plan (OD-209) never groups them.
+// This predicate only NAMES such pairs (it merges nothing): same segment and offering type, neither ended, close dates
+// within one day, listing dates equal (or both missing), folded names at least 0.9 similar.
+export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
+const TYPO_ENDED = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
+function foldTwinName(name) {
+  return String(name || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9 ]+/g, ' ')
+    .replace(/\b(limited|ltd|private|pvt|the)\b/g, ' ').replace(/[^a-z0-9]+/g, '');
+}
+function editDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+function dayGap(x, y) {
+  if (!x || !y) return null;
+  return Math.abs(Date.parse(`${String(x).slice(0, 10)}T00:00:00Z`) - Date.parse(`${String(y).slice(0, 10)}T00:00:00Z`)) / 86_400_000;
+}
+export function findTypoTwinPairs(rows) {
+  const live = (rows || []).filter((r) => r && !TYPO_ENDED.has(r.status));
+  const pairs = [];
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const a = live[i];
+      const b = live[j];
+      if (a.segment !== b.segment || a.offeringType !== b.offeringType) continue;
+      const closeGap = dayGap(a.closeDate, b.closeDate);
+      if (closeGap === null || closeGap > 1) continue;
+      const listGap = dayGap(a.listingDate, b.listingDate);
+      if (listGap !== null && listGap > 0) continue;
+      if ((a.listingDate == null) !== (b.listingDate == null)) continue;
+      const fa = foldTwinName(a.companyName);
+      const fb = foldTwinName(b.companyName);
+      if (!fa || !fb) continue;
+      const similarity = 1 - editDistance(fa, fb) / Math.max(fa.length, fb.length);
+      if (similarity < TYPO_TWIN_MIN_SIMILARITY) continue;
+      pairs.push({ a: a.slug, b: b.slug, similarity: Number(similarity.toFixed(3)), openA: a.openDate, openB: b.openDate });
+    }
+  }
+  return pairs;
+}

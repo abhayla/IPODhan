@@ -100,7 +100,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -985,6 +985,20 @@ async function checkD_intermediaryBankNames() {
   }
   record('d_intermediary_bank_names', 'no sponsor, escrow or public-issue bank name holds a label or a separator glyph (A31)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// E-typo-twin: two visible rows that read as one IPO under a misspelt name (no shared CIN or ISIN). Names the pair.
+async function checkD_typoTwinPair() {
+  const rows = await q(
+    `SELECT i.id, i.slug, i.company_name AS "companyName", i.segment::text AS segment, i.offering_type::text AS "offeringType",
+            i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.listing_date::text AS "listingDate"
+       FROM ipos i WHERE i.hidden_at IS NULL AND ${REAL_IPO} AND i.close_date IS NOT NULL`
+  );
+  const pairs = findTypoTwinPairs(rows);
+  const offenders = pairs.map((p) => `${p.a} + ${p.b} (similarity ${p.similarity}, open ${p.openA} vs ${p.openB})`);
+  for (const p of pairs) notify('d_typo_twin_pair', 'P3', p.a, `typo-twin pair: ${p.a} + ${p.b}`, `similarity ${p.similarity}`);
+  record('d_typo_twin_pair', 'no two visible rows are one IPO under a misspelt name (same segment, close within a day, same listing date, names 0.9 similar) (E-typo-twin)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} pair(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
 // A35: a BOOK_BUILDING issue whose stored band has floor equal to cap. Names each IPO (signal-ownership.md R1).
@@ -4652,6 +4666,7 @@ async function main() {
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
+  await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_chittorgarhClosedOnCloseDay, ['d_chittorgarh_closed_on_close_day']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);

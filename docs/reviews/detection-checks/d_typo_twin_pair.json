@@ -1,0 +1,9 @@
+{
+  "id": "d_typo_twin_pair",
+  "findingClass": "two visible rows are one IPO under a misspelt name and share no CIN or ISIN, so the identity-twin plan never groups them (E-typo-twin; prod global-ocean-logistics-india + global-ocean-logistics-inda-ltd)",
+  "round7Findings": [],
+  "failThreshold": "any pair of visible, non-ended rows with the same segment and offering type, close dates within one day, equal listing dates (or both missing) and names at least 0.9 similar after folding legal suffixes",
+  "severity": "P3",
+  "unverifiableWhen": "never - always runs against ipos",
+  "section": "checks"
+}
