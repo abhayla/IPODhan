@@ -56,6 +56,20 @@ describe('IPO calendar feed', () => {
     for (const line of out.split('\r\n')) expect(Buffer.byteLength(line)).toBeLessThanOrEqual(75);
   });
 
+  it('escapes semicolons, commas and backslashes in text', () => {
+    const ev = buildIpoEvents({ ...base, companyName: 'A;B, C\\D', upiCutoffTime: '5 PM; last day' });
+    const out = renderIcs(ev, { companyName: 'A;B', url: 'https://ipodhan.com/ipos/x' });
+    expect(out).toContain('SUMMARY:A\\;B\\, C\\\\D IPO opens');
+    expect(out).toContain('5 PM\\; last day');
+  });
+
+  it('renders a valid empty calendar so subscribed copies lose old events', () => {
+    const out = renderIcs(buildIpoEvents({ ...base, status: 'WITHDRAWN' }), { companyName: 'Acme', url: 'https://ipodhan.com/ipos/acme-ltd' });
+    expect(out).toContain('BEGIN:VCALENDAR');
+    expect(out).not.toContain('BEGIN:VEVENT');
+    expect(out.endsWith('END:VCALENDAR\r\n')).toBe(true);
+  });
+
   it('rolls the end day over month and year', () => {
     expect(nextDay('20261231')).toBe('20270101');
     expect(nextDay('20260228')).toBe('20260301');

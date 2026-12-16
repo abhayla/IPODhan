@@ -65,7 +65,7 @@ export function buildIpoEvents(ipo: IpoCalendarInput): IpoCalendarEvent[] {
 }
 
 function esc(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  return text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 }
 
 /** Fold to 75 octets per line (RFC 5545 3.1), continuation lines start with one space. */

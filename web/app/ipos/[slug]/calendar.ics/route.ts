@@ -25,8 +25,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       listingDate: ipo.listingDate,
       upiCutoffTime: ipo.ipoDetails?.upiCutoffTime ?? null,
     });
-    if (events.length === 0) return new NextResponse('No dates announced yet', { status: 404 });
-
+    // A withdrawn, delisted or date-less IPO still answers 200 with an empty calendar: a subscribed
+    // calendar keeps its last copy when a fetch fails, but removes events that are absent from a valid feed.
     const body = renderIcs(events, { companyName: ipo.companyName, url: `${BASE_URL}/ipos/${ipo.slug}` });
     return new NextResponse(body, {
       headers: {
