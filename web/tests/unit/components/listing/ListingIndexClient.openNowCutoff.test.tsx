@@ -35,7 +35,7 @@ describe('Open now stat follows the cut-off', () => {
       <ListingIndexClient segmentLabel="Mainboard" data={data} allTimeTotal={1} gainsMap={{}} liveMetricsMap={{}} initialYear={2026} asOf={iso} />
     );
     const label = await screen.findAllByText('Open now');
-    const value = label[0].parentElement?.textContent ?? '';
+    const value = (label[0].parentElement?.textContent ?? '').replace('Open now', '').trim();
     const section = container.querySelector('section#open');
     const rows = section ? within(section as HTMLElement).queryAllByText('Closing Co').length : 0;
     unmount();
@@ -44,10 +44,10 @@ describe('Open now stat follows the cut-off', () => {
 
   it('counts the IPO at 16:59 IST and not at 17:01 IST on its close day', async () => {
     const before = await openNow('2026-12-15T11:29:00Z');
-    expect(before.value).toContain('1');
+    expect(before.value).toBe('1');
     expect(before.rows).toBeGreaterThan(0);
     const after = await openNow('2026-12-15T11:31:00Z');
-    expect(after.value).toContain('0');
+    expect(after.value).toBe('0');
     expect(after.rows).toBe(0);
   });
 });
