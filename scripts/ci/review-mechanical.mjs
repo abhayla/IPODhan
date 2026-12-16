@@ -27,14 +27,23 @@ export function shaMatches(pinned, head) {
   return /^[0-9a-f]{7,40}$/i.test(pinned ?? '') && String(head ?? '').toLowerCase().startsWith(pinned.toLowerCase());
 }
 
+// B39: an ISO time MUST carry Z or a +hh:mm / -hh:mm offset. Date.parse reads a zoneless time in the host's zone
+// (UTC on a runner, IST on a PC), so the same text passed the 2 h gate on one and failed it on the other. A zoneless,
+// date-only or non-ISO value is unmeasured, never guessed (the rule's times are IST, but the script does not assume it).
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
+export function parseZoned(v) {
+  if (typeof v !== 'string' || !ISO_WITH_ZONE.test(v.trim())) return NaN;
+  return Date.parse(v.trim().replace(' ', 'T'));
+}
+
 // OD-200 timing: the release review starts at least 2 h before the cut, unless the row carries a HOTFIX claim.
 export function cutTiming({ started, plannedCut, branchCreated, hotfix = false }) {
   if (hotfix) return { ok: true, why: 'HOTFIX claim on the row' };
-  const t = (v) => (v ? Date.parse(v) : NaN);
-  const s = t(started);
-  if (Number.isNaN(s)) return { ok: false, why: 'unmeasured: no started time on the review record' };
-  const cuts = [plannedCut, branchCreated].filter(Boolean).map(t);
-  if (cuts.length === 0 || cuts.some(Number.isNaN)) return { ok: false, why: 'unmeasured: no planned_cut or branch creation time' };
+  const zoneHint = 'need an explicit zone: Z or an offset such as +05:30';
+  const s = parseZoned(started);
+  if (Number.isNaN(s)) return { ok: false, why: `unmeasured: started time missing or has no zone (${zoneHint})` };
+  const cuts = [plannedCut, branchCreated].filter(Boolean).map(parseZoned);
+  if (cuts.length === 0 || cuts.some(Number.isNaN)) return { ok: false, why: `unmeasured: planned_cut or branch time missing or has no zone (${zoneHint})` };
   const worst = Math.min(...cuts);
   return worst - s >= CUT_GAP_MS
     ? { ok: true, why: `review started ${Math.round((worst - s) / 60000)} min before the cut` }
@@ -74,7 +83,7 @@ async function main(argv) {
     console.log(`WAIVER: ${ok ? 'ok' : 'FAIL: wording is not "WAIVED: <id> <reason> coordinator (owner) <IST time>"'}`);
     process.exit(ok ? 0 : 1);
   } else {
-    throw new Error('commands: pr <n> | timing --started=<iso> --cut=<iso> [--branch=<iso>] [--hotfix=true] | waiver <line>');
+    throw new Error('commands: pr <n> | timing --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true] | waiver <line>');
   }
 }
 
