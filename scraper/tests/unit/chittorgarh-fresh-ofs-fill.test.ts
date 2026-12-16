@@ -227,7 +227,14 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(decideSplitAgainstIssueSize(kanohar)).toBe('ISSUE_SIZE_NOT_VERIFIED');
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE' })).toBe('ISSUE_SIZE_CONFLICT');
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false })).toBe('WRITE');
-    expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false, issueSize: '7027688926' })).toBe('SPLIT_NOT_EQUAL_ISSUE_SIZE');
+    expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false, issueSize: '7027688926' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('real shapes: an SME split is 0.95 of its gross size, a mainboard split 1.00; 0.7 and 1.2 are outside the band', () => {
+    const base = { issueSizeSource: 'BSE', openCriticalIssueSizeConflict: false };
+    expect(decideSplitAgainstIssueSize({ ...base, issueSize: '359300000', fresh: '341300000', ofs: '0' })).toBe('WRITE'); // acme-universal-safezone9, 0.95
+    expect(decideSplitAgainstIssueSize({ ...base, issueSize: '605500000', fresh: '514600000', ofs: '0' })).toBe('WRITE'); // tipco, 0.85
+    expect(decideSplitAgainstIssueSize({ ...base, issueSize: '1000', fresh: '700', ofs: '0' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+    expect(decideSplitAgainstIssueSize({ ...base, issueSize: '1000', fresh: '1200', ofs: '0' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
   });
   it('states: no issue size, no provenance row, ADMIN and document owners, a blank leg', () => {
     const ok = { issueSize: '9670000000', issueSizeSource: 'BSE', openCriticalIssueSizeConflict: false, fresh: '6800000000', ofs: '2870000000' };
@@ -236,7 +243,7 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: null })).toBe('ISSUE_SIZE_NOT_VERIFIED');
     expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: 'DRHP' })).toBe('WRITE');
     expect(decideSplitAgainstIssueSize({ ...ok, issueSizeSource: 'ADMIN' })).toBe('WRITE');
-    expect(decideSplitAgainstIssueSize({ ...ok, ofs: null })).toBe('SPLIT_NOT_EQUAL_ISSUE_SIZE');
+    expect(decideSplitAgainstIssueSize({ ...ok, ofs: null })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
   });
   it.each([
     ['Chittorgarh-owned issue size', { issueSize: '9670000000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false }, 'ISSUE_SIZE_NOT_VERIFIED'],

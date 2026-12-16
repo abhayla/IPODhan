@@ -187,7 +187,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
           s.alreadySet++;
           continue;
         }
-        if (withheldByIssueSize()) { s.alreadySet++; continue; }
+        if (withheldByIssueSize()) continue;
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
         if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);
