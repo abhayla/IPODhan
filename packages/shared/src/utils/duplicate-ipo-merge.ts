@@ -441,15 +441,15 @@ export interface EligibilityInput {
   /**
    * OD-233 (E-typo-twin): the pair is one IPO under a misspelt name (the typo-twin plan named it, the
    * survivor holds the exchange identity). The name-fold refusal is waived (the plan already required 0.9
-   * similarity within 3 edits) and an open or close date gap of at most TYPO_TWIN_MAX_DATE_GAP_DAYS is not a
+   * similarity within 3 edits) and an open or close date gap of at most TYPO_TWIN_MAX_DATE_GAP_DAYS (one day, OD-233) is not a
    * refusal (the survivor's exchange dates stand). Offering type, listing date, every identifier and the
    * issue-size rule of the caller (a field that disagrees without recorded provenance holds the pair) stay.
    */
   typoTwin?: boolean;
 }
 
-/** OD-233: the widest open or close date gap a typo twin may have; the plan itself allows one day for close. */
-export const TYPO_TWIN_MAX_DATE_GAP_DAYS = 3;
+/** OD-233: the widest open or close date gap a typo twin may have: one day. Dates more than one day apart are NOT_TWINS. The name-fold waiver trusts its one caller (planTypoTwins: 0.9 similarity within 3 edits). */
+export const TYPO_TWIN_MAX_DATE_GAP_DAYS = 1;
 
 /** OD-86's four conditions, measured by the caller from both rows and their source keys. */
 export interface RelaunchEvidence {

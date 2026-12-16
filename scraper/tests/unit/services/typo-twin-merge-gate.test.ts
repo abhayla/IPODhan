@@ -22,12 +22,18 @@ describe('checkMergeEligibility typoTwin (OD-233)', () => {
     expect(checkMergeEligibility(globalOcean).eligible).toBe(false);
     expect(checkMergeEligibility({ ...globalOcean, typoTwin: true })).toEqual({ eligible: true });
   });
-  it('still refuses a typo twin whose open date is more than the cap apart', () => {
+  it('still refuses a typo twin whose open date is more than the cap apart (2025-12-25)', () => {
     const r = checkMergeEligibility({ ...globalOcean, typoTwin: true, dropOpenDate: '2025-12-25', dropCloseDate: '2025-12-18' });
     expect(r.eligible).toBe(false);
-    expect(TYPO_TWIN_MAX_DATE_GAP_DAYS).toBe(3);
+    expect(TYPO_TWIN_MAX_DATE_GAP_DAYS).toBe(1);
   });
-  it('still refuses a close date beyond the cap, a listing date that differs, a differing offering type and a differing identifier', () => {
+  it('R1851-B1: a two-day open gap or a two-day close gap is refused, a one-day gap is allowed', () => {
+    const t = { ...globalOcean, typoTwin: true };
+    expect(checkMergeEligibility({ ...t, keepOpenDate: '2025-12-15' }).eligible).toBe(false);
+    expect(checkMergeEligibility({ ...t, dropCloseDate: '2025-12-20' }).eligible).toBe(false);
+    expect(checkMergeEligibility({ ...t, dropOpenDate: '2025-12-17', dropCloseDate: '2025-12-19' }).eligible).toBe(true);
+  });
+  it('still refuses a close date beyond the cap (2025-12-30), a listing date that differs, a differing offering type and a differing identifier', () => {
     const t = { ...globalOcean, typoTwin: true };
     expect(checkMergeEligibility({ ...t, dropCloseDate: '2025-12-30' }).eligible).toBe(false);
     expect(checkMergeEligibility({ ...t, keepListingDate: '2025-12-24', dropListingDate: '2025-12-26' }).eligible).toBe(false);
