@@ -206,6 +206,11 @@ export interface CarryFieldPatch {
   source: string;
   confidence: number;
   note: string;
+  /**
+   * OD-233 typo twin only. Absent = carry-if-absent (the survivor's column must still be empty).
+   * 'override' = replace the survivor's value; 'blank' = set it to null and write no provenance row (awaited).
+   */
+  mode?: 'override' | 'blank';
 }
 
 /**
