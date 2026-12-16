@@ -3588,6 +3588,7 @@ async function readUnclaimedNonTerminalRows() {
         (p.state = 'NOT_AVAILABLE_YET')
         OR (p.state = 'CHECK_FAILED' AND p.attempts < $1)
       )
+        AND (i.id IS NULL OR i.hidden_at IS NULL)
         AND p.claimed_at IS NULL
         AND (p.last_attempt_at IS NULL OR p.last_attempt_at < $2::timestamptz)`,
     [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, twoSlotsAgo]

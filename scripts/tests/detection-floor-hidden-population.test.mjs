@@ -46,3 +46,9 @@ test('the hidden-row check itself still sees hidden rows', () => {
   assert.ok(start !== -1);
   assert.match(source.slice(start, start + 1500), /WHERE hidden_at IS NOT NULL/);
 });
+
+test('the plan-stuck readers (pull_plan_stuck_reclaim, pull_plan_closed_ipo_unasked) skip hidden IPOs', () => {
+  const start = source.indexOf('LEFT JOIN ipos i ON i.id = p.ipo_id\n      WHERE (\n        (p.state = \'NOT_AVAILABLE_YET\')');
+  assert.ok(start !== -1, 'readUnclaimedNonTerminalRows query not found');
+  assert.match(source.slice(start, start + 600), /i\.hidden_at IS NULL/);
+});
