@@ -38,7 +38,7 @@ import { createUtcPool, installUtcTimestampParsing, assertUtcSession } from './l
 import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
-import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS } from './lib/field-plan-slot.mjs';
+import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
 import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
@@ -3570,29 +3570,44 @@ async function checkPullPlanGapStalled() {
       (fields.length ? ` (by field: ${fields.slice(0, MAX_OFFENDERS).map(([f, ipos]) => `${f}=${ipos.length} [${ipos.slice(0, 3).join(', ')}]`).join('; ')})` : ''));
 }
 
-async function checkS_pullPlanStuckReclaim() {
+// E-pull-plan-stuck-reclaim: ONE read, classified (scripts/lib/field-plan-slot.mjs classifyStuckReclaimRow).
+// Both checks below consume it: pull_plan_stuck_reclaim counts only rows the data walk's claim query can
+// offer; pull_plan_closed_ipo_unasked lists the LISTED/CLOSED rows only the closed-IPO job asks (OD-81
+// events); gap-stamped rows stay with pull_plan_gap_stalled. Nothing is dropped from view.
+async function readUnclaimedNonTerminalRows() {
   const twoSlotsAgo = mostRecentFieldPlanSlotBoundary(
     mostRecentFieldPlanSlotBoundary(new Date())
   );
-  let rows;
+  const rows = await q(
+    `SELECT p.id, i.slug, p.table_name AS "tableName", p.row_key AS "rowKey", p.field_name AS "fieldName",
+            p.state, p.attempts, p.last_attempt_at AS "lastAttemptAt", p.cause,
+            i.status::text AS "ipoStatus", i.listing_date AS "listingDate"
+       FROM ipo_field_plan p
+       LEFT JOIN ipos i ON i.id = p.ipo_id
+      WHERE (
+        (p.state = 'NOT_AVAILABLE_YET')
+        OR (p.state = 'CHECK_FAILED' AND p.attempts < $1)
+      )
+        AND p.claimed_at IS NULL
+        AND (p.last_attempt_at IS NULL OR p.last_attempt_at < $2::timestamptz)`,
+    [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, twoSlotsAgo]
+  );
+  const now = new Date();
+  return rows.map((r) => ({ ...r, kind: classifyStuckReclaimRow(r, now) }));
+}
+
+async function checkS_pullPlanStuckReclaim() {
+  let all;
   try {
-    rows = await q(
-      `SELECT id, table_name AS "tableName", row_key AS "rowKey", field_name AS "fieldName",
-              state, attempts, last_attempt_at AS "lastAttemptAt"
-         FROM ipo_field_plan
-        WHERE (
-          (state = 'NOT_AVAILABLE_YET')
-          OR (state = 'CHECK_FAILED' AND attempts < $1)
-        )
-          AND claimed_at IS NULL
-          AND (last_attempt_at IS NULL OR last_attempt_at < $2::timestamptz)`,
-      [PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, twoSlotsAgo]
-    );
+    all = await readUnclaimedNonTerminalRows();
   } catch (e) {
     record('pull_plan_stuck_reclaim', 'non-terminal plan rows are still being reclaimed (not stuck)', 'UNVERIFIABLE',
       `ipo_field_plan not readable: ${e.message}`);
     return;
   }
+  const rows = all.filter((r) => r.kind === 'claimable');
+  const gap = all.filter((r) => r.kind === 'gap').length;
+  const closedDomain = all.filter((r) => r.kind === 'closed_job_domain').length;
   for (const row of rows) {
     notify('pull_plan_stuck_reclaim', 'P2', `${row.tableName}.${row.fieldName}:${row.id}`,
       'non-terminal plan row unclaimed for 2+ discovery slots — the claim query may have stopped reclaiming this state',
@@ -3600,7 +3615,34 @@ async function checkS_pullPlanStuckReclaim() {
   }
   record('pull_plan_stuck_reclaim', `${rows.length} non-terminal plan row(s) unclaimed for 2+ discovery slots`,
     rows.length === 0 ? 'PASS' : 'FAIL',
-    `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` (sample: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : ''));
+    `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` (sample: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : '') +
+      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED (past live window) row(s) (pull_plan_closed_ipo_unasked)`);
+}
+
+// Rows of LISTED (past live window) IPOs (past close) that are NOT_AVAILABLE_YET or retryable CHECK_FAILED and have not been
+// attempted for 2+ slots. The data walk never visits these IPOs; the closed-IPO job re-picks one only on an event
+// (OD-81: stage change, new document, ranks changed, reopened row), so they wait by design. This check keeps
+// them VISIBLE by IPO (signal-ownership R1), WARN not FAIL; a row that waits here is a reader-visible blank
+// only if the stored field is empty, which this check does not read.
+async function checkPullPlanClosedIpoUnasked() {
+  const title = 'rows of LISTED (past live window) IPOs still waiting for an OD-81 event to be asked again';
+  let all;
+  try {
+    all = await readUnclaimedNonTerminalRows();
+  } catch (e) {
+    record('pull_plan_closed_ipo_unasked', title, 'UNVERIFIABLE', `ipo_field_plan not readable: ${e.message}`);
+    return;
+  }
+  const rows = all.filter((r) => r.kind === 'closed_job_domain');
+  const byIpo = new Map();
+  for (const r of rows) byIpo.set(r.slug ?? r.id, (byIpo.get(r.slug ?? r.id) ?? 0) + 1);
+  const ipos = [...byIpo.entries()].sort((a, b) => b[1] - a[1]);
+  for (const [slug, n] of ipos.slice(0, MAX_OFFENDERS)) {
+    notify('pull_plan_closed_ipo_unasked', 'P3', slug, 'plan rows of a LISTED (past live window) IPO waiting for an OD-81 re-pick event', `${n} row(s)`);
+  }
+  record('pull_plan_closed_ipo_unasked', `${rows.length} row(s) on ${ipos.length} LISTED (past live window) IPO(s) waiting for an OD-81 event`,
+    rows.length === 0 ? 'PASS' : 'WARN',
+    ipos.length ? `top: ${ipos.slice(0, MAX_OFFENDERS).map(([slug, n]) => `${slug}=${n}`).join('; ')}` : 'none');
 }
 
 // ---- PULL-PLAN-PENDING-STRANDED: a due PENDING row on a live IPO whose last attempt never advances.
@@ -4782,6 +4824,7 @@ async function main() {
   await runCheck(checkS_pullPlanRank, ['pull_plan_rank']);
   await runCheck(checkD_ocrLoneLegBelowTotal, ['d_ocr_lone_leg_below_total']);
   await runCheck(checkS_pullPlanStuckReclaim, ['pull_plan_stuck_reclaim']);
+  await runCheck(checkPullPlanClosedIpoUnasked, ['pull_plan_closed_ipo_unasked']);
   await runCheck(checkS_pullPlanPendingStranded, ['pull_plan_pending_stranded']);
   await runCheck(checkPullDocNayWithOfferDoc, ['pull_doc_nay_with_offer_doc']);
   await runCheck(checkDocYieldPerDocument, ['doc_yield_per_document']);

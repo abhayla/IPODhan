@@ -195,3 +195,34 @@ export function isStrandedPendingRow(row, now = new Date()) {
   if (row.lastAttemptAt == null) return true;
   return new Date(row.lastAttemptAt).getTime() < twoSlotsAgo.getTime();
 }
+
+
+/**
+ * E-pull-plan-stuck-reclaim (prod run 49852224923, 16 Dec 2026): of 6810 rows the stuck-reclaim floor
+ * counted, 4628 were gap-stamped CHECK_FAILED rows the claim query deliberately never offers (they reopen
+ * only when the gap key changes; pull_plan_gap_stalled owns them) and 2107 were NOT_AVAILABLE_YET rows of
+ * LISTED IPOs, which the data walk never visits and the closed-IPO job re-picks only on an event (OD-81).
+ * Neither says "the claim query stopped reclaiming". This names which kind a row is:
+ *   'gap'              - gap-stamped, owned by pull_plan_gap_stalled
+ *   'closed_job_domain'- its IPO is LISTED outside the live window: only the closed-IPO job asks it (OD-81 events)
+ *   'claimable'        - the data walk's claim query can offer it: a real stuck-reclaim candidate
+ * `row` carries cause, ipoStatus (ipos.status text or null when orphaned) and closeDate (Date, 'YYYY-MM-DD' or null).
+ */
+const LIVE_WINDOW_DAYS_AFTER_LISTING = 10; // mirrors scraper/src/services/document-state-machine.ts
+export function classifyStuckReclaimRow(row, now = new Date()) {
+  // Gap-stamped means a CHECK_FAILED row only: the NAY legs of the claim query ignore the cause (R1867-W1).
+  if (row.state !== undefined && row.state !== 'CHECK_FAILED') {
+    // fall through: a NAY row with a gap-looking cause is still offered by the NAY leg
+  } else if (typeof row.cause === 'string' && row.cause.startsWith(FIELD_PLAN_GAP_KEY_PREFIX)) return 'gap';
+  // Only a LISTED IPO outside the document cycle's live window is walked by nobody but the closed-IPO job.
+  // UPCOMING, OPEN, CLOSED and LISTED within LIVE_WINDOW_DAYS_AFTER_LISTING days are PASS 3's (document-state-machine.ts
+  // isInLiveWindow), so a stuck row there is a real stuck candidate (R1867-B1).
+  const status = String(row.ipoStatus ?? '').toUpperCase();
+  if (status === 'LISTED') {
+    const listed = row.listingDate ? new Date(row.listingDate) : null;
+    if (!listed || Number.isNaN(listed.getTime())) return 'closed_job_domain';
+    const days = (now.getTime() - listed.getTime()) / 86_400_000;
+    if (days > LIVE_WINDOW_DAYS_AFTER_LISTING) return 'closed_job_domain';
+  }
+  return 'claimable';
+}
