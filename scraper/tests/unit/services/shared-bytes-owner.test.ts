@@ -180,4 +180,14 @@ describe('decideByValueEvidence', () => {
       expect(v.ownHits).toContain('ipo_details.companyPhone');
     }
   });
+  it('one phone with and without its country or trunk prefix counts once; a subdomain of one mail domain counts once (P review of PR 1780)', () => {
+    const ph = [{ id: 'ipo_details.companyPhone', value: '+91 22 6103 3456' }, { id: 'ipo_details.complianceOfficerPhone', value: '022 6103 3456' }];
+    const p = decideByValueEvidence({ fields: ph, otherText: 'Tel +91 22 6103 3456 or 022 6103 3456', ownText: '' });
+    expect(p.matched).toHaveLength(2);
+    expect(p.verdict).toBe('UNDECIDED');
+    const em = [{ id: 'ipo_details.companyEmail', value: 'info@glasswallsystem.com' }, { id: 'ipo_details.complianceOfficerEmail', value: 'cs@mail.glasswallsystem.com' }];
+    const e = decideByValueEvidence({ fields: em, otherText: 'info@glasswallsystem.com cs@mail.glasswallsystem.com', ownText: '' });
+    expect(e.matched).toHaveLength(2);
+    expect(e.verdict).toBe('UNDECIDED');
+  });
 });

@@ -116,11 +116,15 @@ function coveredInWindow(words: string[], textWords: string[]): boolean {
  * One fact stored in two columns counts once: needles of the same kind with the same key, or text needles where one key
  * contains the other, are one fact (connected components, so the count does not depend on order).
  */
+const endsWithOther = (a: string, b: string): boolean => (a.length >= b.length ? a.endsWith(b) : b.endsWith(a));
+
 function distinctFacts(needles: Needle[]): number {
   const parent = needles.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const same = (a: Needle, b: Needle): boolean =>
-    a.kind === b.kind && (a.key === b.key || (a.kind === 'text' && (a.key.includes(b.key) || b.key.includes(a.key))));
+    a.kind === b.kind && (a.key === b.key || (a.kind === 'text' && (a.key.includes(b.key) || b.key.includes(a.key))) ||
+      // one phone with and without its country or trunk prefix; one mailbox domain and a subdomain of it
+      (a.kind === 'phone' && endsWithOther(a.key.replace(/^0+/, ''), b.key.replace(/^0+/, ''))) || (a.kind === 'email' && endsWithOther(a.key, b.key)));
   for (let i = 0; i < needles.length; i++) for (let j = i + 1; j < needles.length; j++) if (same(needles[i], needles[j])) parent[find(i)] = find(j);
   return new Set(needles.map((_, i) => find(i))).size;
 }
