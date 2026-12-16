@@ -69,6 +69,7 @@ jobs:
             identity-twins) PATTERN='\[identity-twins\]|duplicate-sweep-job' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             closed-ipo) PATTERN='closed-IPO job|closed-IPO plan' ;;
+            closed-walk) PATTERN='"time":"2026-12-15T17:(0[2-9]|1[0-7])' ;;
             tail) PATTERN='' ;;
             python-env) PATTERN='' ;;
             *) echo "REFUSED: unknown topic"; exit 1 ;;
