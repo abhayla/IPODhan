@@ -106,10 +106,15 @@ describe('tool setup on the server (D review E-fl-lm-brlmcount B1, B2)', () => {
 });
 
 describe('classifyPartialLeadManagers (row E-fl-lm-partial)', () => {
-  it('a payload name with no legal-entity keyword is SANITIZER_DROPS: the write choke can never store it', () => {
-    const r = classifyPartialLeadManagers(['A Capital Limited', 'BNP Paribas'], ['A Capital Limited']);
+  it('a payload name that is only contact detail is SANITIZER_DROPS: the write choke can never store it', () => {
+    const r = classifyPartialLeadManagers(['A Capital Limited', 'Tel: +91 22 6807 7100'], ['A Capital Limited']);
     expect(r.verdict).toBe('SANITIZER_DROPS');
-    expect(r.sanitizerDropped).toEqual(['BNP Paribas']);
+    expect(r.sanitizerDropped).toEqual(['Tel: +91 22 6807 7100']);
+  });
+  it('a keyword-less firm (BNP Paribas) is storable, so a shorter stored list is NOT_STORED, not SANITIZER_DROPS', () => {
+    const r = classifyPartialLeadManagers(['A Capital Limited', 'BNP Paribas'], ['A Capital Limited']);
+    expect(r.verdict).toBe('NOT_STORED');
+    expect(r.sanitizerDropped).toEqual([]);
   });
   it('a storable payload name missing from a shorter stored list is NOT_STORED', () => {
     const r = classifyPartialLeadManagers(['A Capital Limited', 'B Securities Limited'], ['A Capital Limited']);
