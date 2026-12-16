@@ -29,6 +29,7 @@ import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
+import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
@@ -712,6 +713,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
             </section>
+
+            <AllotmentChanceCard
+              status={ipo.status}
+              segment={ipo.segment ?? null}
+              upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
+              closeDate={ipo.closeDate ?? null}
+              retailSubscription={latestSubscription?.retailSubscription ?? null}
+              snapshotAt={latestSubscription?.timestamp ?? null}
+            />
 
             {/* 12. IPO Objectives Section */}
             {hasObjectives && (
