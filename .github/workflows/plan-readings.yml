@@ -71,12 +71,13 @@ jobs:
                 left(regexp_replace(p.cause, '^\\[gap-key:[^]]*\\]\\s*', ''), 70) AS cause_text, count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos, max(p.last_attempt_at) AS newest_attempt
               FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
               WHERE p.state = 'CHECK_FAILED' AND p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:' AND i.hidden_at IS NULL
-                AND (i.status::text IN ('UPCOMING','OPEN') OR (i.status::text = 'LISTED' AND i.listing_date >= current_date - 30))
+                AND (i.status::text IN ('UPCOMING','OPEN','CLOSED') OR (i.status::text = 'LISTED' AND i.listing_date >= current_date - 30))
               GROUP BY 1,2,3,4 ORDER BY rows DESC LIMIT 40`],
             ['GAP_LIVE_IPOS', `SELECT i.slug, i.status::text AS ipo_status, count(*)::int AS gap_rows, max(p.attempts)::int AS max_attempts, max(p.last_attempt_at) AS newest_attempt, min(p.last_attempt_at) AS oldest_attempt
               FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
-              WHERE p.state = 'CHECK_FAILED' AND p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:' AND i.hidden_at IS NULL AND i.status::text IN ('UPCOMING','OPEN')
-              GROUP BY 1,2 ORDER BY gap_rows DESC LIMIT 25`],
+              WHERE p.state = 'CHECK_FAILED' AND p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:' AND i.hidden_at IS NULL
+                AND (i.status::text IN ('UPCOMING','OPEN','CLOSED') OR (i.status::text = 'LISTED' AND i.listing_date >= current_date - 30))
+              GROUP BY 1,2 ORDER BY gap_rows DESC LIMIT 40`],
             ['SECTOR_PLAN', `SELECT i.status::text AS ipo_status, coalesce(p.state::text, 'NO_PLAN_ROW') AS plan_state, (i.sector IS NOT NULL AND i.sector <> '') AS has_sector, count(*)::int AS ipos
               FROM ipos i LEFT JOIN ipo_field_plan p ON p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'sector'
               WHERE i.offering_type = 'IPO' GROUP BY 1,2,3 ORDER BY ipos DESC`],
