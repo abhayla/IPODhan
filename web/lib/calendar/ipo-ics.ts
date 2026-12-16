@@ -1,7 +1,7 @@
 /**
  * Calendar feed for one IPO (RFC 5545), built only from stored dates.
  *
- * A blank date produces no event, never a guess. A withdrawn or delisted IPO keeps its stored dates, marked
+ * A blank date produces no event, never a guess. A withdrawn or postponed IPO keeps its stored dates, marked
  * cancelled and titled with the state; a feed that would hold no event gets one cancelled placeholder. Events are all-day with a stable UID, so a
  * calendar that re-reads the feed moves an event when its date changes instead of duplicating it.
  */
@@ -32,7 +32,11 @@ export interface IpoCalendarEvent {
   cancelled?: boolean;
 }
 
-const TERMINAL_STATUSES = new Set(['WITHDRAWN', 'DELISTED']);
+// Statuses whose stored dates no longer hold. A DELISTED IPO did list, so its dates stay as ordinary events.
+const CANCEL_LABELS: Record<string, { label: string; note: string }> = {
+  WITHDRAWN: { label: 'Withdrawn', note: 'this IPO is no longer going ahead.' },
+  POSTPONED: { label: 'Postponed', note: 'this IPO was postponed; new dates will appear here once announced.' },
+};
 
 /** "YYYYMMDD" for a stored date (date-only string, or a Date read as an IST day), else null. */
 function toDay(d: DateLike): string | null {
@@ -52,7 +56,8 @@ const EVENT_KINDS = ['open', 'close', 'allotment', 'refund', 'credit', 'listing'
 export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): IpoCalendarEvent[] {
   const name = ipo.companyName;
   const closeNote = ipo.upiCutoffTime ? ` UPI mandate cut-off: ${ipo.upiCutoffTime}.` : '';
-  const terminal = TERMINAL_STATUSES.has((ipo.status || '').toUpperCase());
+  const cancel = CANCEL_LABELS[(ipo.status || '').toUpperCase()];
+  const terminal = Boolean(cancel);
   const spec: Record<(typeof EVENT_KINDS)[number], [DateLike, string, string]> = {
     open: [ipo.openDate, `${name} IPO opens`, 'Subscription opens.'],
     close: [ipo.closeDate, `${name} IPO closes`, `Last day to bid.${closeNote}`],
@@ -62,7 +67,7 @@ export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): I
     listing: [ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
   };
   const today = toDay(now) as string;
-  const stateLabel = terminal ? `${(ipo.status || '').toUpperCase() === 'DELISTED' ? 'Delisted' : 'Withdrawn'}: ` : '';
+  const stateLabel = cancel ? `${cancel.label}: ` : '';
   const events: IpoCalendarEvent[] = [];
   for (const kind of EVENT_KINDS) {
     const [date, summary, description] = spec[kind];
@@ -72,7 +77,7 @@ export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): I
     const uid = `${ipo.slug}-${kind}@ipodhan.com`;
     events.push(
       terminal
-        ? { uid, day, summary: `${stateLabel}${summary}`, description: `${stateLabel}this IPO is no longer going ahead. ${description}`, cancelled: true }
+        ? { uid, day, summary: `${stateLabel}${summary}`, description: `${stateLabel}${cancel.note} ${description}`, cancelled: true }
         : { uid, day, summary, description },
     );
   }
@@ -84,7 +89,7 @@ export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): I
       uid: `${ipo.slug}-status@ipodhan.com`,
       day: today,
       summary: reason,
-      description: terminal ? 'This IPO is no longer going ahead.' : 'No dates have been announced yet; they will appear here when they are.',
+      description: cancel ? `${cancel.label}: ${cancel.note}` : 'No dates have been announced yet; they will appear here when they are.',
       cancelled: true,
     });
   }

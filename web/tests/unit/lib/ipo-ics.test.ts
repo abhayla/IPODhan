@@ -40,8 +40,15 @@ describe('IPO calendar feed', () => {
     expect(ev.every((e) => e.cancelled)).toBe(true);
     expect(ev[0].day).toBe('20261218');
     expect(ev[0].summary.startsWith('Withdrawn: ')).toBe(true);
-    const d = buildIpoEvents({ ...base, status: 'delisted' });
-    expect(d[0].summary.startsWith('Delisted: ')).toBe(true);
+    const p = buildIpoEvents({ ...base, status: 'postponed' });
+    expect(p.every((e) => e.cancelled && e.summary.startsWith('Postponed: '))).toBe(true);
+  });
+
+  it('keeps a delisted IPO as ordinary events: it did list', () => {
+    const d = buildIpoEvents({ ...base, status: 'DELISTED' });
+    expect(d).toHaveLength(6);
+    expect(d.some((e) => e.cancelled)).toBe(false);
+    expect(d[5].summary).toBe('Acme, Ltd IPO listing');
   });
 
   it('gives a feed that would be empty one cancelled placeholder whose title states why', () => {
