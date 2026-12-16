@@ -1,0 +1,10 @@
+{
+  "class_id": "exchange-owned cap below issue price, exchange cannot be asked",
+  "feature": "scraper price band catch-up (price_range_max)",
+  "symptom": "a CLOSED or LISTED issue stores a cap below its final issue price (Runwal 302 vs 305) because the owning exchange is kept even when its key is released and it cannot be asked",
+  "first_seen": "2026-12-16 (runwal-enterprises-ltd, prod)",
+  "fix_prs": "OD-225: decideExchangeOwned writes the page cap for the impossible pair when the exchange answer is noKey",
+  "detection_check": "`issue_price_outside_band` (`scripts/lib/reference-diff.mjs`, PR 1775)",
+  "status": "guarded",
+  "spec_ref": []
+}
