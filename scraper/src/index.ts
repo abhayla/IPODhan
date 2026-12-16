@@ -101,6 +101,7 @@ import { recordDiscoverySteps } from './services/step-ledger-recorders.js';
 import { normalizeCompanyNameForMatching, computeIpoIdentitySlug } from './services/data-persister.js';
 import type { ClosedIpoResourceResult } from './scheduler/closed-ipo-job.js';
 import { readPlanSettlement } from './scheduler/closed-ipo-plan-settlement.js';
+import { createRunScopedWalkDeps } from './scheduler/closed-run-walk-deps.js';
 import { plantFieldPlanForIpo, createIpoTypeShareLock } from './services/field-plan-planting.js';
 import { walkFieldPlanForIPO } from './services/field-plan-walk.js';
 import { runAnswersOnlyRound, buildAnswersRoundStore } from './services/field-plan-answers-round.js';
@@ -775,6 +776,7 @@ async function runClosedIpoWake(): Promise<number> {
     }
 
     try {
+      closedRunWalkDeps = createRunScopedWalkDeps(buildClosedIpoWalkDeps);
       const summary = await runClosedIpoJob({
         db,
         // This function is the process holding scraper:cycle (see the
@@ -2606,6 +2608,9 @@ const CLOSED_IPO_ANSWERS_ROUND_OPTIONS = { listedAllowed: true } as const;
  * hold deps the document cycle gives a live IPO. One builder for the walk and the answers-only pick,
  * so the two can never ask with different fetchers.
  */
+/** One provider per closed-IPO job run (set in runClosedIpoWake): the boards are fetched once per run, not per IPO. */
+let closedRunWalkDeps: () => ReturnType<typeof buildClosedIpoWalkDeps> = createRunScopedWalkDeps(buildClosedIpoWalkDeps);
+
 function buildClosedIpoWalkDeps() {
   const redis = getRedisClient();
   const fieldPlanRepository = new IpoFieldPlanRepository(db, redis);
@@ -2634,7 +2639,7 @@ function buildClosedIpoWalkDeps() {
  * the same per-IPO budget as a walk; no walk, no plan, no resourcing row.
  */
 async function runClosedIpoAnswersRoundLive(ipoId: string) {
-  const { walkDeps, holdDeps } = buildClosedIpoWalkDeps();
+  const { walkDeps, holdDeps } = closedRunWalkDeps();
   if (!holdDeps.trackHeldFieldWitnesses) {
     return { roundStamped: false, stoppedAtDeadline: false, asked: 0, recorded: 0, skipReason: 'no held-witness writer' };
   }
@@ -2649,6 +2654,7 @@ async function runClosedIpoAnswersRoundLive(ipoId: string) {
 }
 
 async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceResult> {
+  const resourceStartedAt = Date.now(); // app-clock-ok: duration for the resourceMs log field only, never stored
   const redis = getRedisClient();
   const fieldPlanRepository = new IpoFieldPlanRepository(db, redis);
   const overrides = createFieldSourceOverridesReader(new FieldSourceOverridesRepository({ db: db }));
@@ -2683,7 +2689,7 @@ async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceRe
     readPlanSettlement: (id) => readPlanSettlement(db as never, id),
     walk: async (id) => {
       const startedAt = Date.now();
-      const { walkDeps, holdDeps } = buildClosedIpoWalkDeps();
+      const { walkDeps, holdDeps } = closedRunWalkDeps();
       const budget = { deadlineMs: startedAt + CLOSED_IPO_WALK_BUDGET_MS, now: () => Date.now() };
       const walked = await walkFieldPlanForIPO(id, walkDeps, budget);
       // Item 42 (OD-163(b)): LISTED IPOs run the answers-only round HERE, inside this job's 10-a-day
@@ -2708,7 +2714,7 @@ async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceRe
     },
   });
 
-  logger.info({ ipoId, ...result }, 'closed-IPO job: plan-then-walk complete for one IPO');
+  logger.info({ ipoId, ...result, resourceMs: Date.now() - resourceStartedAt }, 'closed-IPO job: plan-then-walk complete for one IPO');
   return result;
 }
 
