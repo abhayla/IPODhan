@@ -18,7 +18,7 @@ on:
       topic:
         description: 'Which lines to print'
         type: choice
-        options: [outage-visit, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins]
+        options: [outage-visit, field-plan-walk, closed-ipo, ocr, aggregator, fills, final-subscription, errors, tail, python-env, cover-refusals, reconcile, consolidation-skipped, resolved-address, policy-writer, child-consolidation, upcoming-reservation, documents, identity-twins]
         default: errors
       lines:
         description: 'How many of the newest matching lines to print'
@@ -69,6 +69,7 @@ jobs:
             identity-twins) PATTERN='\[identity-twins\]|duplicate-sweep-job' ;;
             errors) PATTERN='"level":(50|60)|ERROR|FATAL|did not fully succeed|Unhandled' ;;
             outage-visit) PATTERN='outage visit left the row due|E1688' ;;
+            field-plan-walk) PATTERN='PASS 3 field-plan|field-plan budget|field-plan walk' ;;
             closed-ipo) PATTERN='closed-IPO job|closed-IPO plan' ;;
             tail) PATTERN='' ;;
             python-env) PATTERN='' ;;
