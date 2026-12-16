@@ -195,3 +195,27 @@ export function isStrandedPendingRow(row, now = new Date()) {
   if (row.lastAttemptAt == null) return true;
   return new Date(row.lastAttemptAt).getTime() < twoSlotsAgo.getTime();
 }
+
+
+/**
+ * E-pull-plan-stuck-reclaim (prod run 49852224923, 16 Dec 2026): of 6810 rows the stuck-reclaim floor
+ * counted, 4628 were gap-stamped CHECK_FAILED rows the claim query deliberately never offers (they reopen
+ * only when the gap key changes; pull_plan_gap_stalled owns them) and 2107 were NOT_AVAILABLE_YET rows of
+ * LISTED IPOs, which the data walk never visits and the closed-IPO job re-picks only on an event (OD-81).
+ * Neither says "the claim query stopped reclaiming". This names which kind a row is:
+ *   'gap'              - gap-stamped, owned by pull_plan_gap_stalled
+ *   'closed_job_domain'- its IPO is LISTED or CLOSED before today: only the closed-IPO job asks it (OD-81 events)
+ *   'claimable'        - the data walk's claim query can offer it: a real stuck-reclaim candidate
+ * `row` carries cause, ipoStatus (ipos.status text or null when orphaned) and closeDate (Date, 'YYYY-MM-DD' or null).
+ */
+export function classifyStuckReclaimRow(row, now = new Date()) {
+  if (typeof row.cause === 'string' && row.cause.startsWith(FIELD_PLAN_GAP_KEY_PREFIX)) return 'gap';
+  const status = String(row.ipoStatus ?? '').toUpperCase();
+  if (status === 'LISTED' || status === 'CLOSED') {
+    if (status === 'LISTED') return 'closed_job_domain';
+    const close = row.closeDate ? new Date(row.closeDate) : null;
+    // today's close is still settling on the live path (closed-ipo-job.ts: close_date < CURRENT_DATE)
+    if (close && close.getTime() < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) return 'closed_job_domain';
+  }
+  return 'claimable';
+}

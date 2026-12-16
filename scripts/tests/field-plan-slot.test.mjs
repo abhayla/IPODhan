@@ -19,6 +19,7 @@ import {
   FIELD_PLAN_SLOT_IST_MINUTES,
   PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS,
   isStuckReclaimRow,
+  classifyStuckReclaimRow,
   isStrandedPendingRow,
   parseDataJobSlotsFromSource,
   DATA_JOB_SLOTS_SOURCE_PATH,
@@ -281,4 +282,23 @@ test('(stranded) the floor check filters through isStrandedPendingRow (one defin
     /await runCheck\(checkS_pullPlanPendingStranded\b/,
     'the check is invoked by the floor run (via runCheck for per-check isolation, #1056)'
   );
+});
+
+// ---- E-pull-plan-stuck-reclaim: which kind of unclaimed row is it? ----
+test('classifyStuckReclaimRow: gap-stamped row is "gap" whatever its IPO status', () => {
+  assert.equal(classifyStuckReclaimRow({ cause: '[gap-key:abc] rank1:DOC:CHECK_FAILED', ipoStatus: 'OPEN' }), 'gap');
+  assert.equal(classifyStuckReclaimRow({ cause: '[gap-key:abc] x', ipoStatus: 'LISTED' }), 'gap');
+});
+test('classifyStuckReclaimRow: a LISTED IPO row without a gap key is "closed_job_domain"', () => {
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'LISTED' }), 'closed_job_domain');
+});
+test('classifyStuckReclaimRow: CLOSED before today is closed_job_domain; CLOSED today is still the live path', () => {
+  const now = new Date('2026-12-16T10:00:00Z');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'CLOSED', closeDate: '2026-12-15' }, now), 'closed_job_domain');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'CLOSED', closeDate: '2026-12-16' }, now), 'claimable');
+});
+test('classifyStuckReclaimRow: UPCOMING, OPEN and orphan rows stay "claimable" (a real stuck candidate)', () => {
+  assert.equal(classifyStuckReclaimRow({ cause: 'x', ipoStatus: 'OPEN' }), 'claimable');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'UPCOMING' }), 'claimable');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: null }), 'claimable');
 });

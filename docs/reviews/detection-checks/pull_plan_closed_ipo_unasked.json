@@ -1,0 +1,14 @@
+{
+  "id": "pull_plan_closed_ipo_unasked",
+  "designId": "PULL-PLAN-CLOSED-IPO-UNASKED",
+  "findingClass": "a NOT_AVAILABLE_YET or retryable CHECK_FAILED plan row of a LISTED or CLOSED IPO that has not been asked for 2+ discovery slots: the data walk never visits such an IPO and the closed-IPO job re-picks it only on an OD-81 event, so the row waits by design; prod 16 Dec 2026 had 2107 such NAY rows on 32 LISTED IPOs (run 49852224923)",
+  "whatItAsks": "how many rows of LISTED/CLOSED IPOs are waiting for a re-pick event, named by IPO slug, so a waiting class is visible and not folded into pull_plan_stuck_reclaim",
+  "healthy": "informational: a count that falls as events fire and the closed-IPO job asks the rows",
+  "alarmsWhen": "WARN while any row waits; a count that grows run over run is the signal",
+  "scope": "prod + staging slots; state NOT_AVAILABLE_YET or CHECK_FAILED with attempts < 5, claimed_at IS NULL, last attempt older than two discovery slots, IPO status LISTED, or CLOSED before today, not gap-stamped",
+  "consumer": "nightly floor-delta (scripts/ops/floor-delta.mjs), NEW/GONE/SAME by IPO slug",
+  "consumerReason": "the floor-delta consumer diffs each run by identity (signal-ownership R3); this class was previously folded into a FAIL count nobody could act on",
+  "status": "built (E-pull-plan-stuck-reclaim)",
+  "sourceDesign": "docs/design/data-sourcing-pull-model.md section 6.1 (OD-81, OD-239)",
+  "section": "checks"
+}
