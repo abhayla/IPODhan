@@ -239,6 +239,14 @@ const ISSUER_DETAIL_COLUMNS = [
   'companyPhone',
   'companyEmail',
 ] as const;
+/**
+ * A13 (Yogiraj Powertech, prod run 49834670997): the compliance officer's contact is read from every offer document and
+ * written by the generic path, so a DRHP read AFTER the PROSPECTUS replaced the prospectus's phone with its own. The
+ * three columns follow the same document order as the issuer columns (OD-154, PROSPECTUS > RHP > DRHP): a lower-ranked
+ * document never replaces a higher-ranked one's value.
+ */
+const COMPLIANCE_CONTACT_COLUMNS = ['complianceOfficer', 'complianceOfficerPhone', 'complianceOfficerEmail'] as const;
+const DOCUMENT_ORDERED_DETAIL_COLUMNS: readonly string[] = [...ISSUER_DETAIL_COLUMNS, ...COMPLIANCE_CONTACT_COLUMNS];
 const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
   companyCity: 100,
   companyState: 100,
@@ -1512,7 +1520,7 @@ export async function persistFilingExtraction(
   // documents that cannot be told apart, an unknown stored type or an unreadable provenance keep the
   // stored value (fail closed). Nothing is blanked: a column this document leaves empty is not in the candidate.
   const dropIssuerOutranked = async (candidate: Record<string, unknown>): Promise<void> => {
-    for (const col of ISSUER_DETAIL_COLUMNS) {
+    for (const col of DOCUMENT_ORDERED_DETAIL_COLUMNS) {
       if (!(col in candidate)) continue;
       const keep = (why: string): void => {
         delete candidate[col];
