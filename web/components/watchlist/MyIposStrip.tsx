@@ -1,8 +1,14 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 import { useWatchlist } from '@/lib/watchlist/use-watchlist';
+import { WATCHLIST_KEY } from '@/lib/watchlist/watchlist-storage';
+
+// Runs while the page is parsed, before first paint: marks the page so the strip's slot is reserved
+// and the content below does not jump when the saved IPOs appear.
+const RESERVE_SLOT_SCRIPT = `try{var r=localStorage.getItem('${WATCHLIST_KEY}');if(r&&JSON.parse(r).length)document.documentElement.setAttribute('data-has-watchlist','1')}catch(e){}`;
 
 export interface WatchlistCandidate {
   slug: string;
@@ -35,40 +41,66 @@ export function cardDetail(c: WatchlistCandidate): string | null {
   return [window, sub].filter(Boolean).join(' · ') || null;
 }
 
-/** "My IPOs": the saved IPOs that the home page currently lists. Renders nothing when there are none. */
+/** Saved slugs the home page does not list are fetched, so a saved IPO stays here after it lists. */
+function useExtraCandidates(missing: string[]) {
+  const key = missing.join(',');
+  const [extra, setExtra] = useState<{ key: string; rows: WatchlistCandidate[] } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    fetch(`/api/ipos/watchlist?slugs=${encodeURIComponent(key)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => !cancelled && setExtra({ key, rows: Array.isArray(j?.data) ? j.data : [] }))
+      .catch(() => !cancelled && setExtra({ key, rows: [] }));
+    return () => {
+      cancelled = true;
+    };
+  }, [key]);
+  return { rows: extra?.key === key ? extra.rows : [], settled: !key || extra?.key === key };
+}
+
+/** "My IPOs": the reader's saved IPOs. Renders no cards when none are saved. */
 export function MyIposStrip({ candidates }: { candidates: WatchlistCandidate[] }) {
   const { slugs, toggle } = useWatchlist();
   const bySlug = new Map(candidates.map((c) => [c.slug, c]));
+  const extra = useExtraCandidates(slugs.filter((s) => !bySlug.has(s)));
+  for (const row of extra.rows) bySlug.set(row.slug, row);
   const saved = slugs.map((s) => bySlug.get(s)).filter((c): c is WatchlistCandidate => Boolean(c));
-  if (saved.length === 0) return null;
+  // The reserved space is released once we know there is nothing to show.
+  const releaseSlot = saved.length === 0 && extra.settled;
 
   return (
-    <section aria-labelledby="my-ipos-heading" className="mb-4" data-testid="my-ipos">
-      <h2 id="my-ipos-heading" className="mb-2 text-lg font-semibold text-foreground">
-        My IPOs
-      </h2>
-      <ul className="flex gap-3 overflow-x-auto pb-1">
-        {saved.map((c) => {
-          const detail = cardDetail(c);
-          return (
-            <li key={c.slug} className="flex min-w-[220px] max-w-[260px] shrink-0 items-start rounded-lg border bg-card">
-              <Link href={`/ipos/${c.slug}`} className="min-h-[44px] flex-1 p-3">
-                <span className="block text-sm font-medium">{c.companyName}</span>
-                <span className="block text-xs text-muted-foreground">{STATUS_LABEL[c.status] ?? c.status}</span>
-                {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
-              </Link>
-              <button
-                type="button"
-                onClick={() => toggle(c.slug)}
-                aria-label={`Remove ${c.companyName} from My IPOs`}
-                className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <div className={releaseSlot ? undefined : 'my-ipos-slot'} data-testid="my-ipos-slot">
+      <script dangerouslySetInnerHTML={{ __html: RESERVE_SLOT_SCRIPT }} />
+      {saved.length > 0 && (
+        <section aria-labelledby="my-ipos-heading" className="mb-4" data-testid="my-ipos">
+          <h2 id="my-ipos-heading" className="mb-2 text-lg font-semibold text-foreground">
+            My IPOs
+          </h2>
+          <ul className="flex gap-3 overflow-x-auto pb-1">
+            {saved.map((c) => {
+              const detail = cardDetail(c);
+              return (
+                <li key={c.slug} className="flex min-w-[220px] max-w-[260px] shrink-0 items-start rounded-lg border bg-card">
+                  <Link href={`/ipos/${c.slug}`} className="min-h-[44px] flex-1 p-3">
+                    <span className="block text-sm font-medium">{c.companyName}</span>
+                    <span className="block text-xs text-muted-foreground">{STATUS_LABEL[c.status] ?? c.status}</span>
+                    {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => toggle(c.slug)}
+                    aria-label={`Remove ${c.companyName} from My IPOs`}
+                    className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }

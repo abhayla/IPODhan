@@ -1,0 +1,47 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const findBySlug = vi.fn();
+vi.mock('@/lib/db/index', () => ({ db: {} }));
+vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
+vi.mock('@/lib/repositories/ipo-repository', () => ({ IPORepository: class { findBySlug = findBySlug; } }));
+
+import { GET } from '@/app/api/ipos/watchlist/route';
+import { NextRequest } from 'next/server';
+
+const call = (qs: string) => GET(new NextRequest(`http://localhost/api/ipos/watchlist${qs}`));
+const row = (slug: string, over: Record<string, unknown> = {}) => ({
+  slug, companyName: slug.toUpperCase(), offeringType: 'IPO', status: 'LISTED',
+  openDate: '2025-01-02', closeDate: '2025-01-06', listingDate: '2025-01-10',
+  subscriptions: [{ totalSubscription: '12.5' }], ...over,
+});
+
+describe('GET /api/ipos/watchlist', () => {
+  beforeEach(() => {
+    findBySlug.mockReset();
+  });
+
+  it('returns slim card data, including a listed IPO the home page no longer shows', async () => {
+    findBySlug.mockImplementation(async (s: string) => (s === 'old-one' ? row('old-one') : null));
+    const json = await (await call('?slugs=old-one,gone')).json();
+    expect(json.data).toEqual([
+      { slug: 'old-one', companyName: 'OLD-ONE', status: 'LISTED', openDate: '2025-01-02', closeDate: '2025-01-06', listingDate: '2025-01-10', totalSubscription: 12.5 },
+    ]);
+  });
+
+  it('leaves out non-IPO offerings and ignores malformed or too many slugs', async () => {
+    findBySlug.mockImplementation(async (s: string) => row(s, s === 'an-ncd' ? { offeringType: 'NCD' } : {}));
+    const json = await (await call('?slugs=an-ncd,ok-one,<script>,Bad%20Slug')).json();
+    expect(json.data.map((d: { slug: string }) => d.slug)).toEqual(['ok-one']);
+    expect(findBySlug).toHaveBeenCalledTimes(2);
+    const many = Array.from({ length: 40 }, (_, i) => `s${i}`).join(',');
+    findBySlug.mockClear();
+    await call(`?slugs=${many}`);
+    expect(findBySlug).toHaveBeenCalledTimes(20);
+  });
+
+  it('answers an empty list without touching the repository when no slug is given', async () => {
+    const json = await (await call('')).json();
+    expect(json.data).toEqual([]);
+    expect(findBySlug).not.toHaveBeenCalled();
+  });
+});
