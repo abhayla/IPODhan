@@ -47,6 +47,27 @@ describe('OD-235 page link by ISIN when the folded names differ', () => {
   });
 });
 
+describe('OD-235 part 2: edge states named by the review (R-1850-W1, W2)', () => {
+  it('a name claimant and an ISIN-only claimant of one page: neither is linked (duplicate rows, left for review)', () => {
+    const nameRow = row({ id: 'n', slug: 'by-name', companyName: 'ICICI Prudential Asset Management (ICICI Prudential AMC)', isin: null, openDate: '2025-12-12', closeDate: '2025-12-16' });
+    const isinRow = row({ id: 'i', slug: 'by-isin', openDate: '2025-12-12', closeDate: '2025-12-16' });
+    const v = plan([nameRow, isinRow], [page()]).map((d) => d.verdict);
+    expect(v).toEqual(['STORED_AMBIGUOUS', 'STORED_AMBIGUOUS']);
+  });
+  it('the OD-211 close-date rescue does not run on the ISIN rung: an unwitnessed wrong open date stays OPEN_DATE_DIFFERS', () => {
+    const stale = row({ openDate: '2025-12-03', closeDate: '2025-12-16', openDateUnwitnessed: true });
+    const [d] = plan([stale], [page()]);
+    expect(d.verdict).toBe('OPEN_DATE_DIFFERS');
+    expect(d.via).toBeUndefined();
+  });
+  it('the OD-211 rescue still runs on the name rung', () => {
+    const stale = row({ companyName: 'ICICI Prudential Asset Management (ICICI Prudential AMC)', openDate: '2025-12-03', closeDate: '2025-12-16', openDateUnwitnessed: true });
+    const [d] = plan([stale], [page()]);
+    expect(d.verdict).toBe('LINK');
+    expect(d.via).toBe('OD-211');
+  });
+});
+
 describe('OD-235 a page whose ISIN a stored row holds is not a missing row', () => {
   it('is stored by ISIN', () => {
     expect(planMissingRows([row()] as never, [page()] as never, fold, '2026-12-16')).toEqual([]);
