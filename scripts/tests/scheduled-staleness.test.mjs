@@ -36,7 +36,7 @@ test('checkAll names every workflow and counts the not-fresh ones; a throwing fe
   assert.match(lines[0], /^FRESH a\.yml/);
   assert.match(lines[1], /^STALE b\.yml.*50\.0 h old/);
   assert.match(lines[2], /^UNKNOWN c\.yml.*HTTP 500/);
-  assert.match(formatLine('x.yml', 26, { status: 'STALE', lastSuccess: null }), /no completed run/);
+  assert.match(formatLine('x.yml', 26, { status: 'STALE', lastCompleted: null }), /no completed run/);
 });
 test('a STALE line shows the newest run of any outcome, so a failure is told apart from a late start', () => {
   const runs = [{ conclusion: 'cancelled', created_at: hAgo(4), event: 'schedule', id: 42 }, { conclusion: 'success', created_at: hAgo(60), event: 'workflow_dispatch', id: 7 }];

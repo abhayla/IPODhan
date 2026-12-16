@@ -3,7 +3,7 @@ name: Scheduled workflow staleness
 # Detection check scheduled_workflow_stale (tracker row E-nightly-staleness). Read-only: it lists workflow runs.
 # GitHub starts scheduled workflows late or not at all, so this one is woken three ways: every 3 h (cron below, UTC;
 # 05:30 IST is 00:00 UTC), after each reference-diff-guard run (so a guard result is always paired with a fresh
-# staleness reading), and by hand. The STALE lines are in this workflow's own job summary. It fails (red) when a watched nightly workflow has no successful run in 26 h.
+# staleness reading), and by hand. The STALE lines are in this workflow's own job summary. It fails (red) when a watched nightly workflow has no completed run on main in 26 h (a failed run is the workflow's own verdict and counts).
 # The morning red-team reads the latest run of this workflow.
 on:
   schedule:
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   staleness:
-    name: Nightly workflows have a fresh success
+    name: Nightly workflows have a recent completed run
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

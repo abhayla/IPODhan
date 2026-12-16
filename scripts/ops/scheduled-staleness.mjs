@@ -20,19 +20,19 @@ export const BRANCH = 'main';
 
 /**
  * Pure decision. runs: workflow runs newest first, each { conclusion, created_at, event }.
- * Returns { status: 'FRESH'|'STALE'|'UNKNOWN', ageHours, lastSuccess, event }.
+ * Returns { status: 'FRESH'|'STALE'|'UNKNOWN', ageHours, lastCompleted, event }.
  * runs === null means the run list could not be read: UNKNOWN, never FRESH (a failed read concludes nothing).
  */
 export function judgeWorkflow(runs, now, maxAgeHours, cause = null) {
-  if (!Array.isArray(runs)) return { status: 'UNKNOWN', ageHours: null, lastSuccess: null, event: null, cause };
+  if (!Array.isArray(runs)) return { status: 'UNKNOWN', ageHours: null, lastCompleted: null, event: null, cause };
   const newest = runs.filter((r) => r && (r.head_branch === undefined || r.head_branch === BRANCH) && Number.isFinite(Date.parse(r.created_at)))
     .reduce((a, b) => (a && Date.parse(a.created_at) >= Date.parse(b.created_at) ? a : b), null);
   const newestAny = newest ? { at: newest.created_at, event: newest.event ?? null, conclusion: newest.conclusion ?? newest.status ?? null, id: newest.id ?? null } : null;
   const ok = runs.filter((r) => r && (r.conclusion === 'success' || r.conclusion === 'failure') && (r.head_branch === undefined || r.head_branch === BRANCH) && Number.isFinite(Date.parse(r.created_at)));
-  if (ok.length === 0) return { status: 'STALE', ageHours: null, lastSuccess: null, event: null, newestAny };
+  if (ok.length === 0) return { status: 'STALE', ageHours: null, lastCompleted: null, event: null, newestAny };
   const latest = ok.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a));
   const ageHours = (now.getTime() - Date.parse(latest.created_at)) / 3_600_000;
-  return { status: ageHours > maxAgeHours ? 'STALE' : 'FRESH', ageHours, lastSuccess: latest.created_at, event: latest.event ?? null, conclusion: latest.conclusion, newestAny };
+  return { status: ageHours > maxAgeHours ? 'STALE' : 'FRESH', ageHours, lastCompleted: latest.created_at, event: latest.event ?? null, conclusion: latest.conclusion, newestAny };
 }
 
 const ist = (iso) => `${new Date(Date.parse(iso) + 19_800_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
@@ -40,8 +40,8 @@ const ist = (iso) => `${new Date(Date.parse(iso) + 19_800_000).toISOString().sli
 export function formatLine(file, maxAgeHours, j) {
   if (j.status === 'UNKNOWN') return `UNKNOWN ${file}: the run list could not be read (${j.cause ?? 'no cause given'}); nothing concluded`;
   const n = j.newestAny ? `; newest run of any outcome: ${j.newestAny.at} = ${ist(j.newestAny.at)} ${j.newestAny.event} ${j.newestAny.conclusion} id ${j.newestAny.id}` : '; no run on record';
-  if (j.lastSuccess === null) return `STALE ${file}: no completed run on record on main (limit ${maxAgeHours} h)${n}`;
-  return `${j.status} ${file}: last completed run ${j.lastSuccess} = ${ist(j.lastSuccess)} (${j.event}, ${j.conclusion ?? 'success'}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h${j.status === 'STALE' ? n : ''}`;
+  if (j.lastCompleted === null) return `STALE ${file}: no completed run on record on main (limit ${maxAgeHours} h)${n}`;
+  return `${j.status} ${file}: last completed run ${j.lastCompleted} = ${ist(j.lastCompleted)} (${j.event}, ${j.conclusion ?? 'success'}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h${j.status === 'STALE' ? n : ''}`;
 }
 
 export async function checkAll({ fetchRuns, now = new Date(), watched = WATCHED }) {
