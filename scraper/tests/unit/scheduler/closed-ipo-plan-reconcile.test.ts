@@ -11,6 +11,16 @@ describe('reconcileClosedIpoPlans (E-j-sector-populated)', () => {
     expect(r).toEqual({ ipos: 2, inserted: 2, failed: 0 });
   });
 
+  it('stamps next_due_at only for an IPO that gained rows (OD-81 event 4), not for an unchanged one', async () => {
+    const db = dbWith(['a', 'b']);
+    const plantPlan = vi.fn(async (id: string) => ({ rowsGenerated: 41, inserted: id === 'a' ? 1 : 0, updated: 0 }));
+    await reconcileClosedIpoPlans({ db, plantPlan });
+    const updates = db.execute.mock.calls.map((c) => JSON.stringify(c[0])).filter((t) => t.includes('UPDATE ipo_field_plan'));
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toContain('next_due_at');
+    expect(updates[0]).toContain('next_due_at IS NULL');
+  });
+
   it('one IPO failing does not stop the rest and is counted', async () => {
     const plantPlan = vi.fn(async (id: string) => {
       if (id === 'a') throw new Error('lock timeout');

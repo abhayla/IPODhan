@@ -175,10 +175,6 @@ export const CLOSED_IPO_JOB_DEFAULT_CAP = 10;
  *       `next_due_at` and `last_attempt_at` with the same moment. Measured on staging 2026-12-13: Kanohar's 9 fields reopened by
  *       the foreign-document repair stayed unasked through two data runs. Once the job attempts the
  *       IPO its new `last_attempt_at` is later than the reopen, so the event fires once per reopen.
- *   (5) E-j-sector-populated: a plan row of the IPO was CREATED after the last attempt and has never
- *       been asked (PENDING, attempts 0, no last_attempt_at). A manifest change that adds a field
- *       (ipos.sector) plants rows only through `reconcilePlans` below; without this event the new row
- *       of a DONE IPO is never walked. Fires once: the attempt sets `last_attempt_at` later than the row.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
  * the slots first (ORDER BY), at most `cap` (ten) a night.
  *
@@ -211,11 +207,6 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
-        )
-        OR EXISTS (
-          SELECT 1 FROM ipo_field_plan p
-           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
-             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
         )
       ), false) AS due
     ) c
@@ -291,11 +282,6 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
-        )
-        OR EXISTS (
-          SELECT 1 FROM ipo_field_plan p
-           WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.attempts = 0 AND p.last_attempt_at IS NULL
-             AND (p.created_at AT TIME ZONE 'UTC') > r.last_attempt_at
         )
       ), false) AS due
     ) c

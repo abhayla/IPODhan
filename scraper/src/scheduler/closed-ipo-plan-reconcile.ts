@@ -8,8 +8,10 @@
  * sectors (plan-readings run 49852224923). The planting function is the same one both callers use: it
  * inserts missing keys and changes nothing else (field-plan-planting.ts).
  *
- * The new rows are PENDING and never attempted; the closed-IPO candidate query's rule (5) then picks the IPO
- * once, inside the nightly cap, and the ordinary walk asks the row.
+ * A row this pass inserts is stamped `next_due_at = now` (UTC): to the closed-IPO candidate query (OD-81 event
+ * (4), no new event) it is a plan row that became due after the IPO's last attempt and was not asked since, so
+ * the IPO is picked once, inside the nightly cap, and the ordinary walk asks the row. A generated row alone
+ * carries no `next_due_at` and never makes an IPO due (OD-179).
  */
 import { sql } from 'drizzle-orm';
 import { logger } from '../utils/logger.js';
@@ -44,8 +46,16 @@ export async function reconcileClosedIpoPlans(
   for (const id of ids) {
     try {
       const r = await deps.plantPlan(id);
-      if (r.inserted > 0) iposWithNewRows += 1;
-      inserted += r.inserted;
+      if (r.inserted > 0) {
+        iposWithNewRows += 1;
+        inserted += r.inserted;
+        await deps.db.execute(sql`
+          UPDATE ipo_field_plan
+             SET next_due_at = (now() AT TIME ZONE 'UTC')
+           WHERE ipo_id = ${id}::uuid AND state = 'PENDING' AND attempts = 0
+             AND last_attempt_at IS NULL AND next_due_at IS NULL
+             AND created_at >= (now() AT TIME ZONE 'UTC') - interval '10 minutes'`);
+      }
     } catch (error) {
       failed += 1;
       logger.warn(
