@@ -56,3 +56,22 @@ export function formatOneIn(value: number): string {
 export function formatChancePercent(percent: number): string {
   return percent >= 10 ? `${Math.round(percent)}%` : `${percent.toFixed(1)}%`;
 }
+
+/**
+ * Whether the allotment is already done, so a forward-looking ratio would mislead. Done once the IST calendar day is
+ * AFTER the allotment date (the allotment day itself still shows the card). With no allotment date, the listing date
+ * stands in; with neither, never done. Dates are YYYY-MM-DD or Date; `todayIst` is the IST day, YYYY-MM-DD.
+ */
+export function isAllotmentDone(input: {
+  allotmentDate?: string | Date | null;
+  listingDate?: string | Date | null;
+  todayIst: string;
+}): boolean {
+  const reference = closeDayIso(input.allotmentDate) ?? closeDayIso(input.listingDate);
+  return reference !== null && input.todayIst > reference;
+}
+
+/** The card is for MAINBOARD issues that have closed; the same gate decides whether the "allotment done" note shows. */
+export function isAllotmentCardIssue(input: { status: string; segment?: string | null }): boolean {
+  return (input.status === 'CLOSED' || input.status === 'LISTED') && input.segment === 'MAINBOARD';
+}

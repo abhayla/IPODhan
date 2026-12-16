@@ -1,6 +1,9 @@
+import { istDateIso } from '@/lib/utils/ist-date';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   computeAllotmentChance,
+  isAllotmentCardIssue,
+  isAllotmentDone,
   formatChancePercent,
   formatOneIn,
   type AllotmentChanceInput,
@@ -10,7 +13,24 @@ import {
  * Retail allotment arithmetic from the final subscription figure. Renders nothing until that figure is final
  * (see computeAllotmentChance). Wording is descriptive only: no advice, no instruction, no forecast.
  */
-export function AllotmentChanceCard(props: AllotmentChanceInput) {
+export function AllotmentChanceCard(
+  props: AllotmentChanceInput & {
+    allotmentDate?: string | Date | null;
+    listingDate?: string | Date | null;
+    /** Test hook; the page uses the current time. */
+    now?: Date;
+  },
+) {
+  if (isAllotmentCardIssue(props)) {
+    const todayIst = istDateIso(props.now ?? new Date());
+    if (isAllotmentDone({ allotmentDate: props.allotmentDate, listingDate: props.listingDate, todayIst })) {
+      return (
+        <p className="text-sm text-gray-600" data-testid="allotment-done-note">
+          Allotment done; check status with the registrar.
+        </p>
+      );
+    }
+  }
   const chance = computeAllotmentChance(props);
   if (!chance) return null;
 
