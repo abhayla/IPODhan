@@ -29,6 +29,7 @@ import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
+import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
@@ -605,6 +606,21 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               bidWindows={
                 (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
               }
+            />
+
+            <AddToCalendar
+              ipo={{
+                slug: ipo.slug,
+                companyName: ipo.companyName,
+                status: ipo.status,
+                openDate: ipo.openDate,
+                closeDate: ipo.closeDate,
+                allotmentDate: ipo.allotmentDate,
+                refundDate: ipoDetails?.initiationOfRefundsDate,
+                creditOfSharesDate: ipoDetails?.creditOfSharesDate,
+                listingDate: ipo.listingDate,
+                upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
+              }}
             />
 
             {/* Sticky section navigation — Screener puts it right under the
