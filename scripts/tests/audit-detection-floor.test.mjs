@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3077,4 +3077,26 @@ test('d_typo_twin_pair names the Global Ocean pair and nothing else (E-typo-twin
   assert.equal(findTypoTwinPairs([india, { ...inda, closeDate: '2025-12-30' }]).length, 0, 'close dates far apart');
   assert.equal(findTypoTwinPairs([india, { ...inda, status: 'WITHDRAWN' }]).length, 0, 'ended row');
   assert.equal(findTypoTwinPairs([india, { ...inda, segment: 'MAINBOARD' }]).length, 0, 'other segment');
+});
+
+test('(d_status_row_older_than_driving_date) a flip that left the status row older than its driving date FAILs; a refreshed row passes', () => {
+  const base = { status: 'CLOSED', openDate: '2026-12-11', closeDate: '2026-12-15', updatedAtUtc: '2026-12-14T08:33:54', todayIst: '2026-12-16' };
+  assert.match(checkStatusRowOlderThanDrivingDate(base), /status CLOSED but its status row was written on 2026-12-14 IST, before close_date 2026-12-15/);
+  // refreshed by the updater on the close day at 17:00 IST (11:30 UTC): same day as close_date, passes
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...base, updatedAtUtc: '2026-12-15T11:30:00' }), null);
+  // OPEN judged on open_date
+  const open = { status: 'OPEN', openDate: '2026-12-16', closeDate: '2026-12-18', updatedAtUtc: '2026-12-15T09:00:00', todayIst: '2026-12-16' };
+  assert.match(checkStatusRowOlderThanDrivingDate(open), /before open_date 2026-12-16/);
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...open, updatedAtUtc: '2026-12-15T19:00:00' }), null); // 00:30 IST on 16 Dec
+  // outside the 7-day window, other statuses, missing date or time: not judged
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...base, closeDate: '2026-12-01' }), null);
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...base, status: 'LISTED' }), null);
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...base, closeDate: null }), null);
+  assert.equal(checkStatusRowOlderThanDrivingDate({ ...base, updatedAtUtc: null }), null);
+});
+
+test('(d_chittorgarh_closed_on_close_day) a CLOSED the updater produced after the close day over an older Chittorgarh row passes once the row carries the flip time', () => {
+  const stale = { status: 'CLOSED', source: 'CHITTORGARH', closeDate: '2026-12-15', updatedAtUtc: '2026-12-15T04:00:00', todayIst: '2026-12-16' }; // Chittorgarh OPEN row of 09:30 IST on the close day, never refreshed
+  assert.match(checkChittorgarhClosedOnCloseDay(stale), /on or before/);
+  assert.equal(checkChittorgarhClosedOnCloseDay({ ...stale, updatedAtUtc: '2026-12-16T01:00:00' }), null); // the updater flipped it the next IST day and stamped the flip time
 });

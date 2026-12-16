@@ -399,6 +399,14 @@
       "unverifiableWhen": "never — always runs against the ipos table"
     },
     {
+      "id": "d_status_row_older_than_driving_date",
+      "findingClass": "an OPEN or CLOSED IPO whose ipos.status field_sources row was written on an IST day before the date that drives that status (open_date for OPEN, close_date for CLOSED): the web status updater flipped the status and left the status provenance row with the old status's time and previous value, so the ladder's newer-than-status comparison and the time-based consolidation rule read a stale time (E-status-updater-prov, 16 Dec 2026). FAIL lines before the fix reaches production cite tracker row E-status-updater-prov as the known cause (signal-ownership R2) and age out of the 7-day window.",
+      "round7Findings": [],
+      "failThreshold": "any visible ipos row with status OPEN (or CLOSED), a non-ADMIN status field_sources row, open_date (or close_date) in the last 7 days (IST), whose status row updated_at falls, in IST, on a day before that date",
+      "severity": "P3",
+      "unverifiableWhen": "never — always runs against the ipos and field_sources tables"
+    },
+    {
       "id": "d_stranded_readmit",
       "findingClass": "documents.extraction_status = NOT_EXTRACTABLE while its type is now on AUTO_PERSIST_DOC_TYPES (F-158/OD-90: a row admitted NOT_EXTRACTABLE before #989 widened the extractable list, never re-admitted, and never revisited by the document cycle once its IPO leaves the live window)",
       "round7Findings": [],

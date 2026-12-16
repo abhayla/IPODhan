@@ -588,6 +588,26 @@ export function checkChittorgarhClosedOnCloseDay(row) {
   return `status CLOSED was written by CHITTORGARH on ${writtenDay} IST, on or before close_date ${row.closeDate}: the offer was still open (E-status-closeday)`;
 }
 
+// E-status-updater-prov: the web status updater flips status on the date ladder and, since this fix, refreshes the status
+// field_sources row in the same transaction. A status OPEN is only reachable on or after open_date and CLOSED on or after
+// the close day (OD-220 closes from 17:00 IST on the close day), so a status row written on an IST day BEFORE the driving
+// date means a flip left no refresh. Rows flipped before the fix reached production show here until their date leaves the
+// window (known cause: tracker row E-status-updater-prov, signal-ownership R2). Same UTC-text-to-IST-day handling as above.
+export const STATUS_ROW_WINDOW_DAYS = 7;
+export function checkStatusRowOlderThanDrivingDate(row) {
+  if (!row || !row.updatedAtUtc || !row.todayIst) return null;
+  const drivingDate = row.status === 'OPEN' ? row.openDate : row.status === 'CLOSED' ? row.closeDate : null;
+  if (!drivingDate) return null;
+  const written = Date.parse(String(row.updatedAtUtc).replace(' ', 'T').replace(/Z?$/, 'Z'));
+  if (!Number.isFinite(written)) return null;
+  const windowStart = istDay(Date.parse(`${row.todayIst}T00:00:00Z`) - STATUS_ROW_WINDOW_DAYS * 86_400_000);
+  if (drivingDate < windowStart) return null;
+  const writtenDay = istDay(written);
+  if (writtenDay >= drivingDate) return null;
+  const field = row.status === 'OPEN' ? 'open_date' : 'close_date';
+  return `status ${row.status} but its status row was written on ${writtenDay} IST, before ${field} ${drivingDate}: a flip that left no refresh (E-status-updater-prov)`;
+}
+
 // ---- (h): pm2 env TZ + log size ---------------------------------------------
 //
 // Scope (owner decision 2026-09-29, closes #1115's scope question): h_pm2_env_tz
