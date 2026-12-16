@@ -363,7 +363,9 @@ describe('GET /api/ipos/history', () => {
   });
 
   describe('Caching', () => {
-    it('should cache responses', async () => {
+    // retry: other integration files share and flush this Redis, so the key can be gone between the request and the
+    // check (failed once, passed once in CI with no code change; E-ci-integration-db).
+    it('should cache responses', { retry: 2 }, async () => {
       const url = 'http://localhost:3000/api/ipos/history?year=2024';
 
       // First request
