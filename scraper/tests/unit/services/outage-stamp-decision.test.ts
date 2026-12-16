@@ -50,7 +50,24 @@ describe('E1688b: which LISTED rows an outage stamped before PR 1805', () => {
   });
 
   it('HOLDS a NOT_FOUND-escalated BLOCKED_ALL row (OD-226, OD-56: finished rows stay closed)', () => {
-    expect(decide(row({ lastAttempt: notFoundChain() }))).toEqual({ clear: false, reason: 'not_provably_an_outage' });
+    expect(decide(row({ lastAttempt: notFoundChain() }))).toEqual({ clear: false, reason: 'not_found_escalation' });
+  });
+
+  it('CLEARS the second outage route: exchanges said no_link after close and a later source failed (H-2, review F1)', () => {
+    const lastAttempt = [{ source: 'CHAIN', http: 0, ms: 0, outcome: 'rungs[PROSPECTUS]: EXCHANGES:no_link[due_after_close] -> SEBI:failed:budget -> COMPANY:no_link -> VERIFIER:no_new_link' }];
+    // The runner itself calls this an outage: exchanges no_link, escalation failed, four rungs.
+    expect(resolveFinalOutcome('no_link', false, 'failed', 4)).toBe('all_sources_failed');
+    expect(decide(row({ lastAttempt }))).toEqual({ clear: true, reason: 'pre_fix_outage_stamp' });
+  });
+
+  it('HOLDS a chain with a found or refused rung, or a label shape it does not know', () => {
+    for (const outcome of [
+      'rungs[PROSPECTUS]: EXCHANGES:no_link -> SEBI:failed:budget -> COMPANY:found -> VERIFIER:no_new_link',
+      'rungs[PROSPECTUS]: EXCHANGES:no_link -> SEBI:refused:other_ipo -> COMPANY:failed:no_page -> VERIFIER:no_new_link',
+      'rungs[PROSPECTUS]: EXCHANGES:failed -> SEBI:mystery -> COMPANY:failed:no_page -> VERIFIER:failed:http_error',
+    ]) {
+      expect(decide(row({ lastAttempt: [{ source: 'CHAIN', http: 0, ms: 0, outcome }] })).clear).toBe(false);
+    }
   });
 
   it('HOLDS an unreadable, empty, short or unknown-shape log', () => {

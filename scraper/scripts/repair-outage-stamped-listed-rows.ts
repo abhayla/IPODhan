@@ -156,7 +156,8 @@ if (isMain) {
   main()
     .then(() => process.exit(0))
     .catch((e) => {
-      console.error(`${TOOL}: ${e?.message ?? e}`);
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      console.error(`${TOOL}: ${e?.message ?? e}${cause ? ` (cause: ${cause.message ?? ''} ${cause.code ?? ''})` : ''}`);
       process.exit(1);
     });
 }
