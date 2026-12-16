@@ -22,6 +22,9 @@
  * `field_name` present in `field_sources`. On ipodhan_staging: 650 rows across
  * 14 fields.
  *
+ * ADMIN rows are never touched: an admin-empty hold (OD-121) is a deliberate claim that the value
+ * is empty, stored with the parent NULL. Deleting it would hand the field back to the sources.
+ *
  * NULL only, never falsiness: `0`, `false` and `''` are values a source
  * genuinely supplied, and a row naming one of them is TRUE. Deleting those
  * would destroy real provenance to fix a reporting bug.
@@ -113,10 +116,11 @@ export async function findRowsToRepair(): Promise<RepairRow[]> {
         sql`SELECT fs.ipo_id, fs.table_name, fs.row_key, fs.field_name, fs.source, fs.confidence,
                    ipo.slug, ipo.status
               FROM field_sources fs
-              JOIN ${sql.identifier(table)} p ON p.id = fs.ipo_id
+              JOIN ${sql.identifier(table)} p ON p.${sql.identifier(table === 'ipo_details' ? 'ipo_id' : 'id')} = fs.ipo_id
               JOIN ipos ipo ON ipo.id = fs.ipo_id
              WHERE fs.table_name = ${table} AND fs.field_name = ${field}
                AND p.${sql.identifier(column)} IS NULL
+               AND fs.source <> 'ADMIN'
              ORDER BY ipo.status, ipo.slug`
       );
       for (const r of rows.rows as Array<Record<string, unknown>>) {

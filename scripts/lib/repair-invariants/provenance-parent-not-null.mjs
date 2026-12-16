@@ -18,6 +18,9 @@
 // distinct `field_name` present in `field_sources`, which cannot miss a field
 // that a future scraper starts writing.
 //
+// ADMIN rows are never counted: an admin-empty hold (OD-121) is a deliberate claim that the value is
+// empty, written with the parent NULL, and deleting it would re-open the field to the sources.
+//
 // NULL only, never falsiness: `0`, `false` and `''` are values a source
 // genuinely supplied, and a row naming one of them is a true claim. A check
 // written on falsiness would report every zero as a violation and bury the real
@@ -82,8 +85,9 @@ export default async function provenanceParentNotNullInvariant(pool) {
       const { rows } = await pool.query(
         `SELECT count(*)::int AS n
            FROM field_sources fs
-           JOIN ${table} p ON p.id = fs.ipo_id
-          WHERE fs.table_name = $1 AND fs.field_name = $2 AND p."${column}" IS NULL`,
+           JOIN ${table} p ON p.${table === 'ipo_details' ? 'ipo_id' : 'id'} = fs.ipo_id
+          WHERE fs.table_name = $1 AND fs.field_name = $2 AND p."${column}" IS NULL
+            AND fs.source <> 'ADMIN'`,
         [table, field]
       );
       const n = rows[0]?.n ?? 0;
