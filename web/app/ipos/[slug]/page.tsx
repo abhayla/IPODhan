@@ -53,6 +53,11 @@ import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSec
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
 import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
+import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
+import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { logger } from '@/lib/logger';
+import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
@@ -318,6 +323,28 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     subscriptionValue !== null && Number(subscriptionValue) > 1 ? 'up' : 'neutral';
 
 
+  // OD-234: a LISTED row whose NSE and BSE existence answers are both fresh "not listed" carries a neutral notice.
+  // Only LISTED rows read the row (cached by the repository); a failed read shows nothing (fail open).
+  let listingNotConfirmed = false;
+  if ((ipo.status || '').toUpperCase() === 'LISTED') {
+    try {
+      const dateRow = (await new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'listingDate')) as
+        | { witnesses?: unknown; source?: string | null }
+        | null;
+      listingNotConfirmed = computeListingNotConfirmed({
+        ipo,
+        listingPerformancePrice: listingPerformance?.listingPrice ?? null,
+        dateRow,
+        today: istDayIso(new Date()),
+      });
+    } catch (e) {
+      // Fail open (the page shows Listed as before), but say why (signal-ownership R6).
+      logger.warn({ slug: ipo.slug, err: e instanceof Error ? e.message : String(e) }, '[ipo-page] listing-not-confirmed read failed');
+    }
+  }
+  // OD-234: shown in place of the Listed chip and the listing facts.
+  const listingDateShown = listingNotConfirmed ? null : ipo.listingDate;
+
   // OD-61 (owner, 2026-09-18): the reader NEVER sees a cross-source
   // disagreement. T-328 used to read `data_conflicts` here and mark the price
   // band and the open/close dates "Under verification" on a live IPO; that
@@ -502,7 +529,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       value: `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
       mobileHidden: true,
     },
-    { label: 'Listing', value: fmtShortDate(ipo.listingDate) },
+    { label: 'Listing', value: fmtShortDate(listingDateShown) },
   ];
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
@@ -564,7 +591,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         <ZerodhaReferralBar source="ipo_detail" ipoId={ipo.id} />
 
         {/* Tier 1: Above Fold Content (SSR) */}
-        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} />
+        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} listingNotConfirmed={listingNotConfirmed} />
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
@@ -572,6 +599,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* #975 / OD-8: a WITHDRAWN or DELISTED row is frozen — the notice
                 stays at the top, above every figure it applies to. */}
             <TerminalIpoNotice status={ipo.status} delistedAt={ipo.delistedAt} />
+            <ListingNotConfirmedNotice show={listingNotConfirmed} />
             {admin && (
               <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="admin-edit-bar">
                 <AdminEditButton section="all" label="Edit this IPO" />
@@ -588,7 +616,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 openDate: ipo.openDate,
                 closeDate: ipo.closeDate,
                 allotmentDate: ipo.allotmentDate,
-                listingDate: ipo.listingDate,
+                listingDate: listingDateShown,
                 status: ipo.status,
               }}
               ipoDetails={
@@ -618,7 +646,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 allotmentDate: ipo.allotmentDate,
                 refundDate: ipoDetails?.initiationOfRefundsDate,
                 creditOfSharesDate: ipoDetails?.creditOfSharesDate,
-                listingDate: ipo.listingDate,
+                listingDate: listingDateShown,
                 upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
               }}
             />
@@ -643,7 +671,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               openDate={ipo.openDate}
               closeDate={ipo.closeDate}
               allotmentDate={ipo.allotmentDate}
-              listingDate={ipo.listingDate}
+              listingDate={listingDateShown}
               priceRangeMin={ipo.priceRangeMin}
               priceRangeMax={ipo.priceRangeMax}
               lotSize={ipo.lotSize}
@@ -740,7 +768,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
               closeDate={ipo.closeDate ?? null}
               allotmentDate={ipo.allotmentDate ?? null}
-              listingDate={ipo.listingDate ?? null}
+              listingDate={listingDateShown ?? null}
               retailSubscription={latestSubscription?.retailSubscription ?? null}
               snapshotAt={latestSubscription?.timestamp ?? null}
             />
@@ -852,7 +880,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <>
               {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="listing" label="Edit listing" /></div>}
               <ListingDetailsSection
-                listingDate={ipo.listingDate}
+                listingDate={listingDateShown}
                 symbol={ipo.symbol}
                 issuePrice={listingPerformance.issuePrice}
                 listingPrice={listingPerformance.listingPrice}
@@ -907,7 +935,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 openDate: ipo.openDate,
                 closeDate: ipo.closeDate,
                 allotmentDate: ipo.allotmentDate,
-                listingDate: ipo.listingDate,
+                listingDate: listingDateShown,
                 priceRangeMin: ipo.priceRangeMin,
                 priceRangeMax: ipo.priceRangeMax,
                 lotSize: ipo.lotSize,
