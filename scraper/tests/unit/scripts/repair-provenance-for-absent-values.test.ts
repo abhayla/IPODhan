@@ -18,4 +18,9 @@ describe('provenance repair never deletes an ADMIN hold (OD-121)', () => {
     expect(workflow).toContain("fs.source <> 'ADMIN'");
     expect(workflow).toMatch(/REFUSED: .*ADMIN holds/);
   });
+
+  it('ipo_details is joined on its ipo_id foreign key, not its own id (review W1)', () => {
+    expect(invariant).toContain("table === 'ipo_details' ? 'ipo_id' : 'id'");
+    expect(tool).toContain("table === 'ipo_details' ? 'ipo_id' : 'id'");
+  });
 });

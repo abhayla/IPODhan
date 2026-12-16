@@ -85,7 +85,7 @@ export default async function provenanceParentNotNullInvariant(pool) {
       const { rows } = await pool.query(
         `SELECT count(*)::int AS n
            FROM field_sources fs
-           JOIN ${table} p ON p.id = fs.ipo_id
+           JOIN ${table} p ON p.${table === 'ipo_details' ? 'ipo_id' : 'id'} = fs.ipo_id
           WHERE fs.table_name = $1 AND fs.field_name = $2 AND p."${column}" IS NULL
             AND fs.source <> 'ADMIN'`,
         [table, field]

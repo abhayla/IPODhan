@@ -116,7 +116,7 @@ export async function findRowsToRepair(): Promise<RepairRow[]> {
         sql`SELECT fs.ipo_id, fs.table_name, fs.row_key, fs.field_name, fs.source, fs.confidence,
                    ipo.slug, ipo.status
               FROM field_sources fs
-              JOIN ${sql.identifier(table)} p ON p.id = fs.ipo_id
+              JOIN ${sql.identifier(table)} p ON p.${sql.identifier(table === 'ipo_details' ? 'ipo_id' : 'id')} = fs.ipo_id
               JOIN ipos ipo ON ipo.id = fs.ipo_id
              WHERE fs.table_name = ${table} AND fs.field_name = ${field}
                AND p.${sql.identifier(column)} IS NULL
