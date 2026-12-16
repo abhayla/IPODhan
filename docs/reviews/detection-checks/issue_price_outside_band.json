@@ -1,0 +1,11 @@
+{
+  "id": "issue_price_outside_band",
+  "findingClass": "A CLOSED or LISTED IPO whose stored issue price (listing performance) lies above the stored band cap or below its floor: one end of the band is wrong (OD-218 / OD-197 class; read E-cmp-capvsfinal W1).",
+  "round7Findings": [],
+  "failThreshold": "Every CLOSED or LISTED IPO with an issue price and cap present where price > cap or price < floor is one invariant item `issue_price_outside_band | <slug>`, reported per slug. First reading 16 Dec 2026, production public API, 407 IPOs opened since 2025-11-01: 2 (runwal-enterprises-ltd band 290-302 vs issue price 305, global-ocean-logistics-inda-ltd band 74-74 vs issue price 78).",
+  "severity": "P2",
+  "unverifiableWhen": "The per-IPO detail read of the site fails: that slug is not judged.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs issuePriceBandRows), consumed by reference-diff-guard.yml (nightly), diffed against the slot baseline as NEW/GONE/SAME by slug. No record() call in the floor script, so it stays in notCoveredByThisManifest.",
+  "owner": "tracker row E-pb-issueprice-band",
+  "section": "notCoveredByThisManifest"
+}
