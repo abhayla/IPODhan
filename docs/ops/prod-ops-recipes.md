@@ -239,9 +239,13 @@ the tool's ENTIRE `--apply` — including the many repair tools that never touch
 actual cache-invalidation call (`guardCacheInvalidation()` in `scraper/scripts/lib/repair-tool.ts`, called
 only by the handful of tools that invalidate). A tool's write against staging/prod is never blocked by
 this. What IS blocked: the invalidation step itself, whenever the resolved Redis target (from `REDIS_URL`'s
-hostname, or `REDIS_HOST`) is unset OR is this box's own loopback address (`localhost` / `127.0.0.1` /
-`::1`) — a laptop tunnel to the DB has no route to the VPS's own Redis, so a `REDIS_URL` pointing at
-localhost is still the laptop's Redis, not the slot's, even though it counts as "set". On a block the tool
+hostname, or `REDIS_HOST`) is unset, or is a loopback address (`localhost` / `127.0.0.1` / `::1`) while
+the tool runs OFF the serving box: a laptop tunnel to the DB has no route to the VPS's own Redis, so a
+`REDIS_URL` pointing at localhost there is the laptop's Redis, not the slot's. **On the serving box (cwd under
+`/var/www/ipodhan/`, which is where every self-hosted repair workflow runs) an explicit loopback host IS the
+slot's Redis and is allowed** (E-repair-cache-1070, PR 1842, 16 Dec 2026): before that fix every prod repair
+logged `BLOCKED cache invalidation ... (#1070)` and the page stayed stale. An UNSET host still blocks on the
+box, because the client would fall back to db 0 (prod's index) even for a staging run. On a block the tool
 prints the exact keys it would have deleted plus the on-box command to drop them yourself, e.g.
 (prod = db 0, staging = db 1, per section 5 above):
 ```
