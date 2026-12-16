@@ -27,6 +27,8 @@ export interface IpoCalendarEvent {
   day: string;
   summary: string;
   description: string;
+  /** Emitted as STATUS:CANCELLED so a calendar that holds an older copy drops it. */
+  cancelled?: boolean;
 }
 
 const TERMINAL_STATUSES = new Set(['WITHDRAWN', 'DELISTED']);
@@ -44,22 +46,29 @@ export function nextDay(day: string): string {
   return `${n.getUTCFullYear()}${String(n.getUTCMonth() + 1).padStart(2, '0')}${String(n.getUTCDate()).padStart(2, '0')}`;
 }
 
-export function buildIpoEvents(ipo: IpoCalendarInput): IpoCalendarEvent[] {
-  if (TERMINAL_STATUSES.has(ipo.status)) return [];
+const EVENT_KINDS = ['open', 'close', 'allotment', 'refund', 'credit', 'listing'] as const;
+
+export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): IpoCalendarEvent[] {
   const name = ipo.companyName;
   const closeNote = ipo.upiCutoffTime ? ` UPI mandate cut-off: ${ipo.upiCutoffTime}.` : '';
-  const spec: Array<[string, DateLike, string, string]> = [
-    ['open', ipo.openDate, `${name} IPO opens`, 'Subscription opens.'],
-    ['close', ipo.closeDate, `${name} IPO closes`, `Last day to bid.${closeNote}`],
-    ['allotment', ipo.allotmentDate, `${name} IPO allotment`, 'Basis of allotment.'],
-    ['refund', ipo.refundDate, `${name} IPO refunds begin`, 'Initiation of refunds.'],
-    ['credit', ipo.creditOfSharesDate, `${name} IPO shares credited`, 'Credit of shares to demat accounts.'],
-    ['listing', ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
-  ];
+  const terminal = TERMINAL_STATUSES.has((ipo.status || '').toUpperCase());
+  const spec: Record<(typeof EVENT_KINDS)[number], [DateLike, string, string]> = {
+    open: [ipo.openDate, `${name} IPO opens`, 'Subscription opens.'],
+    close: [ipo.closeDate, `${name} IPO closes`, `Last day to bid.${closeNote}`],
+    allotment: [ipo.allotmentDate, `${name} IPO allotment`, 'Basis of allotment.'],
+    refund: [ipo.refundDate, `${name} IPO refunds begin`, 'Initiation of refunds.'],
+    credit: [ipo.creditOfSharesDate, `${name} IPO shares credited`, 'Credit of shares to demat accounts.'],
+    listing: [ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
+  };
+  const today = toDay(now) as string;
   const events: IpoCalendarEvent[] = [];
-  for (const [kind, date, summary, description] of spec) {
-    const day = toDay(date);
-    if (day) events.push({ uid: `${ipo.slug}-${kind}@ipodhan.com`, day, summary, description });
+  for (const kind of EVENT_KINDS) {
+    const [date, summary, description] = spec[kind];
+    const uid = `${ipo.slug}-${kind}@ipodhan.com`;
+    const day = terminal ? null : toDay(date);
+    // A kind with no date is sent as a cancelled event: a subscribed calendar removes its older copy,
+    // and the feed always holds a component (RFC 5545 3.6).
+    events.push(day ? { uid, day, summary, description } : { uid, day: today, summary, description, cancelled: true });
   }
   return events;
 }
@@ -110,6 +119,7 @@ export function renderIcs(events: IpoCalendarEvent[], opts: { companyName: strin
       `DESCRIPTION:${esc(`${e.description} Details: ${opts.url}`)}`,
       `URL:${opts.url}`,
       'TRANSP:TRANSPARENT',
+      ...(e.cancelled ? ['STATUS:CANCELLED'] : []),
       'END:VEVENT',
     );
   }

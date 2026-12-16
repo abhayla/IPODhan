@@ -10,8 +10,17 @@ const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   try {
-    const ipo = await new IPORepository(db, getRedisClient()).findBySlug(slug);
-    if (!ipo || !isRealIPO(ipo.offeringType)) return new NextResponse('Not found', { status: 404 });
+    const repository = new IPORepository(db, getRedisClient());
+    const ipo = await repository.findBySlug(slug);
+    if (!ipo) {
+      // A retired slug (rename, dedup merge) keeps working for calendars that already subscribed to it.
+      const currentSlug = await repository.findRedirectSlug(slug);
+      if (currentSlug && currentSlug !== slug) {
+        return NextResponse.redirect(new URL(`/ipos/${currentSlug}/calendar.ics`, BASE_URL), 308);
+      }
+      return new NextResponse('Not found', { status: 404 });
+    }
+    if (!isRealIPO(ipo.offeringType)) return new NextResponse('Not found', { status: 404 });
 
     const events = buildIpoEvents({
       slug: ipo.slug,
@@ -25,8 +34,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       listingDate: ipo.listingDate,
       upiCutoffTime: ipo.ipoDetails?.upiCutoffTime ?? null,
     });
-    // A withdrawn, delisted or date-less IPO still answers 200 with an empty calendar: a subscribed
-    // calendar keeps its last copy when a fetch fails, but removes events that are absent from a valid feed.
+    // A withdrawn, delisted or date-less IPO still answers 200: its events go out as CANCELLED, because a
+    // subscribed calendar keeps its last copy when a fetch fails.
     const body = renderIcs(events, { companyName: ipo.companyName, url: `${BASE_URL}/ipos/${ipo.slug}` });
     return new NextResponse(body, {
       headers: {

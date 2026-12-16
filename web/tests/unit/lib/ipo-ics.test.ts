@@ -30,8 +30,14 @@ describe('IPO calendar feed', () => {
 
   it('skips blank dates and emits nothing for terminal IPOs', () => {
     const ev = buildIpoEvents({ ...base, allotmentDate: null, listingDate: undefined, refundDate: null, creditOfSharesDate: null });
-    expect(ev.map((e) => e.day)).toEqual(['20261218', '20261222']);
-    expect(buildIpoEvents({ ...base, status: 'WITHDRAWN' })).toEqual([]);
+    expect(ev.filter((e) => !e.cancelled).map((e) => e.day)).toEqual(['20261218', '20261222']);
+    expect(ev.filter((e) => e.cancelled).map((e) => e.uid)).toEqual([
+      'acme-ltd-allotment@ipodhan.com',
+      'acme-ltd-refund@ipodhan.com',
+      'acme-ltd-credit@ipodhan.com',
+      'acme-ltd-listing@ipodhan.com',
+    ]);
+    expect(buildIpoEvents({ ...base, status: 'WITHDRAWN' }).every((e) => e.cancelled)).toBe(true);
   });
 
   it('moves the event, not the UID, when a date changes', () => {
@@ -63,10 +69,11 @@ describe('IPO calendar feed', () => {
     expect(out).toContain('5 PM\\; last day');
   });
 
-  it('renders a valid empty calendar so subscribed copies lose old events', () => {
-    const out = renderIcs(buildIpoEvents({ ...base, status: 'WITHDRAWN' }), { companyName: 'Acme', url: 'https://ipodhan.com/ipos/acme-ltd' });
-    expect(out).toContain('BEGIN:VCALENDAR');
-    expect(out).not.toContain('BEGIN:VEVENT');
+  it('sends a withdrawn IPO as six CANCELLED events so subscribed copies are dropped', () => {
+    const out = renderIcs(buildIpoEvents({ ...base, status: 'WITHDRAWN' }, new Date('2026-12-16T00:00:00Z')), { companyName: 'Acme', url: 'https://ipodhan.com/ipos/acme-ltd' });
+    expect(out.match(/BEGIN:VEVENT/g)).toHaveLength(6);
+    expect(out.match(/STATUS:CANCELLED/g)).toHaveLength(6);
+    expect(out).toContain('DTSTART;VALUE=DATE:20261216');
     expect(out.endsWith('END:VCALENDAR\r\n')).toBe(true);
   });
 
