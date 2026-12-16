@@ -133,7 +133,12 @@ jobs:
                     "FROM document_field_receipts r JOIN documents d ON d.id = r.document_id JOIN ipos i ON i.id = d.ipo_id " +
                     "WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL AND d.is_active AND i.cin IS NOT NULL " +
                     "AND " + norm('i.cin') + " <> " + norm('r.value::text') + " ORDER BY i.slug, d.type LIMIT 120");
-                  console.log(`CIN_MISMATCH rows=${mm.rows.length} (limit 120)`);
+                  const tot = await client.query(
+                    "SELECT count(*)::int AS total, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ipos o WHERE o.id <> i.id AND " + norm('o.cin') + " = " + norm('r.value::text') + "))::int AS held_by_other_ipo " +
+                    "FROM document_field_receipts r JOIN documents d ON d.id = r.document_id JOIN ipos i ON i.id = d.ipo_id " +
+                    "WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL AND d.is_active AND i.cin IS NOT NULL " +
+                    "AND " + norm('i.cin') + " <> " + norm('r.value::text'));
+                  console.log(`CIN_MISMATCH total=${tot.rows[0].total} held_by_other_ipo=${tot.rows[0].held_by_other_ipo} listed=${mm.rows.length} (list capped at 120; counts only documents that wrote a CIN receipt on an IPO with a stored CIN: documents refused by OD-177 and IPOs with no stored CIN are not counted)`);
                   for (const row of mm.rows) console.log(`CIN_MISMATCH ${JSON.stringify(row)}`);
                 }
                 if (table === 'documents' && f === 'receipts') {
