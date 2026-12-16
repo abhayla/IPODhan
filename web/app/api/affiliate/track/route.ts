@@ -9,6 +9,7 @@
  * @route POST /api/affiliate/track
  */
 
+import { clientIpOrLastHop } from '@/lib/security/client-ip';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/index';
@@ -30,9 +31,9 @@ export async function POST(request: NextRequest) {
 
     // Extract user session from headers/cookies
     // Using combination of IP and user agent as session identifier
-    const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
+    const ip = clientIpOrLastHop(request.headers);
     const userAgent = request.headers.get('user-agent') || 'unknown';
-    const userSession = `${ip.split(',')[0]}_${Buffer.from(userAgent).toString('base64').slice(0, 50)}`;
+    const userSession = `${ip}_${Buffer.from(userAgent).toString('base64').slice(0, 50)}`;
 
     // Insert click record
     await db.insert(affiliateClicks).values({

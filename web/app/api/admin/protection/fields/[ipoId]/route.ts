@@ -5,6 +5,7 @@
  * DELETE /api/admin/protection/fields/[ipoId] - Delete field protection
  */
 
+import { clientIpOrNull } from '@/lib/security/client-ip';
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth, getAdminIdentity } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
@@ -115,7 +116,7 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext, { p
       actor: { name: adminContext.adminName, adminId: adminContext.adminId },
       entryPoint: 'api/admin/protection/fields/[ipoId]',
       detail: editNote ? { note: editNote } : undefined,
-      ipAddress: request.headers.get('x-forwarded-for'),
+      ipAddress: clientIpOrNull(request.headers),
       userAgent: request.headers.get('user-agent'),
     });
     if (hold.kind !== 'OK') return adminWriteResponse(hold);
