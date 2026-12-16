@@ -66,7 +66,14 @@ export function hasExchangeIdentity(r: TypoTwinRow): boolean {
   return Boolean(r.isin?.trim() || r.symbol?.trim() || r.bseScripCode?.trim());
 }
 
+function sharesCinOrIsin(a: TypoTwinRow, b: TypoTwinRow): boolean {
+  const same = (x: string | null | undefined, y: string | null | undefined) => !!x?.trim() && x.trim().toUpperCase() === y?.trim().toUpperCase();
+  return same(a.cin, b.cin) || same(a.isin, b.isin);
+}
+
 function isCandidate(a: TypoTwinRow, b: TypoTwinRow): boolean {
+  // A pair that shares a CIN or ISIN is the identity-twin plan's (OD-209); this plan is for pairs that share none.
+  if (sharesCinOrIsin(a, b)) return false;
   if ((a.segment ?? null) !== (b.segment ?? null) || (a.offeringType ?? null) !== (b.offeringType ?? null)) return false;
   const closeGap = dayGap(a.closeDate, b.closeDate);
   if (closeGap === null || closeGap > 1) return false;

@@ -33,6 +33,9 @@ describe('planTypoTwins (OD-233)', () => {
     expect(planTypoTwins([{ ...page, status: 'WITHDRAWN' }, exch], kids).pairs[0].verdict).toBe('NOT_TWINS');
     expect(planTypoTwins([page, { ...exch, writeBlocked: true }], kids).pairs[0].verdict).toBe('NOT_TWINS');
   });
+  it('a pair sharing an ISIN belongs to the identity-twin plan, not this one', () => {
+    expect(planTypoTwins([{ ...page, isin: 'INE1ITY01011' }, exch], kids).pairs).toHaveLength(0);
+  });
   it('not a candidate: other segment, close two days apart, different listing date, dissimilar name', () => {
     expect(planTypoTwins([page, { ...exch, segment: 'MAINBOARD' }], kids).pairs).toHaveLength(0);
     expect(planTypoTwins([page, { ...exch, closeDate: '2025-12-22' }], kids).pairs).toHaveLength(0);
