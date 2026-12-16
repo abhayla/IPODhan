@@ -137,4 +137,57 @@ describe('decideByValueEvidence', () => {
     expect(v.verdict).toBe('UNDECIDED');
     expect(v.matched).toEqual([]);
   });
+  it('one fact stored in two columns counts once (E-fl-evidence-hardening W5)', () => {
+    const f = [{ id: 'ipo_details.companyDescription', value: DESC }, { id: 'ipos.companyDescription', value: DESC }];
+    const v = decideByValueEvidence({ fields: f, otherText: GLASS_TEXT, ownText: '' });
+    expect(v.matched).toHaveLength(2);
+    expect(v.verdict).toBe('UNDECIDED');
+    expect(v.reason).toContain('1 distinct');
+  });
+  it('a description inside a longer description counts once; one email domain in two columns counts once', () => {
+    const desc = [{ id: 'ipo_details.companyDescription', value: DESC }, { id: 'ipos.companyDescription', value: `${DESC} Founded in 1999.` }];
+    const d = decideByValueEvidence({ fields: desc, otherText: GLASS_TEXT + ' Founded in 1999.', ownText: '' });
+    expect(d.matched).toHaveLength(2);
+    expect(d.verdict).toBe('UNDECIDED');
+    const mail = [{ id: 'ipo_details.companyEmail', value: 'info@glasswallsystem.com' }, { id: 'ipo_details.complianceOfficerEmail', value: 'compliance@glasswallsystem.com' }];
+    const m = decideByValueEvidence({ fields: mail, otherText: GLASS_TEXT, ownText: '' });
+    expect(m.matched).toHaveLength(2);
+    expect(m.verdict).toBe('UNDECIDED');
+    const both = decideByValueEvidence({ fields: [...desc, ...mail], otherText: GLASS_TEXT + ' Founded in 1999.', ownText: '' });
+    expect(both.verdict).toBe('FOREIGN');
+    expect(both.reason).toContain('2 distinct facts');
+  });
+  it('a phone in both phone columns counts once; a different second fact makes it FOREIGN', () => {
+    const f = [{ id: 'ipo_details.companyPhone', value: '+91 22 6103 3456' }, { id: 'ipo_details.complianceOfficerPhone', value: '+91 22 6103 3456' }];
+    expect(decideByValueEvidence({ fields: f, otherText: 'Tel +91 22 6103 3456', ownText: '' }).verdict).toBe('UNDECIDED');
+    const g = [...f, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    expect(decideByValueEvidence({ fields: g, otherText: 'Tel +91 22 6103 3456 Sagar Lambole', ownText: '' }).verdict).toBe('FOREIGN');
+  });
+  it("B's text reads a phone with exactly one separator between digit groups (W4)", () => {
+    const f = [{ id: 'ipo_details.complianceOfficerPhone', value: '98200 12345' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+    expect(decideByValueEvidence({ fields: f, otherText: 'Rs 98200  12345 Sagar Lambole', ownText: '' }).matched).toEqual(['ipo_details.complianceOfficer']);
+    expect(decideByValueEvidence({ fields: f, otherText: 'Tel 98200 12345 Sagar Lambole', ownText: '' }).verdict).toBe('FOREIGN');
+    for (const p of ['(022) 2345 6789', '+91-98765-43210']) {
+      const g = [{ id: 'ipo_details.companyPhone', value: p.replace(/[()]/g, '') }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }];
+      expect(decideByValueEvidence({ fields: g, otherText: `${p} Sagar Lambole`, ownText: '' }).verdict).toBe('FOREIGN');
+    }
+  });
+  it("A's own text is still read loosely: a phone with a double space or spaced hyphen there keeps the pair UNDECIDED", () => {
+    const f = [{ id: 'ipo_details.companyPhone', value: '022 2345 6789' }, { id: 'ipo_details.complianceOfficer', value: 'Sagar Lambole' }, { id: 'ipo_details.complianceOfficerEmail', value: 'compliance@glasswallsystem.com' }];
+    for (const own of ['Tel 022  2345 6789', 'Tel 022 - 2345 6789']) {
+      const v = decideByValueEvidence({ fields: f, otherText: 'Tel 022 2345 6789 Sagar Lambole compliance@glasswallsystem.com', ownText: own });
+      expect(v.verdict).toBe('UNDECIDED');
+      expect(v.ownHits).toContain('ipo_details.companyPhone');
+    }
+  });
+  it('one phone with and without its country or trunk prefix counts once; a subdomain of one mail domain counts once (P review of PR 1780)', () => {
+    const ph = [{ id: 'ipo_details.companyPhone', value: '+91 22 6103 3456' }, { id: 'ipo_details.complianceOfficerPhone', value: '022 6103 3456' }];
+    const p = decideByValueEvidence({ fields: ph, otherText: 'Tel +91 22 6103 3456 or 022 6103 3456', ownText: '' });
+    expect(p.matched).toHaveLength(2);
+    expect(p.verdict).toBe('UNDECIDED');
+    const em = [{ id: 'ipo_details.companyEmail', value: 'info@glasswallsystem.com' }, { id: 'ipo_details.complianceOfficerEmail', value: 'cs@mail.glasswallsystem.com' }];
+    const e = decideByValueEvidence({ fields: em, otherText: 'info@glasswallsystem.com cs@mail.glasswallsystem.com', ownText: '' });
+    expect(e.matched).toHaveLength(2);
+    expect(e.verdict).toBe('UNDECIDED');
+  });
 });

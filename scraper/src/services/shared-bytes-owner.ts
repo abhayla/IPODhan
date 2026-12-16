@@ -112,15 +112,36 @@ function coveredInWindow(words: string[], textWords: string[]): boolean {
   return false;
 }
 
+/**
+ * One fact stored in two columns counts once: needles of the same kind with the same key, or text needles where one key
+ * contains the other, are one fact (connected components, so the count does not depend on order).
+ */
+const endsWithOther = (a: string, b: string): boolean => (a.length >= b.length ? a.endsWith(b) : b.endsWith(a));
+
+function distinctFacts(needles: Needle[]): number {
+  const parent = needles.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const same = (a: Needle, b: Needle): boolean =>
+    a.kind === b.kind && (a.key === b.key || (a.kind === 'text' && (a.key.includes(b.key) || b.key.includes(a.key))) ||
+      // one phone with and without its country or trunk prefix; one mailbox domain and a subdomain of it
+      (a.kind === 'phone' && endsWithOther(a.key.replace(/^0+/, ''), b.key.replace(/^0+/, ''))) || (a.kind === 'email' && endsWithOther(a.key, b.key)));
+  for (let i = 0; i < needles.length; i++) for (let j = i + 1; j < needles.length; j++) if (same(needles[i], needles[j])) parent[find(i)] = find(j);
+  return new Set(needles.map((_, i) => find(i))).size;
+}
+
 class SearchText {
   readonly norm: string;
   /** The digits of each printed number (a run of digits with spaces, dots, dashes, brackets), never digits joined across words. */
   readonly numbers: string[];
   private words: string[] | null = null;
-  constructor(readonly raw: string) {
+  /**
+   * `strict` reads B's text: digit groups joined by exactly ONE separator (OD-222). A's own text keeps the loose read
+   * (any run of separators), so the mixed-document check that protects the true owner is never weaker (E-fl-evidence-hardening).
+   */
+  constructor(readonly raw: string, strict = false) {
     this.norm = alnum(raw);
-    // One printed number: digit groups joined by a single space, tab, hyphen or bracket on ONE line; a dot or line break ends it.
-    this.numbers = (raw.match(/\+?\(?\d(?:[\d()\- \t]*\d)?/g) ?? []).map((m) => m.replace(/\D/g, '')).filter((d) => d.length >= 8);
+    const printed = strict ? /\+?\(?\d+(?:(?:\)[ \t-]?|[ \t-]\(?|\()\d+)*/g : /\+?\(?\d(?:[\d()\- \t]*\d)?/g;
+    this.numbers = (raw.match(printed) ?? []).map((m) => m.replace(/\D/g, '')).filter((d) => d.length >= 8);
   }
   has(n: Needle): boolean {
     if (n.kind === 'phone') return this.numbers.some((d) => d.includes(n.key));
@@ -139,9 +160,10 @@ class SearchText {
 export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText: string; ownText: string }): ValueEvidenceVerdict {
   const empty = { matched: [] as string[], ownHits: [] as string[], neutral: [] as string[] };
   if (args.otherText.trim() === '') return { verdict: 'UNDECIDED', reason: "no page text stored for the other IPO's other documents: no value can be checked", ...empty };
-  const other = new SearchText(args.otherText);
+  const other = new SearchText(args.otherText, true);
   const own = new SearchText(args.ownText);
   const matched: string[] = [];
+  const matchedNeedles: Needle[] = [];
   const ownHits: string[] = [];
   const neutral: string[] = [];
   let distinctive = 0;
@@ -151,11 +173,12 @@ export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText
     distinctive++;
     const inOwn = own.has(n);
     if (inOwn) ownHits.push(f.id);
-    if (other.has(n)) matched.push(f.id);
+    if (other.has(n)) { matched.push(f.id); matchedNeedles.push(n); }
     else if (!inOwn) neutral.push(f.id);
   }
   const detail = { matched, ownHits, neutral };
   if (ownHits.length > 0) return { verdict: 'UNDECIDED', reason: `${ownHits.join(', ')} also printed in this IPO's own documents: a mixed document`, ...detail };
-  if (matched.length < MIN_MATCHED) return { verdict: 'UNDECIDED', reason: `${matched.length} of ${distinctive} distinctive values found in the other IPO's documents (needs ${MIN_MATCHED})`, ...detail };
-  return { verdict: 'FOREIGN', by: 'value_match', reason: `${matched.join(', ')} printed in the other IPO's own documents and in none of this IPO's`, ...detail };
+  const facts = distinctFacts(matchedNeedles);
+  if (facts < MIN_MATCHED) return { verdict: 'UNDECIDED', reason: `${facts} distinct fact(s) (${matched.length} column(s)) of ${distinctive} distinctive values found in the other IPO's documents (needs ${MIN_MATCHED})`, ...detail };
+  return { verdict: 'FOREIGN', by: 'value_match', reason: `${facts} distinct facts (${matched.join(', ')}) printed in the other IPO's own documents and in none of this IPO's`, ...detail };
 }
