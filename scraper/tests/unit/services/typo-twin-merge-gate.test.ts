@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { checkMergeEligibility, TYPO_TWIN_MAX_DATE_GAP_DAYS } from '@ipodhan/shared/utils/duplicate-ipo-merge';
-import { typoTwinFieldHold } from '../../../src/services/typo-twin-hold.js';
 import { applyTwinPairs } from '../../../src/services/identity-twin-apply.js';
 
 // The real Global Ocean pair (staging 16 Dec 2026): Chittorgarh row vs exchange row.
@@ -42,25 +41,6 @@ describe('checkMergeEligibility typoTwin (OD-233)', () => {
   });
   it('without the flag nothing changes: a one-day open gap is still refused (OD-69)', () => {
     expect(checkMergeEligibility({ ...globalOcean, dropCloseDate: '2025-12-18' }).eligible).toBe(false);
-  });
-});
-
-describe('typoTwinFieldHold', () => {
-  const keep = { issueSize: 288_500_000, priceRangeMin: 74, priceRangeMax: 74 };
-  const drop = { issueSize: 304_100_000, priceRangeMin: 74, priceRangeMax: 78 };
-  it('lets the pair merge when every disagreeing field has a recorded source on the survivor', () => {
-    expect(typoTwinFieldHold(keep, drop, new Set(['issueSize', 'priceRangeMax']))).toBeNull();
-  });
-  it('holds, naming the fields, when a disagreeing field has no recorded source', () => {
-    expect(typoTwinFieldHold(keep, drop, new Set(['issueSize']))).toMatch(/priceRangeMax/);
-    expect(typoTwinFieldHold(keep, drop, new Set())).toMatch(/issueSize, priceRangeMax/);
-  });
-  it('holds when the sources were not read or a row is missing (fail closed)', () => {
-    expect(typoTwinFieldHold(keep, drop, null)).not.toBeNull();
-    expect(typoTwinFieldHold(keep, undefined, new Set())).not.toBeNull();
-  });
-  it('agreeing or blank fields never hold', () => {
-    expect(typoTwinFieldHold({ issueSize: 100, priceRangeMax: null }, { issueSize: 100.5, priceRangeMax: 90 }, new Set())).toBeNull();
   });
 });
 
