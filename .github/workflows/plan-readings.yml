@@ -1,8 +1,8 @@
 name: Plan readings (read-only)
 
 # READ-ONLY (SELECT inside BEGIN READ ONLY). Resolves the pull_plan_stuck_reclaim count and the ipos.sector fill rate
-# to classes and identities (signal-ownership R1). Output: STUCK_BY_CLASS, STUCK_TOP_IPOS_NOT_GAP, SECTOR_PLAN,
-# SECTOR_MISSING_BY_CG_PAGE lines. Slot is chosen by input; the database name is asserted.
+# to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, STUCK_TOP_IPOS_NOT_GAP, SECTOR_PLAN,
+# SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES lines. Slot is chosen by input; the database name is asserted.
 on:
   workflow_dispatch:
     inputs:
@@ -54,7 +54,12 @@ jobs:
           import pg from 'pg';
           pg.types.setTypeParser(1114, (v) => new Date(v.replace(' ', 'T') + 'Z'));
           const stuckWhere = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours')`;
+          const stuckCore = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL`;
           const queries = [
+            ['STUCK_TOTALS', `SELECT count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '14 hours'))::int AS older_14h,
+                count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours'))::int AS older_19h,
+                count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '24 hours'))::int AS older_24h,
+                count(*) FILTER (WHERE ${stuckCore})::int AS any_age FROM ipo_field_plan p`],
             ['STUCK_BY_CLASS', `SELECT p.state::text AS state, i.status::text AS ipo_status, i.offering_type::text AS offering_type,
                 (p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:') AS gap_stamped, (p.cause IS NOT NULL AND left(p.cause, 11) = '[held-read:') AS held_read,
                 count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos, max(p.last_attempt_at) AS newest_attempt
@@ -84,7 +89,7 @@ jobs:
                 const r = await client.query(text);
                 if (r.rows.length === 0) console.log(`${label} (no rows)`);
                 for (const row of r.rows) console.log(`${label} ${JSON.stringify(row)}`);
-              } catch (e) { console.log(`${label} ERROR ${e.code ?? ''} ${e.message}`); await client.query('ROLLBACK'); await client.query('BEGIN READ ONLY'); }
+              } catch (e) { console.log(`${label} ERROR ${e.code ?? ''} ${e.message}`); rc = 1; await client.query('ROLLBACK'); await client.query('BEGIN READ ONLY'); await client.query("SET LOCAL statement_timeout = '60s'"); }
             }
           } catch (e) { console.log(`ERROR ${e.message}`); rc = 1; } finally { await client.end().catch(() => {}); }
           process.exitCode = rc;
