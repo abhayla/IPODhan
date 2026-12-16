@@ -5,6 +5,6 @@
   "first_seen": "2026-12-16 (floor-reading cron fired 17 h late, bse-reference-read 19 h late)",
   "fix_prs": "scheduled-staleness.mjs plus scheduled-staleness.yml",
   "detection_check": "`scheduled_workflow_stale` (`scripts/ops/scheduled-staleness.mjs`)",
-  "status": "guarded, consumer item 14 of the red-team brief; first red-team reading 17 Dec 07:30 IST",
+  "status": "guarded: consumer is item 14 of the red-team brief (first reading owed 17 Dec 07:30 IST); open: a failed run with no verdict line reads FRESH (E-nightly-staleness follow-up)",
   "spec_ref": []
 }
