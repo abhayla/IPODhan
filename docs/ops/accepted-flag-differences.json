@@ -19,5 +19,12 @@
     "prod": "off",
     "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
     "tracker": "E-A36g, OD-209"
+  },
+  {
+    "flag": "ENABLE_TYPO_TWIN_MERGE",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
+    "tracker": "E-typo-twin, OD-233"
   }
 ]

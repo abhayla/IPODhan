@@ -192,7 +192,7 @@ describe('scraper/src/index.ts one-shot --source=all path (scheduler-jobs wiring
     await main();
 
     expect(runDuplicateSweepJobMock).toHaveBeenCalledTimes(1);
-    expect(runDuplicateSweepJobMock).toHaveBeenCalledWith({ dryRun: true, applyTwins: expect.any(Boolean) });
+    expect(runDuplicateSweepJobMock).toHaveBeenCalledWith({ dryRun: true, applyTwins: expect.any(Boolean), applyTypoTwins: expect.any(Boolean) });
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
