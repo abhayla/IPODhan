@@ -87,6 +87,11 @@ export interface ClosedIpoJobDeps {
     recorded: number;
     skipReason?: string;
   }>;
+  /**
+   * E-j-sector-populated: before selection, plant any plan row the current manifest ranks for an
+   * already-resourced IPO that has none (reconciled, never regenerated). Non-fatal; absent = skipped.
+   */
+  reconcilePlans?: () => Promise<{ ipos: number; inserted: number; failed: number; durationMs?: number }>;
   now?: Date;
   cap?: number;
 }
@@ -331,6 +336,18 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   const cap = deps.cap ?? CLOSED_IPO_JOB_DEFAULT_CAP;
   const now = deps.now ?? new Date();
 
+  if (deps.reconcilePlans) {
+    try {
+      const rec = await deps.reconcilePlans();
+      logger.info(rec, 'closed-IPO job: plan reconcile (new manifest fields planted on already-resourced IPOs)');
+    } catch (error) {
+      logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        'closed-IPO job: plan reconcile FAILED (non-fatal); selection continues without it'
+      );
+    }
+  }
+
   const candidates = await selectClosedIpoCandidates(deps.db, deps.resourcedAtVersion, cap, Boolean(deps.runAnswersRound));
   summary.candidatesConsidered = candidates.length;
 
@@ -531,27 +548,29 @@ export interface ClosedIpoResourceResult {
 export async function resourceClosedIpo(ipoId: string, deps: ResourceClosedIpoDeps): Promise<ClosedIpoResourceResult> {
   const existing = await deps.countPlanRows(ipoId);
   let planted: { rowsGenerated: number; inserted: number } | null = null;
-  if (existing === 0) {
-    try {
-      planted = await deps.plantPlan(ipoId);
-    } catch (error) {
-      return {
-        outcome: 'FAILED',
-        causeClass: 'WRITE_SKIPPED',
-        causeDetail: `plan generation threw: ${error instanceof Error ? error.message : String(error)}`,
-        fieldsWritten: 0,
-        fieldsLeftEmpty: 0,
-      };
-    }
-    if (planted.rowsGenerated === 0) {
-      return {
-        outcome: 'FAILED',
-        causeClass: 'EXTRACTOR_MISSING',
-        causeDetail: 'plan generation produced 0 rows for this IPO: the manifest ranks no field for its type, so the walk has nothing to ask',
-        fieldsWritten: 0,
-        fieldsLeftEmpty: 0,
-      };
-    }
+  // Reconcile EVERY time (E-j-sector-populated): `plantPlan` inserts only missing keys and re-ranks
+  // only on a real order change, so an already-planned IPO gains the fields a later manifest added
+  // (ipos.sector on 376 LISTED IPOs) and nothing else changes. Planting only when `existing === 0`
+  // left those IPOs without the row forever.
+  try {
+    planted = await deps.plantPlan(ipoId);
+  } catch (error) {
+    return {
+      outcome: 'FAILED',
+      causeClass: 'WRITE_SKIPPED',
+      causeDetail: `plan generation threw: ${error instanceof Error ? error.message : String(error)}`,
+      fieldsWritten: 0,
+      fieldsLeftEmpty: 0,
+    };
+  }
+  if (existing === 0 && planted.rowsGenerated === 0) {
+    return {
+      outcome: 'FAILED',
+      causeClass: 'EXTRACTOR_MISSING',
+      causeDetail: 'plan generation produced 0 rows for this IPO: the manifest ranks no field for its type, so the walk has nothing to ask',
+      fieldsWritten: 0,
+      fieldsLeftEmpty: 0,
+    };
   }
 
   const walk = await deps.walk(ipoId);

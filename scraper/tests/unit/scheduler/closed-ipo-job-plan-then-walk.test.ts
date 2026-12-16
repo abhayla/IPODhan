@@ -68,10 +68,23 @@ describe('resourceClosedIpo — OD-76 plan, then walk', () => {
     expect(r.fieldsWritten).toBe(4);
   });
 
-  it('an IPO that already HAS plan rows is not re-planted -- the walk runs over its existing plan', async () => {
-    const d = deps({ countPlanRows: vi.fn().mockResolvedValue(40) });
+  it('an IPO that already HAS plan rows is still reconciled (missing manifest fields planted), then walked', async () => {
+    const d = deps({
+      countPlanRows: vi.fn().mockResolvedValue(40),
+      plantPlan: vi.fn().mockResolvedValue({ rowsGenerated: 41, inserted: 1, updated: 0 }),
+    });
     const r = await resourceClosedIpo('ipo-1', d);
-    expect(d.plantPlan).not.toHaveBeenCalled();
+    expect(d.plantPlan).toHaveBeenCalledTimes(1);
+    expect(d.walk).toHaveBeenCalledTimes(1);
+    expect(r.outcome).toBe('DONE');
+  });
+
+  it('an already-planned IPO whose reconcile generates 0 rows is not FAILED: it keeps its stored plan and is walked', async () => {
+    const d = deps({
+      countPlanRows: vi.fn().mockResolvedValue(40),
+      plantPlan: vi.fn().mockResolvedValue({ rowsGenerated: 0, inserted: 0, updated: 0 }),
+    });
+    const r = await resourceClosedIpo('ipo-1', d);
     expect(d.walk).toHaveBeenCalledTimes(1);
     expect(r.outcome).toBe('DONE');
   });

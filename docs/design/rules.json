@@ -1,12 +1,12 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-12-16T17:26:08.326Z",
+  "generated_at": "2026-12-16T17:46:40.079Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
-    "live": 222,
+    "live": 223,
     "retired": 70
   },
-  "next_id": 293,
+  "next_id": 294,
   "rules": [
     {
       "id": "R-151",
@@ -1752,6 +1752,15 @@
       "kind": "prose",
       "text": "1. status is LISTED or CLOSED, and close_date is before today. 2. Not already marked done, and not marked failed or partial with the same cause class as last time, unless the source rankings changed since (OD-78). A PARTIAL IPO whose cause is FIELDS_PENDING (OD-80) is picked again only on an event since its last attempt — its stage changed, a new document for it was first seen, or the source rankings changed (OD-81) — never on a timer. Never-walked IPOs come first. 3. Ordered by close_date descending — newest closed first, which is the owner's sequence. 4. At most ten.",
       "first_seen": "2026-09-23",
+      "retired": false
+    },
+    {
+      "id": "R-293",
+      "hash": "757515886a4a",
+      "section": "6.1 What the job does",
+      "kind": "prose",
+      "text": "Plan reconcile (OD-239, amends OD-76 and OD-179): before it selects, once a night, the job runs the existing plan generator over every visible LISTED or CLOSED IPO it has already resourced, so an IPO planted before the manifest gained a field (here ipos.sector) gets that row. A row this pass inserts is stamped next_due_at = now (UTC); under OD-81 event (4) the IPO is then picked once, inside the same ten-a-night cap, and the ordinary walk asks the row. A row that already existed is never stamped, a SUPPLIED row is never touched, and an IPO whose plan is already complete is not picked. If the planter fails for one IPO it is logged and skipped; if the whole pass fails, selection runs without it. If the source later prints no value, the row settles by the existing walk rules and the stored value stays blank. The same planting function serves every IPO; there is no second code path.",
+      "first_seen": "2026-12-16",
       "retired": false
     },
     {

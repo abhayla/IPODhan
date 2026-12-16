@@ -192,6 +192,44 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
   });
 });
 
+describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-populated)', () => {
+  it('runs reconcilePlans BEFORE the selection query', async () => {
+    const order: string[] = [];
+    const stub = makeStubDb([]);
+    stub.execute.mockImplementation(async () => {
+      order.push('select');
+      return { rows: [] };
+    });
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async () => okResult,
+      reconcilePlans: async () => {
+        order.push('reconcile');
+        return { ipos: 3, inserted: 3, failed: 0 };
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(order).toEqual(['reconcile', 'select']);
+  });
+
+  it('a throwing reconcile is non-fatal: selection still runs', async () => {
+    const stub = makeStubDb([]);
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async () => okResult,
+      reconcilePlans: async () => {
+        throw new Error('db down');
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(stub.execute).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
   const rows = [
     { id: 'ipo-due', closeDate: '2026-09-01', status: 'LISTED', answersOnly: false },
