@@ -28,7 +28,7 @@ export const listingDay: Guide = {
       ],
     },
     {
-      heading: 'Listing gain is not issue price',
+      heading: 'Listing price versus issue price',
       paragraphs: [
         'The listing price is the market price at listing, and the issue price is the price at which shares were allotted. IPODhan shows both on the page of a listed IPO, with the difference worked out from them. Past listings say nothing about any future one.',
       ],

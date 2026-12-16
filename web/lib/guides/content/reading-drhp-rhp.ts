@@ -21,7 +21,7 @@ export const readingDrhpRhp: Guide = {
       paragraphs: ['Each document has its own purpose and date.'],
       bullets: [
         'Draft red herring prospectus (DRHP): filed with SEBI before the issue, open to public comments. It has no price band yet.',
-        'Red herring prospectus (RHP): filed before the issue opens and carries the price band, the dates and the lot size.',
+        'Red herring prospectus (RHP): filed before the issue opens. The price band and lot size are stated in it or in a price band advertisement published before the issue opens.',
         'Prospectus: filed after the issue price is fixed, with the final issue price and size.',
       ],
     },
