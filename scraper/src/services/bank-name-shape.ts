@@ -4,7 +4,8 @@
  * roles into one name ("Axis Bank Limited • Sponsor Banks : HDFC Bank Limited"). The reader is
  * fixed; the stored rows it wrote are found and repaired by scripts/repair-bank-names.ts, and the
  * nightly floor check d_intermediary_bank_names (scripts/lib/detection-floor-checks.mjs) applies
- * the same rule. A parity test keeps the two from drifting.
+ * this rule AND two more (A31c, split-name signals the repair does not act on, OD-228 keeps the delete set).
+ * A parity test keeps the floor a superset of this rule.
  */
 export const BANK_ROLES: ReadonlySet<string> = new Set(['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK']);
 

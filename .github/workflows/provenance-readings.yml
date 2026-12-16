@@ -157,6 +157,15 @@ jobs:
                   }
                   if (bo.rows.length > 60) console.log(`BANK_NAMES list capped at 60 of ${bo.rows.length}`);
                 }
+                if (table === 'ipo_intermediaries' && f === 'bank_names_a31c') {
+                  // A31c: stored bank names the new floor rules (a) no bank/limited/ltd/co-operative word, (b) " and " would flag. Read-only.
+                  const bq = await client.query(
+                    "SELECT i.slug, i.status::text AS status, m.role::text AS role, m.name FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id " +
+                    "WHERE m.role::text IN ('SPONSOR_BANK','ESCROW_BANK','PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL AND i.offering_type::text = 'IPO' " +
+                    "AND (m.name !~* '(bank|limited|ltd|co-?operative)' OR m.name ~* '\\s+and\\s+') ORDER BY i.close_date DESC");
+                  console.log(`BANK_NAMES_A31C candidates=${bq.rows.length} (rule (a) rows have no bank word; rows with 'and' include correct names like Punjab and Sind Bank, judge by name)`);
+                  for (const row of bq.rows.slice(0, 80)) console.log(`BANK_NAMES_A31C ${JSON.stringify(row)}`);
+                }
                 if (table === 'documents' && f === 'cin_mismatch') {
                   // E-doc-cin-foreign: documents whose printed CIN differs from the IPO's stored CIN (read-only, class size for a guard decision).
                   const norm = (c) => "upper(regexp_replace(" + c + ", '\\s+', '', 'g'))";
