@@ -20,6 +20,30 @@ word:
 - **The VPS journal is IST while runner logs are UTC.** A UTC timestamp queried against the journal
   returns a clean, empty, wrong answer.
 
+## The rule
+
+**IST (UTC+05:30) is the default timezone for everything a human reads or decides by.** That means:
+
+1. **Every timestamp shown to a reader or an admin is IST**, labelled as IST where the label fits.
+   No UTC on a page, in an email, in a WhatsApp message or on an admin screen.
+2. **Every schedule, cron, window and cadence is stated and reasoned about in IST** — the data job
+   slots, the staging deploy windows (13:30 and 21:30 IST), the closed-IPO job at 22:00, the
+   production deploy window, the market-hours gate. A cron line that runs on a UTC host carries a
+   comment naming the IST time it is meant to fire.
+3. **Every date the platform publishes is the Indian market date** — open, close, listing, allotment,
+   refund, credit. A date is never shifted by a timezone conversion on its way to a page.
+4. **Every log line, ledger entry, board stamp, memory line and report is stamped IST**, read from
+   the clock at the moment of writing, never computed or guessed.
+
+## Storage is the one exception, and it is deliberate
+
+**Timestamps are STORED in UTC and CONVERTED to IST at the edge.** This is not a contradiction of the
+rule above; it is how the rule is kept safely. Storing local time loses information the moment
+anything compares two rows, and a naive `timestamp` column holding IST is indistinguishable from one
+holding UTC — which is precisely the ambiguity that produced every incident listed above.
+
+So: UTC in the column, IST at every boundary a human touches.
+
 ## CRITICAL RULES
 
 - MUST show IST to every human surface — reader page, admin screen, log, ledger, board, report.
