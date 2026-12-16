@@ -81,7 +81,7 @@ function makeDeps(opts: {
     brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
     peerCompanies: { replaceForIpo: vi.fn(async () => []) },
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
-    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate },
+    fieldSources: { findByField: vi.fn(async () => ({ source: 'DRHP' })), trackFieldUpdate }, // OD-224: a stored value has an owner; these tests are about OD-97, not about an unowned value
     ipoDetailsWriter: { upsert: detailsUpsert },
     ...(opts.withRule === false
       ? {}

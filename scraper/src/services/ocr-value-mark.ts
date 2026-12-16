@@ -282,9 +282,16 @@ export function ocrValueKeepsWebsiteOwner(args: {
   storedNormalized: string | null;
   incomingNormalized: string | null;
   unknownMarkHolds?: boolean;
+  /**
+   * OD-224: a stored value with NO provenance row has no known writer, so an OCR value never replaces it either
+   * (fail closed: when unsure, keep what readers see). The persister passes true; the walk keeps its own rule.
+   */
+  unownedHolds?: boolean;
 }): boolean {
-  if (args.ownerSource === null || !WEBSITE_OWNER_SOURCES.has(args.ownerSource)) return false;
   if (args.storedNormalized === null || args.incomingNormalized === null) return false;
+  if (args.ownerSource === null) {
+    if (!args.unownedHolds) return false;
+  } else if (!WEBSITE_OWNER_SOURCES.has(args.ownerSource)) return false;
   if (args.storedNormalized === args.incomingNormalized) return false;
   const kind = args.incomingMark?.sourceText ?? null;
   if (kind === 'OCR' || kind === 'MIXED') return true;

@@ -1620,11 +1620,11 @@ export async function persistFilingExtraction(
         skippedLowerPriority.push(`${tableName}.${col} (${mark.sourceText} value; owner of the stored value unreadable, kept the stored value, OD-161(b))`);
         continue;
       }
-      if (!ocrValueKeepsWebsiteOwner({ incomingMark: mark, ownerSource, storedNormalized, incomingNormalized })) continue;
+      if (!ocrValueKeepsWebsiteOwner({ incomingMark: mark, ownerSource, storedNormalized, incomingNormalized, unownedHolds: true })) continue;
       delete candidate[col];
       skippedLowerPriority.push(
-        `${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' never replaces the ${ownerSource} value ` +
-          `'${storedNormalized}', OD-161(b))`
+        `${tableName}.${col} (${mark.sourceText} value '${incomingNormalized}' never replaces the ${ownerSource ?? 'unowned'} value ` +
+          `'${storedNormalized}', ${ownerSource ? 'OD-161(b)' : 'OD-224'})`
       );
       if (apply && options.documentId && deps.adminListing && !(tableName === 'ipos' && EXCHANGE_FIRST_COLUMNS.has(col))) {
         try {

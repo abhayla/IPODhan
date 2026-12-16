@@ -31,7 +31,8 @@ describe('ocrValueKeepsWebsiteOwner (shared decision)', () => {
   it('a text-page read is not held', () => {
     expect(ocrValueKeepsWebsiteOwner({ ...base, incomingMark: { sourceText: 'TEXT', confidence: null } })).toBe(false);
   });
-  it('ADMIN, DRHP and unknown owners are not website owners', () => {
+  it('ADMIN and DRHP owners are not website owners; an unknown owner holds only when unownedHolds is set', () => {
+    expect(ocrValueKeepsWebsiteOwner({ ...base, ownerSource: null, incomingMark: { sourceText: 'OCR', confidence: 0.7 }, unownedHolds: true })).toBe(true);
     for (const o of ['ADMIN', 'DRHP', null]) {
       expect(ocrValueKeepsWebsiteOwner({ ...base, ownerSource: o, incomingMark: { sourceText: 'OCR', confidence: 0.7 } })).toBe(false);
     }
@@ -114,14 +115,24 @@ describe('persister: OCR never replaces a website-owned value', () => {
     expect(written().priceRangeMax).toBe(81);
   });
 
-  it('an ADMIN or unowned stored value is unchanged behaviour (OCR still writes)', async () => {
-    for (const o of ['ADMIN', null]) {
-      upsertIPOMock.mockClear();
-      const { deps, listForAdmin } = makeDeps(o);
-      await run(ocrEnvelope(), deps);
-      expect(written().priceRangeMax).toBe(81);
-      expect(listForAdmin).not.toHaveBeenCalled();
-    }
+  it('an ADMIN-owned stored value is unchanged behaviour (OCR still goes to the matrix)', async () => {
+    const { deps, listForAdmin } = makeDeps('ADMIN');
+    await run(ocrEnvelope(), deps);
+    expect(written().priceRangeMax).toBe(81);
+    expect(listForAdmin).not.toHaveBeenCalled();
+  });
+
+  it('OD-224: a stored value with no provenance row is kept against an OCR read and listed', async () => {
+    const { deps, listForAdmin } = makeDeps(null);
+    const summary = await run(ocrEnvelope(), deps);
+    expect(written().priceRangeMax).toBeUndefined();
+    expect(written().closeDate).toBe('2026-09-12');
+    expect(summary.skipped_lower_priority_source.join('\n')).toContain('unowned value');
+    expect(listForAdmin).toHaveBeenCalled();
+  });
+
+  it('OD-224: a blank stored value is not held (F-240 follow-up E-ocr-blank-hold)', () => {
+    expect(ocrValueKeepsWebsiteOwner({ ...{ ownerSource: null, storedNormalized: null, incomingNormalized: '81' }, incomingMark: { sourceText: 'OCR', confidence: 0.7 }, unownedHolds: true })).toBe(false);
   });
 
   it('an unreadable owner fails closed: the OCR value is withheld', async () => {
