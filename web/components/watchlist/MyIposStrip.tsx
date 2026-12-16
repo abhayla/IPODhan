@@ -66,8 +66,11 @@ export function MyIposStrip({ candidates }: { candidates: WatchlistCandidate[] }
   const extra = useExtraCandidates(slugs.filter((s) => !bySlug.has(s)));
   for (const row of extra.rows) bySlug.set(row.slug, row);
   const saved = slugs.map((s) => bySlug.get(s)).filter((c): c is WatchlistCandidate => Boolean(c));
-  // The reserved space is released once we know there is nothing to show.
-  const releaseSlot = saved.length === 0 && extra.settled;
+  // The server and the first client render both carry the slot class, so it matches what the page script
+  // reserved before paint. The space is released only after mount, once we know there is nothing to show.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const releaseSlot = mounted && saved.length === 0 && extra.settled;
 
   return (
     <div className={releaseSlot ? undefined : 'my-ipos-slot'} data-testid="my-ipos-slot">
