@@ -101,11 +101,4 @@ export function cookieRequestOriginAllowed(
   return upper === null && fetchSite === 'none';
 }
 
-/** The client IP for rate limiting. Never the first X-Forwarded-For entry (caller-controlled). */
-export function trustedClientIp(headers: OriginHeaders): string {
-  const cf = headers.get('cf-connecting-ip')?.trim();
-  if (cf) return cf;
-  const real = headers.get('x-real-ip')?.trim();
-  if (real) return real;
-  return 'unknown';
-}
+export { trustedClientIp } from '@/lib/security/client-ip';

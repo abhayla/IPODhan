@@ -240,6 +240,37 @@ async function checkHubLiveCoverage() {
   }
 }
 
+// rate_limit_ignores_forwarded_for: a caller must not escape a rate limit by writing X-Forwarded-For.
+// 55 GETs to a route limited to 50 a minute per address, each with a different forwarded-for value and a
+// unique URL (so the Cloudflare edge cache cannot answer). A real limit answers 429 from our limiter
+// (body error 'rate_limit_exceeded', X-RateLimit-Limit 50), not from Cloudflare or nginx. No 429 means
+// the key follows the caller-written header, or Redis is down and the limiter fails open: both FAIL.
+async function checkRateLimitIgnoresForwardedFor() {
+  const name = 'rate_limit_ignores_forwarded_for: rotating X-Forwarded-For does not escape /api/ipos/watchlist limit';
+  let limited = 0;
+  let errors = 0;
+  for (let i = 0; i < 55; i++) {
+    try {
+      const res = await fetch(`${BASE}/api/ipos/watchlist?slugs=zz-probe-${Date.now()}-${i}`, {
+        headers: { 'X-Forwarded-For': `203.0.113.${(i % 250) + 1}` },
+      });
+      if (res.status === 429) {
+        const body = await res.json().catch(() => null);
+        if (body?.error === 'rate_limit_exceeded' && res.headers.get('x-ratelimit-limit') === '50') limited++;
+      }
+    } catch {
+      errors++;
+    }
+  }
+  if (limited === 0 && errors > 5) {
+    record(name, false, `UNVERIFIABLE: ${errors} of 55 requests failed`);
+    return;
+  }
+  record(name, limited > 0, limited > 0
+    ? `${limited} of 55 requests limited by the app limiter`
+    : 'no request was limited: the limit follows the forwarded-for header (or Redis is down and the limiter fails open)');
+}
+
 async function run() {
   console.log(`\n=== IPODhan production audit — ${BASE} ===\n`);
 
@@ -285,6 +316,7 @@ async function run() {
 
   // 1e. E1676: hub live coverage (needs the sectioned hub of PR 1671 on the served build).
   await checkHubLiveCoverage();
+  await checkRateLimitIgnoresForwardedFor();
 
   // 2. Internal test pages are gated (#11)
   for (const r of GATED_ROUTES) {
