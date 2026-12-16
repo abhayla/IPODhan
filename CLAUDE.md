@@ -4,7 +4,7 @@ This repo is one project inside Abhay's 5 Wealths portfolio. **Before any strate
 
 **Boundary reminder (non-negotiable):** Never write into `D:\Abhay\VibeCoding\5Wealths\` from this repo. Strategic decisions surfaced here get captured as `TODO(5W):` notes; Abhay carries them across in a separate 5 Wealths session.
 
-**The four principles (immutable, full text in `5W-PRINCIPLES.md`; a violation is a blocker, not a nit):** (1) permanent, productized solutions only, never a patch or hard-coded value just for Abhay; (2) every schema, auth and report path works for user #2 from day one; (3) automate: fetch, calculate or infer before asking a user; (4) one canonical home per fact, other systems query it and never copy it.
+**The four principles (immutable, full text in `5W-PRINCIPLES.md`; a violation is a blocker, not a nit):** (1) permanent, productized solutions only, never a patch or hard-coded value just for Abhay; (2) every schema, auth and report path works for user #2 from day one, with `user_id` foreign keys from the first migration; (3) automate: fetch, calculate or infer before asking a user; (4) one canonical home per fact, other systems query it and never copy it, new information is propagated, and any unavoidable cache has a refresh strategy. If Abhay asks for a quick fix that violates these, push back.
 
 ---
 
@@ -59,6 +59,7 @@ npm run docs:verify                  # adding an OD row to the spec? bump EXPECT
 - **Services/Server Components**: Use repositories directly, NEVER HTTP API calls
 - **Repositories**: Extend `BaseRepository` for automatic caching
 - **Slugs**: Use `generateIPOSlug()` from `@ipodhan/shared/utils/slug`
+- **GMP**: never on any public page or API (OD-172, SEBI advisory); the InvestorGain GMP source is retired from public output
 
 ---
 

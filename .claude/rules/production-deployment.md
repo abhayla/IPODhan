@@ -2,7 +2,7 @@
 name: production-deployment
 description: >
   Holds IPODhan's production and deployment facts: release rules and their amendments, serving target, deploy workflow, branching, CI coverage, database host, retired paths, commit and local PR gates.
-paths: [".github/**", "scripts/**", "docs/ops/**", "web/drizzle/**", "packages/shared/package.json"]
+paths: [".github/**", "scripts/**", "docs/ops/**", "docs/09-deployment/**", "docs/OPERATIONS_RUNBOOK.md", ".claude/skills/windows-deployment-expert/**", "web/drizzle/**", "packages/shared/src/db/**", "packages/shared/package.json"]
 version: "1.0.0"
 ---
 
