@@ -77,7 +77,7 @@ export function registrarFromDetailHtml(html: string): string | null {
   return sanitizeRegistrar(extractRegistrarFromDetailHtml(html));
 }
 
-export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NOT_SME' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'NO_BAND' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'LOT_ECONOMICS_REFUSED';
+export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_SEGMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'NO_BAND' | 'FETCH_FAILED' | 'PAGE_NO_LOT' | 'LOT_ECONOMICS_REFUSED';
 
 export interface LotFillInput {
   stored: number | null;
@@ -86,7 +86,7 @@ export interface LotFillInput {
   lotSource: string | null;
   /** A document receipt for lot_size exists: the document (rank 1) owns the answer, a blank it left is its decision. */
   documentReceipt: boolean;
-  /** OD-201: only an SME row is filled (spec row 4 ranks CG third for the SME lot); mainboard and no-segment rows are not. */
+  /** OD-201 + OD-236: an SME or MAINBOARD row is filled (the lot x cap window of its own segment still applies); a row with no segment is not. */
   segment: string | null;
   hasPageId: boolean;
   duplicatePageId: boolean;
@@ -103,7 +103,7 @@ export function decideLotFill(i: LotFillInput): LotVerdict {
   if (i.held) return 'KEEP_HELD';
   if (i.lotSource === 'ADMIN') return 'KEEP_OTHER_SOURCE';
   if (i.documentReceipt) return 'KEEP_DOCUMENT';
-  if (i.segment !== 'SME') return 'NOT_SME';
+  if (i.segment !== 'SME' && i.segment !== 'MAINBOARD') return 'NO_SEGMENT';
   if (!i.hasPageId) return 'NO_PAGE_ID';
   if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
   if (i.priceRangeMax === null || !(i.priceRangeMax > 0)) return 'NO_BAND';
@@ -163,6 +163,8 @@ export const isLotReplaceCandidate = (i: Omit<LotReplaceInput, 'page' | 'pageVio
   decideLotReplace({ ...i, page: (i.stored ?? 0) + 1, pageViolates: false }) === 'REPLACE';
 
 const ANCHORED_LOT =/<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>\s*<\/td>\s*<td[^>]*>\s*<span[^>]*>\s*([\d,]+)\s*Shares\s*<\/span>/gi;
+/** OD-236: the key-stats list the live page prints today (captured 16 Dec 2026): label and value are sibling spans of one `ipo-stat` item. */
+const ANCHORED_LOT_STAT = /<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>\s*<\/span>\s*<span[^>]*class="ipo-stat__value"[^>]*>\s*([\d,]+)\s*Shares\s*<\/span>/gi;
 
 /**
  * The lot size the page prints in its key-details row, nothing looser: only the anchored "Lot Size" label
@@ -171,7 +173,7 @@ const ANCHORED_LOT =/<a[^>]*title="Lot Size"[^>]*>\s*Lot Size\s*<\/a>\s*<\/span>
  */
 export function lotSizeFromDetailHtml(html: string): number | null {
   const seen = new Set<number>();
-  for (const m of html.matchAll(ANCHORED_LOT)) {
+  for (const m of [...html.matchAll(ANCHORED_LOT), ...html.matchAll(ANCHORED_LOT_STAT)]) {
     const lot = parseInt(m[1].replace(/,/g, ''), 10);
     if (Number.isFinite(lot) && lot > 1 && lot <= MAX_LOT) seen.add(lot);
     else return null;
@@ -311,12 +313,12 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
   const lotOn = deps.fillLotSize === true;
   const allRows = rowsOf<RegistrarFillRow>(await deps.db.execute(sql`${selectRow()}
     AND i.status IN ('CLOSED', 'LISTED')
-    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment = 'SME' AND (i.lot_size IS NULL OR i.lot_size <= 0))
+    AND ((i.registrar IS NULL OR btrim(i.registrar) = '') OR (${lotOn}::boolean AND i.segment IN ('SME', 'MAINBOARD') AND (i.lot_size IS NULL OR i.lot_size <= 0))
          OR (${lotOn}::boolean AND i.lot_size > 0 AND (fl.source::text = 'CHITTORGARH' OR fl.source IS NULL)))
     ORDER BY i.slug`));
   // OD-207: a stored Chittorgarh lot is a candidate only when it breaks the SEBI window; the SQL cannot judge that.
   const replaceCandidate = (r: RegistrarFillRow) => lotOn && isLotReplaceCandidate(lotReplaceInput(r, false, undefined));
-  const blankSelected = (r: RegistrarFillRow) => String(r.registrar ?? '').trim() === '' || (lotOn && r.segment === 'SME' && !((num(r.lotSize) ?? 0) > 0));
+  const blankSelected = (r: RegistrarFillRow) => String(r.registrar ?? '').trim() === '' || (lotOn && (r.segment === 'SME' || r.segment === 'MAINBOARD') && !((num(r.lotSize) ?? 0) > 0));
   const rows = allRows.filter((r) => blankSelected(r) || replaceCandidate(r));
   // app-clock-ok: a lineage note of when the page was read, never ordered against a database time
   const readAt = new Date().toISOString();
