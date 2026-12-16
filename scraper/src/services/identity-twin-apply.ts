@@ -63,6 +63,15 @@ export interface TwinApplyDeps {
   allowProd: boolean;
   planManifest?: unknown;
   isRelaunchDocumentField?: (table: string, field: string) => boolean;
+  /** OD-233: extra options for every merge call (the typo-twin sweep passes `{ typoTwin: true }`). */
+  mergeOpts?: Record<string, unknown>;
+  /**
+   * OD-233: a last check on the dry run before the write. A string holds the pair (named, owner notified, nothing
+   * written); null lets it merge. A throw holds the pair too (fail closed).
+   */
+  holdCheck?: (dryRun: unknown, pair: TwinPair) => Promise<string | null>;
+  /** Owner-notice sentence for an applied merge; the default describes an identity twin. */
+  mergedNote?: (pair: TwinPair) => string;
 }
 
 export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Promise<TwinApplyOutcome[]> {
@@ -72,6 +81,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
     skipUnsourcedCarry: true,
     planManifest: deps.planManifest,
     isRelaunchDocumentField: deps.isRelaunchDocumentField,
+    ...(deps.mergeOpts ?? {}),
   };
   for (const p of pairs) {
     if (p.verdict !== 'MERGE') {
@@ -95,6 +105,19 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       deps.notify(`IPO merge held: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${detail}. Nothing was written.`);
       continue;
     }
+    if (deps.holdCheck) {
+      let held: string | null;
+      try {
+        held = await deps.holdCheck(dry, p);
+      } catch (e) {
+        held = `the pre-merge check failed (${e instanceof Error ? e.message : String(e)})`;
+      }
+      if (held !== null) {
+        out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'HELD_CHILD_DATA', detail: held });
+        deps.notify(`IPO merge held: /${p.dropSlug} into /${p.keepSlug}`, `${p.key}: ${held}. Nothing was written.`);
+        continue;
+      }
+    }
     try {
       await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, {
         ...base,
@@ -104,7 +127,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       });
       deps.notify(
         `IPO merged: /${p.dropSlug} into /${p.keepSlug}`,
-        `Same ${p.key}, same open date, issue sizes agree (no size override). logged in ipo_merge_log. Undo: repair-merge-duplicate-ipo.ts --unmerge.`
+        `${deps.mergedNote ? deps.mergedNote(p) : `Same ${p.key}, same open date, issue sizes agree (no size override).`} Logged in ipo_merge_log. Undo: repair-merge-duplicate-ipo.ts --unmerge.`
       );
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'MERGED', detail: 'merged' });
     } catch (e) {
