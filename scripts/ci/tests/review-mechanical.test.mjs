@@ -1,7 +1,7 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ciReading, shaMatches, cutTiming, waiverOk, parseZoned } from '../review-mechanical.mjs';
+import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages } from '../review-mechanical.mjs';
 
 test('ciReading names every non-green check and every missing required check', () => {
   const r = ciReading([
@@ -75,4 +75,48 @@ test('waiverOk requires the R5 wording with an IST time', () => {
   assert.equal(waiverOk('WAIVED: F2 cosmetic only coordinator (owner)'), false);
   assert.equal(waiverOk('WAIVED: F2 cosmetic only coordinator (owner) 17:05'), false);
   assert.equal(waiverOk('WAIVED: F2 cosmetic only author 17:05'), false);
+});
+
+test('REQUIRED_PR_CHECKS: an absent required workflow is named, never read as green (B40)', () => {
+  const only = REQUIRED_PR_CHECKS.slice(0, 1).map((name) => ({ name, status: 'completed', conclusion: 'success' }));
+  const r = ciReading(only, REQUIRED_PR_CHECKS);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.bad, [`${REQUIRED_PR_CHECKS[1]}: MISSING`]);
+});
+
+test('statusReading names a pending or failed legacy status', () => {
+  const r = statusReading([{ context: 'ci/x', state: 'pending' }, { context: 'ci/y', state: 'success' }, { context: 'ci/z', state: 'failure' }]);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.bad, ['status ci/x: pending', 'status ci/z: failure']);
+  assert.equal(statusReading([]).ok, true);
+});
+
+test('readAllPages reads every page and refuses a partial list', async () => {
+  const mk = (n, from) => Array.from({ length: n }, (_, i) => ({ name: `c${from + i}` }));
+  const pages = { 1: { check_runs: mk(100, 0) }, 2: { check_runs: mk(3, 100) } };
+  const all = await readAllPages(async (p) => pages[p], 'check_runs');
+  assert.equal(all.length, 103);
+  await assert.rejects(readAllPages(async () => ({ check_runs: mk(100, 0) }), 'check_runs', 100, 2), /refusing to read a partial list/);
+});
+
+test('pr-gate path filter: docs-only PRs do not owe the pr-gate check, code PRs do (B40 F1/F2)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const patterns = prGatePatterns(readFileSync(new URL('../../../.github/workflows/pr-gate.yml', import.meta.url), 'utf8'));
+  assert.equal(prGateRuns(['CLAUDE.md'], patterns), false);
+  assert.equal(prGateRuns(['.claude/rules/independent-review.md', 'docs/design/x.md'], patterns), false);
+  assert.equal(prGateRuns(['docs/ops/accepted-flag-differences.json'], patterns), false);
+  assert.equal(prGateRuns(['docs/reviews/failure-classes/a.json'], patterns), true);
+  assert.equal(prGateRuns(['CLAUDE.md', 'scripts/ci/review-mechanical.mjs'], patterns), true);
+  assert.equal(prGateRuns(['web/app/page.tsx'], patterns), true);
+});
+
+test('ciReading reads only the newest run of each check; a superseded cancelled run is not a failure', () => {
+  const runs = [
+    { name: 'Review lines', status: 'completed', conclusion: 'cancelled', started_at: '2026-12-16T14:13:51Z', id: 1 },
+    { name: 'Review lines', status: 'completed', conclusion: 'success', started_at: '2026-12-16T14:14:10Z', id: 2 },
+  ];
+  assert.equal(ciReading(runs, ['Review lines']).ok, true);
+  assert.equal(ciReading([...runs].reverse(), ['Review lines']).ok, true);
+  const newestBad = [runs[1], { ...runs[0], started_at: '2026-12-16T14:20:00Z', id: 3 }];
+  assert.deepEqual(ciReading(newestBad).bad, ['Review lines: cancelled']);
 });
