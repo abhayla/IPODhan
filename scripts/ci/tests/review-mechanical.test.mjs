@@ -55,7 +55,7 @@ test('cutTiming rejects times without a zone (B39), same answer on any host zone
 });
 
 test('cutTiming gives the same answer under TZ=UTC and TZ=Asia/Kolkata', async () => {
-  const { execFileSync } = await import('node:child_process');
+  const { execFileSync } = await import('node:child_process'); // install-order-ok: builtins-only child, imports no package
   const code = "import('./scripts/ci/review-mechanical.mjs').then(m=>console.log(JSON.stringify([m.cutTiming({started:'2026-12-17T05:30:00',plannedCut:'2026-12-17T07:00:00'}).ok,m.cutTiming({started:'2026-12-17T05:30:00+05:30',plannedCut:'2026-12-17T07:00:00+05:30'}).ok])))";
   const run = (tz) => execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim();
   assert.equal(run('UTC'), '[false,false]');
