@@ -18,7 +18,7 @@ Staging proof before production stands. **Amended by OD-193 (owner, 2026-12-13 1
 and no one-a-day cap; a release goes out as soon as its gate passes, at any hour, migrations included. Temporary:
 the owner restores a window once the data is correct and the app is stable.**
 **Amended by OD-200 (owner, 2026-12-14): a release also needs the independent scope review S1 at least 2 h before the cut and the final check S2 before the deploy dispatch (`independent-review.md`); a hotfix runs them back to back.**
-R0, R1 and R2 below are kept as history where they say otherwise.
+R0, R1 and R2 (moved to `docs/ops/rule-details/staging-release-gate-r0-r2.md`, see the pointer below) are kept as history where they say otherwise.
 
 ## R0b - Pre-flight before a release branch is cut (owner, 2026-12-13, after two refused production deploys)
 
@@ -54,7 +54,12 @@ able to stop after the migrations, and keep the fix path (a re-assert migration)
 
 ## R0, R1, R2 — earlier release policy (on demand)
 
-R0 ("everything first: finish all the work, prove all of it on staging, deploy production once", OD-146), R1 ("production is not a target until staging is final") and R2 ("staging is final" means FEATURE-COMPLETE, not green; the inventory is `docs/design/pull-model-completion-state.md`) are in `docs/ops/rule-details/staging-release-gate-r0-r2.md`. R0a above amends R0 (OD-186, OD-193); R1 and R2 stand where R0a does not amend them, and the CRITICAL RULES below still refer to them. Read the file before you plan, schedule or recommend a production deploy.
+R0 ("everything first: finish all the work, prove all of it on staging, deploy production once", OD-146), R1
+("production is not a target until staging is final") and R2 ("staging is final" means FEATURE-COMPLETE, not
+green; the inventory is `docs/design/pull-model-completion-state.md`) are in `docs/ops/rule-details/staging-
+release-gate-r0-r2.md`. R0a above amends R0 (OD-186, OD-193); R1 and R2 stand where R0a does not amend them,
+and the CRITICAL RULES below still refer to them. Read the file before you plan, schedule or recommend a
+production deploy.
 
 ## R3 — Verification before correctness fixes
 
