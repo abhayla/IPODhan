@@ -49,6 +49,8 @@ import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { fetchChittorgarhListingRows } from './chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../services/listing-reconciliation.js';
 import { planListingPerformanceUpdates } from './listing-performance-plan.js';
+import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
+import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
 import logger from '../utils/logger.js';
 
 export interface ListingPerformanceUpdateResult {
@@ -128,6 +130,8 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
         listingDate: true,
         priceRangeMax: true,
         issueSize: true,
+        verifierUrl: true,
+        listingPriceHistorical: true,
       },
     });
 
@@ -174,6 +178,33 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
 
     // Step 4: decide what to write (pure, unit-tested).
     const plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
+
+    // E-listed-no-price: report 25 no longer reaches IPOs listed before 17 Dec 2025 and never carried some
+    // SME rows. An IPO it has no row for, with no price stored anywhere, is read from its own Chittorgarh page.
+    const reportGapIds = new Set(
+      plan.skipped.filter((x) => (REPORT_GAP_REASONS as readonly string[]).includes(x.reason)).map((x) => x.ipoId)
+    );
+    const gapIpos = listedIPOsResult.map((i, n): PageCandidate => ({
+      ...ipos[n],
+      verifierUrl: i.verifierUrl ?? null,
+      listingPriceHistorical: i.listingPriceHistorical ?? null,
+    }));
+    const pageCandidates = selectPageCandidates(reportGapIds, gapIpos, storedByIpo);
+    const pageFallback = await runListingPageFallback(pageCandidates, storedByIpo, { fetchDetailHtml: fetchChittorgarhDetailHtml });
+    plan.records.push(...pageFallback.records);
+    const pricedByPage = new Set(pageFallback.records.map((r) => r.ipo.id));
+    plan.skipped = plan.skipped.filter((x) => !pricedByPage.has(x.ipoId));
+    logger.info(
+      {
+        candidates: pageCandidates.length,
+        pagesRead: pageFallback.pagesRead,
+        priced: pageFallback.records.map((r) => r.ipo.companyName),
+        stillBlank: pageFallback.skipped,
+        unread: pageFallback.unread,
+        storedRowNoPrice: storedRowsWithoutPrice(reportGapIds, gapIpos, storedByIpo),
+      },
+      'Listing page fallback computed'
+    );
     skipped = plan.skipped.length;
 
     skipReasons = plan.skipped.reduce<Record<string, number>>((acc, s) => {
