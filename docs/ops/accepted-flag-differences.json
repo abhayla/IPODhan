@@ -21,20 +21,6 @@
     "tracker": "D1-D3"
   },
   {
-    "flag": "ENABLE_RESOLVED_ADDRESS_REFUSAL",
-    "staging": "on",
-    "prod": "off",
-    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change (owner tracker D1-D3, Abhay's hands); the release brief names it.",
-    "tracker": "D1-D3"
-  },
-  {
-    "flag": "ENABLE_UPCOMING_DISCOVERY_RESERVATION",
-    "staging": "on",
-    "prod": "off",
-    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change (owner tracker D1-D3, Abhay's hands); the release brief names it.",
-    "tracker": "D1-D3"
-  },
-  {
     "flag": "ENABLE_DETAIL_LOT_FILL",
     "staging": "on",
     "prod": "off",
@@ -47,12 +33,5 @@
     "prod": "off",
     "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
     "tracker": "E-A36g, OD-209"
-  },
-  {
-    "flag": "ENABLE_OCR_LONE_LEG_HOLD",
-    "staging": "on",
-    "prod": "off",
-    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
-    "tracker": "A16, OD-212"
   }
 ]
