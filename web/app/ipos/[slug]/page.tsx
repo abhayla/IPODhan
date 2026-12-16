@@ -52,6 +52,7 @@ import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
+import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
@@ -602,6 +603,21 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               bidWindows={
                 (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
               }
+            />
+
+            <AddToCalendar
+              ipo={{
+                slug: ipo.slug,
+                companyName: ipo.companyName,
+                status: ipo.status,
+                openDate: ipo.openDate,
+                closeDate: ipo.closeDate,
+                allotmentDate: ipo.allotmentDate,
+                refundDate: ipoDetails?.initiationOfRefundsDate,
+                creditOfSharesDate: ipoDetails?.creditOfSharesDate,
+                listingDate: ipo.listingDate,
+                upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
+              }}
             />
 
             {/* Sticky section navigation — Screener puts it right under the
