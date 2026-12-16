@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { readFileSync } from 'node:fs';
-import { snapshottingWriter, leadManagerLedgerEntries, fetchBseLeadManagers } from '../../../scripts/repair-lead-managers-from-payload.js';
+import { snapshottingWriter, leadManagerLedgerEntries, fetchBseLeadManagers, classifyPartialLeadManagers, leadManagerKey } from '../../../scripts/repair-lead-managers-from-payload.js';
 
 const dialect = new PgDialect();
 
@@ -102,5 +102,47 @@ describe('tool setup on the server (D review E-fl-lm-brlmcount B1, B2)', () => {
     expect(src).toMatch(/readExpectDbFlag\(process\.argv\)/);
     expect(src).toMatch(/--apply needs --expect-db/);
     expect(src).toMatch(/expectDb,\n/);
+  });
+});
+
+describe('classifyPartialLeadManagers (row E-fl-lm-partial)', () => {
+  it('a payload name with no legal-entity keyword is SANITIZER_DROPS: the write choke can never store it', () => {
+    const r = classifyPartialLeadManagers(['A Capital Limited', 'BNP Paribas'], ['A Capital Limited']);
+    expect(r.verdict).toBe('SANITIZER_DROPS');
+    expect(r.sanitizerDropped).toEqual(['BNP Paribas']);
+  });
+  it('a storable payload name missing from a shorter stored list is NOT_STORED', () => {
+    const r = classifyPartialLeadManagers(['A Capital Limited', 'B Securities Limited'], ['A Capital Limited']);
+    expect(r.verdict).toBe('NOT_STORED');
+    expect(r.notStored).toEqual(['B Securities Limited']);
+  });
+  it('spelling is formatting, not a missing manager (OD-57c): Private Limited vs Pvt Ltd, Company vs Co., & vs and', () => {
+    expect(classifyPartialLeadManagers(['Kotak Mahindra Capital Company Limited', 'Axis Capital Limited'], ['Kotak Mahindra Capital Co. Ltd', 'Axis Capital Ltd']).verdict).toBe('STALE_COUNT');
+    expect(classifyPartialLeadManagers(['Citigroup Global Markets India Private Limited', 'X Securities Limited'], ['Citigroup Global Markets India Pvt Ltd']).notStored).toEqual(['X Securities Limited']);
+    expect(leadManagerKey('Bajaj & Co Limited')).toBe(leadManagerKey('Bajaj and Company Ltd'));
+  });
+  it('the same name twice in the payload is DUPLICATE_IN_PAYLOAD, not a missing manager', () => {
+    expect(classifyPartialLeadManagers(['ICICI Securities Limited', 'ICICI Securities Limited'], ['ICICI Securities Limited']).verdict).toBe('DUPLICATE_IN_PAYLOAD');
+  });
+  it('a name with a contact tail is read as its company cell, not counted as dropped', () => {
+    expect(classifyPartialLeadManagers(['A Capital Limited\tTel: 022 1234'], ['A Capital Limited']).sanitizerDropped).toEqual([]);
+  });
+  it('a payload that lists exactly what is stored under another count is STALE_COUNT', () => {
+    expect(classifyPartialLeadManagers(['A Capital Limited'], ['a capital  limited']).verdict).toBe('STALE_COUNT');
+  });
+});
+
+describe('--report-partial safety (D review E-fl-lm-partial B2, W3, W4)', () => {
+  const wf = readFileSync(new URL('../../../../.github/workflows/repair-lead-managers-from-payload.yml', import.meta.url), 'utf8');
+  const tool = readFileSync(new URL('../../../scripts/repair-lead-managers-from-payload.ts', import.meta.url), 'utf8');
+  it('the workflow refuses report_partial together with apply, with a printed reason', () => {
+    expect(wf).toMatch(/report_partial is a read-only reading; run it with apply=false/);
+  });
+  it('the workflow refuses a served release whose tool lacks --report-partial', () => {
+    expect(wf).toMatch(/grep -q "report-partial"/);
+  });
+  it('the tool refuses --apply with --report-partial and guards the jsonb type', () => {
+    expect(tool).toMatch(/--report-partial is read-only and cannot be combined with --apply/);
+    expect(tool).toMatch(/jsonb_typeof\(i\.lead_managers\) = 'array'/);
   });
 });

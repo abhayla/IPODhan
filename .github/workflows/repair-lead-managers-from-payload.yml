@@ -19,6 +19,10 @@ on:
         description: 'Write the changes (false = dry run, writes nothing)'
         type: boolean
         default: false
+      report_partial:
+        description: 'Read-only class reading of non-empty lists shorter than the BSE payload count (needs apply=false)'
+        type: boolean
+        default: false
       expect_db:
         description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
         type: string
@@ -54,6 +58,7 @@ jobs:
         env:
           SLOT: ${{ inputs.slot }}
           APPLY: ${{ inputs.apply }}
+          REPORT_PARTIAL: ${{ inputs.report_partial }}
           EXPECT_DB: ${{ inputs.expect_db }}
           ROOT: /var/www/ipodhan
         run: |
@@ -62,6 +67,13 @@ jobs:
           RELEASE="$(readlink -f "$LINK")"
           [ -f "$RELEASE/scraper/scripts/repair-lead-managers-from-payload.ts" ] \
             || { echo "REFUSED: served release has no repair-lead-managers-from-payload.ts (deploy it to this slot first)"; exit 1; }
+          if [ "$APPLY" = "true" ] && [ "${REPORT_PARTIAL:-false}" = "true" ]; then
+            echo "REFUSED: report_partial is a read-only reading; run it with apply=false"; exit 1
+          fi
+          if [ "${REPORT_PARTIAL:-false}" = "true" ]; then
+            grep -q "report-partial" "$RELEASE/scraper/scripts/repair-lead-managers-from-payload.ts" \
+              || { echo "REFUSED: the served release carries a tool without --report-partial; it needs a release that carries it"; exit 1; }
+          fi
           grep -q "readExpectDbFlag" "$RELEASE/scraper/scripts/repair-lead-managers-from-payload.ts" \
             || { echo "REFUSED: the served release carries the old tool (no --expect-db, discrete DB params); deploy a release with this tool first"; exit 1; }
           ENV_FILE="$RELEASE/web/.env.local"
@@ -77,7 +89,8 @@ jobs:
               ALLOW=""; [ "$SLOT" = "prod" ] && ALLOW="--allow-prod"
               npx tsx scripts/repair-lead-managers-from-payload.ts --apply --expect-db "$EXPECT_DB" $ALLOW
             else
-              npx tsx scripts/repair-lead-managers-from-payload.ts
+              EXTRA=""; [ "$REPORT_PARTIAL" = "true" ] && EXTRA="--report-partial"
+              npx tsx scripts/repair-lead-managers-from-payload.ts $EXTRA
             fi
           )
           # The ledger lives in the release dir, which a later deploy deletes: keep it in this run's log.

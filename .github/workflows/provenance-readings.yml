@@ -129,7 +129,9 @@ jobs:
                   const norm = (c) => "upper(regexp_replace(" + c + ", '\\s+', '', 'g'))";
                   const mm = await client.query(
                     "SELECT i.slug, i.status::text AS ipo_status, d.type::text AS doc_type, left(d.id::text, 8) AS doc, i.cin AS stored, r.value AS printed, " +
-                    "(SELECT count(*)::int FROM ipos o WHERE o.id <> i.id AND " + norm('o.cin') + " = " + norm('r.value::text') + ") AS held_by_other_ipo " +
+                    "(SELECT count(*)::int FROM ipos o WHERE o.id <> i.id AND " + norm('o.cin') + " = " + norm('r.value::text') + ") AS held_by_other_ipo, " +
+                    "(SELECT regexp_replace(substr(p.text, greatest(position(r.value IN p.text) - 140, 1), 300), '\\s+', ' ', 'g') FROM document_pages p WHERE p.document_id = d.id AND position(r.value IN p.text) > 0 ORDER BY p.page_number LIMIT 1) AS around_printed_cin, " +
+                    "(SELECT regexp_replace(left(p.text, 160), '\\s+', ' ', 'g') FROM document_pages p WHERE p.document_id = d.id ORDER BY p.page_number LIMIT 1) AS first_page_start " +
                     "FROM document_field_receipts r JOIN documents d ON d.id = r.document_id JOIN ipos i ON i.id = d.ipo_id " +
                     "WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL AND d.is_active AND i.cin IS NOT NULL " +
                     "AND " + norm('i.cin') + " <> " + norm('r.value::text') + " ORDER BY i.slug, d.type LIMIT 120");
