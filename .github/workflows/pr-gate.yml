@@ -1472,6 +1472,7 @@ jobs:
           tests/integration/document-extraction-attempts.integration.test.ts
           tests/integration/document-filing-dates-1364.integration.test.ts
           tests/integration/ocr-loses-disagreement.integration.test.ts
+          tests/integration/ocr-keeps-confirmed-dates.integration.test.ts
           tests/integration/settled-field-override-reopen.integration.test.ts
           tests/integration/data-conflicts-repository-hold.integration.test.ts
           tests/integration/od142-type-correction-values.integration.test.ts
