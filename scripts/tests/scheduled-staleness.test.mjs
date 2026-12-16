@@ -43,3 +43,13 @@ test('a STALE line shows the newest run of any outcome, so a failure is told apa
   assert.match(line, /^STALE f\.yml/);
   assert.match(line, /newest run of any outcome: .* schedule failure id 42/);
 });
+
+test('a success on another branch is not FRESH (floor-reading succeeded once, on a claude/ branch)', () => {
+  const j = judgeWorkflow([{ conclusion: 'success', created_at: hAgo(2), head_branch: 'claude/floor-triage-read', event: 'workflow_dispatch' }], NOW, 26);
+  assert.equal(j.status, 'STALE');
+  assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(2), head_branch: 'main' }], NOW, 26).status, 'FRESH');
+});
+test('times are also printed in IST', () => {
+  const line = formatLine('f.yml', 26, judgeWorkflow([{ conclusion: 'success', created_at: '2026-12-14T09:33:49Z', head_branch: 'main', event: 'schedule' }], NOW, 26));
+  assert.match(line, /2026-12-14 15:03 IST/);
+});

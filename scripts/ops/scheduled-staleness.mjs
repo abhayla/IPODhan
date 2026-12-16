@@ -12,7 +12,11 @@ export const WATCHED = [
   { file: 'floor-reading.yml', maxAgeHours: 26 },
   { file: 'bse-reference-read.yml', maxAgeHours: 26 },
   { file: 'reference-diff-guard.yml', maxAgeHours: 26 },
+  { file: 'mutation-guard-sweep.yml', maxAgeHours: 192 }, // weekly (Sunday 08:30 IST): 8 days
 ];
+// Every workflow with a `schedule:` block on main is listed above; prod-verify.yml carries none (its cron lives on
+// the VPS). A new scheduled workflow is added here in the PR that adds its cron.
+export const BRANCH = 'main';
 
 /**
  * Pure decision. runs: workflow runs newest first, each { conclusion, created_at, event }.
@@ -21,21 +25,23 @@ export const WATCHED = [
  */
 export function judgeWorkflow(runs, now, maxAgeHours, cause = null) {
   if (!Array.isArray(runs)) return { status: 'UNKNOWN', ageHours: null, lastSuccess: null, event: null, cause };
-  const newest = runs.filter((r) => r && Number.isFinite(Date.parse(r.created_at)))
+  const newest = runs.filter((r) => r && (r.head_branch === undefined || r.head_branch === BRANCH) && Number.isFinite(Date.parse(r.created_at)))
     .reduce((a, b) => (a && Date.parse(a.created_at) >= Date.parse(b.created_at) ? a : b), null);
   const newestAny = newest ? { at: newest.created_at, event: newest.event ?? null, conclusion: newest.conclusion ?? newest.status ?? null, id: newest.id ?? null } : null;
-  const ok = runs.filter((r) => r && r.conclusion === 'success' && Number.isFinite(Date.parse(r.created_at)));
+  const ok = runs.filter((r) => r && r.conclusion === 'success' && (r.head_branch === undefined || r.head_branch === BRANCH) && Number.isFinite(Date.parse(r.created_at)));
   if (ok.length === 0) return { status: 'STALE', ageHours: null, lastSuccess: null, event: null, newestAny };
   const latest = ok.reduce((a, b) => (Date.parse(b.created_at) > Date.parse(a.created_at) ? b : a));
   const ageHours = (now.getTime() - Date.parse(latest.created_at)) / 3_600_000;
   return { status: ageHours > maxAgeHours ? 'STALE' : 'FRESH', ageHours, lastSuccess: latest.created_at, event: latest.event ?? null, newestAny };
 }
 
+const ist = (iso) => `${new Date(Date.parse(iso) + 19_800_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
+
 export function formatLine(file, maxAgeHours, j) {
   if (j.status === 'UNKNOWN') return `UNKNOWN ${file}: the run list could not be read (${j.cause ?? 'no cause given'}); nothing concluded`;
-  const n = j.newestAny ? `; newest run of any outcome: ${j.newestAny.at} ${j.newestAny.event} ${j.newestAny.conclusion} id ${j.newestAny.id}` : '; no run on record';
-  if (j.lastSuccess === null) return `STALE ${file}: no successful run on record (limit ${maxAgeHours} h)${n}`;
-  return `${j.status} ${file}: last success ${j.lastSuccess} (${j.event}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h${j.status === 'STALE' ? n : ''}`;
+  const n = j.newestAny ? `; newest run of any outcome: ${j.newestAny.at} = ${ist(j.newestAny.at)} ${j.newestAny.event} ${j.newestAny.conclusion} id ${j.newestAny.id}` : '; no run on record';
+  if (j.lastSuccess === null) return `STALE ${file}: no successful run on record on main (limit ${maxAgeHours} h)${n}`;
+  return `${j.status} ${file}: last success ${j.lastSuccess} = ${ist(j.lastSuccess)} (${j.event}), ${j.ageHours.toFixed(1)} h old, limit ${maxAgeHours} h${j.status === 'STALE' ? n : ''}`;
 }
 
 export async function checkAll({ fetchRuns, now = new Date(), watched = WATCHED }) {
@@ -60,7 +66,7 @@ async function main() {
   if (!repo || !token) { console.error('usage: GITHUB_TOKEN=... scheduled-staleness.mjs --repo owner/name'); process.exit(2); }
   const now = arg('--now') ? new Date(arg('--now')) : new Date();
   const fetchRuns = async (file) => {
-    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?per_page=50`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?branch=${BRANCH}&per_page=50`, {
       headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
