@@ -87,6 +87,9 @@ import {
 import {
   planIpoCycle,
   applyOutcome,
+  outageStaysDue,
+  outageVisitMarker,
+  priorOutageVisits,
   toPersistedState,
   dueDocTypesForStage,
   exchangeNoLinkDecision,
@@ -2863,6 +2866,17 @@ export class DocumentDiscoveryRunner {
         };
         attempts.push(stateIntentAttempt);
       }
+      // E1688: count this stage's outage visits in the row's own attempt log (no column).
+      const priorVisits = priorOutageVisits(stateRow.lastAttempt, ipo.stage, stateRow.state);
+      let outageDueAttempt: FetchAttempt | null = null;
+      if (outageStaysDue(outcome, priorVisits)) {
+        outageDueAttempt = { source: 'CHAIN', http: 0, ms: 0, outcome: outageVisitMarker(ipo.stage, priorVisits + 1) };
+        attempts.push(outageDueAttempt);
+        logger.warn(
+          { ipoId: ipo.id, docType, stage: ipo.stage, visit: priorVisits + 1 },
+          '[document-discovery] outage visit left the row due (E1688)'
+        );
+      }
       const patch: DocumentFetchStatePatch = {
         state: persistedState,
         nextRetryAt: transition.nextRetryAt,
@@ -2873,7 +2887,9 @@ export class DocumentDiscoveryRunner {
         // LISTED IPO's row is attempted once after entering LISTED and not
         // every slot. A chain that concluded nothing (`chain_incomplete`)
         // learned nothing, so it does not count as the stage's attempt.
-        ...(outcome !== 'chain_incomplete' ? { attemptedAtStage: ipo.stage } : {}),
+        // E1688: a pure outage (all_sources_failed) is not a concluded read either; it stays due for
+        // the next data slots, bounded by OUTAGE_MAX_ATTEMPTS (outageStaysDue).
+        ...(outcome !== 'chain_incomplete' && !outageDueAttempt ? { attemptedAtStage: ipo.stage } : {}),
         // Only the attempts that concern THIS document type, plus the shared
         // exchange calls (N8 — storing the whole cycle's log on every row grew
         // with the number of due types and buried the relevant lines).
@@ -2889,7 +2905,7 @@ export class DocumentDiscoveryRunner {
         // every row.
         lastAttempt: attempts.filter((a) =>
           a.source === 'CHAIN'
-            ? a === chainAttempt || a === stateIntentAttempt
+            ? a === chainAttempt || a === stateIntentAttempt || a === outageDueAttempt
             : !a.url || triedUrls.has(a.url) || !DOC_URL_RE.test(a.url)
         ),
       };
