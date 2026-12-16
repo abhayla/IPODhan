@@ -6,7 +6,7 @@ const BAD = [
   'Axis Bank Limited • Sponsor Banks : HDFC Bank Limited',
   'Refund Bank : Kotak Mahindra Bank Limited • Sponsor Banks : HDFC Bank Limited',
   'HDFC Bank Limited • Public Offer Account Bank',
-  'Axis Bank Limited per unit)# (per unit 7)',
+  'Axis Bank Limited \u4f7f per unit)# (per unit 7)',
 ];
 const GOOD = ['HDFC Bank Limited', 'ICICI Bank Ltd.', 'Kotak Mahindra Bank Limited', 'State Bank of India', 'AU Small Finance Bank (SFB)'];
 
