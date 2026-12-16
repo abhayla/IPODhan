@@ -21,6 +21,9 @@ vi.mock('../../../src/services/price-band-pass.js', () => ({ runPriceBandPass: (
 const registrarFill = vi.fn();
 vi.mock('../../../src/services/detail-registrar-fill.js', () => ({ runRegistrarFillPass: (...a: unknown[]) => registrarFill(...a) }));
 
+const dateHeal = vi.fn();
+vi.mock('../../../src/services/date-sequence-heal.js', () => ({ runDateSequenceHeal: (...a: unknown[]) => dateHeal(...a) }));
+
 let forceEmptyUnsafeSet = false;
 vi.mock('../../../src/services/unsafe-link-slugs.js', async (importActual) => {
   const actual = await importActual<typeof import('../../../src/services/unsafe-link-slugs.js')>();
@@ -36,10 +39,11 @@ const datesResult = (over = {}) => ({ pages: 60, rows: 9, counts: { WRITE: 2 }, 
 const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, writtenSlugs: ['a-ltd'], held: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
 const registrarResult = (over = {}) => ({ rows: 8, counts: { FILL: 2 }, pagesRead: 2, written: 2, writtenSlugs: ['a-ltd', 'b-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
+const healResult = (over = {}) => ({ rows: 40, counts: { COHERENT: 40 }, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
 const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageGapMs: 0, logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
-  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); registrarFill.mockReset(); registrarFill.mockResolvedValue(registrarResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
+  beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); registrarFill.mockReset(); registrarFill.mockResolvedValue(registrarResult()); dateHeal.mockReset(); dateHeal.mockResolvedValue(healResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });
 
   it('runs the page link pass in apply mode on the list rows and reports the linked rows by slug', async () => {
     pass.mockResolvedValue(linkResult());
@@ -380,5 +384,34 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const bad = await runClosedRowReconcile(deps());
     expect(bad.success).toBe(false);
     expect(bad.errors[0]).toContain('registrar pass stopped after 3 failed page reads (x, y, z); 4 candidates unread');
+  });
+});
+
+describe('A12 / OD-238 step 6: stored date-sequence heal in the daily reconcile', () => {
+  beforeEach(() => { pass.mockReset(); pass.mockResolvedValue(linkResult()); dates.mockReset(); dates.mockResolvedValue(datesResult()); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); registrarFill.mockReset(); registrarFill.mockResolvedValue(registrarResult()); dateHeal.mockReset(); dateHeal.mockResolvedValue(healResult()); logger.info.mockReset(); logger.error.mockReset(); });
+
+  it('runs after the dates pass in apply mode, and returns its counts', async () => {
+    dateHeal.mockResolvedValue(healResult({ written: 1, writtenSlugs: ['ravita-engineering-services-ltd'], counts: { COHERENT: 39, NULL_ALLOTMENT: 1 } }));
+    const r = await runClosedRowReconcile(deps());
+    expect(dateHeal.mock.calls[0][0]).toMatchObject({ apply: true, caller: 'closed-row-reconcile' });
+    expect(dateHeal.mock.invocationCallOrder[0]).toBeGreaterThan(dates.mock.invocationCallOrder[0]);
+    expect(r.dateHeal).toMatchObject({ written: 1, writtenSlugs: ['ravita-engineering-services-ltd'] });
+    expect(r.success).toBe(true);
+  });
+  it('names what it does not write, by slug and field, in the review list', async () => {
+    dateHeal.mockImplementation(async (d: { onDecision: (row: { slug: string }, x: { verdict: string; changed: string[] }) => void }) => {
+      d.onDecision({ slug: 'a-ltd' }, { verdict: 'REVIEW_OTHER_FIELD', changed: ['openDate', 'allotmentDate'] });
+      d.onDecision({ slug: 'b-ltd' }, { verdict: 'NULL_ALLOTMENT', changed: ['allotmentDate'] });
+      return healResult();
+    });
+    const r = await runClosedRowReconcile(deps());
+    expect(r.review).toContain('a-ltd:dateSequence:REVIEW_OTHER_FIELD:openDate+allotmentDate');
+    expect(r.review?.some((x) => x.startsWith('b-ltd:'))).toBe(false);
+  });
+  it('a failed write fails the run with the slug named', async () => {
+    dateHeal.mockResolvedValue(healResult({ failed: 1, failedSlugs: ['c-ltd'] }));
+    const r = await runClosedRowReconcile(deps());
+    expect(r.success).toBe(false);
+    expect(r.errors.join(' ')).toContain('date sequence heal failed for c-ltd');
   });
 });
