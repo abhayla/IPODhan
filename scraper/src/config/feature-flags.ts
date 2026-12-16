@@ -341,6 +341,14 @@ export const FEATURE_FLAGS = {
   ENABLE_TYPO_TWIN_MERGE: slotAwareFlagDefault('ENABLE_TYPO_TWIN_MERGE'),
 
   /**
+   * OD-234: the daily listing-existence job records, for LISTED rows that rest on the 30-day rule alone, whether NSE and
+   * BSE list the issue, as witnesses on the listing date's field_sources row (witnesses only; no value, no status).
+   * Slot-aware default: ON for staging when unset, OFF for production until the owner sets
+   * ENABLE_LISTING_EXISTENCE_WITNESS=true on the server after its staging proof; a named line of the release brief.
+   */
+  ENABLE_LISTING_EXISTENCE_WITNESS: slotAwareFlagDefault('ENABLE_LISTING_EXISTENCE_WITNESS'),
+
+  /**
    * Enable the "due-step" cycle (S-02 §5): replaces the flat "run every
    * source every 30 minutes regardless of IPO status or time of day" shape
    * of `--source=all` with a schedule-aware cycle — NSE/BSE discovery only at

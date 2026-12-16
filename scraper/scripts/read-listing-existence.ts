@@ -13,12 +13,10 @@ import { configureUtcTimestampParsing } from '@ipodhan/shared';
 import { createUtcPool } from '../../scripts/lib/pg-utc.mjs';
 import { fetchNseEquityMasters, type NseMasterRow } from '../src/scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../src/scrapers/bse-scrip-master.js';
-import { normalizeCompanyName } from '../src/scrapers/exchange-segment-oracle.js';
+import { MIN_NSE_ROWS_PER_BOARD, nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, bseListIsUp, isAmbiguous, type ExistenceCandidate as Candidate } from '../src/services/listing-existence-match.js';
 import { hitConflict, listingExistenceVerdict, type ExchangeHit } from '../src/services/listing-existence-verdict.js';
 
 configureUtcTimestampParsing();
-
-const MIN_NSE_ROWS_PER_BOARD = 50;
 
 /** err.message plus the pg or network code and the wrapped cause (signal-ownership R6). */
 function describeError(e: unknown): string {
@@ -42,38 +40,6 @@ const CANDIDATES_SQL = `
                       WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD'))
    ORDER BY i.close_date DESC`;
 
-interface Candidate {
-  slug: string; company_name: string; symbol: string | null; isin: string | null; bse_scrip_code: string | null;
-  segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
-}
-
-const byKey = <T>(rows: T[], keyOf: (r: T) => string): Map<string, T[]> => {
-  const m = new Map<string, T[]>();
-  for (const r of rows) { const k = keyOf(r); if (k) m.set(k, [...(m.get(k) ?? []), r]); }
-  return m;
-};
-const onlyOne = <T>(arr: T[] | undefined): T | null => (arr && arr.length === 1 ? arr[0] : null);
-
-function nseHitFor(c: Candidate, rows: NseMasterRow[], idx: { sym: Map<string, NseMasterRow[]>; isin: Map<string, NseMasterRow[]>; name: Map<string, NseMasterRow[]> }): (ExchangeHit & { symbol: string; board: string }) | null {
-  const mk = (r: NseMasterRow, by: ExchangeHit['by']) => ({ by, name: r.name, listingIso: r.listingIso, symbol: r.symbol, board: r.board });
-  const s = c.symbol ? onlyOne(idx.sym.get(c.symbol.toUpperCase())) : null;
-  if (s) return mk(s, 'symbol');
-  const i = c.isin ? onlyOne(idx.isin.get(c.isin.toUpperCase())) : null;
-  if (i) return mk(i, 'isin');
-  const n = onlyOne(idx.name.get(normalizeCompanyName(c.company_name)));
-  return n ? mk(n, 'name') : null;
-}
-
-function bseHitFor(c: Candidate, idx: { isin: Map<string, BseScripRow[]>; code: Map<string, BseScripRow[]>; name: Map<string, BseScripRow[]> }): (ExchangeHit & { code: string; group: string }) | null {
-  const mk = (r: BseScripRow, by: ExchangeHit['by']) => ({ by, name: r.name, code: r.scripCode, group: r.group });
-  const i = c.isin ? onlyOne(idx.isin.get(c.isin.toUpperCase())) : null;
-  if (i) return mk(i, 'isin');
-  const k = c.bse_scrip_code ? onlyOne(idx.code.get(String(c.bse_scrip_code))) : null;
-  if (k) return mk(k, 'scripcode');
-  const n = onlyOne(idx.name.get(normalizeCompanyName(c.company_name)));
-  return n ? mk(n, 'name') : null;
-}
-
 async function main(): Promise<number> {
   const flagAt = process.argv.indexOf('--expect-db');
   const expectDb = flagAt >= 0 ? process.argv[flagAt + 1] : undefined;
@@ -82,22 +48,16 @@ async function main(): Promise<number> {
 
   const nse = await fetchNseEquityMasters();
   const nseBoards = { MAIN: nse.rows.filter((r) => r.board === 'MAIN').length, SME: nse.rows.filter((r) => r.board === 'SME').length };
-  const nseUp = nseBoards.MAIN >= MIN_NSE_ROWS_PER_BOARD && nseBoards.SME >= MIN_NSE_ROWS_PER_BOARD;
+  const nseUp = nseListIsUp(nse.rows);
   let bseRows: BseScripRow[] = [];
   let bseStatus = 'ok';
   try { bseRows = (await fetchBseScripMaster()).rows; } catch (e) { bseStatus = `UNAVAILABLE ${describeError(e)}`; }
-  const bseUp = bseStatus === 'ok';
+  const bseUp = bseStatus === 'ok' && bseListIsUp(bseRows);
   console.log(`NSE masters: rows=${JSON.stringify(nseBoards)} up=${nseUp} (a board under ${MIN_NSE_ROWS_PER_BOARD} rows counts as unavailable)`);
   console.log(`BSE master: rows=${bseRows.length} status=${bseStatus}`);
 
-  const nseIdx = {
-    sym: byKey(nse.rows, (r) => r.symbol), isin: byKey(nse.rows, (r) => r.isin),
-    name: byKey(nse.rows, (r) => normalizeCompanyName(r.name)),
-  };
-  const bseIdx = {
-    isin: byKey(bseRows, (r) => r.isin), code: byKey(bseRows, (r) => r.scripCode),
-    name: byKey(bseRows, (r) => normalizeCompanyName(r.name)),
-  };
+  const nseIdx = buildNseIndex(nse.rows);
+  const bseIdx = buildBseIndex(bseRows);
 
   const pool = createUtcPool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const client = await pool.connect();
@@ -113,9 +73,7 @@ async function main(): Promise<number> {
     for (const c of rows) {
       const nHit = nseHitFor(c, nse.rows, nseIdx);
       const bHit = bseHitFor(c, bseIdx);
-      const ambiguous = [c.symbol && nseIdx.sym.get(c.symbol.toUpperCase()), c.isin && nseIdx.isin.get(c.isin.toUpperCase()), nseIdx.name.get(normalizeCompanyName(c.company_name)),
-        c.isin && bseIdx.isin.get(c.isin.toUpperCase()), c.bse_scrip_code && bseIdx.code.get(String(c.bse_scrip_code)), bseIdx.name.get(normalizeCompanyName(c.company_name))]
-        .some((rows) => Array.isArray(rows) && rows.length > 1);
+      const ambiguous = isAmbiguous(c, nseIdx, bseIdx);
       const input = { ambiguous, companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: nHit, bse: bHit, nseUp, bseUp };
       const { verdict, conflicts } = listingExistenceVerdict(input);
       // An NSE hit with no parsable listing date is not date-confirmed either (same as a BSE-only hit).

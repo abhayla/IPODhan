@@ -101,7 +101,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -940,6 +940,34 @@ async function checkD_listedByAgedRuleOnly() {
     }
   }
   record('d_listed_by_aged_rule_only', 'every LISTED IPO has a listing price or an exchange-stated listing date (A46, OD-199)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// OD-234: LISTED while both exchanges answered "not listed" (fresh NOT_LISTED witnesses). Names EVERY such IPO.
+async function checkD_listedButNotOnExchange() {
+  const fresh = (ex) => `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
+                     WHERE w->>'source' = '${ex}' AND w->>'outcome' = 'NOT_LISTED' AND (w->>'at')::timestamptz >= now() - interval '7 days')`;
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.status, to_char(i.close_date, 'YYYY-MM-DD') AS "closeDate",
+            fs.source::text AS "listingDateSource",
+            (COALESCE(i.listing_price_historical, 0) > 0
+             OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
+            EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
+                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate",
+            ${fresh('NSE')} AS "nseNotListedFresh", ${fresh('BSE')} AS "bseNotListedFresh"
+       FROM ipos i
+       JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
+      WHERE i.status = 'LISTED' AND i.hidden_at IS NULL AND ${REAL_IPO}`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: r.exchangeWitnessesDate, nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_listed_but_not_on_exchange', 'P3', r.id, `LISTED but not on NSE or BSE: ${r.company_name}`, v);
+    }
+  }
+  record('d_listed_but_not_on_exchange', 'no LISTED IPO is one that NSE and BSE both answered "not listed" within 7 days (OD-234)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4705,6 +4733,7 @@ async function main() {
   await runCheck(checkD_ocrValueOverWebsite, ['d_ocr_value_over_website']);
   await runCheck(checkD_bandEqualsFaceValue, ['d_band_equals_face_value']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
+  await runCheck(checkD_listedButNotOnExchange, ['d_listed_but_not_on_exchange']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);

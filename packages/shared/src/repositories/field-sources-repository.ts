@@ -564,7 +564,7 @@ export class FieldSourcesRepository extends BaseRepository {
      * Given the row's stored witnesses, what to store (merged per source by the caller), or null to
      * write nothing. Read and written under one row lock, so two reads never lose each other's entry.
      */
-    merge: (existing: unknown) => { witnesses: unknown; verdict: string | null } | null;
+    merge: (existing: unknown, existingVerdict: string | null) => { witnesses: unknown; verdict: string | null } | null;
   }): Promise<{ updated: boolean }> {
     const rowKey = input.rowKey ?? '';
     const where = () =>
@@ -579,13 +579,13 @@ export class FieldSourcesRepository extends BaseRepository {
       async () =>
         this.db.transaction(async (tx) => {
           const current = await tx
-            .select({ id: fieldSources.id, witnesses: fieldSources.witnesses })
+            .select({ id: fieldSources.id, witnesses: fieldSources.witnesses, verdict: fieldSources.verdict })
             .from(fieldSources)
             .where(where())
             .limit(1)
             .for('update');
           if (current.length === 0) return false;
-          const next = input.merge(current[0].witnesses);
+          const next = input.merge(current[0].witnesses, current[0].verdict ?? null);
           if (next === null) return false;
           await tx
             .update(fieldSources)
@@ -597,6 +597,16 @@ export class FieldSourcesRepository extends BaseRepository {
     );
     if (updated) await this.invalidateFieldSourceCaches(input.ipoId, input.tableName, input.fieldName, rowKey);
     return { updated };
+  }
+
+  /** The row's stored witnesses, read straight from the table (never from the cache). null when no row. */
+  async readWitnesses(ipoId: string, tableName: string, fieldName: string, rowKey: string = ''): Promise<unknown | null> {
+    const rows = await this.db
+      .select({ witnesses: fieldSources.witnesses })
+      .from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, tableName), eq(fieldSources.rowKey, rowKey), eq(fieldSources.fieldName, fieldName)))
+      .limit(1);
+    return rows.length === 0 ? null : (rows[0].witnesses ?? null);
   }
 
   /**

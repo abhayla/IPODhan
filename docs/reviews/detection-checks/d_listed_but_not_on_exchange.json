@@ -1,0 +1,9 @@
+{
+  "id": "d_listed_but_not_on_exchange",
+  "findingClass": "a row is LISTED although NSE and BSE both answered 'not listed' for it within 7 days (OD-234): a cancelled or never-listed issue the 30-day rule would otherwise show as Listed",
+  "round7Findings": [],
+  "failThreshold": "any visible ipos row with status LISTED, no listing price, no exchange-stated listing date, and fresh (7 days) NOT_LISTED witnesses from both NSE and BSE on its listing date provenance row",
+  "severity": "P3",
+  "unverifiableWhen": "never - always runs against the ipos and field_sources tables",
+  "section": "checks"
+}
