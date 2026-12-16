@@ -23,6 +23,7 @@ import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
 import { countLinkVerdicts, UNSAFE_LINK_VERDICTS, unsafeLinkSlugs, unsafeVerdictCount } from '../services/unsafe-link-slugs.js';
 import { runBseKeyPass, type BseKeyPassResult } from '../services/bse-ipo-no-link.js';
 import type { BSEDetailRow } from '../scrapers/bse-api-scraper.js';
+import { runDateSequenceHeal, type DateHealResult } from '../services/date-sequence-heal.js';
 import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } from '../services/timetable-dates-pass.js';
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
@@ -86,6 +87,7 @@ export interface ClosedRowReconcileResult {
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
   registrar?: Omit<RegistrarFillResult, 'rows'>;
+  dateHeal?: DateHealResult;
   bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
   review?: string[];
@@ -352,6 +354,25 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   if (registrarFill.failed > 0) errors.push(`closed-row reconcile: registrar write failed for ${registrarFill.failedSlugs.join(', ')}`);
   if (registrarFill.fetchAborted) errors.push(`closed-row reconcile: registrar pass stopped after ${registrarFill.fetchFailed} failed page reads (${registrarFill.fetchFailedSlugs.join(', ')}); ${registrarFill.unreadCandidates} candidates unread`);
   if (registrarFill.readCapReached) deps.logger.warn({ unreadCandidates: registrarFill.unreadCandidates }, 'Closed-row reconcile: registrar read cap reached; the rest are read on the next runs');
+  // Step 6 (A12, OD-238): stored CLOSED and LISTED rows whose date sequence broke after the write (an exchange moved the
+  // close date onto a retired writer's allotment date). The same rule as the write boundary; only the allotment date is
+  // blanked, anything else is named. After the dates pass on purpose, so a close date moved tonight is judged tonight.
+  const dateHeal = await runDateSequenceHeal({
+    db: deps.db,
+    redis: deps.redis,
+    apply: true,
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    onDecision: (row, d) => { if (d.verdict !== 'NULL_ALLOTMENT') review.push(`${row.slug}:dateSequence:${d.verdict}:${d.changed.join('+')}`); },
+    onError: (row, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: date sequence heal write failed'
+      );
+    },
+  });
+  deps.logger.info({ ...dateHeal }, 'Closed-row reconcile: date sequence heal complete');
+  if (dateHeal.failed > 0) errors.push(`closed-row reconcile: date sequence heal failed for ${dateHeal.failedSlugs.join(', ')}`);
   // E1674 invariant: a step must never have written a row whose link failed the check. Sent on its own alert (the shared
   // review list shows only its first 25 items), and kept in errors as the second signal.
   const writtenBy: Record<LinkGuardedPass, readonly string[]> = {
@@ -406,5 +427,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, review, missingPages: missingIds, createdMissing: created };
+  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, dateHeal, review, missingPages: missingIds, createdMissing: created };
 }
