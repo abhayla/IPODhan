@@ -13,7 +13,7 @@
  *    with the rung count). A NOT_FOUND escalation (BLOCKED_ALL via W-28) resolves to no_link and is held (OD-226).
  * Any label shape the proof does not know is held as "not provably an outage"; a NOT_FOUND escalation has its own reason.
  */
-import { MIN_RUNGS_FOR_ALL_SOURCES_FAILED, resolveFinalOutcome } from './document-discovery-runner.js';
+import { resolveFinalOutcome } from './document-discovery-runner.js';
 
 export type OutageStampHoldReason =
   | 'not_blocked_all'
@@ -90,8 +90,12 @@ export function classifyChain(labels: readonly string[] | null): ChainClass {
   if (!exchanges) return 'unknown';
   const later = labels.filter((l) => !l.startsWith('EXCHANGES:'));
   const known = /^(SEBI|COMPANY|VERIFIER):(failed|not_listed|no_link|no_new_link|skipped|cached|reused)/;
-  if (later.some((l) => !known.test(l))) return 'unknown';
-  const escalation = later.some((l) => l.includes(':failed')) ? 'failed' : later.some((l) => !l.includes(':skipped')) ? 'absent' : null;
+  // SEBI search-step diagnostics (sebi-source.ts 433-523) are copied into the same chain line; the rung verdict is
+  // the later SEBI:failed / SEBI:not_listed label, so these are neutral.
+  const searchStep = /^SEBI:(page1|search|searched|paged)(:|$)/;
+  const verdictLabels = later.filter((l) => !searchStep.test(l));
+  if (verdictLabels.some((l) => !known.test(l))) return 'unknown';
+  const escalation = verdictLabels.some((l) => l.includes(':failed')) ? 'failed' : verdictLabels.some((l) => !l.includes(':skipped')) ? 'absent' : null;
   const outcome = resolveFinalOutcome(exchanges, false, escalation, labels.length);
   if (outcome === 'all_sources_failed') return 'outage';
   if (outcome === 'no_link') return 'not_found';

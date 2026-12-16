@@ -60,6 +60,21 @@ describe('E1688b: which LISTED rows an outage stamped before PR 1805', () => {
     expect(decide(row({ lastAttempt }))).toEqual({ clear: true, reason: 'pre_fix_outage_stamp' });
   });
 
+  it('CLEARS outage chains that carry SEBI search-step labels (review round 2: they are on every uncached SEBI search)', () => {
+    const chains = [
+      ['EXCHANGES:failed', 'SEBI:page1', 'SEBI:searched', 'SEBI:not_listed', 'COMPANY:no_link', 'VERIFIER:no_new_link'],
+      ['EXCHANGES:failed', 'SEBI:page1:http_error:503', 'SEBI:failed:page1', 'COMPANY:failed:no_page', 'VERIFIER:failed:http_error'],
+      ['EXCHANGES:no_link[due_after_close]', 'SEBI:page1', 'SEBI:searched', 'SEBI:failed:budget', 'COMPANY:no_link', 'VERIFIER:no_new_link'],
+    ];
+    for (const labels of chains) {
+      const lastAttempt = [{ source: 'CHAIN', http: 0, ms: 0, outcome: `rungs[PROSPECTUS]: ${labels.join(' -> ')}` }];
+      expect(decide(row({ lastAttempt })), labels.join(' > ')).toEqual({ clear: true, reason: 'pre_fix_outage_stamp' });
+    }
+    // The same search labels in front of a clean NOT_FOUND answer stay held.
+    const notFound = [{ source: 'CHAIN', http: 0, ms: 0, outcome: 'rungs[PROSPECTUS]: EXCHANGES:no_link -> SEBI:page1 -> SEBI:searched -> SEBI:not_listed -> COMPANY:no_link -> VERIFIER:no_new_link' }];
+    expect(decide(row({ lastAttempt: notFound })).reason).toBe('not_found_escalation');
+  });
+
   it('HOLDS a chain with a found or refused rung, or a label shape it does not know', () => {
     for (const outcome of [
       'rungs[PROSPECTUS]: EXCHANGES:no_link -> SEBI:failed:budget -> COMPANY:found -> VERIFIER:no_new_link',
