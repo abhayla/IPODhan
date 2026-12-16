@@ -83,11 +83,12 @@ R pins the PR head sha; any later commit voids the PASS unless the later commits
 no change to reviewed files = `PASS: re-pin` by script, no review). REL pins the release sha; after a revert of an OUT item,
 REL re-runs on the new sha (the 2 h wait does not restart; one staging cycle on the new sha is required). Each BLOCKER is
 fixed and re-checked (R6) or waived with `WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator
-(owner) waives a BLOCKER or a WARN, never on work it wrote itself. "Coordinator (owner)" means the project's coordinator session
-acting in OWNER MODE; it never means Abhay. Abhay delegated this in the project instructions (OWNER MODE, 14 Dec 2026 15:20 IST).
-Abhay alone keeps the never-items of those instructions: `--no-verify`, `[skip ci]`, `ALLOW_UNMERGED_DEPLOY`, force-push or history
-rewrite, bypassing a deploy gate (`DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`), committing a secret, GMP on a public surface, and
-any use of Fable. A coordinator WAIVED line never covers one of these.
+(owner) waives a BLOCKER or a WARN, never on work it wrote itself. "Coordinator (owner)" means the project's coordinator session acting in OWNER MODE. Abhay may act in its place at any time
+and his word overrides a coordinator decision; the coordinator need not ask him except for the never-items. The delegation is Abhay's
+waiver words (14 Dec 2026 15:27 IST, message cmsg_01CYghrDrn4xJyM1i1BJNyBpVATBafdwiTWKEhZdyBmHc1) and OWNER MODE in the project
+instructions (14 Dec 2026 15:20 IST). Abhay alone keeps the never-items of those instructions: `--no-verify`, `[skip ci]`,
+`ALLOW_UNMERGED_DEPLOY`, force-push or history rewrite, bypassing a deploy gate (`DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`),
+committing a secret, GMP on a public surface, and any use of Fable. A coordinator WAIVED line never covers one of these.
 
 ## R6 - One review plus at most one re-check (replaces the old R10 budget)
 Each PR gets one R and each release one REL. A re-check happens only when a BLOCKER changes what readers see or touches
