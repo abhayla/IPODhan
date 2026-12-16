@@ -12,7 +12,7 @@
 #
 # Usage:
 #   scripts/ops/deploy-and-watch.sh <date> <sha> --final-review <release row>@<sha12> [--rollback-to <prev-sha>]
-#   (OD-200: --final-review is the pointer the S2 final check prints; it is checked here BEFORE the dispatch so a typo
+#   (OD-200: --final-review is the pointer the release review (REL) prints; it is checked here BEFORE the dispatch so a typo
 #   never reaches the runner. A rollback to an ancestor is dispatched by hand, see the printed rollback commands.)
 #
 #   <date>  the release branch date suffix: release/prod-<date>
@@ -75,11 +75,11 @@ if [ "${ACTUAL_SHA:0:$CMPLEN}" != "${SHA:0:$CMPLEN}" ]; then
 fi
 echo "==> sha match: origin/$REF == $SHA"
 
-# OD-200: a forward release names the S2 final-check record for THIS sha. The gate compares against the FULL sha;
+# OD-200: a forward release names the release review (REL) record for THIS sha. The gate compares against the FULL sha;
 # state forward and waiver length 0 (the ROLLBACK outage path is for a hand-dispatched rollback, never from here).
 FULL_SHA="$(git -C "$REPO_ROOT" rev-parse "origin/$REF^{commit}" 2>/dev/null)" || die "cannot resolve origin/$REF to a commit" 1
 node "$REPO_ROOT/scripts/deploy/final-review-gate.mjs" "$FINAL_REVIEW" "$FULL_SHA" forward 0 \
-  || die "refusing to dispatch: pass --final-review <release row>@${FULL_SHA:0:12} (printed by the S2 final check)" 2
+  || die "refusing to dispatch: pass --final-review <release row>@${FULL_SHA:0:12} (printed by the release review, REL)" 2
 
 # B24c: the default rollback target is the sha production serves BEFORE this deploy (read now, while it is readable),
 # never the newest prod-* tag (the tags stop at prod-2026-09-07 and a rollback to it would go back three months).
