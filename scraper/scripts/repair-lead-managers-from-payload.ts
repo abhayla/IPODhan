@@ -28,19 +28,19 @@
  * `evidence/2026-09-08-T-503/lead-managers-repair-ledger.json` via
  * `repair-tool.ts`'s `writeLedgerFile`.
  */
-import { Pool } from 'pg';
 import { join } from 'node:path';
 import { sanitizeLeadManagers } from '../src/utils/validators.js';
 import { parseBseParties } from '../src/services/bse-party-parser.js';
 import { recordDiscoveredLeadManagers, type TransactionalIposWriter } from '../src/services/data-persister.js';
 import { sql } from 'drizzle-orm';
-import { db, resolveDiscreteDbParams } from '@ipodhan/shared/db';
+import { db } from '@ipodhan/shared/db';
 import { getRedisClient, IPORepository } from '@ipodhan/shared';
 import {
   createNoopRedisClient,
   diffToLedgerEntries,
   guardCacheInvalidation,
   openRepairDb,
+  readExpectDbFlag,
   writeLedgerFile,
   type ExecuteLike,
   type RepairLedgerFieldChange,
@@ -56,7 +56,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 // the call below was passing `row.id` positionally into the `ipoRepository`
 // param, `rawNames` into `ipoId`, `'BSE'` into `names`, leaving `source`
 // undefined — never worked). `ipoRepository` is constructed lazily, same
-// discipline as `getPool()` below, so importing this file for its pure
+// discipline as the connection, so importing this file for its pure
 // helpers never opens a Redis connection.
 
 const APPLY = process.argv.includes('--apply');
@@ -74,28 +74,6 @@ const BSE_HEADERS = {
   Referer: 'https://www.bseindia.com/',
   Accept: 'application/json',
 };
-
-// Lazy — see repair-dates-and-leadmanagers-t299.ts: resolveDiscreteDbParams()
-// throws when DATABASE_NAME/DATABASE_USER are missing, and a script imported
-// for its pure helpers with no DB env set must not pay for (or fail on) a
-// Pool it never uses (#640 round 1 review).
-let _pool: Pool | undefined;
-function getPool(): Pool {
-  if (!_pool) {
-    _pool = new Pool({
-      options: '-c timezone=UTC',
-      ...resolveDiscreteDbParams(),
-    });
-  }
-  return _pool;
-}
-const pool = new Proxy({} as Pool, {
-  get(_target, prop) {
-    const real = getPool();
-    const value = (real as any)[prop];
-    return typeof value === 'function' ? value.bind(real) : value;
-  },
-});
 
 // Constructed inside main(), after openRepairDb() gives us dbName and only
 // when APPLY actually calls recordDiscoveredLeadManagers — never on a
@@ -120,8 +98,7 @@ function getIpoRepository(dbName: string): IPORepository {
   return _ipoRepository;
 }
 
-// `db` (the shared drizzle handle, same DATABASE_HOST/PORT/NAME env as `pool`
-// below) already implements ExecuteLike's `.execute(sql\`...\`)` natively —
+// `db` (the shared drizzle handle, DATABASE_URL, the only connection setting the server env files carry) already implements ExecuteLike's `.execute(sql\`...\`)` natively —
 // no raw-SQL forwarder needed for the guard.
 const repairDbGuard: ExecuteLike = db;
 
@@ -185,17 +162,33 @@ export function leadManagerLedgerEntries(
   return out;
 }
 
-async function fetchBseLeadManagers(ipoNo: number): Promise<string[] | null> {
+/**
+ * Re-fetch one BSE payload. Never throws: a network error, a non-OK reply or a body that is not
+ * JSON is logged with its cause and returns null, so one bad row cannot stop the run before the
+ * ledger is written (D review E-fl-lm-brlmcount B3).
+ */
+export async function fetchBseLeadManagers(
+  ipoNo: number,
+  fetchImpl: typeof fetch = fetch
+): Promise<string[] | null> {
   const url = `${BSE_API_BASE}GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${ipoNo}`;
-  const res = await fetch(url, { headers: BSE_HEADERS });
-  if (!res.ok) {
-    console.log(`  BSE fetch failed for IPO_NO=${ipoNo}: HTTP ${res.status}`);
+  try {
+    const res = await fetchImpl(url, { headers: BSE_HEADERS });
+    if (!res.ok) {
+      console.log(`  BSE fetch failed for IPO_NO=${ipoNo}: HTTP ${res.status}`);
+      return null;
+    }
+    const body = (await res.json()) as { IPONO_0?: Array<Record<string, unknown>> };
+    const row = body.IPONO_0?.[0];
+    if (!row) {
+      console.log(`  BSE payload for IPO_NO=${ipoNo} has no IPONO_0 row`);
+      return null;
+    }
+    return parseBseParties(row as never).leadManagers;
+  } catch (error) {
+    console.log(`  BSE fetch failed for IPO_NO=${ipoNo}: ${error instanceof Error ? error.message : String(error)}`);
     return null;
   }
-  const body = (await res.json()) as { IPONO_0?: Array<Record<string, unknown>> };
-  const row = body.IPONO_0?.[0];
-  if (!row) return null;
-  return parseBseParties(row as never).leadManagers;
 }
 
 async function main() {
@@ -206,20 +199,26 @@ async function main() {
   const ledger: unknown[] = [];
   const changes: RepairLedgerFieldChange[] = [];
 
+  const expectDb = readExpectDbFlag(process.argv);
+  if (APPLY && !expectDb) {
+    console.error('repair-lead-managers-from-payload: --apply needs --expect-db <name>; refusing.');
+    process.exit(1);
+  }
   const { dbName } = await openRepairDb(repairDbGuard, {
     apply: APPLY,
     allowProd: ALLOW_PROD,
     toolName: 'repair-lead-managers-from-payload',
+    expectDb,
   });
 
-  const candidates = await pool.query(
-    `select id, slug, company_name, status, segment, bse_ipo_no, lead_managers, bse_payload_lead_manager_count
-       from ipos
-      where bse_payload_lead_manager_count is not null
-        and bse_payload_lead_manager_count > 0
-        and (lead_managers is null or jsonb_array_length(lead_managers) = 0)
-      order by company_name`
-  );
+  const candidateResult = await db.execute(sql`
+    select id, slug, company_name, status, segment, bse_ipo_no, lead_managers, bse_payload_lead_manager_count
+      from ipos
+     where bse_payload_lead_manager_count is not null
+       and bse_payload_lead_manager_count > 0
+       and (lead_managers is null or jsonb_array_length(lead_managers) = 0)
+     order by company_name`);
+  const candidates = { rows: ((candidateResult as { rows?: Record<string, unknown>[] }).rows ?? []) as Array<Record<string, any>> };
 
   console.log(`DB=${dbName}. ${candidates.rows.length} candidate row(s) (class: BSE payload lists lead managers not stored).`);
 
@@ -228,6 +227,7 @@ async function main() {
   let skippedNoIpoNo = 0;
   let skippedFetchFailed = 0;
   let skippedSanitizedEmpty = 0;
+  let failedWrites = 0;
 
   for (const row of candidates.rows) {
     if (row.bse_ipo_no === null || row.bse_ipo_no === undefined) {
@@ -269,25 +269,30 @@ async function main() {
       // scraper cycle's write always wins over this repair — no separate
       // pre-read needed here.
       const snap: { before?: Snapshot; after?: Snapshot } = {};
-      const { written: didWrite } = await recordDiscoveredLeadManagers(
-        getIpoRepository(dbName),
-        row.id as string,
-        rawNames,
-        'BSE',
-        snapshottingWriter(db as unknown as TransactionalIposWriter, row.id as string, snap)
-      );
-      if (didWrite) {
-        written++;
-        changes.push(...leadManagerLedgerEntries(row.id as string, snap.before!, snap.after!));
+      try {
+        const { written: didWrite } = await recordDiscoveredLeadManagers(
+          getIpoRepository(dbName),
+          row.id as string,
+          rawNames,
+          'BSE',
+          snapshottingWriter(db as unknown as TransactionalIposWriter, row.id as string, snap)
+        );
+        if (didWrite) {
+          written++;
+          changes.push(...leadManagerLedgerEntries(row.id as string, snap.before!, snap.after!));
+        } else console.log(`    (no-op: ${row.slug}.lead_managers was filled concurrently or held — write-once guard held)`);
+      } catch (error) {
+        // One failed write must not stop the run before the ledger of the rows already written (D W6).
+        failedWrites++;
+        console.log(`    WRITE FAILED for ${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
       }
-      else console.log(`    (no-op: ${row.slug}.lead_managers was filled concurrently — write-once guard held)`);
     }
   }
 
   console.log('-'.repeat(80));
   console.log(
     `Candidates: ${candidates.rows.length} | would-write/${APPLY ? 'written' : 'would-write'}: ${wouldWrite}${APPLY ? ` (${written} applied)` : ''} | ` +
-      `skipped no bse_ipo_no: ${skippedNoIpoNo} | skipped fetch failed: ${skippedFetchFailed} | skipped sanitized empty: ${skippedSanitizedEmpty}`
+      `skipped no bse_ipo_no: ${skippedNoIpoNo} | skipped fetch failed: ${skippedFetchFailed} | skipped sanitized empty: ${skippedSanitizedEmpty} | write failed: ${failedWrites}`
   );
 
   writeLedgerFile(LEDGER_PATH, {
@@ -309,8 +314,11 @@ async function main() {
     ledger,
   });
   console.log(`Ledger written: ${LEDGER_PATH}`);
+  if (failedWrites > 0) {
+    console.error(`${failedWrites} write(s) failed; exiting 1 (the ledger above lists the rows that were written).`);
+    process.exitCode = 1;
+  }
 
-  await pool.end();
   // Tier A review, round 2: close the real Redis connection (when one was
   // opened) so the process exits instead of hanging on an open socket.
   // `createNoopRedisClient()`'s object has no `disconnect` — this only ever
@@ -321,8 +329,11 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
-    console.error(error);
-    process.exit(1);
-  });
+  // The shared db pool keeps the event loop alive; exit explicitly once main() has finished.
+  main()
+    .then(() => process.exit(process.exitCode ?? 0))
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
+    });
 }
