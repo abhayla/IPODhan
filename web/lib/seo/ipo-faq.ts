@@ -24,7 +24,8 @@ export interface IpoFaqItem {
   answer: string;
 }
 
-const TERMINAL_STATUSES = new Set(['WITHDRAWN', 'DELISTED']);
+// No FAQ when the stored dates no longer describe a live issue: withdrawn, delisted, or postponed (dates stale).
+const NO_FAQ_STATUSES = new Set(['WITHDRAWN', 'DELISTED', 'POSTPONED']);
 
 function fmtDate(d: string): string {
   return new Date(d).toLocaleDateString('en-IN', {
@@ -40,14 +41,14 @@ function inr(n: number): string {
 }
 
 export function buildIpoFaq(ipo: IpoFaqInput): IpoFaqItem[] {
-  if (TERMINAL_STATUSES.has(ipo.status)) return [];
+  if (NO_FAQ_STATUSES.has((ipo.status || '').toUpperCase())) return [];
   const name = ipo.companyName;
   const items: IpoFaqItem[] = [];
 
   if (ipo.openDate && ipo.closeDate) {
     items.push({
       question: `What are the open and close dates of the ${name} IPO?`,
-      answer: `The ${name} IPO subscription window runs from ${fmtDate(ipo.openDate)} to ${fmtDate(ipo.closeDate)}.`,
+      answer: `The ${name} IPO subscription window is scheduled from ${fmtDate(ipo.openDate)} to ${fmtDate(ipo.closeDate)}. Dates can change until the exchange confirms them.`,
     });
   }
 
@@ -76,14 +77,14 @@ export function buildIpoFaq(ipo: IpoFaqInput): IpoFaqItem[] {
       : '';
     items.push({
       question: `What is the allotment date of the ${name} IPO?`,
-      answer: `The basis of allotment for the ${name} IPO is dated ${fmtDate(ipo.allotmentDate)}.${registrar}`,
+      answer: `The basis of allotment for the ${name} IPO is expected on ${fmtDate(ipo.allotmentDate)}; the date is tentative.${registrar}`,
     });
   }
 
   if (ipo.listingDate) {
     items.push({
       question: `What is the listing date of the ${name} IPO?`,
-      answer: `The ${name} IPO listing date is ${fmtDate(ipo.listingDate)}.`,
+      answer: `The ${name} IPO listing is expected on ${fmtDate(ipo.listingDate)}; the date is tentative.`,
     });
   }
 

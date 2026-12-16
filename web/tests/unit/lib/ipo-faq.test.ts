@@ -48,6 +48,17 @@ describe('buildIpoFaq', () => {
   it('is empty for withdrawn and delisted IPOs', () => {
     expect(buildIpoFaq({ ...full, status: 'WITHDRAWN' })).toEqual([]);
     expect(buildIpoFaq({ ...full, status: 'DELISTED' })).toEqual([]);
+    expect(buildIpoFaq({ ...full, status: 'withdrawn' })).toEqual([]);
+  });
+
+  it('is empty for a postponed IPO whose stored dates are stale', () => {
+    expect(buildIpoFaq({ ...full, status: 'POSTPONED' })).toEqual([]);
+  });
+
+  it('words allotment and listing dates as tentative', () => {
+    const a = buildIpoFaq(full);
+    expect(a.find((i) => i.question.includes('allotment date'))!.answer).toContain('tentative');
+    expect(a.find((i) => i.question.includes('listing date'))!.answer).toContain('tentative');
   });
 
   it('never uses advice or GMP wording', () => {
