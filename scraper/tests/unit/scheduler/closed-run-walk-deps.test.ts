@@ -35,6 +35,6 @@ describe('createRunScopedWalkDeps (E-closed-walk-cost)', () => {
     const src = readFileSync(new URL('../../../src/index.ts', import.meta.url), 'utf8');
     const direct = src.split('\n').filter((l) => /buildClosedIpoWalkDeps\(\)/.test(l) && !l.trim().startsWith('function buildClosedIpoWalkDeps'));
     expect(direct).toEqual([]);
-    expect(src).toMatch(/createRunScopedWalkDeps\(buildClosedIpoWalkDeps\)/);
+    expect(src).toMatch(/closedRunWalkDeps = createRunScopedWalkDeps\(buildClosedIpoWalkDeps\)/);
   });
 });

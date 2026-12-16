@@ -2654,7 +2654,7 @@ async function runClosedIpoAnswersRoundLive(ipoId: string) {
 }
 
 async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceResult> {
-  const resourceStartedAt = Date.now();
+  const resourceStartedAt = Date.now(); // app-clock-ok: duration for the resourceMs log field only, never stored
   const redis = getRedisClient();
   const fieldPlanRepository = new IpoFieldPlanRepository(db, redis);
   const overrides = createFieldSourceOverridesReader(new FieldSourceOverridesRepository({ db: db }));
@@ -2714,7 +2714,7 @@ async function resourceClosedIpoLive(ipoId: string): Promise<ClosedIpoResourceRe
     },
   });
 
-  logger.info({ ipoId, ...result, walkMs: Date.now() - resourceStartedAt }, 'closed-IPO job: plan-then-walk complete for one IPO');
+  logger.info({ ipoId, ...result, resourceMs: Date.now() - resourceStartedAt }, 'closed-IPO job: plan-then-walk complete for one IPO');
   return result;
 }
 
