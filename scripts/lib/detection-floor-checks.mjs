@@ -245,6 +245,55 @@ export function summariseIssueSizeConsistency(rows) {
   return { status, examined, skipped, total, violations, detail };
 }
 
+// ---- (c): fresh issue + offer for sale = issue size (c_fresh_ofs_reconciliation, F-51) ----------------
+// Independent of Chittorgarh report 82: it reads only the three stored values, so a fix that writes the
+// fresh/OFS pair from report 82 (OD-180) cannot make this check agree with itself.
+export const FRESH_OFS_TOLERANCE = 0.005;
+
+/**
+ * One row: 'violation' | 'ok' | 'unchecked'. Unchecked carries its reason, never silently a pass:
+ * stored_null (issue size or a leg is blank), stored_zero (issue size is 0 or both legs are 0).
+ * @param {{ issueSize?: number|string|null, freshIssue?: number|string|null, ofsIssue?: number|string|null }} row
+ */
+export function freshOfsReconciliationState(row) {
+  const size = toNumber(row.issueSize);
+  const fresh = toNumber(row.freshIssue);
+  const ofs = toNumber(row.ofsIssue);
+  if (size === null || fresh === null || ofs === null) return { state: 'unchecked', reason: 'stored_null' };
+  if (size <= 0 || (fresh === 0 && ofs === 0)) return { state: 'unchecked', reason: 'stored_zero' };
+  const gap = Math.abs(fresh + ofs - size) / size;
+  if (gap > FRESH_OFS_TOLERANCE) {
+    return { state: 'violation', reason: `fresh ${fresh} + OFS ${ofs} = ${fresh + ofs}, issue size ${size} (off by ${(gap * 100).toFixed(2)}%, limit ${FRESH_OFS_TOLERANCE * 100}%)` };
+  }
+  return { state: 'ok', reason: '' };
+}
+
+/**
+ * Population verdict with coverage. Nothing examined is UNVERIFIABLE, never PASS. Unchecked rows are listed
+ * by reason with their slugs (a bare count is not a reading, signal-ownership R1).
+ * @param {Array<{ slug?: string, companyName?: string, issueSize?: unknown, freshIssue?: unknown, ofsIssue?: unknown }>} rows
+ */
+export function summariseFreshOfsReconciliation(rows) {
+  const violations = [];
+  const unchecked = { stored_null: [], stored_zero: [] };
+  let examined = 0;
+  for (const row of rows) {
+    const v = freshOfsReconciliationState(row);
+    if (v.state === 'unchecked') { unchecked[v.reason].push(row.slug ?? row.companyName ?? '?'); continue; }
+    examined++;
+    if (v.state === 'violation') violations.push({ row, message: v.reason });
+  }
+  const total = rows.length;
+  const status = examined === 0 ? 'UNVERIFIABLE' : violations.length === 0 ? 'PASS' : 'FAIL';
+  const skipped = total - examined;
+  const names = (list) => list.slice(0, 8).join(', ') + (list.length > 8 ? `, +${list.length - 8} more` : '');
+  const coverage = `examined ${examined} of ${total} row(s); unchecked ${skipped}: stored_null ${unchecked.stored_null.length}`
+    + (unchecked.stored_null.length ? ` [${names(unchecked.stored_null)}]` : '')
+    + `, stored_zero ${unchecked.stored_zero.length}` + (unchecked.stored_zero.length ? ` [${names(unchecked.stored_zero)}]` : '');
+  const detail = examined === 0 ? `${coverage} - nothing could be checked, so this is NOT a pass` : `${violations.length} violation(s); ${coverage}`;
+  return { status, examined, skipped, total, violations, unchecked, detail };
+}
+
 // ---- (d): lot x band SEBI window + corporate-action shape ------------------
 
 export function checkLotBandSebiWindow(row) {

@@ -30,7 +30,9 @@ import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
+import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
+import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
@@ -53,6 +55,7 @@ import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
+import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
@@ -629,6 +632,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <FactRibbon cells={ribbonCells} />
             <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
 
+            <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+
             {/* 2a. IPO Details Table */}
             <section id="details" className="scroll-mt-28">
             {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="details" label="Edit details" /></div>}
@@ -728,6 +733,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
             </section>
+
+            <AllotmentChanceCard
+              status={ipo.status}
+              segment={ipo.segment ?? null}
+              upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
+              closeDate={ipo.closeDate ?? null}
+              retailSubscription={latestSubscription?.retailSubscription ?? null}
+              snapshotAt={latestSubscription?.timestamp ?? null}
+            />
 
             {/* 12. IPO Objectives Section */}
             {hasObjectives && (
@@ -882,6 +896,23 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 brlmTrackRecords={brlmTrackRecordRows}
               />
             )}
+
+            {/* Per-IPO FAQ: answers only from fields we hold; blank fields are left out */}
+            <IpoFaq
+              ipo={{
+                companyName: ipo.companyName,
+                status: ipo.status,
+                openDate: ipo.openDate,
+                closeDate: ipo.closeDate,
+                allotmentDate: ipo.allotmentDate,
+                listingDate: ipo.listingDate,
+                priceRangeMin: ipo.priceRangeMin,
+                priceRangeMax: ipo.priceRangeMax,
+                lotSize: ipo.lotSize,
+                registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
+                upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
+              }}
+            />
 
             {/* 19. Company Contact Section */}
             <CompanyContactSection

@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 
 /**
  * Whether the current browser has an admin session, checked client-side against the
- * admin-only `/api/admin/auth/me` route (spec §9.2 item 14, OD-110). Used on pages that
+ * public `/api/session/admin` route (spec §9.2 item 14, OD-110). It answers 200 with `success: false` to a
+ * visitor; the admin route answers 401, which is a failed request on every public page (A32). Used on pages that
  * must stay statically cacheable for readers (ISR list/calendar/tracker/prospectus pages) —
  * reading the admin cookie server-side on those pages would force them dynamic for every
  * visitor. A reader gets `isAdmin: false` immediately with no extra network cost beyond
@@ -18,7 +19,7 @@ export function useAdminSession(): { isAdmin: boolean; loading: boolean } {
   useEffect(() => {
     let cancelled = false;
 
-    fetch('/api/admin/auth/me', { credentials: 'same-origin' })
+    fetch('/api/session/admin', { credentials: 'same-origin', cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
         if (!cancelled) {

@@ -46,7 +46,7 @@ describe('SMEIPOCalendarGrid — admin session call count', () => {
     vi.restoreAllMocks();
   });
 
-  it('fetches /api/admin/auth/me exactly once for a grid rendering 30 events', () => {
+  it('fetches /api/session/admin exactly once for a grid rendering 30 events', () => {
     // 30 events spread across 6 days (5 events/day) — well over one page's worth of rows.
     const calendarDays: CalendarDay[] = Array.from({ length: 6 }, (_, i) => buildDayWithEvents(i + 1, 5));
 
@@ -56,7 +56,7 @@ describe('SMEIPOCalendarGrid — admin session call count', () => {
 
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     const adminMeCalls = fetchMock.mock.calls.filter(
-      (call) => call[0] === '/api/admin/auth/me'
+      (call) => call[0] === '/api/session/admin'
     );
     expect(adminMeCalls).toHaveLength(1);
   });

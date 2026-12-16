@@ -5,6 +5,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { discoverStaticRoutes } from '@/lib/seo/route-discovery';
 import * as schema from '@ipodhan/shared/db/schema';
 import { CacheTTL } from '@/lib/cache/cache-keys';
+import { GUIDES } from '@/lib/guides/guides-registry';
 
 // F2 (T-302C checker finding): this route has no `revalidate`, so Next.js
 // generates it ONCE at build time and serves that snapshot from cache
@@ -118,5 +119,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  return [...staticPages, ...ipoPages];
+  // Guide pages are dynamic routes, so the filesystem walk above cannot see them.
+  const guidePages: MetadataRoute.Sitemap = GUIDES.map((guide) => ({
+    url: `${baseUrl}/guides/${guide.slug}`,
+    lastModified: new Date(`${guide.reviewed}T00:00:00+05:30`),
+    changeFrequency: 'monthly' as const,
+    priority: 0.7,
+  }));
+
+  return [...staticPages, ...guidePages, ...ipoPages];
 }
