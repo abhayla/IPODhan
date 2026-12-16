@@ -30,6 +30,7 @@ import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
+import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
@@ -612,6 +613,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
             <FactRibbon cells={ribbonCells} />
             <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+
+            <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
 
             {/* 2a. IPO Details Table */}
             <section id="details" className="scroll-mt-28">

@@ -1,0 +1,74 @@
+'use client';
+
+import Link from 'next/link';
+import { X } from 'lucide-react';
+import { useWatchlist } from '@/lib/watchlist/use-watchlist';
+
+export interface WatchlistCandidate {
+  slug: string;
+  companyName: string;
+  status: string;
+  openDate: string | null;
+  closeDate: string | null;
+  listingDate: string | null;
+  totalSubscription: number | null;
+}
+
+const STATUS_LABEL: Record<string, string> = { UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' };
+
+function short(d: string | null): string | null {
+  return d
+    ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
+    : null;
+}
+
+/** The line a card shows under the name: only stored values, nothing when a date is blank. */
+export function cardDetail(c: WatchlistCandidate): string | null {
+  if (c.status === 'LISTED') {
+    const l = short(c.listingDate);
+    return l ? `Listed ${l}` : null;
+  }
+  const o = short(c.openDate);
+  const cl = short(c.closeDate);
+  const window = o && cl ? `${o} to ${cl}` : null;
+  const sub = c.status === 'OPEN' && c.totalSubscription != null ? `${Number(c.totalSubscription).toFixed(2)}x subscribed` : null;
+  return [window, sub].filter(Boolean).join(' · ') || null;
+}
+
+/** "My IPOs": the saved IPOs that the home page currently lists. Renders nothing when there are none. */
+export function MyIposStrip({ candidates }: { candidates: WatchlistCandidate[] }) {
+  const { slugs, toggle } = useWatchlist();
+  const bySlug = new Map(candidates.map((c) => [c.slug, c]));
+  const saved = slugs.map((s) => bySlug.get(s)).filter((c): c is WatchlistCandidate => Boolean(c));
+  if (saved.length === 0) return null;
+
+  return (
+    <section aria-labelledby="my-ipos-heading" className="mb-4" data-testid="my-ipos">
+      <h2 id="my-ipos-heading" className="mb-2 text-lg font-semibold text-foreground">
+        My IPOs
+      </h2>
+      <ul className="flex gap-3 overflow-x-auto pb-1">
+        {saved.map((c) => {
+          const detail = cardDetail(c);
+          return (
+            <li key={c.slug} className="flex min-w-[220px] max-w-[260px] shrink-0 items-start rounded-lg border bg-card">
+              <Link href={`/ipos/${c.slug}`} className="min-h-[44px] flex-1 p-3">
+                <span className="block text-sm font-medium">{c.companyName}</span>
+                <span className="block text-xs text-muted-foreground">{STATUS_LABEL[c.status] ?? c.status}</span>
+                {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+              </Link>
+              <button
+                type="button"
+                onClick={() => toggle(c.slug)}
+                aria-label={`Remove ${c.companyName} from My IPOs`}
+                className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
