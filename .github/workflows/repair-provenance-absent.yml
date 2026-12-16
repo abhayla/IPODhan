@@ -61,6 +61,8 @@ jobs:
           RELEASE="$(readlink -f "$LINK")"
           [ -f "$RELEASE/scraper/scripts/repair-provenance-for-absent-values.ts" ] \
             || { echo "REFUSED: served release has no repair-provenance-for-absent-values.ts (deploy it to this slot first)"; exit 1; }
+          grep -q "fs.source <> 'ADMIN'" "$RELEASE/scraper/scripts/repair-provenance-for-absent-values.ts" \
+            || { echo "REFUSED: the served release carries a tool that would delete ADMIN holds (OD-121); deploy a release with the ADMIN exclusion first"; exit 1; }
           grep -q "openRepairDb" "$RELEASE/scraper/scripts/repair-provenance-for-absent-values.ts" \
             || { echo "REFUSED: the served release carries the old tool (no --expect-db, discrete DB params); deploy a release with this tool first"; exit 1; }
           ENV_FILE="$RELEASE/web/.env.local"
