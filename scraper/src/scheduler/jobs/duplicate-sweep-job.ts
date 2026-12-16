@@ -18,8 +18,8 @@
  * A discovered cluster is merged through `IPORepository.mergeDuplicateInto`.
  */
 import { db } from '@ipodhan/shared/db';
-import { ipos } from '@ipodhan/shared/db/schema';
-import { sql } from 'drizzle-orm';
+import { ipos, fieldSources } from '@ipodhan/shared/db/schema';
+import { and, eq, sql } from 'drizzle-orm';
 import logger from '../../utils/logger.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { IPORepository, getRedisClient } from '@ipodhan/shared';
@@ -27,6 +27,8 @@ import { scraperWriteBlocked, scraperWriteBlockColumns } from '@ipodhan/shared/s
 import { notifyOwner } from '../../services/owner-notify.js';
 import { loadPlanManifest } from '../../config/field-manifest-loader.js';
 import { planIdentityTwins, type TwinRow } from '../../services/identity-twin-plan.js';
+import { planTypoTwins, type TypoTwinRow } from '../../services/typo-twin-plan.js';
+import { typoTwinFieldHold } from '../../services/typo-twin-hold.js';
 import { applyTwinPairs, type TwinApplyOutcome, type TwinMergeRepo } from '../../services/identity-twin-apply.js';
 import {
   buildDuplicateKeyGroups,
@@ -52,6 +54,10 @@ export interface DuplicateSweepResult {
   twinPairs: { keep: string; drop: string; verdict: string; reason: string }[];
   twinOutcomes: TwinApplyOutcome[];
   twinDigest: string;
+  /** E-typo-twin (OD-233): typo twins (misspelt name, no shared CIN or ISIN). Every pair is named. */
+  typoTwinPairs: { keep: string; drop: string; verdict: string; reason: string }[];
+  typoTwinOutcomes: TwinApplyOutcome[];
+  typoTwinDigest: string;
 }
 
 async function realChildValue(ipoId: string): Promise<number> {
@@ -100,7 +106,7 @@ async function readChildCounts(ids: string[]): Promise<Map<string, number> | nul
  * this job's plan should route through) — never a raw `DELETE FROM ipos`.
  */
 export async function runDuplicateSweepJob(
-  opts: { dryRun?: boolean; applyTwins?: boolean; twinRepo?: TwinMergeRepo } = {}
+  opts: { dryRun?: boolean; applyTwins?: boolean; applyTypoTwins?: boolean; twinRepo?: TwinMergeRepo } = {}
 ): Promise<DuplicateSweepResult> {
   if (opts.dryRun === false) {
     throw new Error(
@@ -172,6 +178,11 @@ export async function runDuplicateSweepJob(
       issueSize: ipos.issueSize,
       lotSize: ipos.lotSize,
       priceRangeMax: ipos.priceRangeMax,
+      priceRangeMin: ipos.priceRangeMin,
+      symbol: ipos.symbol,
+      bseScripCode: ipos.bseScripCode,
+      closeDate: ipos.closeDate,
+      listingDate: ipos.listingDate,
       registrar: ipos.registrar,
       ...scraperWriteBlockColumns(ipos),
       createdAt: ipos.createdAt,
@@ -198,14 +209,51 @@ export async function runDuplicateSweepJob(
     }
   }
 
+  // E-typo-twin (OD-233): the plan is logged by name every sweep; only MERGE verdicts are applied, only when the flag
+  // is on, and only pairs the identity-twin step did not already merge this cycle (their rows are gone).
+  const merged = new Set(twinOutcomes.filter((o) => o.result === 'MERGED').flatMap((o) => [o.keepSlug, o.dropSlug]));
+  const typoRows = (twinRows as unknown as TypoTwinRow[]).filter((r) => !merged.has(r.slug));
+  const typoPlan = planTypoTwins(typoRows, twinChildren);
+  for (const p of typoPlan.pairs) {
+    logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[typo-twins] plan');
+  }
+  let typoTwinOutcomes: TwinApplyOutcome[] = [];
+  if (opts.applyTypoTwins === true) {
+    const repo: TwinMergeRepo = opts.twinRepo ?? (new IPORepository(db, getRedisClient()) as unknown as TwinMergeRepo);
+    typoTwinOutcomes = await applyTwinPairs(typoPlan.pairs, {
+      repo,
+      notify: (title, body) => notifyOwner('info', title, { body, type: 'ipo-merge', dedupeKey: title }),
+      mergedBy: 'duplicate-sweep-typo-twin',
+      allowProd: true,
+      planManifest: loadPlanManifest(),
+      isRelaunchDocumentField: (await import('../../services/relaunch-clear.js')).isRelaunchDocumentField,
+      mergeOpts: { typoTwin: true },
+      mergedNote: (p) => `Typo twin (${p.key}): the row with the exchange identity survives and its dates stand (OD-233).`,
+      holdCheck: async (dry, p) => {
+        const plan = dry as { keep?: Record<string, unknown>; drop?: Record<string, unknown> } | null;
+        const rows = await db
+          .select({ fieldName: fieldSources.fieldName })
+          .from(fieldSources)
+          .where(and(eq(fieldSources.ipoId, p.keepId), eq(fieldSources.tableName, 'ipos')));
+        return typoTwinFieldHold(plan?.keep, plan?.drop, new Set(rows.map((r) => r.fieldName)));
+      },
+    });
+    for (const o of typoTwinOutcomes) {
+      logger.info({ keep: o.keepSlug, drop: o.dropSlug, result: o.result, detail: o.detail }, '[typo-twins] outcome');
+    }
+  }
+
   const result: DuplicateSweepResult = {
     totalIpos: all.length,
     clusters: clusters.size,
     dupClusters,
-    applied: twinOutcomes.some((o) => o.result === 'MERGED'),
+    applied: [...twinOutcomes, ...typoTwinOutcomes].some((o) => o.result === 'MERGED'),
     twinPairs: twinPlan.pairs.map((p) => ({ keep: p.keepSlug, drop: p.dropSlug, verdict: p.verdict, reason: p.reason })),
     twinOutcomes,
     twinDigest: twinPlan.digest,
+    typoTwinPairs: typoPlan.pairs.map((p) => ({ keep: p.keepSlug, drop: p.dropSlug, verdict: p.verdict, reason: p.reason })),
+    typoTwinOutcomes,
+    typoTwinDigest: typoPlan.digest,
   };
   logger.info(
     { totalIpos: result.totalIpos, dupClusterCount: dupClusters.length, dryRun: true },

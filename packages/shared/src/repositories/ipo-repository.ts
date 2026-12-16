@@ -2128,6 +2128,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
        * recorded source on the dropped row is left blank instead of being stamped ADMIN, confidence 100.
        */
       skipUnsourcedCarry?: boolean;
+      /** OD-233: the pair is a typo twin; see EligibilityInput.typoTwin. Set only by the typo-twin sweep. */
+      typoTwin?: boolean;
       /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
        * fills segment, offering_type or listing_exchanges. Missing on such a merge -> the merge is
@@ -2190,6 +2192,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       keepCompanyName: keep.companyName,
       dropCompanyName: drop.companyName,
       forceDifferentName: opts.forceDifferentName ?? false,
+      typoTwin: opts.typoTwin === true,
       identifiers: DISAGREEING_IDENTIFIER_COLUMNS.map((col) => {
         const jsKey = columnToCamelCase(col) as keyof typeof keep;
         return { column: col, keepValue: keep[jsKey], dropValue: drop[jsKey] };

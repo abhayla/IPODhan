@@ -332,6 +332,15 @@ export const FEATURE_FLAGS = {
   ENABLE_IDENTITY_TWIN_MERGE: slotAwareFlagDefault('ENABLE_IDENTITY_TWIN_MERGE'),
 
   /**
+   * E-typo-twin (OD-233): the daily duplicate sweep merges two rows that are one IPO under a misspelt name
+   * (no shared CIN or ISIN) when the typo-twin plan says MERGE: the row with an exchange identity survives and
+   * its dates stand. Goes through mergeDuplicateInto (logged, reversible) and posts to the Notifier.
+   * Slot-aware default: ON for staging when unset, OFF for production until the owner sets
+   * ENABLE_TYPO_TWIN_MERGE=true on the server after its staging proof; a named line of the release brief.
+   */
+  ENABLE_TYPO_TWIN_MERGE: slotAwareFlagDefault('ENABLE_TYPO_TWIN_MERGE'),
+
+  /**
    * Enable the "due-step" cycle (S-02 §5): replaces the flat "run every
    * source every 30 minutes regardless of IPO status or time of day" shape
    * of `--source=all` with a schedule-aware cycle — NSE/BSE discovery only at

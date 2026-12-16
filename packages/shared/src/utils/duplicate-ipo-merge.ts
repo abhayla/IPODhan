@@ -438,7 +438,18 @@ export interface EligibilityInput {
   dropCloseDate?: unknown;
   keepListingDate?: unknown;
   dropListingDate?: unknown;
+  /**
+   * OD-233 (E-typo-twin): the pair is one IPO under a misspelt name (the typo-twin plan named it, the
+   * survivor holds the exchange identity). The name-fold refusal is waived (the plan already required 0.9
+   * similarity within 3 edits) and an open or close date gap of at most TYPO_TWIN_MAX_DATE_GAP_DAYS (one day, OD-233) is not a
+   * refusal (the survivor's exchange dates stand). Offering type, listing date, every identifier and the
+   * issue-size rule of the caller (a field that disagrees without recorded provenance holds the pair) stay.
+   */
+  typoTwin?: boolean;
 }
+
+/** OD-233: the widest open or close date gap a typo twin may have: one day. Dates more than one day apart are NOT_TWINS. The name-fold waiver trusts its one caller (planTypoTwins: 0.9 similarity within 3 edits). */
+export const TYPO_TWIN_MAX_DATE_GAP_DAYS = 1;
 
 /** OD-86's four conditions, measured by the caller from both rows and their source keys. */
 export interface RelaunchEvidence {
@@ -554,7 +565,9 @@ export function checkMergeEligibility(input: EligibilityInput): EligibilityResul
           `OD-35's ${RELAUNCH_MAX_OPEN_DATE_GAP_DAYS}-day window, so not one offering even as an OD-86 relaunch`,
       };
     }
-    if (spread > 0 && !relaunchException(input.relaunch)) {
+    if (input.typoTwin === true && spread <= TYPO_TWIN_MAX_DATE_GAP_DAYS) {
+      // OD-233: the survivor's exchange-stated open date stands; a gap this small is a source difference.
+    } else if (spread > 0 && !relaunchException(input.relaunch)) {
       return {
         eligible: false,
         reason:
@@ -573,6 +586,7 @@ export function checkMergeEligibility(input: EligibilityInput): EligibilityResul
     ] as const) {
       const k = isoDay(keepValue);
       const d = isoDay(dropValue);
+      if (input.typoTwin === true && column === 'close_date' && k !== null && d !== null && daysBetween(k, d) <= TYPO_TWIN_MAX_DATE_GAP_DAYS) continue;
       if (k !== null && d !== null && k !== d) {
         return {
           eligible: false,
@@ -583,7 +597,7 @@ export function checkMergeEligibility(input: EligibilityInput): EligibilityResul
       }
     }
   }
-  if (!input.forceDifferentName && foldCompanyName(input.keepCompanyName) !== foldCompanyName(input.dropCompanyName)) {
+  if (!input.forceDifferentName && input.typoTwin !== true && foldCompanyName(input.keepCompanyName) !== foldCompanyName(input.dropCompanyName)) {
     return {
       eligible: false,
       reason:
@@ -600,7 +614,7 @@ export function checkMergeEligibility(input: EligibilityInput): EligibilityResul
       };
     }
   }
-  if (!input.issueSizeCorrectionAcknowledged) {
+  if (!input.issueSizeCorrectionAcknowledged && input.typoTwin !== true) {
     const keepSize = numericOrAbsent(input.keepIssueSize);
     const dropSize = numericOrAbsent(input.dropIssueSize);
     if (keepSize !== null && dropSize !== null) {
