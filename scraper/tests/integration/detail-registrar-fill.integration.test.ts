@@ -18,6 +18,7 @@ const FIXTURES: Record<string, Fx> = {
   'a17-shared-b': ['959005', 'LISTED', null],
   'a17-none-printed': ['959006', 'LISTED', null],
   'a17-other-source': ['959007', 'LISTED', null],
+  'a17-admin-cleared': ['959008', 'LISTED', null],
 };
 const pageFor = (id: string) => (id === '959006'
   ? '<html>nothing</html>'
@@ -41,6 +42,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
         VALUES (${slug}, ${slug}, ${status}::ipo_status, 'IPO', ${registrar}, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`})`);
     }
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'registrar', 'BSE'::scraper_source, 90 FROM ipos WHERE slug = 'a17-other-source'`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'registrar', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'a17-admin-cleared'`);
   });
   afterAll(async () => { await cleanup(); await q(sql`DELETE FROM ipos WHERE slug LIKE 'lot17-%'`); await cleanupTestDb(); });
 
@@ -70,15 +72,25 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(now['a17-shared-a']).toBeNull();
     expect(now['a17-shared-b']).toBeNull();
     expect(now['a17-none-printed']).toBeNull();
-    expect(now['a17-other-source']).toBeNull();
-    expect(r.writtenSlugs.sort()).toEqual(['a17-blank-closed', 'a17-blank-listed']);
-    expect(r.counts).toMatchObject({ 'registrar:FILL': 2, 'registrar:DUPLICATE_PAGE_ID': 2, 'registrar:PAGE_NO_REGISTRAR': 1, 'registrar:KEEP_OTHER_SOURCE': 1 });
+    // OD-223: a value-less BSE provenance row on a blank owns nothing, so it fills; an ADMIN row keeps its blank.
+    expect(now['a17-other-source']).toBe('Kfin Technologies Ltd.');
+    expect(now['a17-admin-cleared']).toBeNull();
+    expect(r.writtenSlugs.sort()).toEqual(['a17-blank-closed', 'a17-blank-listed', 'a17-other-source']);
+    expect(r.counts).toMatchObject({ 'registrar:FILL': 3, 'registrar:DUPLICATE_PAGE_ID': 2, 'registrar:PAGE_NO_REGISTRAR': 1, 'registrar:KEEP_OTHER_SOURCE': 1 });
     expect(Object.keys(r.counts).some((k) => k.startsWith('lotSize:'))).toBe(false);
     // the stored, upcoming and shared-page rows were never read
-    expect(fetched.some((u) => u.includes('959003') || u.includes('959004') || u.includes('959005') || u.includes('959007'))).toBe(false);
+    expect(fetched.some((u) => u.includes('959003') || u.includes('959004') || u.includes('959005') || u.includes('959008'))).toBe(false);
+    expect(fetched.some((u) => u.includes('959007'))).toBe(true);
     const prov = await q(sql`SELECT f.source::text AS source, f.data_lineage->>'tool' AS tool FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
       WHERE i.slug = 'a17-blank-listed' AND f.table_name = 'ipos' AND f.field_name = 'registrar'`);
     expect(prov).toEqual([{ source: 'CHITTORGARH', tool: 'detail-registrar-fill' }]);
+    // The fill replaced the BSE row: source CHITTORGARH, confidence 60, lineage tool and od.
+    const over = await q(sql`SELECT f.source::text AS source, f.confidence AS confidence, f.data_lineage->>'tool' AS tool, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
+      WHERE i.slug = 'a17-other-source' AND f.table_name = 'ipos' AND f.field_name = 'registrar'`);
+    expect(over).toEqual([{ source: 'CHITTORGARH', confidence: 60, tool: 'detail-registrar-fill', od: 'OD-187' }]);
+    const admin = await q(sql`SELECT f.source::text AS source FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
+      WHERE i.slug = 'a17-admin-cleared' AND f.table_name = 'ipos' AND f.field_name = 'registrar'`);
+    expect(admin).toEqual([{ source: 'ADMIN' }]);
   });
 
   it('a second run changes nothing', async () => {
@@ -112,6 +124,8 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     'lot17-doc': ['959106', 'LISTED', 'SME', 1500, null],
     'lot17-nolot': ['959107', 'LISTED', 'SME', 1500, null],
     'lot17-held': ['959108', 'LISTED', 'SME', 1500, null],
+    'lot17-prov': ['959111', 'LISTED', 'SME', 1500, null],       // blank lot with an NSE provenance row and no value: fills (OD-223)
+    'lot17-admin': ['959112', 'LISTED', 'SME', 1500, null],      // blank lot an admin cleared: kept
     'lot17-main': ['959109', 'LISTED', 'MAINBOARD', 140, null],  // mainboard: never read, never filled
     'lot17-noseg': ['959110', 'LISTED', null, 140, null],        // no segment: never read, never filled
   };
@@ -136,6 +150,8 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     await q(sql`INSERT INTO documents (ipo_id, type, title, url, is_active) SELECT id, 'PRICE_BAND_AD', 'lot17 doc', 'https://example.test/lot17-doc.pdf', true FROM ipos WHERE slug = 'lot17-doc'`);
     await q(sql`INSERT INTO document_field_receipts (document_id, table_name, field_name, value, source_text)
       SELECT d.id, 'ipos', 'lot_size', '90', 'TEXT' FROM documents d JOIN ipos i ON i.id = d.ipo_id WHERE i.slug = 'lot17-doc'`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', 'NSE'::scraper_source, 90 FROM ipos WHERE slug = 'lot17-prov'`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'lot17-admin'`);
     await q(sql`UPDATE ipos SET scraper_locked = true WHERE slug = 'lot17-held'`);
   });
 
@@ -157,9 +173,14 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(now['lot17-noband']).toBeNull();
     expect(now['lot17-nolot']).toBeNull();
     expect(now['lot17-held']).toBeNull();
+    expect(now['lot17-prov']).toBe(94); // OD-223: the value-less NSE row owned nothing
+    expect(now['lot17-admin']).toBeNull();
     expect(now['lot17-doc']).toBeNull();
     expect(r.counts['lotSize:NO_BAND']).toBeGreaterThanOrEqual(1);
-    expect(r.counts).toMatchObject({ 'lotSize:FILL': 2, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
+    expect(r.counts).toMatchObject({ 'lotSize:FILL': 3, 'lotSize:KEEP_OTHER_SOURCE': 1, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:PAGE_NO_LOT': 1, 'lotSize:KEEP_HELD': 1, 'lotSize:KEEP_DOCUMENT': 1 });
+    const provOverNse = await q(sql`SELECT f.source::text AS source, f.confidence AS confidence, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
+      WHERE i.slug = 'lot17-prov' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
+    expect(provOverNse).toEqual([{ source: 'CHITTORGARH', confidence: 60, od: 'OD-201' }]);
     const prov = await q(sql`SELECT f.source::text AS source, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
       WHERE i.slug = 'lot17-sme2' AND f.table_name = 'ipos' AND f.field_name = 'lotSize'`);
     expect(prov).toEqual([{ source: 'CHITTORGARH', od: 'OD-201' }]);
