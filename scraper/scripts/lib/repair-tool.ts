@@ -257,6 +257,21 @@ export function decideProdWriteRefusal(input: {
 /** Hosts that mean "this box's own Redis" — never a remote slot's (#1070). */
 const LOCAL_REDIS_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
 
+/** Where the deploy puts every served release (current, current-staging, releases/*). */
+const SERVING_BOX_ROOT = '/var/www/ipodhan/';
+
+/**
+ * True when this process runs from a release directory ON the serving VPS
+ * (the self-hosted repair workflows `cd "$RELEASE/scraper"`). There, the
+ * loopback Redis IS the shared slot Redis (E-repair-cache-1070): the #1070
+ * guard assumed loopback always means a laptop and so blocked every prod
+ * repair's invalidation. A laptop checkout is never under /var/www/ipodhan/.
+ */
+export function isRunningOnServingBox(input: { cwd?: string } = {}): boolean {
+  const cwd = input.cwd ?? process.cwd();
+  return cwd.startsWith(SERVING_BOX_ROOT) && cwd.length > SERVING_BOX_ROOT.length;
+}
+
 /**
  * The Redis host a repair tool's cache invalidation would actually connect
  * to, resolved from the SAME env vars the shared Redis client factory reads
@@ -301,9 +316,12 @@ export function repairToolRedisSlot(dbName: string): { slot: 'prod' | 'staging' 
 export function decideCacheInvalidationBlock(input: {
   dbName: string;
   redisHost: string | null;
+  onServingBox?: boolean;
 }): { block: boolean; reason?: string } {
   const isLocalTestDb = (input.dbName ?? '').toLowerCase() === LOCAL_TEST_DATABASE_NAME;
   if (isLocalTestDb) return { block: false };
+  // Unset is NOT allowed on the box: the factory would fall back to db 0 (prod's db) for a staging run.
+  if (input.onServingBox && input.redisHost && LOCAL_REDIS_HOSTS.has(input.redisHost)) return { block: false };
   if (input.redisHost && !LOCAL_REDIS_HOSTS.has(input.redisHost)) return { block: false };
   return {
     block: true,
@@ -355,7 +373,7 @@ export function guardCacheInvalidation(input: {
     input.redisHost !== undefined
       ? input.redisHost
       : resolveRedisTargetHost({ redisUrl: process.env.REDIS_URL, redisHost: process.env.REDIS_HOST });
-  const decision = decideCacheInvalidationBlock({ dbName: input.dbName, redisHost });
+  const decision = decideCacheInvalidationBlock({ dbName: input.dbName, redisHost, onServingBox: isRunningOnServingBox() });
   if (decision.block) {
     log(
       formatCacheInvalidationBlockNotice({
