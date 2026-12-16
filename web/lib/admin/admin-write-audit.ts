@@ -5,7 +5,6 @@
  * conflict auto-resolve) records the admin's name AND account id here, taken from withAdminAuth's
  * context, never from a request header.
  */
-import { clientIpOrNull } from '@/lib/security/client-ip';
 import type { NextRequest } from 'next/server';
 import type { AdminAuthContext } from '@/lib/middleware/admin-auth';
 import { logAudit, type AuditLogEntry } from '@/lib/services/audit-log-service';
@@ -38,7 +37,7 @@ export function adminWriteAuditEntry(
     oldValue: args.oldValue,
     newValue: args.newValue,
     details: { ...args.details, action: args.action, adminId: adminContext.adminId, entryPoint: args.entryPoint },
-    ipAddress: clientIpOrNull(request.headers) ?? undefined,
+    ipAddress: request.headers.get('cf-connecting-ip') ?? request.headers.get('x-real-ip') ?? undefined,
     userAgent: request.headers.get('user-agent') ?? undefined,
     success: args.success ?? true,
   };

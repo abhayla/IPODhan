@@ -16,7 +16,6 @@ import { getDb } from '@/lib/db';
 import { auditLogs } from '@ipodhan/shared/db/schema';
 import { desc, and, eq, gte, lte, sql, or } from 'drizzle-orm';
 import { NextRequest } from 'next/server';
-import { clientIpOrNull } from '@/lib/security/client-ip';
 
 // ==================== TYPES ====================
 
@@ -374,7 +373,20 @@ function escapeCSV(value: string | null | undefined): string {
  * Extract client IP from request (handles proxies)
  */
 export function getClientIP(request: NextRequest): string | undefined {
-  return clientIpOrNull(request.headers) ?? undefined;
+  // Try X-Forwarded-For first (for proxies/load balancers)
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0].trim();
+  }
+
+  // Try X-Real-IP
+  const realIP = request.headers.get('x-real-ip');
+  if (realIP) {
+    return realIP;
+  }
+
+  // Fallback to direct connection (may not be available in Next.js)
+  return undefined;
 }
 
 /**

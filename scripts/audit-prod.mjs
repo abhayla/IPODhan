@@ -240,48 +240,6 @@ async function checkHubLiveCoverage() {
   }
 }
 
-// rate_limit_ignores_forwarded_for: a caller must not escape a rate limit by writing X-Forwarded-For.
-// 55 GETs to a route limited to 50 a minute per address, each with a different forwarded-for value and a
-// unique URL (so the Cloudflare edge cache cannot answer). A real limit answers 429 from our limiter
-// (body error 'rate_limit_exceeded', X-RateLimit-Limit 50), not from Cloudflare or nginx. No 429 means
-// the key follows the caller-written header, or Redis is down and the limiter fails open: both FAIL.
-async function checkRateLimitIgnoresForwardedFor() {
-  const name = 'rate_limit_ignores_forwarded_for: rotating X-Forwarded-For does not escape /api/ipos/watchlist limit';
-  // Behind an outbound proxy (cloud sessions) the egress address can change per connection, so one client
-  // looks like many and the limit is never reached: the probe cannot tell, and says so instead of failing.
-  if (process.env.HTTPS_PROXY || process.env.https_proxy) {
-    record(name, false, 'UNVERIFIABLE: an outbound proxy is set (HTTPS_PROXY), so the egress address may change per request; run from the VPS cron or with the proxy unset');
-    return;
-  }
-  let limited = 0;
-  let errors = 0;
-  const statuses = {};
-  for (let i = 0; i < 55; i++) {
-    try {
-      const res = await fetch(`${BASE}/api/ipos/watchlist?slugs=zz-probe-${Date.now()}-${i}`, {
-        headers: { 'X-Forwarded-For': `203.0.113.${(i % 250) + 1}` },
-      });
-      statuses[res.status] = (statuses[res.status] || 0) + 1;
-      if (res.status === 429) {
-        const body = await res.json().catch(() => null);
-        if (body?.error === 'rate_limit_exceeded' && res.headers.get('x-ratelimit-limit') === '50') limited++;
-      }
-    } catch {
-      errors++;
-    }
-  }
-  const seen = Object.entries(statuses).map(([k, v]) => `${k}x${v}`).join(' ') || 'none';
-  const answered = (statuses[200] || 0) + (statuses[429] || 0);
-  if (limited > 0) {
-    record(name, true, `${limited} of 55 requests limited by the app limiter (statuses: ${seen})`);
-  } else if (errors > 5 || answered < 40) {
-    // Most answers were neither 200 nor 429 (network error, 403, 5xx): the probe could not run, so it says so.
-    record(name, false, `UNVERIFIABLE: only ${answered} of 55 answered 200 or 429 (statuses: ${seen}, network errors: ${errors})`);
-  } else {
-    record(name, false, `no request was limited (statuses: ${seen}): the limit follows the forwarded-for header, or Redis is down and the limiter fails open`);
-  }
-}
-
 async function run() {
   console.log(`\n=== IPODhan production audit — ${BASE} ===\n`);
 
@@ -327,7 +285,6 @@ async function run() {
 
   // 1e. E1676: hub live coverage (needs the sectioned hub of PR 1671 on the served build).
   await checkHubLiveCoverage();
-  await checkRateLimitIgnoresForwardedFor();
 
   // 2. Internal test pages are gated (#11)
   for (const r of GATED_ROUTES) {

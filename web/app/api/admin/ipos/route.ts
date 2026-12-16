@@ -4,7 +4,6 @@
  * GET lists IPOs; POST creates one by hand (spec §9.2 item 15, OD-111). Admin only.
  */
 
-import { clientIpOrNull } from '@/lib/security/client-ip';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminAuth } from '@/lib/auth/admin-auth';
@@ -194,7 +193,7 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext: Adm
       identifiers: parsed.data.identifiers as AdminIpoCreateInput['identifiers'],
       sourceNote: parsed.data.sourceNote ?? null,
       actor: { name: adminContext.adminName, adminId: adminContext.adminId },
-      ipAddress: clientIpOrNull(request.headers),
+      ipAddress: request.headers.get('x-forwarded-for'),
       userAgent: request.headers.get('user-agent'),
     });
 

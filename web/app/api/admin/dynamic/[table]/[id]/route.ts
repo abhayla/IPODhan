@@ -11,7 +11,6 @@
  * Part of Week 2 Admin Enhancement (Phase 6)
  */
 
-import { clientIpOrNull } from '@/lib/security/client-ip';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAdminAuth } from '@/lib/auth/admin-auth';
@@ -206,7 +205,7 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
         overrideReason: typeof meta.overrideReason === 'string' ? meta.overrideReason : undefined,
         actor: { name: adminContext.adminName, adminId: adminContext.adminId },
         entryPoint: 'api/admin/dynamic/[table]/[id]',
-        ipAddress: clientIpOrNull(request.headers),
+        ipAddress: request.headers.get('x-forwarded-for'),
         userAgent: request.headers.get('user-agent'),
       });
       return adminFieldsSaveResponse(outcome);
