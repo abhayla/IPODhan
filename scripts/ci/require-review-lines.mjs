@@ -10,7 +10,7 @@ import { RANK, TIER_OF_RANK, classifyFiles, safePath } from './review-tiers.mjs'
 
 export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: older PRs pass with a note
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'hotfix'];
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -68,7 +68,7 @@ function parseValue(key, v) {
     const m = /^PASS\s+reviews\/(\d{8})-D-(.+?)-(\d+)\s+design-sha256\s+([0-9a-f]{12})\b/i.exec(v);
     return m ? { id: m[2].toUpperCase(), sha: m[4].toLowerCase() } : { bad: v };
   }
-  if (key === 'diff review') {
+  if (key === 'diff review' || key === 'review') {
     const m = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
     return m ? { sha: m[1].toLowerCase() } : { bad: v };
   }
@@ -98,20 +98,28 @@ export function checkBody(pr, computed) {
   };
   if (computed.rank >= 1) {
     const row = need('tracker row', 'Tracker row: <ID>');
-    const diff = need('diff review', 'Diff review: PASS @ <head sha, 7+ hex>');
+    // One review per PR (rule R5 of independent-review.md): 'Review: PASS @ <sha>'; the older 'Diff review:' line is accepted.
+    const cands = [lines.review, lines['diff review']].filter(Boolean);
+    const good = cands.filter((l) => l.bad === undefined);
+    const diff = good[0] ?? null;
+    if (cands.length === 0) errors.push("missing or unreadable line 'Review: PASS @ <head sha, 7+ hex>'");
+    else if (good.length < cands.length) errors.push("unreadable 'Review: PASS @ <head sha, 7+ hex>' line");
+    else if (good.length === 2 && good[0].sha !== good[1].sha) errors.push("conflicting 'Review' and 'Diff review' lines");
     if (diff && pr.headSha && !pr.headSha.toLowerCase().startsWith(diff.sha)) {
-      errors.push(`Diff review sha ${diff.sha} is not a prefix of the head sha ${pr.headSha.slice(0, 12)}`);
+      errors.push(`Review sha ${diff.sha} is not a prefix of the head sha ${pr.headSha.slice(0, 12)}`);
     }
     if (computed.rank === 2) {
       const hot = lines.hotfix;
       if (hot && hot.bad === undefined) {
-        warnings.push('HOTFIX line replaces the design review line: the red-team compares it with the claim on the tracker row');
-      } else {
-        if (hot && hot.bad !== undefined) errors.push('HOTFIX line needs 20+ characters naming the loss and who');
-        const design = need('design review', 'Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>');
-        if (design && row && design.id !== row.row) {
-          errors.push(`Design review record is for row ${design.id}, the Tracker row line says ${row.row}`);
-        }
+        warnings.push('HOTFIX line present: the red-team compares it with the claim on the tracker row');
+      } else if (hot) {
+        errors.push('HOTFIX line needs 20+ characters naming the loss and who');
+      }
+      // A separate design review is optional now (only when the coordinator asks for one); when present it must match the row.
+      const design = lines['design review'];
+      if (design && design.bad !== undefined) errors.push("unreadable line 'Design review: PASS reviews/<YYYYMMDD>-D-<ID>-<n> design-sha256 <12 hex>'");
+      else if (design && row && design.id !== row.row) {
+        errors.push(`Design review record is for row ${design.id}, the Tracker row line says ${row.row}`);
       }
     }
   }
