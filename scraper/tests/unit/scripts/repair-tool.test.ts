@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 /**
  * T-490: mutation tests for the shared repair-tool guard module.
  *
@@ -1245,5 +1246,43 @@ describe('serving box: loopback Redis is the slot Redis (E-repair-cache-1070)', 
       spy.mockRestore();
     }
     expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe('a block on the serving box is a red workflow run (E-repair-cache-1070 W3, signal-ownership R3)', () => {
+  // The tool's own exit must not hide the block (review R1857-B1): run a real child that ends the way the tools do.
+  const run = (body: string, onBox: boolean) =>
+    spawnSync(
+      process.execPath,
+      [
+        '--import', 'tsx', '-e',
+        `import { guardCacheInvalidation } from './scripts/lib/repair-tool.ts';
+         const lines = [];
+         guardCacheInvalidation({ dbName: 'ipodhan', toolName: 't', keys: ['k'], redisHost: ${onBox ? 'null' : "'127.0.0.1'"}, onServingBox: ${onBox}, log: (l) => lines.push(l) });
+         console.log(lines.some((l) => l.startsWith('::error')) ? 'ANNOTATED' : 'PLAIN');
+         ${body}`,
+      ],
+      { cwd: process.cwd(), encoding: 'utf8' }
+    );
+
+  it('on the box, process.exit(0) after a block still ends the run with exit code 1 and an ::error annotation', () => {
+    const r = run('process.exit(0);', true);
+    expect(r.stdout).toContain('ANNOTATED');
+    expect(r.status).toBe(1);
+  });
+  it('on the box, a tool that reassigns process.exitCode = 0 afterwards still ends red', () => {
+    expect(run('process.exitCode = 0;', true).status).toBe(1);
+  });
+  it('on the box, a tool failing with its own code keeps that code', () => {
+    expect(run('process.exit(2);', true).status).toBe(2);
+  });
+  it('off the box (a laptop) a block stays a notice and the run keeps its own exit code', () => {
+    const r = run('process.exit(0);', false);
+    expect(r.stdout).toContain('PLAIN');
+    expect(r.status).toBe(0);
+  });
+  it('no block means no change to the exit code', () => {
+    const r = spawnSync(process.execPath, ['--import', 'tsx', '-e', `import { guardCacheInvalidation } from './scripts/lib/repair-tool.ts'; guardCacheInvalidation({ dbName: 'ipodhan', toolName: 't', keys: ['k'], redisHost: '127.0.0.1', onServingBox: true, log: () => {} }); process.exit(0);`], { cwd: process.cwd(), encoding: 'utf8' });
+    expect(r.status).toBe(0);
   });
 });
