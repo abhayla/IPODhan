@@ -13,6 +13,13 @@ vi.mock('@/lib/admin-accounts/admin-session', () => ({
 
 import { GET } from '@/app/api/session/admin/route';
 
+const expectPrivate = (res: Response) => {
+  expect(res.headers.get('cache-control')).toBe('private, no-store, max-age=0');
+  expect(res.headers.get('cdn-cache-control')).toBe('no-store');
+  expect(res.headers.get('cloudflare-cdn-cache-control')).toBe('no-store');
+  expect(res.headers.get('vary')?.toLowerCase()).toContain('cookie');
+};
+
 describe('GET /api/session/admin', () => {
   beforeEach(() => getSession.mockReset());
 
@@ -21,7 +28,7 @@ describe('GET /api/session/admin', () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: false, data: null });
-    expect(res.headers.get('cache-control')).toBe('no-store');
+    expectPrivate(res);
   });
 
   it('signed-in admin: 200, success true, identity', async () => {
@@ -29,7 +36,7 @@ describe('GET /api/session/admin', () => {
     const res = await GET();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true, data: { adminId: 'a1', adminName: 'Abhay', isOwner: true } });
-    expect(res.headers.get('cache-control')).toBe('no-store');
+    expectPrivate(res);
   });
 });
 

@@ -8,19 +8,24 @@
  *
  * Nothing new is exposed: the caller learns only whether its own cookie is a valid session, the same
  * fact the 401 versus 200 of /api/admin/auth/me already told it. The cookie is the only credential
- * read (never the machine Bearer token). The answer is never cached, so no visitor is served another's.
+ * read (never the machine Bearer token). The response carries the private headers (#1346) itself: Cloudflare
+ * caches /api GETs even with `Cache-Control: no-store`, and middleware adds them only for /api/admin paths or a
+ * request that already has the cookie, so a visitor's `success: false` would be cached and served to a signed-in
+ * admin, hiding the Edit link.
  */
 import { NextResponse } from 'next/server';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
+import { applyPrivateResponseHeaders } from '@/lib/security/private-response-headers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const admin = await getAdminSessionFromCookies();
-  return NextResponse.json(
+  const response = NextResponse.json(
     admin
       ? { success: true, data: { adminId: admin.adminId, adminName: admin.adminName, isOwner: admin.isOwner } }
-      : { success: false, data: null },
-    { headers: { 'Cache-Control': 'no-store' } }
+      : { success: false, data: null }
   );
+  applyPrivateResponseHeaders(response.headers);
+  return response;
 }
