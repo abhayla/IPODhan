@@ -1,18 +1,10 @@
-# 5 Wealths portfolio context — READ FIRST
+# 5 Wealths portfolio context
 
-This repo is one project inside Abhay's 5 Wealths portfolio. Before doing any strategic, scoping, or governance work in this session, read the three files below in order. They explain the portfolio, the boundary rule, the immutable principles, and the glossary used across all of Abhay's projects.
-
-@./5W-CONTEXT.md
-@./5W-PRINCIPLES.md
-@./5W-GLOSSARY.md
-
-**If the @-import syntax is not honored by your client (e.g., not running inside Claude Code), use the Read tool to load the three files manually before proceeding:**
-
-- `./5W-CONTEXT.md` — what 5 Wealths is, where it lives, the L-042 boundary rule, cross-reference protocol
-- `./5W-PRINCIPLES.md` — the four immutable principles (productize, scale, automate, continuously update)
-- `./5W-GLOSSARY.md` — decoded shorthand (entities, regulators, sister projects, terms)
+This repo is one project inside Abhay's 5 Wealths portfolio. **Before any strategic, scoping or governance work, use the Read tool to load `./5W-CONTEXT.md`, `./5W-PRINCIPLES.md` and `./5W-GLOSSARY.md`, in that order** (portfolio, boundary rule and cross-reference protocol; the four principles; decoded shorthand). They are read on demand, not @-imported every turn, to save tokens; their text is unchanged.
 
 **Boundary reminder (non-negotiable):** Never write into `D:\Abhay\VibeCoding\5Wealths\` from this repo. Strategic decisions surfaced here get captured as `TODO(5W):` notes; Abhay carries them across in a separate 5 Wealths session.
+
+**The four principles (immutable, full text in `5W-PRINCIPLES.md`; a violation is a blocker, not a nit):** (1) permanent, productized solutions only, never a patch or hard-coded value just for Abhay; (2) every schema, auth and report path works for user #2 from day one; (3) automate: fetch, calculate or infer before asking a user; (4) one canonical home per fact, other systems query it and never copy it.
 
 ---
 
@@ -55,20 +47,11 @@ npm run start:bse              # Single source; valid --source= values: nse | bs
 # under pm2, woken every 30 min; due-step logic lives in scraper/src/scheduler/due-step-cycle.ts.
 cd scraper && npx vitest run tests/unit/path/to/test.test.ts  # Single scraper test (tiers/configs: .claude/rules/scraper-test-layout.md)
 
-# Production verification (run BOTH after any deploy — see .claude/rules/repeatable-production-audit.md)
-npm run audit:prod                   # Read-only API + data-integrity audit of live site (exit 1 = real failure)
+# After any deploy run BOTH audits (full list of audit:* and repo-level gate commands: .claude/rules/repo-commands.md)
 npm run audit:data                   # audit:coverage (--gate) + audit:prod — run this, not audit:prod alone
-npm run audit:substance              # Plausibility gate: absurd-but-rendering values (exit 1 = real failure)
-npm run audit:schema-drift           # schema.ts vs live DB drift (the class that broke the T-330 staging deploy)
 cd web && npm run test:prod-verify   # Browser-level Playwright sweep of prod routes (console errors, blank pages)
 cd web && npm run lint:ci            # The lint gate CI actually runs (scripts/lint-ci-gate.mjs), not bare eslint
-
-# Repo-level scripts and gates (run from root)
-node --test scripts/tests/<name>.test.mjs         # scripts/ self-tests use node:test, not vitest
-node scripts/build-detection-registry.mjs --check # detection registry aggregates not stale (CI gate)
-cd scraper && npm run type-check:scripts          # the only type-check scraper/scripts gets
-npm run docs:verify                               # regenerate rule index, registry, board; design-consistency check
-                                                  # adding an OD row to the spec? bump EXPECT.decisions in scripts/ops/build-plan-board.mjs first
+npm run docs:verify                  # adding an OD row to the spec? bump EXPECT.decisions in scripts/ops/build-plan-board.mjs first
 ```
 
 **Critical Rules:**
@@ -99,177 +82,21 @@ IPODhan/
 
 ---
 
-## Critical Architecture Patterns
+## Architecture patterns and troubleshooting
 
-### 1. Database Schema
-
-All schema in `packages/shared/src/db/schema.ts`. Re-exported via `web/lib/db/index.ts`.
-
-```typescript
-// ✅ Correct imports
-import { ipos, ipoStatusEnum } from '@/lib/db';
-import * as schema from '@ipodhan/shared/db/schema';
-
-// ❌ Wrong - web/lib/db/schema.ts is a STALE legacy duplicate. Never import or edit it.
-import { ipos } from '@/lib/db/schema';
-```
-
-**Schema Changes:** Edit schema.ts → `npm run db:generate` → Review SQL → `npm run db:migrate`
-
-### 2. Repository Pattern
-
-All repositories extend `BaseRepository` for cache-aside pattern:
-
-```typescript
-export class IPORepository extends BaseRepository {
-  constructor(
-    protected db: NodePgDatabase<typeof schema>,  // schema from @ipodhan/shared/db/schema
-    protected redis: Redis
-  ) {
-    super(db, redis);
-  }
-
-  async findBySlug(slug: string) {
-    return this.getFromCache(getIPOBySlugKey(slug), async () => {
-      // DB query
-    }, CacheTTL.IPO_DETAIL);
-  }
-}
-```
-
-### 3. Service Layer (CRITICAL)
-
-**Services and Server Components MUST use repositories directly:**
-
-```typescript
-// ✅ CORRECT
-import { db } from '@/lib/db/index';
-import { getRedisClient } from '@/lib/cache/redis-client';
-import { IPORepository } from '@/lib/repositories/ipo-repository';
-
-export async function getData() {
-  const redis = getRedisClient();
-  const repo = new IPORepository(db, redis);
-  return repo.findAll({ segment: ['MAINBOARD'] });
-}
-
-// ❌ WRONG - Never use API client in services/Server Components
-import { apiClient } from '@/lib/api-client';
-```
-
-ESLint enforces this rule automatically.
-
-### 4. Cache Keys
-
-Defined in `web/lib/cache/cache-keys.ts` (pattern: `{entity}:{operation}:{identifier}`):
-```typescript
-export const CacheTTL = {
-  IPO_DETAIL: 900,          // 15 min
-  IPO_LIST: 900,            // 15 min
-  IPO_LISTINGS: 300,        // 5 min - matches page ISR revalidation
-  SUBSCRIPTION_LATEST: 300, // 5 min
-  REFERENCE: 604800,        // 7 days (registrars, holidays, sectors)
-  // ...see cache-keys.ts for the full list
-};
-```
-
-### 5. Slug Generation
-
-```typescript
-import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
-const slug = generateIPOSlug('XYZ Corporation Ltd'); // 'xyz-corporation-ltd'
-```
-
-### 6. Scraper Multi-Source Priority
-
-The scraper runs three sources today (NSE, BSE, Chittorgarh); InvestorGain GMP is retired from public output by OD-172 (SEBI advisory), and GMP must never reappear on a public page or API; Moneycontrol and API_FALLBACK still exist as matrix labels and old orchestrator files but are not runnable. When sources conflict, the **field priority matrix** (`scraper/src/config/field-priority-matrix.ts`) decides per-field which source wins:
-
-- Source priority order: `ADMIN` (manual override, always wins) > `DRHP` > `NSE` > `BSE` > `MONEYCONTROL` > `CHITTORGARH` > `API_FALLBACK` (`INVESTORGAIN_GMP` is retired by OD-172; the label stays only for historical rows)
-- Each field can specify normalization (currency/date/company_name), confidence thresholds, and time-based rules (newest wins for real-time data like subscription)
-- Each source has an **orchestrator** in `scraper/src/scrapers/` (prefer `*-v2.ts` versions); feature flags in `scraper/src/config/feature-flags.ts`
-- Never write scraped data directly to the DB bypassing the consolidation/priority logic
-
----
-
-## API Route Pattern
-
-```typescript
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { getRedisClient } from '@/lib/cache/redis-client';
-
-export async function GET(request: NextRequest) {
-  try {
-    const redis = getRedisClient();
-    const repo = new ResourceRepository(db, redis);
-    return NextResponse.json({ success: true, data: await repo.findAll() });
-  } catch (error) {
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
-```
-
----
-
-## Common Troubleshooting
-
-| Error | Solution |
-|-------|----------|
-| `Can't resolve './schema'` | Use `@/lib/db` not `@/lib/db/schema` (the latter is a stale legacy copy) |
-| Schema change has no effect | You edited `web/lib/db/schema.ts` (legacy duplicate) instead of `packages/shared/src/db/schema.ts` |
-| `NodePgDatabase type error` | Import schema from `@ipodhan/shared/db/schema` |
-| Zod version conflicts | Pinned to `^4.1.11` in root package.json overrides |
-| Redis down | App auto-falls back to database |
-| Tests failing | Run `npm run db:migrate`, check DB connection |
-| A migration in `_gated/` "won't apply" | By design — `web/drizzle/migrations/_gated/` is destructive DDL kept OUT of `meta/_journal.json`. Apply manually after owner sign-off; adding it to the journal drops production columns. `_repair/` holds idempotent non-destructive fixes. |
-| Timestamps off by 5h30m | A `new Pool(...)` missing `options: '-c timezone=UTC'`, or `configureUtcTimestampParsing()` not called before the first query. Every pool (web, scraper, scripts) needs both. |
-| Scraper change committed but broken | Pre-commit type-checks `web/**` ONLY (`tsc --noEmit`); `scraper/` has `strict: false` and no commit-time type gate. Verify scraper changes by running its tests, not by trusting the commit. |
+The six critical patterns (schema single source of truth, repository pattern, service layer, cache keys, slugs, scraper multi-source priority), the API route pattern and the common-troubleshooting table live in `.claude/rules/architecture-patterns.md`; they load when you open files under `web/`, `packages/shared/` or `scraper/`. The four Critical Rules above always apply. Two traps worth knowing without opening it: `web/lib/db/schema.ts` is a STALE legacy copy (edit `packages/shared/src/db/schema.ts`), and every `pg.Pool` needs `options: '-c timezone=UTC'` plus `configureUtcTimestampParsing()`.
 
 ---
 
 ## Production & Deployment
 
-- **Release rule amended 2026-12-13 (OD-186):** a fix is released to production once proven on staging under the
-  measured gate in OD-186 (comparison no worse than production, audits clean). OD-193 (2026-12-13) removed the fixed
-  window and the one-a-day cap: release as soon as the gate passes, at any hour (temporary, until the data is correct
-  and the app is stable).
-  The text below is the earlier rule, kept as history where it says "once".
-- **Release rule (owner, 2026-09-30, OD-146):** finish ALL implementation work, merge it, deploy it to staging and test
-  everything there; deploy production ONCE, with everything together, only after everything works on staging. No
-  partial releases and no alternative orders proposed. Rule: `.claude/rules/staging-is-the-release-gate.md` R0.
-- **Serving target (since the 2026-08 migration):** Linux VPS `72.61.240.224` — nginx + PM2
-  (`ipodhan-web` cluster x2, `ipodhan-scraper` one-shot on cron), behind Cloudflare.
-- **Deploy:** GitHub Actions `deploy-linux.yml` (`workflow_dispatch` only, `slot=staging|prod`), on the
-  `linux-vps-ipodhan` self-hosted runner. A merge to `main` never deploys anything; staging deploys
-  come from VPS-cron windows (`mode=window`) or a manual dispatch.
-- **Branching (owner rule 2026-09-05):** prod deploys ONLY from a frozen `release/prod-<date>` branch
-  (`--ref release/prod-<date> -f slot=prod -f ref=<sha> -f final_review=<release row>@<sha12>`, the pointer the S2 final check prints); `main` is never frozen and feeds staging.
-  SSOT: `docs/ops/branching-model.md`; rule: `.claude/rules/branching-model.md`.
-- **CI: what runs automatically.** On a PR: `pr-gate.yml` (code PRs; lint, type-check, unit tests plus
-  dozens of named repo gates — migration journal/snapshot chain, write ratchet, module boundaries, design
-  traceability, `detection-change-gate`, `python-tests` for hooks, `web-build`), `secret-scan.yml`, and
-  `docs-gate.yml` (docs-only PRs). On push to `main`: `main-gate.yml` (lint:ci + unit + registry check).
-  `ci.yml`, `test.yml` and `prod-verify.yml` are `workflow_dispatch`-only — full integration/E2E do NOT
-  run automatically; dispatch them or run the suites locally for non-trivial changes.
-- **A new file under `scripts/tests/` is not run by CI** unless `pr-gate.yml` names it — the gate lists
-  test files explicitly. Grep `pr-gate.yml` for your file before trusting a green check.
-- **CI skips a CONFLICTING PR entirely** (zero runs). No checks on a PR means rebase it, not "CI broken".
-- **Database host:** the Windows VPS `103.118.16.189` still runs PostgreSQL 16 (and the Redis
-  instance AlgoChanakya uses). The app connects to it remotely as the least-privilege role
-  `ipodhan_app`; the `postgres` superuser is **localhost-only** and its password was rotated
-  (T-252, 2026-08-21). A nightly Windows scheduled task `IPODhan-DB-Backup` (02:00 IST) dumps,
-  restore-verifies, and copies the dump offsite to the Linux box.
-- **Retired:** the Windows deploy path. `deploy.yml` and the four `vps-*.yml` workflows now live
-  in `.github/workflows-disabled/` (inert — GitHub only reads `.github/workflows/`); the Windows
-  runner `windows-vps-ipodhan` is stopped. Windows-era runbooks under `docs/` and
-  `.claude/skills/windows-deployment-expert/` describe that retired path — read them as history.
-- **Commit gate (husky pre-commit):** staged-secret scan → workflow-file ASCII check → lint-staged
-  (`tsc --noEmit` on `web/**` only). Nothing type-checks `scraper/` or `packages/shared/` at commit time.
-- **Local PR gate (`npm run gate:local`, run-discipline B3):** runs `pr-gate.yml`'s own steps, read from the
-  workflow, for the trees the branch touched (merge-base with `origin/main`..HEAD); DB/service steps are printed as
-  CI-only, `next build` only with `--full`. Re-run one failure: `--only <regex>`. Optional pre-push hook, off by
-  default: `git config ipodhan.localGate true` (skip once: `LOCAL_PR_GATE_SKIP=1 git push`).
-- **Shared package must be compiled before web/scraper builds:** `cd packages/shared && npx tsc` — CI verifies `dist/db/schema.d.ts` exists. If types from `@ipodhan/shared` seem stale locally, rebuild it.
+Full text (release-rule history, CI coverage, database host, retired Windows path, commit and local PR gates): `.claude/rules/production-deployment.md` (loads when you open workflows, `scripts/**`, `docs/ops/**` or migrations). The facts every session needs:
+
+- **Release rule (OD-186, OD-193, 2026-12-13):** a fix is released once proven on staging under the measured gate in OD-186; no fixed window and no one-a-day cap (temporary). Earlier OD-146 "deploy once, all together" is history. Rule: `.claude/rules/staging-is-the-release-gate.md`.
+- **Serving target:** Linux VPS `72.61.240.224` (nginx + PM2, behind Cloudflare). **Deploy:** GitHub Actions `deploy-linux.yml` (`workflow_dispatch` only, `slot=staging|prod`); a merge to `main` never deploys. Staging deploys come from VPS-cron windows or a manual dispatch.
+- **Branching (owner rule 2026-09-05):** prod deploys ONLY from a frozen `release/prod-<date>` branch with `final_review=<release row>@<sha12>`; `main` is never frozen and feeds staging. SSOT: `docs/ops/branching-model.md`; rule `.claude/rules/branching-model.md`.
+- **CI traps:** CI skips a CONFLICTING PR entirely (no checks means rebase, not "CI broken"); a new file under `scripts/tests/` is not run unless `pr-gate.yml` names it; full integration/E2E do not run automatically; run `npm run gate:local` before pushing.
+- **Shared package must be compiled before web/scraper builds:** `cd packages/shared && npx tsc`.
 
 ---
 
@@ -295,11 +122,7 @@ export async function GET(request: NextRequest) {
 
 ## Performance Targets
 
-- API p95 < 500ms, p99 < 1000ms
-- LCP < 2.5s
-- DB queries p95 < 100ms
-- Cache hit rate > 80%
-- Support 1000 concurrent users
+API p95 < 500ms (p99 < 1000ms) · LCP < 2.5s · DB queries p95 < 100ms · cache hit rate > 80% · 1000 concurrent users.
 
 <!-- hub:best-practices:start -->
 
