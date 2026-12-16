@@ -103,9 +103,10 @@ async function main(): Promise<void> {
   const now = new Date();
   const checked = validateCutoff(cli.servedSince, now, earliestMarker);
   if (!checked.ok) {
-    console.error(`${TOOL}: ${checked.error}`);
+    console.error(`${TOOL}: ${(checked as { error: string }).error}`);
     process.exit(1);
   }
+  const cutoff = (checked as { cutoff: Date }).cutoff;
 
   const candidateRows = rowsOf(await (db as any).execute(sql.raw(CANDIDATE_IPOS_SQL)));
   const candidateIds = new Set<string>();
@@ -138,12 +139,12 @@ async function main(): Promise<void> {
       isCandidate: candidateIds.has(String(r.ipo_id)),
       hasCompletedDocument: r.has_document === true,
     };
-    const d = decideOutageStamp(row, { servedSince: checked.cutoff, now });
+    const d = decideOutageStamp(row, { servedSince: cutoff, now });
     const key = d.clear ? 'WOULD_CLEAR' : `HELD ${d.reason}`;
     tally.set(key, (tally.get(key) ?? 0) + 1);
     if (d.clear) cleared.push(`${String(r.slug)} ${row.docType} last_attempt_at=${row.lastAttemptAt?.toISOString()}`);
   }
-  console.log(`${TOOL}: DRY RUN on ${actual}; served-since ${checked.cutoff.toISOString()}; ${stateRows.length} BLOCKED_ALL or marker rows read, ${candidateIds.size} candidate IPOs.`);
+  console.log(`${TOOL}: DRY RUN on ${actual}; served-since ${cutoff.toISOString()}; ${stateRows.length} BLOCKED_ALL or marker rows read, ${candidateIds.size} candidate IPOs.`);
   console.log(`${TOOL}: earliest outage_visit marker on this slot: ${earliestMarker ? earliestMarker.toISOString() : 'none'}`);
   for (const [k, n] of [...tally.entries()].sort()) console.log(`  ${k}: ${n}`);
   console.log(`${TOOL}: WOULD_CLEAR rows (${cleared.length}):`);
