@@ -284,10 +284,14 @@ test.describe('Detail timeline follows the bidding cut-off (OD-220)', () => {
       .filter((i) => i.openDate && i.closeDate && i.openDate < i.closeDate && (!i.allotmentDate || i.allotmentDate.slice(0, 10) > i.closeDate.slice(0, 10)));
     let ipo: (typeof candidates)[number] | undefined;
     for (const c of candidates) {
+      // The detail API has no `data` wrapper: { ipo, ipoDetails, ... }. A failed fetch skips the candidate.
       const d = await request.get(`${BASE}/api/ipos/${c.slug}`);
-      const cutoff = d.ok() ? ((await d.json()).data?.ipoDetails?.upiCutoffTime as string | null | undefined) : null;
+      if (!d.ok()) continue;
+      const cutoff = (await d.json()).ipoDetails?.upiCutoffTime as string | null | undefined;
+      // Mirrors parseCutoffTime's accepted forms of 17:00 (packages/shared/src/utils/bidding-cutoff.ts).
       if (!cutoff || /^\s*(17:00|5(:00)?\s*PM)\b/i.test(cutoff)) {
         ipo = c;
+        console.log(`c_timeline_after_cutoff: using ${c.slug}, own cut-off ${cutoff ?? 'blank'}`);
         break;
       }
     }
