@@ -26,7 +26,7 @@ export const ON_DEMAND_STAMP_KEYS: Readonly<Record<string, readonly string[]>> =
   data: [
     'due-step:last-discovery',
     'due-step:last-document-cycle',
-    'scheduler:last-run:due-step-aggregators',
+    'due-step:chittorgarh-list-last-run',
     'scheduler:last-run:due-step-issue-type-fill',
     'scheduler:last-run:due-step-closed-row-reconcile',
   ],

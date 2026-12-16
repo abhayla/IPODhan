@@ -69,6 +69,7 @@ import {
   mostRecentDiscoverySlotEpochMinute,
 } from './scheduler/due-step-cycle.js';
 import { mostRecentDataJobSlotBoundary } from '@ipodhan/shared/scheduler/data-job-slots';
+import { CHITTORGARH_LIST_LAST_RUN_KEY, isChittorgarhListDue, parseChittorgarhListStamp } from './scheduler/aggregator-cadence.js';
 import { runDemandBackfill } from './scripts/backfill-demand-graph.js';
 import { DistributedLock } from './utils/distributed-lock.js';
 import { clearStampsForOnDemandWake, type OnDemandRedis } from './scheduler/on-demand-wake.js';
@@ -342,13 +343,13 @@ const DISCOVERY_ATTEMPTS_KEY_PREFIX = 'due-step:discovery-attempts:';
 const DISCOVERY_ATTEMPTS_TTL_SECONDS = 24 * 60 * 60;
 const MAX_DISCOVERY_ATTEMPTS = Number(process.env.DUE_STEP_DISCOVERY_MAX_ATTEMPTS) || 3;
 
-/** Aggregator refresh (Chittorgarh) cadence: at most once per day. */
+/** Daily cadence of the heavier Chittorgarh fills and the closed-row reconcile (NOT the list scrape, which follows the data slots). */
 const AGGREGATOR_INTERVAL_MINUTES = 24 * 60;
 
 // #240: the API_FALLBACK once-a-day due-step cadence (round-3 C3) is retired
 // along with the source itself — see docs/reviews/dead-source-retirement.json
-// and config/runnable-sources.ts.
-const AGGREGATOR_CADENCE_KEY = 'due-step-aggregators';
+// and config/runnable-sources.ts. The Chittorgarh list scrape no longer uses a daily key:
+// see scheduler/aggregator-cadence.ts (E-aggregator-cadence).
 
 /**
  * Item 2 slice 7 gets its OWN cadence key, deliberately.
@@ -1195,45 +1196,42 @@ async function runDueStepCycle(
     }
   }
 
-  // (d) aggregators — UPCOMING/OPEN only, at most once/day.
-  // Round-3 M2: read-only due check here, explicit stamp AFTER the work
-  // succeeds (below) — the old combined check-and-stamp call meant a kill or a
-  // throw between the two skipped aggregators for the next 24 hours.
-  const aggregatorsDue = await isCatchUpCadenceDue(redis, AGGREGATOR_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
-  if (!aggregatorsDue) {
-    logger.info('Due-step cycle: aggregator refresh (Chittorgarh) not due yet (< 24h since last run) — skipped');
+  // (d) Chittorgarh list scrape (UPCOMING/OPEN) at every data-job slot (spec 2.1, OD-19; E-aggregator-cadence).
+  // This is the step that CREATES a brand-new UPCOMING/OPEN row Chittorgarh lists before NSE/BSE do, so a daily
+  // timer left such an IPO missing for up to 24 h. It keeps the read-only check, then stamps the slot boundary only
+  // after the scrape succeeded (a kill or throw between the two must not skip a slot). No zero-IPO skip: a quiet
+  // period must still be able to discover. The heavier fills and the closed-row reconcile below stay daily.
+  let chittorgarhListLastRun: Date | null = null;
+  try {
+    chittorgarhListLastRun = parseChittorgarhListStamp(await redis.get(CHITTORGARH_LIST_LAST_RUN_KEY));
+  } catch (error) {
+    logger.debug(
+      { error: error instanceof Error ? error.message : String(error) },
+      'Due-step cycle: Chittorgarh list last-run lookup failed (non-fatal) — treating as due (fail open)'
+    );
+  }
+  if (!isChittorgarhListDue(now, chittorgarhListLastRun)) {
+    logger.info('Due-step cycle: Chittorgarh list scrape already ran for this data slot — skipped');
   } else {
-    let candidateCount = 0;
-    try {
-      candidateCount = await countIposByStatus(['UPCOMING', 'OPEN']);
-    } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        'Due-step cycle: UPCOMING/OPEN-IPO count query failed — treating as non-zero to fail open on freshness'
-      );
-      candidateCount = 1;
-    }
-    if (candidateCount === 0) {
-      logger.info('Due-step cycle: aggregator cadence due, but zero UPCOMING/OPEN IPOs — skipped (zero network calls)');
-    } else {
-      // Item 16: Moneycontrol is retired. The aggregator branch itself stays —
-      // it still runs Chittorgarh on the same cadence; only the Moneycontrol
-      // call inside it goes. This is the call site that actually fires in
-      // production, because prod runs the due-step scheduler.
-      logger.info({ candidateCount }, 'Due-step cycle: aggregator cadence due — running Chittorgarh for UPCOMING/OPEN IPOs');
-      const cgOk = await runCycleStep('aggregator:CHITTORGARH', () => runChittorgarhScraper({ allowedStatuses: ['UPCOMING', 'OPEN'] }));
-
-      if (cgOk) {
-        await markCatchUpCadenceRan(redis, AGGREGATOR_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
-      } else {
-        logger.warn('Due-step cycle: aggregator refresh did not fully succeed — cadence key NOT stamped, it will retry next cycle');
+    logger.info('Due-step cycle: aggregator cadence due - running Chittorgarh for UPCOMING/OPEN IPOs');
+    const cgOk = await runCycleStep('aggregator:CHITTORGARH', () => runChittorgarhScraper({ allowedStatuses: ['UPCOMING', 'OPEN'] }));
+    if (cgOk) {
+      try {
+        await redis.set(CHITTORGARH_LIST_LAST_RUN_KEY, slotStartedAt.toISOString(), 'EX', 7 * 24 * 60 * 60);
+      } catch (error) {
+        logger.debug(
+          { error: error instanceof Error ? error.message : String(error) },
+          'Due-step cycle: Chittorgarh list last-run persist failed (non-fatal)'
+        );
       }
+    } else {
+      logger.warn('Due-step cycle: Chittorgarh list scrape did not fully succeed — slot not stamped, it retries at the next data slot');
     }
   }
 
   // (d2) report-82 fills (issue type, fresh/OFS) - B10: independent of the open-IPO count and of the
   // aggregator cadence. They read the whole financial-year report and write blanks on ANY status, so a day with
-  // zero UPCOMING/OPEN IPOs (the scrape below is then skipped) must still fill closed and listed rows.
+  // zero UPCOMING/OPEN IPOs must still fill closed and listed rows.
   // Own cadence key, stamped on its own result. Runs AFTER the scrape so a row the scrape just created or linked is
   // matched the same cycle (OD-187 order: link, dates, fill).
   // Item 2 slice 7. Report 82 publishes Pricing Method as a first-class field; this fills
@@ -1336,7 +1334,7 @@ async function runDueStepCycle(
   }
 
   // (e) API fallback — retired (#240). See the removal note above
-  // AGGREGATOR_CADENCE_KEY and docs/reviews/dead-source-retirement.json.
+  // the AGGREGATOR_INTERVAL_MINUTES note and docs/reviews/dead-source-retirement.json.
 
   return cycleResult;
 }

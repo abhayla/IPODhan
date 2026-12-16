@@ -50,11 +50,11 @@ describe('round-3 C4: SLO thresholds follow the schedule that is actually runnin
     expect(getFreshnessSLO('INVESTORGAIN_GMP')).toBeUndefined();
   });
 
-  it('flag ON: NSE/BSE 11h (derived from the OD-19 slots), aggregators 26h, retired sources have no SLO', () => {
+  it('flag ON: NSE/BSE 11h (derived from the OD-19 slots), Chittorgarh 11h too (list scrape runs every slot), retired sources have no SLO', () => {
     flags.ENABLE_DUE_STEP_SCHEDULER = true;
     expect(getFreshnessSLO('NSE')!.maxStalenessMs).toBe(11 * HOUR);
     expect(getFreshnessSLO('BSE')!.maxStalenessMs).toBe(11 * HOUR);
-    expect(getFreshnessSLO('CHITTORGARH')!.maxStalenessMs).toBe(26 * HOUR);
+    expect(getFreshnessSLO('CHITTORGARH')!.maxStalenessMs).toBe(11 * HOUR);
     // Item 16 slice 2: MONEYCONTROL was asserted here at 26h. Its scraper was
     // retired by item 16, so its last-success can never advance again and the
     // SLO would have paged the owner on 2026-09-17 about a source we switched
