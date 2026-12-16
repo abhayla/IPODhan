@@ -1797,7 +1797,7 @@ async function checkM() {
 
   const earlyStamp = rows.map(norm).map((r) => checkOutageStampedEarly(r)).filter(Boolean);
   for (const v of earlyStamp) notify('m_outage_stamped_early', 'P2', v, 'LISTED outage row stamped before its retries (E1688)', v);
-  record('m_outage_stamped_early', 'no LISTED BLOCKED_ALL row stamped with its stage inside the first 12h of its outage',
+  record('m_outage_stamped_early', 'no LISTED BLOCKED_ALL row stamped with its stage inside the first 6h of its outage',
     earlyStamp.length === 0 ? 'PASS' : 'FAIL', earlyStamp.slice(0, MAX_OFFENDERS).join('; '));
 
   const unread = rows.map(norm).map((r) => checkFoundNotExtracted(r, now, extractionWired)).filter(Boolean);

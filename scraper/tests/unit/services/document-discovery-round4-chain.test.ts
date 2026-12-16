@@ -303,8 +303,11 @@ describe('F-4 a row last_attempt carries only its own type chain', () => {
       // Exactly one chain line, and it must be THIS row's type. The old filter
       // kept every CHAIN entry (they all lack a url), so a nine-type IPO wrote
       // nine chains onto each of its nine rows.
-      expect(chains).toHaveLength(1);
-      expect(chains[0].outcome.startsWith('rungs[' + row.docType + ']')).toBe(true);
+      // The E1688 outage marker `outage_visit[<stage>]` is the one other CHAIN line a row may carry.
+      const rungs = chains.filter((c) => !c.outcome.startsWith('outage_visit['));
+      expect(rungs).toHaveLength(1);
+      expect(chains.length - rungs.length).toBeLessThanOrEqual(1);
+      expect(rungs[0].outcome.startsWith('rungs[' + row.docType + ']')).toBe(true);
     }
   }, 60_000);
 });
