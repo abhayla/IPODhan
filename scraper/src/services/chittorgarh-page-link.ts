@@ -37,7 +37,7 @@ export interface PageLinkChange { table: string; rowKey: string; field: string; 
 
 /** List rows reduced to pages (name, link, open and close date). */
 export function reportPagesOf(records: ReadonlyArray<Record<string, unknown>>): ReportPage[] {
-  return collectReportPages(records, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord, closeDate: (r) => isoDay(r['~IssueCloseDate']) });
+  return collectReportPages(records, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord, closeDate: (r) => isoDay(r['~IssueCloseDate']), isin: (r) => (typeof r['~isin'] === 'string' ? r['~isin'] : null) });
 }
 
 /** Every stored row (linked, hidden and non-IPO too: they say which pages are taken or contested). */
@@ -45,7 +45,7 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
   const raw = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.status::text AS status,
-             i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.verifier_url AS "verifierUrl",
+             i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.verifier_url AS "verifierUrl", i.isin AS isin,
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM field_protection_metadata p
                       WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
@@ -62,6 +62,7 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     openDate: r.openDate ? String(r.openDate).slice(0, 10) : null,
     closeDate: r.closeDate ? String(r.closeDate).slice(0, 10) : null,
     verifierUrl: (r.verifierUrl as string | null) ?? null,
+    isin: (r.isin as string | null) ?? null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
     inScope: Boolean(r.inScope),
     openDateUnwitnessed: Boolean(r.openDateUnwitnessed),

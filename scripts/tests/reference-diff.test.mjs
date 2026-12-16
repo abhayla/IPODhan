@@ -343,3 +343,20 @@ test('Transline placeholder open date is not a stated date (16 Dec 2026), a midn
   assert.equal(statedIsoDate('22-Dec-2026', '2026-12-22T00:00:00.000Z'), '2026-12-22');
   assert.equal(statedIsoDate('', '2025-12-04T00:00:00.000Z'), '2025-12-04');
 });
+
+// OD-235: the same ISIN and an open date within a day is the same issue when the names differ (ICICI Prudential AMC).
+test('matchSiteRow: an ISIN match with an open date within a day finds the row when the names differ', () => {
+  const site = { slug: 'icici-prudential-asset-management-company-ltd', companyName: 'ICICI Prudential Asset Management Company Limited', isin: 'INE346A01027', openDate: '2025-12-11', verifierUrl: null };
+  const index = indexSiteRows([site]);
+  const ref = { name: 'ICICI Prudential Asset Management (ICICI Prudential AMC) IPO', compareName: 'ICICI Prudential Asset Management Co.Ltd. IPO', refSlug: 'icici-prudential-amc-ipo', isin: 'INE346A01027', openDate: '2025-12-12' };
+  assert.equal(matchSiteRow(ref, index).slug, site.slug);
+  assert.equal(matchSiteRow({ ...ref, isin: 'INE000A01010' }, index), null, 'a different ISIN is no match');
+  assert.equal(matchSiteRow({ ...ref, openDate: '2026-03-01' }, index), null, 'a re-listed offering with a far open date is no match');
+  assert.equal(matchSiteRow({ ...ref, isin: null }, index), null, 'no ISIN on the reference row: name only');
+  const bound = indexSiteRows([{ ...site, verifierUrl: 'https://www.chittorgarh.com/ipo/other-ipo/1/' }]);
+  assert.equal(matchSiteRow(ref, bound), null, 'a site row bound to a different Chittorgarh issue is refused');
+});
+test('parseReport82Row carries a well-formed ISIN only', () => {
+  assert.equal(parseReport82Row({ Company: '', '~isin': ' ine346a01027 ' }).isin, 'INE346A01027');
+  assert.equal(parseReport82Row({ Company: '', '~isin': 'bad' }).isin, null);
+});

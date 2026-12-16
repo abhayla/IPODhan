@@ -143,6 +143,8 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
     expect(after['od184-exchange']).toMatchObject({ min: 227, max: 239 }); // OD-225: BSE has no issue number, cap 235 is below the final price 239
     const rule = await q(sql`SELECT fs.data_lineage->>'rule' AS rule FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od184-exchange-one-price' AND fs.field_name = 'priceRangeMax'`);
     expect(rule[0].rule).toBe('OD-197');
+    const cap = await q(sql`SELECT fs.data_lineage AS lineage FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id WHERE i.slug = 'od184-exchange' AND fs.field_name = 'priceRangeMax'`);
+    expect(cap[0].lineage).toMatchObject({ rule: 'OD-225', replacedValue: 235, listPrice: 239, method: 'CHITTORGARH_DETAIL_PAGE' });
     const WRITTEN = ['od184-collapsed', 'od184-fixed', 'od184-exchange-one-price', 'od184-exchange'];
     for (const slug of Object.keys(FIXTURES).filter((s) => !WRITTEN.includes(s))) expect(after[slug], slug).toEqual(before[slug]);
 
