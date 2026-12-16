@@ -29,32 +29,51 @@ const DEFAULT_HEADERS = {
 // Cookie storage
 let nseSessionCookies: string[] = [];
 
+/** Hard cap per request: the host answers in seconds when it answers (E-nse-segment-scrape-cost). */
+export const SECURITY_TYPE_FETCH_TIMEOUT_MS = 15_000;
+
+export interface SecurityTypeFetchOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+}
+
+/** What one read of the upcoming-issues page answered. A transport or HTTP failure is not a "not found". */
+export type SecurityTypePageRead =
+  | { outcome: 'ok'; html: string }
+  | { outcome: 'http_error'; status: number }
+  | { outcome: 'transport_error'; cause: string };
+
+function causeOf(error: unknown): string {
+  const e = error as { name?: string; message?: string; cause?: { message?: string; code?: string } };
+  const inner = e?.cause ? ` (${e.cause.code ?? ''} ${e.cause.message ?? ''})`.replace('( ', '(') : '';
+  return `${e?.name ?? 'Error'}: ${e?.message ?? String(error)}${inner}`;
+}
+
 /**
  * Initialize NSE session by visiting homepage to collect cookies
  */
-async function initNSEWebSession(): Promise<void> {
+async function initNSEWebSession(opts: Required<SecurityTypeFetchOptions>): Promise<string | null> {
   try {
     logger.debug('Initializing NSE web session for security type scraping');
 
-    const response = await fetch(BASE_URL, {
+    const response = await opts.fetchImpl(BASE_URL, {
       method: 'GET',
-      headers: DEFAULT_HEADERS
+      headers: DEFAULT_HEADERS,
+      signal: AbortSignal.timeout(opts.timeoutMs),
     });
 
-    // Extract cookies
     const cookies = response.headers.getSetCookie?.() || [];
     if (cookies.length > 0) {
       nseSessionCookies = cookies.map(cookie => cookie.split(';')[0]);
-      logger.debug({
-        cookieCount: nseSessionCookies.length
-      }, 'NSE web session cookies obtained');
+      logger.debug({ cookieCount: nseSessionCookies.length }, 'NSE web session cookies obtained');
     }
 
-    // Wait 1 second (human-like behavior)
     await new Promise(resolve => setTimeout(resolve, 1000));
-
+    return null;
   } catch (error) {
-    logger.error({ error }, 'Failed to initialize NSE web session');
+    const cause = causeOf(error);
+    logger.error({ cause }, 'Failed to initialize NSE web session');
+    return cause;
   }
 }
 
@@ -66,187 +85,136 @@ export interface SecurityTypeResult {
   securityType: 'EQ' | 'SME' | null;
   segment: 'MAINBOARD' | 'SME' | null;
   source: 'website-html';
+  /** found / not_found on a page that was read; http_error and transport_error mean the page was not read. */
+  outcome: 'found' | 'not_found' | SecurityTypePageRead['outcome'];
 }
 
-/**
- * Scrape security type from NSE upcoming IPOs page
- *
- * @param companyName - Company name to search for
- * @param symbol - Optional NSE symbol for more accurate matching
- * @returns Security type result (EQ → MAINBOARD, SME → SME, null if not found)
- */
-export async function scrapeSecurityTypeFromWebsite(
-  companyName: string,
-  symbol?: string
-): Promise<SecurityTypeResult> {
+/** Read the NSE upcoming-issues page ONCE: every IPO of a batch is matched against the same HTML. */
+export async function readUpcomingIssuesPage(options: SecurityTypeFetchOptions = {}): Promise<SecurityTypePageRead> {
+  const opts = { fetchImpl: options.fetchImpl ?? fetch, timeoutMs: options.timeoutMs ?? SECURITY_TYPE_FETCH_TIMEOUT_MS };
+  if (nseSessionCookies.length === 0) {
+    // A host that did not answer the home page will not answer the page either: one capped attempt, not two.
+    const initFailure = await initNSEWebSession(opts);
+    if (initFailure) return { outcome: 'transport_error', cause: `session start: ${initFailure}` };
+  }
   try {
-    // Initialize session if needed
-    if (nseSessionCookies.length === 0) {
-      await initNSEWebSession();
-    }
-
-    logger.debug({ companyName, symbol }, 'Scraping security type from NSE website');
-
-    // Fetch NSE upcoming IPOs page
-    const url = `${BASE_URL}/market-data/all-upcoming-issues-ipo`;
-    const response = await fetch(url, {
+    const response = await opts.fetchImpl(`${BASE_URL}/market-data/all-upcoming-issues-ipo`, {
       method: 'GET',
       headers: {
         ...DEFAULT_HEADERS,
         ...(nseSessionCookies.length > 0 && { 'Cookie': nseSessionCookies.join('; ') })
-      }
+      },
+      signal: AbortSignal.timeout(opts.timeoutMs),
     });
+    if (!response.ok) return { outcome: 'http_error', status: response.status };
+    return { outcome: 'ok', html: await response.text() };
+  } catch (error) {
+    return { outcome: 'transport_error', cause: causeOf(error) };
+  }
+}
 
-    if (!response.ok) {
-      throw new Error(`NSE website returned ${response.status}`);
-    }
+/** Find the security type of one company (by name, then by symbol) in the page HTML. Pure. */
+export function matchSecurityType(html: string, companyName: string, symbol?: string): 'EQ' | 'SME' | null {
+  const $ = cheerio.load(html);
+  let securityType: 'EQ' | 'SME' | null = null;
 
-    const html = await response.text();
-
-    // Parse HTML with cheerio
-    const $ = cheerio.load(html);
-
-    // Find the table row containing this company
-    let securityType: 'EQ' | 'SME' | null = null;
-
-    // Strategy 1: Search by company name (case-insensitive)
-    $('table tbody tr').each((_, row) => {
-      const $row = $(row);
-      const cells = $row.find('td');
-
-      // Check if this row contains our company name
-      let foundCompany = false;
+  // Strategy 1: Search by company name (case-insensitive)
+  $('table tbody tr').each((_, row) => {
+    const cells = $(row).find('td');
+    let foundCompany = false;
+    cells.each((_, cell) => {
+      if ($(cell).text().trim().toLowerCase().includes(companyName.toLowerCase())) foundCompany = true;
+    });
+    if (foundCompany) {
       cells.each((_, cell) => {
-        const cellText = $(cell).text().trim();
-        if (cellText.toLowerCase().includes(companyName.toLowerCase())) {
-          foundCompany = true;
-        }
-      });
-
-      if (foundCompany) {
-        // Found the row, now extract security type
-        // Security type is typically in the first cell or has class/attribute indicating type
-        cells.each((_, cell) => {
-          const cellText = $(cell).text().trim().toUpperCase();
-          if (cellText === 'EQ' || cellText === 'SME') {
-            securityType = cellText as 'EQ' | 'SME';
-            return false; // Break loop
-          }
-        });
-      }
-
-      if (securityType) {
-        return false; // Break outer loop
-      }
-    });
-
-    // Strategy 2: Search by symbol if provided
-    if (!securityType && symbol) {
-      $('table tbody tr').each((_, row) => {
-        const $row = $(row);
-        const cells = $row.find('td');
-
-        let foundSymbol = false;
-        cells.each((_, cell) => {
-          const cellText = $(cell).text().trim();
-          if (cellText.toUpperCase() === symbol.toUpperCase()) {
-            foundSymbol = true;
-          }
-        });
-
-        if (foundSymbol) {
-          cells.each((_, cell) => {
-            const cellText = $(cell).text().trim().toUpperCase();
-            if (cellText === 'EQ' || cellText === 'SME') {
-              securityType = cellText as 'EQ' | 'SME';
-              return false;
-            }
-          });
-        }
-
-        if (securityType) {
+        const cellText = $(cell).text().trim().toUpperCase();
+        if (cellText === 'EQ' || cellText === 'SME') {
+          securityType = cellText as 'EQ' | 'SME';
           return false;
         }
       });
     }
+    if (securityType) return false;
+  });
 
-    // Map security type to segment
-    const segment = securityType === 'EQ' ? 'MAINBOARD' : securityType === 'SME' ? 'SME' : null;
-
-    if (securityType) {
-      logger.info({
-        companyName,
-        symbol,
-        securityType,
-        segment
-      }, '✅ Security type scraped successfully from website');
-    } else {
-      logger.warn({
-        companyName,
-        symbol
-      }, '⚠️  Security type not found on NSE website');
-    }
-
-    return {
-      companyName,
-      securityType,
-      segment,
-      source: 'website-html'
-    };
-
-  } catch (error) {
-    logger.error({
-      companyName,
-      symbol,
-      error: error instanceof Error ? error.message : String(error)
-    }, 'Failed to scrape security type from website');
-
-    return {
-      companyName,
-      securityType: null,
-      segment: null,
-      source: 'website-html'
-    };
+  // Strategy 2: Search by symbol if provided
+  if (!securityType && symbol) {
+    $('table tbody tr').each((_, row) => {
+      const cells = $(row).find('td');
+      let foundSymbol = false;
+      cells.each((_, cell) => {
+        if ($(cell).text().trim().toUpperCase() === symbol.toUpperCase()) foundSymbol = true;
+      });
+      if (foundSymbol) {
+        cells.each((_, cell) => {
+          const cellText = $(cell).text().trim().toUpperCase();
+          if (cellText === 'EQ' || cellText === 'SME') {
+            securityType = cellText as 'EQ' | 'SME';
+            return false;
+          }
+        });
+      }
+      if (securityType) return false;
+    });
   }
+  return securityType;
+}
+
+function resultFor(companyName: string, securityType: 'EQ' | 'SME' | null, outcome: SecurityTypeResult['outcome']): SecurityTypeResult {
+  const segment = securityType === 'EQ' ? 'MAINBOARD' : securityType === 'SME' ? 'SME' : null;
+  return { companyName, securityType, segment, source: 'website-html', outcome };
 }
 
 /**
- * Batch scrape security types for multiple IPOs
+ * Scrape security type from NSE upcoming IPOs page (one IPO: reads the page once).
+ *
+ * @returns Security type result (EQ -> MAINBOARD, SME -> SME, null if not found or the page was not read)
+ */
+export async function scrapeSecurityTypeFromWebsite(
+  companyName: string,
+  symbol?: string,
+  options: SecurityTypeFetchOptions = {}
+): Promise<SecurityTypeResult> {
+  return (await batchScrapeSecurityTypes([{ companyName, symbol }], 0, options))[0];
+}
+
+/**
+ * Batch scrape security types for multiple IPOs: the page is read ONCE and every IPO is matched against it
+ * (E-nse-segment-scrape-cost: it used to be fetched per IPO with no timeout, 74 s each when the host did not answer).
+ * A page that was not read leaves every result null with the outcome saying why.
  *
  * @param ipos - Array of { companyName, symbol? }
- * @param delayMs - Delay between requests (default: 1000ms for rate limiting)
- * @returns Array of security type results
+ * @param _delayMs - kept for the caller's signature; there is no per-IPO request left to space out
  */
 export async function batchScrapeSecurityTypes(
   ipos: Array<{ companyName: string; symbol?: string }>,
-  delayMs: number = 1000
+  _delayMs: number = 1000,
+  options: SecurityTypeFetchOptions = {}
 ): Promise<SecurityTypeResult[]> {
-  const results: SecurityTypeResult[] = [];
+  logger.info({ count: ipos.length }, 'Starting batch security type scraping');
+  const page = await readUpcomingIssuesPage(options);
 
-  logger.info({ count: ipos.length, delayMs }, 'Starting batch security type scraping');
-
-  for (let i = 0; i < ipos.length; i++) {
-    const ipo = ipos[i];
-
-    logger.debug({ index: i + 1, total: ipos.length, companyName: ipo.companyName }, 'Scraping security type');
-
-    const result = await scrapeSecurityTypeFromWebsite(ipo.companyName, ipo.symbol);
-    results.push(result);
-
-    // Add delay between requests (rate limiting)
-    if (i < ipos.length - 1) {
-      await new Promise(resolve => setTimeout(resolve, delayMs));
-    }
+  if (page.outcome !== 'ok') {
+    logger.warn(
+      { outcome: page.outcome, ...(page.outcome === 'http_error' ? { status: page.status } : { cause: page.cause }), skipped: ipos.length },
+      'Failed to read the NSE upcoming-issues page for security types; segments stay unset this read'
+    );
+    return ipos.map((ipo) => resultFor(ipo.companyName, null, page.outcome));
   }
 
-  const successCount = results.filter(r => r.securityType !== null).length;
-  const failCount = results.filter(r => r.securityType === null).length;
+  const results = ipos.map((ipo) => {
+    const type = matchSecurityType(page.html, ipo.companyName, ipo.symbol);
+    if (type) logger.info({ companyName: ipo.companyName, symbol: ipo.symbol, securityType: type }, 'Security type scraped successfully from website');
+    else logger.warn({ companyName: ipo.companyName, symbol: ipo.symbol }, 'Security type not found on NSE website');
+    return resultFor(ipo.companyName, type, type ? 'found' : 'not_found');
+  });
 
+  const successCount = results.filter(r => r.securityType !== null).length;
   logger.info({
     total: results.length,
     success: successCount,
-    failed: failCount,
-    successRate: `${((successCount / results.length) * 100).toFixed(1)}%`
+    failed: results.length - successCount,
+    successRate: results.length ? `${((successCount / results.length) * 100).toFixed(1)}%` : 'n/a'
   }, 'Batch security type scraping completed');
 
   return results;
