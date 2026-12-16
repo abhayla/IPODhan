@@ -75,7 +75,7 @@ describe.skipIf(!DATABASE_URL)('OCR dates never replace a stored confirmed or un
     const deps = buildAutoPersistDeps();
     deps.storeDir = storeDir;
     deps.runExtractor = (() => ({ ok: true, extraction: JSON.parse(readFileSync(FIXTURE, 'utf-8')) })) as unknown as typeof defaultExtractorRunner;
-    const res = await processPendingFilings({ id, companyName: slug, slug, segment: "MAINBOARD" }, deps); console.log("RES", JSON.stringify(res));
+    await processPendingFilings({ id, companyName: slug, slug, segment: "MAINBOARD" }, deps);
 
     const ipo = rows(await db.execute(sql`
       SELECT open_date::text AS open, close_date::text AS close FROM ipos WHERE id = ${id}::uuid`))[0];
