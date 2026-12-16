@@ -34,7 +34,7 @@ import { parseBseParties } from '../src/services/bse-party-parser.js';
 import { recordDiscoveredLeadManagers, type TransactionalIposWriter } from '../src/services/data-persister.js';
 import { sql } from 'drizzle-orm';
 import { db } from '@ipodhan/shared/db';
-import { getRedisClient, IPORepository } from '@ipodhan/shared';
+import { getRedisClient, IPORepository, normalizeCompanyName } from '@ipodhan/shared';
 import {
   createNoopRedisClient,
   diffToLedgerEntries,
@@ -61,6 +61,8 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const APPLY = process.argv.includes('--apply');
 const ALLOW_PROD = process.argv.includes('--allow-prod');
+// Read-only class reading (row E-fl-lm-partial): never combined with --apply.
+const REPORT_PARTIAL = process.argv.includes('--report-partial');
 // Repo-relative, not a hardcoded D:/ path (#417 round 2 MINOR): scripts/ ->
 // repo root is two levels up.
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -191,6 +193,97 @@ export async function fetchBseLeadManagers(
   }
 }
 
+export type PartialVerdict = 'STALE_COUNT' | 'SANITIZER_DROPS' | 'NOT_STORED' | 'DUPLICATE_IN_PAYLOAD';
+
+export interface PartialReading {
+  verdict: PartialVerdict;
+  payloadNames: string[];
+  sanitizerDropped: string[];
+  notStored: string[];
+}
+
+/**
+ * Comparison key of a manager name (spec OD-57(c): names are compared after normalisation, so
+ * "Private Limited" vs "Pvt Ltd" is formatting, not a disagreement): legal form removed by
+ * normalizeCompanyName, and Co./Company dropped.
+ */
+export function leadManagerKey(name: string): string {
+  return normalizeCompanyName(name)
+    .replace(/\b(co|company)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** The sanitizer's own per-cell trim (tab cells, Tel:/E-mail: tail), so a trimmed name is not counted as dropped. */
+function trimmedCells(raw: string): string[] {
+  return String(raw)
+    .split(/\t+/)
+    .map((c) => c.split(/\s*(?:Tel\.?:|E-?mail:|Phone:)/i)[0].trim())
+    .filter(Boolean);
+}
+
+/**
+ * Read-only: why does a non-empty stored list hold fewer names than the BSE payload count?
+ * - SANITIZER_DROPS: a payload name has no legal-entity keyword, so sanitizeLeadManagers (the write choke
+ *   every source passes) removes it; the live path can never store it.
+ * - NOT_STORED: payload names survive the sanitizer but are missing from the stored list (a shorter list from
+ *   another source; the BSE fill is write-once on an empty column only).
+ * - DUPLICATE_IN_PAYLOAD: every distinct payload name is stored; the recorded count is raw, the sanitizer de-duplicates.
+ * - STALE_COUNT: the payload lists no more distinct names than are stored but the recorded count is higher.
+ */
+export function classifyPartialLeadManagers(payloadNames: string[], stored: string[]): PartialReading {
+  const survivors = new Set((sanitizeLeadManagers(payloadNames) ?? []).map(leadManagerKey));
+  const have = new Set(stored.map(leadManagerKey));
+  const sanitizerDropped = payloadNames.filter((n) => !trimmedCells(n).some((c) => survivors.has(leadManagerKey(c))));
+  const notStored = payloadNames.filter((n) => {
+    const cells = trimmedCells(n);
+    return cells.some((c) => survivors.has(leadManagerKey(c))) && !cells.some((c) => have.has(leadManagerKey(c)));
+  });
+  const distinct = new Set(payloadNames.map((n) => leadManagerKey(trimmedCells(n)[0] ?? n))).size;
+  const verdict: PartialVerdict =
+    sanitizerDropped.length > 0 ? 'SANITIZER_DROPS' : notStored.length > 0 ? 'NOT_STORED' : distinct < payloadNames.length ? 'DUPLICATE_IN_PAYLOAD' : 'STALE_COUNT';
+  return { verdict, payloadNames, sanitizerDropped, notStored };
+}
+
+async function reportPartial(): Promise<void> {
+  const res = await db.execute(sql`
+    select i.slug, i.status, i.bse_ipo_no, i.lead_managers, i.bse_payload_lead_manager_count,
+           (select fs.source::text from field_sources fs
+             where fs.ipo_id = i.id and fs.table_name = 'ipos' and fs.row_key = '' and fs.field_name = 'leadManagers' limit 1) as owner_source,
+           i.last_manual_edit_at is not null as admin_edited
+      from ipos i
+     where i.bse_payload_lead_manager_count is not null
+       and jsonb_typeof(i.lead_managers) = 'array'
+       and jsonb_array_length(i.lead_managers) > 0
+       and i.bse_payload_lead_manager_count > jsonb_array_length(i.lead_managers)
+     order by i.slug`);
+  const rows = ((res as { rows?: Record<string, any>[] }).rows ?? []) as Array<Record<string, any>>;
+  console.log(`PARTIAL READING: ${rows.length} row(s) with a non-empty list shorter than the recorded payload count.`);
+  const tally: Record<string, number> = {};
+  for (const row of rows) {
+    const stored = Array.isArray(row.lead_managers) ? (row.lead_managers as string[]) : [];
+    if (row.bse_ipo_no === null || row.bse_ipo_no === undefined) {
+      console.log(`  UNREADABLE ${row.slug}: no bse_ipo_no`);
+      tally.UNREADABLE = (tally.UNREADABLE ?? 0) + 1;
+      continue;
+    }
+    const names = await fetchBseLeadManagers(Number(row.bse_ipo_no));
+    if (names === null) {
+      tally.UNREADABLE = (tally.UNREADABLE ?? 0) + 1;
+      console.log(`  UNREADABLE ${row.slug}: payload not read`);
+      continue;
+    }
+    const r = classifyPartialLeadManagers(names, stored);
+    const tk = `${r.verdict}/${row.owner_source ?? 'none'}`;
+    tally[tk] = (tally[tk] ?? 0) + 1;
+    console.log(
+      `  ${r.verdict} ${row.slug} (${row.status}): count=${row.bse_payload_lead_manager_count} payload=${names.length} stored=${stored.length} owner=${row.owner_source ?? 'none'} admin_edited=${row.admin_edited}` +
+        ` sanitizer_dropped=${JSON.stringify(r.sanitizerDropped)} not_stored=${JSON.stringify(r.notStored)}`
+    );
+  }
+  console.log(`PARTIAL TALLY ${JSON.stringify(tally)}`);
+}
+
 async function main() {
   console.log('='.repeat(80));
   console.log(`LEAD MANAGERS FROM BSE PAYLOAD REPAIR (T-503 / #416) - ${APPLY ? 'APPLY' : 'DRY-RUN'}`);
@@ -210,6 +303,15 @@ async function main() {
     toolName: 'repair-lead-managers-from-payload',
     expectDb,
   });
+
+  if (REPORT_PARTIAL) {
+    if (APPLY) {
+      console.error('repair-lead-managers-from-payload: --report-partial is read-only and cannot be combined with --apply; refusing.');
+      process.exit(1);
+    }
+    await reportPartial();
+    return;
+  }
 
   const candidateResult = await db.execute(sql`
     select id, slug, company_name, status, segment, bse_ipo_no, lead_managers, bse_payload_lead_manager_count
