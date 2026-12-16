@@ -1,0 +1,42 @@
+name: Scheduled workflow staleness
+
+# Detection check scheduled_workflow_stale (tracker row E-nightly-staleness). Read-only: it lists workflow runs.
+# GitHub starts scheduled workflows late or not at all, so this one is woken three ways: every 3 h (cron below, UTC;
+# 05:30 IST is 00:00 UTC), after each reference-diff-guard run (its output then carries the STALE lines in its
+# sibling summary), and by hand. It fails (red) when a watched nightly workflow has no successful run in 26 h.
+# The morning red-team reads the latest run of this workflow.
+on:
+  schedule:
+    - cron: '0 */3 * * *'
+  workflow_run:
+    workflows: ['Reference comparison guard (baseline)']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: scheduled-staleness
+  cancel-in-progress: false
+
+jobs:
+  staleness:
+    name: Nightly workflows have a fresh success
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          node scripts/ops/scheduled-staleness.mjs --repo "$GITHUB_REPOSITORY" | tee staleness.txt
+          RC=${PIPESTATUS[0]}
+          { echo '### Scheduled workflow staleness'; echo '```'; cat staleness.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$RC"

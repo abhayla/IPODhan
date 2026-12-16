@@ -1,0 +1,11 @@
+{
+  "id": "scheduled_workflow_stale",
+  "findingClass": "A nightly GitHub scheduled workflow (floor-reading, bse-reference-read, reference-diff-guard) has no successful run in the last 26 hours: GitHub started it late or not at all, or it keeps failing, and no signal said so (15-16 Dec 2026: runs 17 to 19 h late).",
+  "round7Findings": [],
+  "failThreshold": "Any watched workflow whose newest successful run (any trigger) is older than 26 h, or has none, is one STALE line naming the workflow; an unreadable run list is UNKNOWN, never fresh. First reading 16 Dec 2026 11:05 IST: floor-reading last success 14 Dec 09:33Z (43.9 h), bse-reference-read no successful run on record, reference-diff-guard fresh.",
+  "severity": "P1",
+  "unverifiableWhen": "The GitHub run list of a workflow cannot be read: UNKNOWN for that workflow.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: scripts/ops/scheduled-staleness.mjs run by .github/workflows/scheduled-staleness.yml every 3 h, after each reference-diff-guard run and by hand; red run = stale. Consumer: the morning red-team reads the latest run (signal-ownership R3); brief line owed on row E-nightly-staleness. No record() call in the floor script, so it stays in notCoveredByThisManifest.",
+  "owner": "tracker row E-nightly-staleness",
+  "section": "notCoveredByThisManifest"
+}

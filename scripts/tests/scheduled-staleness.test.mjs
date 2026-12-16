@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { judgeWorkflow, checkAll, formatLine } from '../ops/scheduled-staleness.mjs';
+
+const NOW = new Date('2026-12-16T06:00:00Z');
+const hAgo = (h) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
+
+test('a success inside the limit is FRESH, whatever started it', () => {
+  const j = judgeWorkflow([{ conclusion: 'success', created_at: hAgo(3), event: 'workflow_dispatch' }], NOW, 26);
+  assert.equal(j.status, 'FRESH');
+});
+test('the newest success decides, not list order', () => {
+  const j = judgeWorkflow([{ conclusion: 'success', created_at: hAgo(40) }, { conclusion: 'success', created_at: hAgo(5) }], NOW, 26);
+  assert.equal(j.status, 'FRESH');
+});
+test('a success older than the limit is STALE (the 17 h late nightly of 15 Dec is still inside 26 h; 30 h is not)', () => {
+  assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(30) }], NOW, 26).status, 'STALE');
+  assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(26) }], NOW, 26).status, 'FRESH');
+});
+test('failed runs never count as fresh', () => {
+  const j = judgeWorkflow([{ conclusion: 'failure', created_at: hAgo(1) }, { conclusion: 'cancelled', created_at: hAgo(2) }], NOW, 26);
+  assert.equal(j.status, 'STALE');
+});
+test('no runs at all is STALE; an unreadable list is UNKNOWN, never FRESH', () => {
+  assert.equal(judgeWorkflow([], NOW, 26).status, 'STALE');
+  assert.equal(judgeWorkflow(null, NOW, 26).status, 'UNKNOWN');
+});
+test('checkAll names every workflow and counts the not-fresh ones; a throwing fetch is UNKNOWN', async () => {
+  const data = { 'a.yml': [{ conclusion: 'success', created_at: hAgo(2), event: 'schedule' }], 'b.yml': [{ conclusion: 'success', created_at: hAgo(50), event: 'schedule' }] };
+  const { lines, bad } = await checkAll({
+    now: NOW, watched: [{ file: 'a.yml', maxAgeHours: 26 }, { file: 'b.yml', maxAgeHours: 26 }, { file: 'c.yml', maxAgeHours: 26 }],
+    fetchRuns: async (f) => { if (f === 'c.yml') throw new Error('HTTP 500'); return data[f]; },
+  });
+  assert.equal(bad, 2);
+  assert.match(lines[0], /^FRESH a\.yml/);
+  assert.match(lines[1], /^STALE b\.yml.*50\.0 h old/);
+  assert.match(lines[2], /^UNKNOWN c\.yml/);
+  assert.match(formatLine('x.yml', 26, { status: 'STALE', lastSuccess: null }), /no successful run/);
+});
