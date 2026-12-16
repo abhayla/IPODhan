@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeAllotmentChance, formatOneIn, formatChancePercent } from '@/lib/utils/allotment-chance';
+import { computeAllotmentChance, formatOneIn, formatChancePercent, isAllotmentDone, isAllotmentCardIssue } from '@/lib/utils/allotment-chance';
 
 const base = {
   status: 'CLOSED',
@@ -54,5 +54,49 @@ describe('formatting', () => {
     expect(formatOneIn(42.4)).toBe('42');
     expect(formatChancePercent(20)).toBe('20%');
     expect(formatChancePercent(1.9)).toBe('1.9%');
+  });
+});
+
+describe('isAllotmentDone (IST day after the allotment date)', () => {
+  const d = { allotmentDate: '2026-12-12', listingDate: '2026-12-16' };
+  it('is not done before and ON the allotment day, done the day after', () => {
+    expect(isAllotmentDone({ ...d, todayIst: '2026-12-11' })).toBe(false);
+    expect(isAllotmentDone({ ...d, todayIst: '2026-12-12' })).toBe(false);
+    expect(isAllotmentDone({ ...d, todayIst: '2026-12-13' })).toBe(true);
+  });
+  it('falls back to the listing date when the allotment date is blank', () => {
+    expect(isAllotmentDone({ allotmentDate: null, listingDate: '2026-12-16', todayIst: '2026-12-16' })).toBe(false);
+    expect(isAllotmentDone({ allotmentDate: null, listingDate: '2026-12-16', todayIst: '2026-12-17' })).toBe(true);
+  });
+  it('is never done with both dates blank or unparseable', () => {
+    expect(isAllotmentDone({ allotmentDate: null, listingDate: null, todayIst: '2030-01-01' })).toBe(false);
+    expect(isAllotmentDone({ allotmentDate: 'soon', listingDate: undefined, todayIst: '2030-01-01' })).toBe(false);
+  });
+  it('accepts Date values and uses the allotment date over a later listing date', () => {
+    expect(isAllotmentDone({ allotmentDate: new Date('2026-12-12T00:00:00Z'), listingDate: '2026-12-20', todayIst: '2026-12-13' })).toBe(true);
+  });
+});
+
+describe('isAllotmentCardIssue', () => {
+  it('is mainboard CLOSED or LISTED only', () => {
+    expect(isAllotmentCardIssue({ status: 'CLOSED', segment: 'MAINBOARD' })).toBe(true);
+    expect(isAllotmentCardIssue({ status: 'LISTED', segment: 'MAINBOARD' })).toBe(true);
+    expect(isAllotmentCardIssue({ status: 'OPEN', segment: 'MAINBOARD' })).toBe(false);
+    expect(isAllotmentCardIssue({ status: 'CLOSED', segment: 'SME' })).toBe(false);
+  });
+});
+
+describe('isAllotmentDone distrusts a date before the close date (bad stored data)', () => {
+  const close = { closeDate: '2026-12-10' };
+  it('ignores an allotment date before close and uses the listing date', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-16', todayIst: '2026-12-11' })).toBe(false);
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-16', todayIst: '2026-12-17' })).toBe(true);
+  });
+  it('keeps the card when both dates are before close or the other is blank', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-05', todayIst: '2030-01-01' })).toBe(false);
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: null, todayIst: '2030-01-01' })).toBe(false);
+  });
+  it('trusts an allotment date on the close day itself', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-10', todayIst: '2026-12-11' })).toBe(true);
   });
 });

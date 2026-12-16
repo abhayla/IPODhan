@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { snapshottingWriter, leadManagerLedgerEntries } from '../../../scripts/repair-lead-managers-from-payload.js';
+import { readFileSync } from 'node:fs';
+import { snapshottingWriter, leadManagerLedgerEntries, fetchBseLeadManagers } from '../../../scripts/repair-lead-managers-from-payload.js';
 
 const dialect = new PgDialect();
 
@@ -50,5 +51,56 @@ describe('snapshottingWriter', () => {
       { table: 'ipos', rowKey: 'ipo-1', field: 'updated_at', before: 't0', after: 't1' },
       { table: 'field_sources', rowKey: 'fs1', field: '(row)', before: null, after: { id: 'fs1', source: 'BSE' } },
     ]);
+  });
+});
+
+describe('fetchBseLeadManagers (D review E-fl-lm-brlmcount B3)', () => {
+  const quiet = () => undefined;
+  const asFetch = (f: unknown) => f as typeof fetch;
+
+  it('a network error is logged and returns null instead of stopping the run', async () => {
+    const log = console.log;
+    console.log = quiet;
+    try {
+      const r = await fetchBseLeadManagers(1, asFetch(async () => { throw new Error('ECONNRESET'); }));
+      expect(r).toBeNull();
+    } finally { console.log = log; }
+  });
+  it('a reply that is not JSON returns null', async () => {
+    const log = console.log;
+    console.log = quiet;
+    try {
+      const r = await fetchBseLeadManagers(1, asFetch(async () => ({ ok: true, json: async () => { throw new SyntaxError('Unexpected token <'); } })));
+      expect(r).toBeNull();
+    } finally { console.log = log; }
+  });
+  it('a non-OK reply and a body with no IPONO_0 row both return null', async () => {
+    const log = console.log;
+    console.log = quiet;
+    try {
+      expect(await fetchBseLeadManagers(1, asFetch(async () => ({ ok: false, status: 403 })))).toBeNull();
+      expect(await fetchBseLeadManagers(1, asFetch(async () => ({ ok: true, json: async () => ({}) })))).toBeNull();
+    } finally { console.log = log; }
+  });
+  it('a payload row returns the parsed, de-duplicated names', async () => {
+    const row = { Book_Running_Lead_Manager: 'A Capital Limited^|||', Co_Book_Running_Lead_Manager: 'NA^||||#B Securities Limited^|||#A Capital Limited^|||' };
+    const r = await fetchBseLeadManagers(1, asFetch(async () => ({ ok: true, json: async () => ({ IPONO_0: [row] }) })));
+    expect(r).toEqual(['A Capital Limited', 'B Securities Limited']);
+  });
+});
+
+describe('tool setup on the server (D review E-fl-lm-brlmcount B1, B2)', () => {
+  const src = readFileSync(new URL('../../../scripts/repair-lead-managers-from-payload.ts', import.meta.url), 'utf8');
+  it('does not build its own pg Pool from discrete DATABASE_* params (the Linux env files carry DATABASE_URL only)', () => {
+    expect(src).not.toMatch(/resolveDiscreteDbParams/);
+    expect(src).not.toMatch(/new Pool\(/);
+  });
+  it('a failed write is caught per row so the ledger of the rows already written is still written', () => {
+    expect(src).toMatch(/WRITE FAILED for/);
+  });
+  it('--apply needs --expect-db and passes it to openRepairDb', () => {
+    expect(src).toMatch(/readExpectDbFlag\(process\.argv\)/);
+    expect(src).toMatch(/--apply needs --expect-db/);
+    expect(src).toMatch(/expectDb,\n/);
   });
 });

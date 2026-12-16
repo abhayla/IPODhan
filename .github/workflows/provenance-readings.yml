@@ -124,6 +124,23 @@ jobs:
                 // When each source last wrote the field, and how many rows were written in the last 3 days.
                 const fw = await client.query("SELECT source::text AS source, max(updated_at) AS newest, count(*) FILTER (WHERE updated_at > now() - interval '3 days')::int AS last_3_days FROM field_sources WHERE table_name = $1 AND field_name = $2 GROUP BY 1 ORDER BY 1", [table, f]);
                 console.log(`FIELDWRITES table=${table} field=${f} ${JSON.stringify(fw.rows)}`);
+                if (table === 'documents' && f === 'cin_mismatch') {
+                  // E-doc-cin-foreign: documents whose printed CIN differs from the IPO's stored CIN (read-only, class size for a guard decision).
+                  const norm = (c) => "upper(regexp_replace(" + c + ", '\\s+', '', 'g'))";
+                  const mm = await client.query(
+                    "SELECT i.slug, i.status::text AS ipo_status, d.type::text AS doc_type, left(d.id::text, 8) AS doc, i.cin AS stored, r.value AS printed, " +
+                    "(SELECT count(*)::int FROM ipos o WHERE o.id <> i.id AND " + norm('o.cin') + " = " + norm('r.value::text') + ") AS held_by_other_ipo " +
+                    "FROM document_field_receipts r JOIN documents d ON d.id = r.document_id JOIN ipos i ON i.id = d.ipo_id " +
+                    "WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL AND d.is_active AND i.cin IS NOT NULL " +
+                    "AND " + norm('i.cin') + " <> " + norm('r.value::text') + " ORDER BY i.slug, d.type LIMIT 120");
+                  const tot = await client.query(
+                    "SELECT count(*)::int AS total, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ipos o WHERE o.id <> i.id AND " + norm('o.cin') + " = " + norm('r.value::text') + "))::int AS held_by_other_ipo " +
+                    "FROM document_field_receipts r JOIN documents d ON d.id = r.document_id JOIN ipos i ON i.id = d.ipo_id " +
+                    "WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL AND d.is_active AND i.cin IS NOT NULL " +
+                    "AND " + norm('i.cin') + " <> " + norm('r.value::text'));
+                  console.log(`CIN_MISMATCH total=${tot.rows[0].total} held_by_other_ipo=${tot.rows[0].held_by_other_ipo} listed=${mm.rows.length} (list capped at 120; counts only documents that wrote a CIN receipt on an IPO with a stored CIN: documents refused by OD-177 and IPOs with no stored CIN are not counted)`);
+                  for (const row of mm.rows) console.log(`CIN_MISMATCH ${JSON.stringify(row)}`);
+                }
                 if (table === 'documents' && f === 'receipts') {
                   // Documents read before the field manifest went live carry no receipts (read-only count, class-wide re-read decision).
                   const has = 'EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id)';
