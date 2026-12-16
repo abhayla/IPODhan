@@ -361,19 +361,32 @@ export function formatCacheInvalidationBlockNotice(input: {
  * resolved from `process.env.REDIS_URL` / `process.env.REDIS_HOST` — the
  * same env vars the shared Redis client factory reads.
  */
+let failOnExitRegistered = false;
+/** Registers (once) an exit handler that turns a clean exit into exit code 1. A non-zero code is kept. */
+export function failRunOnExit(): void {
+  if (failOnExitRegistered) return;
+  failOnExitRegistered = true;
+  process.on('exit', (code) => {
+    if (code === 0) process.exitCode = 1;
+  });
+}
+
 export function guardCacheInvalidation(input: {
   dbName: string;
   toolName: string;
   keys: readonly string[];
   redisHost?: string | null;
   log?: (line: string) => void;
+  /** Test seam: overrides the cwd-based serving-box check. */
+  onServingBox?: boolean;
 }): { blocked: boolean } {
   const log = input.log ?? ((l: string) => console.log(l));
   const redisHost =
     input.redisHost !== undefined
       ? input.redisHost
       : resolveRedisTargetHost({ redisUrl: process.env.REDIS_URL, redisHost: process.env.REDIS_HOST });
-  const decision = decideCacheInvalidationBlock({ dbName: input.dbName, redisHost, onServingBox: isRunningOnServingBox() });
+  const onBox = input.onServingBox ?? isRunningOnServingBox();
+  const decision = decideCacheInvalidationBlock({ dbName: input.dbName, redisHost, onServingBox: onBox });
   if (decision.block) {
     log(
       formatCacheInvalidationBlockNotice({
@@ -384,13 +397,15 @@ export function guardCacheInvalidation(input: {
       })
     );
     // On the serving box a block is a config defect (no explicit Redis host), never a laptop: the write above
-    // succeeded but readers keep a stale page. Turn the run red with an annotation so the workflow's own
-    // failure notice is the consumer of this signal (signal-ownership R3; E-repair-cache-1070 W3).
-    if (isRunningOnServingBox()) {
+    // succeeded but readers keep a stale page. Turn the run red so the workflow's own failure notice is the
+    // consumer of this signal (signal-ownership R3; E-repair-cache-1070 W3). A tool ends with process.exit(code)
+    // or reassigns process.exitCode (review R1857-B1), so a plain exitCode here would be overwritten: an exit
+    // handler runs last and raises a clean exit (0) to 1, leaving a tool's own non-zero code alone.
+    if (onBox) {
       log(
         `::error title=Cache not invalidated::${input.toolName}: writes succeeded but cache invalidation was BLOCKED on the serving box (${decision.reason}). Delete the keys by hand (see the notice above) and set REDIS_URL or REDIS_HOST for this run (#1070).`
       );
-      process.exitCode = 1;
+      failRunOnExit();
     }
     return { blocked: true };
   }
