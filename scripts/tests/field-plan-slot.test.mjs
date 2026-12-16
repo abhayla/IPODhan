@@ -289,13 +289,19 @@ test('classifyStuckReclaimRow: gap-stamped row is "gap" whatever its IPO status'
   assert.equal(classifyStuckReclaimRow({ cause: '[gap-key:abc] rank1:DOC:CHECK_FAILED', ipoStatus: 'OPEN' }), 'gap');
   assert.equal(classifyStuckReclaimRow({ cause: '[gap-key:abc] x', ipoStatus: 'LISTED' }), 'gap');
 });
-test('classifyStuckReclaimRow: a LISTED IPO row without a gap key is "closed_job_domain"', () => {
-  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'LISTED' }), 'closed_job_domain');
-});
-test('classifyStuckReclaimRow: CLOSED before today is closed_job_domain; CLOSED today is still the live path', () => {
+test('classifyStuckReclaimRow: LISTED outside the 10-day live window is closed_job_domain; inside it is claimable', () => {
   const now = new Date('2026-12-16T10:00:00Z');
-  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'CLOSED', closeDate: '2026-12-15' }, now), 'closed_job_domain');
-  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'CLOSED', closeDate: '2026-12-16' }, now), 'claimable');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'LISTED', listingDate: '2026-11-01' }, now), 'closed_job_domain');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'LISTED', listingDate: null }, now), 'closed_job_domain');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'LISTED', listingDate: '2026-12-10' }, now), 'claimable');
+});
+test('classifyStuckReclaimRow: CLOSED is always the document cycle live path (claimable), whatever its close date', () => {
+  const now = new Date('2026-12-16T10:00:00Z');
+  assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'CLOSED', closeDate: '2026-12-01' }, now), 'claimable');
+});
+test('classifyStuckReclaimRow: gap kind needs state CHECK_FAILED (a NAY row with a gap cause is offered by the NAY leg)', () => {
+  assert.equal(classifyStuckReclaimRow({ state: 'NOT_AVAILABLE_YET', cause: '[gap-key:x] y', ipoStatus: 'OPEN' }), 'claimable');
+  assert.equal(classifyStuckReclaimRow({ state: 'CHECK_FAILED', cause: '[gap-key:x] y', ipoStatus: 'OPEN' }), 'gap');
 });
 test('classifyStuckReclaimRow: UPCOMING, OPEN and orphan rows stay "claimable" (a real stuck candidate)', () => {
   assert.equal(classifyStuckReclaimRow({ cause: 'x', ipoStatus: 'OPEN' }), 'claimable');

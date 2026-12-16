@@ -3581,7 +3581,7 @@ async function readUnclaimedNonTerminalRows() {
   const rows = await q(
     `SELECT p.id, i.slug, p.table_name AS "tableName", p.row_key AS "rowKey", p.field_name AS "fieldName",
             p.state, p.attempts, p.last_attempt_at AS "lastAttemptAt", p.cause,
-            i.status::text AS "ipoStatus", i.close_date AS "closeDate"
+            i.status::text AS "ipoStatus", i.listing_date AS "listingDate"
        FROM ipo_field_plan p
        LEFT JOIN ipos i ON i.id = p.ipo_id
       WHERE (
@@ -3616,16 +3616,16 @@ async function checkS_pullPlanStuckReclaim() {
   record('pull_plan_stuck_reclaim', `${rows.length} non-terminal plan row(s) unclaimed for 2+ discovery slots`,
     rows.length === 0 ? 'PASS' : 'FAIL',
     `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` (sample: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : '') +
-      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED/CLOSED row(s) (pull_plan_closed_ipo_unasked)`);
+      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED (past live window) row(s) (pull_plan_closed_ipo_unasked)`);
 }
 
-// Rows of LISTED/CLOSED IPOs (past close) that are NOT_AVAILABLE_YET or retryable CHECK_FAILED and have not been
+// Rows of LISTED (past live window) IPOs (past close) that are NOT_AVAILABLE_YET or retryable CHECK_FAILED and have not been
 // attempted for 2+ slots. The data walk never visits these IPOs; the closed-IPO job re-picks one only on an event
 // (OD-81: stage change, new document, ranks changed, reopened row), so they wait by design. This check keeps
 // them VISIBLE by IPO (signal-ownership R1), WARN not FAIL; a row that waits here is a reader-visible blank
 // only if the stored field is empty, which this check does not read.
 async function checkPullPlanClosedIpoUnasked() {
-  const title = 'rows of LISTED/CLOSED IPOs still waiting for an OD-81 event to be asked again';
+  const title = 'rows of LISTED (past live window) IPOs still waiting for an OD-81 event to be asked again';
   let all;
   try {
     all = await readUnclaimedNonTerminalRows();
@@ -3638,9 +3638,9 @@ async function checkPullPlanClosedIpoUnasked() {
   for (const r of rows) byIpo.set(r.slug ?? r.id, (byIpo.get(r.slug ?? r.id) ?? 0) + 1);
   const ipos = [...byIpo.entries()].sort((a, b) => b[1] - a[1]);
   for (const [slug, n] of ipos.slice(0, MAX_OFFENDERS)) {
-    notify('pull_plan_closed_ipo_unasked', 'P3', slug, 'plan rows of a LISTED/CLOSED IPO waiting for an OD-81 re-pick event', `${n} row(s)`);
+    notify('pull_plan_closed_ipo_unasked', 'P3', slug, 'plan rows of a LISTED (past live window) IPO waiting for an OD-81 re-pick event', `${n} row(s)`);
   }
-  record('pull_plan_closed_ipo_unasked', `${rows.length} row(s) on ${ipos.length} LISTED/CLOSED IPO(s) waiting for an OD-81 event`,
+  record('pull_plan_closed_ipo_unasked', `${rows.length} row(s) on ${ipos.length} LISTED (past live window) IPO(s) waiting for an OD-81 event`,
     rows.length === 0 ? 'PASS' : 'WARN',
     ipos.length ? `top: ${ipos.slice(0, MAX_OFFENDERS).map(([slug, n]) => `${slug}=${n}`).join('; ')}` : 'none');
 }
