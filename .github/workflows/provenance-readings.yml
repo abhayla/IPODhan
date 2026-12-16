@@ -124,6 +124,15 @@ jobs:
                 // When each source last wrote the field, and how many rows were written in the last 3 days.
                 const fw = await client.query("SELECT source::text AS source, max(updated_at) AS newest, count(*) FILTER (WHERE updated_at > now() - interval '3 days')::int AS last_3_days FROM field_sources WHERE table_name = $1 AND field_name = $2 GROUP BY 1 ORDER BY 1", [table, f]);
                 console.log(`FIELDWRITES table=${table} field=${f} ${JSON.stringify(fw.rows)}`);
+                if (table === 'documents' && f === 'cin_refused') {
+                  // E-od177-ownpage: documents the OD-177 guard refused (error text kept on the document), by IPO. Read-only.
+                  const rf = await client.query(
+                    "SELECT i.slug, d.type::text AS doc_type, d.extraction_status::text AS status, d.retry_count, left(d.id::text, 8) AS doc, d.updated_at " +
+                    "FROM documents d JOIN ipos i ON i.id = d.ipo_id WHERE d.extraction_error LIKE '%document_belongs_to_another_ipo%' ORDER BY d.updated_at DESC LIMIT 60");
+                  const rt = await client.query("SELECT d.extraction_status::text AS status, count(*)::int AS n FROM documents d WHERE d.extraction_error LIKE '%document_belongs_to_another_ipo%' GROUP BY 1 ORDER BY 1");
+                  console.log(`CIN_REFUSED by_status=${JSON.stringify(rt.rows)} listed=${rf.rows.length} (list capped at 60; only the last error text of a document is kept, so a document refused and then read is not counted)`);
+                  for (const row of rf.rows) console.log(`CIN_REFUSED ${JSON.stringify(row)}`);
+                }
                 if (table === 'documents' && f === 'cin_mismatch') {
                   // E-doc-cin-foreign: documents whose printed CIN differs from the IPO's stored CIN (read-only, class size for a guard decision).
                   const norm = (c) => "upper(regexp_replace(" + c + ", '\\s+', '', 'g'))";
