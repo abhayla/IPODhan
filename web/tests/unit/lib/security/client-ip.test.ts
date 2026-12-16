@@ -38,10 +38,15 @@ describe('no other file reads X-Forwarded-For for identity', () => {
     }
     return out;
   };
-  it('only lib/security/client-ip.ts calls headers.get("x-forwarded-for")', () => {
+  it('only lib/security/client-ip.ts names the x-forwarded-for header outside comments', () => {
     const files = [...walk(join(root, 'app')), ...walk(join(root, 'lib')), join(root, 'middleware.ts')];
     const offenders = files
-      .filter((f) => /headers\.get\(\s*['"]x-forwarded-for/i.test(readFileSync(f, 'utf8')))
+      .filter((f) =>
+        readFileSync(f, 'utf8')
+          .split('\n')
+          .filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l))
+          .some((l) => /x-forwarded-for/i.test(l))
+      )
       .map((f) => relative(root, f).split(sep).join('/'))
       .filter((f) => f !== 'lib/security/client-ip.ts');
     expect(offenders).toEqual([]);
