@@ -65,7 +65,7 @@ describe('useAdminSession', () => {
     return <div data-testid="state">{loading ? 'loading' : isAdmin ? 'admin' : 'reader'}</div>;
   }
 
-  it('calls /api/admin/auth/me and resolves isAdmin true on a successful admin session', async () => {
+  it('calls /api/session/admin and resolves isAdmin true on a successful admin session', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ success: true }),
@@ -77,7 +77,7 @@ describe('useAdminSession', () => {
     expect(screen.getByTestId('state').textContent).toBe('loading');
     await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('admin'));
 
-    expect(fetchMock).toHaveBeenCalledWith('/api/admin/auth/me', { credentials: 'same-origin' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/session/admin', { credentials: 'same-origin', cache: 'no-store' });
   });
 
   it('resolves isAdmin false for a reader (non-ok response), never leaking a loading admin flash as true', async () => {
