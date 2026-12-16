@@ -58,6 +58,8 @@ const pool = createUtcPool(
 const q = (sql, p) => pool.query(sql, p).then((r) => r.rows);
 // Genuine-IPO population predicate — mirrors REAL_IPO in audit-ipo-coverage.mjs.
 const REAL_IPO = `offering_type = 'IPO'`;
+// Hidden rows (ipos.hidden_at set) answer 410 and are off every public page, so no value on them
+// can mislead a reader; the queries below exclude them, as audit-detection-floor.mjs does.
 
 async function main() {
   try {
@@ -69,7 +71,7 @@ async function main() {
   const out = [];
   const log = (s) => { out.push(s); console.log(s); };
 
-  const [{ realtotal }] = await q(`SELECT count(*)::int realtotal FROM ipos WHERE ${REAL_IPO}`);
+  const [{ realtotal }] = await q(`SELECT count(*)::int realtotal FROM ipos WHERE ${REAL_IPO} AND hidden_at IS NULL`);
   log(`\n=== SUBSTANCE-PLAUSIBILITY AUDIT (genuine IPOs: ${realtotal}) ===`);
   log(`  Read-only. Judges value SANITY, not populated-ness (see audit-ipo-coverage.mjs for coverage).`);
 
@@ -97,7 +99,7 @@ async function main() {
           ORDER BY updated_at DESC, id DESC
           LIMIT 1
        ) d ON true
-      WHERE i.${REAL_IPO}`
+      WHERE i.${REAL_IPO} AND i.hidden_at IS NULL`
   );
 
   // Run each pure predicate across all rows; collect counts + up to MAX_OFFENDERS names.

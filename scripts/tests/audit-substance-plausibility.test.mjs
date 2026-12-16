@@ -28,9 +28,10 @@ function extractRowsSql(auditSource) {
   const marker = 'SELECT i.id, i.company_name';
   const start = auditSource.indexOf(marker);
   assert.ok(start !== -1, 'rows query not found in audit-substance-plausibility.mjs — has it been renamed/moved?');
-  const end = auditSource.indexOf('WHERE i.${REAL_IPO}`', start);
+  const end = auditSource.indexOf('WHERE i.${REAL_IPO}', start);
   assert.ok(end !== -1, 'could not locate the end of the rows query');
-  return auditSource.slice(start, end + 'WHERE i.${REAL_IPO}`'.length);
+  const close = auditSource.indexOf('`', end);
+  return auditSource.slice(start, close + 1);
 }
 
 function extractRowFieldReads(checksSource) {
@@ -167,4 +168,18 @@ test('every lp.<col> in the rows query is a real column of the listing_performan
   const referenced = extractColumnRefs(rowsSql, 'lp');
   const bogus = [...referenced].filter((c) => !lpColumns.has(c));
   assert.deepEqual(bogus, [], `rows query references lp.<col> not present on listing_performance: ${bogus.join(', ')}`);
+});
+
+// Hidden rows (ipos.hidden_at set, address answers 410) are not reader-visible, so a value
+// check on them is noise. Prod run 49799212734 (16 Dec 2026) flagged NIRBHAY COLOURS and PIYUSH,
+// both hidden. Every sibling audit in audit-detection-floor.mjs already filters hidden_at IS NULL.
+test('the rows query and the population count both exclude hidden IPOs (hidden_at IS NULL)', () => {
+  const auditSource = readFileSync(AUDIT_FILE, 'utf8');
+  const rowsSql = extractRowsSql(auditSource);
+  assert.match(rowsSql, /i\.hidden_at\s+IS\s+NULL/i, 'rows query must exclude hidden IPOs');
+  assert.match(
+    auditSource,
+    /count\(\*\)::int realtotal FROM ipos WHERE[^`]*hidden_at\s+IS\s+NULL/i,
+    'the genuine-IPO count must use the same population as the rows query'
+  );
 });
