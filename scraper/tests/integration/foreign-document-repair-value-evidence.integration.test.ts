@@ -121,6 +121,16 @@ describe.skipIf(!RUN)('OD-222 value evidence for a shared pair with no cover tex
     expect((await q(sql`SELECT company_description FROM ipos WHERE id = ${B}::uuid`))[0].company_description).toBe(DESC);
   });
 
+  it('OD-232 accepted cost: when both copies wrote values and neither has text evidence, both are FOREIGN by uncertain_owner', async () => {
+    await db.execute(sql`DELETE FROM document_pages WHERE document_id IN (${A_PROSPECTUS}::uuid, ${B_ADVERT}::uuid)`);
+    await db.execute(sql`
+      INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by)
+      VALUES (${B}::uuid, 'ipo_details', '', 'companyDescription', 'DRHP', 100, ${JSON.stringify({ method: 'FILING_EXTRACTION', docType: 'RATIOS_BASIS_ISSUE_PRICE', documentId: B_SHARED })}::jsonb, 'FILING_PERSISTER')`);
+    await db.execute(sql`INSERT INTO ipo_details (ipo_id, data_source, company_description) VALUES (${B}::uuid, 'DRHP', ${DESC})`);
+    expect((await pairOf(A)).verdict).toMatchObject({ verdict: 'FOREIGN', by: 'uncertain_owner' });
+    expect((await pairOf(B)).verdict).toMatchObject({ verdict: 'FOREIGN', by: 'uncertain_owner' });
+  });
+
   it('UNDECIDED when this IPO\'s own document prints one of the values (mixed)', async () => {
     await db.execute(sql`UPDATE document_pages SET text = text || ' Sagar Lambole' WHERE document_id = ${A_PROSPECTUS}::uuid`);
     expect((await pairOf(A)).verdict.verdict).toBe('UNDECIDED');
