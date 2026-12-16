@@ -72,7 +72,7 @@
       "round7Findings": [],
       "failThreshold": "the real detail page, with the clock pinned at 16:59 IST on a recent IPO's close day, shows the Bidding Close step as anything but upcoming, or at 17:01 IST does not show it as current",
       "severity": "P2",
-      "unverifiableWhen": "no closed mainboard IPO with open and close dates and a later allotment date in the live API",
+      "unverifiableWhen": "no closed mainboard IPO with open and close dates, a later allotment date and a blank or 17:00 own cut-off in the live API. The step needs the timeline data-step attribute, so it fails on a server older than the release that added it (run it on staging first)",
       "auditScript": "web/tests/e2e/production-verification.spec.ts"
     },
     {
