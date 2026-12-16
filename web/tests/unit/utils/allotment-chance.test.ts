@@ -85,3 +85,18 @@ describe('isAllotmentCardIssue', () => {
     expect(isAllotmentCardIssue({ status: 'CLOSED', segment: 'SME' })).toBe(false);
   });
 });
+
+describe('isAllotmentDone distrusts a date before the close date (bad stored data)', () => {
+  const close = { closeDate: '2026-12-10' };
+  it('ignores an allotment date before close and uses the listing date', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-16', todayIst: '2026-12-11' })).toBe(false);
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-16', todayIst: '2026-12-17' })).toBe(true);
+  });
+  it('keeps the card when both dates are before close or the other is blank', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: '2026-12-05', todayIst: '2030-01-01' })).toBe(false);
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-01', listingDate: null, todayIst: '2030-01-01' })).toBe(false);
+  });
+  it('trusts an allotment date on the close day itself', () => {
+    expect(isAllotmentDone({ ...close, allotmentDate: '2026-12-10', todayIst: '2026-12-11' })).toBe(true);
+  });
+});
