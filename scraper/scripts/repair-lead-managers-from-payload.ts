@@ -314,6 +314,10 @@ async function main() {
     ledger,
   });
   console.log(`Ledger written: ${LEDGER_PATH}`);
+  if (failedWrites > 0) {
+    console.error(`${failedWrites} write(s) failed; exiting 1 (the ledger above lists the rows that were written).`);
+    process.exitCode = 1;
+  }
 
   // Tier A review, round 2: close the real Redis connection (when one was
   // opened) so the process exits instead of hanging on an open socket.
@@ -327,7 +331,7 @@ async function main() {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   // The shared db pool keeps the event loop alive; exit explicitly once main() has finished.
   main()
-    .then(() => process.exit(0))
+    .then(() => process.exit(process.exitCode ?? 0))
     .catch((error) => {
       console.error(error);
       process.exit(1);
