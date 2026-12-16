@@ -5,7 +5,7 @@ const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 
 /** Live-feed links: the calendar re-reads the feed, so a changed date moves the event. */
 export function AddToCalendar({ ipo }: { ipo: IpoCalendarInput }) {
-  if (buildIpoEvents(ipo).length === 0) return null;
+  if (!buildIpoEvents(ipo).some((e) => !e.cancelled)) return null;
 
   const feed = `${BASE_URL}/ipos/${ipo.slug}/calendar.ics`;
   const webcal = feed.replace(/^https?:/, 'webcal:');

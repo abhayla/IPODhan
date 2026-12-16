@@ -1,7 +1,8 @@
 /**
  * Calendar feed for one IPO (RFC 5545), built only from stored dates.
  *
- * A blank date produces no event, never a guess. Events are all-day with a stable UID, so a
+ * A blank date produces no event, never a guess. A withdrawn or delisted IPO keeps its stored dates, marked
+ * cancelled and titled with the state; a feed that would hold no event gets one cancelled placeholder. Events are all-day with a stable UID, so a
  * calendar that re-reads the feed moves an event when its date changes instead of duplicating it.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -27,6 +28,8 @@ export interface IpoCalendarEvent {
   day: string;
   summary: string;
   description: string;
+  /** Emitted as STATUS:CANCELLED so a calendar that holds an older copy drops it. */
+  cancelled?: boolean;
 }
 
 const TERMINAL_STATUSES = new Set(['WITHDRAWN', 'DELISTED']);
@@ -44,22 +47,46 @@ export function nextDay(day: string): string {
   return `${n.getUTCFullYear()}${String(n.getUTCMonth() + 1).padStart(2, '0')}${String(n.getUTCDate()).padStart(2, '0')}`;
 }
 
-export function buildIpoEvents(ipo: IpoCalendarInput): IpoCalendarEvent[] {
-  if (TERMINAL_STATUSES.has(ipo.status)) return [];
+const EVENT_KINDS = ['open', 'close', 'allotment', 'refund', 'credit', 'listing'] as const;
+
+export function buildIpoEvents(ipo: IpoCalendarInput, now: Date = new Date()): IpoCalendarEvent[] {
   const name = ipo.companyName;
   const closeNote = ipo.upiCutoffTime ? ` UPI mandate cut-off: ${ipo.upiCutoffTime}.` : '';
-  const spec: Array<[string, DateLike, string, string]> = [
-    ['open', ipo.openDate, `${name} IPO opens`, 'Subscription opens.'],
-    ['close', ipo.closeDate, `${name} IPO closes`, `Last day to bid.${closeNote}`],
-    ['allotment', ipo.allotmentDate, `${name} IPO allotment`, 'Basis of allotment.'],
-    ['refund', ipo.refundDate, `${name} IPO refunds begin`, 'Initiation of refunds.'],
-    ['credit', ipo.creditOfSharesDate, `${name} IPO shares credited`, 'Credit of shares to demat accounts.'],
-    ['listing', ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
-  ];
+  const terminal = TERMINAL_STATUSES.has((ipo.status || '').toUpperCase());
+  const spec: Record<(typeof EVENT_KINDS)[number], [DateLike, string, string]> = {
+    open: [ipo.openDate, `${name} IPO opens`, 'Subscription opens.'],
+    close: [ipo.closeDate, `${name} IPO closes`, `Last day to bid.${closeNote}`],
+    allotment: [ipo.allotmentDate, `${name} IPO allotment`, 'Basis of allotment.'],
+    refund: [ipo.refundDate, `${name} IPO refunds begin`, 'Initiation of refunds.'],
+    credit: [ipo.creditOfSharesDate, `${name} IPO shares credited`, 'Credit of shares to demat accounts.'],
+    listing: [ipo.listingDate, `${name} IPO listing`, 'Listing on the exchange.'],
+  };
+  const today = toDay(now) as string;
+  const stateLabel = terminal ? `${(ipo.status || '').toUpperCase() === 'DELISTED' ? 'Delisted' : 'Withdrawn'}: ` : '';
   const events: IpoCalendarEvent[] = [];
-  for (const [kind, date, summary, description] of spec) {
+  for (const kind of EVENT_KINDS) {
+    const [date, summary, description] = spec[kind];
     const day = toDay(date);
-    if (day) events.push({ uid: `${ipo.slug}-${kind}@ipodhan.com`, day, summary, description });
+    // A blank date sends nothing: leaving an event out of a valid feed already removes it from a subscriber.
+    if (!day) continue;
+    const uid = `${ipo.slug}-${kind}@ipodhan.com`;
+    events.push(
+      terminal
+        ? { uid, day, summary: `${stateLabel}${summary}`, description: `${stateLabel}this IPO is no longer going ahead. ${description}`, cancelled: true }
+        : { uid, day, summary, description },
+    );
+  }
+  if (events.length === 0) {
+    // RFC 5545 3.6 needs at least one component. The placeholder is cancelled and its title says why, so an
+    // app that ignores STATUS still shows the truth.
+    const reason = terminal ? `${stateLabel}${name} IPO` : `${name} IPO: dates not announced yet`;
+    events.push({
+      uid: `${ipo.slug}-status@ipodhan.com`,
+      day: today,
+      summary: reason,
+      description: terminal ? 'This IPO is no longer going ahead.' : 'No dates have been announced yet; they will appear here when they are.',
+      cancelled: true,
+    });
   }
   return events;
 }
@@ -110,6 +137,7 @@ export function renderIcs(events: IpoCalendarEvent[], opts: { companyName: strin
       `DESCRIPTION:${esc(`${e.description} Details: ${opts.url}`)}`,
       `URL:${opts.url}`,
       'TRANSP:TRANSPARENT',
+      ...(e.cancelled ? ['STATUS:CANCELLED'] : []),
       'END:VEVENT',
     );
   }
