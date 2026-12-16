@@ -35,13 +35,34 @@ export const CREATE_PROVENANCE_COLUMNS = Object.freeze([
  * (table_name 'ipos', row_key ''). Every status, segment and offering type: the class is "every
  * ipos row", not a subset. Column names come from the constant list above, never from input.
  */
-export function buildUnprovenancedColumnsSql() {
+/**
+ * Rows created before the create door tracked provenance everywhere (#1196; production served that code from
+ * its 13 Dec 2026 21:20 IST release = 15:50 UTC) are a documented legacy class, not backfilled (owner decision
+ * 16 Dec 2026, tracker E-fl-prov: a backfill would credit a source for values later writers set untracked, and
+ * the catch-up jobs treat a value with no provenance row as "keep for review"). Naive UTC timestamp.
+ */
+export const CREATE_PROVENANCE_LEGACY_CUTOFF_UTC = '2026-12-13 16:00:00';
+
+/**
+ * @param {{createdOnOrAfter?: string, createdBefore?: string}} [opts] optional created_at bounds (naive UTC
+ *   'YYYY-MM-DD HH:MM:SS'); no bounds = every row (the repair tool).
+ */
+export function buildUnprovenancedColumnsSql(opts = {}) {
+  const bound = (v) => {
+    if (v === undefined) return null;
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(v)) throw new Error(`bad created_at bound: ${v}`);
+    return v;
+  };
+  const after = bound(opts.createdOnOrAfter);
+  const before = bound(opts.createdBefore);
   return CREATE_PROVENANCE_COLUMNS.map(
     (c) => `
       SELECT i.id, i.slug, i.status::text AS status, i.offering_type::text AS "offeringType", '${c.field}' AS "fieldName"
         FROM ipos i
        WHERE i.${c.column} IS NOT NULL
          ${c.positiveOnly ? `AND i.${c.column} > 0` : ''}
+         ${after ? `AND i.created_at >= '${after}'` : ''}
+         ${before ? `AND i.created_at < '${before}'` : ''}
          AND NOT EXISTS (
            SELECT 1 FROM field_sources fs
             WHERE fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.row_key = '' AND fs.field_name = '${c.field}'

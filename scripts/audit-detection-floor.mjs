@@ -41,7 +41,7 @@ import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-
 import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS } from './lib/field-plan-slot.mjs';
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
-import { CREATE_PROVENANCE_COLUMNS, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
+import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
 import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
@@ -3257,13 +3257,17 @@ async function checkR_publishedWithoutProvenance() {
 // standing detector for the whole create-door column list (scripts/lib/create-provenance-checks.mjs), all
 // statuses, segments and offering types. Rows created before the fix FAIL until
 // scraper/scripts/repair-create-provenance-1196.ts has run; a row created after it means the class recurred.
+// OWNER DECISION 16 Dec 2026 (E-fl-prov): rows created before CREATE_PROVENANCE_LEGACY_CUTOFF_UTC are a legacy
+// baseline that is counted and never backfilled; the check FAILS only for rows created on or after the cutoff.
 const CREATE_COLUMN_PROVENANCE_NAME =
   `every set column in the create door's list (${CREATE_PROVENANCE_COLUMNS.length} ipos columns) carries a field_sources row, on every ipos row`;
 
 async function checkU_createColumnWithoutProvenance() {
   let rows;
+  let legacyRows;
   try {
-    rows = await q(buildUnprovenancedColumnsSql());
+    rows = await q(buildUnprovenancedColumnsSql({ createdOnOrAfter: CREATE_PROVENANCE_LEGACY_CUTOFF_UTC }));
+    legacyRows = await q(buildUnprovenancedColumnsSql({ createdBefore: CREATE_PROVENANCE_LEGACY_CUTOFF_UTC }));
   } catch (e) {
     const applied =
       e.code === '42703' || e.code === '42P01' ? await isMigrationApplied(FIELD_SOURCES_ROW_KEY_MIGRATION) : null;
@@ -3280,7 +3284,9 @@ async function checkU_createColumnWithoutProvenance() {
       'an ipos row holds a sourced value with no field_sources row naming its source (the create door did not track it)',
       `${o.slug} [${o.status}/${o.offeringType}] ${o.fields.join(',')}`);
   }
-  record('u_create_column_without_provenance', CREATE_COLUMN_PROVENANCE_NAME, verdict.status, verdict.detail);
+  const legacy = evaluateUnprovenancedColumns(legacyRows, 0);
+  record('u_create_column_without_provenance', CREATE_COLUMN_PROVENANCE_NAME, verdict.status,
+    `${verdict.detail} | legacy baseline (rows created before ${CREATE_PROVENANCE_LEGACY_CUTOFF_UTC} UTC, not failing, never backfilled by owner decision 16 Dec 2026): ${legacy.ipoCount} rows, ${legacy.columnCount} columns`);
 }
 
 // ---- (S) item 3 slice S6: PULL-POLICY / PULL-WRITE-POLICY / PULL-PLAN-RANK --

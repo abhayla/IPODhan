@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CREATE_PROVENANCE_COLUMNS, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from '../lib/create-provenance-checks.mjs';
+import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from '../lib/create-provenance-checks.mjs';
 
 test('(u_create_column_without_provenance) no rows -> PASS', () => {
   const v = evaluateUnprovenancedColumns([]);
@@ -36,4 +36,14 @@ test('(u_create_column_without_provenance) the column list never names a bookkee
   for (const bookkeeping of ['id', 'slug', 'createdAt', 'updatedAt', 'lastScrapedAt']) {
     assert.ok(!fields.includes(bookkeeping), bookkeeping);
   }
+});
+
+test('(u_create_column_without_provenance) the nightly check bounds rows by created_at; the repair tool query stays unbounded', () => {
+  assert.doesNotMatch(buildUnprovenancedColumnsSql(), /created_at/);
+  const after = buildUnprovenancedColumnsSql({ createdOnOrAfter: CREATE_PROVENANCE_LEGACY_CUTOFF_UTC });
+  assert.match(after, new RegExp(`i\\.created_at >= '${CREATE_PROVENANCE_LEGACY_CUTOFF_UTC}'`));
+  assert.doesNotMatch(after, /created_at </);
+  const before = buildUnprovenancedColumnsSql({ createdBefore: CREATE_PROVENANCE_LEGACY_CUTOFF_UTC });
+  assert.match(before, /i\.created_at < '2026-12-13 16:00:00'/);
+  assert.throws(() => buildUnprovenancedColumnsSql({ createdBefore: "x'; DROP TABLE ipos;--" }), /bad created_at bound/);
 });
