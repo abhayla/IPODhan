@@ -249,13 +249,11 @@ async function checkRateLimitIgnoresForwardedFor() {
   const name = 'rate_limit_ignores_forwarded_for: rotating X-Forwarded-For does not escape /api/ipos/watchlist limit';
   let limited = 0;
   let errors = 0;
-  const statuses = {};
   for (let i = 0; i < 55; i++) {
     try {
       const res = await fetch(`${BASE}/api/ipos/watchlist?slugs=zz-probe-${Date.now()}-${i}`, {
         headers: { 'X-Forwarded-For': `203.0.113.${(i % 250) + 1}` },
       });
-      statuses[res.status] = (statuses[res.status] || 0) + 1;
       if (res.status === 429) {
         const body = await res.json().catch(() => null);
         if (body?.error === 'rate_limit_exceeded' && res.headers.get('x-ratelimit-limit') === '50') limited++;
@@ -264,16 +262,13 @@ async function checkRateLimitIgnoresForwardedFor() {
       errors++;
     }
   }
-  const seen = Object.entries(statuses).map(([k, v]) => `${k}x${v}`).join(' ') || 'none';
-  const answered = (statuses[200] || 0) + (statuses[429] || 0);
-  if (limited > 0) {
-    record(name, true, `${limited} of 55 requests limited by the app limiter (statuses: ${seen})`);
-  } else if (errors > 5 || answered < 40) {
-    // Most answers were neither 200 nor 429 (network error, 403, 5xx): the probe could not run, so it says so.
-    record(name, false, `UNVERIFIABLE: only ${answered} of 55 answered 200 or 429 (statuses: ${seen}, network errors: ${errors})`);
-  } else {
-    record(name, false, `no request was limited (statuses: ${seen}): the limit follows the forwarded-for header, or Redis is down and the limiter fails open`);
+  if (limited === 0 && errors > 5) {
+    record(name, false, `UNVERIFIABLE: ${errors} of 55 requests failed`);
+    return;
   }
+  record(name, limited > 0, limited > 0
+    ? `${limited} of 55 requests limited by the app limiter`
+    : 'no request was limited: the limit follows the forwarded-for header (or Redis is down and the limiter fails open)');
 }
 
 async function run() {
