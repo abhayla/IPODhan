@@ -225,6 +225,7 @@ import {
   type FkEdge,
   type CarryFieldPatch,
 } from '../utils/duplicate-ipo-merge';
+import { planTypoTwinFieldRule } from '../utils/typo-twin-field-rule';
 import type {
   IPO,
   IPOInsert,
@@ -2282,6 +2283,23 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       });
     }
 
+    // OD-233: a typo twin's disagreeing issue size or price band is settled by recorded source, never guessed:
+    // survivor sourced = it stands; only the dropped row sourced = that value replaces it; neither = blank and awaited.
+    if (opts.typoTwin === true) {
+      const keepRecordedRows = await this.db
+        .select({ fieldName: fieldSources.fieldName })
+        .from(fieldSources)
+        .where(and(eq(fieldSources.ipoId, keepId), eq(fieldSources.tableName, 'ipos')));
+      const typoRule = planTypoTwinFieldRule({
+        keep: keep as unknown as Record<string, unknown>,
+        drop: drop as unknown as Record<string, unknown>,
+        keepRecorded: new Set(keepRecordedRows.map((r) => r.fieldName)),
+        dropProv,
+        droppedId: dropId,
+      });
+      patch.push(...typoRule.patch);
+    }
+
     // #1294 item 4 (§9.2 items 8 and 28(b), clarified 2026-10-01): the merge deletes the dropped row's
     // child lists and may carry lead managers onto the survivor. An admin-owned list is never deleted
     // or replaced silently: the merge (dry run included) is refused, naming the IPO and the list.
@@ -2364,9 +2382,15 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // only correct while the survivor's column is still absent; if a concurrent writer filled it
       // in the meantime, applying the stale patch would overwrite that write. Refuse instead.
       const keepLocked = JSON.parse(keepRowText) as Record<string, unknown>;
-      const raced = patch.filter(
-        (p) => p.source !== 'ADMIN' && keepLocked[p.column] !== null && keepLocked[p.column] !== undefined
-      );
+      const raced = patch.filter((p) => {
+        const now = keepLocked[p.column];
+        if (p.mode) {
+          // an override or blank replaces a value the plan read; it is stale when that value moved since (OD-233)
+          const planned = (keep as unknown as Record<string, unknown>)[columnToCamelCase(p.column)];
+          return Number(now ?? NaN) !== Number(planned ?? NaN) && !(now == null && planned == null);
+        }
+        return p.source !== 'ADMIN' && now !== null && now !== undefined;
+      });
       if (raced.length > 0) {
         throw new DatabaseError(
           `mergeDuplicateInto: the survivor's ${raced.map((p) => p.column).join(', ')} was written after the plan was made — re-run the plan`,
@@ -2648,6 +2672,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .where(eq(ipos.id, keepId));
         }
 
+        // OD-233: a blanked field is awaited: its value is empty and no provenance row says otherwise.
+        if (p.mode === 'blank') continue;
         const previousSource = keepProv.get(jsKey) ?? null;
         const keepValueBefore = (keep as unknown as Record<string, unknown>)[jsKey];
         await tx

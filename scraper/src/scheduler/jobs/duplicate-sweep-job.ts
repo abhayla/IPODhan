@@ -18,7 +18,7 @@
  * A discovered cluster is merged through `IPORepository.mergeDuplicateInto`.
  */
 import { db } from '@ipodhan/shared/db';
-import { ipos, fieldSources } from '@ipodhan/shared/db/schema';
+import { ipos } from '@ipodhan/shared/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import logger from '../../utils/logger.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -28,7 +28,6 @@ import { notifyOwner } from '../../services/owner-notify.js';
 import { loadPlanManifest } from '../../config/field-manifest-loader.js';
 import { planIdentityTwins, type TwinRow } from '../../services/identity-twin-plan.js';
 import { planTypoTwins, type TypoTwinRow } from '../../services/typo-twin-plan.js';
-import { typoTwinFieldHold } from '../../services/typo-twin-hold.js';
 import { applyTwinPairs, type TwinApplyOutcome, type TwinMergeRepo } from '../../services/identity-twin-apply.js';
 import {
   buildDuplicateKeyGroups,
@@ -218,6 +217,7 @@ export async function runDuplicateSweepJob(
     logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[typo-twins] plan');
   }
   let typoTwinOutcomes: TwinApplyOutcome[] = [];
+  const typoFieldNotes = new Map<string, string>();
   if (opts.applyTypoTwins === true) {
     const repo: TwinMergeRepo = opts.twinRepo ?? (new IPORepository(db, getRedisClient()) as unknown as TwinMergeRepo);
     typoTwinOutcomes = await applyTwinPairs(typoPlan.pairs, {
@@ -228,14 +228,20 @@ export async function runDuplicateSweepJob(
       planManifest: loadPlanManifest(),
       isRelaunchDocumentField: (await import('../../services/relaunch-clear.js')).isRelaunchDocumentField,
       mergeOpts: { typoTwin: true },
-      mergedNote: (p) => `Typo twin (${p.key}): the row with the exchange identity survives and its dates stand (OD-233).`,
+      mergedNote: (p) =>
+        `Typo twin (${p.key}): the row with the exchange identity survives and its dates stand (OD-233).${typoFieldNotes.get(`${p.keepId}:${p.dropId}`) ?? ''}`,
       holdCheck: async (dry, p) => {
-        const plan = dry as { keep?: Record<string, unknown>; drop?: Record<string, unknown> } | null;
-        const rows = await db
-          .select({ fieldName: fieldSources.fieldName })
-          .from(fieldSources)
-          .where(and(eq(fieldSources.ipoId, p.keepId), eq(fieldSources.tableName, 'ipos')));
-        return typoTwinFieldHold(plan?.keep, plan?.drop, new Set(rows.map((r) => r.fieldName)));
+        const plan = dry as { keep?: unknown; drop?: unknown; patch?: { column: string; mode?: string }[] } | null;
+        if (!plan?.keep || !plan?.drop) return 'the dry run did not return both rows, so the field rule was not read (OD-233)';
+        const changed = (plan.patch ?? []).filter((x) => x.mode);
+        if (changed.length > 0) {
+          const blanked = changed.filter((x) => x.mode === 'blank').map((x) => x.column);
+          const replaced = changed.filter((x) => x.mode === 'override').map((x) => x.column);
+          const note = ` Fields that disagreed: ${replaced.length ? `taken from the sourced dropped row: ${replaced.join(', ')}. ` : ''}${blanked.length ? `blanked and awaited (no recorded source): ${blanked.join(', ')}.` : ''}`;
+          typoFieldNotes.set(`${p.keepId}:${p.dropId}`, note);
+          logger.info({ keep: p.keepSlug, drop: p.dropSlug, replaced, blanked }, '[typo-twins] disagreeing fields settled by recorded source');
+        }
+        return null;
       },
     });
     for (const o of typoTwinOutcomes) {
