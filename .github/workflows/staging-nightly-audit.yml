@@ -65,7 +65,7 @@ jobs:
           done
           # The audits re-read this same env file and fill any variable that is unset, so an unset below would be undone:
           # refuse before any audit runs when the file itself can page or can bypass the DATABASE_URL guard.
-          if grep -qE '^[[:space:]]*(export[[:space:]]+)?(NOTIFIER_KEY_IPODHAN|NOTIFIER_KEY|NOTIFIER_URL|DATABASE_HOST)=' "$ENV_FILE"; then
+          if grep -qE '^[[:space:]]*(export[[:space:]]+)?(NOTIFIER_KEY_IPODHAN|NOTIFIER_KEY|NOTIFIER_URL|DATABASE_HOST)[[:space:]]*=' "$ENV_FILE"; then
             verdict "REFUSED cause=$ENV_FILE defines a notifier or DATABASE_HOST variable; no audit ran" 1
           fi
           (
