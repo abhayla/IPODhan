@@ -49,7 +49,7 @@ import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { fetchChittorgarhListingRows } from './chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../services/listing-reconciliation.js';
 import { planListingPerformanceUpdates } from './listing-performance-plan.js';
-import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, type PageCandidate } from './listing-page-fallback.js';
+import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
 import logger from '../utils/logger.js';
 
@@ -184,15 +184,12 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     const reportGapIds = new Set(
       plan.skipped.filter((x) => (REPORT_GAP_REASONS as readonly string[]).includes(x.reason)).map((x) => x.ipoId)
     );
-    const pageCandidates = selectPageCandidates(
-      reportGapIds,
-      listedIPOsResult.map((i, n): PageCandidate => ({
-        ...ipos[n],
-        verifierUrl: i.verifierUrl ?? null,
-        listingPriceHistorical: i.listingPriceHistorical ?? null,
-      })),
-      storedByIpo
-    );
+    const gapIpos = listedIPOsResult.map((i, n): PageCandidate => ({
+      ...ipos[n],
+      verifierUrl: i.verifierUrl ?? null,
+      listingPriceHistorical: i.listingPriceHistorical ?? null,
+    }));
+    const pageCandidates = selectPageCandidates(reportGapIds, gapIpos, storedByIpo);
     const pageFallback = await runListingPageFallback(pageCandidates, storedByIpo, { fetchDetailHtml: fetchChittorgarhDetailHtml });
     plan.records.push(...pageFallback.records);
     const pricedByPage = new Set(pageFallback.records.map((r) => r.ipo.id));
@@ -204,6 +201,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
         priced: pageFallback.records.map((r) => r.ipo.companyName),
         stillBlank: pageFallback.skipped,
         unread: pageFallback.unread,
+        storedRowNoPrice: storedRowsWithoutPrice(reportGapIds, gapIpos, storedByIpo),
       },
       'Listing page fallback computed'
     );

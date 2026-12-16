@@ -31,8 +31,10 @@ const positive = (v: number | string | null | undefined): boolean => Number(v) >
 export const REPORT_GAP_REASONS = ['no-listing-source-match', 'listing-date-mismatch'] as const;
 
 /**
- * Unpriced means: no listing_performance price above 0 and no historical price above 0 (the same test
- * the floor check d_listed_by_aged_rule_only uses). Newest listing first, then id, so a capped run is stable.
+ * Only an IPO with NO listing_performance row and no historical price above 0 is read, so this route can
+ * only INSERT: a stored row (even one with no price) keeps its current-price columns and its data_source.
+ * Stored rows with no price above 0 are named by `storedRowsWithoutPrice` instead (design E-listed-no-price,
+ * revision 1 B1(b)). Newest listing first, then id, so a capped run is stable.
  */
 export function selectPageCandidates(
   skippedIds: ReadonlySet<string>,
@@ -40,8 +42,17 @@ export function selectPageCandidates(
   stored: ReadonlyMap<string, StoredListingPrice>
 ): PageCandidate[] {
   return ipos
-    .filter((i) => skippedIds.has(i.id) && !positive(stored.get(i.id)?.listingPrice) && !positive(i.listingPriceHistorical))
+    .filter((i) => skippedIds.has(i.id) && !stored.has(i.id) && !positive(i.listingPriceHistorical))
     .sort((a, b) => String(b.listingDate ?? '').localeCompare(String(a.listingDate ?? '')) || a.id.localeCompare(b.id));
+}
+
+/** Names of report-gap IPOs that have a listing_performance row with no price above 0: logged, never rewritten here. */
+export function storedRowsWithoutPrice(
+  skippedIds: ReadonlySet<string>,
+  ipos: ReadonlyArray<PageCandidate>,
+  stored: ReadonlyMap<string, StoredListingPrice>
+): string[] {
+  return ipos.filter((i) => skippedIds.has(i.id) && stored.has(i.id) && !positive(stored.get(i.id)?.listingPrice) && !positive(i.listingPriceHistorical)).map((i) => i.companyName);
 }
 
 export interface PageFallbackDeps {

@@ -10,6 +10,7 @@ import {
 import {
   runListingPageFallback,
   selectPageCandidates,
+  storedRowsWithoutPrice,
   MAX_LISTING_PAGE_READS,
   type PageCandidate,
 } from '../../src/scrapers/listing-page-fallback.js';
@@ -83,10 +84,11 @@ describe('selectPageCandidates', () => {
     const got = selectPageCandidates(new Set(['a', 'b', 'c', 'd']), [a, b, priced, historical], stored);
     expect(got.map((i) => i.id)).toEqual(['b', 'a']);
   });
-  it('treats a stored row with price 0 or null as unpriced', () => {
-    const a = ipo({ id: 'a' });
-    const stored = new Map([['a', { dataSource: 'SCRAPER', listingPrice: 0 }]]);
-    expect(selectPageCandidates(new Set(['a']), [a], stored)).toHaveLength(1);
+  it('never reads an IPO that has a stored row, even one with price 0 or null, and names it instead', () => {
+    const a = ipo({ id: 'a', companyName: 'Zero Row' });
+    const stored = new Map([['a', { dataSource: 'MANUAL', listingPrice: 0 }]]);
+    expect(selectPageCandidates(new Set(['a']), [a], stored)).toHaveLength(0);
+    expect(storedRowsWithoutPrice(new Set(['a']), [a], stored)).toEqual(['Zero Row']);
   });
 });
 
