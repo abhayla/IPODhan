@@ -247,6 +247,12 @@ async function checkHubLiveCoverage() {
 // the key follows the caller-written header, or Redis is down and the limiter fails open: both FAIL.
 async function checkRateLimitIgnoresForwardedFor() {
   const name = 'rate_limit_ignores_forwarded_for: rotating X-Forwarded-For does not escape /api/ipos/watchlist limit';
+  // Behind an outbound proxy (cloud sessions) the egress address can change per connection, so one client
+  // looks like many and the limit is never reached: the probe cannot tell, and says so instead of failing.
+  if (process.env.HTTPS_PROXY || process.env.https_proxy) {
+    record(name, false, 'UNVERIFIABLE: an outbound proxy is set (HTTPS_PROXY), so the egress address may change per request; run from the VPS cron or with the proxy unset');
+    return;
+  }
   let limited = 0;
   let errors = 0;
   const statuses = {};
