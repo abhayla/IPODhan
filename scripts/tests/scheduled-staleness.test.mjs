@@ -18,8 +18,8 @@ test('a success older than the limit is STALE (the 17 h late nightly of 15 Dec i
   assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(30) }], NOW, 26).status, 'STALE');
   assert.equal(judgeWorkflow([{ conclusion: 'success', created_at: hAgo(26) }], NOW, 26).status, 'FRESH');
 });
-test('failed runs never count as fresh', () => {
-  const j = judgeWorkflow([{ conclusion: 'failure', created_at: hAgo(1) }, { conclusion: 'cancelled', created_at: hAgo(2) }], NOW, 26);
+test('cancelled and skipped runs never count as fresh', () => {
+  const j = judgeWorkflow([{ conclusion: 'skipped', created_at: hAgo(1) }, { conclusion: 'cancelled', created_at: hAgo(2) }, { conclusion: null, status: 'in_progress', created_at: hAgo(1) }], NOW, 26);
   assert.equal(j.status, 'STALE');
 });
 test('no runs at all is STALE; an unreadable list is UNKNOWN, never FRESH', () => {
@@ -36,13 +36,13 @@ test('checkAll names every workflow and counts the not-fresh ones; a throwing fe
   assert.match(lines[0], /^FRESH a\.yml/);
   assert.match(lines[1], /^STALE b\.yml.*50\.0 h old/);
   assert.match(lines[2], /^UNKNOWN c\.yml.*HTTP 500/);
-  assert.match(formatLine('x.yml', 26, { status: 'STALE', lastSuccess: null }), /no successful run/);
+  assert.match(formatLine('x.yml', 26, { status: 'STALE', lastSuccess: null }), /no completed run/);
 });
 test('a STALE line shows the newest run of any outcome, so a failure is told apart from a late start', () => {
-  const runs = [{ conclusion: 'failure', created_at: hAgo(4), event: 'schedule', id: 42 }, { conclusion: 'success', created_at: hAgo(60), event: 'workflow_dispatch', id: 7 }];
+  const runs = [{ conclusion: 'cancelled', created_at: hAgo(4), event: 'schedule', id: 42 }, { conclusion: 'success', created_at: hAgo(60), event: 'workflow_dispatch', id: 7 }];
   const line = formatLine('f.yml', 26, judgeWorkflow(runs, NOW, 26));
   assert.match(line, /^STALE f\.yml/);
-  assert.match(line, /newest run of any outcome: .* schedule failure id 42/);
+  assert.match(line, /newest run of any outcome: .* schedule cancelled id 42/);
 });
 
 test('a success on another branch is not FRESH (floor-reading succeeded once, on a claude/ branch)', () => {
@@ -61,4 +61,11 @@ test('every workflow with a schedule: block is watched (a new nightly cannot be 
   const watched = WATCHED.map((w) => w.file);
   for (const f of scheduled) assert.ok(watched.includes(f), `${f} has a schedule: block but is not in WATCHED`);
   assert.ok(scheduled.length >= 4);
+});
+
+test('a failed run on main counts as a completed reading and prints its conclusion (floor-delta exit 3 is a verdict, not a missing run)', () => {
+  const j = judgeWorkflow([{ conclusion: 'failure', created_at: hAgo(5), head_branch: 'main', event: 'schedule' }], NOW, 26);
+  assert.equal(j.status, 'FRESH');
+  assert.match(formatLine('floor-reading.yml', 26, j), /^FRESH floor-reading\.yml: last completed run .*\(schedule, failure\)/);
+  assert.equal(judgeWorkflow([{ conclusion: 'failure', created_at: hAgo(5), head_branch: 'claude/x' }], NOW, 26).status, 'STALE');
 });
