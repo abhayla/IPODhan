@@ -64,6 +64,13 @@ test('a priced book-built issue is not compared on the band floor', () => {
   assert.equal(field(fields, 'issueSizeCr').verdict, 'match');
 });
 
+test('a single printed price is compared with the stored issue price, not the band cap (E-cmp-capvsfinal)', () => {
+  const site = { segment: 'MAINBOARD', openDate: null, closeDate: null, priceRangeMin: 166, priceRangeMax: 176, issueSize: '6463700000' };
+  assert.equal(field(compareRow(ref('Travelstack Tech IPO'), site), 'priceMax').verdict, 'differ');
+  assert.equal(field(compareRow(ref('Travelstack Tech IPO'), site, undefined, 175), 'priceMax').verdict, 'match');
+  assert.equal(field(compareRow(ref('Travelstack Tech IPO'), site, undefined, 170), 'priceMax').verdict, 'differ');
+});
+
 test('a fixed-price issue with no stored price is blank on site for both ends', () => {
   const fields = compareRow(ref('Meta Tech Ventures IPO'), { segment: 'SME', priceRangeMin: null, priceRangeMax: null, issueSize: null });
   assert.equal(field(fields, 'priceMin').verdict, 'blank_on_site');

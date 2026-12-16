@@ -134,10 +134,12 @@ async function main() {
       continue;
     }
     let details;
+    let issuePrice = null;
     let detailError = null;
     try {
       const body = await getJson(`${base}/api/ipos/${encodeURIComponent(site.slug)}`);
       details = body.ipoDetails ?? null;
+      issuePrice = body.listingPerformance?.issuePrice ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
       lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
       tickReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, closeDate: body.ipo?.closeDate ?? null, exchanges: body.ipoDetails?.exchanges ?? null, listingExchanges: body.ipo?.listingExchanges ?? null, tickSize: body.ipoDetails?.tickSize ?? null });
@@ -145,7 +147,7 @@ async function main() {
     } catch (err) {
       detailError = err.message;
     }
-    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details) });
+    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details, issuePrice) });
     await sleep(350);
   }
 
