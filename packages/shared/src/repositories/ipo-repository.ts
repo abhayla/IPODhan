@@ -225,7 +225,7 @@ import {
   type FkEdge,
   type CarryFieldPatch,
 } from '../utils/duplicate-ipo-merge';
-import { planTypoTwinFieldRule } from '../utils/typo-twin-field-rule';
+import { planTypoTwinFieldRule, TYPO_TWIN_FIELD_GROUPS } from '../utils/typo-twin-field-rule';
 import type {
   IPO,
   IPOInsert,
@@ -2285,6 +2285,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     // OD-233: a typo twin's disagreeing issue size or price band is settled by recorded source, never guessed:
     // survivor sourced = it stands; only the dropped row sourced = that value replaces it; neither = blank and awaited.
+    let typoPlannedRecorded: Set<string> | null = null;
     if (opts.typoTwin === true) {
       const keepRecordedRows = await this.db
         .select({ fieldName: fieldSources.fieldName })
@@ -2293,7 +2294,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       const typoRule = planTypoTwinFieldRule({
         keep: keep as unknown as Record<string, unknown>,
         drop: drop as unknown as Record<string, unknown>,
-        keepRecorded: new Set(keepRecordedRows.map((r) => r.fieldName)),
+        keepRecorded: (typoPlannedRecorded = new Set(keepRecordedRows.map((r) => r.fieldName))),
         dropProv,
         droppedId: dropId,
       });
@@ -2409,6 +2410,23 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       `);
       const fsRows = (fsResult as unknown as { rows: { ipo_id: string; row: string }[] }).rows ?? [];
       const keepFieldSources = fsRows.filter((r) => r.ipo_id === keepId).map((r) => r.row);
+      if (typoPlannedRecorded) {
+        // OD-233: the sourced-or-not call was made from an unlocked read; re-read it under the lock for the groups it judged.
+        const judged = new Set(TYPO_TWIN_FIELD_GROUPS.flatMap((g) => g.columns.map((c) => c.key)));
+        const nowRecorded = new Set(
+          keepFieldSources
+            .map((t) => JSON.parse(t) as { table_name?: string; field_name?: string })
+            .filter((r) => r.table_name === 'ipos' && judged.has(String(r.field_name)))
+            .map((r) => String(r.field_name))
+        );
+        const was = [...typoPlannedRecorded].filter((f) => judged.has(f));
+        if (was.length !== nowRecorded.size || was.some((f) => !nowRecorded.has(f))) {
+          throw new DatabaseError(
+            `mergeDuplicateInto: the survivor's recorded sources for issue size or price band changed after the plan was made — re-run the plan`,
+            undefined
+          );
+        }
+      }
       const dropFieldSources = fsRows.filter((r) => r.ipo_id === dropId).map((r) => r.row);
 
       // OD-92 (§2.3.3.3 "the rows themselves"): before the first delete, every row this merge
@@ -2672,8 +2690,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .where(eq(ipos.id, keepId));
         }
 
-        // OD-233: a blanked field is awaited: its value is empty and no provenance row says otherwise.
-        if (p.mode === 'blank') continue;
+        // OD-233: a blanked field is awaited: its value is empty and no provenance row may say otherwise, so the
+        // survivor's old row goes (the log's fieldSourcesBefore puts it back on unmerge, step 6).
+        if (p.mode === 'blank') {
+          await tx
+            .delete(fieldSources)
+            .where(and(eq(fieldSources.ipoId, keepId), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.rowKey, ''), eq(fieldSources.fieldName, jsKey)));
+          continue;
+        }
         const previousSource = keepProv.get(jsKey) ?? null;
         const keepValueBefore = (keep as unknown as Record<string, unknown>)[jsKey];
         await tx

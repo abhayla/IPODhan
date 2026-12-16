@@ -13,7 +13,8 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const [K1, D1] = ['00000000-0000-4000-9901-0000000000a1', '00000000-0000-4000-9901-0000000000a2'];
 const [K2, D2] = ['00000000-0000-4000-9901-0000000000b1', '00000000-0000-4000-9901-0000000000b2'];
 const [K3, D3] = ['00000000-0000-4000-9901-0000000000c1', '00000000-0000-4000-9901-0000000000c2'];
-const IDS = [K1, D1, K2, D2, K3, D3];
+const [K4, D4] = ['00000000-0000-4000-9901-0000000000d1', '00000000-0000-4000-9901-0000000000d2'];
+const IDS = [K1, D1, K2, D2, K3, D3, K4, D4];
 
 let pool: Pool;
 let repo: IPORepository;
@@ -80,5 +81,19 @@ describe.skipIf(!DATABASE_URL)('typo-twin merge settles disagreeing issue size a
     expect(await survivor(K3)).toEqual({ s: null, lo: null, hi: null });
     const fs = await pool.query(`SELECT 1 FROM field_sources WHERE ipo_id = $1 AND field_name IN ('issueSize','priceRangeMin','priceRangeMax')`, [K3]);
     expect(fs.rows).toHaveLength(0);
+  });
+  it('half-sourced band (survivor min sourced, max not, dropped unsourced): both ends blank, no stale provenance row, unmerge restores both', async () => {
+    await plant(K4, D4, 'd');
+    await source(K4, 'issueSize', 'NSE');
+    await source(K4, 'priceRangeMin', 'NSE');
+    await merge(K4, D4);
+    expect(await survivor(K4)).toEqual({ s: '288540800.00', lo: null, hi: null });
+    const fs = await pool.query(`SELECT field_name FROM field_sources WHERE ipo_id = $1 AND field_name IN ('priceRangeMin','priceRangeMax')`, [K4]);
+    expect(fs.rows).toHaveLength(0);
+    const log = await pool.query(`SELECT id FROM ipo_merge_log WHERE drop_ipo_id = $1`, [D4]);
+    await repo.unmergeDuplicate(log.rows[0].id, { apply: true, unmergedBy: 'typo-twin-field-rule.test' } as never);
+    expect(await survivor(K4)).toEqual({ s: '288540800.00', lo: 74, hi: 74 });
+    const back = await pool.query(`SELECT field_name, source FROM field_sources WHERE ipo_id = $1 AND field_name = 'priceRangeMin'`, [K4]);
+    expect(back.rows).toEqual([{ field_name: 'priceRangeMin', source: 'NSE' }]);
   });
 });
