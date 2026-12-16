@@ -10,7 +10,7 @@ import {
 } from '../../../src/services/outage-stamp-decision.js';
 import { resolveFinalOutcome } from '../../../src/services/document-discovery-runner.js';
 import { listedRowDue, outageVisitMarker } from '../../../src/services/document-state-machine.js';
-import { validateCutoff } from '../../../scripts/repair-outage-stamped-listed-rows.js';
+import { validateCutoff, parseArgs } from '../../../scripts/repair-outage-stamped-listed-rows.js';
 
 const SERVED = new Date('2026-12-16T07:30:00Z');
 const NOW = new Date('2026-12-16T12:00:00Z');
@@ -128,5 +128,17 @@ describe('E1688b: the cutoff and the build step', () => {
     expect(src).toContain('--apply is disabled in this build');
     expect(src).not.toMatch(/\bUPDATE\s+document_fetch_state/i);
     expect(src).not.toMatch(/\bINSERT\s+INTO\b|\bDELETE\s+FROM\b/i);
+  });
+});
+
+describe('E1688b W8: --print-rungs', () => {
+  it('is off by default, parsed, and capped at 10', () => {
+    expect(parseArgs([]).printRungs).toBe(0);
+    expect(parseArgs(['--print-rungs', '3']).printRungs).toBe(3);
+    expect(parseArgs(['--print-rungs', '99']).printRungs).toBe(10);
+    expect(parseArgs(['--print-rungs', 'x']).printRungs).toBe(0);
+  });
+  it('never enables a write: apply stays refused', () => {
+    expect(parseArgs(['--print-rungs', '3']).apply).toBe(false);
   });
 });
