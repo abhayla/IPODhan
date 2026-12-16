@@ -168,13 +168,15 @@ export function planPageLinks(
     if (i) pagesByIsin.set(i, [...(pagesByIsin.get(i) ?? []), p]);
   }
   /** Pages that carry the row's name; when none does, pages that carry the row's own ISIN (OD-235). Name stays first. */
-  const pagesOf = (r: Pick<StoredRow, 'companyName' | 'isin'>): ReportPage[] => {
+  const reachOf = (r: Pick<StoredRow, 'companyName' | 'isin'>): { pages: ReportPage[]; by: 'name' | 'ISIN' } => {
     const k = fold(r.companyName);
     const byName = k ? pagesByFold.get(k) ?? [] : [];
-    if (byName.length > 0) return byName;
+    if (byName.length > 0) return { pages: byName, by: 'name' };
     const i = normalizeIsin(r.isin);
-    return i ? pagesByIsin.get(i) ?? [] : [];
+    return { pages: i ? pagesByIsin.get(i) ?? [] : [], by: 'ISIN' };
   };
+  /** OD-235: the OD-211 close-date rescue stays a name-rung rule; the ISIN rung is decided by the OD-182/OD-185 date tests alone. */
+  const od211Of = (r: StoredRow, reach: { pages: ReportPage[]; by: 'name' | 'ISIN' }) => (reach.by === 'name' ? od211Page(r, reach.pages) : null);
   const linkedPageOwner = new Map<string, string>();
   for (const r of rows) {
     const id = pageIdOfLink(r.verifierUrl);
@@ -186,11 +188,11 @@ export function planPageLinks(
   const claims = new Map<string, number>();
   for (const r of rows) {
     if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
-    const reach = pagesOf(r);
+    const reach = reachOf(r);
     // A claim needs the open date only (same day, or one day early): a twin with no close date still claims.
-    for (const p of reach) {
+    for (const p of reach.pages) {
       if (p.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
-      else if (od211Page(r, reach)?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
+      else if (od211Of(r, reach)?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
     }
   }
 
@@ -202,9 +204,9 @@ export function planPageLinks(
     if (row.held) { say('KEEP_HELD', 'row is locked or its page link is held by an admin'); continue; }
     if (row.verifierUrl) { say('OTHER_LINK', 'row holds a link that is not a Chittorgarh IPO page; left for review'); continue; }
     if (rowsWithKey.has(row.id)) { say('KEY_ON_ROW', 'row already carries a Chittorgarh page key (any state); left for review'); continue; }
-    const named = pagesOf(row);
-    const nameKey = fold(row.companyName);
-    const by = nameKey && (pagesByFold.get(nameKey) ?? []).length > 0 ? 'name' : 'ISIN';
+    const reach = reachOf(row);
+    const named = reach.pages;
+    const by = reach.by;
     if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name and none carries this ISIN'); continue; }
     if (!row.openDate) { say('NO_OPEN_DATE', 'stored row has no open date; a name alone never links'); continue; }
     let sameDay = named.filter((p) => windowAgreement(row, p) === 'SAME_DAY');
@@ -218,7 +220,7 @@ export function planPageLinks(
     }
     let via: 'OD-211' | undefined;
     if (sameDay.length === 0) {
-      const od211 = od211Page(row, named);
+      const od211 = od211Of(row, reach);
       if (od211) { sameDay = [od211]; via = 'OD-211'; }
     }
     if (sameDay.length === 0) {
