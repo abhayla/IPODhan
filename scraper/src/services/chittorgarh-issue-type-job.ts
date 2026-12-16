@@ -37,7 +37,9 @@ export interface IssueTypeJobDeps {
   /** Every stored IPO the report could name. Read once; matching is in memory. */
   loadCandidates(): Promise<Array<MatchCandidate & { slug: string; openDate: string | null; verifierUrl?: string | null; hasSplit?: boolean;
     /** OD-180 refresh inputs (fresh/OFS fill only). */
-    status?: string | null; storedFresh?: string | null; storedOfs?: string | null; ownFill?: boolean }>>;
+    status?: string | null; storedFresh?: string | null; storedOfs?: string | null; ownFill?: boolean;
+    /** OD-237 guard inputs (fresh/OFS fill only). */
+    issueSize?: string | null; issueSizeSource?: string | null; openCriticalIssueSizeConflict?: boolean }>>;
   /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
   loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
@@ -242,7 +244,13 @@ export function makeIssueTypeJobDeps(
                    (select count(*) from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipo_details' and f.row_key = ''
                        and f.field_name in ('freshIssue', 'ofsIssue') and f.source = 'CHITTORGARH'
-                       and f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2 as "ownFill"
+                       and f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2 as "ownFill",
+                   i.issue_size::text as "issueSize",
+                   (select f.source::text from ${schema.fieldSources} f
+                     where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeSource",
+                   exists (select 1 from ${schema.dataConflicts} c
+                     where c.ipo_id = i.id and c.table_name = 'ipos' and c.field_name = 'issueSize'
+                       and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict"
             from ${schema.ipos} i`
       );
       return res.rows.map((r) => ({
@@ -256,6 +264,9 @@ export function makeIssueTypeJobDeps(
         storedFresh: r.storedFresh == null ? null : String(r.storedFresh),
         storedOfs: r.storedOfs == null ? null : String(r.storedOfs),
         ownFill: r.ownFill === true,
+        issueSize: r.issueSize == null ? null : String(r.issueSize),
+        issueSizeSource: r.issueSizeSource == null ? null : String(r.issueSizeSource),
+        openCriticalIssueSizeConflict: r.openCriticalIssueSizeConflict === true,
       }));
     },
     async ensureDetailsRow(ipoId, source) {
