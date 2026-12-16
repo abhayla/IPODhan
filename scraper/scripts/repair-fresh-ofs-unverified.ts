@@ -23,6 +23,7 @@ import { db } from '@ipodhan/shared';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
 
@@ -43,14 +44,13 @@ type Db = { execute(q: ReturnType<typeof sql>): Promise<{ rows: unknown[] }> };
 export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: number; refused: UnverifiedSplit[] }> {
   const res = await conn.execute(sql`
     SELECT i.id::text AS id, i.slug, i.status::text AS status, d.fresh_issue::text AS fresh, d.ofs_issue::text AS ofs,
-           i.issue_size::text AS "issueSize",
+           i.issue_size::text AS "issueSize", ${scraperWriteBlockSqlColumns()},
            (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
               AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeSource",
            EXISTS (SELECT 1 FROM data_conflicts c WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize'
               AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical"
       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
      WHERE d.fresh_issue IS NOT NULL AND d.ofs_issue IS NOT NULL
-       AND i.scraper_locked IS NOT TRUE
        AND (SELECT count(*) FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipo_details' AND f.row_key = ''
               AND f.field_name IN ('freshIssue', 'ofsIssue') AND f.source = 'CHITTORGARH'
               AND f.data_lineage->>'method' = 'CHITTORGARH_REPORT_82') = 2
@@ -60,6 +60,7 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
   const rows = res.rows as Array<Record<string, unknown>>;
   const refused: UnverifiedSplit[] = [];
   for (const r of rows) {
+    if (scraperWriteBlockedRaw(r as never).blocked) continue;
     const verdict = decideSplitAgainstIssueSize({
       issueSize: r.issueSize as string | null, issueSizeSource: r.issueSizeSource as string | null,
       openCriticalIssueSizeConflict: r.openCritical === true, fresh: r.fresh as string, ofs: r.ofs as string,
@@ -122,10 +123,11 @@ async function main(): Promise<void> {
   for (const r of before.refused) {
     try {
       // Re-check inside the write so a pair that changed since the read is left alone.
+      const facts = await conn.execute(sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${r.ipoId}::uuid`);
+      if (scraperWriteBlockedRaw((facts.rows as unknown[])[0] as never).blocked) { console.error(`  skipped: ${r.slug} is locked or hidden`); continue; }
       const upd = await conn.execute(sql`
         UPDATE ipo_details SET fresh_issue = NULL, ofs_issue = NULL
          WHERE ipo_id = ${r.ipoId}::uuid AND fresh_issue::text = ${r.fresh} AND ofs_issue::text = ${r.ofs}
-           AND NOT EXISTS (SELECT 1 FROM ipos x WHERE x.id = ${r.ipoId}::uuid AND x.scraper_locked IS TRUE)
          RETURNING ipo_id`);
       if ((upd.rows as unknown[]).length === 0) { console.error(`  no-op: ${r.slug} changed since the read`); continue; }
       await conn.execute(sql`
