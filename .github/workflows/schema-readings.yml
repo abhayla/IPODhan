@@ -296,9 +296,10 @@ jobs:
             for (const [table, col] of [['promoters', 'name'], ['peer_companies', 'company_name'], ['ipo_intermediaries', 'name']]) {
               try {
                 await client.query('SAVEPOINT e');
-                // Any character outside printable ASCII (review round 2, W1): JS folds more spaces than
-                // Postgres does and its word boundary is ASCII-only, so such a name can key differently.
-                const odd = `${col} <> btrim(${col}) OR ${col} ~ '[^\\x20-\\x7E]'`;
+                // Characters JS folds as whitespace but Postgres may not (review round 2, W1): control chars,
+                // Unicode spaces, zero-width and BOM. A visible non-ASCII letter or punctuation mark (curly quote,
+                // accent) keys the same on both sides, so it is NOT odd (A54: Leela Palaces ipo 8dbe5862).
+                const odd = `${col} <> btrim(${col}) OR ${col} ~ '[\\x00-\\x1F\\x7F-\\x9F\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F-\\u206F\\u3000\\uFEFF]'`;
                 const r = await client.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${odd}`);
                 console.log(`ODD_WHITESPACE ${table}.${col}: rows=${r.rows[0].n}`);
                 if (r.rows[0].n > 0) {
