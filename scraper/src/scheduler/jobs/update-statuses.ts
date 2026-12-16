@@ -54,7 +54,7 @@ export async function runStatusUpdater(): Promise<{
       source: 'status-updater',
       status: 'SUCCESS',
       recordsProcessed: result.total,
-      recordsFailed: 0,
+      recordsFailed: result.failedFlips ?? 0,
       durationMs: duration,
       errorMessage: null,
       errorStack: null
@@ -65,6 +65,9 @@ export async function runStatusUpdater(): Promise<{
       openToClosed: result.openToClosed,
       closedToListed: result.closedToListed,
       total: result.total,
+      statusProvenanceRefreshed: result.statusProvenanceRefreshed,
+      statusProvenanceMissing: result.statusProvenanceMissing,
+      failedFlips: result.failedFlips,
       duration
     }, 'Status updater job completed successfully');
 

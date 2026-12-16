@@ -920,11 +920,6 @@
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."
   },
   {
-    "key": "web/lib/services/status-updater-service.ts :: await db.update(ipos).set({ status: target, updatedAt: now }).where(eq(ipos.id, r.id));",
-    "count": 1,
-    "reason": "UNVERIFIED, not triaged (#1312)"
-  },
-  {
     "key": "web/lib/utils/bulk-actions.ts :: createdAt: new Date().toISOString(),",
     "count": 1,
     "reason": "Pre-existing when the scan widened to web/lib, scraper/src and app-clock variables (#1312); whether it is ordered against a database time is UNVERIFIED, not triaged."

@@ -31,12 +31,15 @@ const updatedRows: { id: string; set: Record<string, unknown> }[] = [];
 
 vi.mock('drizzle-orm', () => ({
   eq: (_col: unknown, value: unknown) => ({ __eq: value }),
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ __sql: strings.join('?'), values }),
 }));
 
 vi.mock('@/lib/db', () => {
   const ipos = new Proxy({}, { get: (_t, prop) => ({ __col: String(prop) }) });
   const db = {
     select: () => ({ from: () => Promise.resolve(queryRows) }),
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db),
+    execute: async () => ({ rows: [] }),
     update: () => ({
       set: (values: Record<string, unknown>) => ({
         where: (cond: { __eq: string }) => {
