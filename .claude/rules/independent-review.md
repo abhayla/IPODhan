@@ -2,7 +2,7 @@
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.0.0" (owner, 2026-12-16 17:25 IST: "do not waste tokens in so many reviews, consolidate reviews in one effective review cycle"; row B37. Replaces D+P with one review R and S1+S2 with one release review REL. 1.x history: 1.6.0 coordinator decides waivers; 1.5.0 budget and self-check; 1.4.0 no Fable; 1.1.0 stages, tiers, log, three-day test; OD-200 in spec 0.0.1)
+version: "2.0.1" (B33: R5 defines "coordinator (owner)", names the never-items, IST not UTC; 2.0.0 owner, 2026-12-16 17:25 IST: "do not waste tokens in so many reviews, consolidate reviews in one effective review cycle"; row B37. Replaces D+P with one review R and S1+S2 with one release review REL. 1.x history: 1.6.0 coordinator decides waivers; 1.5.0 budget and self-check; 1.4.0 no Fable; 1.1.0 stages, tiers, log, three-day test; OD-200 in spec 0.0.1)
 
 Why: on 16 Dec about 15 Opus review rounds cost 110-135k tokens each, and the extra rounds were mostly mechanical (a stale
 `planned_cut`, CI status, waiver wording, finding ids). A review that sees only what the author chose to show it agrees
@@ -83,7 +83,12 @@ R pins the PR head sha; any later commit voids the PASS unless the later commits
 no change to reviewed files = `PASS: re-pin` by script, no review). REL pins the release sha; after a revert of an OUT item,
 REL re-runs on the new sha (the 2 h wait does not restart; one staging cycle on the new sha is required). Each BLOCKER is
 fixed and re-checked (R6) or waived with `WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator
-(owner) waives a BLOCKER or a WARN, never on work it wrote itself. Abhay delegated this (14 Dec 2026 09:57Z).
+(owner) waives a BLOCKER or a WARN, never on work it wrote itself. "Coordinator (owner)" means the project's coordinator session acting in OWNER MODE. Abhay may act in its place at any time
+and his word overrides a coordinator decision; the coordinator need not ask him except for the never-items. The delegation is Abhay's
+waiver words (14 Dec 2026 15:27 IST, message cmsg_01CYghrDrn4xJyM1i1BJNyBpVATBafdwiTWKEhZdyBmHc1) and OWNER MODE in the project
+instructions (14 Dec 2026 15:20 IST). Abhay alone keeps the never-items of those instructions: `--no-verify`, `[skip ci]`,
+`ALLOW_UNMERGED_DEPLOY`, force-push or history rewrite, bypassing a deploy gate (`DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`),
+committing a secret, GMP on a public surface, and any use of Fable. A coordinator WAIVED line never covers one of these.
 
 ## R6 - One review plus at most one re-check (replaces the old R10 budget)
 Each PR gets one R and each release one REL. A re-check happens only when a BLOCKER changes what readers see or touches
