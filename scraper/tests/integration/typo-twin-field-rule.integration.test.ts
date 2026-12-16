@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import * as schema from '@ipodhan/shared/db/schema';
+import type { Pool } from 'pg';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { IPORepository } from '@ipodhan/shared';
 
 /**
@@ -44,14 +43,15 @@ const survivor = async (id: string) => (await pool.query(`SELECT issue_size::tex
 
 beforeAll(async () => {
   if (!DATABASE_URL) return;
-  pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
-  repo = new IPORepository(drizzle(pool, { schema }) as never, noRedis);
+  const db = await getTestDb();
+  pool = (db as unknown as { $client: Pool }).$client;
+  repo = new IPORepository(db as never, noRedis);
   await cleanup();
 });
 afterAll(async () => {
   if (!pool) return;
   await cleanup();
-  await pool.end();
+  await cleanupTestDb();
 });
 
 describe.skipIf(!DATABASE_URL)('typo-twin merge settles disagreeing issue size and price band by recorded source', () => {
