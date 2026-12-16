@@ -3,7 +3,7 @@
  * Kanohar Electricals' BSE PRICE_BAND_AD and Glass Wall Systems' NSE RATIOS zip share sha256 acd5ae37.
  */
 import { describe, it, expect } from 'vitest';
-import { decideSharedBytesOwner } from '../../../src/services/shared-bytes-owner';
+import { decideSharedBytesOwner, decideUncertainOwner } from '../../../src/services/shared-bytes-owner';
 import type { GuardIpo } from '../../../src/services/document-other-ipo-guard';
 
 const KANOHAR: GuardIpo = { id: 'k', cin: 'U31909UP1972PLC003635', slug: 'kanohar-electricals-ltd', companyName: 'Kanohar Electricals Limited', openDate: '2026-09-08' };
@@ -189,5 +189,31 @@ describe('decideByValueEvidence', () => {
     const e = decideByValueEvidence({ fields: em, otherText: 'info@glasswallsystem.com cs@mail.glasswallsystem.com', ownText: '' });
     expect(e.matched).toHaveLength(2);
     expect(e.verdict).toBe('UNDECIDED');
+  });
+});
+
+describe('decideUncertainOwner (OD-232): no provable owner, never show a value that may be another company\'s', () => {
+  const undecided = (over: Partial<ReturnType<typeof decideByValueEvidence>> = {}) =>
+    ({ verdict: 'UNDECIDED' as const, reason: 'no page text stored for the other IPO\'s other documents', matched: [], ownHits: [], neutral: [], ...over });
+  it('FOREIGN by uncertain_owner: no text to decide, the document wrote values here, none is in this IPO\'s own documents', () => {
+    expect(decideUncertainOwner({ evidence: undecided(), writtenValues: 11 })).toMatchObject({ verdict: 'FOREIGN', by: 'uncertain_owner' });
+  });
+  it('also when the other IPO has text but fewer than two facts match', () => {
+    expect(decideUncertainOwner({ evidence: undecided({ reason: '1 distinct fact(s) of 3 distinctive values', matched: ['ipo_details.complianceOfficer'] }), writtenValues: 5 }).verdict).toBe('FOREIGN');
+  });
+  it('UNDECIDED (kept) when this IPO\'s own documents print one of the values: a mixed document', () => {
+    expect(decideUncertainOwner({ evidence: undecided({ ownHits: ['ipo_details.complianceOfficer'] }), writtenValues: 5 }).verdict).toBe('UNDECIDED');
+  });
+  it('UNDECIDED when the document wrote nothing here: nothing to blank', () => {
+    expect(decideUncertainOwner({ evidence: undecided(), writtenValues: 0 }).verdict).toBe('UNDECIDED');
+  });
+  it('a FOREIGN value_match verdict passes through unchanged', () => {
+    const v = decideByValueEvidence({ fields: FIELDS, otherText: GLASS_TEXT, ownText: KANOHAR_TEXT });
+    expect(decideUncertainOwner({ evidence: v, writtenValues: FIELDS.length })).toMatchObject({ verdict: 'FOREIGN', by: 'value_match' });
+  });
+  it('own hits are read even when the other IPO has no text (the mixed-document guard is not vacuous)', () => {
+    const v = decideByValueEvidence({ fields: FIELDS, otherText: '', ownText: `${KANOHAR_TEXT} Sagar Lambole` });
+    expect(v.ownHits).toContain('ipo_details.complianceOfficer');
+    expect(decideUncertainOwner({ evidence: v, writtenValues: FIELDS.length }).verdict).toBe('UNDECIDED');
   });
 });

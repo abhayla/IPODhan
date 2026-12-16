@@ -18,7 +18,7 @@ import { coverNamesCompany, coverNameJudgeable } from './document-download-verif
 import type { GuardIpo } from './document-other-ipo-guard.js';
 
 export type SharedBytesVerdict =
-  | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name' | 'value_match'; reason: string }
+  | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name' | 'value_match' | 'uncertain_owner'; reason: string }
   | { verdict: 'UNDECIDED'; reason: string };
 
 const normalizeCin = (cin: string | null | undefined): string | null => {
@@ -159,9 +159,13 @@ class SearchText {
  */
 export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText: string; ownText: string }): ValueEvidenceVerdict {
   const empty = { matched: [] as string[], ownHits: [] as string[], neutral: [] as string[] };
-  if (args.otherText.trim() === '') return { verdict: 'UNDECIDED', reason: "no page text stored for the other IPO's other documents: no value can be checked", ...empty };
-  const other = new SearchText(args.otherText, true);
   const own = new SearchText(args.ownText);
+  if (args.otherText.trim() === '') {
+    // Own hits are still read, so the uncertain-owner rule (OD-232) never blanks a mixed document.
+    const ownOnly = args.fields.filter((f) => { const n = EVIDENCE_COLUMNS.has(f.id) ? needleOf(f.value) : null; return n !== null && own.has(n); }).map((f) => f.id);
+    return { verdict: 'UNDECIDED', reason: "no page text stored for the other IPO's other documents: no value can be checked", ...empty, ownHits: ownOnly };
+  }
+  const other = new SearchText(args.otherText, true);
   const matched: string[] = [];
   const matchedNeedles: Needle[] = [];
   const ownHits: string[] = [];
@@ -181,4 +185,18 @@ export function decideByValueEvidence(args: { fields: EvidenceField[]; otherText
   const facts = distinctFacts(matchedNeedles);
   if (facts < MIN_MATCHED) return { verdict: 'UNDECIDED', reason: `${facts} distinct fact(s) (${matched.length} column(s)) of ${distinctive} distinctive values found in the other IPO's documents (needs ${MIN_MATCHED})`, ...detail };
   return { verdict: 'FOREIGN', by: 'value_match', reason: `${facts} distinct facts (${matched.join(', ')}) printed in the other IPO's own documents and in none of this IPO's`, ...detail };
+}
+
+/**
+ * OD-232 (amends OD-208 / OD-222): the pair has no cover text on either copy and the value evidence left this copy
+ * UNDECIDED. A reader must never be shown a value that may be another company's, so the values this copy's document
+ * wrote are blanked (awaited) when this IPO's own other documents do not print any of them (`ownHits` empty) and the
+ * document wrote at least one value here. A mixed document (any own hit) and a copy that wrote nothing stay UNDECIDED.
+ */
+export function decideUncertainOwner(args: { evidence: ValueEvidenceVerdict; writtenValues: number }): SharedBytesVerdict {
+  const { evidence, writtenValues } = args;
+  if (evidence.verdict === 'FOREIGN') return evidence;
+  if (evidence.ownHits.length > 0) return evidence;
+  if (writtenValues === 0) return { verdict: 'UNDECIDED', reason: `${evidence.reason}; this copy's document wrote no value here, nothing to blank` };
+  return { verdict: 'FOREIGN', by: 'uncertain_owner', reason: `owner not provable (${evidence.reason}); ${writtenValues} value(s) from this document, none confirmed by this IPO's own documents: blank until a source confirms` };
 }

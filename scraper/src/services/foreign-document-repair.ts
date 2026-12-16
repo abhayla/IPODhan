@@ -30,7 +30,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
 import { otherIpoOwningDocument, sameCompany, TWIN_OPEN_WINDOW_DAYS, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { readCins } from './document-identity-binding.js';
-import { decideSharedBytesOwner, decideByValueEvidence, type EvidenceField, type SharedBytesVerdict } from './shared-bytes-owner.js';
+import { decideSharedBytesOwner, decideByValueEvidence, decideUncertainOwner, type EvidenceField, type SharedBytesVerdict } from './shared-bytes-owner.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
 export const FOREIGN_DOCUMENT_RULE_ID = 'FAILED_VALIDATION';
@@ -78,8 +78,8 @@ export interface ForeignDocument {
   owner: OtherIpoOwner;
   /** Which finder named it, and on what evidence (printed in the dry run and in the retired-provenance reason). */
   leg: 'cin' | 'sha256';
-  /** The evidence class that named it: the mirror clear of OD-222 runs only for 'value_match'. */
-  by?: 'cin' | 'cover_name' | 'value_match';
+  /** The evidence class that named it: the mirror clear runs for 'value_match' and 'uncertain_owner'. */
+  by?: 'cin' | 'cover_name' | 'value_match' | 'uncertain_owner';
   basis: string;
 }
 
@@ -156,7 +156,7 @@ export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: Sha
     found.push({
       documentId: p.documentId, docType: p.docType, sha256: p.sha256, ipo: p.ipo,
       owner: { id: p.other.id, slug: p.other.slug ?? null, companyName: p.other.companyName ?? null, cin: String(p.other.cin ?? '') },
-      leg: 'sha256', by: p.verdict.by, basis: `has the same bytes as document ${p.otherDocumentId} of another IPO and its cover says so (${p.verdict.reason})`,
+      leg: 'sha256', by: p.verdict.by, basis: `has the same bytes as document ${p.otherDocumentId} of another IPO and is judged not this IPO's (${p.verdict.reason})`,
     });
   }
   return found;
@@ -200,7 +200,7 @@ const COVER_PAGES = 3;
 /**
  * Every active document whose bytes are active on another IPO of a different company that opens within
  * TWIN_OPEN_WINDOW_DAYS (the floor's sha256 leg), each with `decideSharedBytesOwner`'s verdict. Both
- * copies of a pair appear; at most one is FOREIGN.
+ * copies of a pair appear; both can be FOREIGN only by 'uncertain_owner' (OD-232).
  */
 export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBytesPair[]> {
   const rows = rowsOf(
@@ -246,7 +246,7 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
       const sha = String(r.sha256);
       const [fields, otherDocs, ownDocs] = await Promise.all([lineageValues(db, ipo.id, pair.documentId), otherDocumentsText(db, other.id, sha), otherDocumentsText(db, ipo.id, sha)]);
       const v = decideByValueEvidence({ fields, otherText: otherDocs.text, ownText: ownDocs.text });
-      pair.verdict = v;
+      pair.verdict = decideUncertainOwner({ evidence: v, writtenValues: fields.length });
       pair.evidence = { fields: fields.length, matched: v.matched, ownHits: v.ownHits, neutral: v.neutral, otherPages: otherDocs.counts, ownPages: ownDocs.counts };
     }
     pairs.push(pair);
@@ -360,7 +360,7 @@ export async function repairForeignDocument(
     // ipo_details.companyDescription. Cleared with it only when it holds the very same text and still has no lineage.
     const mirrorOf = clearedValues.get('ipo_details.companyDescription');
     const mirror = REPAIRABLE.find((c) => c.tableName === 'ipos' && c.column === 'companyDescription');
-    if (doc.by === 'value_match' && mirrorOf !== undefined && mirror && !ipoHold.hidden && !ipoHold.protectedFields.has('companyDescription') && !ipoHold.writeBlocked) {
+    if ((doc.by === 'value_match' || doc.by === 'uncertain_owner') && mirrorOf !== undefined && mirror && !ipoHold.hidden && !ipoHold.protectedFields.has('companyDescription') && !ipoHold.writeBlocked) {
       const cur = text(rowsOf(await tx.execute(sql`SELECT ${sql.identifier(mirror.sqlColumn)}::text AS v FROM ipos WHERE id = ${doc.ipo.id}::uuid`))[0]?.v);
       const prov = rowsOf(
         await tx.execute(sql`
