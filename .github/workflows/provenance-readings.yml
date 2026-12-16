@@ -134,19 +134,28 @@ jobs:
                   for (const row of rf.rows) console.log(`CIN_REFUSED ${JSON.stringify(row)}`);
                 }
                 if (table === 'ipo_intermediaries' && f === 'bank_names') {
-                  // A31b: stored bank names holding a label or glyph, with the IPO's advert state. Read-only.
+                  // A31b: stored bank names holding a label or glyph, with each advert's file and page-text state. Read-only.
+                  const fsm = await import('node:fs');
+                  const slot = process.env.SLOT;
+                  const dirs = [process.env.PROSPECTUS_STORE_DIR, `${process.env.ROOT}/shared/prospectus/${slot}`, `${process.env.ROOT}/shared/prospectus`, `${process.env.ROOT}/prospectus/${slot}`].filter(Boolean);
+                  const storeDir = dirs.find((d) => fsm.existsSync(d)) ?? null;
                   const bo = await client.query(
-                    "SELECT i.slug, i.status::text AS status, i.close_date::text AS close_date, (current_date - i.close_date) AS days_since_close, m.role::text AS role, m.name, " +
-                    "(SELECT count(*)::int FROM documents d WHERE d.ipo_id = i.id AND d.type::text = 'PRICE_BAND_AD' AND d.extraction_status = 'COMPLETED') AS ad_docs, " +
-                    "(SELECT count(*)::int FROM document_pages p JOIN documents d ON d.id = p.document_id WHERE d.ipo_id = i.id AND d.type::text = 'PRICE_BAND_AD') AS ad_pages, " +
-                    "(SELECT max(s.extractor_version) FROM document_fetch_state s WHERE s.ipo_id = i.id AND s.doc_type::text = 'PRICE_BAND_AD') AS ad_version " +
-                    "FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id WHERE m.role::text IN ('SPONSOR_BANK','ESCROW_BANK','PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL " +
-                    "AND m.name ~ '[^A-Za-z0-9 &(),''./-]' ORDER BY i.close_date DESC LIMIT 60");
-                  const bt = await client.query(
-                    "SELECT count(*)::int AS ads_completed, count(*) FILTER (WHERE coalesce((SELECT max(s.extractor_version) FROM document_fetch_state s WHERE s.document_id = d.id), '') < 'extract_filing.py@2026-10-04')::int AS below_floor " +
-                    "FROM documents d WHERE d.type::text = 'PRICE_BAND_AD' AND d.extraction_status = 'COMPLETED'");
-                  console.log(`BANK_NAMES offenders=${bo.rows.length} adverts=${JSON.stringify(bt.rows[0])} (files are deleted 7 days after close, so days_since_close over 7 means the PDF is gone; ad_pages over 0 means stored page text exists)`);
-                  for (const row of bo.rows) console.log(`BANK_NAMES ${JSON.stringify(row)}`);
+                    "SELECT i.id::text AS ipo_id, i.slug, i.status::text AS status, i.close_date::text AS close_date, m.role::text AS role, m.name FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id " +
+                    "WHERE m.role::text IN ('SPONSOR_BANK','ESCROW_BANK','PUBLIC_ISSUE_BANK') AND i.hidden_at IS NULL AND m.name ~ '[^A-Za-z0-9 &(),''./-]' ORDER BY i.close_date DESC");
+                  console.log(`BANK_NAMES offenders=${bo.rows.length} store_dir=${storeDir} (name test is ASCII, so it can list more rows than the nightly floor check; file state is read from disk like the re-read pass does)`);
+                  for (const row of bo.rows.slice(0, 60)) {
+                    const ads = await client.query(
+                      "SELECT left(d.sha256, 8) AS sha8, d.sha256 IS NOT NULL AS has_sha, d.purged_unread, d.extraction_status::text AS status, " +
+                      "(SELECT max(s.extractor_version) FROM document_fetch_state s WHERE s.document_id = d.id OR (s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text)) AS version, " +
+                      "(SELECT count(*)::int FROM document_pages p WHERE p.document_id = d.id) AS pages FROM documents d WHERE d.ipo_id = $1::uuid AND d.type::text = 'PRICE_BAND_AD' ORDER BY d.uploaded_at DESC", [row.ipo_id]);
+                    const adverts = ads.rows.map((a) => {
+                      let file = 'no_store_dir';
+                      if (storeDir) { try { file = fsm.readdirSync(`${storeDir}/${row.ipo_id}`).includes(`PRICE_BAND_AD-${a.sha8}.pdf`) ? 'present' : 'absent'; } catch (e) { file = e.code === 'ENOENT' ? 'absent' : `unknown:${e.code}`; } }
+                      return { ...a, file, below_floor: !a.version || a.version < 'extract_filing.py@2026-10-04' };
+                    });
+                    console.log(`BANK_NAMES ${JSON.stringify({ slug: row.slug, status: row.status, close_date: row.close_date, role: row.role, name: row.name, adverts })}`);
+                  }
+                  if (bo.rows.length > 60) console.log(`BANK_NAMES list capped at 60 of ${bo.rows.length}`);
                 }
                 if (table === 'documents' && f === 'cin_mismatch') {
                   // E-doc-cin-foreign: documents whose printed CIN differs from the IPO's stored CIN (read-only, class size for a guard decision).
