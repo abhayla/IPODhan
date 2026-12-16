@@ -2,10 +2,12 @@
 //   cd scraper && DATABASE_URL=postgresql://<app>:<pw>@127.0.0.1:5432/ipodhan_test \
 //     npx vitest run -c vitest.integration.config.ts tests/integration/repair-bank-names.integration.test.ts
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const SCRAPER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,7 +44,7 @@ async function cleanup() {
 
 beforeAll(async () => {
   if (!DATABASE_URL) return;
-  pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+  pool = ((await getTestDb()) as unknown as { $client: Pool }).$client;
   await cleanup();
   await pool.query(
     `INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date) VALUES
@@ -62,8 +64,9 @@ beforeAll(async () => {
   await pool.query(
     `INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source) VALUES
       ($1::uuid, 'ipo_intermediaries', 'PUBLIC_ISSUE_BANK:joined', 'name', 'DRHP'),
-      ($1::uuid, 'ipo_intermediaries', 'SPONSOR_BANK:icici bank', 'name', 'DRHP')`,
-    [A]
+      ($1::uuid, 'ipo_intermediaries', 'SPONSOR_BANK:icici bank', 'name', 'DRHP'),
+      ($1::uuid, 'ipo_intermediaries', $2, 'name', 'DRHP')`,
+    [A, `ESCROW_BANK:${rowKeyForName(CJK)}`]
   );
   await pool.query(
     `INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected, auto_protected, manually_edited_at, manually_edited_by, edit_note)
@@ -75,7 +78,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!pool) return;
   await cleanup();
-  await pool.end();
+  await cleanupTestDb();
 });
 
 describe.skipIf(!DATABASE_URL)('repair-bank-names on real Postgres (A31b)', () => {
@@ -105,7 +108,7 @@ describe.skipIf(!DATABASE_URL)('repair-bank-names on real Postgres (A31b)', () =
     const live = await pool!.query(`SELECT row_key FROM field_sources WHERE ipo_id = $1::uuid ORDER BY row_key`, [A]);
     expect(live.rows.map((x) => x.row_key)).toEqual(['SPONSOR_BANK:icici bank']);
     const retired = await pool!.query(`SELECT row_key FROM field_sources_retired WHERE ipo_id = $1::uuid`, [A]);
-    expect(retired.rows.map((x) => x.row_key)).toEqual(['PUBLIC_ISSUE_BANK:joined']);
+    expect(retired.rows.map((x) => x.row_key).sort()).toEqual(['PUBLIC_ISSUE_BANK:joined', `ESCROW_BANK:${rowKeyForName(CJK)}`].sort());
   }, 60_000);
 
   it('a second run finds only the held row', () => {
