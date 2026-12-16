@@ -67,3 +67,28 @@ describe('A46 aged listing date guards', () => {
     expect(hasListingEvidence({ ...facts, closeDate: '2026-11-10' })).toBe(true);
   });
 });
+
+describe('OD-234 exchangeNotListed', () => {
+  const facts = { listingDate: '2026-11-10', listingDateSource: 'CHITTORGARH', listingPrice: null, today: '2026-12-16', closeDate: '2026-11-05' };
+  const no = (source: string, at: string) => ({ source, value: null, outcome: 'NOT_LISTED', at });
+  it('two fresh exchange NOT_LISTED answers outweigh the 30-day rule (the real Twinkle Papers case)', () => {
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: null })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-15T08:00:00Z')] })).toBe(false);
+  });
+  it('one exchange, a stale answer (over 7 days), a future-dated answer or an unreadable list leave the rule as it was', () => {
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z')] })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-08T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')] })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-20T08:00:00Z'), no('BSE', '2026-12-20T08:00:00Z')] })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: 'not a list' })).toBe(true);
+    expect(hasListingEvidence({ ...facts, today: null, listingDateWitnesses: [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')] })).toBe(false);
+  });
+  it('exactly 7 days old still counts, 8 days does not', () => {
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-09T08:00:00Z'), no('BSE', '2026-12-09T08:00:00Z')] })).toBe(false);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: [no('NSE', '2026-12-08T08:00:00Z'), no('BSE', '2026-12-08T08:00:00Z')] })).toBe(true);
+  });
+  it('a listing price or an exchange-stated listing date is still evidence whatever the NOT_LISTED answers say', () => {
+    const w = [no('NSE', '2026-12-16T08:00:00Z'), no('BSE', '2026-12-16T08:00:00Z')];
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingPrice: 212.5 })).toBe(true);
+    expect(hasListingEvidence({ ...facts, listingDateWitnesses: w, listingDateSource: 'NSE' })).toBe(true);
+  });
+});
