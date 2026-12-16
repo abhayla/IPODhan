@@ -159,8 +159,7 @@ export function statusFlipLineage(from: string, to: string): Record<string, unkn
 export type StatusFlipWriter = (
   db: Awaited<ReturnType<typeof getDb>>,
   row: { id: string; status: string },
-  target: string,
-  now?: Date
+  target: string
 ) => Promise<{ provenanceRowsRefreshed: number }>;
 
 /**
@@ -375,7 +374,7 @@ export async function updateIPOStatuses(
     }
 
     try {
-      const wrote = await (deps?.writeFlip ?? dbStatusFlipWriter)(db, { id: r.id, status: r.status }, target, now);
+      const wrote = await (deps?.writeFlip ?? dbStatusFlipWriter)(db, { id: r.id, status: r.status }, target);
       if (wrote.provenanceRowsRefreshed > 0) statusProvenanceRefreshed++;
       else statusProvenanceMissing++;
     } catch (error) {
