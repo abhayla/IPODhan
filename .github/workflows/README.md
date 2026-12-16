@@ -34,7 +34,7 @@ rolled back. Use it to find the cause of a wrong stored value before fixing its 
 Manual, read-only (`slot=staging|prod`, default prod). Lists every LISTED IPO that rests on the 30-day
 rule alone (the floor check `d_listed_by_aged_rule_only`: no listing price, no exchange-stated listing
 date) and looks each up in the NSE equity masters and the BSE scrip master, fetched from the VPS runner.
-Prints FOUND_ON_EXCHANGE, FOUND_CONFLICT (a hit names another company or has an impossible listing date), NOT_FOUND_ON_NSE_OR_BSE or UNDETERMINED (an exchange list was unavailable). A FOUND that rests only on a BSE hit is marked `bse_only_unconfirmed_date`.
+Prints FOUND_ON_EXCHANGE, UNDETERMINED_AMBIGUOUS_MATCH (an exchange key matched several rows), FOUND_CONFLICT (a hit names another company or has an impossible listing date), NOT_FOUND_ON_NSE_OR_BSE or UNDETERMINED (an exchange list was unavailable). A FOUND that rests only on a BSE hit is marked `bse_only_unconfirmed_date`.
 Database read in one READ ONLY transaction that is rolled back; exchanges read with GET only.
 
 ### Repair documents of another IPO (`repair-foreign-documents.yml`)

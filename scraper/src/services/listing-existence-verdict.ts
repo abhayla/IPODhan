@@ -14,7 +14,8 @@ export type ListingExistenceVerdict =
   | 'FOUND_ON_EXCHANGE'
   | 'FOUND_CONFLICT'
   | 'NOT_FOUND_ON_NSE_OR_BSE'
-  | 'UNDETERMINED_EXCHANGE_LIST_UNAVAILABLE';
+  | 'UNDETERMINED_EXCHANGE_LIST_UNAVAILABLE'
+  | 'UNDETERMINED_AMBIGUOUS_MATCH';
 
 export interface ExchangeHit {
   by: 'symbol' | 'isin' | 'scripcode' | 'name';
@@ -31,6 +32,8 @@ export interface ListingExistenceInput {
   bse: ExchangeHit | null;
   nseUp: boolean;
   bseUp: boolean;
+  /** A lookup key matched more than one exchange row, so no single hit could be taken. */
+  ambiguous?: boolean;
 }
 
 /** An NSE listing later than this many days after the close date is not this issue's listing. */
@@ -67,6 +70,8 @@ export function listingExistenceVerdict(input: ListingExistenceInput): { verdict
   }
   if (confirmed) return { verdict: 'FOUND_ON_EXCHANGE', conflicts };
   if (conflicts.length > 0) return { verdict: 'FOUND_CONFLICT', conflicts };
+  // No hit, but an exchange key matched several rows: the company may well be listed, so never say not found.
+  if (input.ambiguous) return { verdict: 'UNDETERMINED_AMBIGUOUS_MATCH', conflicts };
   // No hit. An exchange list that failed or came back empty says nothing; only two good lists can say "not found".
   return { verdict: input.nseUp && input.bseUp ? 'NOT_FOUND_ON_NSE_OR_BSE' : 'UNDETERMINED_EXCHANGE_LIST_UNAVAILABLE', conflicts };
 }

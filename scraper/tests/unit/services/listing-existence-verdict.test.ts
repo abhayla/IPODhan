@@ -61,4 +61,13 @@ describe('listingExistenceVerdict', () => {
     const r = listingExistenceVerdict({ ...base, openDate: null, closeDate: null, nse: { by: 'name', name: 'Twinkle Papers Limited', listingIso: '2011-03-10' } });
     expect(r.verdict).toBe('FOUND_ON_EXCHANGE');
   });
+
+  it('an ambiguous exchange key with no single hit is never NOT_FOUND', () => {
+    expect(listingExistenceVerdict({ ...base, ambiguous: true }).verdict).toBe('UNDETERMINED_AMBIGUOUS_MATCH');
+  });
+
+  it('a single confirmed hit still wins even when another key was ambiguous', () => {
+    const r = listingExistenceVerdict({ ...base, ambiguous: true, bse: { by: 'isin', name: 'Twinkle Papers Ltd' } });
+    expect(r.verdict).toBe('FOUND_ON_EXCHANGE');
+  });
 });

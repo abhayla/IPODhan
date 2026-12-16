@@ -9,7 +9,7 @@
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { configureUtcTimestampParsing } from '@ipodhan/shared';
-import { Pool } from 'pg';
+import { createUtcPool } from '../../scripts/lib/pg-utc.mjs';
 import { fetchNseEquityMasters, type NseMasterRow } from '../src/scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../src/scrapers/bse-scrip-master.js';
 import { normalizeCompanyName } from '../src/scrapers/exchange-segment-oracle.js';
@@ -18,6 +18,13 @@ import { hitConflict, listingExistenceVerdict, type ExchangeHit } from '../src/s
 configureUtcTimestampParsing();
 
 const MIN_NSE_ROWS_PER_BOARD = 50;
+
+/** err.message plus the pg or network code and the wrapped cause (signal-ownership R6). */
+function describeError(e: unknown): string {
+  const err = e as { message?: string; code?: string; cause?: { message?: string; code?: string } };
+  const cause = err.cause ? ` cause=${err.cause.code ?? 'n/a'} ${err.cause.message ?? ''}` : '';
+  return `${err.message ?? String(e)} (code ${err.code ?? 'n/a'})${cause}`;
+}
 
 /** Same predicate as scripts/audit-detection-floor.mjs checkD_listedByAgedRuleOnly + scripts/lib/detection-floor-checks.mjs. */
 const CANDIDATES_SQL = `
@@ -67,7 +74,8 @@ function bseHitFor(c: Candidate, idx: { isin: Map<string, BseScripRow[]>; code: 
 }
 
 async function main(): Promise<number> {
-  const expectDb = process.argv[process.argv.indexOf('--expect-db') + 1];
+  const flagAt = process.argv.indexOf('--expect-db');
+  const expectDb = flagAt >= 0 ? process.argv[flagAt + 1] : undefined;
   if (!expectDb || expectDb.startsWith('--')) { console.log('REFUSED: --expect-db <name> is required'); return 2; }
   if (!process.env.DATABASE_URL) { console.log('REFUSED: DATABASE_URL not set'); return 2; }
 
@@ -76,7 +84,7 @@ async function main(): Promise<number> {
   const nseUp = nseBoards.MAIN >= MIN_NSE_ROWS_PER_BOARD && nseBoards.SME >= MIN_NSE_ROWS_PER_BOARD;
   let bseRows: BseScripRow[] = [];
   let bseStatus = 'ok';
-  try { bseRows = (await fetchBseScripMaster()).rows; } catch (e) { bseStatus = `UNAVAILABLE ${(e as Error).message}`; }
+  try { bseRows = (await fetchBseScripMaster()).rows; } catch (e) { bseStatus = `UNAVAILABLE ${describeError(e)}`; }
   const bseUp = bseStatus === 'ok';
   console.log(`NSE masters: rows=${JSON.stringify(nseBoards)} up=${nseUp} (a board under ${MIN_NSE_ROWS_PER_BOARD} rows counts as unavailable)`);
   console.log(`BSE master: rows=${bseRows.length} status=${bseStatus}`);
@@ -90,7 +98,7 @@ async function main(): Promise<number> {
     name: byKey(bseRows, (r) => normalizeCompanyName(r.name)),
   };
 
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC', max: 1 });
+  const pool = createUtcPool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const client = await pool.connect();
   try {
     await client.query('BEGIN READ ONLY');
@@ -104,9 +112,13 @@ async function main(): Promise<number> {
     for (const c of rows) {
       const nHit = nseHitFor(c, nse.rows, nseIdx);
       const bHit = bseHitFor(c, bseIdx);
-      const input = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: nHit, bse: bHit, nseUp, bseUp };
+      const ambiguous = [c.symbol && nseIdx.sym.get(c.symbol.toUpperCase()), c.isin && nseIdx.isin.get(c.isin.toUpperCase()), nseIdx.name.get(normalizeCompanyName(c.company_name)),
+        c.isin && bseIdx.isin.get(c.isin.toUpperCase()), c.bse_scrip_code && bseIdx.code.get(String(c.bse_scrip_code)), bseIdx.name.get(normalizeCompanyName(c.company_name))]
+        .some((rows) => Array.isArray(rows) && rows.length > 1);
+      const input = { ambiguous, companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: nHit, bse: bHit, nseUp, bseUp };
       const { verdict, conflicts } = listingExistenceVerdict(input);
-      const nseConfirmed = nHit != null && hitConflict(input, nHit) === null;
+      // An NSE hit with no parsable listing date is not date-confirmed either (same as a BSE-only hit).
+      const nseConfirmed = nHit != null && nHit.listingIso !== '' && hitConflict(input, nHit) === null;
       tally[verdict] = (tally[verdict] ?? 0) + 1;
       console.log(`CANDIDATE ${JSON.stringify({
         slug: c.slug, name: c.company_name, segment: c.segment, symbol: c.symbol, isin: c.isin, bse_scrip_code: c.bse_scrip_code,
@@ -121,7 +133,7 @@ async function main(): Promise<number> {
     console.log(`SUMMARY ${JSON.stringify(tally)} nse_up=${nseUp} bse_up=${bseUp} (the exchange lists hold only currently active securities: a suspended, delisted or renamed issue reads NOT_FOUND, so NOT_FOUND is evidence, not proof the issue was cancelled)`);
     return 0;
   } catch (err) {
-    console.log(`READING FAILED: ${(err as Error).message}`);
+    console.log(`READING FAILED: ${describeError(err)}`);
     return 1;
   } finally {
     await client.query('ROLLBACK').catch(() => undefined);
