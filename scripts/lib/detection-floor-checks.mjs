@@ -552,6 +552,16 @@ export function checkIntermediaryBankName(row) {
   if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
   if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
   if (/[^\p{L}\p{N}\s&(),'./-]/u.test(row.name)) return `${row.role} name holds a separator or symbol character, so a bank list was joined: "${row.name}"`;
+  // A31c: the reader used to cut "The Jammu and Kashmir Bank Limited" at " and ". Floor-only rules (the A31b repair keeps
+  // its OD-228 delete set): (a) a name with none of these words, as substrings, may be a split piece ("The Jammu");
+  // (b) text on both sides of " and " ending in one of these words is two banks merged. A foreign bank printed with
+  // none of the words (BNP Paribas) is a known false positive, read by a person.
+  if (!/bank|limited|ltd|co-?operative/i.test(row.name)) return `${row.role} name holds no bank, limited, ltd or co-operative word, so it may be half of a split name: "${row.name}"`;
+  const sides = row.name.split(/\s+and\s+/i);
+  const endsInSuffix = (t) => /(?:bank|banking|limited|ltd)\.?$/i.test(t.trim());
+  for (let i = 0; i + 1 < sides.length; i += 1) {
+    if (endsInSuffix(sides[i]) && endsInSuffix(sides[i + 1])) return `${row.role} name joins two banks with " and ": "${row.name}"`;
+  }
   return null;
 }
 

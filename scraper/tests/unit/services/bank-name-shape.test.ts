@@ -38,11 +38,11 @@ describe('A31b planBankNameRepair', () => {
 });
 
 describe('A31b parity with the floor check d_intermediary_bank_names', () => {
-  it('agrees with checkIntermediaryBankName on every case', async () => {
+  it('the floor flags every name the repair flags (it may flag more, A31c)', async () => {
     const { checkIntermediaryBankName } = await import('../../../../scripts/lib/detection-floor-checks.mjs');
     for (const role of ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK', 'BRLM', 'REGISTRAR']) {
       for (const name of [...BAD, ...GOOD, '']) {
-        expect(bankNameShapeViolation(role, name) !== null).toBe(checkIntermediaryBankName({ role, name }) !== null);
+        if (bankNameShapeViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
       }
     }
   });

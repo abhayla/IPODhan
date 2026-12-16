@@ -940,17 +940,45 @@ def _bank_names(blob):
     rather than filed under the wrong role (the refund bank has no role).
     Two banks in one role are joined by "and" (never a comma inside a name).
     """
-    value = re.split(r"[^\w\s&(),'/:\-]", blob, maxsplit=1)[0]
-    out = []
-    for piece in re.split(r"\s+and\s+|[;,]", value, flags=re.I):
+    value = re.split(r"[^\w\s&(),'/:\-]", blob.replace("\u2019", "'"), maxsplit=1)[0]
+    out, dropped = [], []
+    for piece in _split_bank_value(value):
         name = piece.strip()
         if ":" in name:
             # signal-ownership R6: a dropped piece is named, never silent
             sys.stderr.write("issue_banks: dropped a piece holding another label: %r\n" % name)
+            if not re.match(r"refund\s+banks?\s*:", name, flags=re.I):
+                dropped.append(name)
             continue
         if len(name) > 3 and _NAME_START_RX.match(name):
             out.append(name)
+        elif name:
+            dropped.append(name)
+    _bank_names.dropped = dropped
     return out
+
+
+_BANK_WORD_RX = re.compile(r"bank(?:ing)?\b", re.I)
+
+
+def _split_bank_value(value):
+    """Split on ; and , always, and on " and " only when the text to its left
+    already holds a word ending in bank/banking ("Axis Bank Limited and HDFC
+    Bank Limited" splits; "The Jammu and Kashmir Bank Limited" stays whole)."""
+    pieces = []
+    for part in re.split(r"[;,]", value):
+        cur = ""
+        for seg in re.split(r"(\s+and\s+)", part, flags=re.I):
+            if re.fullmatch(r"\s+and\s+", seg, flags=re.I):
+                if _BANK_WORD_RX.search(cur):
+                    pieces.append(cur)
+                    cur = ""
+                else:
+                    cur += seg
+            else:
+                cur += seg
+        pieces.append(cur)
+    return pieces
 
 
 def issue_banks(lines):
@@ -961,6 +989,7 @@ def issue_banks(lines):
     REFUND_BANK member, so a row for it could not be filed without a migration.
     """
     banks, anchor = [], None
+    issue_banks.dropped = []
     for role, rx in ISSUE_BANK_RXS:
         idx = _find(lines, rx)
         if idx < 0:
@@ -968,6 +997,7 @@ def issue_banks(lines):
         m = rx.search(lines[idx])
         for name in _bank_names(lines[idx][m.end():]):
             banks.append({"name": name, "role": role})
+        issue_banks.dropped += [(role, d) for d in _bank_names.dropped]
         if anchor is None:
             anchor = idx
     return banks, anchor
@@ -2091,12 +2121,16 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     banks, bank_idx = issue_banks(lines)
     if not banks:
-        emit.null("issue_banks", "no_sponsor_escrow_or_public_issue_bank_line")
+        emit.null("issue_banks", "bank_line_found_no_storable_name" if bank_idx is not None
+                  else "no_sponsor_escrow_or_public_issue_bank_line")
     else:
         overlong = [b["name"] for b in banks if len(b["name"]) > 255]
+        dropped = ["%s:%s" % d for d in issue_banks.dropped]
+        detail = ("%s banks" % len(banks) if not overlong else "names over 255 chars: %s" % overlong)
+        if dropped:
+            detail += "; dropped: %s" % dropped
         emit.put("issue_banks", banks, page_for(bank_idx), "issue_bank_names_storable",
-                 (not overlong, "%s banks" % len(banks) if not overlong
-                  else "names over 255 chars: %s" % overlong))
+                 (not overlong, detail))
 
     # ---- B8 (W-88): per-investor-class bid submission windows -------------
     windows, win_idx = bid_windows(lines)

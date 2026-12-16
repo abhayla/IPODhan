@@ -3016,6 +3016,12 @@ test('d_intermediary_bank_names: a bank name with a label or a bullet fails; a c
   assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'HDFC Bank Limited \u25a0 X' }), /separator/);
   assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name: "Mahindra & Mahindra Bank (India) Ltd, Mumbai" }), null);
   assert.equal(checkIntermediaryBankName({ role: 'BRLM', name: 'A : B' }), null);
+  // A31c rules (a) and (b)
+  assert.match(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name: 'The Jammu' }), /half of a split/);
+  assert.match(checkIntermediaryBankName({ role: 'ESCROW_BANK', name: 'Axis Bank Limited and HDFC Bank Limited' }), /joins two banks/);
+  for (const name of ['Citibank N.A.', 'Standard Chartered Bank', 'The Hongkong and Shanghai Banking Corporation Limited', 'Punjab and Sind Bank', 'DBS Bank India Limited', "St Mary's Co-op Bank Ltd", 'The Jammu and Kashmir Bank Limited']) {
+    assert.equal(checkIntermediaryBankName({ role: 'PUBLIC_ISSUE_BANK', name }), null, name);
+  }
 });
 
 test('d_chittorgarh_closed_on_close_day (E-status-closeday): CLOSED by CHITTORGARH on or before the close day fails; later, other writers, old closes pass', () => {
