@@ -8,7 +8,19 @@ import { pathToFileURL } from 'node:url';
 export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
 
 // CI reading: names every check that is not green; a bare count is never printed (signal-ownership R1).
-export function ciReading(checkRuns, required = []) {
+export function latestPerName(checkRuns) {
+  const latest = new Map();
+  for (const c of checkRuns) {
+    const prev = latest.get(c.name);
+    const key = (r) => `${r.started_at ?? ''}|${String(r.id ?? '').padStart(20, '0')}`;
+    if (!prev || key(c) > key(prev)) latest.set(c.name, c);
+  }
+  return [...latest.values()];
+}
+
+// Only the newest run of each check counts: a run cancelled by a newer push or re-run is superseded, not a failure.
+export function ciReading(allRuns, required = []) {
+  const checkRuns = latestPerName(allRuns);
   const bad = [];
   // A conflicting PR gets no checks at all (CLAUDE.md CI traps): zero runs is a failure, not a pass.
   if (checkRuns.length === 0) bad.push('no check runs at all: rebase or merge main, then re-read');
@@ -25,6 +37,35 @@ export function ciReading(checkRuns, required = []) {
 // Checks every non-draft PR into main must show (pr-gate.yml, review-gate.yml). A workflow that never started
 // (path filter, conflict, startup failure) leaves no check run, so absence is named here, never read as green (B40 W4).
 export const REQUIRED_PR_CHECKS = ['Lint, Type-check & Unit Tests', 'Scan PR added lines for credentials'];
+export const PR_GATE_CHECK = REQUIRED_PR_CHECKS[0];
+
+// pr-gate.yml skips a PR whose files are all excluded by its `paths` list (docs-only, root *.md); there its check is
+// legitimately absent. Same semantics as GitHub: later patterns win, `!` negates, a PR runs if any file ends included.
+export function globToRegExp(g) {
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    if (g.startsWith('**/', i)) { re += '(?:.*/)?'; i += 2; }
+    else if (g.startsWith('**', i)) { re += '.*'; i += 1; }
+    else if (g[i] === '*') re += '[^/]*';
+    else re += g[i].replace(/[.+^${}()|[\]\\?]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
+}
+export function prGateRuns(files, patterns) {
+  return files.some((f) => {
+    let included = false;
+    for (const p of patterns) {
+      const neg = p.startsWith('!');
+      if (globToRegExp(neg ? p.slice(1) : p).test(f)) included = !neg;
+    }
+    return included;
+  });
+}
+export function prGatePatterns(workflowText) {
+  const m = workflowText.match(/pull_request:[\s\S]*?\n\s+paths:\n((?:\s+- '[^\n]*'\n)+)/);
+  if (!m) throw new Error('cannot read the pull_request paths list from pr-gate.yml');
+  return [...m[1].matchAll(/- '([^']*)'/g)].map((x) => x[1]);
+}
 
 // Legacy commit statuses (the combined-status API) are not check runs; a pending or failed one is not green either.
 export function statusReading(statuses = []) {
@@ -38,7 +79,7 @@ export async function readAllPages(fetchPage, key, perPage = 100, maxPages = 20)
   const all = [];
   for (let page = 1; page <= maxPages; page++) {
     const body = await fetchPage(page);
-    const items = body[key] ?? [];
+    const items = (key === null ? body : body[key]) ?? [];
     all.push(...items);
     if (items.length < perPage) return all;
   }
@@ -93,7 +134,10 @@ async function main(argv) {
     const pr = await gh(`repos/${repo}/pulls/${n}`);
     const runs = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100&page=${pg}`), 'check_runs');
     const statuses = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/status?per_page=100&page=${pg}`), 'statuses');
-    const r = ciReading(runs, REQUIRED_PR_CHECKS);
+    const files = await readAllPages((pg) => gh(`repos/${repo}/pulls/${n}/files?per_page=100&page=${pg}`), null);
+    const gateText = (await gh(`repos/${repo}/contents/.github/workflows/pr-gate.yml?ref=${pr.base.sha}`).then((c) => Buffer.from(c.content, 'base64').toString()));
+    const gateApplies = prGateRuns(files.map((f) => f.filename), prGatePatterns(gateText));
+    const r = ciReading(runs, gateApplies ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK));
     const st = statusReading(statuses);
     const bad = [...r.bad, ...st.bad];
     console.log(`HEAD ${pr.head.sha}`);
