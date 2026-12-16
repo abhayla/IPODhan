@@ -34,8 +34,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       listingDate: ipo.listingDate,
       upiCutoffTime: ipo.ipoDetails?.upiCutoffTime ?? null,
     });
-    // A withdrawn, delisted or date-less IPO still answers 200: its events go out as CANCELLED, because a
-    // subscribed calendar keeps its last copy when a fetch fails.
+    // Every existing IPO answers 200, because a subscribed calendar keeps its last copy when a fetch fails:
+    // withdrawn and postponed IPOs send their stored dates as CANCELLED, a date-less one sends one placeholder.
     const body = renderIcs(events, { companyName: ipo.companyName, url: `${BASE_URL}/ipos/${ipo.slug}` });
     return new NextResponse(body, {
       headers: {
