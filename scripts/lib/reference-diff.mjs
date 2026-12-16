@@ -27,6 +27,18 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Report 82 prints a clock-made placeholder in `~Issue_Open_Date` when the displayed date cell is blank (an IPO whose
+ * dates are not announced: Transline Technologies, 16 Dec 2026, 2027-03-26T12:42:50Z, moving on every read). Real dates
+ * are midnight. Same rule as scraper/src/scrapers/chittorgarh-scraper.ts isPlaceholderIsoDate; the audit may not import
+ * the scraper; both are tested on the same real Transline row (scraper parse-chittorgarh-date.test.ts, scripts/tests/reference-diff.test.mjs).
+ */
+export function statedIsoDate(display, iso) {
+  const m = /T(\d{2}:\d{2}:\d{2})/.exec(String(iso ?? ''));
+  if (String(display ?? '').trim() === '' && m && m[1] !== '00:00:00') return null;
+  return isoDate(iso);
+}
+
 function isoDate(v) {
   if (!v) return null;
   const m = String(v).match(/^(\d{4}-\d{2}-\d{2})/);
@@ -58,8 +70,8 @@ export function parseReport82Row(row) {
     name: stripTags(row['~IPO'] ?? row.Company),
     segment: /sme/i.test(row['Issue Category'] ?? '') ? 'SME' : 'MAINBOARD',
     issueType: pricing.includes('fixed') ? 'FIXED_PRICE' : pricing.includes('book') ? 'BOOK_BUILDING' : null,
-    openDate: isoDate(row['~Issue_Open_Date']),
-    closeDate: isoDate(row['~IssueCloseDate']),
+    openDate: statedIsoDate(row['Opening Date'], row['~Issue_Open_Date']),
+    closeDate: statedIsoDate(row['Closing Date'], row['~IssueCloseDate']),
     // `~ListingDate` is filled with a tentative date while the displayed cell is blank
     // or carries the "T" badge; only a displayed, unbadged date is a stated one.
     listingDate: listingDateStated(row) ? isoDate(row['~ListingDate']) : null,

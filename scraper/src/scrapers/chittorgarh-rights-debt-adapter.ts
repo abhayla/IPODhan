@@ -30,7 +30,7 @@ import logger from '../utils/logger.js';
 import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import type { RightsDebtEnrichmentData } from './rights-debt-enrichment-scraper.js';
 import { scaleToRupees, RUPEES_PER_CRORE } from '../utils/rupee-amount.js';
-import { report82YearsFor } from './chittorgarh-scraper.js';
+import { report82YearsFor, isPlaceholderIsoDate } from './chittorgarh-scraper.js';
 
 const CHITTORGARH_API_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REPORT_ID = '82'; // IPO list report ID
@@ -73,6 +73,7 @@ function extractTextFromAnchor(html: string): string {
  * Returns undefined for missing/invalid dates to ensure proper database handling
  */
 function parseChittorgarhDate(displayDate: string, isoDate?: string): string | undefined {
+  if (isPlaceholderIsoDate(displayDate, isoDate)) return undefined;
   if (isoDate) {
     return isoDate.split('T')[0];
   }
