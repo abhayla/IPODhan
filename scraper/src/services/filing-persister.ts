@@ -199,6 +199,8 @@ export interface IpoDetailsWriter {
   fillIssueTypeIfNull?(ipoId: string, issueType: string): Promise<boolean>;
   /** Chittorgarh report-82 fill door: sets fresh + OFS together, only while BOTH are NULL and not admin-held. */
   fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }>;
+  /** OD-180 refresh of the fill's OWN earlier pair (compare-and-swap, until listing). */
+  refreshFreshOfsFromOwnReport?(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string }): Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
 }
 
 /**

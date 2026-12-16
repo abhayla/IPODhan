@@ -1464,6 +1464,7 @@ jobs:
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
+          tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
           tests/integration/scraper-write-rebuilds-plan-1296.integration.test.ts
