@@ -33,8 +33,16 @@ export function AllotmentChanceCard(props: AllotmentChanceInput) {
             <>
               <p>
                 The retail category was subscribed <strong>{multiple} times</strong>. If every retail application was for
-                one lot, about <strong data-testid="allotment-chance-one-in">1 in {formatOneIn(chance.oneIn)}</strong>{' '}
-                applications ({formatChancePercent(chance.percent)}) can be allotted a lot.
+                one lot, about{' '}
+                {chance.oneIn >= 2 ? (
+                  <>
+                    <strong data-testid="allotment-chance-one-in">1 in {formatOneIn(chance.oneIn)}</strong> applications (
+                    {formatChancePercent(chance.percent)})
+                  </>
+                ) : (
+                  <strong data-testid="allotment-chance-one-in">{formatChancePercent(chance.percent)} of applications</strong>
+                )}{' '}
+                can be allotted a lot.
               </p>
               <p>
                 When the retail category is oversubscribed, lots are allotted by lottery, so this is a ratio and not a
@@ -48,8 +56,8 @@ export function AllotmentChanceCard(props: AllotmentChanceInput) {
             </p>
           )}
           <p className="text-xs text-gray-500">
-            Worked out from the final subscription figure recorded on {asAt}. It is not a forecast and not investment
-            advice. The basis of allotment published by the registrar and the exchange is the record.
+            Worked out from the latest subscription figure recorded after bidding closed ({asAt}); the last figure the exchange
+            publishes can differ slightly. It is not a forecast and not investment advice. The basis of allotment published by the registrar and the exchange is the record.
           </p>
         </CardContent>
       </Card>

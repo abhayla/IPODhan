@@ -1,14 +1,19 @@
-import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 
 /**
  * Plain arithmetic behind the "Chance of allotment" card.
  *
- * Shown only from the FINAL subscription figure: the spec (OD-176) calls a figure final only when it was read on an
- * IST day AFTER the close day (the close-day evening read is written but is not final). Anything else returns null,
- * so the card stays blank rather than show odds built on a moving number.
+ * Shown only from a reading stored AFTER the bidding cut-off of the close day (the IPO's own upi_cutoff_time, else
+ * 17:00 IST; same function as the status label, OD-220), so bids can no longer change. OD-176 says the exchange's
+ * very last figure can still differ a little from the close-day evening read, so the card says "latest figure",
+ * never "final". Anything earlier, SME issues and missing inputs return null: blank rather than a guess.
  */
 export interface AllotmentChanceInput {
   status: string;
+  /** MAINBOARD or SME. SME issues have a larger minimum application, so the one-lot wording does not hold. */
+  segment?: string | null;
+  /** ipo_details.upi_cutoff_time when known; blank uses the 17:00 IST default. */
+  upiCutoffTime?: string | null;
   /** IST close date, YYYY-MM-DD (a longer ISO string is cut to its date). */
   closeDate: string | Date | null | undefined;
   /** Retail subscription multiple of the latest stored snapshot. */
@@ -23,16 +28,17 @@ export type AllotmentChance =
 
 function closeDayIso(value: string | Date | null | undefined): string | null {
   if (!value) return null;
-  const text = value instanceof Date ? istDayIso(value) : value.slice(0, 10);
+  const text = value instanceof Date ? value.toISOString().slice(0, 10) : value.slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
 }
 
 export function computeAllotmentChance(input: AllotmentChanceInput): AllotmentChance | null {
   if (input.status !== 'CLOSED' && input.status !== 'LISTED') return null;
+  if (input.segment !== 'MAINBOARD') return null;
   const closeDay = closeDayIso(input.closeDate);
   if (!closeDay || !input.snapshotAt) return null;
   const at = input.snapshotAt instanceof Date ? input.snapshotAt : new Date(input.snapshotAt);
-  if (Number.isNaN(at.getTime()) || istDayIso(at) <= closeDay) return null;
+  if (Number.isNaN(at.getTime()) || at.getTime() < biddingCutoffMs(closeDay, input.upiCutoffTime)) return null;
 
   if (input.retailSubscription === null || input.retailSubscription === undefined) return null;
   const multiple = Number(input.retailSubscription);

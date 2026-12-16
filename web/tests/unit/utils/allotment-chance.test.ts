@@ -3,20 +3,31 @@ import { computeAllotmentChance, formatOneIn, formatChancePercent } from '@/lib/
 
 const base = {
   status: 'CLOSED',
+  segment: 'MAINBOARD',
   closeDate: '2026-12-10',
   retailSubscription: '5.00',
-  snapshotAt: new Date('2026-12-11T06:00:00Z'),
+  snapshotAt: new Date('2026-12-10T12:00:00Z'), // 17:30 IST on the close day
 };
 
 describe('computeAllotmentChance', () => {
   it('gives 1 in N for an oversubscribed retail book read on a later IST day', () => {
     expect(computeAllotmentChance(base)).toEqual({ kind: 'oversubscribed', multiple: 5, oneIn: 5, percent: 20 });
   });
-  it('is blank when the snapshot is from the close day (not final)', () => {
-    expect(computeAllotmentChance({ ...base, snapshotAt: new Date('2026-12-10T13:30:00Z') })).toBeNull();
+  it('is blank before the 17:00 IST cut-off and shows from it (close day 2026-12-10)', () => {
+    expect(computeAllotmentChance({ ...base, snapshotAt: new Date('2026-12-10T11:29:00Z') })).toBeNull(); // 16:59 IST
+    expect(computeAllotmentChance({ ...base, snapshotAt: new Date('2026-12-10T11:30:00Z') })?.kind).toBe('oversubscribed'); // 17:00 IST
   });
-  it('treats a snapshot at 00:10 IST the next day (18:40Z) as a later IST day', () => {
-    expect(computeAllotmentChance({ ...base, snapshotAt: new Date('2026-12-10T18:40:00Z') })?.kind).toBe('oversubscribed');
+  it('uses the IPO own cut-off time when it parses', () => {
+    const at = new Date('2026-12-10T10:30:00Z'); // 16:00 IST
+    expect(computeAllotmentChance({ ...base, snapshotAt: at })).toBeNull();
+    expect(computeAllotmentChance({ ...base, snapshotAt: at, upiCutoffTime: '3:00 PM' })?.kind).toBe('oversubscribed');
+  });
+  it('is blank for SME and for an unknown segment (larger minimum application)', () => {
+    expect(computeAllotmentChance({ ...base, segment: 'SME' })).toBeNull();
+    expect(computeAllotmentChance({ ...base, segment: null })).toBeNull();
+  });
+  it('shows a later-day reading too (a next-day figure that equals the close-day one writes no row)', () => {
+    expect(computeAllotmentChance({ ...base, snapshotAt: new Date('2026-12-11T06:00:00Z') })?.kind).toBe('oversubscribed');
   });
   it('is blank for OPEN, UPCOMING and missing inputs', () => {
     expect(computeAllotmentChance({ ...base, status: 'OPEN' })).toBeNull();

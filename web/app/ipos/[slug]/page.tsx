@@ -716,6 +716,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             <AllotmentChanceCard
               status={ipo.status}
+              segment={ipo.segment ?? null}
+              upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
               closeDate={ipo.closeDate ?? null}
               retailSubscription={latestSubscription?.retailSubscription ?? null}
               snapshotAt={latestSubscription?.timestamp ?? null}
