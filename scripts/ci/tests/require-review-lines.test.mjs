@@ -125,14 +125,21 @@ test('body: declared versus computed tier', () => {
 test('body: design, diff and row lines', () => {
   assert.equal(check(T1.replace('D-B26-4', 'D-B24-1'), C1).ok, false);
   assert.equal(check(T1.replace('design-sha256 6b492d4e51f3', ''), C1).ok, false);
+  // One review (rule v2): 'Review: PASS @ sha' replaces the diff and design lines; the design line is optional.
+  const ONE = body('Review tier: 1', 'Tracker row: B26', `Review: PASS @ ${SHA.slice(0, 9)}`);
+  assert.equal(check(ONE, C1).ok, true);
+  assert.equal(check(ONE.replace('abcdef123', 'abcdef999'), C1).ok, false);
+  assert.equal(check(ONE.replace(/Review: PASS.*/, ''), C1).ok, false);
+  assert.equal(check(`${ONE}\nDiff review: PASS @ abcdef999`, C1).ok, false);
+  assert.equal(check(`${ONE}\nDesign review: PASS reviews/20261216-D-B24-1 design-sha256 6b492d4e51f3`, C1).ok, false);
   assert.equal(check(T1.replace('abcdef123', 'abcdef999'), C1).ok, false);
   assert.equal(check(T1.replace('abcdef123', 'ABCDEF123'), C1).ok, true);
   assert.equal(check(T1.replace('Tracker row: B26\n', ''), C1).ok, false);
   assert.equal(check(T1.replace(/Design review.*\n/, ''), C2).ok, true);
-  assert.equal(check(T1.replace(/Design review.*\n/, ''), C1).ok, false);
+  assert.equal(check(T1.replace(/Design review.*\n/, ''), C1).ok, true);
 });
 
-test('body: HOTFIX replaces the design line only', () => {
+test('body: HOTFIX line needs 20+ characters and still needs the review line', () => {
   const noDesign = T1.replace(/Design review.*\n/, '');
   const hot = check(`${noDesign}\nHOTFIX: staging loses rows every cycle, Claude`, C1);
   assert.equal(hot.ok, true);

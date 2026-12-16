@@ -79,6 +79,9 @@ jobs:
         # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
+      - name: "Review mechanical checks (rule independent-review.md R3)"
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs
+
       - name: "CI step install order (T-570 — pre-install steps reach builtins only)"
         # For every job of every workflow, resolves the static import graph
         # (import/export-from, literal import()/require(), relative .js->.ts)
