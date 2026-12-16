@@ -61,4 +61,20 @@ describe('planTypoTwinFieldRule (OD-233)', () => {
     });
     expect(r.patch).toEqual([]);
   });
+  it('survivor band end entered by an admin, other end unsourced, dropped unsourced: held, never blanked', () => {
+    const r = planTypoTwinFieldRule({ keep, drop, keepRecorded: new Set(['issueSize', 'priceRangeMin']), keepSources: new Map([['issueSize', 'NSE'], ['priceRangeMin', 'ADMIN']]), dropProv: new Map(), droppedId: 'drop-id' });
+    expect(r.patch).toEqual([]);
+    expect(r.hold.join(' ')).toMatch(/price band/);
+  });
+
+  it('dropped row holds an ADMIN band end the merge would delete: held', () => {
+    const r = planTypoTwinFieldRule({ keep, drop, keepRecorded: new Set(['issueSize']), keepSources: new Map([['issueSize', 'NSE']]), dropProv: new Map([prov('priceRangeMin', 'ADMIN', 100)]), droppedId: 'drop-id' });
+    expect(r.hold.join(' ')).toMatch(/price band/);
+  });
+
+  it('admin issue size on the dropped row alone is carried whole, not held', () => {
+    const r = planTypoTwinFieldRule({ keep, drop, keepRecorded: new Set(['priceRangeMin', 'priceRangeMax']), keepSources: new Map(), dropProv: new Map([prov('issueSize', 'ADMIN', 100)]), droppedId: 'drop-id' });
+    expect(r.hold).toEqual([]);
+    expect(r.patch.map((p) => [p.column, p.source])).toEqual([['issue_size', 'ADMIN']]);
+  });
 });

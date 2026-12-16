@@ -5,6 +5,9 @@
  *   - only the dropped row's group has a recorded source    -> the dropped value replaces it, with the dropped source;
  *   - neither has one                                      -> the survivor's value is blanked and awaited, and named.
  * A group is a unit: price_range_min and price_range_max are judged together so a band is never half from each row.
+ * An ADMIN-recorded value or marker on either row (a hand entry) is never blanked, replaced or deleted by this rule
+ * (OD-233 amendment, row E-typo-twin-admin-band): when the group cannot stand as one unit and an ADMIN end would be lost,
+ * the rule returns a `hold` and the merge is refused for review instead of merging that field.
  * Pure; the merge reads the recorded field names and applies the patch.
  */
 import type { CarryFieldPatch, ProvenanceRow } from './duplicate-ipo-merge';
@@ -38,14 +41,19 @@ export interface TypoTwinFieldRuleInput {
   drop: Record<string, unknown>;
   /** Camel-case field names that have a field_sources row on the survivor. */
   keepRecorded: ReadonlySet<string>;
+  /** Source name per camel-case field on the survivor (to see ADMIN entries); optional for callers that do not carry it. */
+  keepSources?: ReadonlyMap<string, string>;
   /** The dropped row's field_sources rows by camel-case field name. */
   dropProv: ReadonlyMap<string, ProvenanceRow>;
   droppedId: string;
 }
 
-export function planTypoTwinFieldRule(input: TypoTwinFieldRuleInput): { patch: CarryFieldPatch[]; notes: string[] } {
+export function planTypoTwinFieldRule(input: TypoTwinFieldRuleInput): { patch: CarryFieldPatch[]; notes: string[]; hold: string[] } {
   const patch: CarryFieldPatch[] = [];
   const notes: string[] = [];
+  const hold: string[] = [];
+  const keepAdmin = (key: string) => input.keepSources?.get(key) === 'ADMIN';
+  const dropAdmin = (key: string) => input.dropProv.get(key)?.source === 'ADMIN';
   for (const group of TYPO_TWIN_FIELD_GROUPS) {
     const disagree = group.columns.some(({ key }) => {
       const a = num(input.keep[key]);
@@ -56,6 +64,12 @@ export function planTypoTwinFieldRule(input: TypoTwinFieldRuleInput): { patch: C
     const keepSourced = group.columns.every(({ key }) => num(input.keep[key]) === null || input.keepRecorded.has(key));
     if (keepSourced) continue;
     const dropSourced = group.columns.every(({ key }) => num(input.drop[key]) === null || input.dropProv.has(key));
+    const dropTakesAll = dropSourced && group.columns.every(({ key }) => !keepAdmin(key));
+    const adminAtRisk = group.columns.some(({ key }) => keepAdmin(key)) || (!dropSourced && group.columns.some(({ key }) => dropAdmin(key)));
+    if (adminAtRisk && !dropTakesAll) {
+      hold.push(`${group.label}: an admin-entered value cannot stand as one unit across the pair; held for review, not merged`);
+      continue;
+    }
     if (dropSourced) {
       for (const { column, key } of group.columns) {
         const dv = num(input.drop[key]) === null ? null : input.drop[key];
@@ -75,5 +89,5 @@ export function planTypoTwinFieldRule(input: TypoTwinFieldRuleInput): { patch: C
     }
     notes.push(`${group.label}: disagreed with no recorded source on either row, blanked and awaited`);
   }
-  return { patch, notes };
+  return { patch, notes, hold };
 }

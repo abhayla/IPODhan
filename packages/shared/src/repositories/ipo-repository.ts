@@ -2288,16 +2288,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     let typoPlannedRecorded: Set<string> | null = null;
     if (opts.typoTwin === true) {
       const keepRecordedRows = await this.db
-        .select({ fieldName: fieldSources.fieldName })
+        .select({ fieldName: fieldSources.fieldName, source: fieldSources.source })
         .from(fieldSources)
         .where(and(eq(fieldSources.ipoId, keepId), eq(fieldSources.tableName, 'ipos')));
       const typoRule = planTypoTwinFieldRule({
         keep: keep as unknown as Record<string, unknown>,
         drop: drop as unknown as Record<string, unknown>,
         keepRecorded: (typoPlannedRecorded = new Set(keepRecordedRows.map((r) => r.fieldName))),
+        keepSources: new Map(keepRecordedRows.map((r) => [r.fieldName, r.source])),
         dropProv,
         droppedId: dropId,
       });
+      if (typoRule.hold.length > 0) {
+        throw new DatabaseError(`mergeDuplicateInto: refused — typo twin held for review, ${typoRule.hold.join('; ')} (OD-233)`, undefined);
+      }
       patch.push(...typoRule.patch);
     }
 
