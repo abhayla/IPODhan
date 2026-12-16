@@ -271,8 +271,9 @@ export const WEBSITE_OWNER_SOURCES: ReadonlySet<string> = new Set([
  * or exchange source owns; the difference goes to the admin list. The ONE decision, called by the filing
  * persister (a document door), the field walk and the stored-row repair.
  *
- * Fires only on a different value against a non-null stored value of a website owner. A text mark, an ADMIN or
- * unknown owner, a blank stored value (F-240 is the walk's own rule), an identical value (OD-73) never fire.
+ * Fires only on a different value against a non-null stored value of a website owner, or (OD-224, `unownedHolds`,
+ * the persister) of no recorded owner. A text mark, an ADMIN or DRHP owner, a blank stored value (F-240 is the walk's
+ * own rule), an identical value (OD-73) never fire.
  * `unknownMarkHolds`: the walk holds a value whose mark is unknown (fail closed, OD-97); the persister keeps
  * its older behaviour for an envelope with no mark.
  */

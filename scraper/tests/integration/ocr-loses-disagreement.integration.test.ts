@@ -70,6 +70,11 @@ describe.skipIf(!DATABASE_URL)('OD-97 OCR-only value loses to a text read (ipodh
     await db.execute(sql`
       INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text)
       VALUES (${drhp}::uuid, 'ipos', '', 'lotSize', '190', 'TEXT')`);
+    // OD-224: a stored value with no recorded writer is kept against an OCR read, so a row that models a value a
+    // document text read wrote carries that writer (a DRHP provenance row), as the real persister leaves it.
+    await db.execute(sql`
+      INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence)
+      VALUES (${IPO}::uuid, 'ipos', '', 'lotSize', 'DRHP', 90), (${IPO}::uuid, 'ipos', '', 'priceRangeMax', 'DRHP', 90)`);
     // The OCR'd price band advertisement, pending extraction.
     await db.execute(sql`
       INSERT INTO documents (ipo_id, type, title, url, extraction_status, sequence_number, sha256, filing_date)
