@@ -15,6 +15,12 @@ test('ciReading names every non-green check and every missing required check', (
   assert.equal(ciReading([{ name: 'a', status: 'completed', conclusion: 'success' }]).ok, true);
 });
 
+test('ciReading fails on zero check runs (conflicting PR)', () => {
+  const r = ciReading([]);
+  assert.equal(r.ok, false);
+  assert.match(r.bad[0], /no check runs/);
+});
+
 test('shaMatches needs 7+ hex and a prefix of the head', () => {
   assert.equal(shaMatches('abcdef1', 'ABCDEF1234'), true);
   assert.equal(shaMatches('abcdef', 'abcdef1234'), false);
@@ -35,5 +41,6 @@ test('cutTiming: 2 h gap, HOTFIX, and unmeasured never passes', () => {
 test('waiverOk requires the R5 wording with an IST time', () => {
   assert.equal(waiverOk('WAIVED: F2 cosmetic only coordinator (owner) 17:05 IST'), true);
   assert.equal(waiverOk('WAIVED: F2 cosmetic only coordinator (owner)'), false);
+  assert.equal(waiverOk('WAIVED: F2 cosmetic only coordinator (owner) 17:05'), false);
   assert.equal(waiverOk('WAIVED: F2 cosmetic only author 17:05'), false);
 });

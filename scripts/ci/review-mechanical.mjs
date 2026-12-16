@@ -1,4 +1,4 @@
-// Mechanical review facts (rule .claude/rules/independent-review.md R10 "mechanical items never use an Opus round").
+// Mechanical review facts (rule .claude/rules/independent-review.md R3: mechanical items never use an Opus round).
 // Pure functions plus a tiny CLI so a script or a Haiku run reads them; a reviewer only cites the output.
 // Builtins only.
 import { execFile } from 'node:child_process';
@@ -10,6 +10,8 @@ export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
 // CI reading: names every check that is not green; a bare count is never printed (signal-ownership R1).
 export function ciReading(checkRuns, required = []) {
   const bad = [];
+  // A conflicting PR gets no checks at all (CLAUDE.md CI traps): zero runs is a failure, not a pass.
+  if (checkRuns.length === 0) bad.push('no check runs at all: rebase or merge main, then re-read');
   const seen = new Set();
   for (const c of checkRuns) {
     seen.add(c.name);
@@ -41,7 +43,7 @@ export function cutTiming({ started, plannedCut, branchCreated, hotfix = false }
 
 // R5 waiver wording: WAIVED: <finding id> <reason> coordinator (owner) <IST time>
 export function waiverOk(line) {
-  return /^WAIVED:\s+\S+\s+.{5,}\s+coordinator \(owner\)\s+\d{1,2}:\d{2}(\s*IST)?\b/.test(String(line ?? '').trim());
+  return /^WAIVED:\s+\S+\s+.{5,}\s+coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/.test(String(line ?? '').trim());
 }
 
 const execFileAsync = promisify(execFile);

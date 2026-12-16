@@ -98,7 +98,7 @@ export function checkBody(pr, computed) {
   };
   if (computed.rank >= 1) {
     const row = need('tracker row', 'Tracker row: <ID>');
-    // One review per PR (rule R5 of independent-review.md): 'Review: PASS @ <sha>'; the older 'Diff review:' line is accepted.
+    // One review per PR (rule R6 of independent-review.md): 'Review: PASS @ <sha>'; the older 'Diff review:' line is accepted.
     const cands = [lines.review, lines['diff review']].filter(Boolean);
     const good = cands.filter((l) => l.bad === undefined);
     const diff = good[0] ?? null;
