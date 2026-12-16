@@ -45,8 +45,12 @@ export type RegistrarVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'NO_PAGE_I
 export interface RegistrarFillInput {
   stored: string | null;
   held: boolean;
-  /** A provenance row of another source already exists for the (blank) registrar: its owner decides, never this fill. */
-  otherSourceTracked: boolean;
+  /**
+   * Source of the field's provenance row (null = none). Only ADMIN keeps a fill out: a blank an admin cleared is a
+   * person's decision. Another source's row on a BLANK field names a value that is not stored, so it owns nothing
+   * (OD-131, OD-201 as amended by OD-223).
+   */
+  registrarSource: string | null;
   hasPageId: boolean;
   duplicatePageId: boolean;
   /** The registrar the page printed after cleaning; null when it prints none; undefined when the page was not read. */
@@ -57,7 +61,7 @@ export interface RegistrarFillInput {
 export function decideRegistrarFill(i: RegistrarFillInput): RegistrarVerdict {
   if (String(i.stored ?? '').trim() !== '') return 'KEEP_STORED';
   if (i.held) return 'KEEP_HELD';
-  if (i.otherSourceTracked) return 'KEEP_OTHER_SOURCE';
+  if (i.registrarSource === 'ADMIN') return 'KEEP_OTHER_SOURCE';
   if (!i.hasPageId) return 'NO_PAGE_ID';
   if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
   if (i.page === 'FETCH_FAILED') return 'FETCH_FAILED';
@@ -78,7 +82,8 @@ export type LotVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOUR
 export interface LotFillInput {
   stored: number | null;
   held: boolean;
-  otherSourceTracked: boolean;
+  /** Provenance source of the lot (null = none); only ADMIN keeps a blank lot out, as for the registrar (OD-223). */
+  lotSource: string | null;
   /** A document receipt for lot_size exists: the document (rank 1) owns the answer, a blank it left is its decision. */
   documentReceipt: boolean;
   /** OD-201: only an SME row is filled (spec row 4 ranks CG third for the SME lot); mainboard and no-segment rows are not. */
@@ -96,7 +101,7 @@ export interface LotFillInput {
 export function decideLotFill(i: LotFillInput): LotVerdict {
   if (i.stored !== null && i.stored > 0) return 'KEEP_STORED';
   if (i.held) return 'KEEP_HELD';
-  if (i.otherSourceTracked) return 'KEEP_OTHER_SOURCE';
+  if (i.lotSource === 'ADMIN') return 'KEEP_OTHER_SOURCE';
   if (i.documentReceipt) return 'KEEP_DOCUMENT';
   if (i.segment !== 'SME') return 'NOT_SME';
   if (!i.hasPageId) return 'NO_PAGE_ID';
@@ -218,13 +223,13 @@ const selectRow = () => sql`
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const locked = (row: RegistrarFillRow) => scraperWriteBlockedRaw(row as never).blocked;
 const registrarInput = (row: RegistrarFillRow, duplicate: boolean, page: RegistrarFillInput['page']): RegistrarFillInput => ({
-  stored: row.registrar, held: locked(row) || row.protectedField, otherSourceTracked: !!row.registrarSource && row.registrarSource !== 'CHITTORGARH',
+  stored: row.registrar, held: locked(row) || row.protectedField, registrarSource: row.registrarSource,
   hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, page,
 });
 const violates = (row: RegistrarFillRow, lot: number): boolean =>
   lotEconomicsViolation({ lotSize: lot, priceRangeMax: num(row.priceRangeMax), segment: row.segment, listingExchanges: row.listingExchanges, offeringType: 'IPO' }) !== null;
 const lotInput = (row: RegistrarFillRow, duplicate: boolean, page: LotFillInput['page']): LotFillInput => ({
-  stored: num(row.lotSize), held: locked(row) || row.lotProtected, otherSourceTracked: !!row.lotSource && row.lotSource !== 'CHITTORGARH', documentReceipt: row.lotReceipt, segment: row.segment,
+  stored: num(row.lotSize), held: locked(row) || row.lotProtected, lotSource: row.lotSource, documentReceipt: row.lotReceipt, segment: row.segment,
   hasPageId: !!chittorgarhPageIdOf(row.verifierUrl), duplicatePageId: duplicate, priceRangeMax: num(row.priceRangeMax), page,
   economicsViolated: typeof page === 'number' ? violates(row, page) : false,
 });
