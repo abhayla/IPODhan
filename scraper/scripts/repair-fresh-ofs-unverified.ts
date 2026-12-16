@@ -21,10 +21,10 @@
  */
 import { db } from '@ipodhan/shared';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
-import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
-import { openRepairDb } from './lib/repair-tool.js';
+import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
+import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
 
 export interface UnverifiedSplit {
   ipoId: string;
@@ -118,7 +118,6 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  const repo = new FieldSourcesRepository(db as never, getRedisClient() as never);
   let blanked = 0, failed = 0;
   for (const r of before.refused) {
     try {
@@ -129,9 +128,21 @@ async function main(): Promise<void> {
            AND NOT EXISTS (SELECT 1 FROM ipos x WHERE x.id = ${r.ipoId}::uuid AND x.scraper_locked IS TRUE)
          RETURNING ipo_id`);
       if ((upd.rows as unknown[]).length === 0) { console.error(`  no-op: ${r.slug} changed since the read`); continue; }
-      await repo.delete(r.ipoId, 'ipo_details', 'freshIssue', '');
-      await repo.delete(r.ipoId, 'ipo_details', 'ofsIssue', '');
+      await conn.execute(sql`
+        DELETE FROM field_sources
+         WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+           AND field_name IN ('freshIssue', 'ofsIssue')`);
       blanked++;
+      try {
+        const guard = guardCacheInvalidation({
+          dbName,
+          toolName: 'repair-fresh-ofs-unverified',
+          keys: [`ipo:detail:${r.slug}`, `ipo:slug:${r.slug}`, `ipo:id:${r.ipoId}`, 'ipo:list:*'],
+        });
+        if (!guard.blocked) await invalidateIPOCaches(getRedisClient(), r.ipoId, r.slug);
+      } catch (cacheErr) {
+        console.error(`  cache invalidation failed for ${r.slug} (non-fatal): ${(cacheErr as Error).message}`);
+      }
     } catch (err) {
       failed++;
       console.error(`  FAILED: ${r.slug} — ${(err as Error).message}`);
