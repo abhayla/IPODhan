@@ -128,7 +128,7 @@ function rupeesToCrore(v) {
  * Compare one reference row with the site's list row (and detail payload, when read).
  * Returns one entry per field: { field, reference, site, verdict }.
  */
-export function compareRow(ref, site, details) {
+export function compareRow(ref, site, details, issuePrice = null) {
   const out = [];
   const add = (field, r, s, same) => out.push({ field, reference: r, site: s, verdict: verdict(r, s, same) });
   add('segment', ref.segment, site.segment, sameText);
@@ -141,7 +141,11 @@ export function compareRow(ref, site, details) {
   // or the issue is fixed-price.
   const refStatesFloor = ref.priceMin !== ref.priceMax || ref.issueType === 'FIXED_PRICE';
   add('priceMin', refStatesFloor ? ref.priceMin : null, num(site.priceRangeMin), sameRupee);
-  add('priceMax', ref.priceMax, num(site.priceRangeMax), sameRupee);
+  // A single printed price is the final issue price, not the band cap: once the site stores
+  // its own issue price (listing performance) that is the figure the reference describes.
+  const siteIssuePrice = num(issuePrice);
+  const refSingle = !refStatesFloor && ref.priceMax !== null && siteIssuePrice !== null && siteIssuePrice > 0;
+  add('priceMax', ref.priceMax, refSingle ? siteIssuePrice : num(site.priceRangeMax), sameRupee);
   add('issueSizeCr', ref.issueSizeCr, rupeesToCrore(site.issueSize), sameCrore);
   if (details !== undefined) {
     add('issueType', ref.issueType, details?.issueType ?? null, sameText);
