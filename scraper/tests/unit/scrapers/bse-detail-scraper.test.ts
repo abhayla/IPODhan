@@ -7,6 +7,7 @@ import {
   validateBSEDetailData,
   parseDisplayIPOPage,
   parseACQDispPage,
+  parseLotSize,
   calculateIssueSize,
   type BSEDetailPageData,
   type BSEDetailPageType
@@ -467,7 +468,7 @@ describe('validateBSEDetailData - Conditional Validation', () => {
     expect(result.errors).toContain('Invalid dates: open >= close');
   });
 
-  it('should fail validation when lot size is invalid (zero or negative)', () => {
+  it('should fail validation when lot size is negative (0 means blank and is valid)', () => {
     const invalidData: BSEDetailPageData = {
       symbol: 'TESTIPO',
       openDate: '2024-01-15',
@@ -475,7 +476,7 @@ describe('validateBSEDetailData - Conditional Validation', () => {
       priceRangeMin: 100,
       priceRangeMax: 120,
       issueSize: 10000000,
-      lotSize: 0, // Invalid: must be positive
+      lotSize: -1, // Invalid: negative
       faceValue: 10,
       registrar: 'Test Registrar',
       leadManagers: ['Test Manager'],
@@ -486,7 +487,50 @@ describe('validateBSEDetailData - Conditional Validation', () => {
     const result = validateBSEDetailData(invalidData);
 
     expect(result.isValid).toBe(false);
-    expect(result.errors).toContain('Invalid lot size: must be positive');
+    expect(result.errors).toContain('Invalid lot size: must not be negative');
+  });
+
+  it('accepts lot size 0 (blank: the page printed no lot)', () => {
+    const blank: BSEDetailPageData = {
+      symbol: 'TESTIPO', openDate: '2024-01-15', closeDate: '2024-01-17',
+      priceRangeMin: 100, priceRangeMax: 120, issueSize: 10000000, lotSize: 0,
+      faceValue: 10, registrar: null, leadManagers: null, sponsorBanks: null, issueShares: 100000,
+    };
+    expect(validateBSEDetailData(blank).errors).not.toContain('Invalid lot size: must not be negative');
+  });
+});
+
+// ==================== NO MADE-UP LOT (blank beats a guess) ====================
+
+describe('lot size is never defaulted when the page prints none', () => {
+  const stripRow = (html: string, label: string): string =>
+    html.replace(new RegExp(`<tr[^>]*>(?:(?!</tr>)[\\s\\S])*${label}(?:(?!</tr>)[\\s\\S])*</tr>`, 'i'), '');
+
+  it('parseACQDispPage returns 0 (blank) with no Market Lot row, not 100', () => {
+    const html = stripRow(mainboardAcqDispHTML, 'Market Lot');
+    expect(html).not.toContain('Market Lot');
+    expect(parseACQDispPage(cheerio.load(html)).lotSize).toBe(0);
+  });
+
+  it('parseDisplayIPOPage returns 0 (blank) with no Lot Size row, not 100', () => {
+    const html = stripRow(rightsIssueHTML, 'Lot Size');
+    expect(html).not.toContain('Lot Size');
+    expect(parseDisplayIPOPage(cheerio.load(html)).lotSize).toBe(0);
+  });
+
+  it('still reads a real lot from the page', () => {
+    expect(parseACQDispPage(cheerio.load(mainboardAcqDispHTML)).lotSize).toBe(14);
+    expect(parseDisplayIPOPage(cheerio.load(rightsIssueHTML)).lotSize).toBe(150);
+  });
+
+  it('parseLotSize: blank for missing, non-numeric, zero or negative; reads Indian commas', () => {
+    expect(parseLotSize(null)).toBe(0);
+    expect(parseLotSize('')).toBe(0);
+    expect(parseLotSize('N/A')).toBe(0);
+    expect(parseLotSize('0')).toBe(0);
+    expect(parseLotSize('-5')).toBe(0);
+    expect(parseLotSize('1,000')).toBe(1000);
+    expect(parseLotSize('14')).toBe(14);
   });
 });
 
