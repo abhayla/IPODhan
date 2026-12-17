@@ -58,6 +58,8 @@ export interface ReviewItem { field: LegacyField; stored: unknown; chittorgarh: 
 export interface LegacyPlan {
   legacyRow: SourceRowInput | null;
   chittorgarhRow: SourceRowInput | null;
+  /** PARTIAL when any field of the page read FAILED (D25), else OK. */
+  chittorgarhReadStatus: 'OK' | 'PARTIAL';
   outcomes: Record<LegacyField, LegacyOutcome>;
   review: ReviewItem[];
   issues: WritePathIssue[];
@@ -81,12 +83,19 @@ export function planLegacyRows(input: {
     if (c.ok === false) { issues.push(...c.issues); legacyRow = null; }
   }
   let chittorgarhRow: SourceRowInput | null = null;
+  const chittorgarhReadStatus = cells && Object.values(cells).some((c) => c?.status === 'FAILED') ? 'PARTIAL' : 'OK';
   if (cells && pageLink) {
-    // Chittorgarh pages print no filing date, so the row says "date unknown" (D19) instead of a guess.
-    const row: SourceRowInput = { ipoId, sourceType: 'CHITTORGARH', link: pageLink, dateUnknown: true, readAt: now.toISOString(), fields: cells as SourceRowInput['fields'] };
-    const c = checkSourceRow(row);
-    if (c.ok === true) chittorgarhRow = row;
-    else issues.push(...c.issues);
+    // D23 "differ = review list, no automatic change": a value that differs from the stored one is NOT filed as a
+    // source answer, so the resolver cannot pick it. A page that stated nothing is not filed either, so a failed
+    // re-read can never overwrite an earlier good one.
+    const filed = Object.fromEntries(Object.entries(cells).filter(([f]) => outcomes[f as LegacyField] !== 'REVIEW'));
+    if (Object.values(filed).some((c) => c?.status === 'STATED')) {
+      // Chittorgarh pages print no filing date, so the row says "date unknown" (D19) instead of a guess.
+      const row: SourceRowInput = { ipoId, sourceType: 'CHITTORGARH', link: pageLink, dateUnknown: true, readAt: now.toISOString(), fields: filed as SourceRowInput['fields'] };
+      const c = checkSourceRow(row);
+      if (c.ok === true) chittorgarhRow = row;
+      else issues.push(...c.issues);
+    }
   }
-  return { legacyRow, chittorgarhRow, outcomes, review, issues };
+  return { legacyRow, chittorgarhRow, chittorgarhReadStatus, outcomes, review, issues };
 }

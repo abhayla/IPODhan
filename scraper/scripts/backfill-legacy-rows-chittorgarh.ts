@@ -34,8 +34,9 @@ export function pickPage(candidates: PageCandidate[] | undefined, openDate: stri
   return hits.length === 1 ? hits[0].link : null;
 }
 
-async function discover(): Promise<Map<string, PageCandidate[]>> {
+async function discover(): Promise<{ map: Map<string, PageCandidate[]>; failedYears: string[] }> {
   const map = new Map<string, PageCandidate[]>();
+  const failedYears: string[] = [];
   for (const fy of FISCAL_YEARS) {
     try {
       const r = await fetch(`https://webnodejs.chittorgarh.com/cloud/report/data-read/118/1/10/${fy.year}/${fy.range}/0/all/0?search=&v=15-11`, { headers: UA, signal: AbortSignal.timeout(30000) });
@@ -47,11 +48,12 @@ async function discover(): Promise<Map<string, PageCandidate[]>> {
         if (key && slug && id != null) map.set(key, [...(map.get(key) ?? []), { link: `https://www.chittorgarh.com/ipo/${slug}/${id}/`, openDate: open }]);
       }
     } catch (err) {
+      failedYears.push(fy.range);
       logger.warn({ fy: fy.range, error: err instanceof Error ? err.message : String(err) }, 'report 118 fetch failed (continuing)');
     }
     await new Promise((r) => setTimeout(r, 400));
   }
-  return map;
+  return { map, failedYears };
 }
 
 async function main() {
@@ -64,10 +66,10 @@ async function main() {
   await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: 'backfill-legacy-rows-chittorgarh' });
 
   const now = new Date();
-  const pages = await discover();
+  const { map: pages, failedYears } = await discover();
   const old = await db.select().from(schema.ipos)
     .where(and(eq(schema.ipos.status, 'LISTED'), lte(schema.ipos.listingDate, istDateMinusDays(now, 7))));
-  console.log(`old locked IPOs: ${old.length}; Chittorgarh pages discovered: ${pages.size}`);
+  console.log(`old locked IPOs: ${old.length}; Chittorgarh pages discovered: ${pages.size}; report-118 years that failed: ${failedYears.join(',') || 'none'}`);
 
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
@@ -97,10 +99,11 @@ async function main() {
     if (plan.issues.length) { rejected++; logger.warn({ ipo: ipo.companyName, issues: plan.issues }, 'source row rejected'); }
     for (const item of plan.review) review.push({ ipoId: ipo.id, company: ipo.companyName, page: pageLink, ...item });
     if (APPLY) {
-      for (const row of [plan.legacyRow, plan.chittorgarhRow]) if (row) { await saveSourceRow(db, row); filed++; }
+      if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
+      if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, ipos: done, noPage, rejected, counts, review }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, counts, review }, null, 2));
   console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, counts }, null, 2));
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
   process.exit(0);

@@ -67,6 +67,19 @@ describe('planLegacyRows', () => {
     expect(plan.chittorgarhRow?.dateUnknown).toBe(true);
     expect(plan.issues).toEqual([]);
   });
+  it('does not file a differing value as a Chittorgarh answer (D23: review, no automatic change)', () => {
+    const plan = planLegacyRows({ ipoId: ID, stored: { lot_size: 800 }, pageLink: PAGE, cells, now: NOW });
+    expect(plan.review.map((r) => r.field)).toEqual(['lot_size']);
+    expect(Object.keys(plan.chittorgarhRow!.fields)).not.toContain('lot_size');
+    expect(plan.chittorgarhRow!.fields).toHaveProperty('isin');
+  });
+  it('files no Chittorgarh row when the page stated nothing, and marks a failed field PARTIAL', () => {
+    const failed = { lot_size: { status: 'FAILED', errorCode: 'HTTP_500' } as FieldCell };
+    const plan = planLegacyRows({ ipoId: ID, stored: { lot_size: 1600 }, pageLink: PAGE, cells: failed, now: NOW });
+    expect(plan.chittorgarhRow).toBeNull();
+    expect(plan.chittorgarhReadStatus).toBe('PARTIAL');
+    expect(plan.outcomes.lot_size).toBe('SOURCE_FAILED');
+  });
   it('rejects a Chittorgarh row whose value is not in its quote (nothing is corrected)', () => {
     const bad = { ...cells, lot_size: stated(1785, 'Lot Size 1,600 Shares') };
     const plan = planLegacyRows({ ipoId: ID, stored: {}, pageLink: PAGE, cells: bad, now: NOW });
