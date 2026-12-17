@@ -172,24 +172,38 @@ describe('W3b: month words', () => {
 describe('W3c: yes/no value quote check', () => {
   const cell = (value: boolean, quote: string) => ({ status: 'STATED' as const, value, quote, page: 12 });
   it.each([
-    'The Company may, in consultation with the BRLMs, consider a Pre-IPO Placement of up to Rs. 500 million, which shall not exceed 20% of the Fresh Issue',
-    'Pre-IPO Placement aggregating up to ₹ 1,000 million',
-    'The Company has undertaken a Pre-IPO Placement on 5 March 2026',
-    'Our Company proposes to undertake a Pre-IPO Placement',
+    'The Company has undertaken a Pre-IPO Placement of 1,200,000 Equity Shares aggregating to Rs. 500 million',
+    'Our Company has, prior to filing this Prospectus, completed a Pre-IPO Placement of Equity Shares',
+    'Pre-IPO Placement was completed on 5 March 2026, shall not exceed 20% of the Fresh Issue',
+    'Equity Shares allotted pursuant to the Pre-IPO Placement',
   ])('accepts true for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))).toBeNull();
   });
   it.each([
-    'No Pre-IPO Placement is proposed by the Company',
+    'The Company has not undertaken a pre-IPO placement',
+    'Our Company has not undertaken any Pre-IPO Placement of Equity Shares',
+    'No Pre-IPO Placement is proposed for the Issue',
     'Pre-IPO Placement: Not applicable',
     'No. of Equity Shares offered 1,785,000',
+    'The Company may consider a Pre-IPO Placement of up to Rs. 500 million',
+    'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
   ])('refuses true for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
   });
-  it('accepts false when the quote names the label with no positive cue, and refuses false on a positive cue', () => {
-    expect(checkFieldCell('pre_ipo_placement', cell(false, 'No Pre-IPO Placement is proposed by the Company'))).toBeNull();
-    expect(checkFieldCell('pre_ipo_placement', cell(false, 'Pre-IPO Placement of up to Rs. 500 million'))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  it.each([
+    'The Company has not undertaken a pre-IPO placement',
+    'Our Company has not undertaken any Pre-IPO Placement of Equity Shares',
+    'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
+  ])('accepts false for: %s', (q) => {
+    expect(checkFieldCell('pre_ipo_placement', cell(false, q))).toBeNull();
+  });
+  it('refuses false on a completed cue or without the label', () => {
+    expect(checkFieldCell('pre_ipo_placement', cell(false, 'The Company has undertaken a Pre-IPO Placement'))?.code).toBe('VALUE_NOT_IN_QUOTE');
     expect(checkFieldCell('pre_ipo_placement', cell(false, 'Issue closes on 5 March 2026'))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('reads the drizzle key the live doors pass (preIpoPlacement)', () => {
+    expect(checkFieldCell('preIpoPlacement', cell(true, 'Issue closes on 5 March 2026'))?.code).toBe('VALUE_NOT_IN_QUOTE');
+    expect(checkFieldCell('preIpoPlacement', cell(true, 'The Company has undertaken a Pre-IPO Placement'))).toBeNull();
   });
   it('never refuses a number because its quote has "No." or "not"', () => {
     expect(checkFieldCell('lot_size', { status: 'STATED', value: 1785, quote: 'No. of Equity Shares per lot 1,785', page: 3 })).toBeNull();
