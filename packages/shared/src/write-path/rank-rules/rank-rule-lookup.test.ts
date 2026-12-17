@@ -12,8 +12,8 @@ describe('seed (D26, D28, D29)', () => {
 
 describe('field groups (D16)', () => {
   it.each([
-    ['open_date', 'date'], ['listing_date', 'date'], ['price_band_max', 'price'], ['lot_size', 'price'],
-    ['issue_size', 'size'], ['ofs', 'size'], ['face_value', 'other'], ['lead_managers', 'other'],
+    ['open_date', 'date'], ['listing_date', 'date'], ['price_min', 'price'], ['price_max', 'price'], ['lot_size', 'price'],
+    ['issue_size', 'size'], ['ofs_issue', 'size'], ['credit_date', 'date'], ['min_investment', 'price'], ['cut_off_price', 'price'], ['anchor_amount', 'anchor'], ['face_value', 'other'], ['lead_managers', 'other'],
   ])('%s is %s', (f, g) => expect(fieldGroupOf(f)).toBe(g));
 });
 
@@ -23,9 +23,9 @@ describe.each<[RuleSetKey, string, string[]]>([
   ['NSE_SME', 'listing_date', ['NSE', 'RHP', 'CHITTORGARH']],
   ['BSE_SME', 'refund_date', ['BSE', 'RHP', 'CHITTORGARH']],
   ['NSE_MAINBOARD', 'lot_size', ['NSE', 'BSE', 'CORRIGENDUM', 'RHP', 'CHITTORGARH']],
-  ['BSE_MAINBOARD', 'price_band_min', ['BSE', 'NSE', 'ADVERT', 'RHP', 'CHITTORGARH']],
-  ['NSE_SME', 'price_band_max', ['NSE', 'ADVERT', 'RHP', 'CHITTORGARH']],
-  ['BSE_SME', 'min_amount', ['BSE', 'CORRIGENDUM', 'RHP', 'CHITTORGARH']],
+  ['BSE_MAINBOARD', 'price_min', ['BSE', 'NSE', 'ADVERT', 'RHP', 'CHITTORGARH']],
+  ['NSE_SME', 'price_max', ['NSE', 'ADVERT', 'RHP', 'CHITTORGARH']],
+  ['BSE_SME', 'min_investment', ['BSE', 'CORRIGENDUM', 'RHP', 'CHITTORGARH']],
   ['NSE_MAINBOARD', 'face_value', ['NSE', 'BSE', 'ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
   ['BSE_MAINBOARD', 'registrar', ['BSE', 'NSE', 'CORRIGENDUM', 'RHP', 'DRHP', 'CHITTORGARH']],
   ['NSE_SME', 'lead_managers', ['NSE', 'ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
@@ -90,11 +90,26 @@ describe('coordinator rulings 17 Dec', () => {
   });
 });
 
+describe('review blockers B1 to B3', () => {
+  it('B1: the real column names land in their groups, never silently in other', () => {
+    for (const f of ['price_min', 'price_max', 'lot_multiple', 'min_investment', 'cut_off_price']) expect(fieldGroupOf(f)).toBe('price');
+    for (const f of ['fresh_issue', 'ofs_issue']) expect(fieldGroupOf(f)).toBe('size');
+    expect(fieldGroupOf('credit_date')).toBe('date');
+    expect(rankOf(S, 'NSE_MAINBOARD', 'price_min', 'DRHP')).toBeNull();
+    expect(compareSources(S, 'NSE_MAINBOARD', 'price_min', 'DRHP', 'CHITTORGARH')).toBe(1);
+    expect(rankOf(S, 'NSE_MAINBOARD', 'ofs_issue', 'PROSPECTUS', { bookBuilt: true })).toBe(0);
+  });
+  it('B3: two sources that are both unranked cannot be tie-broken', () => {
+    expect(compareSources(S, 'NSE_SME', 'open_date', 'BSE', 'ANCHOR_REPORT')).toBeNull();
+    expect(compareSources(S, 'NSE_MAINBOARD', 'lot_size', 'DRHP', 'ANCHOR_REPORT')).toBeNull();
+  });
+});
+
 describe('D30 prospectus exception', () => {
   it('book-built size group puts the prospectus first', () => {
     expect(rankTiers(S, 'NSE_MAINBOARD', 'issue_size', { bookBuilt: true })[0]).toEqual(['PROSPECTUS']);
-    expect(rankOf(S, 'NSE_MAINBOARD', 'ofs', 'PROSPECTUS', { bookBuilt: true })).toBe(0);
-    expect(rankOf(S, 'NSE_MAINBOARD', 'ofs', 'NSE', { bookBuilt: true })).toBe(1);
+    expect(rankOf(S, 'NSE_MAINBOARD', 'ofs_issue', 'PROSPECTUS', { bookBuilt: true })).toBe(0);
+    expect(rankOf(S, 'NSE_MAINBOARD', 'ofs_issue', 'NSE', { bookBuilt: true })).toBe(1);
   });
   it('does not apply to fixed price, other groups, or when not stated', () => {
     expect(rankOf(S, 'NSE_MAINBOARD', 'issue_size', 'PROSPECTUS')).toBeNull();
@@ -122,17 +137,22 @@ describe('choose the rule set (D21, D27)', () => {
 
 describe('admin rule (D13)', () => {
   it('admin beats every source on ordinary fields', () => {
-    expect(adminBeats('lot_size', 'NSE', true)).toBe(true);
-    expect(adminBeats('face_value', 'BSE', true)).toBe(true);
+    expect(adminBeats(S, 'NSE_MAINBOARD', 'lot_size', 'NSE', true)).toBe(true);
+    expect(adminBeats(S, 'BSE_MAINBOARD', 'face_value', 'BSE', true)).toBe(true);
   });
   it('a newer NSE or BSE date, listing price or status replaces the admin value', () => {
-    expect(adminBeats('open_date', 'NSE', true)).toBe(false);
-    expect(adminBeats('listing_price', 'BSE', true)).toBe(false);
-    expect(adminBeats('status', 'NSE', true)).toBe(false);
+    expect(adminBeats(S, 'NSE_MAINBOARD', 'open_date', 'NSE', true)).toBe(false);
+    expect(adminBeats(S, 'BSE_MAINBOARD', 'listing_price', 'BSE', true)).toBe(false);
+    expect(adminBeats(S, 'NSE_SME', 'status', 'NSE', true)).toBe(false);
   });
   it('an older exchange value, or a non-exchange source, does not replace admin', () => {
-    expect(adminBeats('open_date', 'NSE', false)).toBe(true);
-    expect(adminBeats('open_date', 'RHP', true)).toBe(true);
+    expect(adminBeats(S, 'NSE_MAINBOARD', 'open_date', 'NSE', false)).toBe(true);
+    expect(adminBeats(S, 'NSE_MAINBOARD', 'open_date', 'RHP', true)).toBe(true);
+  });
+  it('a BSE value never replaces admin on NSE SME, nor an exchange value on SME_ANY_VENUE (D22)', () => {
+    expect(adminBeats(S, 'NSE_SME', 'open_date', 'BSE', true)).toBe(true);
+    expect(adminBeats(S, 'BSE_SME', 'open_date', 'NSE', true)).toBe(true);
+    expect(adminBeats(S, 'SME_ANY_VENUE', 'open_date', 'NSE', true)).toBe(true);
   });
 });
 

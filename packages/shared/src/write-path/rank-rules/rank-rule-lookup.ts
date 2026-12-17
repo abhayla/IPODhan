@@ -4,9 +4,9 @@ import { RULE_SET_KEYS } from './rank-rule-types';
 
 // D16: which linked group a field belongs to. anchor_* fields rank the anchor report. Anything else is "other" (D29).
 const GROUP_FIELDS: Record<Exclude<FieldGroup, 'other' | 'anchor'>, readonly string[]> = {
-  date: ['open_date', 'close_date', 'allotment_date', 'refund_date', 'listing_date'],
-  price: ['price_band_min', 'price_band_max', 'lot_size', 'min_amount'],
-  size: ['issue_size', 'fresh_issue', 'ofs'],
+  date: ['open_date', 'close_date', 'allotment_date', 'refund_date', 'credit_date', 'listing_date'],
+  price: ['price_min', 'price_max', 'lot_size', 'lot_multiple', 'min_investment', 'cut_off_price'],
+  size: ['issue_size', 'fresh_issue', 'ofs_issue'],
 };
 
 export function fieldGroupOf(field: string): FieldGroup {
@@ -68,7 +68,8 @@ export function rankOf(
 }
 
 // -1 when a ranks above b, 1 when b ranks above a, 0 for equal rank (D19 then decides by date).
-// A ranked source beats an unranked one; two unranked sources tie at 0 and neither may win alone.
+// A ranked source beats an unranked one. null when NEITHER is ranked for this field under this rule
+// set: neither may win, so the date tie-break must not be applied to them.
 export function compareSources(
   snapshot: RankRulesSnapshot,
   key: RuleSetKey,
@@ -76,9 +77,10 @@ export function compareSources(
   a: SourceType,
   b: SourceType,
   opts: { bookBuilt?: boolean } = {},
-): -1 | 0 | 1 {
+): -1 | 0 | 1 | null {
   const ra = rankOf(snapshot, key, field, a, opts);
   const rb = rankOf(snapshot, key, field, b, opts);
+  if (ra === null && rb === null) return null;
   if (ra === rb) return 0;
   if (ra === null) return 1;
   if (rb === null) return -1;
@@ -87,10 +89,17 @@ export function compareSources(
 
 // D13: an admin value wins over every source, except that a NEWER NSE or BSE value for dates,
 // listing price and status replaces it (and flags Abhay). Returns true when the admin value stays.
+// The exchange must be a source in this IPO's rule set (D22: BSE is never a source on NSE SME).
 const ADMIN_EXCEPTION_FIELDS = ['listing_price', 'status'];
 
-export function adminBeats(field: string, challenger: SourceType, challengerIsNewer: boolean): boolean {
-  const exchange = challenger === 'NSE' || challenger === 'BSE';
+export function adminBeats(
+  snapshot: RankRulesSnapshot,
+  key: RuleSetKey,
+  field: string,
+  challenger: SourceType,
+  challengerIsNewer: boolean,
+): boolean {
+  const exchange = (challenger === 'NSE' || challenger === 'BSE') && rankOf(snapshot, key, field, challenger) !== null;
   const exceptionField = fieldGroupOf(field) === 'date' || ADMIN_EXCEPTION_FIELDS.includes(field);
   return !(exchange && exceptionField && challengerIsNewer);
 }
