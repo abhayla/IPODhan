@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { quoteContainsDate } from './date-parse';
 import type { WritePathIssue } from './error-codes';
 
 // D25: every source answer is exactly one of these. Only STATED may set or change a shown value.
@@ -23,6 +24,8 @@ function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/(?<=\d),(?=\d)/g, '')
+    .replace(/(\d+\.\d*?)0+(?!\d)/g, '$1')
+    .replace(/(\d)\.(?!\d)/g, '$1')
     .replace(/₹|\brs\.?(?=\s*\d)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -34,10 +37,10 @@ function escapeRegExp(text: string): string {
 
 // D36 rules 3 and 6: the quote must contain the whole value, not a cut-off piece of it
 // ("178" or "5" are not in "1,785"; "100" is not in "1,000"). Dates are stored as ISO and
-// printed in many forms, so they are checked by the date validators, not here (never auto-corrected).
+// printed in many forms, so the quote must print the same calendar day in any accepted form.
 export function quoteContainsValue(value: unknown, quote: string): boolean {
   if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote));
-  if (typeof value === 'string' && ISO_DATE.test(value)) return true;
+  if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
   if (typeof value === 'boolean') return true;
   if (typeof value !== 'number' && typeof value !== 'string') return false;
   const needle = normalise(String(value));
