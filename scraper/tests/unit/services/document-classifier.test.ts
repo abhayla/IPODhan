@@ -175,21 +175,3 @@ describe('isNseRatiosArchiveUrl — W-90 exchange-controlled archive naming', ()
     expect(isNseRatiosArchiveUrl(undefined)).toBe(false);
   });
 });
-
-describe('classifyBseField — a Prospectus file before close fills the RHP slot (E-fl-namebound)', () => {
-  // Real BSE value, IPO_NO 8144 (fixed-price SME, opened 2026-12-15): no RHP exists, the only filing is this.
-  const metaTech = 'https://www.bseindia.com/downloads/ipo/Prospectus&GID_MetaTech_151220260930.zip';
-
-  it.each(['UPCOMING', 'PRE_OPEN', 'OPEN'])('types it RHP at %s', (stage) => {
-    expect(classifyBseField('Prospectus_GID', metaTech, stage)).toBe('RHP');
-  });
-
-  it.each(['CLOSED', 'LISTED', undefined, null])('keeps PROSPECTUS at %s', (stage) => {
-    expect(classifyBseField('Prospectus_GID', metaTech, stage)).toBe('PROSPECTUS');
-  });
-
-  it('never turns a draft or another field into RHP', () => {
-    expect(classifyBseField('Prospectus_GID', 'https://x/DRHP_Acme_1.zip', 'OPEN')).toBe('DRHP');
-    expect(classifyBseField('Addendum', 'https://x/Prospectus_Acme_1.zip', 'OPEN')).not.toBe('RHP');
-  });
-});

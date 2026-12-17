@@ -219,24 +219,12 @@ export function isVariableMeaningBseFieldTitle(title: string | null | undefined)
  */
 export function classifyBseField(
   field: BseDocumentField | string,
-  url: string | null | undefined,
-  stage?: string | null
+  url: string | null | undefined
 ): DocumentType | null {
   const fallback = (BSE_DOCUMENT_FIELDS as Record<string, DocumentType | undefined>)[field];
   if (fallback === undefined) return null;
   const fromName = classifyByTitle(fileNameFromUrl(url));
-  // E-fl-namebound: a fixed-price SME issue files no RHP; BSE serves its filing under
-  // `Prospectus_GID` as "Prospectus&GID_<Co>_<ts>.zip" the day the issue opens. Typed PROSPECTUS by name,
-  // it matched no due type before the issue closed (the due list holds RHP, not PROSPECTUS, until CLOSED),
-  // so the exchange's own link was never fetched and the row sat with no document. Before close, that
-  // field's file fills the RHP slot; once the issue closes the name decides again (lifecycle-plan S4).
-  if (field === 'Prospectus_GID' && fromName === 'PROSPECTUS' && isPreCloseStage(stage)) return 'RHP';
   return fromName ?? fallback;
-}
-
-/** True for the stages before the issue closes (the final Prospectus is not yet a due type). */
-export function isPreCloseStage(stage: string | null | undefined): boolean {
-  return stage === 'UPCOMING' || stage === 'PRE_OPEN' || stage === 'OPEN';
 }
 
 /**

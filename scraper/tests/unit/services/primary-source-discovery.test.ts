@@ -328,17 +328,3 @@ describe('T-403 — real captured exchange payloads', () => {
     expect(docs.filter((d) => d.type === 'ANCHOR_ALLOCATION_REPORT')).toHaveLength(1);
   });
 });
-
-describe('parseBSEDocuments — stage-aware Prospectus_GID (E-fl-namebound)', () => {
-  const row = {
-    Prospectus_GID: 'https://www.bseindia.com/downloads/ipo/Prospectus&GID_MetaTech_151220260930.zip',
-    Price_Band_Advertisement: '',
-  };
-  it('offers the pre-close Prospectus file as the RHP candidate', () => {
-    expect(parseBSEDocuments(row, 'OPEN').map((d) => d.type)).toEqual(['RHP']);
-  });
-  it('offers it as PROSPECTUS once closed, and with no stage', () => {
-    expect(parseBSEDocuments(row, 'CLOSED').map((d) => d.type)).toEqual(['PROSPECTUS']);
-    expect(parseBSEDocuments(row).map((d) => d.type)).toEqual(['PROSPECTUS']);
-  });
-});

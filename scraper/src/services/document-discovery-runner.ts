@@ -2541,7 +2541,7 @@ export class DocumentDiscoveryRunner {
       bseConsulted = true;
       const bse = await this.fetchBseCore(ipo, attempts);
       if (!bse) return false;
-      takeAll(parseBSEDocuments(bse.row, ipo.stage));
+      takeAll(parseBSEDocuments(bse.row));
       if (result.leadManagers.length === 0) {
         const fromBse = parseBseParties(bse.row as never).leadManagers;
         if (fromBse.length > 0) {

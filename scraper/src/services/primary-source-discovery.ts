@@ -124,7 +124,7 @@ export function parseNSEDocuments(issueInfo: any, symbol: string): DiscoveredDoc
  * URL construction is still DEFERRED: a bare GID (non-URL) is skipped, never
  * invented into a URL. Returns [] when no field resolves to a document URL.
  */
-export function parseBSEDocuments(detailRow: any, stage?: string | null): DiscoveredDocument[] {
+export function parseBSEDocuments(detailRow: any): DiscoveredDocument[] {
   if (!detailRow || typeof detailRow !== 'object') return [];
 
   const docs: DiscoveredDocument[] = [];
@@ -133,7 +133,7 @@ export function parseBSEDocuments(detailRow: any, stage?: string | null): Discov
     // DEFER URL construction: only take values that are already resolvable URLs.
     if (!looksLikeDocumentUrl(value)) continue;
     const url = (value as string).trim();
-    const type = classifyBseField(field, url, stage);
+    const type = classifyBseField(field, url);
     if (!type) continue;
     docs.push({ type, url, source: 'BSE', title: field.replace(/_/g, ' ').trim(), sourceField: field });
   }
