@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkSourceRow } from './source-row';
-import { adminClaimLink, adminOverrideToolName, buildAdminClaimRow, directWriteAllowed, fileAdminClaim } from './admin-claim';
+import { AdminClaimTally, adminClaimLink, adminOverrideToolName, buildAdminClaimRow, claimProblem, directWriteAllowed, fileAdminClaim } from './admin-claim';
 
 const IPO = '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b';
 const now = new Date('2026-12-17T20:00:00Z');
@@ -88,5 +88,26 @@ describe('directWriteAllowed', () => {
 describe('admin link format has one home', () => {
   it('builds the override link from table and column', () => {
     expect(adminClaimLink(adminOverrideToolName('ipo_details', 'lot_size'))).toBe('admin://admin-override-ipo_details-lot_size');
+  });
+});
+
+describe('AdminClaimTally (claim failures are counted with identities)', () => {
+  it('counts filed, dry-run and failed claims and names every failed one', async () => {
+    const tally = new AdminClaimTally();
+    tally.record('acme', await fileAdminClaim({ execute: vi.fn().mockResolvedValue({}) }, ok, { dryRun: false }));
+    tally.record('beta', await fileAdminClaim({ execute: vi.fn() }, ok, { dryRun: true }));
+    tally.record('gamma', await fileAdminClaim({ execute: vi.fn() }, { ...ok, fields: { lot_size: { value: 1, reason: 'x' } } }, { dryRun: false }));
+    tally.record('delta', await fileAdminClaim({ execute: vi.fn().mockRejectedValue(new Error('relation missing')) }, ok, { dryRun: false }));
+    expect([tally.filed, tally.wouldFile, tally.failed]).toEqual([1, 1, 2]);
+    const line = tally.summaryLine();
+    expect(line).toContain('filed 1, would file (dry run) 1, not filed 2');
+    expect(line).toContain('gamma: refused');
+    expect(line).toContain('delta: save failed: relation missing');
+  });
+  it('a clean run prints no identities', () => {
+    expect(new AdminClaimTally().summaryLine()).toBe('ADMIN claims: filed 0, would file (dry run) 0, not filed 0');
+  });
+  it('claimProblem is null for a filed claim', () => {
+    expect(claimProblem({ filed: true, dryRun: false })).toBeNull();
   });
 });

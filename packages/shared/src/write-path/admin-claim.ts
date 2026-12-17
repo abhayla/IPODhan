@@ -134,3 +134,35 @@ export async function fileAdminClaim(
 export function directWriteAllowed(env: Record<string, string | undefined> = process.env): boolean {
   return env.ADMIN_CLAIM_ONLY !== '1';
 }
+
+/** Why a claim did not land, or null when it was filed (or built in a dry run). One reading for every tool. */
+export function claimProblem(result: FileAdminClaimResult): string | null {
+  if (result.issues && result.issues.length > 0) return `refused: ${result.issues.map((i) => i.message).join('; ')}`;
+  if (result.error) return `save failed: ${result.error}`;
+  return null;
+}
+
+// A tool's failure counter must say identities, not a bare count (signal-ownership R1): every problem
+// keeps the label the tool gave it (slug or company name).
+export class AdminClaimTally {
+  filed = 0;
+  wouldFile = 0;
+  readonly problems: Array<{ label: string; problem: string }> = [];
+
+  record(label: string, result: FileAdminClaimResult): string | null {
+    const problem = claimProblem(result);
+    if (problem) this.problems.push({ label, problem });
+    else if (result.filed) this.filed += 1;
+    else this.wouldFile += 1;
+    return problem;
+  }
+
+  get failed(): number {
+    return this.problems.length;
+  }
+
+  summaryLine(): string {
+    const head = `ADMIN claims: filed ${this.filed}, would file (dry run) ${this.wouldFile}, not filed ${this.failed}`;
+    return this.failed === 0 ? head : `${head} [${this.problems.map((p) => `${p.label}: ${p.problem}`).join(' | ')}]`;
+  }
+}
