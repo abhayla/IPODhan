@@ -45,6 +45,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     { name: 'Dashboard', href: '/admin', icon: '📊' },
     { name: 'Dynamic Admin', href: '/admin/dynamic/ipos/list', icon: '⚡' },
     { name: 'Overrides', href: '/admin/overrides', icon: '🔒' },
+    { name: 'Rank rules', href: '/admin/rank-rules', icon: '📊' },
     { name: 'Notifications', href: '/admin/notifications', icon: '🔔' },
     { name: 'Settings', href: '/admin/settings', icon: '⚙️' },
     { name: 'Audit Log', href: '/admin/audit', icon: '📜' },

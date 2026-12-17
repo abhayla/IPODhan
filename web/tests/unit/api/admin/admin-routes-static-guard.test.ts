@@ -60,6 +60,7 @@ const EXPECTED_ADMIN_ROUTES = [
   'ipos/[id]/visibility/route.ts',
   'ipos/route.ts',
   'overrides/route.ts',
+  'rank-rules/route.ts',
   'metrics/data-pipeline/route.ts',
   'notifications/test/route.ts',
   'protection/fields/[ipoId]/route.ts',
