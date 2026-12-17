@@ -6,6 +6,15 @@ import type { WritePathIssue } from './error-codes';
 export const ADMIN_SOURCE_TYPE = 'ADMIN' as const;
 export const MIN_REASON_LENGTH = 15;
 
+// One home for the ADMIN row link format (W3 of PR 1909). The nightly check
+// scripts/lib/orphan-admin-override-rows.mjs carries the same two prefixes; a parity test keeps them equal.
+export const ADMIN_LINK_PREFIX = 'admin://';
+export const ADMIN_OVERRIDE_TOOL_PREFIX = 'admin-override-';
+
+export const adminClaimLink = (toolName: string): string => `${ADMIN_LINK_PREFIX}${toolName}`;
+/** Tool name of the ADMIN row that carries an admin override value for one field (table and column hold no '-'). */
+export const adminOverrideToolName = (table: string, column: string): string => `${ADMIN_OVERRIDE_TOOL_PREFIX}${table}-${column}`;
+
 export interface AdminClaimField {
   value: unknown;
   /** Why this tool claims this value for this field, in plain words (D13: a reason is required). */
@@ -63,7 +72,7 @@ export function buildAdminClaimRow(input: AdminClaimInput): AdminClaimCheck {
     row: {
       ipoId: input.ipoId,
       sourceType: ADMIN_SOURCE_TYPE,
-      link: `admin://${input.toolName}`,
+      link: adminClaimLink(input.toolName),
       // Indian market date (ist-timezone rule), not the UTC date.
       publishedDate: new Date(input.now.getTime() + 330 * 60_000).toISOString().slice(0, 10),
       dateUnknown: false,

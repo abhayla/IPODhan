@@ -105,6 +105,7 @@ import {
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
+import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
 import { checkFixMergedNotServed, checkDeployFailureOpen } from './lib/fix-served-checks.mjs';
 import { DEPLOY_STATUS_FILE } from './deploy-status.mjs';
 import { checkPriceBand } from './lib/substance-checks.mjs';
@@ -4732,6 +4733,17 @@ async function checkP_planNotPrintedOverFailedRead() {
     `${rows.length} plan row(s)` + (rows.length ? `: ${lines.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
+// E-W10-orphan-admin-detect (PR 1909 warn W3): an ADMIN row filed for an admin override that has no
+// ADMIN_WINS decision pointing at it is a stale claim the ranking could still pick. Listed by IPO and link.
+async function checkO_orphanAdminOverrideRow() {
+  const id = 'o_orphan_admin_override_row';
+  const name = 'every ADMIN override source row has an ADMIN_WINS decision that points at it (W10, PR 1909)';
+  const { status, rows, lines, note } = await evaluateOrphanAdminOverrideRows((sql) => q(sql));
+  for (const r of rows) notify(id, 'P2', r.id, `ADMIN override row with no ADMIN_WINS decision: ${r.slug}`, r.link);
+  record('o_orphan_admin_override_row', name, status,
+    note ?? (`${rows.length} orphan ADMIN override row(s)` + (rows.length ? `: ${lines.slice(0, MAX_OFFENDERS).join('; ')}; repair: delete the row, or save the override again from /admin` : '')));
+}
+
 async function runCheck(fn, ids = []) {
   return runCheckAgainstIds(fn, ids, { record, results });
 }
@@ -4872,6 +4884,7 @@ async function main() {
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);
   await runCheck(checkH_marketHolidayShiftedCopy, ['h_market_holiday_shifted_copy']);
   await runCheck(checkP_planNotPrintedOverFailedRead, ['p_plan_not_printed_over_failed_read']);
+  await runCheck(checkO_orphanAdminOverrideRow, ['o_orphan_admin_override_row']);
   await runCheck(checkMarketHolidaysMatchNse, ['market_holidays_match_nse']);
 
   // item 35: the admin queue's open size, resolved to IPOs (signal-ownership.md R1), printed
