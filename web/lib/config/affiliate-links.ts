@@ -16,6 +16,10 @@ export interface BrokerConfig {
   description: string;
 }
 
+/** Every surface that can send a referral click; the track route and the components share this list. */
+export const AFFILIATE_CLICK_SOURCES = ['ipo_detail', 'homepage', 'listing_hub', 'footer', 'affiliates_page'] as const;
+export type AffiliateClickSource = (typeof AFFILIATE_CLICK_SOURCES)[number];
+
 export const affiliateConfig = {
   brokers: [
     {

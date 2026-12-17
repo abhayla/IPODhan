@@ -168,6 +168,9 @@ const GENERIC_BASENAMES = new Set([
   // OD-172 deleted the shared package's unused rating-service and calculate-ratings copies; the
   // web app's own files of the same basenames survive and are what these imports name.
   'rating-service', 'calculate-ratings',
+  // E1677 deleted the shared package's unused affiliate-links copy; the web app's own lib/config/affiliate-links.ts
+  // survives and is what every import names.
+  'affiliate-links',
 ]);
 
 // Find every real reference (in a tracked, non-excluded file) to `deletedPath`.

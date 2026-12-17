@@ -1,7 +1,10 @@
+'use client';
+
 import { ExternalLink } from 'lucide-react';
 
 export interface BrokerCard {
   name: string;
+  brokerId: 'zerodha' | 'angelone';
   logo: string | null;
   ctaText: string;
   ctaLink: string;
@@ -20,6 +23,16 @@ interface BrokerGridProps {
  * pricing claims -- IPODhan has never sourced those and #97 found them
  * invented (4.5 stars, "1 Cr+" users, fixed AMC, "Zero brokerage").
  */
+function trackClick(brokerId: BrokerCard['brokerId']) {
+  // keepalive lets the request finish while the new tab opens; never blocks the link
+  void fetch('/api/affiliate/track', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ broker: brokerId, source: 'affiliates_page', ipoId: null }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 export function BrokerGrid({ brokers }: BrokerGridProps) {
   const noBrokersAvailable = brokers.length === 0;
 
@@ -65,6 +78,7 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
 
                   <a
                     href={broker.ctaLink}
+                    onClick={() => trackClick(broker.brokerId)}
                     target="_blank"
                     rel="sponsored nofollow noopener noreferrer"
                     className="block w-full bg-gradient-to-r from-green-600 to-blue-600 text-white text-center py-3 rounded-lg hover:from-green-700 hover:to-blue-700 transition-all duration-300 font-semibold group-hover:scale-105"

@@ -9,10 +9,10 @@
  */
 
 import { BrokerButton } from './BrokerButton';
-import { getBrokerById } from '@/lib/config/affiliate-links';
+import { getBrokerById, type AffiliateClickSource } from '@/lib/config/affiliate-links';
 
 interface ZerodhaReferralBarProps {
-  source: 'ipo_detail' | 'homepage';
+  source: AffiliateClickSource;
   ipoId?: string;
 }
 

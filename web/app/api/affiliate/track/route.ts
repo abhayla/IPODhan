@@ -14,11 +14,12 @@ import { z } from 'zod';
 import { db } from '@/lib/db/index';
 import { affiliateClicks } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { AFFILIATE_CLICK_SOURCES } from '@/lib/config/affiliate-links';
 
 // Request validation schema
 const trackClickSchema = z.object({
   broker: z.enum(['zerodha', 'angelone']),
-  source: z.enum(['ipo_detail', 'homepage']),
+  source: z.enum(AFFILIATE_CLICK_SOURCES),
   ipoId: z.string().uuid().nullable().optional(),
 });
 
