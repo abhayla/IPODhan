@@ -8,3 +8,5 @@ export * from './admin-claim';
 export * from './identity';
 export * from './write-gate';
 export * from './rank-rules';
+export * from './legacy-rows';
+export * from './source-row-store';
