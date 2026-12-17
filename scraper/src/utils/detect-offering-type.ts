@@ -310,7 +310,10 @@ export function detectOfferingTypeFromBSEIRFlag(
     case 'RI':
       return 'RIGHTS';
     case 'FPO':
-      return 'FPO';
+      // BSE tags FIXED-PRICE issues (mostly SME IPOs) IR_flag=FPO with IR_FLAG_FULL
+      // "Fixed Price" (live board 2026-09-30: SJP ULTRASONICS). That is an IPO, not a
+      // follow-on; keep it in step with bse-api-scraper isBseIpoBoardRow.
+      return full === 'FIXED PRICE' ? 'IPO' : 'FPO';
     case 'OFS':
       return 'OFS';
     case 'CMN':
