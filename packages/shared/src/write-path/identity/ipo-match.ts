@@ -129,29 +129,14 @@ export function matchIpo(claim: IdentityClaim, ipos: IpoIdentity[]): MatchResult
   }
   rungs.push(['SOURCE_KEY', bySourceKey(ipos, claim)], ['SYMBOL', bySymbol(ipos, claim)], ['NAME_OPEN_DATE', byName(ipos, claim)]);
 
-  // A rung whose rows all fail the offering re-check does not end the ladder (W6): later rungs are
-  // still read (OD-70: a CIN held only by an old buyback row must not hide the new IPO row found by
-  // name). Failed rows count as NO_MATCH when nothing passes.
   const passing: Array<[MatchStep, string[]]> = [];
-  const failedIds: string[] = [];
-  const otherCompanyIds: string[] = [];
   for (const [step, found] of rungs) {
     if (found.length === 0) continue;
-    // A later rung must not bind a row that carries a DIFFERENT known CIN than the claim (another company).
-    const claimCin = normaliseCin(claim.cin);
-    const sameCompany = (ipo: IpoIdentity) => {
-      const own = normaliseCin(ipo.cin);
-      return !claimCin || !own || own === claimCin;
-    };
-    const foreign = found.filter((ipo) => !sameCompany(ipo)).map((ipo) => ipo.id);
-    otherCompanyIds.push(...foreign);
-    const ids = found.filter((ipo) => sameCompany(ipo) && bindsToOffering(claim, ipo)).map((ipo) => ipo.id);
-    if (ids.length === 0) failedIds.push(...found.map((ipo) => ipo.id));
-    else passing.push([step, ids]);
+    const ids = found.filter((ipo) => bindsToOffering(claim, ipo)).map((ipo) => ipo.id);
+    if (ids.length === 0) return hold('RECHECK_FAILED', found.map((ipo) => ipo.id));
+    passing.push([step, ids]);
   }
-  if (passing.length === 0) return hold('NO_MATCH', [...new Set([...failedIds, ...otherCompanyIds])]);
-  // The claim's CIN names one company and another identifier names a different one: a conflict, as before.
-  if (otherCompanyIds.length > 0) return hold('IDENTIFIER_CONFLICT', [...new Set([...passing.flatMap(([, f]) => f), ...otherCompanyIds])]);
+  if (passing.length === 0) return hold('NO_MATCH');
   const [step, ids] = passing[0];
   if (ids.length > 1) return hold('AMBIGUOUS', ids);
   // Every identifier the claim carries must agree; a CIN naming IPO A with a symbol naming IPO B

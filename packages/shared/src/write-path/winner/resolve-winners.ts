@@ -294,8 +294,8 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
 
   // D13: an ADMIN claim wins over every source, unless a newer exchange value replaces it (dates, listing price, status).
   // Several ADMIN rows: the newest read time decides per field; a row with no read time is oldest.
-  const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
-  const adminOrder = [...adminClaims].sort((a, b) => (at(b.row.readAt) || -Infinity) - (at(a.row.readAt) || -Infinity));
+  const at = (iso: string | null | undefined) => (iso && /(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? Date.parse(iso) : NaN); // a time with no zone is unknown, never host-local
+  const adminOrder = [...adminClaims].sort((a, b) => (at(b.row.readAt) || -Infinity) - (at(a.row.readAt) || -Infinity) || (a.row.id < b.row.id ? 1 : -1));
   const adminDone = new Set<string>();
   for (const admin of adminOrder) {
     for (const [field, value] of admin.values) {
