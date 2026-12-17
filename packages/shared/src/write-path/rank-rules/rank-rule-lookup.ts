@@ -2,19 +2,37 @@ import type { SourceType } from '../source-row';
 import type { FieldGroup, RankRulesSnapshot, RuleSetKey } from './rank-rule-types';
 import { RULE_SET_KEYS } from './rank-rule-types';
 
-// D16: which linked group a field belongs to. anchor_* fields rank the anchor report. Anything else is "other" (D29).
-const GROUP_FIELDS: Record<Exclude<FieldGroup, 'other' | 'anchor'>, readonly string[]> = {
-  date: ['open_date', 'close_date', 'allotment_date', 'refund_date', 'credit_date', 'listing_date'],
-  price: ['price_min', 'price_max', 'lot_size', 'lot_multiple', 'min_investment', 'cut_off_price'],
+// D16, D29: the closed vocabulary of rankable fields. Both the database column names (ipos and
+// ipo_details) and the field-rules draft names are listed, so a source row written with either is
+// grouped the same way. A name that is in neither list is UNKNOWN: it is never ranked, and the
+// gate (W3) must refuse it with UNKNOWN_FIELD instead of letting it fall into "other".
+export const RANKABLE_FIELDS: Record<Exclude<FieldGroup, 'anchor'>, readonly string[]> = {
+  date: [
+    'open_date', 'close_date', 'allotment_date', 'listing_date',
+    'refund_date', 'credit_date', // field-rules draft names
+    'initiation_of_refunds_date', 'credit_of_shares_date', // database column names
+  ],
+  price: [
+    'price_min', 'price_max', // field-rules draft names
+    'price_range_min', 'price_range_max', // database column names
+    'lot_size', 'lot_multiple', 'min_investment', 'cut_off_price',
+  ],
   size: ['issue_size', 'fresh_issue', 'ofs_issue'],
+  // D29: issue type, face value, lead managers, registrar, listing price, status.
+  other: ['issue_type', 'face_value', 'lead_managers', 'registrar', 'listing_price', 'status'],
 };
 
-export function fieldGroupOf(field: string): FieldGroup {
+// null = unknown field. anchor_* fields rank the anchor report.
+export function fieldGroupOf(field: string): FieldGroup | null {
   if (field.startsWith('anchor_')) return 'anchor';
-  for (const group of ['date', 'price', 'size'] as const) {
-    if (GROUP_FIELDS[group].includes(field)) return group;
+  for (const group of ['date', 'price', 'size', 'other'] as const) {
+    if (RANKABLE_FIELDS[group].includes(field)) return group;
   }
-  return 'other';
+  return null;
+}
+
+export function isRankableField(field: string): boolean {
+  return fieldGroupOf(field) !== null;
 }
 
 export type RuleSetChoice =
@@ -49,13 +67,14 @@ export function rankTiers(
   opts: { bookBuilt?: boolean } = {},
 ): readonly (readonly SourceType[])[] {
   const group = fieldGroupOf(field);
+  if (!group) return [];
   const tiers = snapshot.ruleSets[key].groups[group];
   if (group === 'size' && opts.bookBuilt) return [['PROSPECTUS'], ...tiers];
   return tiers;
 }
 
 // 0 is best. null means this source cannot set the field under this rule set (for example BSE
-// under NSE SME, D22). ADMIN is handled by adminBeats, not by a tier (D13).
+// under NSE SME, D22), or the field is unknown. ADMIN is handled by adminBeats, not by a tier (D13).
 export function rankOf(
   snapshot: RankRulesSnapshot,
   key: RuleSetKey,

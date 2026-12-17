@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  SEED_RANK_RULES as S, adminBeats, chooseRuleSet, compareSources, fieldGroupOf, rankOf, rankTiers,
+  RANKABLE_FIELDS, SEED_RANK_RULES as S, isRankableField, adminBeats, chooseRuleSet, compareSources, fieldGroupOf, rankOf, rankTiers,
   seedRankRulesLoader, validateRankRules, type RuleSetKey,
 } from './index';
 
@@ -87,6 +87,32 @@ describe('coordinator rulings 17 Dec', () => {
   it('SME_ANY_VENUE has no exchange source', () => {
     expect(rankOf(S, 'SME_ANY_VENUE', 'open_date', 'NSE')).toBeNull();
     expect(rankOf(S, 'SME_ANY_VENUE', 'open_date', 'BSE')).toBeNull();
+  });
+});
+
+describe('closed field vocabulary (re-check B1)', () => {
+  it('database column names group like the draft names', () => {
+    for (const f of ['price_range_min', 'price_range_max']) expect(fieldGroupOf(f)).toBe('price');
+    for (const f of ['initiation_of_refunds_date', 'credit_of_shares_date']) expect(fieldGroupOf(f)).toBe('date');
+  });
+  it('unknown names are not ranked and not silently "other"', () => {
+    expect(fieldGroupOf('price_rang_min')).toBeNull();
+    expect(isRankableField('whatever')).toBe(false);
+    expect(rankTiers(S, 'NSE_MAINBOARD', 'price_rang_min')).toEqual([]);
+    expect(rankOf(S, 'NSE_MAINBOARD', 'price_rang_min', 'DRHP')).toBeNull();
+    expect(compareSources(S, 'NSE_MAINBOARD', 'price_rang_min', 'DRHP', 'CHITTORGARH')).toBeNull();
+  });
+  it('the D29 other fields are listed explicitly', () => {
+    for (const f of ['issue_type', 'face_value', 'lead_managers', 'registrar', 'listing_price', 'status']) {
+      expect(fieldGroupOf(f)).toBe('other');
+    }
+  });
+  it('an unknown field never lets an exchange replace admin', () => {
+    expect(adminBeats(S, 'NSE_MAINBOARD', 'initiation_of_refunds_dat', 'NSE', true)).toBe(true);
+  });
+  it('every vocabulary entry is in exactly one group', () => {
+    const all = Object.values(RANKABLE_FIELDS).flat();
+    expect(new Set(all).size).toBe(all.length);
   });
 });
 
