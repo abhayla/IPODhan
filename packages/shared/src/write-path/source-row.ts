@@ -27,6 +27,16 @@ export const sourceRowShape = z.object({
 });
 export type SourceRowInput = z.infer<typeof sourceRowShape>;
 
+function checkAdminCell(field: string, cell: z.infer<typeof fieldCellShape>): WritePathIssue | null {
+  if (cell.status !== 'STATED' || cell.value === null || cell.value === undefined) {
+    return { code: 'STATED_VALUE_MISSING', field, message: `${field}: an ADMIN claim states a value` };
+  }
+  if ((cell.reason ?? '').trim().length < 15) {
+    return { code: 'STATED_QUOTE_MISSING', field, message: `${field}: an ADMIN claim needs a reason (D13)` };
+  }
+  return null;
+}
+
 export type SourceRowCheck =
   | { ok: true; row: SourceRowInput }
   | { ok: false; issues: WritePathIssue[] };
@@ -55,7 +65,8 @@ export function checkSourceRow(raw: unknown): SourceRowCheck {
   }
   if (!row.readAt) add('SOURCE_READ_TIME_MISSING', 'read time missing');
   for (const [name, cell] of Object.entries(row.fields)) {
-    const issue = checkFieldCell(name, cell);
+    // D13: an ADMIN cell is justified by the tool's reason, not by a quote from a document.
+    const issue = type === 'ADMIN' ? checkAdminCell(name, cell) : checkFieldCell(name, cell);
     if (issue) issues.push(issue);
   }
   return issues.length === 0 ? { ok: true, row } : { ok: false, issues };

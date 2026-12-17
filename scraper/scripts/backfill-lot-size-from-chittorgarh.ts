@@ -26,6 +26,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { db } from '@ipodhan/shared';
+import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { isNull, or, and, sql } from 'drizzle-orm';
 import * as cheerio from 'cheerio';
@@ -345,7 +346,21 @@ async function backfillLotSizes(options: {
       }
 
       // Update database (if not dry-run)
-      if (!options.dryRun) {
+      // W8 (D13, D24): the tool's answer is filed as an ADMIN claim with its reason; the direct
+      // write stays until W12 unless ADMIN_CLAIM_ONLY=1.
+      const claim = await fileAdminClaim(
+        db,
+        {
+          ipoId: candidate.id,
+          toolName: 'backfill-lot-size-from-chittorgarh',
+          now: new Date(),
+          fields: { lot_size: { value: detail.lotSize, reason: `Lot size read from the Chittorgarh page fetched ${chittorgarhUrl}` } },
+        },
+        { dryRun: options.dryRun }
+      );
+      if (claim.issues || claim.error) logger.warn({ companyName: candidate.companyName, issues: claim.issues, error: claim.error }, 'ADMIN claim refused');
+
+      if (!options.dryRun && directWriteAllowed()) {
         await db
           .update(ipos)
           .set({
