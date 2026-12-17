@@ -44,6 +44,19 @@ describe('field cell (D36)', () => {
     expect(checkFieldCell('x', { status: 'FAILED', errorCode: 'OCR_UNREADABLE_PAGE_45' })).toBeNull();
     expect(checkFieldCell('x', { status: 'NOT_PRINTED' })).toBeNull();
   });
+  it('rejects a cut-off piece of a number (B1)', () => {
+    for (const v of [178, 85, 5, 785]) expect(quoteContainsValue(v, 'Bid lot of 1,785 equity shares')).toBe(false);
+    expect(quoteContainsValue(100, 'Rs 1,000 per share')).toBe(false);
+    expect(quoteContainsValue(1000, 'Rs 1,000 per share')).toBe(true);
+    expect(quoteContainsValue(42.5, 'issue size of Rs 42.5 Cr')).toBe(true);
+    expect(quoteContainsValue(42, 'issue size of Rs 42.5 Cr')).toBe(false);
+  });
+  it('does not strip "rs" inside words (W1)', () => {
+    expect(quoteContainsValue('Axis', 'Axis Capital')).toBe(true);
+    expect(quoteContainsValue('Axis Bank', 'Axis Bank, Kotak')).toBe(true);
+    expect(quoteContainsValue('xis', 'Axis Capital')).toBe(false);
+    expect(quoteContainsValue('Cars', 'Cars24 Limited')).toBe(false);
+  });
   it('checks every list item against the quote', () => {
     expect(quoteContainsValue(['Axis Capital', 'JM Financial'], 'Axis Capital, JM Financial')).toBe(true);
     expect(quoteContainsValue(['Axis Capital', 'Kotak'], 'Axis Capital, JM Financial')).toBe(false);

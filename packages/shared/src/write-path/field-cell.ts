@@ -20,17 +20,30 @@ export type FieldCell = z.infer<typeof fieldCellShape>;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function normalise(text: string): string {
-  return text.toLowerCase().replace(/[,\s₹]|rs\.?/g, '');
+  return text
+    .toLowerCase()
+    .replace(/(?<=\d),(?=\d)/g, '')
+    .replace(/₹|\brs\.?(?=\s*\d)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-// D36 rule 3: the quote must contain the value. Dates are stored as ISO and printed in many
-// forms, so they are checked by the date validators, not here (never auto-corrected).
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// D36 rules 3 and 6: the quote must contain the whole value, not a cut-off piece of it
+// ("178" or "5" are not in "1,785"; "100" is not in "1,000"). Dates are stored as ISO and
+// printed in many forms, so they are checked by the date validators, not here (never auto-corrected).
 export function quoteContainsValue(value: unknown, quote: string): boolean {
   if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote));
   if (typeof value === 'string' && ISO_DATE.test(value)) return true;
   if (typeof value === 'boolean') return true;
   if (typeof value !== 'number' && typeof value !== 'string') return false;
-  return normalise(quote).includes(normalise(String(value)));
+  const needle = normalise(String(value));
+  if (!needle) return false;
+  const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
+  return whole.test(normalise(quote));
 }
 
 function hasValue(value: unknown): boolean {
