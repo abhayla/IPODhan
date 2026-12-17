@@ -48,6 +48,8 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
            i.issue_size::text AS "issueSize", ${scraperWriteBlockSqlColumns()},
            (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
               AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeSource",
+           (SELECT f.witnesses FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
+              AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeWitnesses",
            EXISTS (SELECT 1 FROM data_conflicts c WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize'
               AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical"
       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
@@ -64,7 +66,8 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
     if (scraperWriteBlockedRaw(r as never).blocked) continue;
     const verdict = decideSplitAgainstIssueSize({
       issueSize: r.issueSize as string | null, issueSizeSource: r.issueSizeSource as string | null,
-      openCriticalIssueSizeConflict: r.openCritical === true, fresh: r.fresh as string, ofs: r.ofs as string,
+      openCriticalIssueSizeConflict: r.openCritical === true,
+      issueSizeWitnesses: Array.isArray(r.issueSizeWitnesses) ? (r.issueSizeWitnesses as never) : null, fresh: r.fresh as string, ofs: r.ofs as string,
     });
     if (verdict === 'WRITE') continue;
     refused.push({
