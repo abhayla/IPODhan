@@ -1,4 +1,4 @@
-import type { GroupRanking, RankRulesLoader, RankRulesSnapshot, RankTier, RuleSet, RuleSetKey } from './rank-rule-types';
+import type { GroupRanking, RankRulesLoader, RankRulesSnapshot, RankTier, RankRuleSet, RuleSetKey } from './rank-rule-types';
 
 const NSE: RankTier = ['NSE'];
 const BSE: RankTier = ['BSE'];
@@ -16,7 +16,7 @@ const LEGACY: RankTier = ['LEGACY'];
 
 // D26 (dates), D28 (price), D29 (other and size) as decided 17 Dec 2026. NSE SME has no BSE source and
 // BSE SME has no NSE source (D22). `exchanges` is the exchange tiers of the rule set, best first.
-function build(key: RuleSetKey, exchanges: RankTier[]): RuleSet {
+function build(key: RuleSetKey, exchanges: RankTier[]): RankRuleSet {
   const date: GroupRanking = [...exchanges, key.endsWith('_SME') || key === 'SME_ANY_VENUE' ? RHP_CORR : ADVERT_CORR];
   const mainboard = key.endsWith('MAINBOARD');
   const dateTiers: GroupRanking = mainboard ? [...date, RHP, CG, LEGACY] : [...date, CG, LEGACY];

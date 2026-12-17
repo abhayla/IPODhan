@@ -13,7 +13,7 @@ export type RankTier = readonly SourceType[];
 
 export type GroupRanking = readonly RankTier[];
 
-export interface RuleSet {
+export interface RankRuleSet {
   key: RuleSetKey;
   groups: Record<FieldGroup, GroupRanking>;
 }
@@ -21,7 +21,7 @@ export interface RuleSet {
 // What a settings table row set loads into (D6, D31). One table, same on prod and staging (D3).
 export interface RankRulesSnapshot {
   version: string;
-  ruleSets: Record<RuleSetKey, RuleSet>;
+  ruleSets: Record<RuleSetKey, RankRuleSet>;
 }
 
 // D6/D31: the seed below is the fallback; the settings-table loader implements this later.
