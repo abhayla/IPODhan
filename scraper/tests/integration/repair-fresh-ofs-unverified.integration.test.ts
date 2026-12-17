@@ -12,7 +12,8 @@ import { findUnverifiedOwnSplits, findChittorgarhSizeWithOpenCritical, blankUnve
 type Fx = [number | null, string | null, boolean, boolean, number, number, boolean];
 const FX: Record<string, Fx> = {
   'rfu-kanohar': [10557400000, 'CHITTORGARH', true, true, 3000000000, 7557400000, false],   // Kanohar as stored on prod
-  'rfu-cg-size': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false],     // Chittorgarh-owned size
+  'rfu-cg-size': [12000000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false],    // Chittorgarh-owned size the split does not equal
+  'rfu-cg-equal': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false],    // Chittorgarh size equals the split, no conflict: verified, kept
   'rfu-conflict': [9670000000, 'NSE', true, true, 6800000000, 2870000000, false],             // exchange size, open CRITICAL
   'rfu-nosize': [null, null, false, true, 6800000000, 2870000000, false],
   'rfu-band': [20000000000, 'BSE', false, true, 6800000000, 2870000000, false],               // ratio 0.48
@@ -52,7 +53,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-237 repair planner on real Postgr
     const { refused } = await findUnverifiedOwnSplits(db as never);
     const mine = Object.fromEntries(refused.filter((r) => r.slug.startsWith('rfu-')).map((r) => [r.slug, r.verdict]));
     expect(mine).toEqual({
-      'rfu-kanohar': 'ISSUE_SIZE_NOT_VERIFIED',
+      'rfu-kanohar': 'ISSUE_SIZE_CONFLICT',
       'rfu-cg-size': 'ISSUE_SIZE_NOT_VERIFIED',
       'rfu-conflict': 'ISSUE_SIZE_CONFLICT',
       'rfu-nosize': 'NO_ISSUE_SIZE',
