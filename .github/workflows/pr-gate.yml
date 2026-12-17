@@ -1516,6 +1516,7 @@ jobs:
           tests/integration/repair-price-band-chittorgarh-detail.integration.test.ts
           tests/integration/repair-price-band-exchange-recheck.integration.test.ts
           tests/integration/bse-ipo-no-link.integration.test.ts
+          tests/integration/issuer-contact-fill-od241.integration.test.ts
           tests/integration/repair-source-trust-batch-t292-stale-guard.integration.test.ts
           tests/integration/repair-name-pollution-merge-gate.integration.test.ts
           tests/integration/repair-reopen-stale-doc-nay.integration.test.ts
