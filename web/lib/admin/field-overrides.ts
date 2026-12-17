@@ -283,11 +283,11 @@ export async function ipoFieldView(ipoId: string) {
   };
 }
 
-/** D31: the record of a rank-rule-set change. The rule table itself arrives with W5b. */
-export async function recordRuleChange(c: RuleChangeInput & { fieldGroup?: string }): Promise<{ issues: OverrideIssue[] }> {
+/** D31: the record of a rank-rule-set change. `db` is the caller's transaction, so the edit and its record commit together. */
+export async function recordRuleChange(c: RuleChangeInput & { fieldGroup?: string }, db: Pick<ReturnType<typeof getDb>, 'insert'> = getDb()): Promise<{ issues: OverrideIssue[] }> {
   const issues = checkRuleChange(c);
   if (issues.length) return { issues };
-  await getDb().insert(writePathRuleChanges).values({
+  await db.insert(writePathRuleChanges).values({
     ruleSet: c.ruleSet,
     fieldGroup: c.fieldGroup ?? null,
     reason: c.reason.trim(),
