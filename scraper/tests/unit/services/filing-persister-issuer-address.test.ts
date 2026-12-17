@@ -50,6 +50,7 @@ function extraction(docType: string, fields: Record<string, Field>): FilingExtra
   return { doc_type: docType, source_doc: 'nse.pdf', pages: 500, extraction_status: 'OK', unit: 'lakhs', fiscal_years: [], fields } as FilingExtraction;
 }
 
+const storedSource: Record<string, string> = {};
 interface Stored {
   [column: string]: { docType?: string; documentId?: string | null; sourceSha?: string | null } | undefined;
 }
@@ -67,7 +68,7 @@ function makeDeps(stored: Stored = {}, dates: Record<string, string | null> | nu
     financialData: { upsert: vi.fn(async (r: unknown) => r) },
     fieldSources: {
       findByField: vi.fn(async (_ipo: string, table: string, column: string) =>
-        table === 'ipo_details' && stored[column] ? { dataLineage: stored[column] } : null
+        table === 'ipo_details' && stored[column] ? { source: storedSource[column] ?? 'DRHP', dataLineage: stored[column] } : null
       ),
       trackFieldUpdate: vi.fn(async () => ({})),
     },
@@ -213,6 +214,19 @@ for (const flag of [false, true]) {
       await run('PROSPECTUS', NSE, h);
       expect(written(h)).not.toHaveProperty('companyAddress');
       expect(written(h).companyCity).toBe('Mumbai');
+    });
+
+    it('OD-241: a value the Chittorgarh page filled is replaced by any offer document (DRHP too), column by column', async () => {
+      for (const col of COLUMNS) storedSource[col] = 'CHITTORGARH';
+      try {
+        for (const docType of ['DRHP', 'RHP', 'PROSPECTUS']) {
+          const h = makeDeps({ companyAddress: {}, companyCity: {}, companyState: {}, companyPincode: {}, companyPhone: {}, companyEmail: {} });
+          await run(docType, NSE, h);
+          for (const col of COLUMNS) expect(written(h), `${docType} ${col}`).toHaveProperty(col);
+        }
+      } finally {
+        for (const col of COLUMNS) delete storedSource[col];
+      }
     });
 
     it('B8: the same document read again (same id, or same sha) writes its newer value, even with no filing date', async () => {

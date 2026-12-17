@@ -21,6 +21,7 @@ import {
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
+import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -131,6 +132,7 @@ import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
+import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -1329,6 +1331,23 @@ async function runDueStepCycle(
     logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
     return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
   });
+
+  // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
+  // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
+  // ISSUER_CONTACT_PAGES_PER_CYCLE; a row the page cannot fill is not re-read for 24 h.
+  if (fillDue) {
+    await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
+      const summary = await runIssuerContactFillJob(
+        makeIssuerContactJobDeps({
+          db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
+          insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
+          fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
+        })
+      );
+      if (summary.failed.length > 0) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
+      return { success: true };
+    });
+  }
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the

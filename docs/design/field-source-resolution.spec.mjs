@@ -98,12 +98,12 @@ add('ipo_details','min_investment','D',['DOC','—','—'],{doc:'A13',only:'a de
 add('ipo_details','isin','D',['DOC','NSE','BSE'],{doc:'E7',neverPopulated:true});
 add('ipo_details','registrar_link','D',['DOC','—','—'],{doc:'E7',only:'no website separately publishes the per-IPO registrar link',neverPopulated:true});
 add('ipo_details','lead_managers','D',['DOC','BSE','CG'],{doc:'E7',neverPopulated:true});
-add('ipo_details','company_address','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
-add('ipo_details','company_phone','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
-add('ipo_details','company_email','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
-add('ipo_details','company_city','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
-add('ipo_details','company_state','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
-add('ipo_details','company_pincode','D',['DOC','—','—'],{doc:'E6',only:'contact/address field — printed only in the filing',neverPopulated:true});
+add('ipo_details','company_address','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
+add('ipo_details','company_phone','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
+add('ipo_details','company_email','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
+add('ipo_details','company_city','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
+add('ipo_details','company_state','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
+add('ipo_details','company_pincode','D',['DOC','CG','—'],{doc:'E6',neverPopulated:true,note:'OD-241: the IPO\'s own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document'});
 add('ipo_details','qib_shares_offered','D',['DOC','NSE','—'],{doc:'A13',only:'the exchange circular carries the allocation',neverPopulated:true});
 add('ipo_details','nii_shares_offered','D',['DOC','NSE','—'],{doc:'A13',only:'the exchange circular carries the allocation',neverPopulated:true});
 add('ipo_details','retail_shares_offered','D',['DOC','NSE','—'],{doc:'A13',only:'the exchange circular carries the allocation',neverPopulated:true});

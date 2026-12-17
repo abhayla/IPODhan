@@ -1,0 +1,179 @@
+/**
+ * OD-241 (spec Appendix A rows 61-66): fill the six `ipo_details.company_*` columns from the IPO's own
+ * Chittorgarh page, rank 2 below the offer document. One job serves the live cycle and the catch-up of stored
+ * rows (OD-187: one decision, two callers): a row with a blank column is read once per cycle until it is filled.
+ *
+ * Guards: fill-only (a stored value, from a document or an admin, is never touched); the page must name the same
+ * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
+ * A document read later replaces a value filled here (filing-persister `dropIssuerOutranked`).
+ */
+import { sql } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import {
+  readChittorgarhIssuerContact,
+  readChittorgarhIssuerPageName,
+  type IssuerContactColumn,
+} from '../scrapers/chittorgarh-detail-issuer-contact.js';
+
+export const ISSUER_CONTACT_COLUMNS: readonly IssuerContactColumn[] = [
+  'companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail',
+];
+export const ISSUER_CONTACT_CONFIDENCE = 80;
+export const ISSUER_CONTACT_PAGES_PER_CYCLE = 25;
+
+export interface IssuerContactCandidate {
+  id: string;
+  slug: string;
+  companyName: string;
+  verifierUrl: string;
+  /** The columns that are blank now. */
+  blank: readonly IssuerContactColumn[];
+}
+
+export interface IssuerContactFillDeps {
+  loadCandidates(): Promise<IssuerContactCandidate[]>;
+  /** True when this IPO was read without a write recently (page prints nothing, or the read failed). */
+  wasTriedRecently(ipoId: string): Promise<boolean>;
+  markTried(ipoId: string): Promise<void>;
+  fetchHtml(url: string): Promise<string>;
+  /** Writes only columns that are still blank, honouring admin holds; returns the columns it wrote. */
+  fillIfNull(ipoId: string, values: Partial<Record<IssuerContactColumn, string>>): Promise<IssuerContactColumn[]>;
+  trackFieldUpdate(row: Record<string, unknown>): Promise<void>;
+  logger: { info(o: unknown, m: string): void; warn(o: unknown, m: string): void };
+}
+
+export interface IssuerContactFillSummary {
+  candidates: number;
+  read: number;
+  skippedTriedRecently: number;
+  filledIds: string[];
+  columnsWritten: number;
+  /** slug -> reason: the page named another company, printed nothing usable, or a column was refused. */
+  identityMismatch: Array<{ slug: string; pageName: string | null }>;
+  refused: Array<{ slug: string; column: string; reason: string }>;
+  nothingPrinted: string[];
+  failed: Array<{ slug: string; cause: string }>;
+  deferredToNextCycle: number;
+}
+
+export async function runIssuerContactFillJob(
+  deps: IssuerContactFillDeps,
+  opts: { pagesPerCycle?: number } = {}
+): Promise<IssuerContactFillSummary> {
+  const cap = opts.pagesPerCycle ?? ISSUER_CONTACT_PAGES_PER_CYCLE;
+  const s: IssuerContactFillSummary = {
+    candidates: 0, read: 0, skippedTriedRecently: 0, filledIds: [], columnsWritten: 0,
+    identityMismatch: [], refused: [], nothingPrinted: [], failed: [], deferredToNextCycle: 0,
+  };
+  const all = await deps.loadCandidates();
+  s.candidates = all.length;
+  for (let i = 0; i < all.length; i++) {
+    const c = all[i];
+    if (s.read >= cap) { s.deferredToNextCycle = all.length - i; break; }
+    if (await deps.wasTriedRecently(c.id)) { s.skippedTriedRecently++; continue; }
+    s.read++;
+    try {
+      const html = await deps.fetchHtml(c.verifierUrl);
+      const pageName = readChittorgarhIssuerPageName(html);
+      if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
+        s.identityMismatch.push({ slug: c.slug, pageName });
+        await deps.markTried(c.id);
+        continue;
+      }
+      const values: Partial<Record<IssuerContactColumn, string>> = {};
+      for (const col of c.blank) {
+        const r = readChittorgarhIssuerContact(html, col);
+        if ('value' in r) values[col] = String(r.value);
+        else if ('refused' in r) s.refused.push({ slug: c.slug, column: col, reason: r.refused });
+      }
+      const wrote = Object.keys(values).length > 0 ? await deps.fillIfNull(c.id, values) : [];
+      if (wrote.length === 0) {
+        s.nothingPrinted.push(c.slug);
+        await deps.markTried(c.id);
+        continue;
+      }
+      s.filledIds.push(c.id);
+      s.columnsWritten += wrote.length;
+      for (const col of wrote) {
+        try {
+          await deps.trackFieldUpdate({
+            ipoId: c.id, tableName: 'ipo_details', fieldName: col, source: 'CHITTORGARH', confidence: ISSUER_CONTACT_CONFIDENCE,
+            dataLineage: { method: 'CHITTORGARH_DETAIL_PAGE', url: c.verifierUrl }, updatedBy: 'CHITTORGARH_ISSUER_CONTACT_FILL',
+          });
+        } catch (err) {
+          deps.logger.warn({ ipoId: c.id, col, err }, 'issuer contact fill: value written but its provenance row was NOT');
+        }
+      }
+      if (wrote.length < c.blank.length) await deps.markTried(c.id);
+    } catch (err) {
+      s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
+      deps.logger.warn({ ipoId: c.id, slug: c.slug, err }, 'issuer contact fill: failed');
+    }
+  }
+  deps.logger.info(
+    { ...s, filledIds: s.filledIds.length, nothingPrinted: s.nothingPrinted.length, identityMismatch: s.identityMismatch.map((m) => `${m.slug}~${m.pageName}`) },
+    'issuer contact fill complete'
+  );
+  return s;
+}
+
+/** Live wiring (database, protection, provenance, Redis memo) — kept thin; the decisions are above. */
+export function makeIssuerContactJobDeps(args: {
+  db: { execute: (q: unknown) => Promise<{ rows: Array<Record<string, unknown>> }>; transaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T> };
+  filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
+  insertDetailsRowIfMissing: (ipoId: string) => Promise<boolean>;
+  fieldSources: { trackFieldUpdate(input: never): Promise<unknown> };
+  redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'EX', ttl: number): Promise<unknown> };
+  fetchHtml: (url: string) => Promise<string>;
+  logger: IssuerContactFillDeps['logger'];
+}): IssuerContactFillDeps {
+  const { db } = args;
+  const triedKey = (id: string) => `issuer-contact-fill:tried:${id}`;
+  return {
+    async loadCandidates() {
+      const res = await db.execute(
+        sql`select i.id::text as id, i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
+                   d.company_address is null or d.company_address = '' as "a", d.company_city is null or d.company_city = '' as "c",
+                   d.company_state is null or d.company_state = '' as "s", d.company_pincode is null or d.company_pincode = '' as "p",
+                   d.company_phone is null or d.company_phone = '' as "ph", d.company_email is null or d.company_email = '' as "e"
+            from ${schema.ipos} i left join ${schema.ipoDetails} d on d.ipo_id = i.id
+            where i.verifier_url like 'https://www.chittorgarh.com/ipo/%'
+            order by (i.status::text in ('OPEN','UPCOMING')) desc, i.open_date desc nulls last`
+      );
+      const out: IssuerContactCandidate[] = [];
+      for (const r of res.rows) {
+        const flags: Array<[IssuerContactColumn, unknown]> = [
+          ['companyAddress', r.a], ['companyCity', r.c], ['companyState', r.s], ['companyPincode', r.p], ['companyPhone', r.ph], ['companyEmail', r.e],
+        ];
+        // No details row yet: every column is blank (the left join yields null flags).
+        const blank = flags.filter(([, f]) => f === true || f === null || f === undefined).map(([c]) => c);
+        if (blank.length === 0) continue;
+        out.push({ id: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl), blank });
+      }
+      return out;
+    },
+    async wasTriedRecently(id) { return (await args.redis.get(triedKey(id))) !== null; },
+    async markTried(id) { await args.redis.set(triedKey(id), '1', 'EX', 24 * 60 * 60); },
+    fetchHtml: args.fetchHtml,
+    async fillIfNull(ipoId, values) {
+      await args.insertDetailsRowIfMissing(ipoId);
+      return db.transaction(async (tx) => {
+        const { patch, hold } = await args.filterPatchUnderHold(tx, ipoId, 'ipo_details', { ...values });
+        if (hold?.hidden) return [];
+        const [row] = await tx.select().from(schema.ipoDetails).where(sql`${schema.ipoDetails.ipoId} = ${ipoId}`).for('update');
+        if (!row) return [];
+        const set: Record<string, unknown> = {};
+        for (const [col, v] of Object.entries(patch)) {
+          if (row[col] === null || row[col] === undefined || row[col] === '') set[col] = v;
+        }
+        const cols = Object.keys(set) as IssuerContactColumn[];
+        if (cols.length === 0) return [];
+        await tx.update(schema.ipoDetails).set({ ...set, updatedAt: sql`now()` }).where(sql`${schema.ipoDetails.ipoId} = ${ipoId}`);
+        return cols;
+      });
+    },
+    async trackFieldUpdate(row) { await args.fieldSources.trackFieldUpdate(row as never); },
+    logger: args.logger,
+  };
+}

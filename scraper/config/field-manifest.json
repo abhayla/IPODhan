@@ -1752,19 +1752,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],
@@ -1776,19 +1783,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],
@@ -1800,19 +1814,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],
@@ -1824,19 +1845,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],
@@ -1848,19 +1876,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],
@@ -1872,19 +1907,26 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_BSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC"
+          "DOC",
+          "CHITTORGARH"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "contact/address field — printed only in the filing"
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
+        },
+        "CHITTORGARH": {
+          "capable": true,
+          "reason": "OD-241: the IPO's own Chittorgarh page prints the registered office record (address lines, city, state, pin code, phone, email); fill-only below the offer document"
         }
       },
       "na": [],

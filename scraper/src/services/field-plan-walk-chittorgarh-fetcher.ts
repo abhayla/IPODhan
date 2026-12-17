@@ -31,6 +31,7 @@ import {
   readChittorgarhTimetableDate,
   type DetailRead,
 } from '../scrapers/chittorgarh-detail-financials.js';
+import { readChittorgarhIssuerContact, type IssuerContactColumn } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import type { ChittorgarhIPO } from '../utils/validators.js';
 // `plan.fieldName` is the manifest's snake_case key; `ChittorgarhIPO`'s
 // fields are camelCase.
@@ -123,6 +124,11 @@ const CHITTORGARH_DETAIL_READS: ReadonlyMap<string, (html: string) => DetailRead
   ['ipo_details.creditOfSharesDate', (html) => readChittorgarhTimetableDate(html, 'Credit of Shares to Demat Description')],
   ['ipo_details.faceValue', (html) => absentIfNull(extractFaceValueDecimalFromDetailHtml(html))],
   // ISIN (ipos and ipo_details): INE + 9 with a valid check digit, else refused (review round 1).
+  // OD-241 (spec rows 61-66): the issuer's registered office and contact, fill-only below the offer document.
+  ...(['companyAddress', 'companyCity', 'companyState', 'companyPincode', 'companyPhone', 'companyEmail'] as const).map(
+    (column: IssuerContactColumn) =>
+      [`ipo_details.${column}`, (html: string) => readChittorgarhIssuerContact(html, column)] as const
+  ),
   ['ipos.isin', readChittorgarhIsin],
   ['ipo_details.isin', readChittorgarhIsin],
   ['anchor_investors.bidDate', readChittorgarhAnchorBidDate],

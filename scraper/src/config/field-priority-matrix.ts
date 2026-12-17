@@ -294,6 +294,45 @@ export const FIELD_PRIORITY_MATRIX: Record<string, FieldRules> = {
     validation: { regex: '^.{2,100}$' },
   },
 
+  // OD-241 (spec Appendix A rows 61-66): the issuer's registered office and contact. The offer document
+  // (DRHP rank, the writer every DOC answer maps to) wins; the IPO's own Chittorgarh page fills a blank.
+  companyAddress: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Registered office address: document first, then the Chittorgarh page (OD-241)',
+  },
+  companyCity: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Registered office city: document first, then the Chittorgarh page (OD-241)',
+  },
+  companyState: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Registered office state: document first, then the Chittorgarh page (OD-241)',
+  },
+  companyPincode: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Registered office pin code: document first, then the Chittorgarh page (OD-241)',
+  },
+  companyPhone: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Issuer phone: document first, then the Chittorgarh page (OD-241)',
+  },
+  companyEmail: {
+    sources: ['ADMIN', 'DRHP', 'CHITTORGARH'],
+    normalization: 'none',
+    confidenceThreshold: 75,
+    description: 'Issuer email: document first, then the Chittorgarh page (OD-241)',
+  },
+
   // camelCase variant - consolidation service keys on this (data-persister writes
   // `companyDescription`). Without it, getFieldRules('companyDescription') falls
   // through to DEFAULT rules (NSE outranks DRHP, validation skipped). Mirrors the
