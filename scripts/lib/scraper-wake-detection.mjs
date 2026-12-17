@@ -188,6 +188,31 @@ export function checkProvenanceMarkerWriteFailed(slot, raw, now) {
 }
 
 /**
+ * F-252 / E-A53-followups: the filing persister logs `issuer_page_vs_document_mismatch` (pino msg, level warn) when an
+ * offer document replaces an issuer address/contact value the IPO's Chittorgarh page had filled and the two disagree.
+ * Each event is named by ipoId, column and both values (signal-ownership R1). Same null-on-clean contract as above.
+ */
+export function checkIssuerPageVsDocumentMismatch(slot, raw, now) {
+  const nowMs = new Date(now).getTime();
+  const windowMs = PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS * 60 * 60 * 1000;
+  const offenders = [];
+  for (const line of String(raw ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed[0] !== '{') continue;
+    let obj;
+    try { obj = JSON.parse(trimmed); } catch { continue; }
+    if (!obj || typeof obj.msg !== 'string' || !obj.msg.startsWith('issuer_page_vs_document_mismatch')) continue;
+    if (Number.isFinite(nowMs)) {
+      const lineMs = new Date(obj.time).getTime();
+      if (Number.isFinite(lineMs) && nowMs - lineMs > windowMs) continue;
+    }
+    offenders.push(`ipoId=${obj.ipoId ?? '?'} column=${obj.column ?? '?'} page="${obj.pageValue ?? '?'}" document="${obj.documentValue ?? '?'}"`);
+  }
+  if (offenders.length === 0) return null;
+  return `slot ${slot}: ${offenders.length} issuer_page_vs_document_mismatch event(s) in the last ${PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS}h: ${offenders.join(' | ')}`;
+}
+
+/**
  * #707/#648: aggregates one log-backed check's independent per-slot results
  * into a single overall status. Each result is { violation: string|null,
  * unverifiable: boolean } — `violation` set means the predicate ran on real

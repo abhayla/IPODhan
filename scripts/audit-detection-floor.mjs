@@ -117,7 +117,7 @@ import { extractShape, compareShape, partitionFixtures, loadHtmlFixtureEntries, 
 import { findFixtureFiles } from './lib/fixture-provenance-checks.mjs';
 import {
   checkScraperWakeCrontabLine, checkScraperWakeFreshness, checkScraperWakeSkippedRun,
-  checkProvenanceMarkerWriteFailed, aggregateWakeLogSlotResults,
+  checkProvenanceMarkerWriteFailed, checkIssuerPageVsDocumentMismatch, aggregateWakeLogSlotResults,
   SCRAPER_WAKE_CADENCE_BY_SLOT, SCRAPER_WAKE_CADENCE_MINUTES, SCRAPER_WAKE_FRESHNESS_SLACK_MINUTES,
   SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD, PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS,
 } from './lib/scraper-wake-detection.mjs';
@@ -2337,6 +2337,7 @@ async function checkScraperWake() {
     record('m_scraper_wake_skipped_run', `newest ${SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD} wake log lines per slot are not all wake-skipped`, 'UNVERIFIABLE', detail);
     record('m_provenance_marker_write_failed', `no provenance-marker-write-failed event in the last ${PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS}h per slot`, 'UNVERIFIABLE', detail);
     record('m_price_job_zero_priced_streak', `the newest ${PRICE_JOB_ZERO_PRICED_STREAK_THRESHOLD} post-listing price run-complete lines per slot are not all candidates>0 with priced=0`, 'UNVERIFIABLE', detail);
+    record('issuer_page_vs_document_mismatch', `no issuer_page_vs_document_mismatch event in the last ${PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS}h per slot`, 'UNVERIFIABLE', detail);
     return;
   }
 
@@ -2378,6 +2379,16 @@ async function checkScraperWake() {
     const detail = agg.offenders.join('; ') || unverifiableDetails.join('; ') || 'no failed marker writes on any slot';
     record('m_provenance_marker_write_failed', `no provenance-marker-write-failed event in the last ${PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS}h per slot (${SCRAPER_WAKE_SLOTS.length} slot(s) checked)`,
       agg.status, detail);
+  }
+
+  // F-252: a document replaced a differing Chittorgarh-page issuer value (filing-persister dropIssuerOutranked).
+  const issuerMismatchResults = SCRAPER_WAKE_SLOTS.map((slot) => ({ slot, ...scraperWakeLogSlotResult(slot, (raw) => checkIssuerPageVsDocumentMismatch(slot, raw, new Date().toISOString())) }));
+  for (const r of issuerMismatchResults) if (r.violation) notify('issuer_page_vs_document_mismatch', 'P2', r.violation, 'a document replaced a differing Chittorgarh-page issuer value', r.violation);
+  {
+    const agg = aggregateWakeLogSlotResults(issuerMismatchResults);
+    const unverifiableDetails = issuerMismatchResults.filter((r) => r.unverifiable).map((r) => r.detail);
+    record('issuer_page_vs_document_mismatch', `no issuer_page_vs_document_mismatch event in the last ${PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS}h per slot (${SCRAPER_WAKE_SLOTS.length} slot(s) checked)`,
+      agg.status, agg.offenders.join('; ') || unverifiableDetails.join('; ') || 'no page-vs-document mismatch on any slot');
   }
 
   // #1310 (listed-rotation-stall, 2nd write path): same per-slot log, read for the price job's
@@ -4802,7 +4813,7 @@ async function main() {
   await runCheck(checkG3_inertDetector, ['g_inert_detector']);
   await runCheck(checkG, ['g_freshness_per_type']);
   await runCheck(checkH, ['h_pm2_env_tz', 'h_pm2_log_size']);
-  await runCheck(checkScraperWake, ['m_scraper_wake_crontab', 'm_scraper_wake_freshness', 'm_scraper_wake_skipped_run', 'm_provenance_marker_write_failed', 'm_price_job_zero_priced_streak']);
+  await runCheck(checkScraperWake, ['m_scraper_wake_crontab', 'm_scraper_wake_freshness', 'm_scraper_wake_skipped_run', 'm_provenance_marker_write_failed', 'm_price_job_zero_priced_streak', 'issuer_page_vs_document_mismatch']);
   await runCheck(checkI, ['i_wire_or_retire']);
   await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held']);
   await runCheck(checkSourceKeyConflicts, ['i_source_key_conflict']);

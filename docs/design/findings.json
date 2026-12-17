@@ -2409,6 +2409,18 @@
       "detail": "Staging provenance run 49623796341 (15 Dec 2026): ksh-international-ltd close 2025-12-18 (CHITTORGARH) became 2025-12-19 from PRICE_BAND_AD-812f1814 (OCR mark; ad CIN equals the RHP CIN, so the right company and a misread); behari-lal-engineering-ltd close 08-14 (MONEYCONTROL) became 08-17 from PRICE_BAND_AD-5b3fd8f7 (OCR CIN L18100WB2005PLC106448 differs from the RHP text CIN U27109PB1995PLC016490, another company's advert). data_conflicts WARNING rows existed but the value was written. Cause: dropOcrOutranked drops an OCR value only when a TEXT receipt supports the stored one; an advert has no text twin. Fix: OD-221, ocrValueKeepsWebsiteOwner.",
       "source": "staging provenance readings; filing-persister.ts dropOcrOutranked",
       "date": "2026-12-16"
+    },
+    {
+      "id": "F-252",
+      "sev": "P2",
+      "area": "data",
+      "phase1": "E-A53-followups",
+      "status": "FIXED",
+      "title": "A Chittorgarh IPO page embeds the issuer record, but a page value can differ from the RHP",
+      "detail": "OD-241 (PR 1884) fills ipo_details.company_* from the IPO's own Chittorgarh page (rank 2, below the offer document). Review reviews/20261217-R-A53-1 measured that the panchatv-bharat page prints a different address from its RHP, so a page value is a stop-gap and a later document must replace it. Follow-up fixes: a page that fails is memoised 6 h and fails the step only when most reads fail (W1); no details row is created for a hidden IPO (W2); when a document replaces a differing page value the persister logs issuer_page_vs_document_mismatch with both values (W5).",
+      "source": "review reviews/20261217-R-A53-1; chittorgarh-issuer-contact-fill.ts",
+      "date": "2026-12-17",
+      "fix_in": "E-A53-followups"
     }
   ],
   "false_assertions": [

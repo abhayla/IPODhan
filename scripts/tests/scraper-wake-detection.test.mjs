@@ -389,3 +389,12 @@ test('#663 mutation guard: an inverted ceiling comparison would make the red fre
   assert.equal(ageMinutes > ceilingMinutes, true);
   assert.equal(ageMinutes < ceilingMinutes, false);
 });
+
+import { checkIssuerPageVsDocumentMismatch } from '../lib/scraper-wake-detection.mjs';
+test('checkIssuerPageVsDocumentMismatch names ipo, column and both values; clean log is null', () => {
+  const now = '2026-12-17T10:00:00Z';
+  const line = JSON.stringify({ msg: 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value', ipoId: 'i1', column: 'companyPincode', pageValue: '360004', documentValue: '411057', time: '2026-12-17T09:00:00Z' });
+  const v = checkIssuerPageVsDocumentMismatch('prod', `${line}\nplain text`, now);
+  assert.match(v, /ipoId=i1 column=companyPincode page="360004" document="411057"/);
+  assert.equal(checkIssuerPageVsDocumentMismatch('prod', '{"msg":"other"}', now), null);
+});

@@ -1,0 +1,11 @@
+{
+  "id": "issuer_page_vs_document_mismatch",
+  "findingClass": "A document replaced an issuer address/contact value that the IPO's Chittorgarh page had filled, and the two disagree (F-252).",
+  "round7Findings": [],
+  "failThreshold": "Every persister log line `issuer_page_vs_document_mismatch` is one item, named by ipoId, column, pageValue and documentValue.",
+  "severity": "P2",
+  "unverifiableWhen": "The stored details row cannot be read at persist time, in which case the comparison is skipped (the write still proceeds).",
+  "note": "Persister logs the warn (scraper/src/services/filing-persister.ts dropIssuerOutranked); consumer is record('issuer_page_vs_document_mismatch') in scripts/audit-detection-floor.mjs over each slot's wake log (checkIssuerPageVsDocumentMismatch in scripts/lib/scraper-wake-detection.mjs), read by floor-delta (signal-ownership R3).",
+  "owner": "tracker row E-A53-followups",
+  "section": "checks"
+}
