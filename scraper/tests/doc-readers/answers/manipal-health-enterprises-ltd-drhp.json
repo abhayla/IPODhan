@@ -1,0 +1,63 @@
+{
+  "docId": "manipal-health-enterprises-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U85110KA2010PLC052540",
+      "page": 1,
+      "quote": "Corporate Identity Number: U85110KA2010PLC052540"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 2,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹2."
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "[●] shall be the Designated Stock Exchange."
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "value of ₹2 each aggregating to ₹[●] million"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names on page 2 are split across layout columns (for example Kotak Mahindra Capital Company / Limited); no single verbatim quote covers all seven names. Page 3 is not in the pack."
+    },
+    {
+      "field": "qib_pct",
+      "reason": "Offer Structure (page 655) not in pack; page 1 only refers to it"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "Offer Structure (page 655) not in pack; page 1 only refers to it"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "Offer Structure (page 655) not in pack; page 1 only refers to it"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "The ₹80,000.00 million figure sits in a layout-interleaved table cell; the column it belongs to is not certain from pack text alone"
+    },
+    {
+      "field": "issue_structure",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    }
+  ]
+}

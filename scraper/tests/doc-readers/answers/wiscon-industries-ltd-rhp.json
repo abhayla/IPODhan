@@ -1,0 +1,112 @@
+{
+  "docId": "wiscon-industries-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U46522DL2022PLC404671",
+      "page": 1,
+      "quote": "CIN: U46522DL2022PLC404671"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of Equity Shares is ₹ 10/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 4,
+      "quote": "AN OFFER FOR SALE OF UP TO 10,78,200 EQUITY SHARES BY MR. SIDHANT DALMIA"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Smart Horizon Capital Advisors Private Limited"
+      ],
+      "page": 5,
+      "quote": "Smart Horizon Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "the designated stock exchange shall be BSE Limited"
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 4,
+      "quote": "wherein not more than 50.00% of the Net Offer shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 4,
+      "quote": "Not less than 15% of the Net Offer shall be available for allocation to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 4,
+      "quote": "not less than 35% of the Net Offer shall be available for allocation to Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 4,
+      "quote": "COMPRISING OF FRESH ISSUE OF UP TO 43,14,000 EQUITY SHARES AGGREGATING TO ₹ [●] LAKHS"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "aggregating up to [●] Lakhs"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 4,
+      "quote": "AT AN OFFER PRICE OF ₹ [●] PER EQUITY SHARE FOR CASH"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 4,
+      "quote": "AT AN OFFER PRICE OF ₹ [●] PER EQUITY SHARE FOR CASH"
+    },
+    "lot_size": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 4,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY AND THE SELLING SHAREHOLDER"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-27",
+      "page": 2,
+      "quote": "TUESDAY, OCTOBER 27, 2026*"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-10-29",
+      "page": 2,
+      "quote": "OCTOBER 29, 2026**#"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/ Offer Closing Day."
+    }
+  },
+  "leftOut": []
+}

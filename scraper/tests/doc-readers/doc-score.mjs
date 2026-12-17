@@ -1,0 +1,69 @@
+// D32: score a document reader's output against human-checkable answers, per field.
+// Verdicts: CORRECT, WRONG (a value that differs), MISSED (expected a value, reader gave none),
+// FALSE_POSITIVE (expected NOT_PRINTED, reader gave a value). Reject, never auto-correct (D36).
+
+const norm = (s) => String(s).toLowerCase().replace(/[\s.,'"’()\-–_]+/g, ' ').trim();
+
+export function valuesMatch(expected, actual) {
+  if (expected === null || expected === undefined) return actual === null || actual === undefined;
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) return false;
+    const a = new Set(expected.map(norm));
+    const b = new Set(actual.map((x) => norm(typeof x === 'object' && x !== null ? (x.name ?? JSON.stringify(x)) : x)));
+    return a.size === b.size && [...a].every((x) => b.has(x));
+  }
+  if (typeof expected === 'object') return JSON.stringify(expected) === JSON.stringify(actual);
+  const eNum = typeof expected === 'number' ? expected : Number(String(expected).replace(/,/g, ''));
+  if (typeof expected === 'number' || (/^[\d.,\s-]+$/.test(String(expected)) && String(expected).trim() !== '' && !Number.isNaN(eNum))) {
+    const aNum = typeof actual === 'number' ? actual : Number(String(actual ?? '').replace(/,/g, ''));
+    return !Number.isNaN(aNum) && Math.abs(aNum - eNum) < 0.005;
+  }
+  return actual !== null && actual !== undefined && norm(expected) === norm(actual);
+}
+
+const readerValue = (cell) => (cell && cell.state === 'VALUE' ? cell.value : cell && cell.state === undefined ? cell.value : null);
+
+export function scoreDocument(answers, readerFields) {
+  const out = {};
+  for (const [field, exp] of Object.entries(answers)) {
+    const cell = readerFields?.[field];
+    const got = readerValue(cell);
+    const has = got !== null && got !== undefined && !(Array.isArray(got) && got.length === 0);
+    if (exp.status === 'STATED') out[field] = !has ? 'MISSED' : valuesMatch(exp.value, got) ? 'CORRECT' : 'WRONG';
+    else if (exp.status === 'NOT_PRINTED') out[field] = has ? 'FALSE_POSITIVE' : 'CORRECT';
+  }
+  return out;
+}
+
+// Per field key `<docType>.<field>`: expected count, correct count, wrong + false-positive count.
+export function aggregate(perDoc) {
+  const fields = {};
+  for (const { docType, verdicts } of perDoc) {
+    for (const [field, v] of Object.entries(verdicts)) {
+      const key = `${docType}.${field}`;
+      const f = (fields[key] ||= { expected: 0, correct: 0, wrong: 0, missed: 0 });
+      f.expected += 1;
+      if (v === 'CORRECT') f.correct += 1;
+      else if (v === 'MISSED') f.missed += 1;
+      else f.wrong += 1;
+    }
+  }
+  for (const f of Object.values(fields)) f.score = f.expected ? Math.round((f.correct / f.expected) * 1000) / 1000 : null;
+  return fields;
+}
+
+// The gate: no field's correct count may fall, no field's wrong count may rise, no baseline field may vanish.
+export function gate(baseline, current) {
+  const failures = [];
+  for (const [key, b] of Object.entries(baseline)) {
+    const c = current[key];
+    if (!c) { failures.push(`${key}: in the baseline but not scored now`); continue; }
+    if (c.expected === b.expected) {
+      if (c.correct < b.correct) failures.push(`${key}: correct ${b.correct} -> ${c.correct} of ${c.expected}`);
+      if (c.wrong > b.wrong) failures.push(`${key}: wrong ${b.wrong} -> ${c.wrong}`);
+    } else if (c.expected > 0 && c.correct / c.expected < b.correct / b.expected - 1e-9) {
+      failures.push(`${key}: score ${b.score} -> ${c.score} (set size changed ${b.expected} -> ${c.expected}; refresh the baseline in the same PR)`);
+    }
+  }
+  return failures;
+}

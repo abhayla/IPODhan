@@ -1,0 +1,76 @@
+{
+  "docId": "crazy-snacks-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {},
+  "leftOut": [
+    {
+      "field": "cin",
+      "reason": "Pack text is glyph-shifted (font-encoded, not plain printed text), so no verbatim quote can be taken from it"
+    },
+    {
+      "field": "face_value",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "issue_structure",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "issue_price_type",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "lead_managers",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "designated_stock_exchange",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "lot_size",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "open_date",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "close_date",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "Pack text is glyph-shifted (font-encoded); no verbatim quote possible"
+    }
+  ]
+}

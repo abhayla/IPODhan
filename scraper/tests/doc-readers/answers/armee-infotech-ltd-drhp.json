@@ -1,0 +1,81 @@
+{
+  "docId": "armee-infotech-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U72100GJ2011PLC063953",
+      "page": 1,
+      "quote": "Corporate Identity Number: U72100GJ2011PLC063953"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of our Equity Shares is ₹ 10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 2,
+      "quote": "THE ISSUE COMPRISES OF A FRESH ISSUE"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Khandwala Securities Limited",
+        "Saffron Capital Advisors Private Limited"
+      ],
+      "page": 2,
+      "quote": "Khandwala Securities Limited                                                Saffron Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "[●] is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 2,
+      "quote": "not more than 50% of the Issue shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 2,
+      "quote": "not less than 15% of the Issue shall be available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 2,
+      "quote": "not less than 35% of the Issue shall be available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 3000,
+        "printed": "30,000",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "AGGREGATING UP TO ₹ 30,000 LAKHS"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not Applicable"
+    }
+  },
+  "leftOut": []
+}

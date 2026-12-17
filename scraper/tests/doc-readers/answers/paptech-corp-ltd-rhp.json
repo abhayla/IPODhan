@@ -1,0 +1,99 @@
+{
+  "docId": "paptech-corp-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U46696MH2024PLC421392",
+      "page": 1,
+      "quote": "Corporate Identity Number: U46696MH2024PLC421392"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹10 each and the Issue"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Not Applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 3,
+      "quote": "The Issue is being made through the Book Building Process"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "ARYAMAN FINANCIAL SERVICES LIMITED"
+      ],
+      "page": 1,
+      "quote": "ARYAMAN FINANCIAL SERVICES LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purpose of this Issue, the Designated Stock Exchange will be BSE Limited (“BSE”)."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "aggregating to [●]"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not Applicable"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹ [●] PER SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹ [●] PER SHARE"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME issue (Regulation 229(2), BSE SME); the brief limits QIB/NII/retail percentages to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME issue; see qib_pct"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME issue; see qib_pct"
+    },
+    {
+      "field": "lot_size",
+      "reason": "Minimum bid lot not printed in pack: page 3 says the price band and minimum bid lot \"WILL BE DECIDED\" and gives no number"
+    },
+    {
+      "field": "open_date",
+      "reason": "Opening date is split across lines on pages 1 and 3 (\"TUESDAY, 15TH\" / \"DECEMBER, 2026\"); no single verbatim quote"
+    },
+    {
+      "field": "close_date",
+      "reason": "Closing date is split across lines on pages 1 and 3 (\"THURSDAY, 17TH\" / \"DECEMBER, 2026\"); no single verbatim quote"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "No UPI mandate cut-off line in the pack text"
+    }
+  ]
+}

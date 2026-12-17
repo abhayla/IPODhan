@@ -1,0 +1,40 @@
+{
+  "docId": "johnsoncab-electricals-ltd-price-band-ad",
+  "docType": "PRICE_BAND_AD",
+  "awaitingHumanSpotCheck": true,
+  "fields": {},
+  "leftOut": [
+    {
+      "field": "cin",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "face_value",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "lot_size",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "open_date",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "close_date",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    },
+    {
+      "field": "lead_managers",
+      "reason": "pack text is unreadable: glyphs are font-encoded and no digits or names can be recovered"
+    }
+  ]
+}

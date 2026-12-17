@@ -1,0 +1,53 @@
+{
+  "docId": "vectras-enprocon-ltd-price-band-ad",
+  "docType": "PRICE_BAND_AD",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U45309GJ2021PLC122680",
+      "page": 1,
+      "quote": "Corporate Identity Number: U45309GJ2021PLC122680"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "PRICE BAND: `99 TO `105 PER EQUITY SHARE OF FACE VALUE `10 EACH."
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 99,
+      "page": 1,
+      "quote": "PRICE BAND: `99 TO `105 PER EQUITY SHARE OF FACE VALUE `10 EACH."
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 105,
+      "page": 1,
+      "quote": "PRICE BAND: `99 TO `105 PER EQUITY SHARE OF FACE VALUE `10 EACH."
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-30",
+      "page": 1,
+      "quote": "BID/ OFFER OPENS ON: FRIDAY, OCTOBER 30, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-11-03",
+      "page": 1,
+      "quote": "BID/ OFFER CLOSES ON: TUESDAY, NOVEMBER 03, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "The ad says bids are for a minimum of 2,400 shares and in multiples of 1,200 thereafter, but does not label the lot; the lot size is not clear from the text alone."
+    },
+    {
+      "field": "lead_managers",
+      "reason": "No BRLM name is printed on the page supplied; the ad continues on a page that is not in the pack (page 3 is blank)."
+    }
+  ]
+}

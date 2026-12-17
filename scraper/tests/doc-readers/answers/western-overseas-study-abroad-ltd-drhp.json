@@ -1,0 +1,67 @@
+{
+  "docId": "western-overseas-study-abroad-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U80903HR2013PLC050433",
+      "page": 1,
+      "quote": "(CIN- U80903HR2013PLC050433)"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is Rs. 10/- each"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "FIXED_PRICE",
+      "page": 1,
+      "quote": "100% Fixed Price Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "SOBHAGYA CAPITAL OPTIONS PRIVATE LIMITED"
+      ],
+      "page": 1,
+      "quote": "SOBHAGYA CAPITAL OPTIONS PRIVATE LIMITED"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AGGREGATING TO RS. [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME fixed-price issue under Chapter IX; the mainboard book-built QIB split does not apply"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME fixed-price issue under Chapter IX; the mainboard book-built NII split does not apply"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME fixed-price issue under Chapter IX; the mainboard book-built retail split does not apply"
+    },
+    {
+      "field": "designated_stock_exchange",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

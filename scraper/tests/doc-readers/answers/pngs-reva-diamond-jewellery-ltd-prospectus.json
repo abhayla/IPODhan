@@ -1,0 +1,107 @@
+{
+  "docId": "pngs-reva-diamond-jewellery-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U32111PN2024PLC236494",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U32111PN2024PLC236494"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Not applicable 98,32,000^ Equity"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Smart Horizon Capital Advisors Private Limited"
+      ],
+      "page": 3,
+      "quote": "Smart Horizon Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purposes of the Issue, the Designated Stock Exchange shall be BSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 75,
+      "page": 3,
+      "quote": "wherein at least 75% of the Net Issue was made available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "Further, not more than 15% of the Net Issue was available for allocation to non-institutional investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "not more than 10% of the Net Issue was made available for allocation to retail individual investors"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "DETAILS OF THE OFFER FOR SALE Not Applicable"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 386,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹386 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 386,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹386 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-02-24",
+      "page": 3,
+      "quote": "Tuesday, February 24, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-02-26",
+      "page": 3,
+      "quote": "Thursday, February 26, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "Minimum bid lot number is not printed in the pack pages (it is on the Issue Structure page 385, not in pack)"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "UPI mandate cut-off time is not printed in the pack pages"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

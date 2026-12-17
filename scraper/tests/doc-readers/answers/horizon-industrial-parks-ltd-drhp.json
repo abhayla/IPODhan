@@ -1,0 +1,83 @@
+{
+  "docId": "horizon-industrial-parks-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U60231MH2009PLC222156",
+      "page": 1,
+      "quote": "Corporate Identity Number: U60231MH2009PLC222156"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "THE FACE VALUE OF EQUITY SHARES IS \u20b910 EACH."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Fresh Issue Up to [\u25cf] Not Applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "JM Financial Limited",
+        "Axis Capital Limited",
+        "IIFL Capital Services Limited",
+        "SBI Capital Markets Limited",
+        "360 ONE WAM Limited"
+      ],
+      "page": 3,
+      "quote": "JM Financial Limited                Axis Capital Limited                    IIFL Capital Services Limited       SBI Capital Markets Limited           360 ONE WAM Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "the purposes of the Issue, [\u25cf] is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 75,
+      "page": 3,
+      "quote": "not less than 75% of the Net Issue shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not more than 15% of the Net Issue shall be available for allocation to Non- Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "not more than 10% of the Net Issue shall be available for allocation to Retail Individual"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 26000,
+        "printed": "26,000",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING UP TO \u20b926,000 MILLION (THE \u201cISSUE\u201d)."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

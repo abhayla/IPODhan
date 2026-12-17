@@ -1,0 +1,80 @@
+{
+  "docId": "manika-plastech-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74999DN1996PLC000469",
+      "page": 1,
+      "quote": "Corporate Identity Number: U74999DN1996PLC000469"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 2,
+      "page": 3,
+      "quote": "The face value of each Equity Share is ₹2/-."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Up to 15,000,000 Equity Shares of face value of ₹ 2/-"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Pantomath Capital Advisors Private Limited"
+      ],
+      "page": 2,
+      "quote": "Pantomath Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "For the purposes of the Offer, [●] is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Offer shall be available for allocation"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Offer shall be available for allocation to Non-Institutional"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Offer shall be available for allocation to Retail Individual"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 1150,
+        "printed": "1,150",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ 1,150 MILLION BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ [●] MILLION BY VRIDAA HOLDING TRUST"
+    }
+  },
+  "leftOut": []
+}
