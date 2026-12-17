@@ -106,7 +106,7 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   const db = getDb();
   await db.transaction(async (tx) => {
     for (const r of todo) {
-      const data = { value: req.value, reason: req.reason.trim(), createdBy: adminName, batchId, createdAt: new Date() };
+      const data = { value: req.value, reason: req.reason.trim(), createdBy: adminName, batchId, createdAt: sql`now()` };
       await tx
         .insert(ipoFieldOverrides)
         .values({ ipoId: r.ipoId, tableName: table, rowKey: '', fieldName: column, ...data })
