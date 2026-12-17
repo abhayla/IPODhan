@@ -54,7 +54,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { db } from '@ipodhan/shared/db';
-import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
+import { AdminClaimTally, directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { and, eq, sql, isNull, or } from 'drizzle-orm';
@@ -272,6 +272,7 @@ async function backfillPriceBands() {
     let updated = 0;
     let notFound = 0;
     let failed = 0;
+    const claimTally = new AdminClaimTally();
 
     for (const dbIPO of iposWithoutPriceBands) {
       const before = {
@@ -371,8 +372,13 @@ async function backfillPriceBands() {
           },
           { dryRun: false }
         );
-        if (bandClaim.issues || bandClaim.error) logger.warn({ slug: dbIPO.slug, issues: bandClaim.issues, error: bandClaim.error }, 'ADMIN claim refused');
-        if (!directWriteAllowed()) continue;
+        const bandProblem = claimTally.record(dbIPO.slug, bandClaim);
+        if (bandProblem) logger.warn({ slug: dbIPO.slug, problem: bandProblem }, 'ADMIN claim not filed');
+        if (!directWriteAllowed()) {
+          if (bandProblem) failed++;
+          else console.log(`ADMIN_CLAIM_ONLY=1: claim filed, direct write skipped: ${dbIPO.companyName} ${priceRange.min}-${priceRange.max}`);
+          continue;
+        }
 
         await db.update(ipos)
           .set({
@@ -424,7 +430,8 @@ async function backfillPriceBands() {
     console.log(`Total IPOs processed: ${iposWithoutPriceBands.length}`);
     console.log(`✅ Successfully updated: ${updated}`);
     console.log(`⚠️  No confident NSE match: ${notFound}`);
-    console.log(`❌ Failed to update: ${failed}\n`);
+    console.log(`❌ Failed to update: ${failed}`);
+    console.log(`${claimTally.summaryLine()}\n`);
 
     const successRate = ((updated / iposWithoutPriceBands.length) * 100).toFixed(2);
     console.log(`Success rate: ${successRate}%\n`);
@@ -460,7 +467,7 @@ async function backfillPriceBands() {
       console.log(`⚠️  Target not met: Need ${90 - parseFloat(coverage)}% more coverage\n`);
     }
 
-    process.exit(0);
+    process.exit(!directWriteAllowed() && claimTally.failed > 0 ? 1 : 0);
   } catch (error) {
     console.error('\n❌ ERROR: Backfill failed\n');
     console.error(error instanceof Error ? error.message : String(error));

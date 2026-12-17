@@ -72,7 +72,7 @@
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
-import { directWriteAllowed, fileAdminClaim, type AdminClaimField } from '@ipodhan/shared/write-path';
+import { AdminClaimTally, directWriteAllowed, fileAdminClaim, type AdminClaimField } from '@ipodhan/shared/write-path';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -531,6 +531,7 @@ async function main() {
   const stamp = new Date().toISOString();
   let anyWrote = false;
   let anyBroke = false;
+  const claimTally = new AdminClaimTally();
 
   for (const row of rows) {
     const outcome = resolveIssuePrice(row.companyName, candidates, normalizeCompanyNameForMatching);
@@ -622,12 +623,15 @@ async function main() {
       const claimFields = buildFaceValueBandClaimFields(row, outcome.issuePrice, faceValue, reportUrlNote);
       if (Object.keys(claimFields).length > 0) {
         const claim = await fileAdminClaim(db, { ipoId: row.id, toolName: TOOL_NAME, now: new Date(), fields: claimFields }, { dryRun: false });
-        if (claim.issues || claim.error) logger.warn({ slug: row.slug, issues: claim.issues, error: claim.error }, 'ADMIN claim refused');
+        const problem = claimTally.record(row.slug, claim);
+        if (problem) logger.warn({ slug: row.slug, problem }, 'ADMIN claim not filed');
         else console.log(`  ADMIN claim filed: [${Object.keys(claimFields).join(', ')}]`);
       }
       if (result.wrote) {
         anyWrote = true;
         console.log(`  APPLIED: wrote [${result.fieldsWritten.join(', ')}] — backup ${result.backupPath}, ledger ${result.ledgerPath}`);
+      } else if (!directWriteAllowed()) {
+        console.log('  ADMIN_CLAIM_ONLY=1: direct write skipped, only the claim was filed.');
       } else {
         console.log('  no diff to write (already matches resolved values) — no-op.');
       }
@@ -638,11 +642,12 @@ async function main() {
   }
 
   console.log('='.repeat(80));
-  if (anyBroke) {
+  if (APPLY) console.log(claimTally.summaryLine());
+  if (anyBroke || (!directWriteAllowed() && claimTally.failed > 0)) {
     process.exit(2);
     return;
   }
-  console.log(APPLY ? (anyWrote ? 'APPLY complete.' : 'APPLY ran — nothing needed writing.') : 'DRY-RUN complete — re-run with --apply --expect-db <name> to write.');
+  console.log(APPLY ? (anyWrote ? 'APPLY complete.' : directWriteAllowed() ? 'APPLY ran — nothing needed writing.' : 'APPLY ran with ADMIN_CLAIM_ONLY=1 — claims only, no direct write.') : 'DRY-RUN complete — re-run with --apply --expect-db <name> to write.');
   process.exit(0);
 }
 

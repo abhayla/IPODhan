@@ -12,6 +12,7 @@ import { sql } from 'drizzle-orm';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { clearIpoDetailsColumn } from './ipo-details-clear.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
 export const LONE_LEG_RULE_ID = 'FAILED_VALIDATION';
@@ -207,7 +208,7 @@ export async function repairLoneLeg(
       }
       result.cleared.push(id);
       if (!options.apply) continue;
-      await tx.execute(sql`UPDATE ipo_details SET ${sql.identifier(leg.sqlColumn)} = NULL, updated_at = now() WHERE ipo_id = ${row.ipoId}::uuid`);
+      await clearIpoDetailsColumn(tx, { ipoId: row.ipoId, column: leg.column, door: 'lone-leg-repair.clear', source: 'repair-lone-leg' });
       await tx.execute(sql`
         INSERT INTO field_extraction_failures (ipo_id, table_name, field_name, row_key, rule_id, rank_attempted, extracted_value, cause)
         VALUES (${row.ipoId}::uuid, 'ipo_details', ${leg.column}, '', ${LONE_LEG_RULE_ID}, ${String(source ?? 'DRHP')}, ${String(value)}, ${cause})`);

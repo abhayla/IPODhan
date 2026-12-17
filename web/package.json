@@ -55,7 +55,6 @@
     "update-past-close-status:execute": "tsx scripts/update-past-close-date-status.ts --execute",
     "identify-missing-data": "tsx scripts/identify-missing-historical-data.ts",
     "filter-priority-ipos": "tsx scripts/filter-priority-ipos.ts",
-    "update-priority-lot-sizes": "tsx scripts/update-priority-lot-sizes.ts",
     "manual-entry": "tsx scripts/manual-data-entry-helper.ts"
   },
   "dependencies": {
