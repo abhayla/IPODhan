@@ -371,7 +371,7 @@ async function backfillPriceBands() {
           },
           { dryRun: false }
         );
-        if (bandClaim.issues) logger.warn({ slug: dbIPO.slug, issues: bandClaim.issues }, 'ADMIN claim refused');
+        if (bandClaim.issues || bandClaim.error) logger.warn({ slug: dbIPO.slug, issues: bandClaim.issues, error: bandClaim.error }, 'ADMIN claim refused');
         if (!directWriteAllowed()) continue;
 
         await db.update(ipos)

@@ -64,7 +64,8 @@ export function buildAdminClaimRow(input: AdminClaimInput): AdminClaimCheck {
       ipoId: input.ipoId,
       sourceType: ADMIN_SOURCE_TYPE,
       link: `admin://${input.toolName}`,
-      publishedDate: input.now.toISOString().slice(0, 10),
+      // Indian market date (ist-timezone rule), not the UTC date.
+      publishedDate: new Date(input.now.getTime() + 330 * 60_000).toISOString().slice(0, 10),
       dateUnknown: false,
       fingerprint: null,
       coverCin: null,
@@ -86,10 +87,13 @@ export interface FileAdminClaimResult {
   dryRun: boolean;
   row?: AdminClaimRow;
   issues?: WritePathIssue[];
+  /** Set when the save itself failed (e.g. table not migrated yet). The caller's own repair carries on. */
+  error?: string;
 }
 
 // Files (or, in a dry run, only builds) one ADMIN source row. One row per (IPO, tool): a re-run
-// replaces the same fields and keeps the tool's other fields (latest answer only, D8).
+// replaces the tool's earlier answer (latest answer only, D8). A failed save never throws: the claim is a
+// building block until W6, so it must not stop the tool's own repair.
 export async function fileAdminClaim(
   db: AdminClaimDb,
   input: AdminClaimInput,
@@ -99,16 +103,20 @@ export async function fileAdminClaim(
   if (check.ok === false) return { filed: false, dryRun: options.dryRun, issues: check.issues };
   if (options.dryRun) return { filed: false, dryRun: true, row: check.row };
   const r = check.row;
-  await db.execute(sql`
+  try {
+    await db.execute(sql`
     INSERT INTO ipo_source_rows (ipo_id, source_type, link, published_date, date_unknown, read_at, read_status, fields)
     VALUES (${r.ipoId}, ${r.sourceType}, ${r.link}, ${r.publishedDate}, false, ${r.readAt.toISOString()}, ${r.readStatus}, ${JSON.stringify(r.fields)}::jsonb)
     ON CONFLICT ON CONSTRAINT unique_ipo_source_row DO UPDATE SET
-      fields = ipo_source_rows.fields || EXCLUDED.fields,
+      fields = EXCLUDED.fields,
       read_at = EXCLUDED.read_at,
       published_date = EXCLUDED.published_date,
       read_status = EXCLUDED.read_status,
       updated_at = now()
   `);
+  } catch (err) {
+    return { filed: false, dryRun: false, row: r, error: err instanceof Error ? err.message : String(err) };
+  }
   return { filed: true, dryRun: false, row: r };
 }
 

@@ -354,11 +354,11 @@ async function backfillLotSizes(options: {
           ipoId: candidate.id,
           toolName: 'backfill-lot-size-from-chittorgarh',
           now: new Date(),
-          fields: { lot_size: { value: detail.lotSize, reason: `Lot size read from the stored Chittorgarh page ${chittorgarhUrl}` } },
+          fields: { lot_size: { value: detail.lotSize, reason: `Lot size read from the Chittorgarh page fetched ${chittorgarhUrl}` } },
         },
         { dryRun: options.dryRun }
       );
-      if (claim.issues) logger.warn({ companyName: candidate.companyName, issues: claim.issues }, 'ADMIN claim refused');
+      if (claim.issues || claim.error) logger.warn({ companyName: candidate.companyName, issues: claim.issues, error: claim.error }, 'ADMIN claim refused');
 
       if (!options.dryRun && directWriteAllowed()) {
         await db

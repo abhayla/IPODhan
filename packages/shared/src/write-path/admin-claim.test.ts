@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { checkSourceRow } from './source-row';
 import { buildAdminClaimRow, directWriteAllowed, fileAdminClaim } from './admin-claim';
 
 const IPO = '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b';
@@ -12,7 +13,7 @@ describe('buildAdminClaimRow (D13)', () => {
     if (r.ok) {
       expect(r.row.sourceType).toBe('ADMIN');
       expect(r.row.link).toBe('admin://backfill-lot-size-from-chittorgarh');
-      expect(r.row.publishedDate).toBe('2026-12-17');
+      expect(r.row.publishedDate).toBe('2026-12-18');
       expect(r.row.fields.lot_size).toMatchObject({ status: 'STATED', value: 100, tool: 'backfill-lot-size-from-chittorgarh' });
     }
   });
@@ -50,6 +51,30 @@ describe('fileAdminClaim', () => {
     expect(bad.filed).toBe(false);
     expect(bad.issues?.length).toBeGreaterThan(0);
     expect(db.execute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('review fixes', () => {
+  it('a built ADMIN row passes checkSourceRow (one contract)', () => {
+    const r = buildAdminClaimRow(ok);
+    if (!r.ok) throw new Error('build failed');
+    expect(checkSourceRow({ ...r.row, readAt: r.row.readAt.toISOString() }).ok).toBe(true);
+  });
+  it('an ADMIN cell without a reason fails checkSourceRow', () => {
+    const r = buildAdminClaimRow(ok);
+    if (!r.ok) throw new Error('build failed');
+    const row = { ...r.row, readAt: r.row.readAt.toISOString(), fields: { lot_size: { status: 'STATED', value: 100 } } };
+    expect(checkSourceRow(row).ok).toBe(false);
+  });
+  it('published date is the IST day (01:30 IST 18 Dec)', () => {
+    const r = buildAdminClaimRow({ ...ok, now: new Date('2026-12-17T20:00:00Z') });
+    expect(r.ok && r.row.publishedDate).toBe('2026-12-18');
+  });
+  it('a failing save returns the error and never throws', async () => {
+    const db = { execute: vi.fn().mockRejectedValue(new Error('relation "ipo_source_rows" does not exist')) };
+    const res = await fileAdminClaim(db, ok, { dryRun: false });
+    expect(res.filed).toBe(false);
+    expect(res.error).toContain('does not exist');
   });
 });
 
