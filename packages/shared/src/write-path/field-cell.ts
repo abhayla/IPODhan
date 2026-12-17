@@ -23,6 +23,10 @@ export type FieldCell = z.infer<typeof fieldCellShape>;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+// D36 rule 3 for flags: a TRUE value cannot rest on a quote that says no, not, nil or none.
+// FALSE has no fixed wording (absence is printed many ways), so it is not checked here.
+const NEGATION = /\b(no|not|nil|none|without|n\/a)\b/;
+
 function normalise(text: string): string {
   return text
     .toLowerCase()
@@ -44,7 +48,7 @@ function escapeRegExp(text: string): string {
 export function quoteContainsValue(value: unknown, quote: string): boolean {
   if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote));
   if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
-  if (typeof value === 'boolean') return true;
+  if (typeof value === 'boolean') return value ? !NEGATION.test(normalise(quote)) : true;
   if (typeof value !== 'number' && typeof value !== 'string') return false;
   const needle = normalise(String(value));
   if (!needle) return false;
