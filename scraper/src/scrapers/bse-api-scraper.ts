@@ -499,6 +499,20 @@ export function asArray<T>(j: unknown): T[] {
 }
 
 /**
+ * True for a genuine public-issue row on the BSE board. Book-built IPOs carry
+ * `IR_flag` "IPO"; fixed-price issues (mostly SME) carry `IR_flag` "FPO" with
+ * `IR_FLAG_FULL` "Fixed Price" (real board capture 2026-09-30: SJP ULTRASONICS,
+ * SOLLFEGE SMART ELECTRONICS). Keeping only "IPO" dropped every fixed-price
+ * issue, so it never got a BSE scrip code or symbol. "FPO" is accepted ONLY
+ * together with "Fixed Price"; OTB, BuyBack, RI, DPI, CMN and other flags stay out.
+ */
+export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>): boolean {
+  const flag = (r.IR_flag || '').trim().toUpperCase();
+  if (flag === 'IPO') return true;
+  return flag === 'FPO' && (r.IR_FLAG_FULL || '').trim().toLowerCase() === 'fixed price';
+}
+
+/**
  * The current BSE IPO board (`IPO_HomePageDetail/w`), filtered to genuine
  * IPO rows and retried like every other BSE call. Exported for the
  * field-plan walk's BSE fetcher (item 6, rank 2) — the SAME headers/backoff
@@ -513,7 +527,7 @@ export async function fetchBSEBoard(): Promise<BSEListRow[]> {
     3,
     1000
   );
-  return asArray<BSEListRow>(listJson).filter((r) => (r.IR_flag || '').toUpperCase() === 'IPO');
+  return asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
 }
 
 /**
@@ -551,7 +565,7 @@ export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
       3,
       1000,
     );
-    const rows = asArray<BSEListRow>(listJson).filter((r) => (r.IR_flag || '').toUpperCase() === 'IPO');
+    const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
     logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
 
     for (const row of rows) {

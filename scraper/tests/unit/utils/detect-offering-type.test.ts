@@ -82,6 +82,12 @@ describe('guardSmeOfferingTypeAgainstFpo (T-292 P1-1 — SME/FPO cross-check)', 
 });
 
 describe('detectOfferingTypeFromBSEIRFlag (authoritative BSE classification)', () => {
+  it('FPO + Fixed Price is a fixed-price IPO (not a follow-on), so the reclassify script never demotes it', () => {
+    expect(detectOfferingTypeFromBSEIRFlag('FPO', 'Fixed Price')).toBe('IPO');
+    expect(detectOfferingTypeFromBSEIRFlag('FPO', 'Book Building')).toBe('FPO');
+    expect(detectOfferingTypeFromBSEIRFlag('FPO')).toBe('FPO');
+  });
+
   it('classifies a genuine public issue as IPO', () => {
     expect(detectOfferingTypeFromBSEIRFlag('IPO', 'Book Building')).toBe('IPO');
   });

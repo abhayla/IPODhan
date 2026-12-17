@@ -12,6 +12,8 @@ import {
   mapBSEDetailToScrapedIPO,
   mapBSESubscription,
   scrapeBSEViaAPI,
+  fetchBSEBoard,
+  isBseIpoBoardRow,
   summarizeBSEApiResult,
   type BSEListRow,
   type BSEDetailRow,
@@ -584,5 +586,54 @@ describe('item 14 (#728) — an unknown BSE issue size is absent, not zero', () 
     // future split reintroduce the zero on the other.
     const mapped = mapBSEToScrapedIPO(LIST_ROW, { ...DETAIL_ROW, Issue_Size_No_of_shares: '0' });
     expect(mapped.issueSize).toBeUndefined();
+  });
+});
+
+describe('fixed-price issues stay on the BSE board (IR_flag FPO + Fixed Price)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const row = (IR_flag: string, IR_FLAG_FULL: string, name: string): BSEListRow => ({
+    ...LIST_ROW, IR_flag, IR_FLAG_FULL, Scrip_name: name,
+  });
+  // Flags as captured live 2026-09-30 (scraper/tests/fixtures/documents/bse-ipo-homepage-sme-live-2026-09-30.json).
+  const board = [
+    row('IPO', 'Book Building', 'Book Built Ltd'),
+    row('FPO', 'Fixed Price', 'SJP ULTRASONICS LIMITED'),
+    row('OTB', 'Takeover', 'Takeover Ltd'),
+    row('BuyBack', 'BuyBack', 'Buyback Ltd'),
+    row('RI', 'RI', 'Rights Ltd'),
+    row('DPI', 'Debt Issue', 'Debt Ltd'),
+    row('ZCZP', 'ZCZP', 'Zero Coupon Ltd'),
+    row('FPO', 'Book Building', 'Follow-on Ltd'),
+  ];
+
+  it('predicate: IPO and FPO+Fixed Price pass, every other flag is rejected', () => {
+    expect(board.filter(isBseIpoBoardRow).map((r) => r.Scrip_name)).toEqual([
+      'Book Built Ltd',
+      'SJP ULTRASONICS LIMITED',
+    ]);
+  });
+
+  it('fetchBSEBoard keeps the fixed-price row and still drops corporate actions', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(
+      async () => ({ ok: true, status: 200, json: async () => ({ Table: board }) }) as any,
+    );
+    const rows = await fetchBSEBoard();
+    expect(rows.map((r) => r.Scrip_name)).toEqual(['Book Built Ltd', 'SJP ULTRASONICS LIMITED']);
+  });
+
+  it('scrapeBSEViaAPI maps a fixed-price issue with min = max price', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(async (input: any) => {
+      const url = String(input);
+      if (url.includes('IPO_HomePageDetail')) {
+        return { ok: true, status: 200, json: async () => board } as any;
+      }
+      if (url.includes('Pubissues_GetBkbldgCatdem_ng')) return { ok: true, status: 200, json: async () => ({}) } as any;
+      return { ok: true, status: 200, json: async () => [{ ...DETAIL_ROW, Price_Band: '77.00' }] } as any;
+    });
+    const res = await scrapeBSEViaAPI();
+    expect(res.ipos).toHaveLength(2);
+    const fixed = res.ipos[1];
+    expect(fixed.priceRangeMin).toBe(77);
+    expect(fixed.priceRangeMax).toBe(77);
   });
 });
