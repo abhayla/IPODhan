@@ -35,6 +35,7 @@
     "./services/admin-identifier-alias": "./src/services/admin-identifier-alias.ts",
     "./services/relaunch-admin-clear": "./src/services/relaunch-admin-clear.ts",
     "./services/relaunch-reapply": "./src/services/relaunch-reapply.ts",
+    "./write-path": "./src/write-path/index.ts",
     "./utils/slug": "./src/utils/slug.ts",
     "./utils/ist-day": "./src/utils/ist-day.ts",
     "./utils/bidding-cutoff": "./src/utils/bidding-cutoff.ts",

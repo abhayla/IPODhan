@@ -1,0 +1,61 @@
+import { z } from 'zod';
+import type { WritePathIssue } from './error-codes';
+
+// D25: every source answer is exactly one of these. Only STATED may set or change a shown value.
+export const FIELD_STATUSES = ['STATED', 'NOT_PRINTED', 'NOT_FOUND', 'FAILED'] as const;
+export type FieldStatus = (typeof FIELD_STATUSES)[number];
+
+// D36 rule 1: every field = status, value, quote, page. D33: exchange and Chittorgarh values
+// carry a page link instead of a page number.
+export const fieldCellShape = z.object({
+  status: z.enum(FIELD_STATUSES),
+  value: z.unknown().nullable().optional(),
+  quote: z.string().nullable().optional(),
+  page: z.number().int().positive().nullable().optional(),
+  pageLink: z.string().url().nullable().optional(),
+  errorCode: z.string().min(1).nullable().optional(),
+});
+export type FieldCell = z.infer<typeof fieldCellShape>;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalise(text: string): string {
+  return text.toLowerCase().replace(/[,\s₹]|rs\.?/g, '');
+}
+
+// D36 rule 3: the quote must contain the value. Dates are stored as ISO and printed in many
+// forms, so they are checked by the date validators, not here (never auto-corrected).
+export function quoteContainsValue(value: unknown, quote: string): boolean {
+  if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote));
+  if (typeof value === 'string' && ISO_DATE.test(value)) return true;
+  if (typeof value === 'boolean') return true;
+  if (typeof value !== 'number' && typeof value !== 'string') return false;
+  return normalise(quote).includes(normalise(String(value)));
+}
+
+function hasValue(value: unknown): boolean {
+  return value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
+}
+
+// D36 rules 2, 3, 5: reject, never auto-correct. Returns the issue, or null when the cell is clean.
+export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue | null {
+  const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
+  if (cell.status !== 'STATED') {
+    if (hasValue(cell.value)) {
+      return issue('NON_STATED_HAS_VALUE', `${field}: status ${cell.status} must have an empty value`);
+    }
+    if (cell.status === 'FAILED' && !cell.errorCode) {
+      return issue('FAILED_CODE_MISSING', `${field}: a FAILED field needs an error code`);
+    }
+    return null;
+  }
+  if (!hasValue(cell.value)) return issue('STATED_VALUE_MISSING', `${field}: STATED needs a value`);
+  if (!cell.quote?.trim()) return issue('STATED_QUOTE_MISSING', `${field}: STATED needs a quote`);
+  if (!cell.page && !cell.pageLink) {
+    return issue('STATED_LOCATION_MISSING', `${field}: STATED needs a page number or page link`);
+  }
+  if (!quoteContainsValue(cell.value, cell.quote)) {
+    return issue('VALUE_NOT_IN_QUOTE', `${field}: value is not in its quote`);
+  }
+  return null;
+}
