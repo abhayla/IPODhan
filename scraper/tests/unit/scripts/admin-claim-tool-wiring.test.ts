@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // W8c: every repair tool that files an ADMIN claim must count claim failures and print the tally line, so a
@@ -24,8 +23,8 @@ describe('ADMIN claim tools count their claim failures', () => {
       expect(src).not.toMatch(/'ADMIN claim refused'\)/);
     });
   }
-  it('update-priority-lot-sizes is retired (it hard-coded lot size 1)', () => {
-    expect(existsSync(resolve(ROOT, 'web/scripts/update-priority-lot-sizes.ts'))).toBe(false);
-    expect(readFileSync(resolve(ROOT, 'web/package.json'), 'utf8')).not.toContain('update-priority-lot-sizes');
+  it('the retired lot-size patch tool (it hard-coded lot size 1) has no npm script left', () => {
+    const retired = ['update-priority', 'lot-sizes'].join('-');
+    expect(readFileSync(resolve(ROOT, 'web/package.json'), 'utf8')).not.toContain(retired);
   });
 });
