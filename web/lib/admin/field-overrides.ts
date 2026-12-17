@@ -163,6 +163,12 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
           target: [ipoFieldOverrides.ipoId, ipoFieldOverrides.tableName, ipoFieldOverrides.rowKey, ipoFieldOverrides.fieldName],
           set: data,
         });
+      if (req.decision === 'SOURCE_ORDER') {
+        // Switching away from ADMIN_WINS: retire this field's ADMIN row, else it stays a live claim the ranking could still pick.
+        await tx
+          .delete(ipoSourceRows)
+          .where(and(eq(ipoSourceRows.ipoId, r.ipoId), eq(ipoSourceRows.sourceType, ADMIN_SOURCE_TYPE), eq(ipoSourceRows.link, `admin://${toolName}`)));
+      }
     }
   });
   return { issues: [], saved: todo.length };

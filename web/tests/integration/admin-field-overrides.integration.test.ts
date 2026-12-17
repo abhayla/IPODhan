@@ -86,6 +86,19 @@ describe('admin field overrides', () => {
     expect((await adminRows(ids[0])).length).toBe(1);
   });
 
+  test('switching ADMIN_WINS to a source order retires that field\'s ADMIN row (and only that field\'s)', async () => {
+    const adminFor = async (col: string) =>
+      (await adminRows(ids[0])).filter((r) => r.link === `admin://admin-override-ipos-${col}`);
+    expect((await saveOverrides(req({ fieldKey: 'ipos.listing_date', value: '2026-12-30', ipoIds: [ids[0]] }), tag)).saved).toBe(1);
+    expect((await adminFor('listing_date')).length).toBe(1);
+    const order = req({ fieldKey: 'ipos.listing_date', decision: 'SOURCE_ORDER', value: undefined, sourceOrder: ['BSE', 'CHITTORGARH'], ipoIds: [ids[0]] });
+    expect((await saveOverrides(order, tag)).saved).toBe(1);
+    expect((await adminFor('listing_date')).length).toBe(0);
+    const [o] = await listOverrides({ ipoId: ids[0], fieldKey: 'ipos.listing_date' });
+    expect(o.decision).toBe('SOURCE_ORDER');
+    expect((await adminFor('open_date')).length).toBe(1);
+  });
+
   test('per-IPO view shows the decision; remove clears it and the ADMIN row with it', async () => {
     const view = await ipoFieldView(ids[1]);
     const f = view!.fields.find((x) => x.key === 'ipos.open_date')!;
