@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { shadowGate } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
@@ -2231,6 +2232,8 @@ export async function persistFilingExtraction(
       // board back with it; nothing here catches it.
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
+      // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+      shadowGate({ door: 'filing-persister.persistFilingExtraction', source, ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields });
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
