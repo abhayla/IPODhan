@@ -27,6 +27,7 @@ const answersFor = (id) => {
 
 function runReader(pdf, docType, timeoutMs = 45 * 60_000) {
   return new Promise((resolve) => {
+    // install-order-ok: the workflow installs the reader's pip requirements (step 'Install the reader's dependencies') before this step; reader path is a fixed repo file (#1180)
     const child = spawn(process.env.PYTHON || 'python3', [reader, pdf, '--doc-type', docType], { env: { ...process.env, PYTHONIOENCODING: 'utf-8', EXTRACTOR_MAX_RSS_MB: process.env.EXTRACTOR_MAX_RSS_MB || '6000' } });
     let stdout = '';
     let stderr = '';
