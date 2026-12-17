@@ -34,13 +34,38 @@ function priceOf(cell: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** "Fri, Nov 14, 2025" -> "14-Nov-2025", built from the matched parts so no timezone enters. */
+/**
+ * "Fri, Nov 14, 2025" (table layout), "Fri, 14 Nov 2025" (timeline layout) or "2025-11-14" -> "14-Nov-2025",
+ * built from the matched parts so no timezone enters.
+ */
 export function listedOnToReportFormat(text: string | null | undefined): string | null {
-  const m = /([A-Za-z]{3})[a-z]*\s+(\d{1,2}),\s*(\d{4})/.exec(text ?? '');
-  if (!m) return null;
-  const idx = MONTHS.indexOf(m[1].toLowerCase());
-  if (idx < 0) return null;
-  return `${m[2].padStart(2, '0')}-${MONTH_LABELS[idx]}-${m[3]}`;
+  const t = text ?? '';
+  const iso = /(\d{4})-(\d{2})-(\d{2})/.exec(t);
+  const parts = iso
+    ? { day: iso[3], mon: Number(iso[2]) - 1, year: iso[1] }
+    : (() => {
+        const us = /([A-Za-z]{3})[a-z]*\s+(\d{1,2}),\s*(\d{4})/.exec(t);
+        if (us) return { day: us[2], mon: MONTHS.indexOf(us[1].toLowerCase()), year: us[3] };
+        const uk = /(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/.exec(t);
+        return uk ? { day: uk[1], mon: MONTHS.indexOf(uk[2].toLowerCase()), year: uk[3] } : null;
+      })();
+  if (!parts || parts.mon < 0 || parts.mon > 11) return null;
+  return `${parts.day.padStart(2, '0')}-${MONTH_LABELS[parts.mon]}-${parts.year}`;
+}
+
+/**
+ * The page states its listing date in one of two layouts: the older "Listed on" table row, or (since
+ * 17 Dec 2026) a timeline item `data-key="listing"` whose <time dateTime="YYYY-MM-DD"> holds it.
+ * A missing date made every page-read IPO skip as page-no-listing-date (A38: Pine Labs, Groww).
+ */
+function listedOnFrom(html: string): string | null {
+  const table = />Listed on<\/a><\/span><\/td><td[^>]*>([^<]*)</.exec(html);
+  if (table) return listedOnToReportFormat(table[1]);
+  const item = /data-key="listing"[^>]*>(.*?)<\/li>/s.exec(html);
+  if (!item) return null;
+  const time = /<time[^>]*>([^<]*)</.exec(item[1]);
+  const attr = /<time[^>]*dateTime="([^"]*)"/i.exec(item[1]);
+  return listedOnToReportFormat(attr?.[1]) ?? listedOnToReportFormat(time?.[1]);
 }
 
 /** Null when the page has no listing-day table at all (not yet published, or a different page type). */
@@ -81,11 +106,10 @@ export function parseListingDayTrading(html: string): ListingDayPage | null {
   const title = /<title>(.*?)<\/title>/s.exec(html);
   const titleText = title ? stripTags(title[1]) : '';
   const company = /^(.*?)\s+IPO\b/.exec(titleText);
-  const listed = />Listed on<\/a><\/span><\/td><td[^>]*>([^<]*)</.exec(html);
 
   return {
     pageCompany: company ? company[1].trim() : null,
-    listedOn: listedOnToReportFormat(listed?.[1]),
+    listedOn: listedOnFrom(html),
     issuePrice,
     listingClose,
     closeExchange,

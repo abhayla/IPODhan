@@ -18,6 +18,8 @@ import {
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/listing');
 const pine = readFileSync(path.join(dir, 'pine-labs-pine-labs-one-cg-detail.html'), 'utf8');
 const groww = readFileSync(path.join(dir, 'billionbrains-garage-ventures-groww-cg-detail.html'), 'utf8');
+const pineTimeline = readFileSync(path.join(dir, 'pine-labs-pine-labs-one-cg-detail-timeline.html'), 'utf8');
+const growwTimeline = readFileSync(path.join(dir, 'billionbrains-garage-ventures-groww-cg-detail-timeline.html'), 'utf8');
 
 const ipo = (over: Partial<PageCandidate>): PageCandidate => ({
   id: 'id-1',
@@ -52,11 +54,16 @@ describe('parseListingDayTrading (real Pine Labs and Groww pages)', () => {
     expect(p.listedOn).toBe('12-Nov-2025');
     expect(p.listingClose).toBeGreaterThan(0);
   });
+  it('reads the listing date from the timeline layout Chittorgarh serves since 17 Dec (A38: Pine Labs, Groww blank on prod)', () => {
+    expect(parseListingDayTrading(pineTimeline)).toMatchObject({ listedOn: '14-Nov-2025', listingClose: 251.3, closeExchange: 'BSE', pageCompany: 'Pine Labs (Pine Labs One)' });
+    expect(parseListingDayTrading(growwTimeline)).toMatchObject({ listedOn: '12-Nov-2025', listingClose: 130.94 });
+  });
   it('is null when the page has no listing-day table', () => {
     expect(parseListingDayTrading('<html><title>X IPO Date</title></html>')).toBeNull();
   });
   it('turns the listed-on text into the report format without a timezone', () => {
     expect(listedOnToReportFormat('Fri, Nov 14, 2025')).toBe('14-Nov-2025');
+    expect(listedOnToReportFormat('Fri, 14 Nov 2025')).toBe('14-Nov-2025');
     expect(listedOnToReportFormat('')).toBeNull();
   });
 });
@@ -102,6 +109,12 @@ describe('runListingPageFallback', () => {
     expect(r.records[0].record.issuePrice).toBe(221);
     expect(r.records[0].record.listingDate).toBe('2025-11-14');
     expect(r.records[0].record.dataSource).toBe('SCRAPER');
+  });
+  it('prices Pine Labs from the timeline-layout page (new IPO, no tool run)', async () => {
+    const r = await runListingPageFallback([ipo({})], new Map(), { fetchDetailHtml: async () => pineTimeline, ...noSleep });
+    expect(r.skipped['page-no-listing-date']).toBeUndefined();
+    expect(r.records).toHaveLength(1);
+    expect(r.records[0].record.listingPrice).toBe(251.3);
   });
   it('refuses a page of another company', async () => {
     const r = await runListingPageFallback([ipo({ companyName: 'Seshaasai Technologies Ltd.' })], new Map(), { fetchDetailHtml: async () => pine, ...noSleep });
