@@ -78,7 +78,7 @@ import {
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
-  summariseIssueSizeConsistency, summariseFreshOfsReconciliation,
+  summariseIssueSizeConsistency, summariseFreshOfsReconciliation, summariseTimelineDatesBlank,
   checkNoUnresolvedConflictOnLiveIpo, HIGH_VALUE_FIELDS, LIVE_STATUSES,
   checkIssueSizeSegmentFloor, checkIssueSizeSharesConsistency,
   checkIssueSizeSourceCapability,
@@ -532,6 +532,23 @@ async function checkC_freshOfsReconciliation() {
   }
   record('c_fresh_ofs_reconciliation', 'fresh issue + OFS equals issue size within 0.5% (stored values only)', result.status,
     result.detail + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => `"${v.row.company_name}" - ${v.message}`).join('; ')}` : ''));
+}
+
+// ---- (c): timeline dates blank past their expected day. Reads only stored values. ------------------------
+async function checkC_timelineDatesBlank() {
+  const rows = await q(
+    `SELECT i.id, i.company_name AS "companyName", i.slug, i.close_date AS "closeDate",
+            d.basis_of_allotment_date AS "basisOfAllotmentDate", d.initiation_of_refunds_date AS "initiationOfRefundsDate",
+            d.credit_of_shares_date AS "creditOfSharesDate"
+       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE i.hidden_at IS NULL AND i.${REAL_IPO} AND i.status IN ('CLOSED', 'LISTED')`
+  );
+  const result = summariseTimelineDatesBlank(rows.map((r) => ({ ...r, closeDate: r.closeDate instanceof Date ? istDayIso(r.closeDate) : r.closeDate })), RUN_DATE);
+  for (const { row, message } of result.violations) {
+    notify('c_timeline_dates_blank', 'P2', row.id, `timeline date blank past due: ${row.companyName}`, message);
+  }
+  record('c_timeline_dates_blank', 'CLOSED/LISTED IPO has basis, refund and credit dates once close + 2/4/6 days has passed', result.status,
+    result.detail + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => `"${v.row.slug}" - ${v.message}`).join('; ')}` : ''));
 }
 
 // ---- (c, source capability): current issueSize provenance vs field-manifest -
@@ -4789,6 +4806,7 @@ async function main() {
   await runCheck(checkC, ['c_issue_size_floor', 'c_issue_size_consistency']);
   await runCheck(checkC_issueSizeSourceCapability, ['c_issue_size_noncapable_source']);
   await runCheck(checkC_freshOfsReconciliation, ['c_fresh_ofs_reconciliation']);
+  await runCheck(checkC_timelineDatesBlank, ['c_timeline_dates_blank']);
   await runCheck(checkUpcomingSourceDrift, ['c_upcoming_source_drift']);
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);

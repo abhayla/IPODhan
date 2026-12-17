@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { extractAllotmentDateFromDetailHtml, parseTimelineDate, readTimelineDateTexts } from '../../../src/scrapers/chittorgarh-detail-fields.js';
@@ -60,5 +60,22 @@ describe('uncertain is blank, never a guess', () => {
   });
   it('readTimelineDateTexts is empty on empty html', () => {
     expect(readTimelineDateTexts('', 'Tentative Allotment')).toEqual([]);
+  });
+});
+
+describe('a <time> with nested markup the reader cannot read (logged, never a silent blank)', () => {
+  const nested = '<li><span><a title="Tentative Allotment">Allotment</a></span></span><time class="ipo-tl__date" dateTime="2026-12-28"><b>Mon,</b> 28 Dec 2026</time></li>';
+
+  it('returns an unreadable entry so the caller blanks it, and warns with the title', async () => {
+    const logger = (await import('../../../src/utils/logger.js')).default;
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never);
+    const out = readTimelineDateTexts(nested, 'Tentative Allotment');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/nested markup/);
+    expect(extractAllotmentDateFromDetailHtml(nested)).toBeNull();
+    expect(readChittorgarhTimetableDate(nested, 'Tentative Allotment')).toHaveProperty('refused');
+    expect(warn).toHaveBeenCalled();
+    expect(JSON.stringify(warn.mock.calls[0])).toContain('Tentative Allotment');
+    warn.mockRestore();
   });
 });

@@ -1,5 +1,6 @@
 import { scaleToRupees, RUPEES_PER_CRORE } from '../utils/rupee-amount.js';
 import { isinCheckDigitValid } from './isin-check-digit.js';
+import logger from '../utils/logger.js';
 /**
  * Pure extractors for the Chittorgarh per-IPO detail page (#8 data-completeness).
  *
@@ -523,9 +524,14 @@ export function readTimelineDateTexts(html: string, title: string): string[] {
   const out: string[] = [];
   const oldRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span><span class="text-end">([^<]*)</span>`, 'gi');
   for (const m of html.matchAll(oldRe)) out.push(m[1]);
-  const newRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span></span><time([^>]*)>([^<]*)</time>`, 'gi');
+  const newRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span></span><time([^>]*)>([\\s\\S]*?)</time>`, 'gi');
   for (const m of html.matchAll(newRe)) {
     if (!/class="ipo-tl__date"/.test(m[1])) continue;
+    if (m[2].includes('<')) {
+      logger.warn({ title, markup: m[2].slice(0, 120) }, 'timeline date <time> has nested markup the reader cannot read; date left blank');
+      out.push('unreadable or conflicting: nested markup in <time>');
+      continue;
+    }
     const attr = m[1].match(/dateTime="(\d{4}-\d{2}-\d{2})"/i)?.[1] ?? null;
     const printed = m[2].trim();
     if (/^(n\/?a|tbd|tba|-+)$/i.test(printed)) { out.push(printed); continue; }
