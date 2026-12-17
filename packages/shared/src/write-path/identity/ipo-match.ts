@@ -153,14 +153,41 @@ export type DocumentCoverCheck =
 
 const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 
+// A CIN's listing flag (L/U), industry code and company class (PTC to PLC on conversion, OD-177
+// state 3) change over a company's life; state, incorporation year and registration number do not.
+function cinRegistration(cin: string): string {
+  return cin.slice(6, 8) + cin.slice(8, 12) + cin.slice(15);
+}
+
+type CompanyJudgement = 'SAME' | 'DIFFERENT';
+
+// D12 order for "same company" between the target row and a row holding the document's CIN:
+// a known CIN on both sides decides (the holder holds the document's CIN, so a different known
+// target CIN means a different company whatever the names say); then a shared or conflicting
+// exchange code; then the folded name, which must be non-empty. Anything undecided is DIFFERENT:
+// a doubtful pair is held, never read (uncertain = hold).
+function judgeSameCompany(target: IpoIdentity, holder: IpoIdentity): CompanyJudgement {
+  const targetCin = normaliseCin(target.cin);
+  const holderCin = normaliseCin(holder.cin);
+  if (targetCin && holderCin) return cinRegistration(targetCin) === cinRegistration(holderCin) ? 'SAME' : 'DIFFERENT';
+  const codes: Array<[string | null, string | null]> = [
+    [normaliseCode(target.nseSymbol), normaliseCode(holder.nseSymbol)],
+    [normaliseCode(target.bseScripCode), normaliseCode(holder.bseScripCode)],
+  ];
+  if (codes.some(([a, b]) => a && b && a !== b)) return 'DIFFERENT';
+  if (codes.some(([a, b]) => a && b && a === b)) return 'SAME';
+  const name = normaliseName(target.name);
+  return name !== '' && name === normaliseName(holder.name) ? 'SAME' : 'DIFFERENT';
+}
+
 // OD-177 answer states for a document's printed cover CIN. Refused whole only when (4) another
 // IPO row of a DIFFERENT company holds that CIN and opens within 30 days of this IPO. Every other
 // state is READ: own CIN (1), no or malformed CIN (2), CIN held by no row (3), same company or
-// more than 30 days apart or an open date unknown (5). The CIN lookup failing (6) is the caller's
+// more than 30 days apart or an open date unknown (5). "Same company" is judged by judgeSameCompany. The CIN lookup failing (6) is the caller's
 // retry, not a result here. The Kanohar case: a Glass Wall advert printed Glass Wall's CIN.
 export function checkDocumentCover(targetIpoId: string, coverCin: string | null | undefined, ipos: IpoIdentity[]): DocumentCoverCheck {
   const cin = normaliseCin(coverCin);
-  const target = ipos.find((ipo) => ipo.id === targetIpoId);
+  const target = targetIpoId ? ipos.find((ipo) => ipo.id === targetIpoId) : undefined;
   // A document aimed at an IPO that is not in the list cannot be checked: refuse, never read it blind.
   if (!target) return { kind: 'REFUSED', reason: 'TARGET_IPO_MISSING', otherIpoIds: [] };
   if (!cin) return { kind: 'READ' };
@@ -168,7 +195,7 @@ export function checkDocumentCover(targetIpoId: string, coverCin: string | null 
   if (holders.some((ipo) => ipo.id === targetIpoId)) return { kind: 'READ' };
   const others = holders.filter(
     (ipo) =>
-      normaliseName(ipo.name) !== normaliseName(target.name) &&
+      judgeSameCompany(target, ipo) === 'DIFFERENT' &&
       !!ipo.openDate && !!target.openDate &&
       daysApart(ipo.openDate, target.openDate) <= COVER_WINDOW_DAYS,
   );
