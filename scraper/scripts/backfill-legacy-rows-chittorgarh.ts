@@ -14,7 +14,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { and, eq, lte } from 'drizzle-orm';
 import { LEGACY_FIELDS, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
-import { readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
+import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
 import { openRepairDb } from './lib/repair-tool.js';
 import logger from '../src/utils/logger.js';
 
@@ -25,8 +25,17 @@ export function istDateMinusDays(now: Date, days: number): string {
   return new Date(now.getTime() + 330 * 60_000 - days * 86_400_000).toISOString().slice(0, 10);
 }
 
-async function discover(): Promise<Map<string, string>> {
-  const map = new Map<string, string>();
+export interface PageCandidate { link: string; openDate: string | null }
+
+// D12: name plus open date. No match, or more than one match, holds the IPO (no page, no guess).
+export function pickPage(candidates: PageCandidate[] | undefined, openDate: string | null): string | null {
+  if (!candidates || !openDate) return null;
+  const hits = candidates.filter((c) => c.openDate === openDate);
+  return hits.length === 1 ? hits[0].link : null;
+}
+
+async function discover(): Promise<Map<string, PageCandidate[]>> {
+  const map = new Map<string, PageCandidate[]>();
   for (const fy of FISCAL_YEARS) {
     try {
       const r = await fetch(`https://webnodejs.chittorgarh.com/cloud/report/data-read/118/1/10/${fy.year}/${fy.range}/0/all/0?search=&v=15-11`, { headers: UA, signal: AbortSignal.timeout(30000) });
@@ -34,7 +43,8 @@ async function discover(): Promise<Map<string, string>> {
       for (const row of rows) {
         const key = normalizeCompanyNameForMatching(String(row.Company ?? ''));
         const slug = row['~urlrewrite_folder_name'], id = row['~id'];
-        if (key && slug && id != null && !map.has(key)) map.set(key, `https://www.chittorgarh.com/ipo/${slug}/${id}/`);
+        const open = typeof row['~Issue_Open_Date'] === 'string' ? row['~Issue_Open_Date'].slice(0, 10) : null;
+        if (key && slug && id != null) map.set(key, [...(map.get(key) ?? []), { link: `https://www.chittorgarh.com/ipo/${slug}/${id}/`, openDate: open }]);
       }
     } catch (err) {
       logger.warn({ fy: fy.range, error: err instanceof Error ? err.message : String(err) }, 'report 118 fetch failed (continuing)');
@@ -48,6 +58,7 @@ async function main() {
   const APPLY = process.argv.includes('--apply');
   const li = process.argv.indexOf('--limit');
   const LIMIT = li >= 0 ? parseInt(process.argv[li + 1], 10) : Infinity;
+  if (Number.isNaN(LIMIT)) throw new Error('--limit needs a number');
   const oi = process.argv.indexOf('--out');
   const OUT = oi >= 0 ? process.argv[oi + 1] : 'legacy-rows-report.json';
   await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: 'backfill-legacy-rows-chittorgarh' });
@@ -64,13 +75,18 @@ async function main() {
   for (const ipo of old) {
     if (done >= LIMIT) break;
     done++;
-    const pageLink = pages.get(normalizeCompanyNameForMatching(ipo.companyName)) ?? null;
+    const openDate = ipo.openDate ? new Date(ipo.openDate).toISOString().slice(0, 10) : null;
+    const pageLink = pickPage(pages.get(normalizeCompanyNameForMatching(ipo.companyName)), openDate);
     let cells = null;
     if (pageLink) {
       try {
         const r = await fetch(pageLink, { headers: UA, signal: AbortSignal.timeout(20000) });
-        cells = r.ok ? readChittorgarhCells(await r.text(), pageLink) : null;
-      } catch { cells = null; }
+        cells = r.ok ? readChittorgarhCells(await r.text(), pageLink) : failedCells(`HTTP_${r.status}`);
+      } catch (err) {
+        const cause = err instanceof Error ? err.message : String(err);
+        logger.warn({ ipo: ipo.companyName, pageLink, cause }, 'chittorgarh page fetch failed');
+        cells = failedCells('FETCH_FAILED');
+      }
       await new Promise((r) => setTimeout(r, 700 + Math.random() * 600));
     } else noPage++;
     const plan = planLegacyRows({

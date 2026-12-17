@@ -45,7 +45,13 @@ export function readChittorgarhCells(html: string, pageLink: string): Partial<Re
     const stated = candidateQuotes(text, LABELS[f])
       .map((quote): FieldCell => ({ status: 'STATED', value, quote, pageLink }))
       .find((c) => checkFieldCell(f, c) === null);
-    cells[f] = stated ?? { status: 'NOT_FOUND', value: null };
+    // A value the extractor found but the page text does not back with a quote is a failed read (D36 rule 5), not silence.
+    cells[f] = stated ?? { status: 'FAILED', value: null, errorCode: 'VALUE_NOT_IN_QUOTE' };
   }
   return cells;
+}
+
+// A page that could not be fetched or read: every field FAILED with the cause, never "states nothing" (D25).
+export function failedCells(errorCode: string): Partial<Record<LegacyField, FieldCell>> {
+  return Object.fromEntries((Object.keys(LABELS) as LegacyField[]).map((f) => [f, { status: 'FAILED', value: null, errorCode } as FieldCell]));
 }
