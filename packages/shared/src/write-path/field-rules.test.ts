@@ -151,3 +151,20 @@ describe('W1 follow-ups: trailing zeros and date quotes', () => {
     expect(checkFieldCell('close_date', cell('Issue closes on 18 Dec 2026'))?.code).toBe('VALUE_NOT_IN_QUOTE');
   });
 });
+
+describe('W3b: month words', () => {
+  it.each([['decided 17, 2026'], ['17 decided 2026'], ['marked 5, 2026'], ['5 junior 2026'], ['17 Decx 2026']])('does not read a month in %s', (t) => {
+    expect(parseIstDate(t)).toMatchObject({ ok: false });
+    expect(quoteContainsValue('2026-12-17', t)).toBe(false);
+  });
+  it.each([['17 Sept 2026', '2026-09-17'], ['17 sep. 2026', '2026-09-17'], ['June 5, 2026', '2026-06-05'], ['5 Jul 2026', '2026-07-05'], ['17 DECEMBER 2026', '2026-12-17']])(
+    'still reads %s',
+    (t, iso) => {
+      expect(parseIstDate(t)).toEqual({ ok: true, iso });
+    },
+  );
+  it('keeps trailing-zero numbers matching and cut-offs rejected', () => {
+    expect(quoteContainsValue(42.5, 'Rs 42.50')).toBe(true);
+    expect(quoteContainsValue(100, 'Rs 1,000')).toBe(false);
+  });
+});
