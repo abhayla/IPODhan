@@ -82,4 +82,18 @@ describe('compareWithWinner (W6b shadow)', () => {
     shadowGate({ door: 'inner.door', source: 'DRHP', fields: { lotSize: 50 }, winnerCompare: input, skipWinnerCompare: true });
     expect(getWinnerCompareCounters()['inner.door|DRHP']).toBeUndefined();
   });
+
+  it('W6e: each reason for a missing stored row is its own skip; no reason stays NO_STORED', () => {
+    for (const reason of ['TXN_BOUND', 'NEW_IPO', 'READ_FAILED'] as const) {
+      expect(compareWithWinner({ lotSize: 50 }, 'NSE', winnerCompareFromRow(null, reason))).toEqual({ skipped: reason });
+    }
+    expect(compareWithWinner({ lotSize: 50 }, 'NSE', winnerCompareFromRow(null))).toEqual({ skipped: 'NO_STORED' });
+    expect(winnerCompareFromRow(stored, 'NEW_IPO').skipReason).toBeUndefined();
+  });
+
+  it('W6e: shadowGate counts a NEW_IPO insert separately from other skips', () => {
+    shadowGate({ door: 'test.new', source: 'NSE', fields: { lotSize: 50 }, winnerCompare: winnerCompareFromRow(null, 'NEW_IPO') });
+    shadowGate({ door: 'test.new', source: 'NSE', fields: { lotSize: 50 }, winnerCompare: winnerCompareFromRow(undefined) });
+    expect(getWinnerCompareCounters()['test.new|NSE'].skipped).toEqual({ NEW_IPO: 1, NO_STORED: 1 });
+  });
 });

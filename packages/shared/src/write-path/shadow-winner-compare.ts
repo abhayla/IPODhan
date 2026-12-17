@@ -22,7 +22,12 @@ export interface WinnerCompareInput {
   /** Listing exchange; stands in for the designated exchange until that is known (D27). */
   venue?: 'NSE' | 'BSE' | null;
   bookBuilt?: boolean;
+  /** Why `stored` is null, when the caller knows; counted as its own skip reason. Absent = NO_STORED. */
+  skipReason?: StoredSkipReason;
 }
+
+/** Why no stored row was available to compare against (each is its own counter, so a rate can be read). */
+export type StoredSkipReason = 'TXN_BOUND' | 'NEW_IPO' | 'READ_FAILED';
 
 export type CompareOutcome =
   | 'AGREE_STORED' // engine winner equals the stored value
@@ -37,7 +42,7 @@ export interface CompareLine {
   outcome: CompareOutcome;
 }
 
-export type CompareSkip = 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS' | 'ENGINE_ERROR';
+export type CompareSkip = StoredSkipReason | 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS' | 'ENGINE_ERROR';
 
 // The engine answers in the field-rules draft names; the database columns use the alias on the left.
 const ALIASES: Record<string, string> = {
@@ -81,7 +86,7 @@ export function compareWithWinner(
   now: Date = new Date(),
 ): { lines: CompareLine[] } | { skipped: CompareSkip } {
   try {
-    if (!input.stored) return { skipped: 'NO_STORED' };
+    if (!input.stored) return { skipped: input.skipReason ?? 'NO_STORED' };
     const choice = chooseRuleSet({ board: input.segment ?? null, venue: input.venue ?? null });
     if (!choice.ok) return { skipped: 'RULE_SET_UNKNOWN' };
 
@@ -185,11 +190,12 @@ export function flushWinnerCompareCounters(): void {
 
 /**
  * Builds the compare input from a stored `ipos` row. Venue is set only when exactly one exchange lists it.
- * A missing row (empty or failed read) still returns an input, so the compare is counted as a NO_STORED skip
- * instead of vanishing from the counters (W3).
+ * A missing row still returns an input, so the compare is counted as a skip instead of vanishing from the
+ * counters (W3). `skipReason` says why there is no row (W6e): a write bound to a caller transaction
+ * (TXN_BOUND), an insert of a new IPO (NEW_IPO) or a failed read (READ_FAILED); without it the skip is NO_STORED.
  */
-export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined): WinnerCompareInput {
-  if (!row) return { stored: null };
+export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined, skipReason?: StoredSkipReason): WinnerCompareInput {
+  if (!row) return skipReason ? { stored: null, skipReason } : { stored: null };
   const segment = row.segment === 'MAINBOARD' || row.segment === 'SME' ? row.segment : null;
   const exchanges = Array.isArray(row.listingExchanges) ? row.listingExchanges.filter((x) => x === 'NSE' || x === 'BSE') : [];
   const venue = exchanges.length === 1 ? (exchanges[0] as 'NSE' | 'BSE') : null;

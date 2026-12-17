@@ -41,10 +41,18 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
     expect(db.transaction).toHaveBeenCalled();
   });
 
-  it('W2: a transaction-bound repository neither reads nor counts (no read inside the caller transaction)', async () => {
+  it('W6e: a transaction-bound repository does not read, and counts a TXN_BOUND skip', async () => {
     const { repo, db } = makeRepo(async () => [stored], { rollback: vi.fn() });
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
     expect(db.select).not.toHaveBeenCalled();
+    const c = getWinnerCompareCounters()['ipo-repository.update|update()'];
+    expect(c.compares).toBe(1);
+    expect(c.skipped).toEqual({ TXN_BOUND: 1 });
+  });
+
+  it('W6e: skipWinnerCompare wins over a transaction-bound repository (no count at all)', async () => {
+    const { repo } = makeRepo(async () => [stored], { rollback: vi.fn() });
+    await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never, { skipWinnerCompare: true }).catch(() => undefined);
     expect(getWinnerCompareCounters()['ipo-repository.update|update()']).toBeUndefined();
   });
 
@@ -56,9 +64,9 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
     expect(c.skipped).toEqual({ NO_STORED: 1 });
   });
 
-  it('W3: a failed stored-row read is counted as a NO_STORED skip too', async () => {
+  it('W6e: a failed stored-row read is counted as a READ_FAILED skip', async () => {
     const { repo } = makeRepo(async () => { throw new Error('boom'); });
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
-    expect(getWinnerCompareCounters()['ipo-repository.update|update()'].skipped).toEqual({ NO_STORED: 1 });
+    expect(getWinnerCompareCounters()['ipo-repository.update|update()'].skipped).toEqual({ READ_FAILED: 1 });
   });
 });
