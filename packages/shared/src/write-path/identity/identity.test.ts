@@ -100,8 +100,42 @@ describe('checkDocumentCover (OD-177 answer states, Kanohar case)', () => {
     const far = { ...glass, openDate: '2026-12-01' };
     expect(checkDocumentCover('k', GLASS_CIN, [kanohar, far])).toEqual({ kind: 'READ' });
     expect(checkDocumentCover('k', GLASS_CIN, [kanohar, { ...glass, openDate: null }])).toEqual({ kind: 'READ' });
-    const twin = { ...glass, name: 'Kanohar Electricals Pvt Ltd' };
+    const twin = { ...glass, name: 'Kanohar Electricals Pvt Ltd', cin: null };
     expect(checkDocumentCover('k', GLASS_CIN, [kanohar, twin])).toEqual({ kind: 'READ' });
+  });
+});
+
+describe('checkDocumentCover same-company judgement beyond the folded name (D12: CIN > symbol > name)', () => {
+  const refused = { kind: 'REFUSED', reason: 'CIN_BELONGS_TO_OTHER_IPO', otherIpoIds: ['g'] };
+  it('refuses when two rows fold to the same name but carry different CINs', () => {
+    const sameName = { ...glass, name: 'Kanohar Electricals Pvt Ltd' };
+    expect(checkDocumentCover('k', GLASS_CIN, [kanohar, sameName])).toEqual(refused);
+  });
+  it('reads when the target has no CIN yet and a shared NSE symbol shows the same company', () => {
+    const target = { ...kanohar, cin: null };
+    const holder = { ...glass, name: 'Kanohar Electricals Industries Ltd', nseSymbol: 'KANOHAR' };
+    expect(checkDocumentCover('k', GLASS_CIN, [target, holder])).toEqual({ kind: 'READ' });
+  });
+  it('refuses when both carry the same exchange code type with different values, even with equal names', () => {
+    const target = { ...kanohar, cin: null };
+    const holder = { ...glass, name: kanohar.name, nseSymbol: 'OTHERCO' };
+    expect(checkDocumentCover('k', GLASS_CIN, [target, holder])).toEqual(refused);
+  });
+  it('holds (refuses) when both names fold to nothing and no other identity signal exists', () => {
+    const target = { ...kanohar, cin: null, name: 'The Limited' };
+    const holder = { ...glass, name: 'Ltd' };
+    expect(checkDocumentCover('k', GLASS_CIN, [target, holder])).toEqual(refused);
+  });
+  it('still reads a same-name, same-window duplicate row when no CIN or code contradicts', () => {
+    const target = { ...kanohar, cin: null };
+    const dup = { ...glass, name: 'Kanohar Electricals Pvt Ltd' };
+    expect(checkDocumentCover('k', GLASS_CIN, [target, dup])).toEqual({ kind: 'READ' });
+  });
+  it('fails loudly on an empty target id', () => {
+    expect(checkDocumentCover('', GLASS_CIN, ipos)).toMatchObject({ kind: 'REFUSED', reason: 'TARGET_IPO_MISSING' });
+  });
+  it('refuses a missing target even when the document has no CIN', () => {
+    expect(checkDocumentCover('missing', null, ipos)).toMatchObject({ reason: 'TARGET_IPO_MISSING' });
   });
 });
 
