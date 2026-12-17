@@ -129,14 +129,18 @@ export function matchIpo(claim: IdentityClaim, ipos: IpoIdentity[]): MatchResult
   }
   rungs.push(['SOURCE_KEY', bySourceKey(ipos, claim)], ['SYMBOL', bySymbol(ipos, claim)], ['NAME_OPEN_DATE', byName(ipos, claim)]);
 
+  // A rung whose rows all fail the offering re-check does not end the ladder (W6): later rungs are
+  // still read (OD-70: a CIN held only by an old buyback row must not hide the new IPO row found by
+  // name). Failed rows count as NO_MATCH when nothing passes.
   const passing: Array<[MatchStep, string[]]> = [];
+  const failedIds: string[] = [];
   for (const [step, found] of rungs) {
     if (found.length === 0) continue;
     const ids = found.filter((ipo) => bindsToOffering(claim, ipo)).map((ipo) => ipo.id);
-    if (ids.length === 0) return hold('RECHECK_FAILED', found.map((ipo) => ipo.id));
-    passing.push([step, ids]);
+    if (ids.length === 0) failedIds.push(...found.map((ipo) => ipo.id));
+    else passing.push([step, ids]);
   }
-  if (passing.length === 0) return hold('NO_MATCH');
+  if (passing.length === 0) return hold('NO_MATCH', [...new Set(failedIds)]);
   const [step, ids] = passing[0];
   if (ids.length > 1) return hold('AMBIGUOUS', ids);
   // Every identifier the claim carries must agree; a CIN naming IPO A with a symbol naming IPO B
@@ -148,7 +152,8 @@ export function matchIpo(claim: IdentityClaim, ipos: IpoIdentity[]): MatchResult
 
 export type DocumentCoverCheck =
   | { kind: 'READ' }
-  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] };
+  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] }
+  | { kind: 'REFUSED'; reason: 'TARGET_IPO_MISSING'; otherIpoIds: [] };
 
 const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 
@@ -160,7 +165,9 @@ const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 export function checkDocumentCover(targetIpoId: string, coverCin: string | null | undefined, ipos: IpoIdentity[]): DocumentCoverCheck {
   const cin = normaliseCin(coverCin);
   const target = ipos.find((ipo) => ipo.id === targetIpoId);
-  if (!cin || !target) return { kind: 'READ' };
+  // A document aimed at an IPO that is not in the list cannot be checked: refuse, never read it blind.
+  if (!target) return { kind: 'REFUSED', reason: 'TARGET_IPO_MISSING', otherIpoIds: [] };
+  if (!cin) return { kind: 'READ' };
   const holders = byCin(ipos, cin);
   if (holders.some((ipo) => ipo.id === targetIpoId)) return { kind: 'READ' };
   const others = holders.filter(

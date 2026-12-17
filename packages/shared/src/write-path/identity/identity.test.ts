@@ -49,7 +49,13 @@ describe('matchIpo (D12, OD-89 order)', () => {
   it('OD-70: a new IPO claim does not bind by CIN to the same company\'s 2025 buyback row', () => {
     const buyback = mk({ id: 'bb', name: 'Acme Ltd', cin: KANOHAR_CIN, offeringType: 'BUYBACK', openDate: '2025-03-10' });
     const claim = { cin: KANOHAR_CIN, name: 'Acme', offeringType: 'IPO', openDate: '2026-12-20' };
-    expect(matchIpo(claim, [buyback])).toEqual({ kind: 'HOLD', reason: 'RECHECK_FAILED', candidates: ['bb'] });
+    expect(matchIpo(claim, [buyback])).toEqual({ kind: 'HOLD', reason: 'NO_MATCH', candidates: ['bb'] });
+  });
+  it('continues the ladder past a rung that fails the re-check', () => {
+    const buyback = mk({ id: 'bb', name: 'Other Co', cin: KANOHAR_CIN, offeringType: 'BUYBACK', openDate: '2025-03-10' });
+    const fresh = mk({ id: 'fresh', name: 'Acme Ltd', openDate: '2026-12-20' });
+    const claim = { cin: KANOHAR_CIN, name: 'Acme', offeringType: 'IPO', openDate: '2026-12-20' };
+    expect(matchIpo(claim, [buyback, fresh])).toEqual({ kind: 'MATCHED', ipoId: 'fresh', by: 'NAME_OPEN_DATE' });
   });
   it('picks the right offering when one CIN has an earlier issue and the new IPO', () => {
     const old = mk({ id: 'old', name: 'Acme Ltd', cin: KANOHAR_CIN, openDate: '2024-01-10' });
@@ -73,6 +79,12 @@ describe('bindsToOffering (OD-35, OD-68, OD-85)', () => {
   });
   it('normaliseName drops company-form words and punctuation only', () => {
     expect(normaliseName('The Foo & Bar Pvt. Ltd.')).toBe('foo and bar');
+  });
+});
+
+describe('checkDocumentCover missing target', () => {
+  it('refuses a document whose target IPO is not in the list', () => {
+    expect(checkDocumentCover('missing', GLASS_CIN, ipos)).toEqual({ kind: 'REFUSED', reason: 'TARGET_IPO_MISSING', otherIpoIds: [] });
   });
 });
 

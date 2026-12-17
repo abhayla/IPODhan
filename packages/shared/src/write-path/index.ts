@@ -8,3 +8,4 @@ export * from './admin-claim';
 export * from './identity';
 export * from './write-gate';
 export * from './rank-rules';
+export * from './winner';
