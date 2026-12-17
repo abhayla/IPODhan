@@ -1872,6 +1872,24 @@ export const writePathRuleChanges = pgTable(
   })
 );
 
+// D6/D31/W5b: the rank rules, one row per rule set and field group, same table on prod and staging (D3).
+// `tiers` is the ordered list of tiers, best first; each tier is a list of source types of equal rank.
+// Rows are seeded by the migration; an admin edit (W10c) updates a row and writes write_path_rule_changes.
+export const writePathRankRules = pgTable(
+  'write_path_rank_rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ruleSet: varchar('rule_set', { length: 20 }).notNull(),
+    fieldGroup: varchar('field_group', { length: 40 }).notNull(),
+    tiers: jsonb('tiers').notNull(),
+    updatedBy: varchar('updated_by', { length: 100 }).notNull().default('seed'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueRuleSetGroup: unique('unique_write_path_rank_rule').on(table.ruleSet, table.fieldGroup),
+  })
+);
+
 // D37: regulatory limits as dated rows, never in code. `verified` = read from primary text (SEBI
 // ICDR, SEBI circular); only verified rows may REJECT a value, unverified rows only FLAG.
 // A limit that changes gets a NEW row with a later effective_from; the old row gets an effective_to.
