@@ -16,7 +16,8 @@
 import { db } from '@/lib/db/index';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { eq } from 'drizzle-orm';
-import { directWriteAllowed, fileAdminClaim, type AdminClaimField } from '@ipodhan/shared/write-path';
+import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
+import { buildManualEntryClaims } from '@/lib/scripts-support/manual-entry-claims';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -92,17 +93,10 @@ async function updateIPOData(entry: ManualEntry): Promise<UpdateResult> {
         .where(eq(ipos.id, entry.ipoId));
     }
 
-    const reason = `Entered by hand by the operator${entry.notes ? `: ${entry.notes}` : ' (no note given)'}`;
-    const claimFields: Record<string, AdminClaimField> = {};
-    if (entry.lotSize !== undefined) claimFields.lot_size = { value: entry.lotSize, reason };
-    if (entry.priceRangeMin !== undefined) claimFields.price_min = { value: entry.priceRangeMin, reason };
-    if (entry.priceRangeMax !== undefined) claimFields.price_max = { value: entry.priceRangeMax, reason };
-    const claim = await fileAdminClaim(
-      db,
-      { ipoId: entry.ipoId, toolName: 'manual-data-entry-helper', now: new Date(), fields: claimFields },
-      { dryRun: false }
-    );
-    if (claim.issues || claim.error) console.warn('ADMIN claim refused:', claim.issues ?? claim.error);
+    for (const input of buildManualEntryClaims(entry.ipoId, entry, new Date())) {
+      const claim = await fileAdminClaim(db, input, { dryRun: false });
+      if (claim.issues || claim.error) console.warn('ADMIN claim refused:', claim.issues ?? claim.error);
+    }
 
     console.log(`✅ Updated ${entry.companyName} (${fieldsUpdated.join(', ')})`);
 
