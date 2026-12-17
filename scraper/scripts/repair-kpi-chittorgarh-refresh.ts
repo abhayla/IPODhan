@@ -139,7 +139,7 @@ async function main(): Promise<number> {
       const data = Object.fromEntries(offered.map((d) => [d.field, d.page]));
       const r = await orchestrator.consolidatedUpsertChildRows(row.id, 'financial_data', [{ rowKey: '', data }], 'CHITTORGARH' as never, undefined, undefined, { writeRow: true });
       const out = r.rows[0];
-      if (!out || out.skipped || !out.rowWrite?.written) throw new Error(`not written: ${out?.skipReason ?? out?.rowWrite?.reason ?? 'no row returned'}`);
+      if (!out || out.skipped || !out.rowWrite?.written) throw new Error(`not written: ${out?.skipReason ?? (out?.rowWrite && 'reason' in out.rowWrite ? out.rowWrite.reason : undefined) ?? 'no row returned'}`);
       for (const d of offered) {
         const final = num(out.consolidatedData?.[d.field]);
         if (final === d.page) changes.push({ table: 'financial_data', rowKey: row.id, field: COLUMN[d.field], before: d.stored, after: d.page });
