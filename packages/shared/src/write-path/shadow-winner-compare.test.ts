@@ -25,6 +25,18 @@ describe('compareWithWinner (W6b shadow)', () => {
     ]));
   });
 
+  it('price band with a stored band is compared by canonical name (B1)', () => {
+    const row = winnerCompareFromRow({ ...stored, priceRangeMin: 85, priceRangeMax: 95 })!;
+    const same = compareWithWinner({ priceRangeMin: 85, priceRangeMax: 95 }, 'NSE', row, NOW);
+    expect('lines' in same && same.lines).toEqual(expect.arrayContaining([{ field: 'price_min', outcome: 'AGREE_STORED' }, { field: 'price_max', outcome: 'AGREE_STORED' }]));
+    const diff = compareWithWinner({ priceRangeMin: 80, priceRangeMax: 90 }, 'NSE', row, NOW);
+    expect('lines' in diff && diff.lines).toEqual(expect.arrayContaining([{ field: 'price_min', outcome: 'REPLACES_STORED' }]));
+  });
+
+  it('an engine exception is reported as ENGINE_ERROR, not as no fields (W3)', () => {
+    expect(compareWithWinner({ lotSize: 50 }, 'NSE', { ...input, stored: new Proxy({}, { get() { throw new Error('x'); } }) })).toEqual({ skipped: 'ENGINE_ERROR' });
+  });
+
   it('a source ranked below LEGACY-or-unranked cannot replace the stored value', () => {
     const out = compareWithWinner({ lotSize: 50 }, 'BSE', { ...input, venue: 'NSE', segment: 'SME' }, NOW);
     // NSE SME: BSE is not a ranked source (D22), so it makes no usable claim.

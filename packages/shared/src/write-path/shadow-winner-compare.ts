@@ -37,9 +37,19 @@ export interface CompareLine {
   outcome: CompareOutcome;
 }
 
-export type CompareSkip = 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS';
+export type CompareSkip = 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS' | 'ENGINE_ERROR';
 
-const toSnake = (name: string): string => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+// The engine answers in the field-rules draft names; the database columns use the alias on the left.
+const ALIASES: Record<string, string> = {
+  price_range_min: 'price_min',
+  price_range_max: 'price_max',
+  initiation_of_refunds_date: 'refund_date',
+  credit_of_shares_date: 'credit_date',
+};
+const toSnake = (name: string): string => {
+  const snake = name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+  return ALIASES[snake] ?? snake;
+};
 
 function sourceTypeOf(source: string | null | undefined): SourceType {
   const upper = String(source ?? '').trim().toUpperCase();
@@ -116,7 +126,7 @@ export function compareWithWinner(
     }
     return { lines };
   } catch {
-    return { skipped: 'NO_COMPARABLE_FIELDS' };
+    return { skipped: 'ENGINE_ERROR' };
   }
 }
 
