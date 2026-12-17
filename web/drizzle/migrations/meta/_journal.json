@@ -554,6 +554,13 @@
       "when": 1797175077332,
       "tag": "20261213151757_reassert_idx_ipos_slug",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797533700000,
+      "tag": "20261217185500_write_path_tables",
+      "breakpoints": true
     }
   ]
 }
