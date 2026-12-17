@@ -16,6 +16,8 @@
 import { db } from '@/lib/db/index';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { eq } from 'drizzle-orm';
+import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
+import { buildManualEntryClaims } from '@/lib/scripts-support/manual-entry-claims';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -83,10 +85,18 @@ async function updateIPOData(entry: ManualEntry): Promise<UpdateResult> {
       };
     }
 
-    await db
-      .update(ipos)
-      .set(updates)
-      .where(eq(ipos.id, entry.ipoId));
+    // W8: direct write first, so a claim failure never stops it; ADMIN_CLAIM_ONLY=1 skips it.
+    if (directWriteAllowed()) {
+      await db
+        .update(ipos)
+        .set(updates)
+        .where(eq(ipos.id, entry.ipoId));
+    }
+
+    for (const input of buildManualEntryClaims(entry.ipoId, entry, new Date())) {
+      const claim = await fileAdminClaim(db, input, { dryRun: false });
+      if (claim.issues || claim.error) console.warn('ADMIN claim refused:', claim.issues ?? claim.error);
+    }
 
     console.log(`✅ Updated ${entry.companyName} (${fieldsUpdated.join(', ')})`);
 
