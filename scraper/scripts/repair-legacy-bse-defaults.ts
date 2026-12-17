@@ -15,7 +15,7 @@
  * `--expect-db <name>` is mandatory with `--apply`; `openRepairDb` refuses a prod apply without `--allow-prod`.
  * Exit codes: 0 done or dry run complete; 1 a write failed or rows remain; 2 usage or guard refusal.
  */
-import { db } from '@ipodhan/shared';
+import { db, IPORepository } from '@ipodhan/shared';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import {
@@ -42,7 +42,6 @@ type TxDb = { transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> };
 /** Stop-and-ask limit (coordinator, 17 Dec 2026): a bigger share than this is read by a person before any apply. */
 export const MAX_SHARE_PCT = 5;
 const SAMPLE_SIZE = 10;
-const COLUMN: Record<LegacyField, string> = { lotSize: 'lot_size', segment: 'segment', issueSize: 'issue_size' };
 const PLAN_FIELD: Record<LegacyField, string> = { lotSize: 'lot_size', segment: 'segment', issueSize: 'issue_size' };
 
 export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number; total: number; plans: LegacyPlan[] }> {
@@ -93,18 +92,11 @@ export async function blankLegacyDefaults(database: TxDb, r: LegacyPlan): Promis
       SELECT 1 FROM field_sources WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipos' AND row_key = ''
          AND field_name IN ('lotSize', 'segment', 'issueSize') AND source = 'ADMIN'`);
     if ((admin.rows as unknown[]).length > 0) return 'HELD';
-    const set: string[] = [];
-    if (r.fields.includes('lotSize')) set.push(`${COLUMN.lotSize} = NULL`);
-    if (r.fields.includes('segment')) set.push(`${COLUMN.segment} = NULL`);
-    if (r.fields.includes('issueSize')) set.push(`${COLUMN.issueSize} = NULL`);
-    const upd = await tx.execute(sql`
-      UPDATE ipos SET ${sql.raw(set.join(', '))}, updated_at = now()
-       WHERE id = ${r.ipoId}::uuid
-         AND lot_size IS NOT DISTINCT FROM ${r.lotSize}::int
-         AND segment::text IS NOT DISTINCT FROM ${r.segment}
-         AND issue_size::text IS NOT DISTINCT FROM ${r.issueSize}
-       RETURNING id`);
-    if ((upd.rows as unknown[]).length === 0) return 'CHANGED';
+    const cur = (await tx.execute(sql`
+      SELECT lot_size AS "lotSize", segment::text AS segment, issue_size::text AS "issueSize" FROM ipos WHERE id = ${r.ipoId}::uuid FOR UPDATE`)).rows as Array<{ lotSize: number | null; segment: string | null; issueSize: string | null }>;
+    if (cur.length === 0 || cur[0].lotSize !== r.lotSize || cur[0].segment !== r.segment || cur[0].issueSize !== r.issueSize) return 'CHANGED';
+    const { dropped } = await new IPORepository(tx as never, getRedisClient() as never).applyBlankedOfferFacts(r.ipoId, r.fields);
+    if (dropped.length > 0) throw new Error(`${r.slug}: ${dropped.join(', ')} held by an admin; nothing written`);
     const names = r.fields.filter((f) => f !== 'segment');
     if (names.length > 0) {
       await tx.execute(sql`

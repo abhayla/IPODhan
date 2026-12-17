@@ -1897,6 +1897,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /**
+   * Repair-tool entry point (row E-legacy-bse-defaults): write NULL into the named offer-fact columns only (lot size,
+   * segment, issue size) that the retired BSE default path stored. Same write-ratchet rationale as `applyFaceValue`:
+   * the write lives in this already-baselined file and honours admin protection, never a raw `UPDATE ipos` in a script.
+   */
+  async applyBlankedOfferFacts(
+    id: string,
+    fields: ReadonlyArray<'lotSize' | 'segment' | 'issueSize'>
+  ): Promise<{ ipo: IPO; dropped: string[] }> {
+    const patch: Record<string, null> = {};
+    for (const f of fields) patch[f] = null;
+    return this.updateReportingHolds(id, patch as Partial<IPOInsert>);
+  }
+
+  /**
    * Repair-tool entry point (#1051, name-pollution cleanup): write ONLY `companyName`, through
    * `update()`, which stores the sanitized form. Same write-ratchet rationale as `applyFaceValue`:
    * the write lives in this already-baselined file, never re-typed as a direct `db.update(ipos)`
