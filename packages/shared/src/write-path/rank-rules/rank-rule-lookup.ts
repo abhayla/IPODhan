@@ -2,14 +2,15 @@ import type { SourceType } from '../source-row';
 import type { FieldGroup, RankRulesSnapshot, RuleSetKey } from './rank-rule-types';
 import { RULE_SET_KEYS } from './rank-rule-types';
 
-// D16: which linked group a field belongs to. Anything else is "other" (D29).
-const GROUP_FIELDS: Record<Exclude<FieldGroup, 'other'>, readonly string[]> = {
+// D16: which linked group a field belongs to. anchor_* fields rank the anchor report. Anything else is "other" (D29).
+const GROUP_FIELDS: Record<Exclude<FieldGroup, 'other' | 'anchor'>, readonly string[]> = {
   date: ['open_date', 'close_date', 'allotment_date', 'refund_date', 'listing_date'],
   price: ['price_band_min', 'price_band_max', 'lot_size', 'min_amount'],
   size: ['issue_size', 'fresh_issue', 'ofs'],
 };
 
 export function fieldGroupOf(field: string): FieldGroup {
+  if (field.startsWith('anchor_')) return 'anchor';
   for (const group of ['date', 'price', 'size'] as const) {
     if (GROUP_FIELDS[group].includes(field)) return group;
   }
@@ -18,12 +19,12 @@ export function fieldGroupOf(field: string): FieldGroup {
 
 export type RuleSetChoice =
   | { ok: true; key: RuleSetKey }
-  | { ok: false; reason: 'BOARD_UNKNOWN' | 'MAINBOARD_EXCHANGE_UNKNOWN' | 'SME_VENUE_UNKNOWN' };
+  | { ok: false; reason: 'BOARD_UNKNOWN' | 'MAINBOARD_EXCHANGE_UNKNOWN' };
 
 // D27: a mainboard IPO uses the designated stock exchange printed in its RHP; if that is not yet
 // known, the listing venue (D21) stands in. D21: unknown board leaves the fields Awaited. An SME
-// IPO uses its listing venue; with the venue unknown the caller must treat the fields as Awaited
-// until it is known (D21's "stricter SME set" is not decided in code yet, see the PR note).
+// IPO uses its listing venue; with the venue unknown it uses SME_ANY_VENUE (the stricter set, no
+// exchange source) and the caller recomputes once the venue is known (D21, coordinator ruling).
 export function chooseRuleSet(input: {
   board: 'MAINBOARD' | 'SME' | null;
   designatedExchange?: 'NSE' | 'BSE' | null;
@@ -35,7 +36,7 @@ export function chooseRuleSet(input: {
     if (!exchange) return { ok: false, reason: 'MAINBOARD_EXCHANGE_UNKNOWN' };
     return { ok: true, key: exchange === 'NSE' ? 'NSE_MAINBOARD' : 'BSE_MAINBOARD' };
   }
-  if (!input.venue) return { ok: false, reason: 'SME_VENUE_UNKNOWN' };
+  if (!input.venue) return { ok: true, key: 'SME_ANY_VENUE' };
   return { ok: true, key: input.venue === 'NSE' ? 'NSE_SME' : 'BSE_SME' };
 }
 
@@ -110,8 +111,11 @@ export function validateRankRules(snapshot: RankRulesSnapshot): string[] {
       if (flat.some((s) => s === 'ADMIN' || s === 'PROSPECTUS')) {
         problems.push(`${key}.${group}: ADMIN and PROSPECTUS are not tiers (D13, D30)`);
       }
-      if (key === 'NSE_SME' && flat.includes('BSE')) problems.push(`${key}.${group}: BSE is not a source (D22)`);
-      if (key === 'BSE_SME' && flat.includes('NSE')) problems.push(`${key}.${group}: NSE is not a source (D22)`);
+      const last = tiers[tiers.length - 1];
+      if (!last || last.length !== 1 || last[0] !== 'LEGACY') problems.push(`${key}.${group}: LEGACY must be the lowest tier`);
+      if (group !== 'anchor' && flat.includes('ANCHOR_REPORT')) problems.push(`${key}.${group}: ANCHOR_REPORT ranks only for anchor fields`);
+      if ((key === 'NSE_SME' || key === 'SME_ANY_VENUE') && flat.includes('BSE')) problems.push(`${key}.${group}: BSE is not a source (D22)`);
+      if ((key === 'BSE_SME' || key === 'SME_ANY_VENUE') && flat.includes('NSE')) problems.push(`${key}.${group}: NSE is not a source (D22)`);
     }
   }
   return problems;

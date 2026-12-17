@@ -7,7 +7,7 @@ import {
 describe('seed (D26, D28, D29)', () => {
   it('is structurally valid', () => expect(validateRankRules(S)).toEqual([]));
   it('loads through the loader interface', async () => expect(await seedRankRulesLoader.load()).toBe(S));
-  it('has the four rule sets', () => expect(Object.keys(S.ruleSets).sort()).toEqual(['BSE_MAINBOARD', 'BSE_SME', 'NSE_MAINBOARD', 'NSE_SME']));
+  it('has the four rule sets plus the SME unknown-venue set', () => expect(Object.keys(S.ruleSets).sort()).toEqual(['BSE_MAINBOARD', 'BSE_SME', 'NSE_MAINBOARD', 'NSE_SME', 'SME_ANY_VENUE']));
 });
 
 describe('field groups (D16)', () => {
@@ -30,6 +30,10 @@ describe.each<[RuleSetKey, string, string[]]>([
   ['BSE_MAINBOARD', 'registrar', ['BSE', 'NSE', 'CORRIGENDUM', 'RHP', 'DRHP', 'CHITTORGARH']],
   ['NSE_SME', 'lead_managers', ['NSE', 'ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
   ['BSE_SME', 'status', ['BSE', 'ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
+  ['SME_ANY_VENUE', 'open_date', ['RHP', 'CHITTORGARH']],
+  ['SME_ANY_VENUE', 'lot_size', ['ADVERT', 'RHP', 'CHITTORGARH']],
+  ['SME_ANY_VENUE', 'face_value', ['ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
+  ['NSE_MAINBOARD', 'anchor_amount', ['NSE', 'BSE', 'ANCHOR_REPORT', 'ADVERT', 'RHP', 'DRHP', 'CHITTORGARH']],
 ])('%s %s', (key, field, order) => {
   it('ranks best to worst as decided', () => {
     const ranks = order.map((s) => rankOf(S, key, field, s as never));
@@ -66,6 +70,26 @@ describe('rank details', () => {
   });
 });
 
+describe('coordinator rulings 17 Dec', () => {
+  it('addendum ranks with corrigendum in every group', () => {
+    expect(compareSources(S, 'NSE_MAINBOARD', 'lot_size', 'ADDENDUM', 'CORRIGENDUM')).toBe(0);
+    expect(compareSources(S, 'BSE_SME', 'open_date', 'ADDENDUM', 'RHP')).toBe(0);
+    expect(compareSources(S, 'NSE_MAINBOARD', 'face_value', 'ADDENDUM', 'RHP')).toBe(-1);
+  });
+  it('LEGACY is the lowest tier, beaten by any real source, ranked when alone', () => {
+    expect(compareSources(S, 'NSE_SME', 'face_value', 'CHITTORGARH', 'LEGACY')).toBe(-1);
+    expect(rankOf(S, 'NSE_SME', 'face_value', 'LEGACY')).toBe(rankTiers(S, 'NSE_SME', 'face_value').length - 1);
+  });
+  it('ANCHOR_REPORT ranks only for anchor fields', () => {
+    expect(rankOf(S, 'NSE_MAINBOARD', 'anchor_amount', 'ANCHOR_REPORT')).toBe(2);
+    expect(rankOf(S, 'NSE_MAINBOARD', 'lot_size', 'ANCHOR_REPORT')).toBeNull();
+  });
+  it('SME_ANY_VENUE has no exchange source', () => {
+    expect(rankOf(S, 'SME_ANY_VENUE', 'open_date', 'NSE')).toBeNull();
+    expect(rankOf(S, 'SME_ANY_VENUE', 'open_date', 'BSE')).toBeNull();
+  });
+});
+
 describe('D30 prospectus exception', () => {
   it('book-built size group puts the prospectus first', () => {
     expect(rankTiers(S, 'NSE_MAINBOARD', 'issue_size', { bookBuilt: true })[0]).toEqual(['PROSPECTUS']);
@@ -89,7 +113,7 @@ describe('choose the rule set (D21, D27)', () => {
   });
   it('SME follows the venue; the designated exchange is ignored', () => {
     expect(chooseRuleSet({ board: 'SME', venue: 'BSE', designatedExchange: 'NSE' })).toEqual({ ok: true, key: 'BSE_SME' });
-    expect(chooseRuleSet({ board: 'SME' })).toEqual({ ok: false, reason: 'SME_VENUE_UNKNOWN' });
+    expect(chooseRuleSet({ board: 'SME' })).toEqual({ ok: true, key: 'SME_ANY_VENUE' });
   });
   it('unknown board is unknown', () => {
     expect(chooseRuleSet({ board: null, venue: 'NSE' })).toEqual({ ok: false, reason: 'BOARD_UNKNOWN' });
@@ -115,10 +139,12 @@ describe('admin rule (D13)', () => {
 describe('validateRankRules', () => {
   it('catches a duplicate source, BSE in NSE SME, and a tier holding ADMIN', () => {
     const bad = structuredClone(S) as typeof S;
-    (bad.ruleSets.NSE_SME.groups as { date: unknown }).date = [['NSE'], ['BSE'], ['NSE'], ['ADMIN']];
+    (bad.ruleSets.NSE_SME.groups as { date: unknown }).date = [['NSE'], ['BSE'], ['NSE'], ['ADMIN'], ['ANCHOR_REPORT']];
     const p = validateRankRules(bad);
     expect(p.some((m) => m.includes('appears twice'))).toBe(true);
     expect(p.some((m) => m.includes('BSE is not a source'))).toBe(true);
     expect(p.some((m) => m.includes('ADMIN'))).toBe(true);
+    expect(p.some((m) => m.includes('LEGACY must be the lowest'))).toBe(true);
+    expect(p.some((m) => m.includes('ANCHOR_REPORT ranks only'))).toBe(true);
   });
 });
