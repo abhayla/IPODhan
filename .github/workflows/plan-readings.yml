@@ -1,7 +1,7 @@
 name: Plan readings (read-only)
 
 # READ-ONLY (SELECT inside BEGIN READ ONLY). Resolves the pull_plan_stuck_reclaim count and the ipos.sector fill rate
-# to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, STUCK_TOP_IPOS_NOT_GAP, SECTOR_PLAN,
+# to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, STUCK_TOP_IPOS_NOT_GAP, TICK_SIZE_PLAN, SECTOR_PLAN,
 # SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES lines. Slot is chosen by input; the database name is asserted.
 on:
   workflow_dispatch:
@@ -78,6 +78,13 @@ jobs:
               WHERE p.state = 'CHECK_FAILED' AND p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:' AND i.hidden_at IS NULL
                 AND (i.status::text IN ('UPCOMING','OPEN','CLOSED') OR (i.status::text = 'LISTED' AND i.listing_date >= current_date - 30))
               GROUP BY 1,2 ORDER BY gap_rows DESC LIMIT 40`],
+            ['TICK_SIZE_PLAN', `SELECT i.slug, i.status::text AS ipo_status, coalesce(p.state::text, 'NO_PLAN_ROW') AS plan_state, p.attempts, left(coalesce(p.cause, '-'), 140) AS cause, p.last_attempt_at,
+                (SELECT string_agg(k.key_value, ',') FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'NSE' AND k.key_type = 'NSE_ISSUE' AND k.state = 'ACTIVE') AS nse_keys
+              FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
+              LEFT JOIN ipo_field_plan p ON p.ipo_id = i.id AND p.table_name = 'ipo_details' AND p.field_name = 'tick_size'
+              WHERE i.segment::text = 'MAINBOARD' AND i.hidden_at IS NULL AND d.tick_size IS NULL
+                AND (i.status::text = 'OPEN' OR (i.status::text = 'CLOSED' AND i.close_date >= current_date - 30))
+              ORDER BY i.open_date DESC, i.slug LIMIT 40`],
             ['SECTOR_PLAN', `SELECT i.status::text AS ipo_status, coalesce(p.state::text, 'NO_PLAN_ROW') AS plan_state, (i.sector IS NOT NULL AND i.sector <> '') AS has_sector, count(*)::int AS ipos
               FROM ipos i LEFT JOIN ipo_field_plan p ON p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'sector'
               WHERE i.offering_type = 'IPO' GROUP BY 1,2,3 ORDER BY ipos DESC`],
