@@ -183,9 +183,13 @@ export function flushWinnerCompareCounters(): void {
   counters.clear();
 }
 
-/** Builds the compare input from a stored `ipos` row. Venue is set only when exactly one exchange lists it. */
-export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined): WinnerCompareInput | undefined {
-  if (!row) return undefined;
+/**
+ * Builds the compare input from a stored `ipos` row. Venue is set only when exactly one exchange lists it.
+ * A missing row (empty or failed read) still returns an input, so the compare is counted as a NO_STORED skip
+ * instead of vanishing from the counters (W3).
+ */
+export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined): WinnerCompareInput {
+  if (!row) return { stored: null };
   const segment = row.segment === 'MAINBOARD' || row.segment === 'SME' ? row.segment : null;
   const exchanges = Array.isArray(row.listingExchanges) ? row.listingExchanges.filter((x) => x === 'NSE' || x === 'BSE') : [];
   const venue = exchanges.length === 1 ? (exchanges[0] as 'NSE' | 'BSE') : null;
