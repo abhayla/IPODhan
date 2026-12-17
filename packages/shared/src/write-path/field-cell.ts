@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { quoteSupportsBoolean } from './boolean-quote';
 import { quoteContainsDate } from './date-parse';
 import type { WritePathIssue } from './error-codes';
 
@@ -41,10 +42,10 @@ function escapeRegExp(text: string): string {
 // D36 rules 3 and 6: the quote must contain the whole value, not a cut-off piece of it
 // ("178" or "5" are not in "1,785"; "100" is not in "1,000"). Dates are stored as ISO and
 // printed in many forms, so the quote must print the same calendar day in any accepted form.
-export function quoteContainsValue(value: unknown, quote: string): boolean {
-  if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote));
+export function quoteContainsValue(value: unknown, quote: string, field?: string): boolean {
+  if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote, field));
   if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
-  if (typeof value === 'boolean') return true;
+  if (typeof value === 'boolean') return quoteSupportsBoolean(field, value, quote);
   if (typeof value !== 'number' && typeof value !== 'string') return false;
   const needle = normalise(String(value));
   if (!needle) return false;
@@ -73,7 +74,7 @@ export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue |
   if (!cell.page && !cell.pageLink) {
     return issue('STATED_LOCATION_MISSING', `${field}: STATED needs a page number or page link`);
   }
-  if (!quoteContainsValue(cell.value, cell.quote)) {
+  if (!quoteContainsValue(cell.value, cell.quote, field)) {
     return issue('VALUE_NOT_IN_QUOTE', `${field}: value is not in its quote`);
   }
   return null;
