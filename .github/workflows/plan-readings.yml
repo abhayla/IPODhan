@@ -55,6 +55,7 @@ jobs:
           pg.types.setTypeParser(1114, (v) => new Date(v.replace(' ', 'T') + 'Z'));
           const stuckWhere = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours')`;
           const stuckCore = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL`;
+          const camelField = `x.field_name = (SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o) FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))`;
           const queries = [
             ['STUCK_TOTALS', `SELECT count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '14 hours'))::int AS older_14h,
                 count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours'))::int AS older_19h,
@@ -99,8 +100,8 @@ jobs:
             ['DOC_RANK1_BY_RECEIPT_CLASS', `WITH r AS (
                 SELECT p.id, p.ipo_id, p.state::text AS state, p.last_attempt_at,
                   (SELECT count(*) FROM documents d WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND d.extracted_at IS NOT NULL AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS fam_docs,
-                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND x.value IS NOT NULL AND x.value <> '' AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_with_value,
-                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND x.value IS NOT NULL AND x.value <> '' AND d.extracted_at > p.last_attempt_at AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_newer_than_attempt
+                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND ${camelField} AND x.value IS NOT NULL AND x.value <> '' AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_with_value,
+                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND ${camelField} AND x.value IS NOT NULL AND x.value <> '' AND d.extracted_at > p.last_attempt_at AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_newer_than_attempt
                 FROM ipo_field_plan p WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%')
               SELECT state, CASE WHEN fam_docs = 0 THEN 'no_family_doc' WHEN receipts_newer_than_attempt > 0 THEN 'value_receipt_newer_than_attempt(LIVE_GAP_IF_NOT_REASKED)' WHEN receipts_with_value > 0 THEN 'value_receipt_older_than_attempt' ELSE 'no_value_receipt_for_row' END AS class,
                 count(*)::int AS rows, count(DISTINCT ipo_id)::int AS ipos FROM r GROUP BY 1,2 ORDER BY rows DESC`],
