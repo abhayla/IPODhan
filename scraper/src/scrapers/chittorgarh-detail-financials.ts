@@ -16,7 +16,7 @@
  * never by column position; balance-sheet snapshots take the column with the latest printed
  * period date. F-230: "Total Income" is never read as revenue; no revenue row is mapped here.
  */
-import { FINANCIAL_FIELD_BOUNDS } from './chittorgarh-detail-fields.js';
+import { FINANCIAL_FIELD_BOUNDS, parseTimelineDate, readTimelineDateTexts } from './chittorgarh-detail-fields.js';
 import { isinCheckDigitValid } from './isin-check-digit.js';
 
 /** `note`: a provenance remark recorded with the answer (e.g. OD-167 "RoNW used for ROE"). */
@@ -352,12 +352,8 @@ export function readChittorgarhFinancialData(html: string): Map<string, DetailRe
 function isoDate(raw: string): DetailRead {
   const s = raw.trim();
   if (!s || /^(n\/?a|tbd|tba|-+)$/i.test(s)) return ABSENT;
-  const m = s.match(/^(?:[A-Za-z]{3},\s*)?([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})$/);
-  const month = m ? MONTHS[m[1].toLowerCase()] : undefined;
-  if (!m || !month) return { refused: `unreadable date "${s}"` };
-  const iso = `${m[3]}-${String(month).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
-  const check = new Date(`${iso}T00:00:00Z`);
-  if (isNaN(check.getTime()) || check.getUTCDate() !== Number(m[2])) return { refused: `impossible date "${s}"` };
+  const iso = parseTimelineDate(s);
+  if (iso === null) return { refused: `unreadable date "${s}"` };
   return { value: iso };
 }
 
@@ -370,10 +366,7 @@ function onlyDate(raws: string[]): DetailRead {
 
 /** The "IPO Timetable" date whose keyword link carries `title` (e.g. "Initiation of Refunds Description"). */
 export function readChittorgarhTimetableDate(html: string, title: string): DetailRead {
-  if (!html) return ABSENT;
-  const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span><span class="text-end">([^<]*)</span>`, 'gi');
-  return onlyDate([...html.matchAll(re)].map((m) => m[1]));
+  return onlyDate(readTimelineDateTexts(html, title));
 }
 
 /** The anchor section's "Bid Date" row (rendered HTML, not the RSC stream copy). */

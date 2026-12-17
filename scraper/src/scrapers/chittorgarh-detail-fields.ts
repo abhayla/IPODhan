@@ -494,28 +494,51 @@ const MONTH_ABBR: Record<string, string> = {
   jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
 };
 
-export function extractAllotmentDateFromDetailHtml(html: string): string | null {
-  if (!html) return null;
-  const m = html.match(/title="Tentative Allotment"[\s\S]{0,200}?<span class="text-end">([^<]+)<\/span>/i);
+/**
+ * Parse one printed timeline date into YYYY-MM-DD through explicit components. Accepts both layouts:
+ * "Thu, Dec 26, 2024" (old) and "Mon, 28 Dec 2026" (current). Anything else, or an impossible day, is null.
+ */
+export function parseTimelineDate(raw: string): string | null {
+  const m = raw.trim().match(/^(?:[A-Za-z]{3,9},\s*)?(?:([A-Za-z]{3})[a-z]*\s+(\d{1,2})|(\d{1,2})\s+([A-Za-z]{3})[a-z]*),?\s+(\d{4})$/);
   if (!m) return null;
-  const raw = m[1].trim();
-  if (!raw || /^(n\/?a|tbd|tba|-+)$/i.test(raw)) return null;
-
-  // Parse "Thu, Dec 26, 2024" -> "2024-12-26" via explicit components — never
-  // `new Date(raw).toISOString()`, which silently shifts by a day depending
-  // on the running process's local timezone offset (utc-naive-timestamp-
-  // normalization.md's exact class of bug, applied to a date string here).
-  const dm = raw.match(/([A-Za-z]{3})[a-z]*\s+(\d{1,2}),?\s+(\d{4})/);
-  if (!dm) return null;
-  const month = MONTH_ABBR[dm[1].toLowerCase()];
+  const month = MONTH_ABBR[(m[1] ?? m[4]).toLowerCase()];
   if (!month) return null;
-  const day = dm[2].padStart(2, '0');
-  const year = dm[3];
-  const iso = `${year}-${month}-${day}`;
-  // Plausibility: reject an out-of-range day/month combination (e.g. Feb 30).
+  const day = (m[2] ?? m[3]).padStart(2, '0');
+  const iso = `${m[5]}-${month}-${day}`;
   const check = new Date(`${iso}T00:00:00Z`);
   if (isNaN(check.getTime()) || check.getUTCDate() !== Number(day)) return null;
   return iso;
+}
+
+/**
+ * Every printed date of the "IPO Timeline" entry whose keyword link has this title, from BOTH layouts:
+ *   old:     <a title="T">..</a></span><span class="text-end">Thu, Dec 26, 2024</span>
+ *   current: <a title="T">..</a></span></span><time class="ipo-tl__date" dateTime="2026-12-28">Mon, 28 Dec 2026</time>
+ * In the current layout the printed text and the dateTime attribute must agree; if they do not, the
+ * entry is returned as an unreadable string so the caller blanks it (uncertain = blank, never a guess).
+ */
+export function readTimelineDateTexts(html: string, title: string): string[] {
+  if (!html) return [];
+  const esc = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const out: string[] = [];
+  const oldRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span><span class="text-end">([^<]*)</span>`, 'gi');
+  for (const m of html.matchAll(oldRe)) out.push(m[1]);
+  const newRe = new RegExp(`title="${esc}"[^>]*>[^<]*</a></span></span><time([^>]*)>([^<]*)</time>`, 'gi');
+  for (const m of html.matchAll(newRe)) {
+    if (!/class="ipo-tl__date"/.test(m[1])) continue;
+    const attr = m[1].match(/dateTime="(\d{4}-\d{2}-\d{2})"/i)?.[1] ?? null;
+    const printed = m[2].trim();
+    if (/^(n\/?a|tbd|tba|-+)$/i.test(printed)) { out.push(printed); continue; }
+    const iso = parseTimelineDate(printed);
+    out.push(iso !== null && attr === iso ? printed : `unreadable or conflicting: "${printed}" vs ${attr}`);
+  }
+  return out;
+}
+
+export function extractAllotmentDateFromDetailHtml(html: string): string | null {
+  const raws = [...new Set(readTimelineDateTexts(html, 'Tentative Allotment').map((r) => r.trim()))];
+  if (raws.length !== 1) return null; // none, or two different dates printed
+  return parseTimelineDate(raws[0]);
 }
 
 /**
