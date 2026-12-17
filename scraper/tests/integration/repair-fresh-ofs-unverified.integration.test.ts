@@ -13,6 +13,7 @@ type Fx = [number | null, string | null, boolean, boolean, number, number, boole
 const FX: Record<string, Fx> = {
   'rfu-kanohar': [10557400000, 'CHITTORGARH', true, true, 3000000000, 7557400000, false],   // Kanohar as stored on prod
   'rfu-cg-size': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false],     // Chittorgarh-owned size
+  'rfu-cg-witnessed': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false], // Chittorgarh size + an NSE witness in the band: verified, kept
   'rfu-conflict': [9670000000, 'NSE', true, true, 6800000000, 2870000000, false],             // exchange size, open CRITICAL
   'rfu-nosize': [null, null, false, true, 6800000000, 2870000000, false],
   'rfu-band': [20000000000, 'BSE', false, true, 6800000000, 2870000000, false],               // ratio 0.48
@@ -34,7 +35,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-237 repair planner on real Postgr
         VALUES (${slug}, ${slug}, 'LISTED', 'IPO', ${size}, ${locked}) RETURNING id`);
       const id = rows[0].id;
       await q(sql`INSERT INTO ipo_details (ipo_id, fresh_issue, ofs_issue, data_source) VALUES (${id}, ${fresh}, ${ofs}, 'CHITTORGARH')`);
-      if (src) await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by) VALUES (${id}, 'ipos', '', 'issueSize', ${src}::scraper_source, 60, 'seed')`);
+      if (src) await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by, witnesses) VALUES (${id}, 'ipos', '', 'issueSize', ${src}::scraper_source, 60, 'seed', ${slug === 'rfu-cg-witnessed' ? JSON.stringify([{ source: 'NSE', value: '9500000000', outcome: 'SUPPLIED', at: '2026-12-16T00:00:00Z' }]) : null}::jsonb)`);
       for (const f of ['freshIssue', 'ofsIssue']) {
         await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, data_lineage, updated_by)
           VALUES (${id}, 'ipo_details', '', ${f}, ${own ? 'CHITTORGARH' : 'DRHP'}::scraper_source, 60,

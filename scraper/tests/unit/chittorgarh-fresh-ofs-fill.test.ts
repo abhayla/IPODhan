@@ -229,6 +229,20 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false })).toBe('WRITE');
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false, issueSize: '7027688926' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
   });
+  it('OD-237 widening (ruling 17 Dec): a Chittorgarh-owned size is verified only by an INDEPENDENT stored reading', () => {
+    const c = { issueSize: '9670000000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false, fresh: '6800000000', ofs: '2870000000' };
+    const nse = (value: unknown, extra = {}) => [{ source: 'NSE', value, outcome: 'SUPPLIED', ...extra }];
+    expect(decideSplitAgainstIssueSize(c)).toBe('ISSUE_SIZE_NOT_VERIFIED'); // equal to the split, still self-agreement
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [] })).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9500000000') })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSize: '359300000', fresh: '341300000', ofs: '0', issueSizeWitnesses: [{ source: 'BSE', value: 359300000 }] })).toBe('WRITE'); // SME 0.95 vs a BSE reading
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [{ credited: 'DOCUMENT_VALUE_STORED', source: 'DRHP', value: null }] })).toBe('ISSUE_SIZE_NOT_VERIFIED'); // a credit has no value and can predate a later value change
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9500000000', { source: 'DOC' }) })).toBe('WRITE'); // a document's own reading
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('7027688926') })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND'); // Kanohar shape: exchange disagrees
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9670000000', { outcome: 'CHECK_FAILED' }) })).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [{ source: 'CHITTORGARH', value: '9670000000' }, { source: 'ADMIN', value: '9670000000' }] })).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize({ ...c, openCriticalIssueSizeConflict: true, issueSizeWitnesses: nse('9670000000') })).toBe('ISSUE_SIZE_CONFLICT');
+  });
   it('real shapes: an SME split is 0.95 of its gross size, a mainboard split 1.00; 0.7 and 1.2 are outside the band', () => {
     const base = { issueSizeSource: 'BSE', openCriticalIssueSizeConflict: false };
     expect(decideSplitAgainstIssueSize({ ...base, issueSize: '359300000', fresh: '341300000', ofs: '0' })).toBe('WRITE'); // acme-universal-safezone9, 0.95

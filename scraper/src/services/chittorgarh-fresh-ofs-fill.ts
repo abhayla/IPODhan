@@ -159,6 +159,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       const cand = byId0.get(ipoId);
       const guard = decideSplitAgainstIssueSize({
         issueSize: cand?.issueSize, issueSizeSource: cand?.issueSizeSource,
+        issueSizeWitnesses: Array.isArray(cand?.issueSizeWitnesses) ? (cand?.issueSizeWitnesses as never) : null,
         openCriticalIssueSizeConflict: cand?.openCriticalIssueSizeConflict === true, fresh: values.freshIssue, ofs: values.ofsIssue,
       });
       if (guard === 'WRITE') return false;

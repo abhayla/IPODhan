@@ -39,7 +39,7 @@ export interface IssueTypeJobDeps {
     /** OD-180 refresh inputs (fresh/OFS fill only). */
     status?: string | null; storedFresh?: string | null; storedOfs?: string | null; ownFill?: boolean;
     /** OD-237 guard inputs (fresh/OFS fill only). */
-    issueSize?: string | null; issueSizeSource?: string | null; openCriticalIssueSizeConflict?: boolean }>>;
+    issueSize?: string | null; issueSizeSource?: string | null; issueSizeWitnesses?: unknown; openCriticalIssueSizeConflict?: boolean }>>;
   /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
   loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
@@ -248,6 +248,8 @@ export function makeIssueTypeJobDeps(
                    i.issue_size::text as "issueSize",
                    (select f.source::text from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeSource",
+                   (select f.witnesses from ${schema.fieldSources} f
+                     where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeWitnesses",
                    exists (select 1 from ${schema.dataConflicts} c
                      where c.ipo_id = i.id and c.table_name = 'ipos' and c.field_name = 'issueSize'
                        and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict"
@@ -266,6 +268,7 @@ export function makeIssueTypeJobDeps(
         ownFill: r.ownFill === true,
         issueSize: r.issueSize == null ? null : String(r.issueSize),
         issueSizeSource: r.issueSizeSource == null ? null : String(r.issueSizeSource),
+        issueSizeWitnesses: r.issueSizeWitnesses ?? null,
         openCriticalIssueSizeConflict: r.openCriticalIssueSizeConflict === true,
       }));
     },
