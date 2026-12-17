@@ -169,7 +169,11 @@ export async function searchIpos(q: string, status?: string, segment?: string) {
 /** D31 per-field view: shown value, winning source, rule, and any override with who/when/why. */
 export async function ipoFieldView(ipoId: string) {
   const db = getDb();
-  const [ipo] = await db.select().from(ipos).where(eq(ipos.id, ipoId)).limit(1);
+  const [ipo] = await db
+    .select({ id: ipos.id, companyName: ipos.companyName, slug: ipos.slug, status: ipos.status, segment: ipos.segment, listingExchanges: ipos.listingExchanges })
+    .from(ipos)
+    .where(eq(ipos.id, ipoId))
+    .limit(1);
   if (!ipo) return null;
   const fields = editorFieldCatalog(ipoTypeKey(ipo)).filter((f) => f.mode === 'panel' && (f.tableName === 'ipos' || f.tableName === 'ipo_details'));
   const [det, winners, overrides] = await Promise.all([
