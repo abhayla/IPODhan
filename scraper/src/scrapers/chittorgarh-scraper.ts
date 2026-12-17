@@ -266,6 +266,20 @@ export function parseChittorgarhAmount(amountStr: string): number {
 }
 
 /**
+ * The list row's "Total Issue Amount" cell as a rupee value. An empty cell is absent (the cell is filled
+ * only once Chittorgarh has the figure), never 0: a 0 reached the pull walk as a value, the matrix bounds
+ * refused it and the plan row was parked (Krishna Buildspace, 16-17 Dec 2026, E-new-ipo-blank-size-type).
+ * A non-empty cell that does not read as a positive amount is also absent, but carries a cause so the
+ * caller can log it instead of hiding a changed report layout.
+ */
+export function readChittorgarhIssueAmount(cell: string | null | undefined): { value: number | undefined; cause?: string } {
+  if (cell === null || cell === undefined || cell.trim() === '') return { value: undefined };
+  const amount = parseChittorgarhAmount(cell);
+  if (!(amount > 0)) return { value: undefined, cause: `issue amount cell ${JSON.stringify(cell)} does not read as a positive amount` };
+  return { value: amount };
+}
+
+/**
  * Determine listing exchange and segment from "Listing at" field
  * Story 11.8: Returns segment instead of category
  * @param listingAt - "BSE, NSE" or "NSE SME" or "BSE SME"
@@ -625,9 +639,11 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
         const price = parseChittorgarhPrice(record['Issue Price (Rs.)'], record['Pricing Method']);
 
         // Parse issue amount
-        const issueSize = parseChittorgarhAmount(
+        const issueAmount = readChittorgarhIssueAmount(
           record['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']
         );
+        if (issueAmount.cause) logger.warn({ companyName }, `Chittorgarh list: ${issueAmount.cause}`);
+        const issueSize = issueAmount.value;
 
         // Parse listing info (exchange + segment)
         const listingInfo = parseListingInfo(record['Listing at']);

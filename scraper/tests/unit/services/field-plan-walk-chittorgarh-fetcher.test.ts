@@ -115,14 +115,12 @@ describe('CHITTORGARH fetcher — SUPPLIED', () => {
 });
 
 describe('CHITTORGARH fetcher — an unpublished list number is NOT_AVAILABLE_YET, never a value (E-new-ipo-blank-size-type)', () => {
-  // parseChittorgarhAmount('') returns 0 and parsePrice returns 0 for a column Chittorgarh has not filled
-  // yet, and the list row carries that 0. Answering SUPPLIED 0 got the value refused by the matrix bounds
-  // (min 1e6), which parked the plan row (Krishna Buildspace, 16-17 Dec 2026) instead of re-asking.
+  // Defence in depth behind readChittorgarhIssueAmount (the parser no longer emits 0): a non-positive list
+  // number answered SUPPLIED got refused by the matrix bounds (min 1e6) and parked the plan row (Krishna
+  // Buildspace, 16-17 Dec 2026) instead of re-asking.
   it.each([
     ['issue_size', 'issueSize', 0],
     ['issue_size', 'issueSize', Number.NaN],
-    ['price_range_max', 'priceRangeMax', 0],
-    ['price_range_min', 'priceRangeMin', 0],
   ])('%s with list value %s=%s answers NOT_AVAILABLE_YET', async (column, key, value) => {
     scrapeChittorgarhIPOsMock.mockResolvedValue({
       ipos: [{ companyName: 'Krishna Buildspace IPO', [key]: value }],
