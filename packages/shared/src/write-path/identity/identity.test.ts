@@ -76,6 +76,12 @@ describe('bindsToOffering (OD-35, OD-68, OD-85)', () => {
   });
 });
 
+describe('checkDocumentCover missing target', () => {
+  it('refuses a document whose target IPO is not in the list', () => {
+    expect(checkDocumentCover('missing', GLASS_CIN, ipos)).toEqual({ kind: 'REFUSED', reason: 'TARGET_IPO_MISSING', otherIpoIds: [] });
+  });
+});
+
 describe('checkDocumentCover (OD-177 answer states, Kanohar case)', () => {
   it('(4) refuses a Kanohar document that prints Glass Wall\'s CIN, both opening 8 Sep 2026', () => {
     expect(checkDocumentCover('k', GLASS_CIN, ipos)).toEqual({ kind: 'REFUSED', reason: 'CIN_BELONGS_TO_OTHER_IPO', otherIpoIds: ['g'] });

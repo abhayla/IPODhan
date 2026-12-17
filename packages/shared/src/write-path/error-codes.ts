@@ -17,6 +17,8 @@ export const WRITE_PATH_ERROR_CODES = [
   'SOURCE_FINGERPRINT_MISSING',
   'SOURCE_READ_TIME_MISSING',
   'SOURCE_SHAPE_INVALID',
+  // field names outside the rankable vocabulary (isRankableField)
+  'UNKNOWN_FIELD',
 ] as const;
 
 export type WritePathErrorCode = (typeof WRITE_PATH_ERROR_CODES)[number];
