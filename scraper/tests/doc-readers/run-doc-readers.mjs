@@ -90,9 +90,11 @@ if (flag('update-baseline')) {
   console.log('baseline written');
 }
 if (flag('check')) {
+  // A document that could not be fetched or read is an infrastructure failure, reported first and never as a score change.
+  if (notes.length) console.log(`INFRA FAIL: ${notes.length} document(s) could not be read; their fields below count as MISSED`);
   const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')).fields;
   const failures = gate(baseline, fields);
-  if (failures.length) {
+  if (failures.length || notes.length) {
     console.log(`GATE FAIL: ${failures.length} field(s) got worse than baseline.json`);
     for (const f of failures) console.log(`  ${f}`);
     process.exit(1);

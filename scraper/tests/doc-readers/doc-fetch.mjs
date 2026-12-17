@@ -12,10 +12,20 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 export const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 export const cachePath = (entry) => path.join(CACHE_DIR, `${entry.id}.pdf`);
 
-async function download(url) {
-  const res = await fetch(url, { headers: { 'user-agent': UA, referer: 'https://www.bseindia.com/' }, redirect: 'follow' });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
-  return Buffer.from(await res.arrayBuffer());
+// Large PDFs from exchange sites sometimes drop mid-transfer ("terminated"): retry before giving up.
+async function download(url, attempts = 4) {
+  let last;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': UA, referer: 'https://www.bseindia.com/' }, redirect: 'follow' });
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+      return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      last = e;
+      await new Promise((r) => setTimeout(r, i * 3000));
+    }
+  }
+  throw new Error(`download failed after ${attempts} tries: ${last?.message || last} (${url})`);
 }
 
 // A zip may hold the RHP and its general information document: take the named member, or the largest PDF.
@@ -26,7 +36,7 @@ export function pdfFromZip(zipBuf, member) {
     execFileSync('unzip', ['-o', '-q', path.join(dir, 'in.zip'), '-d', path.join(dir, 'out')], { stdio: 'ignore' });
     const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     const pdfs = walk(path.join(dir, 'out')).filter((f) => f.toLowerCase().endsWith('.pdf'));
-    const pick = member ? pdfs.find((f) => path.basename(f) === member) : pdfs.sort((a, b) => statSync(b).size - statSync(a).size)[0];
+    const pick = member ? pdfs.find((f) => path.basename(f) === path.basename(member)) : pdfs.sort((a, b) => statSync(b).size - statSync(a).size)[0];
     if (!pick) throw new Error(`zip has no PDF member ${member || ''}`);
     return readFileSync(pick);
   } finally {
