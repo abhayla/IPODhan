@@ -1,0 +1,63 @@
+{
+  "docId": "augmont-enterprises-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74120MH2012PLC237346",
+      "page": 1,
+      "quote": "Corporate Identity Number: U74120MH2012PLC237346"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 1,
+      "quote": "The face value of the equity shares is ₹ 5 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh issue of up Offer for sale of up Up to [●]"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "[●] is the Designated Stock Exchange"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "The BRLM names on page 2 are split across table columns with contact text between the words, so no single verbatim quote contains all of them."
+    },
+    {
+      "field": "qib_pct",
+      "reason": "page not in pack: the Offer Structure pages that give the QIB share are not supplied."
+    },
+    {
+      "field": "nii_pct",
+      "reason": "page not in pack: the Offer Structure pages that give the NII share are not supplied."
+    },
+    {
+      "field": "retail_pct",
+      "reason": "page not in pack: the Offer Structure pages that give the retail share are not supplied."
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "The amounts 6,200.00 and 1,800.00 million are printed in a table split across lines; which one is the fresh issue and which is the OFS is not clear from the text alone."
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "The amounts 6,200.00 and 1,800.00 million are printed in a table split across lines; which one is the OFS is not clear from the text alone."
+    }
+  ]
+}

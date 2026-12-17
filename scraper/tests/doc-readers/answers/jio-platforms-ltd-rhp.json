@@ -1,0 +1,101 @@
+{
+  "docId": "jio-platforms-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U72900GJ2019PLC110816",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U72900GJ2019PLC110816"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Fresh Issue       Up                to    Not applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 1,
+      "quote": "For the purposes of the Issue, NSE is the Designated Stock Exchange."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "₹[●] million"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not applicable"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "price of ₹[●] each"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "price of ₹[●] each"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-21",
+      "page": 2,
+      "quote": "OCTOBER 21, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-10-23",
+      "page": 2,
+      "quote": "OCTOBER 23, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "19:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date shall be at 7:00 p.m. IST on the Bid/ Issue Closing Date, i.e. Friday, October 23, 2026."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "Nineteen BRLM names are split across columns with contact text between them, so no single verbatim quote contains all of them."
+    },
+    {
+      "field": "qib_pct",
+      "reason": "page not in pack: the Issue Structure page (529) that gives the QIB share is not supplied."
+    },
+    {
+      "field": "nii_pct",
+      "reason": "page not in pack: the Issue Structure page (529) that gives the NII share is not supplied."
+    },
+    {
+      "field": "retail_pct",
+      "reason": "page not in pack: the Issue Structure page (529) that gives the retail share is not supplied."
+    },
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: the bid lot is not printed on the pages supplied."
+    }
+  ]
+}

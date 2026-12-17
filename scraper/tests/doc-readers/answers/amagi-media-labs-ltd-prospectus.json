@@ -1,0 +1,105 @@
+{
+  "docId": "amagi-media-labs-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U73100KA2008PLC045144",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U73100KA2008PLC045144"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 2,
+      "quote": "The Equity Shares of face value of ₹5 that have been offered"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Offer for 22,603,878& Equity Shares of 26,942,343&"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "For the purposes of the Offer, BSE is the Designated Stock Exchange."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 8160,
+        "printed": "8,160.00",
+        "unit": "million"
+      },
+      "page": 1,
+      "quote": "aggregating to ₹ 8,160.00"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 9726.19,
+        "printed": "9,726.19",
+        "unit": "million"
+      },
+      "page": 1,
+      "quote": "to ₹ 9,726.19 to ₹ 17,886.19"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-01-13",
+      "page": 3,
+      "quote": "JANUARY 13, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-01-16",
+      "page": 3,
+      "quote": "JANUARY 16, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 3,
+      "quote": "The UPI mandate end time and date was at 5:00 p.m. on the Bid/Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names split across layout columns (IIFL name wraps); no single verbatim quote holds all five"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "page not in pack: offer-structure allocation text is not in the pack"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "page not in pack: offer-structure allocation text is not in the pack"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "page not in pack: offer-structure allocation text is not in the pack"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "page not in pack: final offer price is not printed on the pages in the pack"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "page not in pack: final offer price is not printed on the pages in the pack"
+    },
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: bid lot is not printed on the pages in the pack"
+    }
+  ]
+}

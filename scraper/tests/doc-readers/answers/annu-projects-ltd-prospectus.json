@@ -1,0 +1,109 @@
+{
+  "docId": "annu-projects-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U45201DL2003PLC120995",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U45201DL2003PLC120995"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 2,
+      "quote": "THE FACE VALUE OF THE EQUITY SHARE IS ₹ 10 EACH."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Not Applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Mefcom Capital Markets Limited"
+      ],
+      "page": 2,
+      "quote": "Mefcom Capital Markets Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "For the purposes of the Issue, BSE shall be the Designated Stock Exchange."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 1750.62,
+        "printed": "1,750.62",
+        "unit": "million"
+      },
+      "page": 2,
+      "quote": "AGGREGATING TO ₹ 1,750.62"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not Applicable"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 99,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF ₹ 99 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 99,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF ₹ 99 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-08-25",
+      "page": 1,
+      "quote": "August 25, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-28",
+      "page": 1,
+      "quote": "August 28, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "UPI mandate end time and date was at 5:00 pm on the Bid/Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "printed as not more than 10% of the Issue (page 2), not of the Net Issue; the 10% QIB figure is unusual against the usual 50% and needs an owner check"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "printed as not less than 40% of the Issue (page 2), not of the Net Issue; base differs from the required net-offer share"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "printed as not less than 50% of the Issue (page 2), not of the Net Issue; base differs from the required net-offer share"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not printed on the pack pages (page 2 says the lot was decided, without a number)"
+    }
+  ]
+}

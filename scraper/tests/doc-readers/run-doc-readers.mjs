@@ -1,0 +1,106 @@
+// D32 test runner: runs the CURRENT document reader (scraper/scripts/extract_filing.py) on every document in
+// manifest.json that has an answers file, prints a per-field score, and (with --check) fails when any field
+// scores worse than baseline.json.
+// Usage: node run-doc-readers.mjs [--ids a,b] [--jobs 3] [--check] [--update-baseline] [--out report.json]
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { CACHE_DIR, fetchDocument } from './doc-fetch.mjs';
+import { scoreDocument, aggregate, gate } from './doc-score.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const reader = path.resolve(here, '../../scripts/extract_filing.py');
+const flag = (n) => process.argv.includes(`--${n}`);
+const opt = (n, d) => (process.argv.includes(`--${n}`) ? process.argv[process.argv.indexOf(`--${n}`) + 1] : d);
+
+const manifest = JSON.parse(readFileSync(path.join(here, 'manifest.json'), 'utf8'));
+const only = opt('ids') ? new Set(opt('ids').split(',')) : null;
+const jobs = Number(opt('jobs', '3'));
+const outDir = path.join(CACHE_DIR, 'results');
+mkdirSync(outDir, { recursive: true });
+
+const answersFor = (id) => {
+  const f = path.join(here, 'answers', `${id}.json`);
+  return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null;
+};
+
+function runReader(pdf, docType, timeoutMs = 45 * 60_000) {
+  return new Promise((resolve) => {
+    // install-order-ok: the workflow installs the reader's pip requirements (step 'Install the reader's dependencies') before this step; reader path is a fixed repo file (#1180)
+    const child = spawn(process.env.PYTHON || 'python3', [reader, pdf, '--doc-type', docType], { env: { ...process.env, PYTHONIOENCODING: 'utf-8', EXTRACTOR_MAX_RSS_MB: process.env.EXTRACTOR_MAX_RSS_MB || '6000' } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-4000)));
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      try {
+        resolve({ ok: true, json: JSON.parse(stdout) });
+      } catch {
+        resolve({ ok: false, error: `reader exit ${code}, no JSON: ${stderr.split('\n').slice(-3).join(' | ')}` });
+      }
+    });
+  });
+}
+
+// Amount answers carry {value, printed, unit}; the reader emits a plain number, so score on the million-rupee value.
+const flattenAmounts = (fields) => Object.fromEntries(Object.entries(fields).map(([k, c]) => [k, c.value && typeof c.value === 'object' && !Array.isArray(c.value) ? { ...c, value: c.value.value } : c]));
+
+const todo = manifest.documents.filter((d) => (!only || only.has(d.id)) && Object.keys(answersFor(d.id)?.fields || {}).length > 0);
+const perDoc = [];
+const notes = [];
+let next = 0;
+async function worker() {
+  while (next < todo.length) {
+    const entry = todo[next++];
+    const answers = flattenAmounts(answersFor(entry.id).fields);
+    try {
+      // --from-results re-scores the saved reader output (no PDFs, no reader run); used after a scoring change.
+      const saved = path.join(outDir, `${entry.id}.json`);
+      const res = flag('from-results') && existsSync(saved)
+        ? { ok: true, json: JSON.parse(readFileSync(saved, 'utf8')) }
+        : await runReader(await fetchDocument(entry), entry.docType);
+      if (!res.ok) throw new Error(res.error);
+      const { page_texts, ...slim } = res.json;
+      writeFileSync(path.join(outDir, `${entry.id}.json`), JSON.stringify(slim));
+      perDoc.push({ id: entry.id, docType: entry.docType, segment: entry.segment, verdicts: scoreDocument(answers, res.json.fields, res.json.unit ?? res.json.fields?.unit?.value), status: res.json.extraction_status });
+    } catch (e) {
+      // A document that cannot be read counts every expected field as MISSED, so an outage can never look like a pass.
+      notes.push(`${entry.id}: ${e.message}`);
+      perDoc.push({ id: entry.id, docType: entry.docType, segment: entry.segment, verdicts: Object.fromEntries(Object.keys(answers).map((f) => [f, 'MISSED'])), status: 'READER_FAILED' });
+    }
+    console.error(`done ${perDoc.length}/${todo.length} ${entry.id}`);
+  }
+}
+await Promise.all(Array.from({ length: jobs }, worker));
+
+const fields = aggregate(perDoc);
+const report = { generatedAt: new Date().toISOString(), documents: perDoc.length, fields, perDoc: perDoc.sort((a, b) => a.id.localeCompare(b.id)), notes };
+const outFile = opt('out');
+if (outFile) writeFileSync(outFile, JSON.stringify(report, null, 2) + '\n');
+
+console.log('field'.padEnd(46), 'expected correct wrong missed score');
+for (const [k, f] of Object.entries(fields).sort()) console.log(k.padEnd(46), String(f.expected).padStart(8), String(f.correct).padStart(7), String(f.wrong).padStart(5), String(f.missed).padStart(6), String(f.score).padStart(6));
+const total = Object.values(fields).reduce((a, f) => ({ e: a.e + f.expected, c: a.c + f.correct }), { e: 0, c: 0 });
+console.log(`TOTAL ${total.c}/${total.e} correct (${total.e ? Math.round((total.c / total.e) * 1000) / 10 : 0}%) over ${perDoc.length} documents`);
+for (const n of notes) console.log(`NOTE ${n}`);
+
+const baselinePath = path.join(here, 'baseline.json');
+if (flag('update-baseline')) {
+  writeFileSync(baselinePath, JSON.stringify({ updatedAt: new Date().toISOString().slice(0, 10), documents: perDoc.length, fields }, null, 2) + '\n');
+  console.log('baseline written');
+}
+if (flag('check')) {
+  // A document that could not be fetched or read is an infrastructure failure, reported first and never as a score change.
+  if (notes.length) console.log(`INFRA FAIL: ${notes.length} document(s) could not be read; their fields below count as MISSED`);
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8')).fields;
+  const failures = gate(baseline, fields);
+  if (failures.length || notes.length) {
+    console.log(`GATE FAIL: ${failures.length} field(s) got worse than baseline.json`);
+    for (const f of failures) console.log(`  ${f}`);
+    process.exit(1);
+  }
+  console.log('GATE PASS: no field is worse than baseline.json');
+}

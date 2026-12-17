@@ -1,0 +1,71 @@
+{
+  "docId": "incred-holdings-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U67190MH2011PLC211738",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U67190MH2011PLC211738"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "OF FACE VALUE OF ₹ 10 EACH (“EQUITY SHARES”)"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "COMPRISING A FRESH ISSUE OF UP TO [●] EQUITY SHARES AGGREGATING UP TO ₹ 12,500.00 MILLION BY OUR COMPANY (THE “FRESH ISSUE”)"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange shall be [●]."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 12500,
+        "printed": "12,500.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ 12,500.00 MILLION BY OUR COMPANY (THE “FRESH ISSUE”)"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ [●] MILLION BY THE SELLING SHAREHOLDERS"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across table lines in the cover and BRLM table on page 2; no verbatim span holds all five names"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "printed as not more than 50% of the Offer (page 3), not of the Net Offer; base differs from the required net-offer share"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "printed as not less than 15% of the Offer (page 3), not of the Net Offer; base differs from the required net-offer share"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "printed as not less than 35% of the Offer (page 3), not of the Net Offer; base differs from the required net-offer share"
+    }
+  ]
+}

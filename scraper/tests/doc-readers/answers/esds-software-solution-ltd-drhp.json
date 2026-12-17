@@ -1,0 +1,80 @@
+{
+  "docId": "esds-software-solution-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U72200MH2005PLC155433",
+      "page": 1,
+      "quote": "Corporate Identity Number: U72200MH2005PLC155433"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 1,
+      "quote": "of the Equity Shares is \u20b9 1 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Fresh Issue Up to [\u25cf] Equity Not applicable Up to [\u25cf] Equity"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "DAM Capital Advisors Limited",
+        "Systematix Corporate Services Limited"
+      ],
+      "page": 3,
+      "quote": "DAM Capital Advisors Limited                                                    Systematix Corporate Services Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "the purposes of the Issue, the Designated Stock Exchange shall be [\u2022]."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 75,
+      "page": 3,
+      "quote": "less than 75% of the Issue shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not more than 15% of the Issue shall be available for allocation on a proportionate basis to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "not more than 10% of the Issue shall be available for allocation to Retail Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 6000,
+        "printed": "6,000.00",
+        "unit": "million"
+      },
+      "page": 100,
+      "quote": "6,000.00 million(1) ^"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

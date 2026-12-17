@@ -1,0 +1,116 @@
+{
+  "docId": "hotel-polo-towers-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U55101ML1986PLC002482",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U55101ML1986PLC002482"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 2,
+      "page": 3,
+      "quote": "The face value of the Equity Shares is ₹2 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AND AN OFFER FOR SALE OF UP TO 6,268,652 EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Equirus Capital Limited",
+        "Motilal Oswal Investment Advisors Limited"
+      ],
+      "page": 3,
+      "quote": "Equirus Capital Limited (formerly Equirus Capital Private Limited)         Motilal Oswal Investment Advisors Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 2,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange shall be NSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "more than 50.00% of the Offer shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15.00% of the Offer shall be available for"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "35.00% of the Offer shall be available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 2500,
+        "printed": "2,500.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "EACH AGGREGATING UP TO ₹ 2,500.00 MILLION BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹[●] MILLION, COMPRISING UP TO 1,460,520 EQUITY SHARES"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹[●] PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹[●] PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-17",
+      "page": 3,
+      "quote": "THURSDAY, DECEMBER 17, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-21",
+      "page": 3,
+      "quote": "MONDAY, DECEMBER 21, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date shall be at 5:00 p.m. on the Bid/Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "Minimum bid lot not printed: page 3 says \"THE PRICE BAND, AND THE MINIMUM BID LOT WILL BE DECIDED\" and gives no number"
+    }
+  ]
+}

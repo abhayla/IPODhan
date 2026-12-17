@@ -1,0 +1,117 @@
+{
+  "docId": "hy-tech-engineers-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U99999MH1978PLC020853",
+      "page": 1,
+      "quote": "Corporate Identity Number: U99999MH1978PLC020853"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹5 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AN OFFER FOR SALE OF 14,289,450^ EQUITY"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "New Berry Capitals Private Limited"
+      ],
+      "page": 2,
+      "quote": "New Berry Capitals Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 2,
+      "quote": "For the purposes of the Offer, NSE is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "wherein not more than 50% of the Offer was made available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Offer was available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Offer was available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 600,
+        "printed": "600.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "SHARES AGGREGATING TO ₹600.00 MILLION BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 757.34,
+        "printed": "757.34",
+        "unit": "million"
+      },
+      "page": 1,
+      "quote": "aggregating to ₹757.34 million"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 53,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹53 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 53,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹53 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-08-24",
+      "page": 2,
+      "quote": "OPENED ON August 24, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-27",
+      "page": 2,
+      "quote": "CLOSEED ON August 27, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "The page says the minimum bid lot has been decided but does not print the number; the lot is on the Offer Structure page (339), which is not in the pack."
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "The UPI mandate cut-off is not printed on the pages supplied."
+    }
+  ]
+}

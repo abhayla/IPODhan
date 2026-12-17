@@ -1,0 +1,117 @@
+{
+  "docId": "lcc-projects-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U45500GJ2017PLC100301",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U45500GJ2017PLC100301"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 1,
+      "quote": "face value of the Equity Shares is ₹5 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AND AN OFFER FOR SALE OF 11,585,000 EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Motilal Oswal Investment Advisors Limited"
+      ],
+      "page": 3,
+      "quote": "Motilal Oswal Investment Advisors Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "the Designated Stock Exchange is BSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Offer was made available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Offer was made available for allocation to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Offer shall be available for allocation to Retail Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 2580,
+        "printed": "2,580.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 2,580.00 MILLION* (“FRESH ISSUE”)"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 1691.41,
+        "printed": "1,691.41",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 1,691.41 MILLION*"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 146,
+      "page": 3,
+      "quote": "₹146.00 PER EQUITY SHARE (INCLUDING A SHARE PREMIUM OF ₹141.00 PER EQUITY SHARE) (“OFFER PRICE”)"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 146,
+      "page": 3,
+      "quote": "₹146.00 PER EQUITY SHARE (INCLUDING A SHARE PREMIUM OF ₹141.00 PER EQUITY SHARE) (“OFFER PRICE”)"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-09-09",
+      "page": 3,
+      "quote": "Wednesday, September 9, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-09-11",
+      "page": 3,
+      "quote": "Friday September 11, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: bid lot is not printed on the pages in the pack"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "page not in pack: UPI cut-off time is not printed on the pages in the pack"
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "docId": "johnsoncab-electricals-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U31900GJ2020PLC118226",
+      "page": 1,
+      "quote": "CIN: U31900GJ2020PLC118226"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is \u20b9 10 each and"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "ISK ADVISORS PRIVATE LIMITED"
+      ],
+      "page": 2,
+      "quote": "ISK ADVISORS PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purpose of this Issue, the Designated Exchange will be the\nBSE Limited."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-30",
+      "page": 1,
+      "quote": "OCTOBER 30, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-11-03",
+      "page": 1,
+      "quote": "NOVEMBER 03,2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/Issue Closing Day."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME issue on BSE SME (Regulation 229(2)); the brief limits QIB/NII/retail percentages to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME issue on BSE SME; see qib_pct"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME issue on BSE SME; see qib_pct"
+    },
+    {
+      "field": "lot_size",
+      "reason": "Minimum bid lot not printed: page 2 says \"THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED\" and gives no number"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

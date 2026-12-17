@@ -1,0 +1,75 @@
+{
+  "docId": "kanohar-electricals-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U31909UP1972PLC003635",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U31909UP1972PLC003635"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 2,
+      "page": 1,
+      "quote": "The face value of Equity Shares is ₹ 2 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Up to [●] Equity Up"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "the Designated Stock Exchange is [●]"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 82,
+      "quote": "not less than 15% of the Offer shall be available for allocation to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 82,
+      "quote": "not less than 35% of the Offer shall be available for allocation to Retail Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 3000,
+        "printed": "3,000",
+        "unit": "million"
+      },
+      "page": 1,
+      "quote": "3,000 million"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "to ₹ [●] million"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "The BRLM names on page 2 are split across table columns with contact text between the words, so no single verbatim quote contains all of them."
+    },
+    {
+      "field": "qib_pct",
+      "reason": "The QIB share is not on the pages in the pack (page 82 gives the 60% anchor limit, the 15% NII and the 35% RII shares only)."
+    }
+  ]
+}

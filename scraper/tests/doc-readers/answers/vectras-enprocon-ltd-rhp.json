@@ -1,0 +1,107 @@
+{
+  "docId": "vectras-enprocon-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U45309GJ2021PLC122680",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U45309GJ2021PLC122680"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "of the Equity Shares is ₹ 10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "COMPRISING A FRESH ISSUE OF 40,56,000 EQUITY SHARES OF FACE VALUE OF ₹ 10 EACH BY OUR COMPANY"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Beeline Capital Advisors Private Limited"
+      ],
+      "page": 2,
+      "quote": "Beeline Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "For this Offer, the Designated Stock Exchange will be the BSE Limited."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "wherein not more than 50% of the Net Offer shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 4,
+      "quote": "Further, not less than 15% of the Net Offer shall be available for allocation to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 4,
+      "quote": "not less than 35% of the Net Offer shall be available for allocation to Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "COMPRISING A FRESH ISSUE OF 40,56,000 EQUITY SHARES OF FACE VALUE OF ₹ 10 EACH BY OUR COMPANY AGGREGATING UP TO ₹ [●] LAKHS"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ [●] LAKHS BY MAHESHKUMAR GOPALBHAI PATEL"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY, IN CONSULTATION WITH THE BRLM, AND WILL BE ADVERTISED"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY, IN CONSULTATION WITH THE BRLM, AND WILL BE ADVERTISED"
+    },
+    "lot_size": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "BID CAN BE MADE FOR MINIMUM OF [●] EQUITY SHARES AND THE MULTIPLES OF [●] EQUITY SHARES"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "open_date",
+      "reason": "Printed date is split across two table columns in the bid/offer period box (Friday, October 30, / OPENS ON: / 2026); not quotable as one verbatim string"
+    },
+    {
+      "field": "close_date",
+      "reason": "Printed date is split across two table columns in the bid/offer period box (Tuesday, November / CLOSES ON: / 03, 2026); not quotable as one verbatim string"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    }
+  ]
+}

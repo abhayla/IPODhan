@@ -1,0 +1,75 @@
+{
+  "docId": "shipwaves-online-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74900KA2015PLC079072",
+      "page": 1,
+      "quote": "CIN: U74900KA2015PLC079072"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹1/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Details of OFS by Promoter(s)/Promoter Group/Other Selling Shareholders: - NIL -"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "FIXED_PRICE",
+      "page": 2,
+      "quote": "THIS ISSUE IS A FIXED PRICE ISSUE AND"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "FINSHORE MANAGEMENT SERVICES LIMITED"
+      ],
+      "page": 1,
+      "quote": "FINSHORE MANAGEMENT SERVICES LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "BSE Limited (“BSE”) is the Designated Stock Exchange."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 704.4,
+        "printed": "7,044.00",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "AGGREGATING TO ₹ 7,044.00 LAKHS"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Details of OFS by Promoter(s)/Promoter Group/Other Selling Shareholders: - NIL -"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "Fixed-price SME issue (Chapter IX, Regulation 253(2)); the brief limits QIB/NII/retail percentages to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "Fixed-price SME issue; see qib_pct"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "Fixed-price SME issue; see qib_pct"
+    }
+  ]
+}

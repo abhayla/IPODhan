@@ -1,0 +1,99 @@
+{
+  "docId": "appl-containers-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U28129GJ2021PLC126531",
+      "page": 1,
+      "quote": "Corporate Identity Number: U28129GJ2021PLC126531"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹ 10."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Offer for Sale Fresh issue of up to 12,30,000 Offer for Sale of up to 25,15,000 Equity Up to 37,45,000"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "Offer, BSE Limited is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 2,
+      "quote": "wherein not more than 50% of the Offer shall be allocated on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 2,
+      "quote": "Further, not less than 15% of the Offer shall be available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 2,
+      "quote": "not less than 35% of the Offer shall be available for allocation to Retail"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-17",
+      "page": 2,
+      "quote": "BID / OFFER OPENS ON: December 17, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-21",
+      "page": 2,
+      "quote": "BID / OFFER CLOSES ON: December 21, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/Offer Closing Day."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across layout lines and columns (pages 1 and 2); no single verbatim quote containing all names could be reproduced"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "price band is not fixed in this RHP (page 2 says it 'WILL BE DECIDED' and advertised later); only the offer price placeholder [●] is shown, not a floor"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "price band is not fixed in this RHP (page 2 says it 'WILL BE DECIDED' and advertised later); no cap printed"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not fixed in this RHP (page 2 says it 'WILL BE DECIDED'); no number printed"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    }
+  ]
+}

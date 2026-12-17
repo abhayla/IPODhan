@@ -1,0 +1,73 @@
+{
+  "docId": "panchatv-bharat-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U13999DL2024PLC427903",
+      "page": 1,
+      "quote": "CIN: U13999DL2024PLC427903"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of our Equity Shares is \u20b910/- each"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Fresh Issue                 16,75,200                    NIL"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "FIXED_PRICE",
+      "page": 1,
+      "quote": "100% Fixed Price Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "MARK CORPORATE ADVISORS PRIVATE LIMITED"
+      ],
+      "page": 1,
+      "quote": "MARK CORPORATE ADVISORS PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "For the purpose of this Issue, BSE Limited shall be the Designated Stock Exchange."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 180.922,
+        "printed": "1,809.22",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "AGGREGATING TO \u20b91,809.22 LAKHS"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

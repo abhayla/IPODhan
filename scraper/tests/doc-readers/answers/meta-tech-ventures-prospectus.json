@@ -1,0 +1,113 @@
+{
+  "docId": "meta-tech-ventures-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U62099UP2018PLC111042",
+      "page": 1,
+      "quote": "CIN: U62099UP2018PLC111042"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹10/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 2,
+      "quote": "AND AN OFFER FOR SALE OF UP TO 4,19,200 EQUITY"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "FIXED_PRICE",
+      "page": 1,
+      "quote": "Fixed Price Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "FINSHORE MANAGEMENT SERVICES LIMITED"
+      ],
+      "page": 1,
+      "quote": "FINSHORE MANAGEMENT SERVICES LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 2,
+      "quote": "For the purposes of the issue, the Designated Stock Exchange will be BSE Limited (“BSE”)"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 129.483,
+        "printed": "1,294.83",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "AGGREGATING TO ₹1,294.83 LAKHS (THE “FRESH ISSUE”)"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 32.278,
+        "printed": "322.78",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "AGGREGATING TO ₹322.78 LAKHS"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 77,
+      "page": 1,
+      "quote": "The Issue Price of ₹77/- per equity share"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 77,
+      "page": 1,
+      "quote": "The Issue Price of ₹77/- per equity share"
+    },
+    "lot_size": {
+      "status": "STATED",
+      "value": 1600,
+      "page": 2,
+      "quote": "THE MINIMUM LOT SIZE IS 1,600 EQUITY SHARES"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-15",
+      "page": 1,
+      "quote": "ISSUE OPENS ON: DECEMBER 15, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-17",
+      "page": 1,
+      "quote": "ISSUE CLOSES ON: DECEMBER 17, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "fixed price SME issue (Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "fixed price SME issue (Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "fixed price SME issue (Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "no UPI mandate cut-off time is printed on the pack pages"
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "docId": "gsp-crop-science-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U24120GJ1985PLC007641",
+      "page": 1,
+      "quote": "Corporate Identity Number: U24120GJ1985PLC007641"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of our Equity Shares is ₹ 10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AN OFFER FOR SALE OF 5,000,000^ EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Equirus Capital Private Limited",
+        "Motilal Oswal Investment Advisors Limited"
+      ],
+      "page": 3,
+      "quote": "Equirus Capital Private Limited Motilal Oswal Investment Advisors Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 3,
+      "quote": "For the purposes of the Offer, BSE shall be the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "wherein not more than 50% of the Offer was available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Offer was available for allocation on a proportionate basis to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Offer was available for allocation to Retail Individual Investors"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 2400,
+        "printed": "2,400.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "7,500,000^ EQUITY SHARES BY OUR COMPANY AGGREGATING TO ₹ 2,400.00 MILLION^"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 1600,
+        "printed": "1,600.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "₹ 1,600.00 MILLION^ (THE “OFFER FOR SALE”)"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 320,
+      "page": 3,
+      "quote": "320 PER EQUITY SHARE (INCLUDING A SHARE PREMIUM OF ₹ 310 PER EQUITY SHARE) (“OFFER PRICE”)"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 320,
+      "page": 3,
+      "quote": "320 PER EQUITY SHARE (INCLUDING A SHARE PREMIUM OF ₹ 310 PER EQUITY SHARE) (“OFFER PRICE”)"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-03-16",
+      "page": 3,
+      "quote": "MONDAY, MARCH 16, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-03-18",
+      "page": 3,
+      "quote": "WEDNESDAY, MARCH 18, 2026^"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: the minimum bid lot is on the Offer Structure page (502), which is not supplied."
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "The UPI mandate cut-off is not printed on the pages supplied."
+    }
+  ]
+}
