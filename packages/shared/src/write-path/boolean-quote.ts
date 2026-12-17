@@ -36,13 +36,23 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
 
 const NEGATION_REACH_CHARS = 80;
 const NEGATION_WORD = /\b(?:no(?!\.)|not|nil|none|never|neither|nor|without)\b/i;
-const SENTENCE_END = /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;/g;
+// A newline or a "(3)" footnote marker starts a new statement; "Rs." and "No." do not end one.
+const SENTENCE_END = /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;|\n|\(\d{1,2}\)/g;
+const NEGATION_RIGHT_BEFORE_CUE = /\b(?:no(?!\.)|nil|never)\s+$/i;
 
-function negatedBeforeCue(quote: string, cueStart: number): boolean {
+type CueReading = 'positive' | 'negated' | 'ambiguous';
+
+// "No Pre-IPO Placement has been undertaken": the negation sits directly on the cue, so the
+// quote says the placement did not happen. A negation elsewhere in the sentence ("not more than
+// 50% of the Net Issue ... has undertaken a Pre-IPO Placement") cannot be tied to the cue, so
+// the quote supports neither value.
+function readCue(quote: string, cueStart: number): CueReading {
   const before = quote.slice(Math.max(0, cueStart - NEGATION_REACH_CHARS), cueStart);
   let sentenceStart = 0;
   for (const end of before.matchAll(SENTENCE_END)) sentenceStart = (end.index ?? 0) + end[0].length;
-  return NEGATION_WORD.test(before.slice(sentenceStart));
+  const sentence = before.slice(sentenceStart);
+  if (!NEGATION_WORD.test(sentence)) return 'positive';
+  return NEGATION_RIGHT_BEFORE_CUE.test(sentence) ? 'negated' : 'ambiguous';
 }
 
 function snakeCase(field: string): string {
@@ -56,6 +66,8 @@ export function quoteSupportsBoolean(field: string | undefined, value: boolean, 
   if (!rule) return true;
   if (!rule.label.test(quote)) return false;
   const cue = rule.positive.exec(quote);
-  const happened = cue !== null && !rule.conditional?.test(quote) && !negatedBeforeCue(quote, cue.index);
+  const reading = cue && !rule.conditional?.test(quote) ? readCue(quote, cue.index) : 'negated';
+  if (reading === 'ambiguous') return false;
+  const happened = reading === 'positive';
   return happened === value;
 }

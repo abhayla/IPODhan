@@ -197,7 +197,6 @@ describe('W3c: yes/no value quote check', () => {
     'There is nil Pre-IPO Placement was completed',
     'Neither a Pre-IPO Placement has been undertaken nor is proposed',
     'The Company has never undertaken a Pre-IPO Placement',
-    'Without a Pre-IPO Placement having been undertaken, the Company has undertaken a Pre-IPO Placement',
   ])('refuses true for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
   });
@@ -217,6 +216,21 @@ describe('W3c: yes/no value quote check', () => {
     const q2 = 'No. of Equity Shares 1,785,000; the Company has undertaken a Pre-IPO Placement';
     expect(checkFieldCell('pre_ipo_placement', cell(true, q1))).toBeNull();
     expect(checkFieldCell('pre_ipo_placement', cell(true, q2))).toBeNull();
+  });
+  it.each([
+    'In addition to not more than 50% of the Net Issue to QIBs, our Company has undertaken a Pre-IPO Placement of 1,000,000 Equity Shares',
+    'Without a Pre-IPO Placement having been undertaken, the Company has undertaken a Pre-IPO Placement',
+  ])('refuses both values when a negation is not tied to the cue: %s', (q) => {
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
+    expect(checkFieldCell('pre_ipo_placement', cell(false, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('treats a footnote line as its own statement', () => {
+    const q = '... there is no guarantee that our Company may proceed with the Offer.\n(3) Our Company has undertaken a Pre-IPO Placement of Equity Shares';
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q))).toBeNull();
+    expect(checkFieldCell('pre_ipo_placement', cell(false, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('accepts false when the negation sits directly on the cue', () => {
+    expect(checkFieldCell('pre_ipo_placement', cell(false, 'No Pre-IPO Placement has been undertaken'))).toBeNull();
   });
   it('refuses false on a completed cue or without the label', () => {
     expect(checkFieldCell('pre_ipo_placement', cell(false, 'The Company has undertaken a Pre-IPO Placement'))?.code).toBe('VALUE_NOT_IN_QUOTE');
