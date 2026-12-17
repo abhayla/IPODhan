@@ -1812,6 +1812,66 @@ export const ipoFieldWinners = pgTable(
   })
 );
 
+// D31 (coordinator clarification 18 Dec 2026 02:12 IST): a deliberate admin DECISION for ONE field of
+// ONE IPO (a group action writes one row per IPO). It holds no value: an admin value is an ADMIN
+// source row (D13, ipo_source_rows), referenced here, so a fact has one home. SOURCE_ORDER = for this
+// IPO and field, rank these source types in this order. Latest only (D10). The resolver (W6) reads
+// these rows; until then they change nothing readers see. Rule-set edits never write here and never
+// touch past IPOs (D22).
+export const ipoFieldOverrides = pgTable(
+  'ipo_field_overrides',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    tableName: varchar('table_name', { length: 100 }).notNull(),
+    rowKey: varchar('row_key', { length: 200 }).notNull().default(''),
+    fieldName: varchar('field_name', { length: 100 }).notNull(),
+    // ADMIN_WINS (the ADMIN source row below wins this field) | SOURCE_ORDER (rank `source_order`).
+    decision: varchar('decision', { length: 20 }).notNull(),
+    sourceOrder: jsonb('source_order'),
+    adminSourceRowId: uuid('admin_source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    createdBy: varchar('created_by', { length: 100 }).notNull(),
+    // Same id on every row saved by one group action; NULL for a single-IPO save.
+    batchId: uuid('batch_id'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueOverridePerField: unique('unique_ipo_field_override').on(
+      table.ipoId,
+      table.tableName,
+      table.rowKey,
+      table.fieldName
+    ),
+    fieldIdx: index('idx_ipo_field_overrides_field').on(table.tableName, table.fieldName),
+    decisionCheck: check(
+      'ipo_field_overrides_decision_check',
+      sql`(${table.decision} = 'ADMIN_WINS' AND ${table.sourceOrder} IS NULL) OR (${table.decision} = 'SOURCE_ORDER' AND ${table.sourceOrder} IS NOT NULL AND ${table.adminSourceRowId} IS NULL)`
+    ),
+  })
+);
+
+// D31: the record of a rank-rule-set change (who, when, why, old order vs new order). One row per
+// change; the table itself holds the current rules (W5b) and is not touched here.
+export const writePathRuleChanges = pgTable(
+  'write_path_rule_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ruleSet: varchar('rule_set', { length: 20 }).notNull(),
+    fieldGroup: varchar('field_group', { length: 40 }),
+    reason: text('reason').notNull(),
+    changedBy: varchar('changed_by', { length: 100 }).notNull(),
+    oldOrder: jsonb('old_order').notNull(),
+    newOrder: jsonb('new_order').notNull(),
+    changedAt: timestamp('changed_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    ruleSetIdx: index('idx_write_path_rule_changes_set').on(table.ruleSet, table.changedAt),
+  })
+);
+
 // D37: regulatory limits as dated rows, never in code. `verified` = read from primary text (SEBI
 // ICDR, SEBI circular); only verified rows may REJECT a value, unverified rows only FLAG.
 // A limit that changes gets a NEW row with a later effective_from; the old row gets an effective_to.
