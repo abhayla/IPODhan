@@ -199,8 +199,12 @@ export function mergeEnrichmentData(
     logger.debug({ field: 'issueSize', value: enrichment.issueSize }, 'Enriched field');
   }
 
-  // Enrich lot size (if default 100)
-  if (enriched.lotSize === 100 && enrichment.lotSize > 0 && enrichment.lotSize !== 100) {
+  // Enrich lot size: a blank lot (the BSE detail parser now leaves it blank
+  // when the page prints none) takes any real enrichment lot, including 100.
+  // The legacy BSE default 100 is still corrected for rows stored before that
+  // fix, but only by a different real lot.
+  const lotBlank = !(enriched.lotSize > 0);
+  if (enrichment.lotSize > 0 && (lotBlank || (enriched.lotSize === 100 && enrichment.lotSize !== 100))) {
     enriched.lotSize = enrichment.lotSize;
     logger.debug({ field: 'lotSize', value: enrichment.lotSize }, 'Enriched field');
   }
