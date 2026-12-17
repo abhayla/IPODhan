@@ -2,7 +2,7 @@
 // December 17, 2026, 17-12-2026 (day first). Two-digit years or a missing year are ambiguous
 // and are refused, never guessed.
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MONTH_WORD = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+const MONTH_WORD = '\\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
 
 export function toIsoDate(year: number, month: number, day: number): string | null {
   const d = new Date(Date.UTC(year, month - 1, day));
@@ -33,7 +33,7 @@ export type DateParse = { ok: true; iso: string } | { ok: false; code: 'DATE_FOR
 export function parseIstDate(text: string): DateParse {
   const trimmed = text.trim();
   const dates = findDates(trimmed);
-  if (dates.length === 1 && trimmed.length <= 24) return { ok: true, iso: dates[0] };
+  if (dates.length === 1 && trimmed.length <= 40) return { ok: true, iso: dates[0] };
   const shapedLikeFull = /(?<!\d)\d{1,2}[-/.]\d{1,2}[-/.]\d{4}(?!\d)|(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/.test(trimmed);
   return { ok: false, code: shapedLikeFull && dates.length === 0 ? 'DATE_INVALID' : 'DATE_FORMAT_AMBIGUOUS' };
 }

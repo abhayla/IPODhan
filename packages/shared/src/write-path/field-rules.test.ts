@@ -1,32 +1,32 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { activeLimit, checkFieldCell, parseIstDate, quoteContainsValue, rejects, validateFieldRules, type FieldRuleContext, type IpoFieldInput, type RegulatoryLimitRow } from './index';
+import { activeLimit, LIMIT_KEYS, checkFieldCell, parseIstDate, quoteContainsValue, rejects, validateFieldRules, type FieldRuleContext, type IpoFieldInput, type RegulatoryLimitRow } from './index';
 
-const ICDR = 'SEBI ICDR 2018 (amended 21 Mar 2026)';
-const row = (ruleKey: string, value: Record<string, number>, o: Partial<RegulatoryLimitRow> = {}): RegulatoryLimitRow => ({
-  ruleKey, segment: 'ALL', value, effectiveFrom: null, effectiveTo: null, verified: true, source: ICDR, ...o,
-});
-const LIMITS: RegulatoryLimitRow[] = [
-  row('issue_open_working_days', { min: 3, max: 10 }),
-  row('listing_cycle_working_days', { days: 3 }, { effectiveFrom: '2023-12-01', source: 'SEBI circular 2023/140' }),
-  row('price_band_cap_pct', { max_pct: 120 }),
-  row('price_band_cap_min_pct', { min_pct: 105 }, { segment: 'MAINBOARD', effectiveFrom: '2022-01-14' }),
-  row('price_not_below_face_value', {}),
-  row('min_application_value_inr', { min: 10000, max: 15000 }, { segment: 'MAINBOARD' }),
-  row('sme_min_application', { min_lots: 2, min_value_inr: 100000 }, { segment: 'SME', effectiveTo: '2025-03-08' }),
-  row('sme_min_application', { min_lots: 2, min_value_inr: 200000 }, { segment: 'SME', effectiveFrom: '2025-03-08' }),
-  row('sme_ofs_max_pct', { max_pct: 20 }, { segment: 'SME', effectiveFrom: '2025-03-08' }),
-];
+// The limits are the rows the write_path_tables migration seeds (#1897), so a rule key or value
+// shape that the code reads but the seed does not have fails here, not silently on production.
+const SEED = readFileSync(resolve(__dirname, '../../../../web/drizzle/migrations/20261217185500_write_path_tables.sql'), 'utf8');
+const SEED_ROW = /\('([a-z_0-9]+)','(ALL|MAINBOARD|SME)','(\{[^']*\})',(NULL|'[\d-]+'),(NULL|'[\d-]+'),(true|false),'((?:[^']|'')*)'/g;
+const date = (s: string) => (s === 'NULL' ? null : s.slice(1, -1));
+const LIMITS: RegulatoryLimitRow[] = [...SEED.matchAll(SEED_ROW)].map((m) => ({
+  ruleKey: m[1], segment: m[2] as RegulatoryLimitRow['segment'], value: JSON.parse(m[3]),
+  effectiveFrom: date(m[4]), effectiveTo: date(m[5]), verified: m[6] === 'true', source: m[7],
+}));
 const ctx = (segment: FieldRuleContext['segment'], limits = LIMITS): FieldRuleContext => ({ segment, limits, today: '2026-12-17' });
 const codes = (input: IpoFieldInput, c: FieldRuleContext, severity?: 'REJECT' | 'FLAG') =>
   validateFieldRules(input, c).filter((i) => !severity || i.severity === severity).map((i) => i.code);
 
 describe('regulatory limits table (D37)', () => {
+  it('every rule key the validators read exists in the migration seed', () => {
+    expect(LIMITS.length).toBeGreaterThan(25);
+    for (const key of Object.values(LIMIT_KEYS)) expect(LIMITS.some((l) => l.ruleKey === key), key).toBe(true);
+  });
   it('picks the SME row in force on the open date, not the newest', () => {
-    expect(activeLimit(LIMITS, 'sme_min_application', 'SME', '2025-01-10')?.value.min_value_inr).toBe(100000);
-    expect(activeLimit(LIMITS, 'sme_min_application', 'SME', '2026-12-10')?.value.min_value_inr).toBe(200000);
+    expect(activeLimit(LIMITS, 'min_application', 'SME', '2025-01-10')?.value.value_above_inr).toBe(100000);
+    expect(activeLimit(LIMITS, 'min_application', 'SME', '2026-12-10')?.value.value_above_inr).toBe(200000);
   });
   it('ignores a segment-specific row for the other board', () => {
-    expect(activeLimit(LIMITS, 'sme_min_application', 'MAINBOARD', '2026-12-10')).toBeNull();
+    expect(activeLimit(LIMITS, 'ofs_max_share', 'MAINBOARD', '2026-12-10')).toBeNull();
   });
 });
 
@@ -36,6 +36,11 @@ describe('dates', () => {
   });
   it.each([['12/11/26'], ['17 Dec'], ['Dec 2026']])('refuses %s as ambiguous', (t) => {
     expect(parseIstDate(t)).toMatchObject({ ok: false, code: 'DATE_FORMAT_AMBIGUOUS' });
+  });
+  it('accepts a long form and does not read a month out of other words', () => {
+    expect(parseIstDate('Wednesday, December 17, 2026')).toEqual({ ok: true, iso: '2026-12-17' });
+    expect(parseIstDate('summary 5, 2026')).toMatchObject({ ok: false });
+    expect(quoteContainsValue('2026-03-05', 'in summary 5, 2026 the company')).toBe(false);
   });
   it('refuses 31-02-2026 as invalid', () => {
     expect(parseIstDate('31-02-2026')).toMatchObject({ ok: false, code: 'DATE_INVALID' });
@@ -51,10 +56,12 @@ describe('dates', () => {
   it('accepts a normal 3-day issue with T+3 listing (close Thu 17 Dec, list Tue 22 Dec)', () => {
     expect(codes({ openDate: '2026-12-15', closeDate: '2026-12-17', allotmentDate: '2026-12-18', refundDate: '2026-12-21', listingDate: '2026-12-22' }, ctx('MAINBOARD'))).toEqual([]);
   });
-  it('rejects listing before T+3 and flags one after it', () => {
+  it('flags (never rejects) a listing that is not T+3, and uses T+6 for an issue opened before Sep 2023', () => {
     const base = { openDate: '2026-12-15', closeDate: '2026-12-17' };
-    expect(codes({ ...base, listingDate: '2026-12-21' }, ctx('MAINBOARD'), 'REJECT')).toContain('LISTING_BEFORE_CYCLE');
-    expect(codes({ ...base, listingDate: '2026-12-24' }, ctx('MAINBOARD'), 'FLAG')).toContain('LISTING_NOT_T3');
+    expect(codes({ ...base, listingDate: '2026-12-21' }, ctx('MAINBOARD'), 'FLAG')).toContain('LISTING_NOT_TN');
+    expect(codes({ ...base, listingDate: '2026-12-24' }, ctx('MAINBOARD'), 'REJECT')).toEqual([]);
+    const old = { openDate: '2023-06-12', closeDate: '2023-06-14' }; // T+6 = Thu 22 Jun
+    expect(codes({ ...old, listingDate: '2023-06-22' }, ctx('MAINBOARD'))).toEqual([]);
   });
   it('rejects refund before allotment', () => {
     expect(codes({ allotmentDate: '2026-12-18', refundDate: '2026-12-17' }, ctx('SME'), 'REJECT')).toContain('REFUND_BEFORE_ALLOTMENT');
@@ -78,8 +85,11 @@ describe('price band (D14, D17)', () => {
     expect(codes({ priceMin: 50, priceMax: 50, issueType: 'BOOK_BUILDING' }, ctx('SME'), 'FLAG')).toContain('FIXED_PRICE_NOT_STATED');
     expect(codes({ priceMin: 50, priceMax: 55, issueType: 'FIXED_PRICE' }, ctx('SME'), 'REJECT')).toContain('ISSUE_TYPE_PRICE_MISMATCH');
   });
+  it('does not hold a mainboard fixed-price issue (one price) to the 105% rule', () => {
+    expect(codes({ priceMin: 100, priceMax: 100, issueType: 'FIXED_PRICE' }, ctx('MAINBOARD'))).toEqual([]);
+  });
   it('an unverified limit only flags', () => {
-    const soft = LIMITS.map((l) => (l.ruleKey === 'price_band_cap_pct' ? { ...l, verified: false } : l));
+    const soft = LIMITS.map((l) => (l.ruleKey === LIMIT_KEYS.priceBandCapMax ? { ...l, verified: false } : l));
     const found = validateFieldRules({ priceMin: 100, priceMax: 130 }, ctx('MAINBOARD', soft));
     expect(found.find((i) => i.code === 'BAND_CAP_OVER_120PCT')?.severity).toBe('FLAG');
   });
@@ -102,7 +112,8 @@ describe('lot (1,785, default 100)', () => {
   it('applies the SME 2-lot, above Rs 2 lakh rule by open date', () => {
     const small = { lotSize: 1000, finalPrice: 90, openDate: '2026-12-10' }; // 2 x 90,000 = 1.8 lakh
     expect(codes(small, ctx('SME'), 'REJECT')).toContain('SME_APPLICATION_TOO_SMALL');
-    expect(codes({ ...small, openDate: '2025-01-10' }, ctx('SME'), 'REJECT')).toEqual([]); // old Rs 1 lakh rule
+    expect(codes({ ...small, openDate: '2025-01-10' }, ctx('SME'), 'REJECT')).toContain('SME_APPLICATION_TOO_SMALL'); // old Rs 1 lakh rule: 90,000
+    expect(codes({ lotSize: 1200, finalPrice: 90, openDate: '2025-01-10' }, ctx('SME'), 'REJECT')).toEqual([]); // 108,000 passes
     expect(codes({ ...small, lotSize: 1200 }, ctx('SME'), 'REJECT')).toEqual([]); // 2 x 108,000
   });
 });
