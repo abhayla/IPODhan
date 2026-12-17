@@ -177,7 +177,7 @@ jobs:
           fi
           # A rollback (deploy-and-watch.sh) or redeploy of what prod already serves goes backwards, so
           # there is no upgrade to rehearse. Exit 0 = the sha is the served sha or an ancestor of it; 1 = forward;
-          # 2 = unknown. There is no prod-* tag fallback (the tags stop at prod-2026-09-07): both 1 and 2 need a run.
+          # 2 = unknown. There is no prod-* tag fallback (a tag is evidence of a past deploy, not of what is served now): both 1 and 2 need a run.
           RC=0
           bash scripts/deploy/is-rollback-or-redeploy.sh "$SHA" || RC=$?
           if [ "$RC" -eq 0 ]; then
@@ -427,6 +427,8 @@ jobs:
     if: needs.decide.outputs.proceed == 'true'
     runs-on: [self-hosted, linux, ipodhan]
     timeout-minutes: 30
+    permissions:
+      contents: write # only the prod-* release tag push below; no step in this job calls the GitHub API
 
     steps:
       - name: Checkout code
@@ -523,6 +525,30 @@ jobs:
           echo "Actual SHA (/api/version):         $ACTUAL_SHA"
           if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
             echo "WARNING: /api/version SHA does not match DEPLOYED_SHA-$SLOT - investigate (non-blocking, deploy already succeeded per its own gates)." >&2
+          fi
+
+      # Row E-prod-tags-stale: nothing created prod-* tags after prod-2026-09-07, so merged-not-deployed.mjs and every
+      # "reachable from the latest prod-* tag" reading (signal-ownership R5) measured against a three-month-old commit.
+      # A successful prod deploy now records itself: annotated tag prod-<IST date>-<sha12> on the sha it just deployed
+      # (a rollback tags the older sha too, which is correct: it is what prod serves now). A tagging failure never
+      # fails a deploy that already succeeded, but it is printed as a warning and in the job summary (R6).
+      - name: Tag the deployed prod release
+        if: success() && needs.decide.outputs.slot == 'prod'
+        shell: bash
+        run: |
+          set -uo pipefail
+          DEPLOYED="$(cat /var/www/ipodhan/DEPLOYED_SHA-prod 2>/dev/null || true)"
+          if ! [[ "$DEPLOYED" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::warning::prod release NOT tagged: DEPLOYED_SHA-prod unreadable ('$DEPLOYED')"
+            echo "prod release NOT tagged: DEPLOYED_SHA-prod unreadable" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if OUT="$(bash scripts/deploy/tag-prod-release.sh "$DEPLOYED" --push 2>&1)"; then
+            echo "$OUT"; echo "$OUT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$OUT"
+            echo "::warning::prod release NOT tagged: $OUT"
+            echo "prod release NOT tagged (deploy itself succeeded): $OUT" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # T-324 ITEM 1 (MECHANISM-DUE 'automated-deploy-failing-unnoticed'):
