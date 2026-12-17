@@ -224,10 +224,19 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     verifierUrl: 'https://www.chittorgarh.com/ipo/lalbaba-engineering-ipo/2660/', ...over });
   it('Kanohar as stored: Chittorgarh-owned issue size 10,557,400,000 + open CRITICAL conflict against NSE 7,027,688,926 -> blank', () => {
     const kanohar = { issueSize: '10557400000.00', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: true, fresh: '3000000000', ofs: '7557400000' };
-    expect(decideSplitAgainstIssueSize(kanohar)).toBe('ISSUE_SIZE_NOT_VERIFIED');
+    expect(decideSplitAgainstIssueSize(kanohar)).toBe('ISSUE_SIZE_CONFLICT'); // size equals the split, but the open conflict still blanks it
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE' })).toBe('ISSUE_SIZE_CONFLICT');
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false })).toBe('WRITE');
     expect(decideSplitAgainstIssueSize({ ...kanohar, issueSizeSource: 'NSE', openCriticalIssueSizeConflict: false, issueSize: '7027688926' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('OD-237 widening: a Chittorgarh-owned issue size equal to fresh + OFS within rounding verifies the split; nothing else from Chittorgarh does', () => {
+    const c = { issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false };
+    expect(decideSplitAgainstIssueSize({ ...c, issueSize: '9670000000.00', fresh: '6800000000', ofs: '2870000000' })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSize: '9670400000', fresh: '6800000000', ofs: '2870000000' })).toBe('WRITE'); // 0.004%, rounding
+    expect(decideSplitAgainstIssueSize({ ...c, issueSize: '10000000000', fresh: '6800000000', ofs: '2870000000' })).toBe('ISSUE_SIZE_NOT_VERIFIED'); // 3.3% apart
+    expect(decideSplitAgainstIssueSize({ ...c, issueSize: '359300000', fresh: '341300000', ofs: '0' })).toBe('ISSUE_SIZE_NOT_VERIFIED'); // SME 0.95, no corroboration
+    expect(decideSplitAgainstIssueSize({ ...c, openCriticalIssueSizeConflict: true, issueSize: '9670000000', fresh: '6800000000', ofs: '2870000000' })).toBe('ISSUE_SIZE_CONFLICT');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeSource: null, issueSize: '9670000000', fresh: '6800000000', ofs: '2870000000' })).toBe('ISSUE_SIZE_NOT_VERIFIED');
   });
   it('real shapes: an SME split is 0.95 of its gross size, a mainboard split 1.00; 0.7 and 1.2 are outside the band', () => {
     const base = { issueSizeSource: 'BSE', openCriticalIssueSizeConflict: false };
@@ -246,7 +255,7 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(decideSplitAgainstIssueSize({ ...ok, ofs: null })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
   });
   it.each([
-    ['Chittorgarh-owned issue size', { issueSize: '9670000000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false }, 'ISSUE_SIZE_NOT_VERIFIED'],
+    ['Chittorgarh-owned issue size that the split does not equal', { issueSize: '12000000000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false }, 'ISSUE_SIZE_NOT_VERIFIED'],
     ['open CRITICAL conflict', { issueSize: '9670000000', issueSizeSource: 'NSE', openCriticalIssueSizeConflict: true }, 'ISSUE_SIZE_CONFLICT'],
     ['no stored issue size', { issueSize: null, issueSizeSource: null, openCriticalIssueSizeConflict: false }, 'NO_ISSUE_SIZE'],
   ])('the job writes nothing and counts the withheld split: %s', async (_n, size, verdict) => {
