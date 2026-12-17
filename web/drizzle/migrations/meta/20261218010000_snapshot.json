@@ -1,5 +1,5 @@
 {
-  "id": "e93abb67-b632-42be-a761-e5e6eaed5c48",
+  "id": "c45fcbdd-2b64-4692-8b52-22e89561f9b6",
   "prevId": "ad8c3971-e23f-4eee-be47-eb9d45ca3cd2",
   "version": "7",
   "dialect": "postgresql",
@@ -4338,11 +4338,23 @@
           "primaryKey": false,
           "notNull": true
         },
-        "value": {
-          "name": "value",
-          "type": "jsonb",
+        "decision": {
+          "name": "decision",
+          "type": "varchar(20)",
           "primaryKey": false,
           "notNull": true
+        },
+        "source_order": {
+          "name": "source_order",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "admin_source_row_id": {
+          "name": "admin_source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "reason": {
           "name": "reason",
@@ -4406,6 +4418,19 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "ipo_field_overrides_admin_source_row_id_ipo_source_rows_id_fk": {
+          "name": "ipo_field_overrides_admin_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "ipo_field_overrides",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "admin_source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -4422,7 +4447,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ipo_field_overrides_decision_check": {
+          "name": "ipo_field_overrides_decision_check",
+          "value": "(\"ipo_field_overrides\".\"decision\" = 'ADMIN_WINS' AND \"ipo_field_overrides\".\"source_order\" IS NULL) OR (\"ipo_field_overrides\".\"decision\" = 'SOURCE_ORDER' AND \"ipo_field_overrides\".\"source_order\" IS NOT NULL AND \"ipo_field_overrides\".\"admin_source_row_id\" IS NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.ipo_field_plan": {

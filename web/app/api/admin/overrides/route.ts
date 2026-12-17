@@ -4,7 +4,8 @@
  * GET    ?view=catalog              fields that can be overridden
  * GET    ?view=ipos&q&status&segment IPO picker (up to 200)
  * GET    ?view=fields&ipoId         per-IPO field view: shown value, winning source, rule, override
- * POST   {action: preview|save, fieldKey, value, reason, ipoIds}
+ * POST   {action: preview|save, fieldKey, decision: ADMIN_WINS|SOURCE_ORDER, value | sourceOrder, reason, ipoIds}
+ *         (a typed value is filed as an ADMIN source row, D13; the override row holds only the decision)
  * DELETE ?ipoId&field               remove one override
  * Authentication: withAdminAuth. Nothing here changes ipos / ipo_details.
  */
@@ -38,11 +39,20 @@ export const GET = withAdminAuth(async (request: NextRequest) => {
 
 export const POST = withAdminAuth(async (request: NextRequest, admin) => {
   try {
-    const b = (await request.json()) as { action?: string; fieldKey?: string; value?: unknown; reason?: string; ipoIds?: unknown };
+    const b = (await request.json()) as { action?: string; fieldKey?: string; decision?: string; value?: unknown; sourceOrder?: unknown; reason?: string; ipoIds?: unknown };
     if (b.action !== 'preview' && b.action !== 'save') return bad('action must be preview or save');
     if (typeof b.fieldKey !== 'string' || typeof b.reason !== 'string') return bad('fieldKey and reason are required');
     if (!Array.isArray(b.ipoIds) || !b.ipoIds.every((i) => typeof i === 'string' && UUID.test(i))) return bad('ipoIds must be uuids');
-    const req = { fieldKey: b.fieldKey, value: b.value, reason: b.reason, ipoIds: [...new Set(b.ipoIds as string[])] };
+    if (b.decision !== 'ADMIN_WINS' && b.decision !== 'SOURCE_ORDER') return bad('decision must be ADMIN_WINS or SOURCE_ORDER');
+    if (b.sourceOrder !== undefined && !(Array.isArray(b.sourceOrder) && b.sourceOrder.every((x) => typeof x === 'string'))) return bad('sourceOrder must be a list of source names');
+    const req = {
+      fieldKey: b.fieldKey,
+      decision: b.decision as 'ADMIN_WINS' | 'SOURCE_ORDER',
+      value: b.value,
+      sourceOrder: b.sourceOrder as string[] | undefined,
+      reason: b.reason,
+      ipoIds: [...new Set(b.ipoIds as string[])],
+    };
     if (b.action === 'preview') {
       const out = await buildPreview(req);
       return NextResponse.json({ success: out.issues.length === 0, ...out }, { status: out.issues.length ? 400 : 200 });

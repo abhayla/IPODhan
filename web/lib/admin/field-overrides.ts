@@ -15,6 +15,10 @@ import {
   writePathRuleChanges,
 } from '@ipodhan/shared/db/schema';
 import {
+  ADMIN_SOURCE_TYPE,
+  buildAdminClaimRow,
+  fileAdminClaim,
+  type ExistingOverride,
   checkOverrideRequest,
   checkRuleChange,
   previewOverride,
@@ -36,13 +40,20 @@ function splitOk(fieldKey: string): FieldKeyOk {
 
 /** The field must be one the IPO editor knows for this table, so a typo cannot create a dead override. */
 export function isEditorField(fieldKey: string): boolean {
-  return editorFieldCatalog('MAINBOARD').some((f) => f.key === fieldKey && f.mode === 'panel');
+  return ['MAINBOARD', 'SME'].some((t) => editorFieldCatalog(t).some((f) => f.key === fieldKey && f.mode === 'panel'));
 }
 
+const istToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+// The ADMIN row's read time comes from the database clock (same clock as created_at), never the app's.
+const databaseNow = async (tx: { execute: (q: ReturnType<typeof sql>) => Promise<{ rows: unknown[] }> }): Promise<Date> =>
+  new Date(String(((await tx.execute(sql`SELECT now() AS n`)).rows[0] as { n: Date | string }).n));
+const adminToolName = (table: string, column: string): string => `admin-override-${table}-${column}`;
+
 export function editableFieldKeys(): string[] {
-  return editorFieldCatalog('MAINBOARD')
+  const all = [...editorFieldCatalog('MAINBOARD'), ...editorFieldCatalog('SME')];
+  return [...new Set(all
     .filter((f) => f.mode === 'panel' && (f.tableName === 'ipos' || f.tableName === 'ipo_details'))
-    .map((f) => f.key);
+    .map((f) => f.key))];
 }
 
 async function currentValues(ipoIds: string[], fieldKey: string): Promise<Map<string, unknown>> {
@@ -59,7 +70,7 @@ async function currentValues(ipoIds: string[], fieldKey: string): Promise<Map<st
 }
 
 export async function buildPreview(req: OverrideRequest): Promise<{ issues: OverrideIssue[]; rows: PreviewRow[] }> {
-  const issues = checkOverrideRequest(req);
+  const issues = checkOverrideRequest(req, istToday());
   if (!isEditorField(req.fieldKey)) issues.push({ code: 'OVERRIDE_FIELD_INVALID', message: `${req.fieldKey} is not an editable field` });
   if (issues.length) return { issues, rows: [] };
   const { table, column } = splitOk(req.fieldKey);
@@ -68,8 +79,14 @@ export async function buildPreview(req: OverrideRequest): Promise<{ issues: Over
     db.select({ id: ipos.id, name: ipos.companyName }).from(ipos).where(inArray(ipos.id, req.ipoIds)),
     currentValues(req.ipoIds, req.fieldKey),
     db
-      .select()
+      .select({
+        ipoId: ipoFieldOverrides.ipoId,
+        decision: ipoFieldOverrides.decision,
+        sourceOrder: ipoFieldOverrides.sourceOrder,
+        adminFields: ipoSourceRows.fields,
+      })
       .from(ipoFieldOverrides)
+      .leftJoin(ipoSourceRows, eq(ipoSourceRows.id, ipoFieldOverrides.adminSourceRowId))
       .where(and(inArray(ipoFieldOverrides.ipoId, req.ipoIds), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.fieldName, column))),
     db
       .select({ ipoId: ipoFieldWinners.ipoId, source: ipoSourceRows.sourceType })
@@ -77,7 +94,14 @@ export async function buildPreview(req: OverrideRequest): Promise<{ issues: Over
       .leftJoin(ipoSourceRows, eq(ipoSourceRows.id, ipoFieldWinners.winnerSourceRowId))
       .where(and(inArray(ipoFieldWinners.ipoId, req.ipoIds), eq(ipoFieldWinners.tableName, table), eq(ipoFieldWinners.fieldName, column))),
   ]);
-  const ovBy = new Map(overrides.map((o) => [o.ipoId, o.value]));
+  const exBy = new Map<string, ExistingOverride>(
+    overrides.map((o) => [
+      o.ipoId,
+      o.decision === 'ADMIN_WINS'
+        ? { decision: 'ADMIN_WINS' as const, value: (o.adminFields as Record<string, { value?: unknown }> | null)?.[column]?.value }
+        : { decision: 'SOURCE_ORDER' as const, sourceOrder: o.sourceOrder as string[] },
+    ])
+  );
   const winBy = new Map(winners.map((w) => [w.ipoId, w.source]));
   const found = new Set(ipoRows.map((r) => r.id));
   const missing = req.ipoIds.filter((i) => !found.has(i));
@@ -88,14 +112,17 @@ export async function buildPreview(req: OverrideRequest): Promise<{ issues: Over
       companyName: r.name,
       shownValue: shown.get(r.id) ?? null,
       winnerSource: winBy.get(r.id) ?? null,
-      existingOverride: ovBy.has(r.id) ? ovBy.get(r.id) : undefined,
+      existing: exBy.get(r.id),
     })),
-    req.value
+    req
   );
   return { issues: [], rows };
 }
 
-/** Saves after re-running the preview (so the saved set is exactly what was checked). */
+/**
+ * Saves after re-running the preview (so the saved set is exactly what was checked). A typed value is
+ * filed as an ADMIN source row (D13, one row per IPO and field) and the override row points at it.
+ */
 export async function saveOverrides(req: OverrideRequest, adminName: string): Promise<{ issues: OverrideIssue[]; saved: number }> {
   const { issues, rows } = await buildPreview(req);
   if (issues.length) return { issues, saved: 0 };
@@ -103,10 +130,32 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   const todo = rows.filter((r) => r.change !== 'NO_CHANGE');
   if (todo.length === 0) return { issues: [], saved: 0 };
   const batchId = todo.length > 1 ? randomUUID() : null;
+  const toolName = adminToolName(table, column);
   const db = getDb();
   await db.transaction(async (tx) => {
     for (const r of todo) {
-      const data = { value: req.value, reason: req.reason.trim(), createdBy: adminName, batchId, createdAt: sql`now()` };
+      let adminSourceRowId: string | null = null;
+      if (req.decision === 'ADMIN_WINS') {
+        const claim = { ipoId: r.ipoId, toolName, fields: { [column]: { value: req.value, reason: req.reason.trim() } }, now: await databaseNow(tx) };
+        const built = buildAdminClaimRow(claim);
+        if (built.ok === false) throw new Error(`ADMIN claim refused: ${built.issues.map((i) => i.message).join('; ')}`);
+        const filed = await fileAdminClaim(tx, claim, { dryRun: false });
+        if (!filed.filed) throw new Error(`ADMIN claim not saved: ${filed.error ?? 'unknown'}`);
+        const [row] = await tx
+          .select({ id: ipoSourceRows.id })
+          .from(ipoSourceRows)
+          .where(and(eq(ipoSourceRows.ipoId, r.ipoId), eq(ipoSourceRows.sourceType, ADMIN_SOURCE_TYPE), eq(ipoSourceRows.link, built.row.link)));
+        adminSourceRowId = row.id;
+      }
+      const data = {
+        decision: req.decision,
+        sourceOrder: req.decision === 'SOURCE_ORDER' ? req.sourceOrder : null,
+        adminSourceRowId,
+        reason: req.reason.trim(),
+        createdBy: adminName,
+        batchId,
+        createdAt: sql`now()`,
+      };
       await tx
         .insert(ipoFieldOverrides)
         .values({ ipoId: r.ipoId, tableName: table, rowKey: '', fieldName: column, ...data })
@@ -119,13 +168,18 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   return { issues: [], saved: todo.length };
 }
 
+/** Removes the decision and, for ADMIN_WINS, the ADMIN source row it pointed at (else the claim would keep winning). */
 export async function removeOverride(ipoId: string, fieldKey: string): Promise<number> {
   const { table, column } = splitOk(fieldKey);
-  const gone = await getDb()
-    .delete(ipoFieldOverrides)
-    .where(and(eq(ipoFieldOverrides.ipoId, ipoId), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.fieldName, column)))
-    .returning({ id: ipoFieldOverrides.id });
-  return gone.length;
+  return getDb().transaction(async (tx) => {
+    const gone = await tx
+      .delete(ipoFieldOverrides)
+      .where(and(eq(ipoFieldOverrides.ipoId, ipoId), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.fieldName, column)))
+      .returning({ id: ipoFieldOverrides.id, adminRow: ipoFieldOverrides.adminSourceRowId });
+    const rowIds = gone.map((g) => g.adminRow).filter((i): i is string => !!i);
+    if (rowIds.length) await tx.delete(ipoSourceRows).where(inArray(ipoSourceRows.id, rowIds));
+    return gone.length;
+  });
 }
 
 export async function listOverrides(filter: { fieldKey?: string; ipoId?: string }) {
@@ -141,13 +195,16 @@ export async function listOverrides(filter: { fieldKey?: string; ipoId?: string 
       companyName: ipos.companyName,
       slug: ipos.slug,
       field: sql<string>`${ipoFieldOverrides.tableName} || '.' || ${ipoFieldOverrides.fieldName}`,
-      value: ipoFieldOverrides.value,
+      decision: ipoFieldOverrides.decision,
+      sourceOrder: ipoFieldOverrides.sourceOrder,
+      adminFields: ipoSourceRows.fields,
       reason: ipoFieldOverrides.reason,
       createdBy: ipoFieldOverrides.createdBy,
       createdAt: ipoFieldOverrides.createdAt,
     })
     .from(ipoFieldOverrides)
     .innerJoin(ipos, eq(ipos.id, ipoFieldOverrides.ipoId))
+    .leftJoin(ipoSourceRows, eq(ipoSourceRows.id, ipoFieldOverrides.adminSourceRowId))
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(sql`${ipoFieldOverrides.createdAt} DESC`)
     .limit(200);
@@ -176,7 +233,7 @@ export async function ipoFieldView(ipoId: string) {
     .limit(1);
   if (!ipo) return null;
   const fields = editorFieldCatalog(ipoTypeKey(ipo)).filter((f) => f.mode === 'panel' && (f.tableName === 'ipos' || f.tableName === 'ipo_details'));
-  const [det, winners, overrides] = await Promise.all([
+  const [det, winners, overrides, adminRows] = await Promise.all([
     db.execute(sql`SELECT to_jsonb(t) AS j FROM ipo_details t WHERE ipo_id = ${ipoId}::uuid LIMIT 1`),
     db
       .select({
@@ -193,7 +250,13 @@ export async function ipoFieldView(ipoId: string) {
       .leftJoin(ipoSourceRows, eq(ipoSourceRows.id, ipoFieldWinners.winnerSourceRowId))
       .where(eq(ipoFieldWinners.ipoId, ipoId)),
     db.select().from(ipoFieldOverrides).where(eq(ipoFieldOverrides.ipoId, ipoId)),
+    db
+      .select({ id: ipoSourceRows.id, fields: ipoSourceRows.fields })
+      .from(ipoSourceRows)
+      .where(and(eq(ipoSourceRows.ipoId, ipoId), eq(ipoSourceRows.sourceType, ADMIN_SOURCE_TYPE))),
   ]);
+  const adminBy = new Map(adminRows.map((r) => [r.id, r.fields as Record<string, { value?: unknown }>]));
+  const adminValue = (rowId: string | null, column: string): unknown => (rowId ? adminBy.get(rowId)?.[column]?.value ?? null : null);
   const detJson = ((det.rows[0] as { j?: Record<string, unknown> } | undefined)?.j ?? {}) as Record<string, unknown>;
   const ipoJson = ((await db.execute(sql`SELECT to_jsonb(t) AS j FROM ipos t WHERE id = ${ipoId}::uuid`)).rows[0] as { j: Record<string, unknown> }).j;
   const wBy = new Map(winners.map((w) => [`${w.table}.${w.field}`, w]));
@@ -207,7 +270,7 @@ export async function ipoFieldView(ipoId: string) {
         key: f.key,
         shownValue: (f.tableName === 'ipos' ? ipoJson : detJson)[f.column] ?? null,
         winner: w ? { source: w.source ?? 'no source row yet', link: w.link, ruleSet: w.ruleSet, reasonCode: w.reasonCode, reasonText: w.reasonText, decidedAt: w.decidedAt } : null,
-        override: o ? { value: o.value, reason: o.reason, by: o.createdBy, at: o.createdAt } : null,
+        override: o ? { decision: o.decision, sourceOrder: o.sourceOrder, value: adminValue(o.adminSourceRowId, f.column), reason: o.reason, by: o.createdBy, at: o.createdAt } : null,
       };
     }),
   };

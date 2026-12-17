@@ -1812,10 +1812,12 @@ export const ipoFieldWinners = pgTable(
   })
 );
 
-// D31: a deliberate admin exception for ONE field of ONE IPO (a group override writes one row per IPO).
-// Latest only (D10): replacing an override overwrites it; `reason`, `created_by` and `created_at` are
-// the "who, when, why" the per-IPO view shows. Rule-set edits never write here and never touch past
-// IPOs (D22). The resolver (W6) reads these rows; until then they change nothing readers see.
+// D31 (coordinator clarification 18 Dec 2026 02:12 IST): a deliberate admin DECISION for ONE field of
+// ONE IPO (a group action writes one row per IPO). It holds no value: an admin value is an ADMIN
+// source row (D13, ipo_source_rows), referenced here, so a fact has one home. SOURCE_ORDER = for this
+// IPO and field, rank these source types in this order. Latest only (D10). The resolver (W6) reads
+// these rows; until then they change nothing readers see. Rule-set edits never write here and never
+// touch past IPOs (D22).
 export const ipoFieldOverrides = pgTable(
   'ipo_field_overrides',
   {
@@ -1826,7 +1828,10 @@ export const ipoFieldOverrides = pgTable(
     tableName: varchar('table_name', { length: 100 }).notNull(),
     rowKey: varchar('row_key', { length: 200 }).notNull().default(''),
     fieldName: varchar('field_name', { length: 100 }).notNull(),
-    value: jsonb('value').notNull(),
+    // ADMIN_WINS (the ADMIN source row below wins this field) | SOURCE_ORDER (rank `source_order`).
+    decision: varchar('decision', { length: 20 }).notNull(),
+    sourceOrder: jsonb('source_order'),
+    adminSourceRowId: uuid('admin_source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
     reason: text('reason').notNull(),
     createdBy: varchar('created_by', { length: 100 }).notNull(),
     // Same id on every row saved by one group action; NULL for a single-IPO save.
@@ -1841,6 +1846,10 @@ export const ipoFieldOverrides = pgTable(
       table.fieldName
     ),
     fieldIdx: index('idx_ipo_field_overrides_field').on(table.tableName, table.fieldName),
+    decisionCheck: check(
+      'ipo_field_overrides_decision_check',
+      sql`(${table.decision} = 'ADMIN_WINS' AND ${table.sourceOrder} IS NULL) OR (${table.decision} = 'SOURCE_ORDER' AND ${table.sourceOrder} IS NOT NULL AND ${table.adminSourceRowId} IS NULL)`
+    ),
   })
 );
 
