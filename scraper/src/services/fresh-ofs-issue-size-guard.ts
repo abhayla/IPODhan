@@ -27,8 +27,7 @@ export const VERIFIED_ISSUE_SIZE_SOURCES: ReadonlySet<string> = new Set(['NSE', 
 /**
  * OD-237 widening (coordinator ruling 17 Dec 2026 08:21 IST, option 2): a CHITTORGARH-owned size is itself no proof (it
  * is report 82's own total, the same report as the split). It counts as verified only when an INDEPENDENT stored reading
- * corroborates it: a SUPPLIED NSE/BSE/DRHP witness on `field_sources.witnesses` for ipos.issueSize, or a document that
- * printed the stored value (`credited: 'DOCUMENT_VALUE_STORED'`). The split is then judged against that reading with
+ * corroborates it: a SUPPLIED NSE/BSE/DRHP/DOC witness with a value on `field_sources.witnesses` for ipos.issueSize. The split is then judged against that reading with
  * the same band. No such reading -> blank/awaited.
  */
 export interface IssueSizeWitness {
@@ -58,14 +57,16 @@ const num = (v: string | null | undefined): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Independent readings of the issue size: SUPPLIED exchange/document values, plus the stored size when a document printed it. */
-function independentSizes(i: SplitGuardInput, stored: number): number[] {
+/** Witness source labels that are an exchange or document reading ('DOC' is the manifest code a document answer carries). A 'DOCUMENT_VALUE_STORED' credit has no value and may predate a later value change, so it never counts. */
+const INDEPENDENT_WITNESS_SOURCES: ReadonlySet<string> = new Set(['NSE', 'BSE', 'DRHP', 'DOC']);
+
+/** Independent readings of the issue size: SUPPLIED exchange/document values with a number. */
+function independentSizes(i: SplitGuardInput): number[] {
   const out: number[] = [];
   for (const w of i.issueSizeWitnesses ?? []) {
     if (!w) continue;
-    if (w.credited === 'DOCUMENT_VALUE_STORED') { out.push(stored); continue; }
     if (w.outcome != null && w.outcome !== 'SUPPLIED') continue;
-    if (!w.source || !VERIFIED_ISSUE_SIZE_SOURCES.has(w.source) || w.source === 'ADMIN') continue;
+    if (!w.source || !INDEPENDENT_WITNESS_SOURCES.has(w.source)) continue;
     const v = num(typeof w.value === 'number' || typeof w.value === 'string' ? String(w.value) : null);
     if (v !== null && v > 0) out.push(v);
   }
@@ -79,7 +80,7 @@ export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdi
   const f = num(i.fresh), o = num(i.ofs);
   const inBand = (base: number) => f !== null && o !== null && (f + o) / base >= SPLIT_TO_SIZE_MIN && (f + o) / base <= SPLIT_TO_SIZE_MAX;
   const ownerVerified = VERIFIED_ISSUE_SIZE_SOURCES.has(i.issueSizeSource);
-  const readings = ownerVerified ? [size] : independentSizes(i, size);
+  const readings = ownerVerified ? [size] : independentSizes(i);
   if (readings.length === 0) return 'ISSUE_SIZE_NOT_VERIFIED';
   if (i.openCriticalIssueSizeConflict) return 'ISSUE_SIZE_CONFLICT';
   if (f === null || o === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';

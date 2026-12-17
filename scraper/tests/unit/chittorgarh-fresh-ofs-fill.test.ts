@@ -236,7 +236,8 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [] })).toBe('ISSUE_SIZE_NOT_VERIFIED');
     expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9500000000') })).toBe('WRITE');
     expect(decideSplitAgainstIssueSize({ ...c, issueSize: '359300000', fresh: '341300000', ofs: '0', issueSizeWitnesses: [{ source: 'BSE', value: 359300000 }] })).toBe('WRITE'); // SME 0.95 vs a BSE reading
-    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [{ credited: 'DOCUMENT_VALUE_STORED', source: 'DRHP', value: null }] })).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [{ credited: 'DOCUMENT_VALUE_STORED', source: 'DRHP', value: null }] })).toBe('ISSUE_SIZE_NOT_VERIFIED'); // a credit has no value and can predate a later value change
+    expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9500000000', { source: 'DOC' }) })).toBe('WRITE'); // a document's own reading
     expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('7027688926') })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND'); // Kanohar shape: exchange disagrees
     expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: nse('9670000000', { outcome: 'CHECK_FAILED' }) })).toBe('ISSUE_SIZE_NOT_VERIFIED');
     expect(decideSplitAgainstIssueSize({ ...c, issueSizeWitnesses: [{ source: 'CHITTORGARH', value: '9670000000' }, { source: 'ADMIN', value: '9670000000' }] })).toBe('ISSUE_SIZE_NOT_VERIFIED');
