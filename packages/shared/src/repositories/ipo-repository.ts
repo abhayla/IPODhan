@@ -44,7 +44,7 @@ import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { shadowGate } from '../write-path/write-gate';
-import { winnerCompareFromRow } from '../write-path/shadow-winner-compare';
+import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
   recordSourceKeys,
@@ -1771,16 +1771,18 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // not) must not read for the compare inside that transaction; the compare is log-only and may never
     // lengthen or fail a live write, so such a write is not compared at all.
     const inCallerTx = typeof (this.db as unknown as { rollback?: unknown }).rollback === 'function';
-    const compareSkipped = skipWinnerCompare === true || inCallerTx;
+    const compareSkipped = skipWinnerCompare === true;
     let storedForCompare: Record<string, unknown> | null = null;
-    if (!compareSkipped) {
+    let skipReason: StoredSkipReason | undefined = inCallerTx ? 'TXN_BOUND' : undefined;
+    if (!compareSkipped && !inCallerTx) {
       try {
         [storedForCompare = null] = (await this.db.select().from(ipos).where(eq(ipos.id, id)).limit(1)) as Record<string, unknown>[];
       } catch (err) {
+        skipReason = 'READ_FAILED';
         logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
       }
     }
-    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare), skipWinnerCompare: compareSkipped });
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason), skipWinnerCompare: compareSkipped });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
