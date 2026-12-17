@@ -49,6 +49,13 @@ describe('M2 — deriveIssueShape makes R9 reachable', () => {
     expect(deriveIssueShape({ status: 'UPCOMING', price_range_min: 0, price_range_max: 0 }).isFixedPrice).toBe(false);
   });
 
+  it('E-fl-fixedprice-board-shape: the stored issue type beats band equality', () => {
+    expect(deriveIssueShape({ status: 'OPEN', price_range_min: null, price_range_max: null, issue_type: 'FIXED_PRICE' }).isFixedPrice).toBe(true);
+    expect(deriveIssueShape({ status: 'OPEN', price_range_min: 90, price_range_max: 95, issue_type: 'FIXED_PRICE' }).isFixedPrice).toBe(true);
+    expect(deriveIssueShape({ status: 'CLOSED', price_range_min: 240, price_range_max: 240, issue_type: 'BOOK_BUILDING' }).isFixedPrice).toBe(false);
+    expect(deriveIssueShape({ status: 'OPEN', price_range_min: 100, price_range_max: 100, issue_type: null }).isFixedPrice).toBe(true);
+  });
+
   it('handles the numeric-as-string shape Postgres returns for NUMERIC columns', () => {
     expect(deriveIssueShape({ status: 'OPEN', price_range_min: '100.00', price_range_max: '100.00' }).isFixedPrice).toBe(true);
     expect(deriveIssueShape({ status: 'OPEN', price_range_min: '131.00', price_range_max: '138.00' }).isFixedPrice).toBe(false);

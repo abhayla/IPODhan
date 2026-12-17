@@ -640,8 +640,13 @@ export function deriveIssueShape(row: Record<string, unknown>): IssueShape {
   const status = String(row.status ?? '').toUpperCase();
   const min = row.price_range_min === null || row.price_range_min === undefined ? null : Number(row.price_range_min);
   const max = row.price_range_max === null || row.price_range_max === undefined ? null : Number(row.price_range_max);
+  const issueType = row.issue_type === null || row.issue_type === undefined ? null : String(row.issue_type);
+  // The stored issue type is authoritative when present (a collapsed book-built band must not read as
+  // fixed price, a fixed-price row with a NULL or odd band must). Band equality is only the fallback.
   const isFixedPrice =
-    min !== null && max !== null && Number.isFinite(min) && Number.isFinite(max) && min > 0 && min === max;
+    issueType !== null
+      ? issueType === 'FIXED_PRICE'
+      : min !== null && max !== null && Number.isFinite(min) && Number.isFinite(max) && min > 0 && min === max;
   return {
     isFixedPrice,
     // #1298 (§2.9 "POSTPONED — not terminal, it comes back"): only WITHDRAWN stops the document
@@ -1104,6 +1109,9 @@ export const CANDIDATE_IPOS_SQL = `
            i.price_range_max, i.open_date, i.listing_date, i.close_date, i.cin, i.bse_ipo_no,
            i.company_website, i.verifier_url, i.lead_managers, i.listing_exchanges,
            i.offering_type,
+           -- E-fl-fixedprice-board-shape: the authoritative fixed-price signal (exchange / Chittorgarh issue type),
+           -- so an issue stored with a NULL or unequal band is still recognised.
+           (SELECT d.issue_type::text FROM ipo_details d WHERE d.ipo_id = i.id) AS issue_type,
            -- Item 24 (#795): the second pre-open signal. A HELD RHP only —
            -- a row still being hunted (WANTED/NOT_YET_FILED/...) says nothing
            -- about whether the issuer has filed, so it must not promote.
