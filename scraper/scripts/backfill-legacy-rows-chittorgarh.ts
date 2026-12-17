@@ -1,0 +1,113 @@
+/**
+ * W9 / D23: legacy rows for old locked IPOs. Reads each IPO's Chittorgarh detail page ONCE and files two
+ * source rows (ipo_source_rows only): LEGACY (the value stored today) and CHITTORGARH (schema-checked).
+ * Per field: match = confirmed, blank = filled (the Chittorgarh row is then the only source the resolver sees),
+ * differ = review list. It NEVER writes ipos. Dry-run by default; --apply files the two rows per IPO.
+ *
+ * Old IPO = LISTED more than 7 days ago (D20 lock). New IPOs use every source through the live path (W6).
+ * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts [--apply] [--limit N] [--out report.json]
+ */
+import { pathToFileURL } from 'node:url';
+import fs from 'node:fs';
+import { db } from '@ipodhan/shared';
+import * as schema from '@ipodhan/shared/db/schema';
+import { and, eq, lte } from 'drizzle-orm';
+import { LEGACY_FIELDS, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
+import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
+import { openRepairDb } from './lib/repair-tool.js';
+import logger from '../src/utils/logger.js';
+
+const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
+const FISCAL_YEARS = [2026, 2025, 2024, 2023, 2022, 2021, 2020].map((y) => ({ year: y, range: `${y}-${String((y + 1) % 100).padStart(2, '0')}` }));
+
+export function istDateMinusDays(now: Date, days: number): string {
+  return new Date(now.getTime() + 330 * 60_000 - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export interface PageCandidate { link: string; openDate: string | null }
+
+// D12: name plus open date. No match, or more than one match, holds the IPO (no page, no guess).
+export function pickPage(candidates: PageCandidate[] | undefined, openDate: string | null): string | null {
+  if (!candidates || !openDate) return null;
+  const hits = candidates.filter((c) => c.openDate === openDate);
+  return hits.length === 1 ? hits[0].link : null;
+}
+
+async function discover(): Promise<{ map: Map<string, PageCandidate[]>; failedYears: string[] }> {
+  const map = new Map<string, PageCandidate[]>();
+  const failedYears: string[] = [];
+  for (const fy of FISCAL_YEARS) {
+    try {
+      const r = await fetch(`https://webnodejs.chittorgarh.com/cloud/report/data-read/118/1/10/${fy.year}/${fy.range}/0/all/0?search=&v=15-11`, { headers: UA, signal: AbortSignal.timeout(30000) });
+      const rows = ((await r.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
+      for (const row of rows) {
+        const key = normalizeCompanyNameForMatching(String(row.Company ?? ''));
+        const slug = row['~urlrewrite_folder_name'], id = row['~id'];
+        const open = typeof row['~Issue_Open_Date'] === 'string' ? row['~Issue_Open_Date'].slice(0, 10) : null;
+        if (key && slug && id != null) map.set(key, [...(map.get(key) ?? []), { link: `https://www.chittorgarh.com/ipo/${slug}/${id}/`, openDate: open }]);
+      }
+    } catch (err) {
+      failedYears.push(fy.range);
+      logger.warn({ fy: fy.range, error: err instanceof Error ? err.message : String(err) }, 'report 118 fetch failed (continuing)');
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return { map, failedYears };
+}
+
+async function main() {
+  const APPLY = process.argv.includes('--apply');
+  const li = process.argv.indexOf('--limit');
+  const LIMIT = li >= 0 ? parseInt(process.argv[li + 1], 10) : Infinity;
+  if (Number.isNaN(LIMIT)) throw new Error('--limit needs a number');
+  const oi = process.argv.indexOf('--out');
+  const OUT = oi >= 0 ? process.argv[oi + 1] : 'legacy-rows-report.json';
+  await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: 'backfill-legacy-rows-chittorgarh' });
+
+  const now = new Date();
+  const { map: pages, failedYears } = await discover();
+  const old = await db.select().from(schema.ipos)
+    .where(and(eq(schema.ipos.status, 'LISTED'), lte(schema.ipos.listingDate, istDateMinusDays(now, 7))));
+  console.log(`old locked IPOs: ${old.length}; Chittorgarh pages discovered: ${pages.size}; report-118 years that failed: ${failedYears.join(',') || 'none'}`);
+
+  const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
+  const review: Array<Record<string, unknown>> = [];
+  let noPage = 0, rejected = 0, filed = 0, done = 0;
+  for (const ipo of old) {
+    if (done >= LIMIT) break;
+    done++;
+    const openDate = ipo.openDate ? new Date(ipo.openDate).toISOString().slice(0, 10) : null;
+    const pageLink = pickPage(pages.get(normalizeCompanyNameForMatching(ipo.companyName)), openDate);
+    let cells = null;
+    if (pageLink) {
+      try {
+        const r = await fetch(pageLink, { headers: UA, signal: AbortSignal.timeout(20000) });
+        cells = r.ok ? readChittorgarhCells(await r.text(), pageLink) : failedCells(`HTTP_${r.status}`);
+      } catch (err) {
+        const cause = err instanceof Error ? err.message : String(err);
+        logger.warn({ ipo: ipo.companyName, pageLink, cause }, 'chittorgarh page fetch failed');
+        cells = failedCells('FETCH_FAILED');
+      }
+      await new Promise((r) => setTimeout(r, 700 + Math.random() * 600));
+    } else noPage++;
+    const plan = planLegacyRows({
+      ipoId: ipo.id, pageLink, cells, now,
+      stored: { lot_size: ipo.lotSize, face_value: ipo.faceValue, isin: ipo.isin, allotment_date: ipo.allotmentDate },
+    });
+    for (const f of LEGACY_FIELDS) counts[f][plan.outcomes[f]]++;
+    if (plan.issues.length) { rejected++; logger.warn({ ipo: ipo.companyName, issues: plan.issues }, 'source row rejected'); }
+    for (const item of plan.review) review.push({ ipoId: ipo.id, company: ipo.companyName, page: pageLink, ...item });
+    if (APPLY) {
+      if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
+      if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
+    }
+  }
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, counts, review }, null, 2));
+  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, counts }, null, 2));
+  console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
+  process.exit(0);
+}
+
+const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
+if (isMain) main().catch((e) => { logger.error({ error: e instanceof Error ? e.message : String(e) }, 'legacy rows tool crashed'); process.exit(1); });

@@ -9,5 +9,7 @@ export * from './identity';
 export * from './overrides';
 export * from './write-gate';
 export * from './rank-rules';
+export * from './legacy-rows';
+export * from './source-row-store';
 export * from './winner';
 export * from './shadow-winner-compare';
