@@ -16,6 +16,8 @@ import {
 } from '@ipodhan/shared/db/schema';
 import {
   ADMIN_SOURCE_TYPE,
+  adminClaimLink,
+  adminOverrideToolName,
   buildAdminClaimRow,
   fileAdminClaim,
   type ExistingOverride,
@@ -47,7 +49,6 @@ const istToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString()
 // The ADMIN row's read time comes from the database clock (same clock as created_at), never the app's.
 const databaseNow = async (tx: { execute: (q: ReturnType<typeof sql>) => Promise<{ rows: unknown[] }> }): Promise<Date> =>
   new Date(String(((await tx.execute(sql`SELECT now() AS n`)).rows[0] as { n: Date | string }).n));
-const adminToolName = (table: string, column: string): string => `admin-override-${table}-${column}`;
 
 export function editableFieldKeys(): string[] {
   const all = [...editorFieldCatalog('MAINBOARD'), ...editorFieldCatalog('SME')];
@@ -130,7 +131,7 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   const todo = rows.filter((r) => r.change !== 'NO_CHANGE');
   if (todo.length === 0) return { issues: [], saved: 0 };
   const batchId = todo.length > 1 ? randomUUID() : null;
-  const toolName = adminToolName(table, column);
+  const toolName = adminOverrideToolName(table, column);
   const db = getDb();
   await db.transaction(async (tx) => {
     for (const r of todo) {
@@ -167,7 +168,7 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
         // Switching away from ADMIN_WINS: retire this field's ADMIN row, else it stays a live claim the ranking could still pick.
         await tx
           .delete(ipoSourceRows)
-          .where(and(eq(ipoSourceRows.ipoId, r.ipoId), eq(ipoSourceRows.sourceType, ADMIN_SOURCE_TYPE), eq(ipoSourceRows.link, `admin://${toolName}`)));
+          .where(and(eq(ipoSourceRows.ipoId, r.ipoId), eq(ipoSourceRows.sourceType, ADMIN_SOURCE_TYPE), eq(ipoSourceRows.link, adminClaimLink(toolName))));
       }
     }
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkSourceRow } from './source-row';
-import { buildAdminClaimRow, directWriteAllowed, fileAdminClaim } from './admin-claim';
+import { adminClaimLink, adminOverrideToolName, buildAdminClaimRow, directWriteAllowed, fileAdminClaim } from './admin-claim';
 
 const IPO = '3f1c2b4e-5a6d-4e7f-8a9b-0c1d2e3f4a5b';
 const now = new Date('2026-12-17T20:00:00Z');
@@ -82,5 +82,11 @@ describe('directWriteAllowed', () => {
   it('is on by default and off with ADMIN_CLAIM_ONLY=1', () => {
     expect(directWriteAllowed({})).toBe(true);
     expect(directWriteAllowed({ ADMIN_CLAIM_ONLY: '1' })).toBe(false);
+  });
+});
+
+describe('admin link format has one home', () => {
+  it('builds the override link from table and column', () => {
+    expect(adminClaimLink(adminOverrideToolName('ipo_details', 'lot_size'))).toBe('admin://admin-override-ipo_details-lot_size');
   });
 });
