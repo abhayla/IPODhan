@@ -2,6 +2,7 @@
  * Admin field overrides (designlog D31, M-WRITE W10).
  * GET    ?view=list[&ipoId&field]   active overrides
  * GET    ?view=catalog              fields that can be overridden
+ * GET    ?view=sources              orderable source names plus the reason and group limits
  * GET    ?view=ipos&q&status&segment IPO picker (up to 200)
  * GET    ?view=fields&ipoId         per-IPO field view: shown value, winning source, rule, override
  * POST   {action: preview|save, fieldKey, decision: ADMIN_WINS|SOURCE_ORDER, value | sourceOrder, reason, ipoIds}
@@ -12,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth } from '@/lib/middleware/admin-auth';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
+import { ORDERABLE_SOURCES, OVERRIDE_GROUP_MAX, OVERRIDE_REASON_MIN_CHARS } from '@ipodhan/shared/write-path';
 import { editableFieldKeys, buildPreview, ipoFieldView, listOverrides, removeOverride, saveOverrides, searchIpos } from '@/lib/admin/field-overrides';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +24,7 @@ export const GET = withAdminAuth(async (request: NextRequest) => {
     const p = request.nextUrl.searchParams;
     const view = p.get('view') ?? 'list';
     if (view === 'catalog') return NextResponse.json({ success: true, data: editableFieldKeys() });
+    if (view === 'sources') return NextResponse.json({ success: true, data: { sources: ORDERABLE_SOURCES, reasonMin: OVERRIDE_REASON_MIN_CHARS, groupMax: OVERRIDE_GROUP_MAX } });
     if (view === 'ipos') return NextResponse.json({ success: true, data: await searchIpos(p.get('q') ?? '', p.get('status') ?? undefined, p.get('segment') ?? undefined) });
     if (view === 'fields') {
       const id = p.get('ipoId') ?? '';
