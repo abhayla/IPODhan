@@ -174,6 +174,7 @@ describe('W3c: yes/no value quote check', () => {
   it.each([
     'The Company has undertaken a Pre-IPO Placement of 1,200,000 Equity Shares aggregating to Rs. 500 million',
     'Our Company has, prior to filing this Prospectus, completed a Pre-IPO Placement of Equity Shares',
+    'The Company has undertaken a Pre-IPO Placement of Equity Shares and will list them, if any, on the Stock Exchanges',
     'Pre-IPO Placement was completed on 5 March 2026, shall not exceed 20% of the Fresh Issue',
   ])('accepts true for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))).toBeNull();
@@ -187,6 +188,8 @@ describe('W3c: yes/no value quote check', () => {
     'Our Company has issued bonus Equity Shares and has not undertaken any Pre-IPO Placement',
     'The Equity Shares allotted pursuant to the Pre-IPO Placement, if undertaken, shall be subject to lock-in',
     'No. of Equity Shares offered 1,785,000',
+    'The Company has not completed a Pre-IPO Placement',
+    'Our Company has not concluded its Pre-IPO Placement',
     'The Company may consider a Pre-IPO Placement of up to Rs. 500 million',
     'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
   ])('refuses true for: %s', (q) => {
@@ -197,6 +200,7 @@ describe('W3c: yes/no value quote check', () => {
     'Our Company has not undertaken any Pre-IPO Placement of Equity Shares',
     'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
     'Our Company has made no Pre-IPO Placement',
+    'The Company has not completed a Pre-IPO Placement',
     'Our Company has issued bonus Equity Shares and has not undertaken any Pre-IPO Placement',
     'The Equity Shares allotted pursuant to the Pre-IPO Placement, if undertaken, shall be subject to lock-in',
   ])('accepts false for: %s', (q) => {

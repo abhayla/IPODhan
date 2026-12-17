@@ -22,14 +22,13 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
     // verb must sit right after has/have/had, so "has not undertaken" is not a cue either.
     positive: new RegExp(
       [
-        `\\b(?:has|have|had)\\s+(?:,[^,]{0,120},\\s*)?(?:undertaken|completed|allotted|issued|made)\\s+(?:a|the|its)\\s+pre[\\s-]*ipo\\s+placement`,
+        `\\b(?:has|have|had)(?:\\s*,[^,]{0,120},)?\\s+(?:undertaken|completed|allotted|issued|made)\\s+(?:a|the|its)\\s+pre[\\s-]*ipo\\s+placement`,
         `pre[\\s-]*ipo\\s+placement\\s+(?:was|has\\s+been|have\\s+been)\\s+(?:undertaken|completed|made|concluded)`,
-        `(?:completed|concluded)\\s+(?:the|a|its)\\s+pre[\\s-]*ipo\\s+placement`,
       ].join('|'),
       'i',
     ),
     // "allotted pursuant to the Pre-IPO Placement, if undertaken" is lock-in boilerplate.
-    conditional: /\bif\s+(?:any|undertaken|completed|made|so)\b/i,
+    conditional: /\bif\s+(?:undertaken|completed|made|so)\b|pre[\s-]*ipo\s+placement[^.;]{0,12}\bif\s+any\b/i,
   },
 };
 
