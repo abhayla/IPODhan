@@ -148,3 +148,25 @@ describe('readers', () => {
     expect(parseFilingDate('Sep 31, 2026')).toBeNull();
   });
 });
+
+describe('verifyDocumentIdentity: verifier-rung exchange documents (E1680)', () => {
+  const base = { source: 'BSE', docType: 'PRICE_BAND_AD', ipo: NSE, viaVerifier: true } as const;
+
+  it('refuses a verifier-linked exchange document whose cover CIN is another company', () => {
+    const v = verifyDocumentIdentity({ ...base, coverText: 'Corporate Identity Number: U31909UP1972PLC003635' });
+    expect(v).toMatchObject({ verdict: 'refused', reason: 'identity_cin_mismatch' });
+  });
+
+  it('binds by CIN when the cover CIN matches', () => {
+    expect(verifyDocumentIdentity({ ...base, coverText: NSE_COVER })).toEqual({ verdict: 'bound', by: 'cin' });
+  });
+
+  it('never refuses a strict type for a missing CIN or date (nothing to contradict)', () => {
+    expect(verifyDocumentIdentity({ ...base, docType: 'PROSPECTUS', coverText: '' })).toEqual({ verdict: 'not_checked' });
+  });
+
+  it('leaves exchange documents from the IPO own record unchecked', () => {
+    const v = verifyDocumentIdentity({ ...base, viaVerifier: false, coverText: 'Corporate Identity Number: U31909UP1972PLC003635' });
+    expect(v).toEqual({ verdict: 'not_checked' });
+  });
+});
