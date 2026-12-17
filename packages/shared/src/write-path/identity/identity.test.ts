@@ -131,6 +131,18 @@ describe('checkDocumentCover same-company judgement beyond the folded name (D12:
     const dup = { ...glass, name: 'Kanohar Electricals Pvt Ltd' };
     expect(checkDocumentCover('k', GLASS_CIN, [target, dup])).toEqual({ kind: 'READ' });
   });
+  it('reads when two CINs differ only by company class or listing flag (PTC to PLC conversion)', () => {
+    const target = { ...kanohar, cin: 'U31909UP1972PTC003635' };
+    const dup = { ...kanohar, id: 'g', name: 'Kanohar Electricals Ltd', cin: 'U31909UP1972PLC003635' };
+    expect(checkDocumentCover('k', 'U31909UP1972PLC003635', [target, dup])).toEqual({ kind: 'READ' });
+    const listed = { ...dup, cin: 'L31909UP1972PLC003635' };
+    expect(checkDocumentCover('k', 'L31909UP1972PLC003635', [target, listed])).toEqual({ kind: 'READ' });
+  });
+  it('refuses when one exchange code is shared but the other conflicts', () => {
+    const target = { ...kanohar, cin: null, bseScripCode: '111111' };
+    const holder = { ...glass, name: 'Other Name Ltd', nseSymbol: 'KANOHAR', bseScripCode: '222222' };
+    expect(checkDocumentCover('k', GLASS_CIN, [target, holder])).toEqual(refused);
+  });
   it('fails loudly on an empty target id', () => {
     expect(checkDocumentCover('', GLASS_CIN, ipos)).toMatchObject({ kind: 'REFUSED', reason: 'TARGET_IPO_MISSING' });
   });

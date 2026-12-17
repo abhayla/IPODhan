@@ -153,6 +153,12 @@ export type DocumentCoverCheck =
 
 const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 
+// A CIN's listing flag (L/U), industry code and company class (PTC to PLC on conversion, OD-177
+// state 3) change over a company's life; state, incorporation year and registration number do not.
+function cinRegistration(cin: string): string {
+  return cin.slice(6, 8) + cin.slice(8, 12) + cin.slice(15);
+}
+
 type CompanyJudgement = 'SAME' | 'DIFFERENT';
 
 // D12 order for "same company" between the target row and a row holding the document's CIN:
@@ -163,13 +169,13 @@ type CompanyJudgement = 'SAME' | 'DIFFERENT';
 function judgeSameCompany(target: IpoIdentity, holder: IpoIdentity): CompanyJudgement {
   const targetCin = normaliseCin(target.cin);
   const holderCin = normaliseCin(holder.cin);
-  if (targetCin && holderCin) return targetCin === holderCin ? 'SAME' : 'DIFFERENT';
+  if (targetCin && holderCin) return cinRegistration(targetCin) === cinRegistration(holderCin) ? 'SAME' : 'DIFFERENT';
   const codes: Array<[string | null, string | null]> = [
     [normaliseCode(target.nseSymbol), normaliseCode(holder.nseSymbol)],
     [normaliseCode(target.bseScripCode), normaliseCode(holder.bseScripCode)],
   ];
-  if (codes.some(([a, b]) => a && b && a === b)) return 'SAME';
   if (codes.some(([a, b]) => a && b && a !== b)) return 'DIFFERENT';
+  if (codes.some(([a, b]) => a && b && a === b)) return 'SAME';
   const name = normaliseName(target.name);
   return name !== '' && name === normaliseName(holder.name) ? 'SAME' : 'DIFFERENT';
 }
