@@ -6,7 +6,7 @@
  * ("my value wins" or "use this source order"), previews it on the exact IPOs, and saves it with a reason.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { adminDelete, adminGet, adminPost } from '@/lib/admin/admin-api-client';
+import { adminDelete, adminFetch, adminGet } from '@/lib/admin/admin-api-client';
 
 type Ipo = { id: string; name: string; slug: string; status: string; segment: string };
 type Preview = { ipoId: string; companyName: string; shownValue: unknown; winnerSource: string | null; change: string };
@@ -14,6 +14,14 @@ type Active = { ipoId: string; companyName: string; field: string; decision: str
 
 const btn = 'min-h-11 min-w-11 px-4 rounded-lg font-medium';
 const input = 'w-full min-h-11 rounded-lg bg-gray-900 border border-gray-600 px-3 text-white';
+/** POST that keeps the server's own refusal reasons: a 400 carries issues[] and no error field. */
+async function postDecision(body: unknown): Promise<{ rows?: Preview[]; saved?: number }> {
+  const res = await adminFetch('/api/admin/overrides', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+  const json = (await res.json().catch(() => ({}))) as { rows?: Preview[]; saved?: number; issues?: Array<{ message: string }>; error?: unknown };
+  if (json.issues?.length) throw new Error(json.issues.map((i) => i.message).join('; '));
+  if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : `Request failed with status ${res.status}`);
+  return json;
+}
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? 'blank' : String(v));
 
 export default function AdminOverridesPage() {
@@ -76,8 +84,8 @@ export default function AdminOverridesPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await adminPost('/api/admin/overrides', body(action));
-      if (action === 'preview') setPreview(res.rows as Preview[]);
+      const res = await postDecision(body(action));
+      if (action === 'preview') setPreview(res.rows ?? []);
       else {
         setMessage({ ok: true, text: `Saved ${res.saved} override${res.saved === 1 ? '' : 's'}.` });
         setPreview(null);
@@ -92,6 +100,7 @@ export default function AdminOverridesPage() {
   };
 
   const remove = async (a: Active) => {
+    if (!window.confirm(`Remove the override on ${a.field} for ${a.companyName}? Its admin value is deleted too.`)) return;
     try {
       await adminDelete(`/api/admin/overrides?ipoId=${a.ipoId}&field=${encodeURIComponent(a.field)}`);
       await loadActive();

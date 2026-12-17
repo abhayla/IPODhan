@@ -4,9 +4,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const get = vi.fn();
 const post = vi.fn();
+const respond = (status: number, json: unknown) => ({ ok: status < 400, status, json: async () => json });
 vi.mock('@/lib/admin/admin-api-client', () => ({
   adminGet: (...a: unknown[]) => get(...a),
-  adminPost: (...a: unknown[]) => post(...a),
+  adminFetch: async (url: string, o: { body: string }) => post(url, JSON.parse(o.body)),
   adminDelete: vi.fn(),
 }));
 
@@ -34,7 +35,7 @@ async function fillCommon() {
 
 describe('AdminOverridesPage', () => {
   it('previews an ADMIN_WINS decision with the typed value, and does not save yet', async () => {
-    post.mockResolvedValue({ success: true, rows: [{ ipoId: 'i1', companyName: 'ABC Ltd', shownValue: '2026-12-20', winnerSource: 'NSE', change: 'NEW_OVERRIDE' }] });
+    post.mockResolvedValue(respond(200, { success: true, rows: [{ ipoId: 'i1', companyName: 'ABC Ltd', shownValue: '2026-12-20', winnerSource: 'NSE', change: 'NEW_OVERRIDE' }] }));
     await fillCommon();
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '2026-12-22' } });
     fireEvent.click(screen.getByText('Preview'));
@@ -44,7 +45,7 @@ describe('AdminOverridesPage', () => {
   });
 
   it('sends the reordered sources for SOURCE_ORDER and no value', async () => {
-    post.mockResolvedValue({ success: true, rows: [] });
+    post.mockResolvedValue(respond(200, { success: true, rows: [] }));
     await fillCommon();
     fireEvent.click(screen.getByLabelText('Use this source order'));
     fireEvent.click(screen.getByLabelText('Move BSE up'));
@@ -61,5 +62,21 @@ describe('AdminOverridesPage', () => {
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: '2026-12-22' } });
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'too short' } });
     expect((screen.getByText('Preview') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows the server refusal reason from issues[] on a 400', async () => {
+    post.mockResolvedValue(respond(400, { success: false, issues: [{ code: 'OVERRIDE_VALUE_REJECTED', message: 'open_date must be a date' }] }));
+    await fillCommon();
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: 'abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect((await screen.findByRole('status')).textContent).toContain('open_date must be a date');
+  });
+
+  it('shows a readable message when a 500 carries an error object', async () => {
+    post.mockResolvedValue(respond(500, { error: { code: 'X' } }));
+    await fillCommon();
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect((await screen.findByRole('status')).textContent).toContain('status 500');
   });
 });
