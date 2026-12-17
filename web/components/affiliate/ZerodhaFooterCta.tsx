@@ -16,7 +16,7 @@ export function ZerodhaFooterCta() {
   return (
     <section id="zerodha-disclosure" aria-label="Open a demat account" data-testid="zerodha-footer-cta" className="space-y-3">
       <div className="flex justify-center">
-        <BrokerButton broker={broker} source="homepage" className="min-h-11 w-full sm:w-auto" />
+        <BrokerButton broker={broker} source="footer" className="min-h-11 w-full sm:w-auto" />
       </div>
       <ZerodhaApDisclosure />
     </section>

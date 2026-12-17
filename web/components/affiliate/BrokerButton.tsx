@@ -18,11 +18,11 @@ import Image from 'next/image';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ExternalLink } from 'lucide-react';
-import type { BrokerConfig } from '@/lib/config/affiliate-links';
+import type { BrokerConfig, AffiliateClickSource } from '@/lib/config/affiliate-links';
 
 interface BrokerButtonProps {
   broker: BrokerConfig;
-  source: 'ipo_detail' | 'homepage';
+  source: AffiliateClickSource;
   ipoId?: string;
   className?: string;
   variant?: 'default' | 'outline';

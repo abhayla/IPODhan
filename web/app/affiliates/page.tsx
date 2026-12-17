@@ -21,13 +21,14 @@ export default async function AffiliatesPage() {
     ? [
         {
           name: zerodhaRow.brokerName,
+          brokerId: 'zerodha',
           logo: zerodhaRow.brokerLogo,
           ctaText: 'Open Zerodha account',
           ctaLink: zerodhaRow.affiliateUrl,
         },
       ]
     : zerodhaConfig
-      ? [{ name: zerodhaConfig.name, logo: zerodhaConfig.logo, ctaText: zerodhaConfig.cta, ctaLink: zerodhaConfig.link }]
+      ? [{ name: zerodhaConfig.name, brokerId: 'zerodha', logo: zerodhaConfig.logo, ctaText: zerodhaConfig.cta, ctaLink: zerodhaConfig.link }]
       : [];
 
   const noBrokersAvailable = brokers.length === 0;
