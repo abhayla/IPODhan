@@ -235,7 +235,7 @@ describe('#1233 round 2 MAJOR-3: the plan rebuild runs INSIDE the ipos write tra
   it('no hook when the document claims no plan-invalidating field, and none on a dry run', async () => {
     const planRebuildInTx = vi.fn(async () => ({ rebuilt: true }));
     await run(undefined, stored, { extra: { planRebuildInTx } as never });
-    expect(upsertIPOMock.mock.calls[0]?.[6]).toBeUndefined();
+    expect(upsertIPOMock.mock.calls[0]?.[6]).toEqual({ skipWinnerCompare: true });
     await run(SME_NSE_RHP(), stored, { apply: false, extra: { planRebuildInTx } as never });
     expect(planRebuildInTx).not.toHaveBeenCalled();
   });

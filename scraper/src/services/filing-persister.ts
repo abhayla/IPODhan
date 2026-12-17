@@ -997,6 +997,11 @@ function asStatementUnit(u: FilingUnit | null): StatementUnit | null {
  * scraper_source has no RHP / PRICE_BAND_AD member; both map to DRHP, the
  * enum's authoritative-offer-document slot. See the module header.
  */
+/** W6c: the real document type for the winner engine; the scraper source above is DRHP for every document. */
+export function winnerSourceForDocType(docType: FilingDocType): 'DRHP' | 'RHP' | 'ADVERT' | 'PROSPECTUS' {
+  return docType === 'PRICE_BAND_AD' ? 'ADVERT' : docType;
+}
+
 export function scraperSourceForDocType(_docType: FilingDocType): 'DRHP' {
   return 'DRHP';
 }
@@ -2233,7 +2238,7 @@ export async function persistFilingExtraction(
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
       // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-      shadowGate({ door: 'filing-persister.persistFilingExtraction', source, ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>) });
+      shadowGate({ door: 'filing-persister.persistFilingExtraction', source, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>) });
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
@@ -2243,6 +2248,7 @@ export async function persistFilingExtraction(
         lineage,
         rebuildInTx && invalidatesPlan
           ? {
+              skipWinnerCompare: true,
               inIposWriteTx: async (tx, before) => {
                 const r = await rebuildInTx(tx, ipoId, before);
                 planRebuildNote = r.rebuilt
@@ -2250,7 +2256,7 @@ export async function persistFilingExtraction(
                   : 'unchanged';
               },
             }
-          : undefined
+          : { skipWinnerCompare: true }
       );
       if (planRebuildNote !== undefined) {
         logger.info({ ipoId, docType: options.docType, planRebuild: planRebuildNote }, '#1233 plan rebuilt in the board/exchange write transaction');

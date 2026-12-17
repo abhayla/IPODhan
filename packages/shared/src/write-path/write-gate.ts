@@ -35,6 +35,10 @@ export interface CandidateWrite {
   skipFields?: readonly string[];
   /** Per-column quote and page, when the door has them. */
   evidence?: Record<string, FieldEvidence | undefined>;
+  /** W6c: the source the winner engine should treat the claim as, when the door's own `source` is coarser (a filing door writes DRHP for every document type). */
+  winnerSource?: string | null;
+  /** W6c: true when an outer door already compares this same write, so the inner door must not count it a second time. */
+  skipWinnerCompare?: boolean;
   /** W6b: when the door holds the stored row, the winner engine is compared with it (log only). */
   winnerCompare?: WinnerCompareInput;
 }
@@ -109,11 +113,11 @@ export function shadowGate(candidate: CandidateWrite): void {
     }
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
-    if (candidate.winnerCompare) {
+    if (candidate.winnerCompare && !candidate.skipWinnerCompare) {
       const claimed = Object.fromEntries(
         Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
       );
-      shadowWinnerCompare(candidate.door, candidate.source, claimed, candidate.winnerCompare);
+      shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
     }
   } catch {
     // The gate must never affect a write; an internal failure is dropped on purpose.
