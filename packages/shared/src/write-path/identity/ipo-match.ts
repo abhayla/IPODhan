@@ -1,27 +1,44 @@
-// D12: match a source claim to one IPO. Order: CIN, then exchange symbol or scrip code, then
-// normalised name plus open date. No match or two matches = HOLD for review, never a guess.
-// Pure functions; not wired into any live code yet (W6 is the first caller).
+// D12 + spec OD-34/35/68/70/85/89/177: match a source claim to one IPO row. Order (OD-89): CIN,
+// each source's own offering key (OD-85), exchange symbol or scrip code, then exact folded name
+// with open date. Every bind is re-checked against the row (OD-85): offering type, segment, open
+// date within 180 days (OD-35), known price band. A failed re-check, no match or two matches
+// HOLDs the claim; nothing is guessed. Whether a NO_MATCH creates a new row (OD-68, OD-88) is the
+// caller's decision. Pure functions; not wired into any live code yet (W6 is the first caller).
+
+export type SourceKeyType = 'BSE_IPO_NO' | 'CG_PAGE_ID' | 'NSE_ISSUE';
+export type SourceKeyState = 'ACTIVE' | 'SUPERSEDED' | 'RELEASED' | 'DISPUTED';
 
 export interface IpoIdentity {
   id: string;
   cin?: string | null;
   nseSymbol?: string | null;
   bseScripCode?: string | null;
+  /** OD-85 offering-level keys; only ACTIVE and SUPERSEDED keys bind. */
+  sourceKeys?: Array<{ type: SourceKeyType; value: string; state: SourceKeyState }>;
   name: string;
+  offeringType?: string | null;
+  segment?: string | null;
   /** ISO date YYYY-MM-DD */
   openDate?: string | null;
+  priceMin?: number | null;
+  priceMax?: number | null;
 }
 
 export interface IdentityClaim {
   cin?: string | null;
   nseSymbol?: string | null;
   bseScripCode?: string | null;
+  sourceKeys?: Array<{ type: SourceKeyType; value: string }>;
   name?: string | null;
+  offeringType?: string | null;
+  segment?: string | null;
   openDate?: string | null;
+  priceMin?: number | null;
+  priceMax?: number | null;
 }
 
-export type MatchStep = 'CIN' | 'SYMBOL' | 'NAME_OPEN_DATE';
-export type HoldReason = 'NO_MATCH' | 'AMBIGUOUS' | 'IDENTIFIER_CONFLICT' | 'CIN_INVALID';
+export type MatchStep = 'CIN' | 'SOURCE_KEY' | 'SYMBOL' | 'NAME_OPEN_DATE';
+export type HoldReason = 'NO_MATCH' | 'AMBIGUOUS' | 'IDENTIFIER_CONFLICT' | 'CIN_INVALID' | 'RECHECK_FAILED';
 
 export type MatchResult =
   | { kind: 'MATCHED'; ipoId: string; by: MatchStep }
@@ -29,6 +46,7 @@ export type MatchResult =
 
 const CIN_FORMAT = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_OPEN_DATE_SHIFT_DAYS = 180; // OD-35, OD-68
 
 export function normaliseCin(raw: string | null | undefined): string | null {
   const cin = raw?.replace(/\s+/g, '').toUpperCase() ?? '';
@@ -37,8 +55,8 @@ export function normaliseCin(raw: string | null | undefined): string | null {
 
 const NAME_NOISE = /\b(private|pvt|limited|ltd|ipo|the)\b/g;
 
-// Exact comparison after removing case, punctuation and company-form words. No fuzzy matching:
-// a typo twin ("Kanohar Packaging" vs "Kanohar Packagings") must not match, it is held.
+// Exact comparison after removing case, punctuation and company-form words (OD-68). No fuzzy
+// matching: a typo twin must not match, it is held.
 export function normaliseName(raw: string | null | undefined): string {
   return (raw ?? '')
     .toLowerCase()
@@ -54,68 +72,104 @@ function normaliseCode(raw: string | null | undefined): string | null {
   return code ? code : null;
 }
 
-function idsOf(ipos: IpoIdentity[], test: (ipo: IpoIdentity) => boolean): string[] {
-  return ipos.filter(test).map((ipo) => ipo.id);
+function daysApart(a: string, b: string): number {
+  return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
 }
 
-function byCin(ipos: IpoIdentity[], cin: string): string[] {
-  return idsOf(ipos, (ipo) => normaliseCin(ipo.cin) === cin);
+const differs = (a: unknown, b: unknown) => a != null && b != null && a !== b;
+
+// OD-85: every bind is re-checked against the row. An unknown value on either side is not a
+// disagreement. A claim that fails this check is held, never written (OD-70: a later buyback,
+// rights or OFS row is its own offering and must not take an IPO's claim, and the reverse).
+export function bindsToOffering(claim: IdentityClaim, ipo: IpoIdentity): boolean {
+  if (differs(claim.offeringType, ipo.offeringType)) return false;
+  if (differs(claim.segment, ipo.segment)) return false;
+  if (claim.openDate && ipo.openDate && daysApart(claim.openDate, ipo.openDate) > MAX_OPEN_DATE_SHIFT_DAYS) return false;
+  const bandKnown = claim.priceMin != null && claim.priceMax != null && ipo.priceMin != null && ipo.priceMax != null;
+  if (bandKnown && (claim.priceMin !== ipo.priceMin || claim.priceMax !== ipo.priceMax)) return false;
+  return true;
 }
 
-function bySymbol(ipos: IpoIdentity[], claim: IdentityClaim): string[] {
+function byCin(ipos: IpoIdentity[], cin: string): IpoIdentity[] {
+  return ipos.filter((ipo) => normaliseCin(ipo.cin) === cin);
+}
+
+function bySourceKey(ipos: IpoIdentity[], claim: IdentityClaim): IpoIdentity[] {
+  const wanted = claim.sourceKeys ?? [];
+  return ipos.filter((ipo) =>
+    (ipo.sourceKeys ?? []).some(
+      (k) => (k.state === 'ACTIVE' || k.state === 'SUPERSEDED') && wanted.some((w) => w.type === k.type && w.value === k.value),
+    ),
+  );
+}
+
+function bySymbol(ipos: IpoIdentity[], claim: IdentityClaim): IpoIdentity[] {
   const nse = normaliseCode(claim.nseSymbol);
   const bse = normaliseCode(claim.bseScripCode);
-  const found = new Set<string>();
-  for (const ipo of ipos) {
-    if (nse && normaliseCode(ipo.nseSymbol) === nse) found.add(ipo.id);
-    if (bse && normaliseCode(ipo.bseScripCode) === bse) found.add(ipo.id);
-  }
-  return [...found];
+  return ipos.filter(
+    (ipo) => (nse && normaliseCode(ipo.nseSymbol) === nse) || (bse && normaliseCode(ipo.bseScripCode) === bse),
+  );
 }
 
-function byNameAndDate(ipos: IpoIdentity[], claim: IdentityClaim): string[] {
+// Name binds need both open dates (D12); the 180-day window is applied by bindsToOffering.
+function byName(ipos: IpoIdentity[], claim: IdentityClaim): IpoIdentity[] {
   const name = normaliseName(claim.name);
-  const date = claim.openDate ?? '';
-  if (!name || !ISO_DATE.test(date)) return [];
-  return idsOf(ipos, (ipo) => normaliseName(ipo.name) === name && ipo.openDate === date);
+  if (!name || !claim.openDate || !ISO_DATE.test(claim.openDate)) return [];
+  return ipos.filter((ipo) => normaliseName(ipo.name) === name && !!ipo.openDate);
 }
 
 const hold = (reason: HoldReason, candidates: string[] = []): MatchResult => ({ kind: 'HOLD', reason, candidates });
 
 export function matchIpo(claim: IdentityClaim, ipos: IpoIdentity[]): MatchResult {
-  const steps: Array<[MatchStep, string[]]> = [];
+  const rungs: Array<[MatchStep, IpoIdentity[]]> = [];
   if (claim.cin?.trim()) {
     const cin = normaliseCin(claim.cin);
     if (!cin) return hold('CIN_INVALID');
-    steps.push(['CIN', byCin(ipos, cin)]);
+    rungs.push(['CIN', byCin(ipos, cin)]);
   }
-  steps.push(['SYMBOL', bySymbol(ipos, claim)]);
-  steps.push(['NAME_OPEN_DATE', byNameAndDate(ipos, claim)]);
+  rungs.push(['SOURCE_KEY', bySourceKey(ipos, claim)], ['SYMBOL', bySymbol(ipos, claim)], ['NAME_OPEN_DATE', byName(ipos, claim)]);
 
-  // Every identifier the claim carries must agree. A CIN that names IPO A while the symbol
-  // names IPO B is a conflict, not a tie to break by rank.
-  const hits = steps.filter(([, ids]) => ids.length > 0);
-  const all = [...new Set(hits.flatMap(([, ids]) => ids))];
-  if (hits.length === 0) return hold('NO_MATCH');
-  const first = hits[0];
-  if (first[1].length > 1) return hold('AMBIGUOUS', first[1]);
+  const passing: Array<[MatchStep, string[]]> = [];
+  for (const [step, found] of rungs) {
+    if (found.length === 0) continue;
+    const ids = found.filter((ipo) => bindsToOffering(claim, ipo)).map((ipo) => ipo.id);
+    if (ids.length === 0) return hold('RECHECK_FAILED', found.map((ipo) => ipo.id));
+    passing.push([step, ids]);
+  }
+  if (passing.length === 0) return hold('NO_MATCH');
+  const [step, ids] = passing[0];
+  if (ids.length > 1) return hold('AMBIGUOUS', ids);
+  // Every identifier the claim carries must agree; a CIN naming IPO A with a symbol naming IPO B
+  // is a conflict, not a tie to break by rank.
+  const all = [...new Set(passing.flatMap(([, found]) => found))];
   if (all.length > 1) return hold('IDENTIFIER_CONFLICT', all);
-  return { kind: 'MATCHED', ipoId: first[1][0], by: first[0] };
+  return { kind: 'MATCHED', ipoId: ids[0], by: step };
 }
 
 export type DocumentCoverCheck =
-  | { kind: 'OK' }
-  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] }
-  | { kind: 'HOLD'; reason: 'CIN_MISMATCH' | 'CIN_INVALID' };
+  | { kind: 'READ' }
+  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] };
 
-// D12: a document whose cover CIN belongs to another IPO is refused (the Kanohar case: Glass
-// Wall's RHP read into Kanohar). A document with no cover CIN passes this check; other rungs apply.
+const COVER_WINDOW_DAYS = 30; // OD-177 state 4
+
+// OD-177 answer states for a document's printed cover CIN. Refused whole only when (4) another
+// IPO row of a DIFFERENT company holds that CIN and opens within 30 days of this IPO. Every other
+// state is READ: own CIN (1), no or malformed CIN (2), CIN held by no row (3), same company or
+// more than 30 days apart or an open date unknown (5). The CIN lookup failing (6) is the caller's
+// retry, not a result here. The Kanohar case: a Glass Wall advert printed Glass Wall's CIN.
 export function checkDocumentCover(targetIpoId: string, coverCin: string | null | undefined, ipos: IpoIdentity[]): DocumentCoverCheck {
-  if (!coverCin?.trim()) return { kind: 'OK' };
   const cin = normaliseCin(coverCin);
-  if (!cin) return { kind: 'HOLD', reason: 'CIN_INVALID' };
-  const owners = byCin(ipos, cin);
-  if (owners.includes(targetIpoId)) return owners.length === 1 ? { kind: 'OK' } : { kind: 'HOLD', reason: 'CIN_MISMATCH' };
-  if (owners.length > 0) return { kind: 'REFUSED', reason: 'CIN_BELONGS_TO_OTHER_IPO', otherIpoIds: owners };
-  return { kind: 'HOLD', reason: 'CIN_MISMATCH' };
+  const target = ipos.find((ipo) => ipo.id === targetIpoId);
+  if (!cin || !target) return { kind: 'READ' };
+  const holders = byCin(ipos, cin);
+  if (holders.some((ipo) => ipo.id === targetIpoId)) return { kind: 'READ' };
+  const others = holders.filter(
+    (ipo) =>
+      normaliseName(ipo.name) !== normaliseName(target.name) &&
+      !!ipo.openDate && !!target.openDate &&
+      daysApart(ipo.openDate, target.openDate) <= COVER_WINDOW_DAYS,
+  );
+  return others.length > 0
+    ? { kind: 'REFUSED', reason: 'CIN_BELONGS_TO_OTHER_IPO', otherIpoIds: others.map((ipo) => ipo.id) }
+    : { kind: 'READ' };
 }
