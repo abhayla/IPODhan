@@ -35,7 +35,8 @@ export interface IssuerContactFillDeps {
   loadCandidates(): Promise<IssuerContactCandidate[]>;
   /** True when this IPO was read without a write recently (page prints nothing, or the read failed). */
   wasTriedRecently(ipoId: string): Promise<boolean>;
-  markTried(ipoId: string): Promise<void>;
+  /** `failed` (the page could not be read) is memoised for a shorter period than `read` (page read, nothing to write). */
+  markTried(ipoId: string, kind?: 'read' | 'failed'): Promise<void>;
   fetchHtml(url: string): Promise<string>;
   /** Writes only columns that are still blank, honouring admin holds; returns the columns it wrote. */
   fillIfNull(ipoId: string, values: Partial<Record<IssuerContactColumn, string>>): Promise<IssuerContactColumn[]>;
@@ -55,6 +56,8 @@ export interface IssuerContactFillSummary {
   nothingPrinted: string[];
   failed: Array<{ slug: string; cause: string }>;
   deferredToNextCycle: number;
+  /** Most of this cycle's page reads failed (site down, blocked): the step fails. One dead page does not. */
+  systemicFailure: boolean;
 }
 
 export async function runIssuerContactFillJob(
@@ -64,7 +67,7 @@ export async function runIssuerContactFillJob(
   const cap = opts.pagesPerCycle ?? ISSUER_CONTACT_PAGES_PER_CYCLE;
   const s: IssuerContactFillSummary = {
     candidates: 0, read: 0, skippedTriedRecently: 0, filledIds: [], columnsWritten: 0,
-    identityMismatch: [], refused: [], nothingPrinted: [], failed: [], deferredToNextCycle: 0,
+    identityMismatch: [], refused: [], nothingPrinted: [], failed: [], deferredToNextCycle: 0, systemicFailure: false,
   };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
@@ -109,10 +112,12 @@ export async function runIssuerContactFillJob(
     } catch (err) {
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.id, slug: c.slug, err }, 'issuer contact fill: failed');
+      try { await deps.markTried(c.id, 'failed'); } catch { /* memo is best effort; the per-cycle cap still bounds the cost */ }
     }
   }
+  s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;
   deps.logger.info(
-    { ...s, filledIds: s.filledIds.length, nothingPrinted: s.nothingPrinted.length, identityMismatch: s.identityMismatch.map((m) => `${m.slug}~${m.pageName}`) },
+    { ...s, failed: s.failed.map((f) => `${f.slug}: ${f.cause}`), filledIds: s.filledIds.length, nothingPrinted: s.nothingPrinted.length, identityMismatch: s.identityMismatch.map((m) => `${m.slug}~${m.pageName}`) },
     'issuer contact fill complete'
   );
   return s;
@@ -130,6 +135,7 @@ export function makeIssuerContactJobDeps(args: {
 }): IssuerContactFillDeps {
   const { db } = args;
   const triedKey = (id: string) => `issuer-contact-fill:tried:${id}`;
+  const FAILED_MEMO_SECONDS = 6 * 60 * 60;
   return {
     async loadCandidates() {
       const res = await db.execute(
@@ -154,9 +160,12 @@ export function makeIssuerContactJobDeps(args: {
       return out;
     },
     async wasTriedRecently(id) { return (await args.redis.get(triedKey(id))) !== null; },
-    async markTried(id) { await args.redis.set(triedKey(id), '1', 'EX', 24 * 60 * 60); },
+    async markTried(id, kind) { await args.redis.set(triedKey(id), '1', 'EX', kind === 'failed' ? FAILED_MEMO_SECONDS : 24 * 60 * 60); },
     fetchHtml: args.fetchHtml,
     async fillIfNull(ipoId, values) {
+      // A hidden IPO never gets a details row (A53-R1-W2): read the hold first, create the row only after.
+      const hiddenNow = await db.transaction(async (tx) => (await args.filterPatchUnderHold(tx, ipoId, 'ipo_details', {})).hold?.hidden === true);
+      if (hiddenNow) return [];
       await args.insertDetailsRowIfMissing(ipoId);
       return db.transaction(async (tx) => {
         const { patch, hold } = await args.filterPatchUnderHold(tx, ipoId, 'ipo_details', { ...values });

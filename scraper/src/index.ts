@@ -1344,7 +1344,8 @@ async function runDueStepCycle(
           fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })
       );
-      if (summary.failed.length > 0) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
+      // A dead page is memoised and named in the log; only a systemic failure (most reads failed) fails the step.
+      if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });
   }

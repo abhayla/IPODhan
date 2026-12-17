@@ -70,6 +70,7 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
@@ -1531,7 +1532,16 @@ export async function persistFilingExtraction(
         if (!prior) continue;
         // OD-241: a value the IPO's Chittorgarh page filled (rank 2) never outranks an offer document;
         // the document replaces it, whatever its type.
-        if ((prior.source as string | undefined) === 'CHITTORGARH') continue;
+        if ((prior.source as string | undefined) === 'CHITTORGARH') {
+          // A53-R1-W5: the document replaces the page's value; when the two disagree, name it (identities, both values).
+          try {
+            const stored = (await loadStoredDetails()).row?.[col];
+            if (typeof stored === 'string' && typeof candidate[col] === 'string' && issuerValuesDisagree(col as never, stored, candidate[col] as string)) {
+              logger.warn({ ipoId, column: col, pageValue: stored, documentValue: candidate[col], docType: options.docType }, 'issuer_page_vs_document_mismatch: document replaced a differing Chittorgarh-page value');
+            }
+          } catch { /* detection only; never blocks the write */ }
+          continue;
+        }
         const lin = (prior.dataLineage ?? {}) as { docType?: string; documentId?: string | null; sourceSha?: string | null };
         const sameDocument =
           (!!lin.documentId && lin.documentId === (options.documentId ?? null)) ||
