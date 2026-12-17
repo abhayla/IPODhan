@@ -6,3 +6,4 @@ export * from './regulatory-limits';
 export * from './source-row';
 export * from './identity';
 export * from './overrides';
+export * from './write-gate';

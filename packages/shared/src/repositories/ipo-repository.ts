@@ -43,6 +43,7 @@ import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
+import { shadowGate } from '../write-path/write-gate';
 import {
   normalizeSourceKeyRefs,
   recordSourceKeys,
@@ -1759,6 +1760,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused
   ): Promise<{ ipo: IPO; dropped: string[] }> {
+    // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown> });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
