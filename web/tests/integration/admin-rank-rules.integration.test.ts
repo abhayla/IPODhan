@@ -11,6 +11,8 @@ import { createDbRankRulesLoader } from '@ipodhan/shared/write-path';
 import { listRankRules, previewRankRuleEdit, saveRankRuleEdit } from '@/lib/admin/rank-rules';
 
 const tag = `w10c-${Date.now()}`;
+const admin = { adminId: 'id-1', adminName: tag };
+const who = `${tag} (id-1)`;
 const reason = 'integration test: swap NSE and BSE for price';
 let original: unknown;
 const where = and(eq(writePathRankRules.ruleSet, 'BSE_MAINBOARD'), eq(writePathRankRules.fieldGroup, 'price'));
@@ -18,7 +20,7 @@ const where = and(eq(writePathRankRules.ruleSet, 'BSE_MAINBOARD'), eq(writePathR
 afterAll(async () => {
   const db = getDb();
   if (original) await db.update(writePathRankRules).set({ tiers: original, updatedBy: 'seed' }).where(where);
-  await db.delete(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, tag));
+  await db.delete(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, who));
 });
 
 describe('admin rank rules', () => {
@@ -30,27 +32,27 @@ describe('admin rank rules', () => {
 
   test('refuses a bad edit and changes nothing', async () => {
     const bad = { ruleSet: 'NSE_SME', fieldGroup: 'date', tiers: [['NSE'], ['BSE'], ['LEGACY']], expectedOldTiers: (await listRankRules()).find((r) => r.ruleSet === 'NSE_SME' && r.fieldGroup === 'date')!.tiers };
-    const out = await saveRankRuleEdit(bad, reason, tag);
+    const out = await saveRankRuleEdit(bad, reason, admin);
     expect(out.saved).toBe(false);
     expect(out.issues.map((i) => i.message).join(' ')).toMatch(/D22/);
-    expect(await getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, tag))).toHaveLength(0);
+    expect(await getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, who))).toHaveLength(0);
   });
 
   test('refuses a stale screen and a short reason', async () => {
     const tiers = (original as string[][]).slice().reverse();
-    expect((await saveRankRuleEdit({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', tiers, expectedOldTiers: [['LEGACY']] }, reason, tag)).saved).toBe(false);
+    expect((await saveRankRuleEdit({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', tiers, expectedOldTiers: [['LEGACY']] }, reason, admin)).saved).toBe(false);
     const short = await previewRankRuleEdit({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', tiers: [['NSE'], ['BSE'], ...(original as string[][]).slice(2)], expectedOldTiers: original }, 'short');
     expect(short.issues[0].code).toBe('OVERRIDE_REASON_SHORT');
   });
 
   test('saves a valid edit with its log record; the loader reads the new order', async () => {
     const tiers = [['NSE'], ['BSE'], ...(original as string[][]).slice(2)];
-    const out = await saveRankRuleEdit({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', tiers, expectedOldTiers: original }, reason, tag);
+    const out = await saveRankRuleEdit({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', tiers, expectedOldTiers: original }, reason, admin);
     expect(out).toEqual({ issues: [], saved: true });
     const [row] = await getDb().select().from(writePathRankRules).where(where);
     expect(row.tiers).toEqual(tiers);
-    expect(row.updatedBy).toBe(tag);
-    const log = await getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, tag));
+    expect(row.updatedBy).toBe(who);
+    const log = await getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, who));
     expect(log).toHaveLength(1);
     expect(log[0]).toMatchObject({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', reason, oldOrder: original, newOrder: tiers });
     const snapshot = await createDbRankRulesLoader(getDb()).load();

@@ -43,10 +43,12 @@ export default function AdminRankRulesPage() {
   const [previewed, setPreviewed] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editable, setEditable] = useState(true);
 
   const load = useCallback(async () => {
     try {
-      const d = (await adminGet('/api/admin/rank-rules')).data as { rules: Rule[]; limits: Limits };
+      const d = (await adminGet('/api/admin/rank-rules')).data as { rules: Rule[]; limits: Limits; editable: boolean };
+      setEditable(d.editable);
       setRules(d.rules);
       setLimits(d.limits);
     } catch (e) {
@@ -81,8 +83,9 @@ export default function AdminRankRulesPage() {
     }
   };
 
-  const used = limits.sources.filter((s) => s in draft);
-  const unused = limits.sources.filter((s) => !(s in draft));
+  const offered = limits.sources.filter((s) => s !== 'ANCHOR_REPORT' || open?.fieldGroup === 'anchor');
+  const used = offered.filter((s) => s in draft).sort((a, b) => draft[a] - draft[b]);
+  const unused = offered.filter((s) => !(s in draft));
   const maxTier = Math.max(1, used.length);
 
   return (
@@ -90,10 +93,15 @@ export default function AdminRankRulesPage() {
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-white">Source rank rules</h1>
         <p className="text-gray-400 mt-1 text-sm">
-          Which source wins a field, per exchange and board. Tier 1 wins; sources in the same tier tie and the later filing wins. The same table
-          is used on production and staging. Every change needs a reason and is logged. Past IPOs are not rewritten.
+          Which source wins a field, per exchange and board. Tier 1 wins; sources in the same tier tie and the later filing wins. Every change needs a reason and is logged
+          with who made it. A saved change applies to every later decision that reads this table.
         </p>
       </div>
+      {!editable ? (
+        <div role="note" className="rounded-lg p-3 border bg-yellow-900/30 border-yellow-600 text-yellow-200 text-sm">
+          Read-only here. The rank table is edited on production only, and staging receives production&apos;s table, so there is one writable copy.
+        </div>
+      ) : null}
       {message ? (
         <div role="status" className={`rounded-lg p-3 border ${message.ok ? 'bg-green-900/30 border-green-600 text-green-300' : 'bg-red-900/30 border-red-600 text-red-300'}`}>{message.text}</div>
       ) : null}
@@ -148,7 +156,7 @@ export default function AdminRankRulesPage() {
                   <div>{showTiers(r.tiers)}</div>
                   <div className="text-gray-400 text-xs">{r.updatedBy} · {IST.format(new Date(`${r.updatedAt}`))} IST</div>
                 </div>
-                <button type="button" aria-label={`Edit ${set} ${r.fieldGroup}`} className={`${btn} bg-blue-600 text-white`} onClick={() => start(r)}>Edit</button>
+                {editable ? <button type="button" aria-label={`Edit ${set} ${r.fieldGroup}`} className={`${btn} bg-blue-600 text-white`} onClick={() => start(r)}>Edit</button> : null}
               </li>
             ))}
           </ul>

@@ -27,6 +27,11 @@ export interface RankRuleView {
   updatedAt: string;
 }
 
+// Coordinator ruling 18 Dec 2026 04:57 IST (clarifies D3/D31): production is the one writable home of the
+// rank table; staging shows it read-only and receives prod's table by a sync (row E-W5b-nightly-diff).
+// The deploy starts the web app with DEPLOY_SLOT=prod|staging, so anything else (dev, test) is read-only too.
+export const rankRulesEditable = (env: Record<string, string | undefined> = process.env): boolean => env.DEPLOY_SLOT === 'prod';
+
 export const rankRuleLimits = () => ({
   ruleSets: RULE_SET_KEYS,
   fieldGroups: FIELD_GROUPS,
@@ -58,7 +63,9 @@ function judge(rows: Array<{ ruleSet: string; fieldGroup: string; tiers: unknown
   return issues.length ? { issues } : { issues: [], oldTiers: check.oldTiers, newTiers: check.newTiers };
 }
 
-export async function saveRankRuleEdit(edit: RankRuleEdit, reason: string, adminName: string): Promise<{ issues: OverrideIssue[]; saved: boolean }> {
+export async function saveRankRuleEdit(edit: RankRuleEdit, reason: string, admin: { adminId: string; adminName: string }): Promise<{ issues: OverrideIssue[]; saved: boolean }> {
+  // Names are not unique, so the record carries the id as well.
+  const who = `${admin.adminName} (${admin.adminId})`.slice(0, 100);
   return getDb().transaction(async (tx) => {
     // Lock the whole table: validation reads every row, so two concurrent edits cannot jointly break it.
     const rows = (await tx.execute(sql`SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers FROM write_path_rank_rules FOR UPDATE`)).rows as Array<{
@@ -66,13 +73,13 @@ export async function saveRankRuleEdit(edit: RankRuleEdit, reason: string, admin
       fieldGroup: string;
       tiers: unknown;
     }>;
-    const out = judge(rows, edit, reason, adminName);
+    const out = judge(rows, edit, reason, who);
     if (out.issues.length) return { issues: out.issues, saved: false };
     await tx
       .update(writePathRankRules)
-      .set({ tiers: edit.tiers, updatedBy: adminName.slice(0, 100), updatedAt: sql`now()` })
+      .set({ tiers: edit.tiers, updatedBy: who, updatedAt: sql`now()` })
       .where(and(eq(writePathRankRules.ruleSet, edit.ruleSet), eq(writePathRankRules.fieldGroup, edit.fieldGroup)));
-    const logged = await recordRuleChange({ ruleSet: edit.ruleSet, fieldGroup: edit.fieldGroup, reason, changedBy: adminName, oldOrder: out.oldTiers, newOrder: out.newTiers }, tx);
+    const logged = await recordRuleChange({ ruleSet: edit.ruleSet, fieldGroup: edit.fieldGroup, reason, changedBy: who, oldOrder: out.oldTiers, newOrder: out.newTiers }, tx);
     if (logged.issues.length) throw new Error(`rule change record refused: ${logged.issues.map((i) => i.message).join('; ')}`);
     return { issues: [], saved: true };
   });
