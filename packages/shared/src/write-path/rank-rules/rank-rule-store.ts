@@ -42,7 +42,8 @@ export function rankRulesFromRows(rows: readonly RankRuleRow[]): RankRulesFromRo
       continue;
     }
     found.set(where, tiers as (readonly SourceType[])[]);
-    if (row.updatedAt) latest = new Date(row.updatedAt).toISOString() > latest ? new Date(row.updatedAt).toISOString() : latest;
+    const stamp = row.updatedAt instanceof Date ? row.updatedAt.toISOString() : row.updatedAt ? String(row.updatedAt) : '';
+    if (stamp > latest) latest = stamp;
   }
   for (const key of RULE_SET_KEYS) {
     for (const group of FIELD_GROUPS) {

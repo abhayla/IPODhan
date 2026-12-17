@@ -11,7 +11,7 @@ describe('rankRulesFromRows', () => {
     const { snapshot, problems } = rankRulesFromRows(seedRows());
     expect(problems).toEqual([]);
     expect(diffRankRules(snapshot!, SEED_RANK_RULES)).toEqual([]);
-    expect(snapshot!.version).toBe('db-2026-12-18T00:00:00.000Z');
+    expect(snapshot!.version).toBe('db-2026-12-18T00:00:00Z');
   });
   it('names a missing row', () => {
     const rows = seedRows().filter((r) => !(r.ruleSet === 'NSE_SME' && r.fieldGroup === 'price'));
