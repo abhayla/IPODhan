@@ -15,6 +15,9 @@ export const fieldCellShape = z.object({
   page: z.number().int().positive().nullable().optional(),
   pageLink: z.string().url().nullable().optional(),
   errorCode: z.string().min(1).nullable().optional(),
+  // ADMIN rows (D13) carry the tool's reason instead of a quote.
+  reason: z.string().nullable().optional(),
+  tool: z.string().nullable().optional(),
 });
 export type FieldCell = z.infer<typeof fieldCellShape>;
 

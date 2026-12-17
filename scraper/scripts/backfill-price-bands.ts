@@ -54,6 +54,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { db } from '@ipodhan/shared/db';
+import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { and, eq, sql, isNull, or } from 'drizzle-orm';
@@ -354,6 +355,24 @@ async function backfillPriceBands() {
           updated++;
           continue;
         }
+
+        // W8 (D13, D24): file the band as an ADMIN claim with its reason; the direct write stays
+        // until W12 unless ADMIN_CLAIM_ONLY=1.
+        const bandClaim = await fileAdminClaim(
+          db,
+          {
+            ipoId: dbIPO.id,
+            toolName: 'backfill-price-bands',
+            now: new Date(),
+            fields: {
+              price_min: { value: priceRange.min, reason: `Band read from NSE ${nseIPO.endpoint} (${match.matchedBy})` },
+              price_max: { value: priceRange.max, reason: `Band read from NSE ${nseIPO.endpoint} (${match.matchedBy})` },
+            },
+          },
+          { dryRun: false }
+        );
+        if (bandClaim.issues || bandClaim.error) logger.warn({ slug: dbIPO.slug, issues: bandClaim.issues, error: bandClaim.error }, 'ADMIN claim refused');
+        if (!directWriteAllowed()) continue;
 
         await db.update(ipos)
           .set({
