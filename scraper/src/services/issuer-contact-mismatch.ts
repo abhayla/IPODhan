@@ -17,6 +17,7 @@ export function issuerValuesDisagree(col: IssuerContactColumn, pageValue: string
   if (col === 'companyPhone') {
     const x = digits(a);
     const y = digits(b);
+    if (x === '' || y === '') return false;
     const n = Math.min(x.length, y.length, 10);
     return x.slice(-n) !== y.slice(-n);
   }

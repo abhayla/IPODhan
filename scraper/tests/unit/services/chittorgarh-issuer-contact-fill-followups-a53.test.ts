@@ -82,3 +82,9 @@ describe('W5: a page-filled value that a document later contradicts is flagged',
     expect(issuerValuesDisagree('companyAddress', '', 'Plot 5')).toBe(false);
   });
 });
+
+describe('W5 phone with no digits', () => {
+  it('is not a disagreement', () => {
+    expect(issuerValuesDisagree('companyPhone', 'N/A', '+91 7874074000')).toBe(false);
+  });
+});
