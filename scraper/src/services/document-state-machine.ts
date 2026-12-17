@@ -176,6 +176,21 @@ export function dueDocTypesForStage(stage: LifecycleStage): DocumentType[] {
 }
 
 /**
+ * Types due at `stage` for THIS issue (spec section 2.5.5, "terminal is not terminal for a fixed-price
+ * issue"): a fixed-price issue has no RHP, and its Prospectus is filed before the issue opens, so
+ * PROSPECTUS is due from PRE_OPEN rather than from CLOSED. Without this, BSE's `Prospectus_GID` file for a
+ * fixed-price SME (named "Prospectus&GID_..") matched no due type until close and the issue showed no
+ * document while it was open (E-fl-namebound, Meta Tech Ventures, BSE IPO_NO 8144). A book-built issue is
+ * unchanged. Once PROSPECTUS is held, `supersededTypes` closes the RHP and DRHP hunts as before.
+ */
+export function dueTypesForIssue(stage: LifecycleStage, issue: IssueShape): DocumentType[] {
+  const due = dueDocTypesForStage(stage);
+  const preClose = stage === 'PRE_OPEN' || stage === 'OPEN';
+  if (preClose && issue.isFixedPrice === true && !due.includes('PROSPECTUS')) return [...due, 'PROSPECTUS'];
+  return due;
+}
+
+/**
  * Types an issuer MAY never file at all (W-28 / spec A6).
  *
  * A corrigendum or an addendum only exists if something needed correcting. Their
@@ -491,7 +506,7 @@ export function planIpoCycle(params: {
   const due: DocumentType[] = [];
   const missingRows: DocumentType[] = [];
 
-  for (const docType of dueDocTypesForStage(params.stage)) {
+  for (const docType of dueTypesForIssue(params.stage, issue)) {
     if (notApplicable.includes(docType)) continue;
     if (superseded.includes(docType)) continue;
 

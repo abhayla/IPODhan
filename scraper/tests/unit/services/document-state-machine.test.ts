@@ -316,7 +316,7 @@ describe('T52 / R9 a fixed-price issue marks the price-band ad NOT_APPLICABLE', 
     const rows = [row('PRICE_BAND_AD', 'NOT_APPLICABLE'), row('ANCHOR_ALLOCATION_REPORT', 'NOT_APPLICABLE')];
     const plan = planIpoCycle({
       stage: 'PRE_OPEN',
-      rows: [...rows, ...dueDocTypesForStage('PRE_OPEN').filter((t) => !['PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'].includes(t)).map((t) => row(t, 'FOUND')), row('DRHP', 'FOUND')],
+      rows: [...rows, ...dueDocTypesForStage('PRE_OPEN').filter((t) => !['PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'].includes(t)).map((t) => row(t, 'FOUND')), row('DRHP', 'FOUND'), row('PROSPECTUS', 'FOUND')],
       issue: { isFixedPrice: true },
       options: { now: NOW },
     });
@@ -576,5 +576,32 @@ describe('F-3 a later filing closes the hunt for its drafts', () => {
     });
     expect(plan.toMarkSuperseded).toEqual([]);
     expect(plan.due).toContain('DRHP');
+  });
+});
+
+describe('E-fl-namebound: a fixed-price issue is due its Prospectus before close (spec 2.5.5)', () => {
+  it.each(['PRE_OPEN', 'OPEN'] as const)('adds PROSPECTUS to due at %s for a fixed-price issue', (stage) => {
+    const plan = planIpoCycle({ stage, rows: [], issue: { isFixedPrice: true }, options: { now: NOW } });
+    expect(plan.due).toContain('PROSPECTUS');
+    expect(plan.due).toContain('RHP');
+  });
+
+  it('leaves a book-built issue unchanged until CLOSED', () => {
+    for (const issue of [{ isFixedPrice: false }, {}]) {
+      const plan = planIpoCycle({ stage: 'OPEN', rows: [], issue, options: { now: NOW } });
+      expect(plan.due).not.toContain('PROSPECTUS');
+    }
+    expect(planIpoCycle({ stage: 'CLOSED', rows: [], issue: {}, options: { now: NOW } }).due).toContain('PROSPECTUS');
+  });
+
+  it('a held Prospectus closes the RHP and DRHP hunts of a fixed-price issue', () => {
+    const plan = planIpoCycle({
+      stage: 'OPEN',
+      rows: [row('PROSPECTUS', 'FOUND'), row('RHP', 'NOT_YET_FILED'), row('DRHP', 'NOT_YET_FILED')],
+      issue: { isFixedPrice: true },
+      options: { now: NOW },
+    });
+    expect(plan.toMarkSuperseded.sort()).toEqual(['DRHP', 'RHP']);
+    expect(plan.due).not.toContain('PROSPECTUS');
   });
 });
