@@ -19,6 +19,7 @@ import { sql } from 'drizzle-orm';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
+import { FEATURE_FLAGS } from '../src/config/feature-flags.js';
 import { fetchChittorgarhDetailHtml } from '../src/scrapers/chittorgarh-detail-sector.js';
 import { readChittorgarhFinancialData } from '../src/scrapers/chittorgarh-detail-financials.js';
 import { buildConsolidationDeps, createConsolidationOrchestrator } from '../src/services/consolidation-factory.js';
@@ -60,7 +61,7 @@ interface DbRow {
 /** One row per IPO in the class: the stored KPI values and, per value, the source that owns it (provenance row_key ''). */
 const selectRows = (scope: ReturnType<typeof sql>) => sql`
   SELECT i.id, i.slug, i.status::text AS status, i.verifier_url AS "verifierUrl",
-    ${sql.raw(KPI_REFRESH_FIELDS.map((f) => `fd.${COLUMN[f]} AS "v_${f}", (SELECT s.source::text FROM field_sources s WHERE s.ipo_id = i.id AND s.table_name = 'financial_data' AND s.field_name IN ('${f}', '${COLUMN[f]}') AND s.row_key = '' LIMIT 1) AS "s_${f}"`).join(', '))}
+    ${sql.raw(KPI_REFRESH_FIELDS.map((f) => `fd.${COLUMN[f]} AS "v_${f}", (SELECT s.source::text FROM field_sources s WHERE s.ipo_id = i.id AND s.table_name = 'financial_data' AND s.field_name IN ('${f}', '${COLUMN[f]}') AND s.row_key = '' ORDER BY (s.field_name = '${f}') DESC LIMIT 1) AS "s_${f}"`).join(', '))}
     FROM ipos i JOIN financial_data fd ON fd.ipo_id = i.id
    WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.status IN ('CLOSED', 'LISTED')
      AND i.verifier_url LIKE '%chittorgarh.com/ipo/%' AND ${scope}
@@ -85,6 +86,11 @@ async function main(): Promise<number> {
   const { dbName } = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
   await assertNoSchemaDrift(db, { apply: APPLY, toolName: TOOL });
 
+  console.log(`flags: DEPLOY_SLOT=${process.env.DEPLOY_SLOT ?? 'unset'} ENABLE_CHILD_TABLE_CONSOLIDATION=${FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION} ENABLE_POLICY_WRITER=${FEATURE_FLAGS.ENABLE_POLICY_WRITER}`);
+  if (APPLY && !FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION) {
+    console.error(`${TOOL}: ENABLE_CHILD_TABLE_CONSOLIDATION is off here, so the consolidator would skip every write; refusing to apply.`);
+    return 1;
+  }
   const readAt = new Date().toISOString();
   const records = await readReport82ForLinkCheck(report82Years(), collectFlagValues(process.argv, '--report-file')[0]);
   const skipSlugs = await unsafeSetForTool(db as never, records, TOOL);
@@ -159,7 +165,9 @@ async function main(): Promise<number> {
   });
   console.log(`verdicts (per KPI value): ${JSON.stringify(counts)}`);
   console.log(`ledger ${ledger}; detail pages read ${pagesRead}; IPOs written ${written}; values changed ${APPLY ? changes.length : 0}; values to change ${APPLY ? 0 : changes.length}; failed ${failed}${APPLY ? '' : ' (dry run, nothing written)'}`);
-  return failed > 0 ? 2 : 0;
+  const unreadable = (counts.FETCH_FAILED ?? 0) > 0 || (pagesRead > 0 && !changes.length && !Object.keys(counts).some((k) => ['SAME', 'REFRESH', 'KEEP_OTHER_OWNER', 'NO_STORED_VALUE'].includes(k)));
+  if (unreadable) console.error(`${TOOL}: ${counts.FETCH_FAILED ?? 0} page read(s) failed or no page printed a KPI table; the run is not a measurement.`);
+  return failed > 0 || unreadable ? 2 : 0;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

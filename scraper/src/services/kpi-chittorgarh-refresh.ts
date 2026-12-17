@@ -6,7 +6,7 @@
  * only picks the fields worth offering to it, using the SAME matrix entry for the owner test, so the live path
  * (walk) and the repair (tool) cannot disagree about whose value Chittorgarh may replace.
  */
-import { FIELD_PRIORITY_MATRIX } from '../config/field-priority-matrix.js';
+import { allowsSameSourceRefresh } from '../config/field-priority-matrix.js';
 import type { DetailRead } from '../scrapers/chittorgarh-detail-financials.js';
 
 export const KPI_REFRESH_FIELDS = ['roe', 'ronw', 'debtToEquity', 'preIpoEps', 'postIpoEps'] as const;
@@ -37,10 +37,9 @@ export interface KpiRefreshDecision {
 /** Chittorgarh prints two decimals; a difference under half a unit of the last printed digit is the same value. */
 const SAME_TOLERANCE = 0.005;
 
-/** The incoming source is CHITTORGARH, so only a stored CHITTORGARH value is the same source; the matrix says whether it may refresh. */
+/** The incoming source is CHITTORGARH, so only a stored CHITTORGARH value is the same source; the consolidator's own predicate says whether it may refresh. */
 export function isChittorgarhRefreshable(field: KpiRefreshField, storedSource: string | null): boolean {
-  const rules = FIELD_PRIORITY_MATRIX[field];
-  return storedSource === 'CHITTORGARH' && !!rules?.sameSourceRefresh && (rules.sameSourceRefreshSources ?? []).includes('CHITTORGARH');
+  return storedSource === 'CHITTORGARH' && allowsSameSourceRefresh(field, 'CHITTORGARH', 'financial_data');
 }
 
 export function decideKpiRefresh(
