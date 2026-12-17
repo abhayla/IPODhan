@@ -162,11 +162,11 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  let blanked = 0, failed = 0;
+  let blanked = 0, failed = 0, held = 0;
   for (const r of before.refused) {
     try {
       const out = await blankUnverifiedPair(db as never, r);
-      if (out !== 'BLANKED') { console.error(`  ${out}: ${r.slug}`); continue; }
+      if (out !== 'BLANKED') { if (out === 'HELD') held++; console.error(`  ${out}: ${r.slug}`); continue; }
       blanked++;
       try {
         const guard = guardCacheInvalidation({
@@ -184,14 +184,19 @@ async function main(): Promise<void> {
     }
   }
   const after = await findUnverifiedOwnSplits(conn);
-  console.log(`\nBLANKED ${blanked} pair(s); ${failed} failure(s)`);
+  console.log(`\nBLANKED ${blanked} pair(s); ${held} held (admin/protected/hidden, left as is on purpose); ${failed} failure(s)`);
   console.log(`AFTER: ${after.refused.length} own pair(s) still refused by the guard`);
-  if (failed > 0 || after.refused.length !== 0) {
+  if (!repairOutcomeOk({ failed, held, stillRefused: after.refused.length })) {
     console.error('\nFAILED: re-run, this tool is idempotent.');
     process.exit(1);
   }
-  console.log(`\nOK: ${before.refused.length} -> 0`);
+  console.log(`\nOK: ${before.refused.length} -> ${after.refused.length} (${held} held on purpose)`);
   process.exit(0);
+}
+
+/** A held pair is left refused on purpose (admin/protected/hidden); only a failure or a refused pair beyond the held ones is a failed run. */
+export function repairOutcomeOk(o: { failed: number; held: number; stillRefused: number }): boolean {
+  return o.failed === 0 && o.stillRefused <= o.held;
 }
 
 if (process.argv[1] && /repair-fresh-ofs-unverified\.(ts|js)$/.test(process.argv[1])) void main();
