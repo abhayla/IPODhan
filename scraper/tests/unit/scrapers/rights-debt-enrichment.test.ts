@@ -236,6 +236,38 @@ describe('Rights/Debt Enrichment Scraper', () => {
       expect(merged.lotSize).toBe(75);
     });
 
+    it('fills a blank lot (undefined, null or 0) from the enrichment, including a real lot of 100', () => {
+      const base = {
+        companyName: 'TEST IPO', issueSize: 100000000, priceRangeMin: 100, priceRangeMax: 120,
+        openDate: '2025-10-01', closeDate: '2025-10-10', listingExchange: 'BSE', category: 'RIGHTS',
+        sector: '', status: 'OPEN', faceValue: 10,
+      } as unknown as ScrapedIPO;
+      const enrichment = {
+        companyName: 'TEST IPO LTD', issueSize: 500000000, lotSize: 100, faceValue: 10,
+        priceRangeMin: 100, priceRangeMax: 120, openDate: '2025-10-01', closeDate: '2025-10-10',
+        registrar: 'Test Registrar', leadManagers: null, category: 'RIGHTS', dataSource: 'CHITTORGARH',
+      } as RightsDebtEnrichmentData;
+      for (const blank of [undefined, null, 0]) {
+        const merged = mergeEnrichmentData({ ...base, lotSize: blank } as unknown as ScrapedIPO, enrichment);
+        expect(merged.lotSize).toBe(100);
+      }
+      expect(mergeEnrichmentData({ ...base, lotSize: undefined } as unknown as ScrapedIPO, { ...enrichment, lotSize: 75 }).lotSize).toBe(75);
+    });
+
+    it('leaves a blank lot blank when the enrichment has none', () => {
+      const bse = {
+        companyName: 'TEST IPO', issueSize: 100000000, priceRangeMin: 100, priceRangeMax: 120,
+        openDate: '2025-10-01', closeDate: '2025-10-10', listingExchange: 'BSE', category: 'RIGHTS',
+        sector: '', status: 'OPEN', faceValue: 10,
+      } as unknown as ScrapedIPO;
+      const enrichment = {
+        companyName: 'TEST IPO LTD', issueSize: 500000000, lotSize: 0, faceValue: 10,
+        priceRangeMin: 100, priceRangeMax: 120, openDate: '2025-10-01', closeDate: '2025-10-10',
+        registrar: null, leadManagers: null, category: 'RIGHTS', dataSource: 'CHITTORGARH',
+      } as unknown as RightsDebtEnrichmentData;
+      expect(mergeEnrichmentData(bse, enrichment).lotSize).toBeFalsy();
+    });
+
     it('should merge default face value (10) with actual value', () => {
       const bseIPO: ScrapedIPO = {
         companyName: 'TEST IPO',

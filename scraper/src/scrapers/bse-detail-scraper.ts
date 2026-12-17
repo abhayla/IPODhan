@@ -37,7 +37,7 @@ export interface BSEDetailPageData {
   priceRangeMin: number;
   priceRangeMax: number;
   issueSize: number; // In basic units (not crores)
-  lotSize: number;
+  lotSize: number; // 0 = the page printed no lot (blank, never a default)
   faceValue: number | undefined;
   registrar: string | null;
   leadManagers: string[] | null;
@@ -176,6 +176,18 @@ function parseShareCount(sharesStr: string | null): number {
 }
 
 /**
+ * Parse the lot size the page prints. Returns 0 (blank) when the page prints
+ * none or prints something unreadable. NEVER a guess: a made-up lot of 100
+ * reached readers as a real lot (AAA Technologies shape), and callers treat
+ * `lotSize > 0` as "the page stated a lot".
+ */
+export function parseLotSize(lotSizeStr: string | null): number {
+  if (!lotSizeStr) return 0;
+  const lot = parseInt(lotSizeStr.replace(/,/g, ''), 10);
+  return Number.isFinite(lot) && lot > 0 ? lot : 0;
+}
+
+/**
  * Calculate issue size in basic units (not crores).
  * Formula: shares x price.
  *
@@ -274,7 +286,7 @@ export function parseACQDispPage($: cheerio.CheerioAPI): BSEDetailPageData {
 
   // Parse numeric fields
   const faceValue = faceValueStr ? parseInt(parseFloat(faceValueStr).toString(), 10) : undefined;
-  const lotSize = lotSizeStr ? parseInt(lotSizeStr, 10) : 100;
+  const lotSize = parseLotSize(lotSizeStr);
 
   // Parse lists
   const leadManagers = parseCommaSeparatedList(leadManagersStr);
@@ -334,7 +346,7 @@ export function parseDisplayIPOPage($: cheerio.CheerioAPI): BSEDetailPageData {
   // Lot Size: Different label
   const lotSizeStr = extractFieldValue($, 'Lot Size') ||
                      extractFieldValue($, 'Market Lot');
-  const lotSize = lotSizeStr ? parseInt(lotSizeStr, 10) : 100;
+  const lotSize = parseLotSize(lotSizeStr);
 
   // Issue Shares: Try multiple approaches
   const issueSharesStr = extractFieldValue($, 'Issue Size – No. of Shares') ||
@@ -536,8 +548,9 @@ export function validateBSEDetailData(data: BSEDetailPageData): {
     errors.push('Invalid dates: open >= close');
   }
 
-  if (data.lotSize <= 0) {
-    errors.push('Invalid lot size: must be positive');
+  // 0 = blank (the page printed no lot); only a negative value is invalid.
+  if (data.lotSize < 0) {
+    errors.push('Invalid lot size: must not be negative');
   }
 
   return {
