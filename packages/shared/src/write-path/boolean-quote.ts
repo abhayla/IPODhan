@@ -8,6 +8,8 @@ type BooleanQuoteRule = {
   label: RegExp;
   // True only when the document states the thing as happening, planned or sized.
   positive: RegExp;
+  // A sentence that makes the placement conditional never counts as a cue.
+  conditional?: RegExp;
 };
 
 const PRE_IPO_LABEL = /pre[\s-]*ipo\s+placement/i;
@@ -20,13 +22,14 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
     // verb must sit right after has/have/had, so "has not undertaken" is not a cue either.
     positive: new RegExp(
       [
-        `\\b(?:has|have|had)\\s+(?:,[^,]{0,120},\\s*)?(?:undertaken|completed|allotted|issued|made)\\b[^.]{0,120}pre[\\s-]*ipo\\s+placement`,
+        `\\b(?:has|have|had)\\s+(?:,[^,]{0,120},\\s*)?(?:undertaken|completed|allotted|issued|made)\\s+(?:a|the|its)\\s+pre[\\s-]*ipo\\s+placement`,
         `pre[\\s-]*ipo\\s+placement\\s+(?:was|has\\s+been|have\\s+been)\\s+(?:undertaken|completed|made|concluded)`,
         `(?:completed|concluded)\\s+(?:the|a|its)\\s+pre[\\s-]*ipo\\s+placement`,
-        `pursuant\\s+to\\s+(?:the|a)\\s+pre[\\s-]*ipo\\s+placement`,
       ].join('|'),
       'i',
     ),
+    // "allotted pursuant to the Pre-IPO Placement, if undertaken" is lock-in boilerplate.
+    conditional: /\bif\s+(?:any|undertaken|completed|made|so)\b/i,
   },
 };
 
@@ -40,5 +43,6 @@ export function quoteSupportsBoolean(field: string | undefined, value: boolean, 
   const rule = field ? BOOLEAN_QUOTE_RULES[snakeCase(field)] : undefined;
   if (!rule) return true;
   if (!rule.label.test(quote)) return false;
-  return rule.positive.test(quote) === value;
+  const happened = rule.positive.test(quote) && !rule.conditional?.test(quote);
+  return happened === value;
 }
