@@ -168,3 +168,34 @@ describe('W3b: month words', () => {
     expect(quoteContainsValue(100, 'Rs 1,000')).toBe(false);
   });
 });
+
+describe('W3c: yes/no value quote check', () => {
+  const cell = (value: boolean, quote: string) => ({ status: 'STATED' as const, value, quote, page: 12 });
+  it.each([
+    'The Company may, in consultation with the BRLMs, consider a Pre-IPO Placement of up to Rs. 500 million, which shall not exceed 20% of the Fresh Issue',
+    'Pre-IPO Placement aggregating up to ₹ 1,000 million',
+    'The Company has undertaken a Pre-IPO Placement on 5 March 2026',
+    'Our Company proposes to undertake a Pre-IPO Placement',
+  ])('accepts true for: %s', (q) => {
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q))).toBeNull();
+  });
+  it.each([
+    'No Pre-IPO Placement is proposed by the Company',
+    'Pre-IPO Placement: Not applicable',
+    'No. of Equity Shares offered 1,785,000',
+  ])('refuses true for: %s', (q) => {
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('accepts false when the quote names the label with no positive cue, and refuses false on a positive cue', () => {
+    expect(checkFieldCell('pre_ipo_placement', cell(false, 'No Pre-IPO Placement is proposed by the Company'))).toBeNull();
+    expect(checkFieldCell('pre_ipo_placement', cell(false, 'Pre-IPO Placement of up to Rs. 500 million'))?.code).toBe('VALUE_NOT_IN_QUOTE');
+    expect(checkFieldCell('pre_ipo_placement', cell(false, 'Issue closes on 5 March 2026'))?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('never refuses a number because its quote has "No." or "not"', () => {
+    expect(checkFieldCell('lot_size', { status: 'STATED', value: 1785, quote: 'No. of Equity Shares per lot 1,785', page: 3 })).toBeNull();
+    expect(checkFieldCell('qib_pct', { status: 'STATED', value: 20, quote: 'shall not exceed 20% of the Issue', page: 3 })).toBeNull();
+  });
+  it('keeps accepting a boolean for a field with no rule', () => {
+    expect(quoteContainsValue(true, 'anything', 'some_other_flag')).toBe(true);
+  });
+});
