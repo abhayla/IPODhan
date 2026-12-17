@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { evaluateWrite, shadowGate, getShadowCounters, resetShadowCounters, type CandidateWrite } from './write-gate';
+import { evaluateWrite, shadowGate, getShadowCounters, resetShadowCounters, flushShadowCounters, getShadowGateErrorCount, type CandidateWrite } from './write-gate';
+import { logger } from '../logger';
 
 vi.mock('../logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -73,6 +74,35 @@ describe('shadowGate is log only', () => {
     expect(c['a|NSE']).toEqual({ writes: 2, wouldRefuse: 2, byCode: { STATED_QUOTE_MISSING: 3 } });
     expect(c['a|BSE']).toEqual({ writes: 1, wouldRefuse: 0, byCode: {} });
     expect(c['b|(none)']).toEqual({ writes: 1, wouldRefuse: 1, byCode: { GATE_SOURCE_MISSING: 1 } });
+  });
+});
+
+describe('gate errors are warned, not swallowed', () => {
+  beforeEach(() => { resetShadowCounters(); vi.mocked(logger.warn).mockClear(); });
+
+  const throwing = (): CandidateWrite => {
+    const fields = {};
+    Object.defineProperty(fields, 'lotSize', { enumerable: true, get() { throw new Error('boom'); } });
+    return { door: 'bad-door', source: 'NSE', fields };
+  };
+
+  it('warns on the first caught error with the door and cause, and still never throws', () => {
+    expect(() => shadowGate(throwing())).not.toThrow();
+    expect(getShadowGateErrorCount()).toBe(1);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logger.warn).mock.calls[0][0]).toMatchObject({ door: 'bad-door', error: 'boom' });
+  });
+
+  it('does not flood: second to 99th error are silent, the 100th warns again', () => {
+    for (let i = 0; i < 100; i++) shadowGate(throwing());
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('flush reports the error total once, so a run with a broken gate is visible at its end', () => {
+    shadowGate(throwing());
+    vi.mocked(logger.warn).mockClear();
+    flushShadowCounters();
+    expect(vi.mocked(logger.warn).mock.calls.some(([o]) => (o as { gateErrors?: number }).gateErrors === 1)).toBe(true);
   });
 });
 

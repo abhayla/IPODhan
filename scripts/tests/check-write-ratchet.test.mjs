@@ -107,6 +107,18 @@ test('raw_sql: DELETE FROM ipos is detected', () => {
   assert.deepEqual(detectPatterns(fixture), ['raw_sql']);
 });
 
+test('raw_sql: UPDATE ipo_details (and the quoted/qualified forms) is detected', () => {
+  for (const fixture of [
+    `UPDATE ipo_details SET lot_size = 1 WHERE ipo_id = $1`,
+    `insert into public.ipo_details (ipo_id) values ($1)`,
+    `DELETE FROM "public"."ipo_details" WHERE ipo_id = $1`,
+  ]) assert.deepEqual(detectPatterns(fixture), ['raw_sql']);
+});
+
+test('raw_sql: ipo_details_backup does NOT match', () => {
+  assert.deepEqual(detectPatterns(`INSERT INTO ipo_details_backup SELECT * FROM x;`), []);
+});
+
 test('raw_sql: a table name that merely starts with "ipos" does NOT match', () => {
   const fixture = `INSERT INTO ipos_backup (id) SELECT id FROM ipos_source;`;
   assert.deepEqual(detectPatterns(fixture), []);

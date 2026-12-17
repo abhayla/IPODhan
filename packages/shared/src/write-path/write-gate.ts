@@ -96,6 +96,26 @@ function summaryLine(key: string, counter: ShadowCounter): void {
   logger.info({ door, source, ...counter }, '[write-gate shadow] would-refuse counts (log only, nothing blocked)');
 }
 
+let gateErrors = 0;
+
+function warnGateError(door: string | undefined, error: unknown): void {
+  gateErrors += 1;
+  // First error and every 100th after it, so a broken gate is visible without flooding the log.
+  if (gateErrors !== 1 && gateErrors % SUMMARY_EVERY !== 0) return;
+  try {
+    logger.warn(
+      { door, gateErrors, error: error instanceof Error ? error.message : String(error) },
+      '[write-gate shadow] gate caught an internal error (write not affected, counts may be incomplete)'
+    );
+  } catch {
+    // logging must not throw into a write either
+  }
+}
+
+export function getShadowGateErrorCount(): number {
+  return gateErrors;
+}
+
 /**
  * Log-only call placed at a door. Never throws, never changes the candidate, never blocks.
  * Counts are kept per door and source; a summary line is logged every 100 writes per key
@@ -119,8 +139,9 @@ export function shadowGate(candidate: CandidateWrite): void {
       );
       shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
     }
-  } catch {
-    // The gate must never affect a write; an internal failure is dropped on purpose.
+  } catch (error) {
+    // The gate must never affect a write, but a gate that fails silently counts nothing: say so.
+    warnGateError(candidate?.door, error);
   }
 }
 
@@ -132,6 +153,7 @@ export function getShadowCounters(): Record<string, ShadowCounter> {
 
 export function resetShadowCounters(): void {
   counters.clear();
+  gateErrors = 0;
 }
 
 /** Logs one summary line per door/source and resets the counters. */
@@ -139,8 +161,9 @@ export function flushShadowCounters(): void {
   try {
     for (const [key, counter] of counters) summaryLine(key, counter);
     flushWinnerCompareCounters();
-  } catch {
-    // never affects a write
+    if (gateErrors > 0) logger.warn({ gateErrors }, '[write-gate shadow] gate internal errors this run');
+  } catch (error) {
+    warnGateError('flush', error);
   }
   counters.clear();
 }

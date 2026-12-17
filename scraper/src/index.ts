@@ -149,6 +149,16 @@ import { flushShadowCounters } from '@ipodhan/shared/write-path';
 // W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
 // counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
 process.on('exit', () => flushShadowCounters());
+// A SIGTERM/SIGINT that reaches a process with no handler kills it without an 'exit' event, so flush on the
+// signal too, then hand the signal back to Node's default when nothing else is listening.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  const flushOnSignal = (): void => {
+    flushShadowCounters();
+    process.removeListener(signal, flushOnSignal);
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  process.on(signal, flushOnSignal);
+}
 
 /** Days of scraper_logs history to retain. */
 const SCRAPER_LOG_RETENTION_DAYS = 30;
@@ -1970,6 +1980,7 @@ export async function main() {
       logger.info('Scraper completed successfully');
       await flushOwnerNotify();
       await releaseCycleLock();
+      flushShadowCounters();
       process.exit(0);
     } else {
       logger.error('Scraper completed with errors');
@@ -1978,6 +1989,7 @@ export async function main() {
       }
       await flushOwnerNotify();
       await releaseCycleLock();
+      flushShadowCounters();
       process.exit(1);
     }
 
