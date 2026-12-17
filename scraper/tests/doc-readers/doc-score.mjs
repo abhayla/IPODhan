@@ -23,11 +23,23 @@ export function valuesMatch(expected, actual) {
 
 const readerValue = (cell) => (cell && cell.state === 'VALUE' ? cell.value : cell && cell.state === undefined ? cell.value : null);
 
-export function scoreDocument(answers, readerFields) {
+// The reader reports money in the unit the document prints (extraction.unit); answers are in rupees million.
+const AMOUNT_FIELDS = new Set(['fresh_issue_amount', 'ofs_amount']);
+const TO_MILLIONS = { million: 1, millions: 1, crore: 10, crores: 10, lakh: 0.1, lakhs: 0.1, rupee: 1e-6, rupees: 1e-6 };
+
+export function readerAmountInMillions(value, unit) {
+  const factor = TO_MILLIONS[String(unit ?? '').trim().toLowerCase()];
+  const n = typeof value === 'number' ? value : Number(String(value ?? '').replace(/,/g, ''));
+  return factor === undefined || Number.isNaN(n) ? undefined : n * factor;
+}
+
+export function scoreDocument(answers, readerFields, readerUnit) {
   const out = {};
   for (const [field, exp] of Object.entries(answers)) {
     const cell = readerFields?.[field];
-    const got = readerValue(cell);
+    let got = readerValue(cell);
+    // An amount in an unknown unit can never score CORRECT: it becomes an impossible value, hence WRONG.
+    if (AMOUNT_FIELDS.has(field) && got !== null && got !== undefined) got = readerAmountInMillions(got, readerUnit) ?? Symbol('unit-unknown').toString();
     const has = got !== null && got !== undefined && !(Array.isArray(got) && got.length === 0);
     if (exp.status === 'STATED') out[field] = !has ? 'MISSED' : valuesMatch(exp.value, got) ? 'CORRECT' : 'WRONG';
     else if (exp.status === 'NOT_PRINTED') out[field] = has ? 'FALSE_POSITIVE' : 'CORRECT';

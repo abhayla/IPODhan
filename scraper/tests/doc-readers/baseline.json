@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-17",
-  "documents": 54,
+  "documents": 51,
   "fields": {
     "DRHP.cin": {
       "expected": 17,
@@ -29,13 +29,6 @@
       "wrong": 0,
       "missed": 0,
       "score": 1
-    },
-    "DRHP.lead_managers": {
-      "expected": 8,
-      "correct": 0,
-      "wrong": 2,
-      "missed": 6,
-      "score": 0
     },
     "DRHP.designated_stock_exchange": {
       "expected": 16,
@@ -78,6 +71,13 @@
       "wrong": 0,
       "missed": 0,
       "score": 1
+    },
+    "DRHP.lead_managers": {
+      "expected": 8,
+      "correct": 0,
+      "wrong": 2,
+      "missed": 6,
+      "score": 0
     },
     "RHP.cin": {
       "expected": 16,

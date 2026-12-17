@@ -57,12 +57,15 @@ async function worker() {
     const entry = todo[next++];
     const answers = flattenAmounts(answersFor(entry.id).fields);
     try {
-      const pdf = await fetchDocument(entry);
-      const res = await runReader(pdf, entry.docType);
+      // --from-results re-scores the saved reader output (no PDFs, no reader run); used after a scoring change.
+      const saved = path.join(outDir, `${entry.id}.json`);
+      const res = flag('from-results') && existsSync(saved)
+        ? { ok: true, json: JSON.parse(readFileSync(saved, 'utf8')) }
+        : await runReader(await fetchDocument(entry), entry.docType);
       if (!res.ok) throw new Error(res.error);
       const { page_texts, ...slim } = res.json;
       writeFileSync(path.join(outDir, `${entry.id}.json`), JSON.stringify(slim));
-      perDoc.push({ id: entry.id, docType: entry.docType, segment: entry.segment, verdicts: scoreDocument(answers, res.json.fields), status: res.json.extraction_status });
+      perDoc.push({ id: entry.id, docType: entry.docType, segment: entry.segment, verdicts: scoreDocument(answers, res.json.fields, res.json.unit ?? res.json.fields?.unit?.value), status: res.json.extraction_status });
     } catch (e) {
       // A document that cannot be read counts every expected field as MISSED, so an outage can never look like a pass.
       notes.push(`${entry.id}: ${e.message}`);

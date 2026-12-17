@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error plain ESM module shared with the CLI runner
-import { valuesMatch, scoreDocument, aggregate, gate } from '../../doc-readers/doc-score.mjs';
+import { valuesMatch, scoreDocument, aggregate, gate, readerAmountInMillions } from '../../doc-readers/doc-score.mjs';
 
 const cell = (value: unknown) => ({ value, state: value === null ? 'MISSED' : 'VALUE' });
 
@@ -42,5 +42,20 @@ describe('document reader scoring (D32)', () => {
     expect(gate(base, { 'RHP.cin': { expected: 4, correct: 2, wrong: 0, missed: 2, score: 0.5 } })).toHaveLength(1);
     expect(gate(base, { 'RHP.cin': { expected: 4, correct: 3, wrong: 1, missed: 0, score: 0.75 } })).toHaveLength(1);
     expect(gate(base, {})).toHaveLength(1);
+  });
+
+  it('converts the reader amount from the document unit to millions before comparing (R1902-1)', () => {
+    const answers = { fresh_issue_amount: { status: 'STATED', value: 3000 } };
+    // Armee DRHP prints Rs 30,000 lakhs = 3,000 million: the reader's 30000 in lakhs is correct.
+    expect(scoreDocument(answers, { fresh_issue_amount: cell(30000) }, 'lakhs').fresh_issue_amount).toBe('CORRECT');
+    expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, 'millions').fresh_issue_amount).toBe('CORRECT');
+    expect(readerAmountInMillions(300, 'crores')).toBe(3000);
+  });
+
+  it('never scores an amount CORRECT when the unit is missing or wrong by a factor of ten', () => {
+    const answers = { fresh_issue_amount: { status: 'STATED', value: 3000 } };
+    expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, undefined).fresh_issue_amount).toBe('WRONG');
+    expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, 'lakhs').fresh_issue_amount).toBe('WRONG');
+    expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, 'crores').fresh_issue_amount).toBe('WRONG');
   });
 });
