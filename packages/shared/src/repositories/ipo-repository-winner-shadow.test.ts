@@ -8,11 +8,12 @@ import { getWinnerCompareCounters, resetWinnerCompareCounters } from '../write-p
 
 const stored = { id: 'ipo-1', segment: 'MAINBOARD', listingExchanges: ['NSE'], issueType: 'BOOK_BUILDING', lotSize: 100 };
 
-function makeRepo(selectImpl: () => Promise<unknown[]>) {
+function makeRepo(selectImpl: () => Promise<unknown[]>, extra: Record<string, unknown> = {}) {
   const limit = vi.fn(selectImpl);
   const db = {
     select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit }) }) }),
     transaction: vi.fn().mockRejectedValue(new Error('TX_SENTINEL')),
+    ...extra,
   };
   const redis = { get: vi.fn(), setex: vi.fn(), del: vi.fn(), keys: vi.fn().mockResolvedValue([]) };
   return { repo: new IPORepository(db as never, redis as never), db };
@@ -38,5 +39,26 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
     const { repo, db } = makeRepo(async () => { throw new Error('boom'); });
     await expect(repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never)).rejects.toThrow();
     expect(db.transaction).toHaveBeenCalled();
+  });
+
+  it('W2: a transaction-bound repository neither reads nor counts (no read inside the caller transaction)', async () => {
+    const { repo, db } = makeRepo(async () => [stored], { rollback: vi.fn() });
+    await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    expect(db.select).not.toHaveBeenCalled();
+    expect(getWinnerCompareCounters()['ipo-repository.update|update()']).toBeUndefined();
+  });
+
+  it('W3: an empty stored-row read is counted as a NO_STORED skip', async () => {
+    const { repo } = makeRepo(async () => []);
+    await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    const c = getWinnerCompareCounters()['ipo-repository.update|update()'];
+    expect(c.compares).toBe(1);
+    expect(c.skipped).toEqual({ NO_STORED: 1 });
+  });
+
+  it('W3: a failed stored-row read is counted as a NO_STORED skip too', async () => {
+    const { repo } = makeRepo(async () => { throw new Error('boom'); });
+    await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    expect(getWinnerCompareCounters()['ipo-repository.update|update()'].skipped).toEqual({ NO_STORED: 1 });
   });
 });

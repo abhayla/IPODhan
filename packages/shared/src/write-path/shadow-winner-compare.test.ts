@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { shadowGate, resetShadowCounters } from './write-gate';
+import { shadowGate, resetShadowCounters, flushShadowCounters } from './write-gate';
 import {
   compareWithWinner, getWinnerCompareCounters, resetWinnerCompareCounters, winnerCompareFromRow,
 } from './shadow-winner-compare';
@@ -55,9 +55,24 @@ describe('compareWithWinner (W6b shadow)', () => {
     expect(getWinnerCompareCounters()['test.door|NSE'].byFieldOutcome['lot_size:REPLACES_STORED']).toBe(1);
   });
 
-  it('shadowGate without a stored row records no compare', () => {
+  it('shadowGate without a compare input records no compare', () => {
     shadowGate({ door: 'test.door2', source: 'NSE', fields: { lotSize: 50 } });
     expect(getWinnerCompareCounters()['test.door2|NSE']).toBeUndefined();
+  });
+
+  it('W3: an empty or failed stored-row read is counted as a NO_STORED skip, not dropped', () => {
+    expect(winnerCompareFromRow(null)).toEqual({ stored: null });
+    shadowGate({ door: 'test.door3', source: 'NSE', fields: { lotSize: 50 }, winnerCompare: winnerCompareFromRow(undefined) });
+    const c = getWinnerCompareCounters()['test.door3|NSE'];
+    expect(c.compares).toBe(1);
+    expect(c.skipped).toEqual({ NO_STORED: 1 });
+  });
+
+  it('W5: flushShadowCounters logs the winner counters and then clears them', () => {
+    shadowGate({ door: 'test.flush', source: 'NSE', fields: { lotSize: 50 }, winnerCompare: input });
+    expect(getWinnerCompareCounters()['test.flush|NSE']).toBeDefined();
+    flushShadowCounters();
+    expect(getWinnerCompareCounters()).toEqual({});
   });
 
   it('W6c: winnerSource sets the engine source and the counter key; skipWinnerCompare counts nothing', () => {
