@@ -148,7 +148,8 @@ export function matchIpo(claim: IdentityClaim, ipos: IpoIdentity[]): MatchResult
 
 export type DocumentCoverCheck =
   | { kind: 'READ' }
-  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] };
+  | { kind: 'REFUSED'; reason: 'CIN_BELONGS_TO_OTHER_IPO'; otherIpoIds: string[] }
+  | { kind: 'REFUSED'; reason: 'TARGET_IPO_MISSING'; otherIpoIds: [] };
 
 const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 
@@ -160,7 +161,9 @@ const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 export function checkDocumentCover(targetIpoId: string, coverCin: string | null | undefined, ipos: IpoIdentity[]): DocumentCoverCheck {
   const cin = normaliseCin(coverCin);
   const target = ipos.find((ipo) => ipo.id === targetIpoId);
-  if (!cin || !target) return { kind: 'READ' };
+  // A document aimed at an IPO that is not in the list cannot be checked: refuse, never read it blind.
+  if (!target) return { kind: 'REFUSED', reason: 'TARGET_IPO_MISSING', otherIpoIds: [] };
+  if (!cin) return { kind: 'READ' };
   const holders = byCin(ipos, cin);
   if (holders.some((ipo) => ipo.id === targetIpoId)) return { kind: 'READ' };
   const others = holders.filter(

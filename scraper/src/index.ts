@@ -144,6 +144,11 @@ import { loadFieldManifest, DEFAULT_MANIFEST_PATH } from './config/field-manifes
 import { loadSwitchover, DEFAULT_SWITCHOVER_PATH } from './config/switchover.js';
 import { readFileSync as readManifestFileSync, realpathSync } from 'fs';
 import { loadValidationRules } from './config/validation-rules-loader.js';
+import { flushShadowCounters } from '@ipodhan/shared/write-path';
+
+// W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
+// counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
+process.on('exit', () => flushShadowCounters());
 
 /** Days of scraper_logs history to retain. */
 const SCRAPER_LOG_RETENTION_DAYS = 30;

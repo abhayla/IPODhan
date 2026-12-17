@@ -1,6 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { shadowGate } from '@ipodhan/shared/write-path';
+import { shadowGate, winnerCompareFromRow } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
@@ -1749,7 +1749,8 @@ export async function upsertIPO(
   options?: UpsertIpoOptions
 ): Promise<string> {
   // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields });
+  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
+    winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined) });
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));
