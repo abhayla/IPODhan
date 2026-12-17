@@ -1538,14 +1538,14 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx'] }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
   inTx?: UpsertIpoOptions['inIposWriteTx']
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, inTx ? { inTx } : undefined)).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');

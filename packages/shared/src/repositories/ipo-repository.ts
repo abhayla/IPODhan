@@ -1739,9 +1739,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused);
+    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare);
   }
 
   /**
@@ -1759,18 +1759,23 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     data: Partial<IPOInsert>,
     source: string,
     inTx?: IposWriteTxHook,
-    onIdentifierRefused?: OnIdentifierRefused
+    onIdentifierRefused?: OnIdentifierRefused,
+    skipWinnerCompare?: boolean
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-    // W6c: the winner compare needs the stored row; the read is log-only and any failure is dropped.
-    // The source here is the writer's name, not a source type, so the engine sees it as LEGACY (named limit of W6b).
+    // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
+    // that door (`skipWinnerCompare`), so no read and no second count happen here. The read is log-only; a
+    // failure is logged and the compare is skipped. The source here is the writer's name, not a source type,
+    // so the engine sees it as LEGACY (named limit of W6b).
     let storedForCompare: Record<string, unknown> | null = null;
-    try {
-      [storedForCompare = null] = (await this.db.select().from(ipos).where(eq(ipos.id, id)).limit(1)) as Record<string, unknown>[];
-    } catch {
-      storedForCompare = null;
+    if (!skipWinnerCompare) {
+      try {
+        [storedForCompare = null] = (await this.db.select().from(ipos).where(eq(ipos.id, id)).limit(1)) as Record<string, unknown>[];
+      } catch (err) {
+        logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
+      }
     }
-    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare) });
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare), skipWinnerCompare });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
