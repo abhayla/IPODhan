@@ -613,6 +613,7 @@ jobs:
             scripts/tests/floor-delta.test.mjs \
             scripts/tests/issue-size-consistency-coverage.test.mjs \
             scripts/tests/fresh-ofs-reconciliation.test.mjs \
+            scripts/tests/timeline-dates-blank.test.mjs \
             scripts/tests/merged-not-deployed.test.mjs \
             scripts/tests/pull-frozen-checks.test.mjs
 
