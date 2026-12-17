@@ -1724,6 +1724,124 @@ export const fieldSources = pgTable(
   })
 );
 
+// ==================== WRITE PATH TABLES (W2; designlog D7, D8, D34, D37) ====================
+// Nothing writes to these yet: the write-path gate fills them in shadow mode (W6) and enforces
+// later (W12). Rows here never change what readers see.
+
+// D34, D8: ONE row per source document or page per IPO, holding that source's LATEST answer only
+// (no versions, no change log, D10). `fields` is the JSON block {fieldName: {status, value, quote,
+// page | pageLink, errorCode}} validated by packages/shared/src/write-path before it is saved
+// (D35, D36); lists are values inside the block. Unique per (ipo, source type, link): a corrigendum
+// has its own link, so several documents of one type per IPO are separate rows.
+export const ipoSourceRows = pgTable(
+  'ipo_source_rows',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    // D35 list; LEGACY is the kept copy of a pre-gate stored value (D23). A CHECK, not a pg enum,
+    // so a new source type is a one-line migration, not an ALTER TYPE.
+    sourceType: varchar('source_type', { length: 20 }).notNull(),
+    link: text('link').notNull(),
+    // Filing / published date; NULL only with dateUnknown = true (D19: unknown date + disagreement
+    // = Awaited + flag, so "unknown" must be explicit, never a silent NULL).
+    publishedDate: date('published_date'),
+    dateUnknown: boolean('date_unknown').notNull().default(false),
+    // sha256 hex of the file; documents only (DRHP, RHP, advert, corrigendum, addendum, prospectus, anchor).
+    fingerprint: varchar('fingerprint', { length: 128 }),
+    // CIN printed on the document cover, checked against the IPO's CIN (D12, Kanohar case).
+    coverCin: varchar('cover_cin', { length: 21 }),
+    readAt: timestamp('read_at').notNull(), // UTC, converted to IST at the edge (ist-timezone rule)
+    // Whole-source outcome; per-field outcomes live in `fields` (D25).
+    readStatus: varchar('read_status', { length: 10 }).notNull(),
+    fields: jsonb('fields').notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    ipoIdx: index('idx_ipo_source_rows_ipo').on(table.ipoId),
+    uniqueSourcePerIpo: unique('unique_ipo_source_row').on(table.ipoId, table.sourceType, table.link),
+    sourceTypeCheck: check(
+      'ipo_source_rows_source_type_check',
+      sql`${table.sourceType} IN ('NSE','BSE','DRHP','RHP','ADVERT','CORRIGENDUM','ADDENDUM','PROSPECTUS','ANCHOR_REPORT','CHITTORGARH','ADMIN','LEGACY')`
+    ),
+    readStatusCheck: check('ipo_source_rows_read_status_check', sql`${table.readStatus} IN ('OK','PARTIAL','FAILED')`),
+    dateOrUnknownCheck: check(
+      'ipo_source_rows_date_or_unknown_check',
+      sql`${table.publishedDate} IS NOT NULL OR ${table.dateUnknown}`
+    ),
+    documentFingerprintCheck: check(
+      'ipo_source_rows_document_fingerprint_check',
+      sql`${table.sourceType} NOT IN ('DRHP','RHP','ADVERT','CORRIGENDUM','ADDENDUM','PROSPECTUS','ANCHOR_REPORT') OR ${table.fingerprint} IS NOT NULL`
+    ),
+  })
+);
+
+// D7: which source row won each final field, and why. One row per (ipo, table, rowKey, field),
+// latest decision only (D8, D10); same key shape as field_sources so the two line up. Not a column
+// per field on ipos/ipo_details: that would widen two hot tables by ~100 columns.
+export const ipoFieldWinners = pgTable(
+  'ipo_field_winners',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    tableName: varchar('table_name', { length: 100 }).notNull(),
+    rowKey: varchar('row_key', { length: 200 }).notNull().default(''),
+    fieldName: varchar('field_name', { length: 100 }).notNull(),
+    // NULL when the shown value has no source row yet (rows written before the gate exists).
+    winnerSourceRowId: uuid('winner_source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    // Rule set that decided it (D9): NSE_MAINBOARD | BSE_MAINBOARD | NSE_SME | BSE_SME.
+    ruleSet: varchar('rule_set', { length: 20 }),
+    // Why it won, in a stable code: RANK (D26/D28/D29), SIZE_EXCEPTION (D30), ADMIN (D13),
+    // OVERRIDE (D31), SANITY_FALLBACK (D14), TIE_DATE (D19), LEGACY_CONFIRMED (D23).
+    reasonCode: varchar('reason_code', { length: 30 }).notNull(),
+    reasonText: text('reason_text'),
+    decidedAt: timestamp('decided_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueWinnerPerField: unique('unique_ipo_field_winner').on(
+      table.ipoId,
+      table.tableName,
+      table.rowKey,
+      table.fieldName
+    ),
+    winnerSourceRowIdx: index('idx_ipo_field_winners_source_row').on(table.winnerSourceRowId),
+  })
+);
+
+// D37: regulatory limits as dated rows, never in code. `verified` = read from primary text (SEBI
+// ICDR, SEBI circular); only verified rows may REJECT a value, unverified rows only FLAG.
+// A limit that changes gets a NEW row with a later effective_from; the old row gets an effective_to.
+export const regulatoryLimits = pgTable(
+  'regulatory_limits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ruleKey: varchar('rule_key', { length: 80 }).notNull(),
+    // ALL | MAINBOARD | SME (a NOT NULL sentinel so the unique key below works; NULLs never collide).
+    segment: varchar('segment', { length: 10 }).notNull().default('ALL'),
+    value: jsonb('value').notNull(), // e.g. {"min_lots":2,"min_value_inr":200000}
+    // NULL = in force in the text read, start date not verified from primary text. Never guessed.
+    effectiveFrom: date('effective_from'),
+    effectiveTo: date('effective_to'),
+    verified: boolean('verified').notNull(),
+    source: text('source').notNull(), // regulation or circular number
+    sourceUrl: text('source_url'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueLimitVersion: uniqueIndex('unique_regulatory_limit_version').on(
+      table.ruleKey,
+      table.segment,
+      sql`coalesce(${table.effectiveFrom}, date '0001-01-01')`
+    ),
+    segmentCheck: check('regulatory_limits_segment_check', sql`${table.segment} IN ('ALL','MAINBOARD','SME')`),
+    rangeCheck: check('regulatory_limits_range_check', sql`${table.effectiveTo} > ${table.effectiveFrom}`),
+  })
+);
+
 // ==================== FIELD_SOURCES_RETIRED (OD-157, #1166 item 3) ====================
 // The source records of a child row that a replacing source set deleted. They are KEPT
 // (OD-157) but moved out of field_sources, so no reader of field_sources can read a deleted
