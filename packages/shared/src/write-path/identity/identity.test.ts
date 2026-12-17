@@ -57,6 +57,12 @@ describe('matchIpo (D12, OD-89 order)', () => {
     const claim = { cin: KANOHAR_CIN, name: 'Acme', offeringType: 'IPO', openDate: '2026-12-20' };
     expect(matchIpo(claim, [buyback, fresh])).toEqual({ kind: 'MATCHED', ipoId: 'fresh', by: 'NAME_OPEN_DATE' });
   });
+  it('does not bind by name to a row that carries a different known CIN', () => {
+    const other = mk({ id: 'other', name: 'Acme Ltd', cin: 'U99999MH2000PTC000000', openDate: '2026-12-20' });
+    const buyback = mk({ id: 'bb', name: 'Other Co', cin: KANOHAR_CIN, offeringType: 'BUYBACK', openDate: '2025-03-10' });
+    const claim = { cin: KANOHAR_CIN, name: 'Acme', offeringType: 'IPO', openDate: '2026-12-20' };
+    expect(matchIpo(claim, [buyback, other])).toMatchObject({ kind: 'HOLD', reason: 'NO_MATCH' });
+  });
   it('picks the right offering when one CIN has an earlier issue and the new IPO', () => {
     const old = mk({ id: 'old', name: 'Acme Ltd', cin: KANOHAR_CIN, openDate: '2024-01-10' });
     const now = mk({ id: 'now', name: 'Acme Ltd', cin: KANOHAR_CIN, openDate: '2026-12-20' });

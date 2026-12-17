@@ -122,7 +122,10 @@ function toFieldInput(values: Map<string, unknown>): IpoFieldInput {
 }
 
 function normaliseValue(v: unknown): unknown {
-  if (typeof v === 'string') return v.trim().toLowerCase();
+  if (typeof v === 'string') {
+    const t = v.trim();
+    return t !== '' && Number.isFinite(Number(t)) ? Number(t) : t.toLowerCase();
+  }
   if (typeof v === 'number') return v;
   if (Array.isArray(v)) return v.map(normaliseValue).map((x) => JSON.stringify(x)).sort();
   return v;
@@ -271,7 +274,7 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
       let picked: Claim | null = null;
       for (const d of donors) {
         if (!linked && tierOf(d, f) === null) continue;
-        if (!rejected(new Map([...first.values].filter(([x]) => fields.includes(x)).concat([[f, d.values.get(f)]]))).has(f)) { picked = d; break; }
+        if (rejected(new Map([...first.values].filter(([x]) => fields.includes(x)).concat([[f, d.values.get(f)]]))).size === 0) { picked = d; break; }
       }
       if (picked && tie !== 'DATE_UNKNOWN' && tie !== 'SAME_DATE') {
         winners.push(won(f, picked, 'RANK', 'stated by the next source because the group leader did not state it (D16)'));
@@ -290,13 +293,19 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
   }
 
   // D13: an ADMIN claim wins over every source, unless a newer exchange value replaces it (dates, listing price, status).
-  for (const admin of adminClaims) {
+  // Several ADMIN rows: the newest read time decides per field; a row with no read time is oldest.
+  const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
+  const adminOrder = [...adminClaims].sort((a, b) => (at(b.row.readAt) || -Infinity) - (at(a.row.readAt) || -Infinity));
+  const adminDone = new Set<string>();
+  for (const admin of adminOrder) {
     for (const [field, value] of admin.values) {
+      if (adminDone.has(field)) continue;
+      adminDone.add(field);
       const challenger = claims
         .filter((c) => c.values.has(field) && (c.row.sourceType === 'NSE' || c.row.sourceType === 'BSE') && tierOf(c, field) !== null)
         .sort((a, b) => (tierOf(a, field) as number) - (tierOf(b, field) as number))
         .find((c) => !rejected(new Map([[field, c.values.get(field)]])).has(field));
-      const newer = !!challenger && !!challenger.row.readAt && !!admin.row.readAt && challenger.row.readAt > admin.row.readAt;
+      const newer = !!challenger && at(challenger.row.readAt) > at(admin.row.readAt); // NaN compares false: unknown time never counts as newer
       const index = winners.findIndex((w) => w.field === field);
       if (challenger && !adminBeats(input.snapshot, key, field, challenger.row.sourceType as SourceType, newer)) {
         if (index >= 0) {

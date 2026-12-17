@@ -79,6 +79,21 @@ describe('linked groups (D16)', () => {
   });
 });
 
+describe('group checks on filled members (D16)', () => {
+  it('a member from a lower source is refused when it breaks a cross-field check', () => {
+    const r = run([row('nse', 'NSE', { listing_date: stated('2026-12-20') }), row('cg', 'CHITTORGARH', { close_date: stated('2026-12-22') })]);
+    expect(win(r, 'listing_date').outcome).toBe('WON');
+    expect(win(r, 'close_date').outcome).toBe('AWAITED');
+  });
+});
+
+describe('value equality', () => {
+  it('140 and "140" agree, so there is no tie', () => {
+    const r = run([row('adv', 'ADVERT', { lot_size: stated(140) }), row('cor', 'CORRIGENDUM', { lot_size: stated('140') })]);
+    expect(src(win(r, 'lot_size')).endsWith('RANK')).toBe(true);
+  });
+});
+
 describe('half band (D17)', () => {
   it('a one-end band never wins or overwrites a full band', () => {
     const r = run([row('nse', 'NSE', { price_min: stated(100) }), row('cg', 'CHITTORGARH', { price_min: stated(90), price_max: stated(95) })]);
@@ -132,6 +147,17 @@ describe('admin (D13)', () => {
   it('an older exchange value does not', () => {
     const r = run([row('nse', 'NSE', { open_date: stated('2026-12-19') }, { readAt: '2026-12-16T10:00:00+05:30' }), admin({ open_date: stated('2026-12-20') })]);
     expect(src(win(r, 'open_date'))).toBe('adm:ADMIN');
+  });
+  it('the newest admin row wins whatever the input order', () => {
+    const old = row('old', 'ADMIN', { face_value: stated(5) }, { readAt: '2026-12-16T10:00:00+05:30' });
+    const fresh = row('fresh', 'ADMIN', { face_value: stated(2) }, { readAt: '2026-12-17T10:00:00+05:30' });
+    expect(src(win(run([fresh, old]), 'face_value'))).toBe('fresh:ADMIN');
+    expect(src(win(run([old, fresh]), 'face_value'))).toBe('fresh:ADMIN');
+  });
+  it('compares read times as instants, not text (UTC against IST)', () => {
+    // admin 10:00 IST = 04:30Z; exchange 08:00Z is later even though "08:00Z" < "10:00+05:30" as text
+    const r = run([row('nse', 'NSE', { open_date: stated('2026-12-19') }, { readAt: '2026-12-17T08:00:00Z' }), admin({ open_date: stated('2026-12-20') })]);
+    expect(win(r, 'open_date')).toMatchObject({ sourceRowId: 'nse', flags: ['ADMIN_REPLACED_BY_EXCHANGE'] });
   });
   it('BSE cannot replace an admin value on NSE SME (D22)', () => {
     const r = run([row('bse', 'BSE', { open_date: stated('2026-12-19') }, { readAt: '2026-12-18T10:00:00+05:30' }), admin({ open_date: stated('2026-12-20') })], { ruleSet: 'NSE_SME' });
