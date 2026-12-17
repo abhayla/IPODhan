@@ -192,6 +192,12 @@ describe('W3c: yes/no value quote check', () => {
     'Our Company has not concluded its Pre-IPO Placement',
     'The Company may consider a Pre-IPO Placement of up to Rs. 500 million',
     'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
+    'No Pre-IPO Placement has been undertaken',
+    'No Pre-IPO Placement was undertaken by the Company',
+    'There is nil Pre-IPO Placement was completed',
+    'Neither a Pre-IPO Placement has been undertaken nor is proposed',
+    'The Company has never undertaken a Pre-IPO Placement',
+    'Without a Pre-IPO Placement having been undertaken, the Company has undertaken a Pre-IPO Placement',
   ])('refuses true for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
   });
@@ -205,6 +211,12 @@ describe('W3c: yes/no value quote check', () => {
     'The Equity Shares allotted pursuant to the Pre-IPO Placement, if undertaken, shall be subject to lock-in',
   ])('accepts false for: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(false, q))).toBeNull();
+  });
+  it('accepts true when an earlier sentence, an abbreviation or a later clause holds the negation', () => {
+    const q1 = 'Our Company has not issued bonus shares. The Company has undertaken a Pre-IPO Placement of Equity Shares';
+    const q2 = 'No. of Equity Shares 1,785,000; the Company has undertaken a Pre-IPO Placement';
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q1))).toBeNull();
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q2))).toBeNull();
   });
   it('refuses false on a completed cue or without the label', () => {
     expect(checkFieldCell('pre_ipo_placement', cell(false, 'The Company has undertaken a Pre-IPO Placement'))?.code).toBe('VALUE_NOT_IN_QUOTE');

@@ -1,8 +1,10 @@
 // A yes/no value must be backed by its quote (D36 rule 3). The quote has to name the thing the
 // field is about (the label) and, for true, state it in a positive form. Field names arrive as
-// drizzle keys (preIpoPlacement) at the live doors and snake_case in tests; both are read. No negation words are
-// scanned: "No. of Equity Shares" and "shall not exceed 20%" are normal prospectus wording and
-// must never decide the answer. A cue that fits the opposite value is refused instead.
+// drizzle keys (preIpoPlacement) at the live doors and snake_case in tests; both are read.
+// A TRUE needs a positive cue AND no negation word in the same sentence just before the cue
+// ("No Pre-IPO Placement has been undertaken" is refused, the value stays blank). Negation after
+// the cue and "No." / "Rs." abbreviations never decide: "No. of Equity Shares" and "shall not
+// exceed 20%" are normal prospectus wording. A cue that fits the opposite value is refused.
 
 type BooleanQuoteRule = {
   label: RegExp;
@@ -32,6 +34,17 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
   },
 };
 
+const NEGATION_REACH_CHARS = 80;
+const NEGATION_WORD = /\b(?:no(?!\.)|not|nil|none|never|neither|nor|without)\b/i;
+const SENTENCE_END = /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;/g;
+
+function negatedBeforeCue(quote: string, cueStart: number): boolean {
+  const before = quote.slice(Math.max(0, cueStart - NEGATION_REACH_CHARS), cueStart);
+  let sentenceStart = 0;
+  for (const end of before.matchAll(SENTENCE_END)) sentenceStart = (end.index ?? 0) + end[0].length;
+  return NEGATION_WORD.test(before.slice(sentenceStart));
+}
+
 function snakeCase(field: string): string {
   return field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 }
@@ -42,6 +55,7 @@ export function quoteSupportsBoolean(field: string | undefined, value: boolean, 
   const rule = field ? BOOLEAN_QUOTE_RULES[snakeCase(field)] : undefined;
   if (!rule) return true;
   if (!rule.label.test(quote)) return false;
-  const happened = rule.positive.test(quote) && !rule.conditional?.test(quote);
+  const cue = rule.positive.exec(quote);
+  const happened = cue !== null && !rule.conditional?.test(quote) && !negatedBeforeCue(quote, cue.index);
   return happened === value;
 }
