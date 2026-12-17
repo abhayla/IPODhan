@@ -1529,6 +1529,9 @@ export async function persistFilingExtraction(
       try {
         const prior = await deps.fieldSources.findByField(ipoId, 'ipo_details', col);
         if (!prior) continue;
+        // OD-241: a value the IPO's Chittorgarh page filled (rank 2) never outranks an offer document;
+        // the document replaces it, whatever its type.
+        if ((prior.source as string | undefined) === 'CHITTORGARH') continue;
         const lin = (prior.dataLineage ?? {}) as { docType?: string; documentId?: string | null; sourceSha?: string | null };
         const sameDocument =
           (!!lin.documentId && lin.documentId === (options.documentId ?? null)) ||
