@@ -10,3 +10,4 @@ export * from './overrides';
 export * from './write-gate';
 export * from './rank-rules';
 export * from './winner';
+export * from './shadow-winner-compare';
