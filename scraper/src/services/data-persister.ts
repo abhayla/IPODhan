@@ -1495,6 +1495,8 @@ export interface UpsertIpoOptions {
     tx: unknown,
     before: { segment: string | null; listingExchanges: string[] | null; offeringType: string | null }
   ) => Promise<void>;
+  /** W6c: an outer door (the filing persister) already counts this write's winner compare; do not count it again here. */
+  skipWinnerCompare?: boolean;
 }
 
 /**
@@ -1750,7 +1752,7 @@ export async function upsertIPO(
 ): Promise<string> {
   // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
   shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
-    winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined) });
+    winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined), skipWinnerCompare: options?.skipWinnerCompare });
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));

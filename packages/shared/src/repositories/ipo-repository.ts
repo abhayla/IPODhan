@@ -44,6 +44,7 @@ import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { shadowGate } from '../write-path/write-gate';
+import { winnerCompareFromRow } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
   recordSourceKeys,
@@ -1761,7 +1762,15 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     onIdentifierRefused?: OnIdentifierRefused
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown> });
+    // W6c: the winner compare needs the stored row; the read is log-only and any failure is dropped.
+    // The source here is the writer's name, not a source type, so the engine sees it as LEGACY (named limit of W6b).
+    let storedForCompare: Record<string, unknown> | null = null;
+    try {
+      [storedForCompare = null] = (await this.db.select().from(ipos).where(eq(ipos.id, id)).limit(1)) as Record<string, unknown>[];
+    } catch {
+      storedForCompare = null;
+    }
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare) });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;

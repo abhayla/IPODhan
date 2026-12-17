@@ -59,4 +59,12 @@ describe('compareWithWinner (W6b shadow)', () => {
     shadowGate({ door: 'test.door2', source: 'NSE', fields: { lotSize: 50 } });
     expect(getWinnerCompareCounters()['test.door2|NSE']).toBeUndefined();
   });
+
+  it('W6c: winnerSource sets the engine source and the counter key; skipWinnerCompare counts nothing', () => {
+    shadowGate({ door: 'filing.door', source: 'DRHP', winnerSource: 'RHP', fields: { lotSize: 50 }, winnerCompare: input });
+    expect(getWinnerCompareCounters()['filing.door|RHP']).toBeDefined();
+    expect(getWinnerCompareCounters()['filing.door|DRHP']).toBeUndefined();
+    shadowGate({ door: 'inner.door', source: 'DRHP', fields: { lotSize: 50 }, winnerCompare: input, skipWinnerCompare: true });
+    expect(getWinnerCompareCounters()['inner.door|DRHP']).toBeUndefined();
+  });
 });
