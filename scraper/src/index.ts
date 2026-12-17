@@ -131,8 +131,7 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
-import { lt, inArray, count, eq, sql } from 'drizzle-orm';
-import * as schema from '@ipodhan/shared/db/schema';
+import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
@@ -1340,7 +1339,7 @@ async function runDueStepCycle(
     await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
       const summary = await runIssuerContactFillJob(
         makeIssuerContactJobDeps({
-          db: db as never, sql, schema, filterPatchUnderHold: filterPatchUnderHold as never,
+          db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
           insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
           fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })

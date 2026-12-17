@@ -34,7 +34,7 @@ async function insertIpo(name: string, extra: Record<string, unknown> = {}) {
 
 const deps = () =>
   makeIssuerContactJobDeps({
-    db: db as never, sql, schema, filterPatchUnderHold: filterPatchUnderHold as never,
+    db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
     insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
     fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: async () => PAGE,
     logger: { info: () => undefined, warn: () => undefined },

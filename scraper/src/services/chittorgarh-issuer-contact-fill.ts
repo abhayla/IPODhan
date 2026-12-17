@@ -7,6 +7,8 @@
  * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
  * A document read later replaces a value filled here (filing-persister `dropIssuerOutranked`).
  */
+import { sql } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import {
   readChittorgarhIssuerContact,
@@ -119,8 +121,6 @@ export async function runIssuerContactFillJob(
 /** Live wiring (database, protection, provenance, Redis memo) — kept thin; the decisions are above. */
 export function makeIssuerContactJobDeps(args: {
   db: { execute: (q: unknown) => Promise<{ rows: Array<Record<string, unknown>> }>; transaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T> };
-  sql: any;
-  schema: any;
   filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
   insertDetailsRowIfMissing: (ipoId: string) => Promise<boolean>;
   fieldSources: { trackFieldUpdate(input: never): Promise<unknown> };
@@ -128,7 +128,7 @@ export function makeIssuerContactJobDeps(args: {
   fetchHtml: (url: string) => Promise<string>;
   logger: IssuerContactFillDeps['logger'];
 }): IssuerContactFillDeps {
-  const { db, sql, schema } = args;
+  const { db } = args;
   const triedKey = (id: string) => `issuer-contact-fill:tried:${id}`;
   return {
     async loadCandidates() {
