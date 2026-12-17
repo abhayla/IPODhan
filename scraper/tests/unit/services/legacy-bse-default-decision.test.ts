@@ -20,16 +20,20 @@ describe('legacy BSE default decision', () => {
     expect(decideLegacyLot(null, bse)).toBe('KEEP');
   });
   it('blanks an unprovenanced MAINBOARD on a small issue, keeps it when the size proves mainboard', () => {
-    expect(decideLegacySegment('MAINBOARD', '100000000', none)).toBe('BLANK');
-    expect(decideLegacySegment('MAINBOARD', null, none)).toBe('BLANK');
-    expect(decideLegacySegment('MAINBOARD', String(SEGMENT_PROOF_MIN_SIZE), none)).toBe('KEEP');
-    expect(decideLegacySegment('MAINBOARD', '40200000000', none)).toBe('KEEP'); // Windlas ~402 Cr
+    expect(decideLegacySegment('MAINBOARD', '100000000', none, true)).toBe('BLANK');
+    expect(decideLegacySegment('MAINBOARD', null, none, true)).toBe('BLANK');
+    expect(decideLegacySegment('MAINBOARD', String(SEGMENT_PROOF_MIN_SIZE), none, true)).toBe('KEEP');
+    expect(decideLegacySegment('MAINBOARD', '40200000000', none, true)).toBe('KEEP'); // Windlas ~402 Cr
   });
   it('never touches a segment with provenance, an SME value or a null segment', () => {
-    expect(decideLegacySegment('MAINBOARD', '100000000', { ...none, source: 'NSE' })).toBe('KEEP');
-    expect(decideLegacySegment('MAINBOARD', '100000000', { ...none, source: 'ADMIN' })).toBe('KEEP');
-    expect(decideLegacySegment('SME', '100000000', none)).toBe('KEEP');
-    expect(decideLegacySegment(null, '100000000', none)).toBe('KEEP');
+    expect(decideLegacySegment('MAINBOARD', '100000000', { ...none, source: 'NSE' }, true)).toBe('KEEP');
+    expect(decideLegacySegment('MAINBOARD', '100000000', { ...none, source: 'ADMIN' }, true)).toBe('KEEP');
+    expect(decideLegacySegment('SME', '100000000', none, true)).toBe('KEEP');
+    expect(decideLegacySegment(null, '100000000', none, true)).toBe('KEEP');
+  });
+  it('a size or round number alone never blanks: no anchored lot means the segment stays; a second source vetoes the lot', () => {
+    expect(decideLegacySegment('MAINBOARD', '100000000', none, false)).toBe('KEEP');
+    expect(decideLegacyLot(100, bse, true)).toBe('KEEP');
   });
   it('blanks a whole-crore BSE issue size only inside a blanked bundle', () => {
     expect(decideLegacyIssueSize('100000000', bse, true)).toBe('BLANK');

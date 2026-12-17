@@ -39,10 +39,13 @@ export interface LegacyPlan {
 type Db = { execute(q: ReturnType<typeof sql>): Promise<{ rows: unknown[] }> };
 type TxDb = { transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> };
 
+/** Stop-and-ask limit (coordinator, 17 Dec 2026): a bigger share than this is read by a person before any apply. */
+export const MAX_SHARE_PCT = 5;
+const SAMPLE_SIZE = 10;
 const COLUMN: Record<LegacyField, string> = { lotSize: 'lot_size', segment: 'segment', issueSize: 'issue_size' };
 const PLAN_FIELD: Record<LegacyField, string> = { lotSize: 'lot_size', segment: 'segment', issueSize: 'issue_size' };
 
-export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number; plans: LegacyPlan[] }> {
+export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number; total: number; plans: LegacyPlan[] }> {
   const res = await conn.execute(sql`
     SELECT i.id::text AS id, i.slug, i.status::text AS status, i.segment::text AS segment, i.lot_size AS "lotSize",
            i.issue_size::text AS "issueSize", ${scraperWriteBlockSqlColumns()},
@@ -50,7 +53,8 @@ export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number
                     'lineage', f.data_lineage IS NOT NULL, 'witnesses', f.witnesses IS NOT NULL AND f.witnesses::text NOT IN ('null', '[]'),
                     'verdict', f.verdict))
               FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos' AND f.row_key = ''
-               AND f.field_name IN ('lotSize', 'segment', 'issueSize')) AS prov
+               AND f.field_name IN ('lotSize', 'segment', 'issueSize', 'priceRangeMin', 'priceRangeMax')) AS prov,
+           (SELECT count(*) FROM ipos) AS total
       FROM ipos i
      WHERE i.hidden_at IS NULL AND (i.lot_size = 100 OR i.segment = 'MAINBOARD')
      ORDER BY i.status, i.slug`);
@@ -63,10 +67,11 @@ export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number
       const x = prov[f];
       return x ? { source: x.source, hasLineage: x.lineage, hasWitnesses: x.witnesses, verdict: x.verdict } : { source: null, hasLineage: false, hasWitnesses: false, verdict: null };
     };
-    if ([p('lotSize'), p('segment'), p('issueSize')].some((x) => x.source === 'ADMIN')) continue;
+    if (Object.values(prov).some((x) => x.source === 'ADMIN')) continue;
     const fields: LegacyField[] = [];
-    if (decideLegacyLot(r.lotSize as number | null, p('lotSize')) === 'BLANK') fields.push('lotSize');
-    if (decideLegacySegment(r.segment as string | null, r.issueSize as string | null, p('segment')) === 'BLANK') fields.push('segment');
+    const otherSource = Object.values(prov).some((x) => x.source !== 'BSE');
+    if (decideLegacyLot(r.lotSize as number | null, p('lotSize'), otherSource) === 'BLANK') fields.push('lotSize');
+    if (decideLegacySegment(r.segment as string | null, r.issueSize as string | null, p('segment'), fields.includes('lotSize')) === 'BLANK') fields.push('segment');
     if (decideLegacyIssueSize(r.issueSize as string | null, p('issueSize'), fields.length > 0) === 'BLANK') fields.push('issueSize');
     if (fields.length === 0) continue;
     plans.push({
@@ -74,7 +79,8 @@ export async function findLegacyBseDefaults(conn: Db): Promise<{ checked: number
       lotSize: (r.lotSize as number) ?? null, issueSize: (r.issueSize as string) ?? null, fields,
     });
   }
-  return { checked: rows.length, plans };
+  const total = rows.length > 0 ? Number((rows[0] as { total: unknown }).total) : 0;
+  return { checked: rows.length, total, plans };
 }
 
 /** Blanks one IPO's planned fields atomically; re-checks every value under the lock so a changed row is left alone. */
@@ -142,12 +148,19 @@ async function main(): Promise<void> {
   const byField: Record<string, number> = {};
   for (const p of before.plans) for (const f of p.fields) byField[f] = (byField[f] ?? 0) + 1;
   console.log(`\nBEFORE: ${before.checked} candidate IPO(s) read, ${before.plans.length} with legacy defaults`, JSON.stringify(byField));
-  for (const p of before.plans) {
+  const pct = before.total > 0 ? (100 * before.plans.length) / before.total : 0;
+  console.log(`  share of all IPOs: ${before.plans.length} / ${before.total} = ${pct.toFixed(1)}% (apply refuses above ${MAX_SHARE_PCT}% without --allow-over-share)`);
+  console.log(`  sample (first ${SAMPLE_SIZE}), full list follows only up to the sample:`);
+  for (const p of before.plans.slice(0, SAMPLE_SIZE)) {
     console.log(`  ${(p.status ?? '?').padEnd(9)} ${p.slug} blank=[${p.fields.join(',')}] segment=${p.segment ?? 'null'} lot=${p.lotSize ?? 'null'} issueSize=${p.issueSize ?? 'null'}`);
   }
   if (!APPLY) {
     console.log(`\nDRY RUN — nothing written. Re-run with --apply --expect-db ${dbName} to blank these values.`);
     process.exit(0);
+  }
+  if (pct > MAX_SHARE_PCT && !process.argv.includes('--allow-over-share')) {
+    console.error(`REFUSED: ${pct.toFixed(1)}% of IPOs would be blanked (limit ${MAX_SHARE_PCT}%). Tell the coordinator; re-run with --allow-over-share only on their word. No write attempted.`);
+    process.exit(2);
   }
   let blanked = 0, failed = 0, held = 0;
   for (const r of before.plans) {

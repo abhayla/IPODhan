@@ -8,12 +8,14 @@
  * disagree with a future live check. It only ever answers BLANK or KEEP; a blank reopens the field so the normal
  * consolidator (Chittorgarh, NSE, documents) decides the value.
  *
- * Fixed signature of the default path, all required:
- *  - lot: stored 100 AND provenance is BSE with no lineage, no witnesses, no verdict (never corroborated).
- *  - segment: stored MAINBOARD AND no provenance row at all (the consolidator never wrote it) AND the issue size does
- *    not prove a mainboard issue (an SME issue is far below SEGMENT_PROOF_MIN_SIZE).
- *  - issue size: only as part of a bundle (the same row's lot or segment is blanked), BSE-sourced, uncorroborated, and
- *    a whole number of crore (a placeholder shape; shares x price is almost never whole).
+ * The ANCHOR is provenance: the lot is BSE-written with no lineage, witness or verdict AND equals the default 100.
+ * Segment and size are blanked only together with an anchored lot (the same BSE burst wrote them). A size or a
+ * round number is never the only reason; it only narrows. A second source anywhere on the offer facts vetoes all:
+ *  - lot: stored 100, provenance BSE, no lineage, no witnesses, no verdict.
+ *  - segment (bundle only): stored MAINBOARD, no provenance row (the consolidator never wrote it), and a size under
+ *    SEGMENT_PROOF_MIN_SIZE (narrowing).
+ *  - issue size (bundle only): BSE-sourced, uncorroborated, whole crore (narrowing).
+ *  - veto: any field_sources row of lot, segment, size or price band whose source is neither BSE nor absent.
  * Admin, held, hidden and write-locked values are skipped by the caller before this runs.
  */
 export type LegacyField = 'lotSize' | 'segment' | 'issueSize';
@@ -35,12 +37,12 @@ function uncorroboratedBse(p: Provenance): boolean {
   return p.source === 'BSE' && !p.hasLineage && !p.hasWitnesses && !p.verdict;
 }
 
-export function decideLegacyLot(lotSize: number | null, p: Provenance): LegacyVerdict {
-  return lotSize === 100 && uncorroboratedBse(p) ? 'BLANK' : 'KEEP';
+export function decideLegacyLot(lotSize: number | null, p: Provenance, otherSourceOnOfferFacts = false): LegacyVerdict {
+  return lotSize === 100 && uncorroboratedBse(p) && !otherSourceOnOfferFacts ? 'BLANK' : 'KEEP';
 }
 
-export function decideLegacySegment(segment: string | null, issueSize: string | null, p: Provenance): LegacyVerdict {
-  if (segment !== 'MAINBOARD' || p.source !== null) return 'KEEP';
+export function decideLegacySegment(segment: string | null, issueSize: string | null, p: Provenance, lotAnchored: boolean): LegacyVerdict {
+  if (!lotAnchored || segment !== 'MAINBOARD' || p.source !== null) return 'KEEP';
   const size = issueSize == null ? 0 : Number(issueSize);
   return Number.isFinite(size) && size >= SEGMENT_PROOF_MIN_SIZE ? 'KEEP' : 'BLANK';
 }

@@ -15,6 +15,7 @@ const FX: Record<string, Fx> = {
   'lbd-cms': ['MAINBOARD', 69, 110000000000, 'BSE', null, 'BSE', false],        // real lot, size proves mainboard: untouched
   'lbd-chittorgarh': ['MAINBOARD', 100, 100000000, 'CHITTORGARH', 'NSE', 'CHITTORGARH', false], // other sources own it
   'lbd-witnessed': ['SME', 100, 102300000, 'BSE', 'NSE', 'BSE', true],            // lot 100 corroborated by a witness
+  'lbd-roundsmall': ['MAINBOARD', 100, 150000000, 'BSE', null, 'BSE', false],      // real small round mainboard issue; a second source owns the band: untouched
   'lbd-admin': ['MAINBOARD', 100, 100000000, 'ADMIN', null, 'BSE', false],        // admin-owned: never touched
 };
 let db: Awaited<ReturnType<typeof getTestDb>>;
@@ -37,6 +38,7 @@ describe.skipIf(!process.env.DATABASE_URL)('legacy BSE default repair planner on
       await put('lotSize', lotSrc, witnessed);
       await put('segment', segSrc);
       await put('issueSize', sizeSrc);
+      if (slug === 'lbd-roundsmall') await put('priceRangeMin', 'CHITTORGARH');
     }
   });
   afterAll(async () => { await cleanup(); await cleanupTestDb(); });
