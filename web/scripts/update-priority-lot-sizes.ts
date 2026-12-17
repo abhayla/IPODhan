@@ -6,6 +6,7 @@
 
 import { db } from '@/lib/db/index';
 import { ipos } from '@ipodhan/shared/db/schema';
+import { directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
 import { eq } from 'drizzle-orm';
 
 // MANUAL RESEARCH RESULTS
@@ -76,14 +77,27 @@ async function updateLotSizes() {
         continue;
       }
 
-      // Update lot size
-      await db
-        .update(ipos)
-        .set({
-          lotSize: update.lotSize,
-          updatedAt: new Date(),
-        })
-        .where(eq(ipos.id, ipo.id));
+      // Update lot size (W8: direct write first, so a claim failure never stops it; ADMIN_CLAIM_ONLY=1 skips it)
+      if (directWriteAllowed()) {
+        await db
+          .update(ipos)
+          .set({
+            lotSize: update.lotSize,
+            updatedAt: new Date(),
+          })
+          .where(eq(ipos.id, ipo.id));
+      }
+      const claim = await fileAdminClaim(
+        db,
+        {
+          ipoId: ipo.id,
+          toolName: 'update-priority-lot-sizes',
+          now: new Date(),
+          fields: { lot_size: { value: update.lotSize, reason: `Lot size from manual research: ${update.source}` } },
+        },
+        { dryRun: false }
+      );
+      if (claim.issues || claim.error) console.warn('  ADMIN claim refused:', claim.issues ?? claim.error);
 
       console.log(`  ✅ Updated: lot_size = ${update.lotSize}`);
       updatedCount++;

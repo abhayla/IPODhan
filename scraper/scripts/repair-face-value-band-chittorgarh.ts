@@ -72,6 +72,7 @@
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
+import { directWriteAllowed, fileAdminClaim, type AdminClaimField } from '@ipodhan/shared/write-path';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -291,6 +292,26 @@ export interface ApplyRowResult {
   fieldsWritten: string[];
   backupPath?: string;
   ledgerPath?: string;
+}
+
+/**
+ * W8 (D13, D24): the ADMIN claim this tool files for a row, one field per CHANGED value (same diff
+ * as `applyRowRepair`, so a no-op row files nothing). Pure, so a test can read it.
+ */
+export function buildFaceValueBandClaimFields(
+  row: { priceRangeMin: number | null; priceRangeMax: number | null; faceValue: number | null },
+  issuePrice: number,
+  resolvedFaceValue: number | null,
+  reportUrlNote: string
+): Record<string, AdminClaimField> {
+  const why = `Face-value-as-band repair: issue price read from Chittorgarh report 82 (${reportUrlNote.trim()})`;
+  const fields: Record<string, AdminClaimField> = {};
+  if (row.priceRangeMin !== issuePrice) fields.price_min = { value: issuePrice, reason: why };
+  if (row.priceRangeMax !== issuePrice) fields.price_max = { value: issuePrice, reason: why };
+  if (resolvedFaceValue !== null && row.faceValue !== resolvedFaceValue) {
+    fields.face_value = { value: resolvedFaceValue, reason: `Face value read from the IPO's own Chittorgarh detail page (${reportUrlNote.trim()})` };
+  }
+  return fields;
 }
 
 /**
@@ -581,19 +602,29 @@ async function main() {
     if (!APPLY) continue;
 
     try {
-      const result = await applyRowRepair(
-        { transaction: (fn) => (db as any).transaction(fn), makeRepo: (tx) => new IPORepository(tx as any, redisClient) },
-        {
-          row,
-          issuePrice: outcome.issuePrice,
-          resolvedFaceValue: faceValue,
-          reportUrlNote: `${outcome.detailUrl ?? ''} FY${outcome.source.year} ${outcome.source.category}`,
-          stamp,
-          writeBackup: writeLedgerFile,
-          writeLedger: writeLedgerFile,
-          upsert: upsertFieldSource,
-        }
-      );
+      const reportUrlNote = `${outcome.detailUrl ?? ''} FY${outcome.source.year} ${outcome.source.category}`;
+      // W8: direct write first (a claim failure must never stop the repair); ADMIN_CLAIM_ONLY=1 files the claim only.
+      const result = directWriteAllowed()
+        ? await applyRowRepair(
+            { transaction: (fn) => (db as any).transaction(fn), makeRepo: (tx) => new IPORepository(tx as any, redisClient) },
+            {
+              row,
+              issuePrice: outcome.issuePrice,
+              resolvedFaceValue: faceValue,
+              reportUrlNote,
+              stamp,
+              writeBackup: writeLedgerFile,
+              writeLedger: writeLedgerFile,
+              upsert: upsertFieldSource,
+            }
+          )
+        : { wrote: false, fieldsWritten: [] as string[], backupPath: undefined, ledgerPath: undefined };
+      const claimFields = buildFaceValueBandClaimFields(row, outcome.issuePrice, faceValue, reportUrlNote);
+      if (Object.keys(claimFields).length > 0) {
+        const claim = await fileAdminClaim(db, { ipoId: row.id, toolName: TOOL_NAME, now: new Date(), fields: claimFields }, { dryRun: false });
+        if (claim.issues || claim.error) logger.warn({ slug: row.slug, issues: claim.issues, error: claim.error }, 'ADMIN claim refused');
+        else console.log(`  ADMIN claim filed: [${Object.keys(claimFields).join(', ')}]`);
+      }
       if (result.wrote) {
         anyWrote = true;
         console.log(`  APPLIED: wrote [${result.fieldsWritten.join(', ')}] — backup ${result.backupPath}, ledger ${result.ledgerPath}`);

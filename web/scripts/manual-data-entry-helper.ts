@@ -16,6 +16,7 @@
 import { db } from '@/lib/db/index';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { eq } from 'drizzle-orm';
+import { directWriteAllowed, fileAdminClaim, type AdminClaimField } from '@ipodhan/shared/write-path';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -83,10 +84,25 @@ async function updateIPOData(entry: ManualEntry): Promise<UpdateResult> {
       };
     }
 
-    await db
-      .update(ipos)
-      .set(updates)
-      .where(eq(ipos.id, entry.ipoId));
+    // W8: direct write first, so a claim failure never stops it; ADMIN_CLAIM_ONLY=1 skips it.
+    if (directWriteAllowed()) {
+      await db
+        .update(ipos)
+        .set(updates)
+        .where(eq(ipos.id, entry.ipoId));
+    }
+
+    const reason = `Entered by hand by the operator${entry.notes ? `: ${entry.notes}` : ' (no note given)'}`;
+    const claimFields: Record<string, AdminClaimField> = {};
+    if (entry.lotSize !== undefined) claimFields.lot_size = { value: entry.lotSize, reason };
+    if (entry.priceRangeMin !== undefined) claimFields.price_min = { value: entry.priceRangeMin, reason };
+    if (entry.priceRangeMax !== undefined) claimFields.price_max = { value: entry.priceRangeMax, reason };
+    const claim = await fileAdminClaim(
+      db,
+      { ipoId: entry.ipoId, toolName: 'manual-data-entry-helper', now: new Date(), fields: claimFields },
+      { dryRun: false }
+    );
+    if (claim.issues || claim.error) console.warn('ADMIN claim refused:', claim.issues ?? claim.error);
 
     console.log(`✅ Updated ${entry.companyName} (${fieldsUpdated.join(', ')})`);
 
