@@ -1812,6 +1812,57 @@ export const ipoFieldWinners = pgTable(
   })
 );
 
+// D31: a deliberate admin exception for ONE field of ONE IPO (a group override writes one row per IPO).
+// Latest only (D10): replacing an override overwrites it; `reason`, `created_by` and `created_at` are
+// the "who, when, why" the per-IPO view shows. Rule-set edits never write here and never touch past
+// IPOs (D22). The resolver (W6) reads these rows; until then they change nothing readers see.
+export const ipoFieldOverrides = pgTable(
+  'ipo_field_overrides',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    tableName: varchar('table_name', { length: 100 }).notNull(),
+    rowKey: varchar('row_key', { length: 200 }).notNull().default(''),
+    fieldName: varchar('field_name', { length: 100 }).notNull(),
+    value: jsonb('value').notNull(),
+    reason: text('reason').notNull(),
+    createdBy: varchar('created_by', { length: 100 }).notNull(),
+    // Same id on every row saved by one group action; NULL for a single-IPO save.
+    batchId: uuid('batch_id'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueOverridePerField: unique('unique_ipo_field_override').on(
+      table.ipoId,
+      table.tableName,
+      table.rowKey,
+      table.fieldName
+    ),
+    fieldIdx: index('idx_ipo_field_overrides_field').on(table.tableName, table.fieldName),
+  })
+);
+
+// D31: the record of a rank-rule-set change (who, when, why, old order vs new order). One row per
+// change; the table itself holds the current rules (W5b) and is not touched here.
+export const writePathRuleChanges = pgTable(
+  'write_path_rule_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ruleSet: varchar('rule_set', { length: 20 }).notNull(),
+    fieldGroup: varchar('field_group', { length: 40 }),
+    reason: text('reason').notNull(),
+    changedBy: varchar('changed_by', { length: 100 }).notNull(),
+    oldOrder: jsonb('old_order').notNull(),
+    newOrder: jsonb('new_order').notNull(),
+    changedAt: timestamp('changed_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    ruleSetIdx: index('idx_write_path_rule_changes_set').on(table.ruleSet, table.changedAt),
+  })
+);
+
 // D37: regulatory limits as dated rows, never in code. `verified` = read from primary text (SEBI
 // ICDR, SEBI circular); only verified rows may REJECT a value, unverified rows only FLAG.
 // A limit that changes gets a NEW row with a later effective_from; the old row gets an effective_to.

@@ -1,0 +1,67 @@
+/**
+ * Admin field overrides (designlog D31, M-WRITE W10).
+ * GET    ?view=list[&ipoId&field]   active overrides
+ * GET    ?view=catalog              fields that can be overridden
+ * GET    ?view=ipos&q&status&segment IPO picker (up to 200)
+ * GET    ?view=fields&ipoId         per-IPO field view: shown value, winning source, rule, override
+ * POST   {action: preview|save, fieldKey, value, reason, ipoIds}
+ * DELETE ?ipoId&field               remove one override
+ * Authentication: withAdminAuth. Nothing here changes ipos / ipo_details.
+ */
+import { NextRequest, NextResponse } from 'next/server';
+import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { apiErrorResponse } from '@/lib/errors/api-error-response';
+import { editableFieldKeys, buildPreview, ipoFieldView, listOverrides, removeOverride, saveOverrides, searchIpos } from '@/lib/admin/field-overrides';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const bad = (message: string) => NextResponse.json({ success: false, error: message }, { status: 400 });
+
+export const GET = withAdminAuth(async (request: NextRequest) => {
+  try {
+    const p = request.nextUrl.searchParams;
+    const view = p.get('view') ?? 'list';
+    if (view === 'catalog') return NextResponse.json({ success: true, data: editableFieldKeys() });
+    if (view === 'ipos') return NextResponse.json({ success: true, data: await searchIpos(p.get('q') ?? '', p.get('status') ?? undefined, p.get('segment') ?? undefined) });
+    if (view === 'fields') {
+      const id = p.get('ipoId') ?? '';
+      if (!UUID.test(id)) return bad('ipoId must be a uuid');
+      const data = await ipoFieldView(id);
+      return data ? NextResponse.json({ success: true, data }) : NextResponse.json({ success: false, error: 'IPO not found' }, { status: 404 });
+    }
+    const ipoId = p.get('ipoId') ?? undefined;
+    if (ipoId && !UUID.test(ipoId)) return bad('ipoId must be a uuid');
+    return NextResponse.json({ success: true, data: await listOverrides({ ipoId, fieldKey: p.get('field') ?? undefined }) });
+  } catch (error) {
+    return apiErrorResponse(error, '/api/admin/overrides');
+  }
+});
+
+export const POST = withAdminAuth(async (request: NextRequest, admin) => {
+  try {
+    const b = (await request.json()) as { action?: string; fieldKey?: string; value?: unknown; reason?: string; ipoIds?: unknown };
+    if (b.action !== 'preview' && b.action !== 'save') return bad('action must be preview or save');
+    if (typeof b.fieldKey !== 'string' || typeof b.reason !== 'string') return bad('fieldKey and reason are required');
+    if (!Array.isArray(b.ipoIds) || !b.ipoIds.every((i) => typeof i === 'string' && UUID.test(i))) return bad('ipoIds must be uuids');
+    const req = { fieldKey: b.fieldKey, value: b.value, reason: b.reason, ipoIds: [...new Set(b.ipoIds as string[])] };
+    if (b.action === 'preview') {
+      const out = await buildPreview(req);
+      return NextResponse.json({ success: out.issues.length === 0, ...out }, { status: out.issues.length ? 400 : 200 });
+    }
+    const out = await saveOverrides(req, admin.adminName);
+    return NextResponse.json({ success: out.issues.length === 0, ...out }, { status: out.issues.length ? 400 : 200 });
+  } catch (error) {
+    return apiErrorResponse(error, '/api/admin/overrides');
+  }
+});
+
+export const DELETE = withAdminAuth(async (request: NextRequest) => {
+  try {
+    const p = request.nextUrl.searchParams;
+    const ipoId = p.get('ipoId') ?? '';
+    const field = p.get('field') ?? '';
+    if (!UUID.test(ipoId) || !/^[a-z_]+\.[a-z][a-z0-9_]*$/.test(field)) return bad('ipoId and field are required');
+    return NextResponse.json({ success: true, removed: await removeOverride(ipoId, field) });
+  } catch (error) {
+    return apiErrorResponse(error, '/api/admin/overrides');
+  }
+});
