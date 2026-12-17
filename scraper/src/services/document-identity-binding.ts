@@ -129,9 +129,20 @@ export function verifyDocumentIdentity(params: {
   coverText?: string | null;
   /** The source's own filing date (SEBI's listing row), when it gives one. */
   filingDate?: Date | null;
+  /**
+   * E1680: the link came from the stored Chittorgarh page (verifier rung), not from the IPO's own
+   * exchange record, so nothing proves the page is about THIS company. For such an NSE/BSE document
+   * only the CIN contradiction is checked: a printed CIN that is not the IPO's refuses it. A missing
+   * CIN or date never refuses (exchange documents are not date-bound here), so no good document is lost.
+   */
+  viaVerifier?: boolean;
 }): IdentityVerdict {
-  if (params.source !== 'SEBI' && params.source !== 'COMPANY') return { verdict: 'not_checked' };
-  const strict = STRICT_IDENTITY_TYPES.includes(params.docType);
+  const exchangeViaVerifier =
+    params.viaVerifier === true && (params.source === 'NSE' || params.source === 'BSE');
+  if (params.source !== 'SEBI' && params.source !== 'COMPANY' && !exchangeViaVerifier) {
+    return { verdict: 'not_checked' };
+  }
+  const strict = !exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType);
 
   const stored = String(params.ipo.cin ?? '').trim().toUpperCase();
   const printed = readCins(params.coverText);
