@@ -19,7 +19,7 @@ import {
   REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
-import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
+import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
@@ -1185,11 +1185,12 @@ async function runDueStepCycle(
   // (c2) OD-187: closed-row reconcile against Chittorgarh's list, every status, at most once/day.
   // Before (d) on purpose: the page link it writes is the identity the fills in (d) match on.
   if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE) {
+    let reconcileAttempt: Awaited<ReturnType<typeof reserveDailyAttempt>>;
     const reconcileDue = await isCatchUpCadenceDue(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
     if (!reconcileDue) {
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
-    } else if (!(await reserveDailyAttempt(redis, CLOSED_ROW_RECONCILE_JOB, istDayIso(now), CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY)).allowed) {
-      logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY }, 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
+    } else if (!(reconcileAttempt = await reserveDailyAttempt(redis, CLOSED_ROW_RECONCILE_JOB, istDayIso(now), CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS)).allowed) {
+      logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, minGapSeconds: CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, reason: reconcileAttempt.reason }, reconcileAttempt.reason === 'gap' ? 'Due-step cycle: closed-row reconcile tried less than the minimum gap ago, skipped until the gap passes' : 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml, fetchBseDetail: fetchBSEDetail,
