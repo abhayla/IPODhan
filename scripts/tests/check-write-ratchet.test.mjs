@@ -638,3 +638,10 @@ test('chain: resolveIposImportAliases without a resolver context keeps the legac
   const src = `import { ipos as t } from './x';\ndb.update(t);\n`;
   assert.match(resolveIposImportAliases(src, '.ts'), /db\.update\(ipos\)/);
 });
+
+// W7 (17 Dec 2026): the drizzle pattern also covers direct writes to ipo_details (`ipoDetails`).
+test('drizzle: .insert(ipoDetails) and .update(schema.ipoDetails) are detected', () => {
+  assert.ok(PATTERNS.drizzle.test('await db.insert(ipoDetails).values(x)'));
+  assert.ok(PATTERNS.drizzle.test('await tx.update(schema.ipoDetails).set(x)'));
+  assert.ok(!PATTERNS.drizzle.test('await db.select().from(ipoDetails)'));
+});

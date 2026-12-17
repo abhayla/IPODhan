@@ -67,7 +67,7 @@ const SELF_EXCLUDED_FILES = new Set([
 // scripts/tests/check-write-ratchet.test.mjs) — deleting any one of these
 // must turn its self-test fixture RED.
 export const PATTERNS = {
-  drizzle: /\.(insert|update|delete)\(\s*(schema\.)?ipos\b/,
+  drizzle: /\.(insert|update|delete)\(\s*(schema\.)?(ipos|ipoDetails)\b/,
   repository: /\bipoRepository\.(create|update|delete|upsert)\(/i,
   // T-318: also match a schema-qualified (`public.ipos`, `"public"."ipos"`)
   // or double-quoted (`"ipos"`) identifier — all are valid Postgres
