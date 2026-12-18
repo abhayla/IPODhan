@@ -9,6 +9,7 @@
  */
 
 import logger from '../utils/logger.js';
+import { findMissingReport82Columns, Report82ColumnsMissingError } from './chittorgarh-report82-columns.js';
 import { issueTypeFromPricingMethod } from './chittorgarh-report82-fields.js';
 import { isVerifierUrl } from '../services/company-host-source.js';
 import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-utils.js';
@@ -415,6 +416,14 @@ export async function fetchChittorgarhAPI(
 
   const data = await response.json() as ChittorgarhAPIResponse;
   blankPlaceholderDates(data.reportTableData);
+
+  const missingColumns = findMissingReport82Columns(data.reportTableData);
+  if (missingColumns.length > 0) {
+    const seen = Object.keys(data.reportTableData[0] ?? {});
+    logger.error({ url, year, page, missingColumns, columnsSeen: seen },
+      'Chittorgarh report 82: expected columns missing or renamed - refusing this read instead of blanking every row');
+    throw new Report82ColumnsMissingError(missingColumns, seen);
+  }
 
   logger.debug(
     {
