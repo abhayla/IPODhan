@@ -1,0 +1,11 @@
+{
+  "id": "face_value_blank",
+  "findingClass": "An OPEN, CLOSED or LISTED IPO with no face value (null or <= 0). Report 82 carries no face value, so only a site-side read sees it. Every Chittorgarh detail page prints one; OD-243 lets the daily fill write it (blank only) behind ENABLE_DETAIL_LOT_FILL, so a blank is a missed fill or an unreadable page. Measured 18 Dec 2026 on production: 43 LISTED rows blank (28 SME, 15 MAINBOARD), 45 of 45 blank face values printed on their own page.",
+  "round7Findings": [],
+  "failThreshold": "Every IPO with status OPEN, CLOSED or LISTED and ipo.faceValue null or <= 0 is one invariant item `face_value_blank | <slug>`; reported per slug, never as a bare count (signal-ownership.md R1).",
+  "severity": "P2",
+  "unverifiableWhen": "The per-IPO detail read of the site fails (HTTP error), in which case that slug is not judged and the read is listed with its error.",
+  "note": "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: produced by scripts/audit-reference-diff.mjs (scripts/lib/reference-diff.mjs faceValueBlankRows), the 400-day Chittorgarh comparison, and consumed by reference-diff-guard.yml (nightly and after each staging deploy), which diffs it against the slot baseline as NEW/GONE/SAME by slug. No record('face_value_blank') call in scripts/audit-detection-floor.mjs, so it stays in notCoveredByThisManifest (scripts/tests/audit-detection-floor.test.mjs case 79). A WRONG stored face value (exchange default 10 where the page prints 1, 2 or 5) is NOT caught by this check; it has its own tracker row.",
+  "owner": "tracker row E-upcoming-lot-face-blank",
+  "section": "notCoveredByThisManifest"
+}

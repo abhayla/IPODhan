@@ -247,6 +247,18 @@ export function lotBlankRows(reads) {
 }
 
 /**
+ * OD-243: an IPO that has opened (OPEN, CLOSED, LISTED) with no face value is a site-side invariant by slug (report 82
+ * carries no face value). Every Chittorgarh detail page prints one, and the daily fill writes it behind the flag, so a
+ * blank here is a missed fill or a page the fill could not read. UPCOMING rows are not judged (a page may not exist yet).
+ * Input rows: { slug, status, faceValue } from the per-IPO detail read already made.
+ */
+export function faceValueBlankRows(reads) {
+  return (reads ?? [])
+    .filter((r) => r && r.slug && r.status !== 'UPCOMING' && !(Number(r.faceValue) > 0))
+    .map((r) => ({ check: 'face_value_blank', slug: r.slug, detail: `status ${r.status}, no face value` }));
+}
+
+/**
  * E-fl-lot-3: a CLOSED or LISTED IPO whose lot x cap breaks the SEBI retail window of its segment
  * (MAINBOARD 10,000 to 15,000; SME at least 100,000, no upper bound; same numbers as SEBI_RETAIL_WINDOW in
  * packages/shared/src/utils/ipo-field-checks.ts). Report 82 carries no lot, so the comparison cannot see a

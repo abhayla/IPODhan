@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -164,7 +164,7 @@ async function main() {
       issuePrice = body.listingPerformance?.issuePrice ?? null;
       registrarReads.push({ slug: site.slug, status: site.status, registrar: body.ipo?.registrar ?? null });
       priceReads.push({ slug: site.slug, status: site.status, priceRangeMin: body.ipo?.priceRangeMin ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null, issuePrice });
-      lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
+      lotReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, lotSize: body.ipo?.lotSize ?? null, faceValue: body.ipo?.faceValue ?? null, priceRangeMax: body.ipo?.priceRangeMax ?? null });
       tickReads.push({ slug: site.slug, status: site.status, segment: body.ipo?.segment ?? null, closeDate: body.ipo?.closeDate ?? null, exchanges: body.ipoDetails?.exchanges ?? null, listingExchanges: body.ipo?.listingExchanges ?? null, tickSize: body.ipoDetails?.tickSize ?? null });
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
       if (site.status === 'CLOSED' || site.status === 'LISTED') {
@@ -187,6 +187,8 @@ async function main() {
   invariants.push(...registrarBlankRows(registrarReads));
   // OD-201 (A17): the same for a blank lot size of CLOSED/LISTED rows.
   invariants.push(...lotBlankRows(lotReads));
+  // OD-243: a blank face value of an opened IPO.
+  invariants.push(...faceValueBlankRows(lotReads));
   // E-fl-lot-3: a stored lot x cap outside the SEBI window (a wrong lot report 82 cannot show).
   invariants.push(...lotEconomicsRows(lotReads));
   invariants.push(...issuePriceBandRows(priceReads));

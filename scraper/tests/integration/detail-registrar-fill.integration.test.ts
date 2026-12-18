@@ -153,6 +153,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', 'NSE'::scraper_source, 90 FROM ipos WHERE slug = 'lot17-prov'`);
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'lot17-admin'`);
     await q(sql`UPDATE ipos SET scraper_locked = true WHERE slug = 'lot17-held'`);
+    await q(sql`UPDATE ipos SET face_value = 10 WHERE slug LIKE 'lot17-%'`); // OD-243: these rows test the lot only
   });
 
   it('with the flag off no lot is read or written', async () => {
@@ -227,6 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
       if (src) await q2(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'lotSize', ${src}::scraper_source, 100 FROM ipos WHERE slug = ${slug}`);
     }
     await q2(sql`UPDATE ipos SET scraper_locked = true WHERE slug = 'lot18-held'`);
+    await q2(sql`UPDATE ipos SET face_value = 10 WHERE slug LIKE 'lot18-%'`); // OD-243: these rows test the lot only
     await q2(sql`UPDATE ipos SET face_value = 515 WHERE slug = 'lot18-face'`);
   });
   afterAll(async () => { await q2(sql`DELETE FROM ipos WHERE slug LIKE 'lot18-%'`); });
@@ -255,6 +257,86 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
 
   it('a second run writes nothing', async () => {
     const r = await runRep();
+    expect(r.written).toBe(0);
+  });
+});
+
+describe.skipIf(!process.env.DATABASE_URL)('OD-243 blank lot and face value of live and listed rows, on real Postgres', () => {
+  // slug -> [page id, status, segment, cap, stored lot, stored face value, page lot, page face value]
+  type Fv = [string, string, string, number | null, number | null, number | null, number | null, string | null];
+  const FV: Record<string, Fv> = {
+    'fv43-upcoming-main': ['959301', 'UPCOMING', 'MAINBOARD', 98, null, null, 153, '2'],   // Sagar Defence shape: 153 x 98 = 14,994
+    'fv43-open-sme': ['959302', 'OPEN', 'SME', 108, null, null, 1200, '10'],              // 1,200 x 108 = 129,600
+    'fv43-upcoming-noband': ['959303', 'UPCOMING', 'MAINBOARD', null, null, null, 153, '2'], // no settled band: lot waits, face value fills
+    'fv43-upcoming-badlot': ['959304', 'UPCOMING', 'MAINBOARD', 98, null, null, 40, '5'],  // 40 x 98 = 3,920 is under the window: lot refused, face value fills
+    'fv43-listed-blank': ['959305', 'LISTED', 'MAINBOARD', 98, 153, null, 153, '1'],       // listed row with only the face value blank
+    'fv43-stored-differs': ['959306', 'LISTED', 'MAINBOARD', 98, 153, 10, 153, '2'],       // stored 10, page 2: never replaced here
+    'fv43-odd': ['959307', 'LISTED', 'MAINBOARD', 98, 153, null, 153, '2.5'],              // not in {1,2,5,10}: refused
+    'fv43-admin': ['959308', 'LISTED', 'MAINBOARD', 98, 153, null, 153, '2'],              // admin cleared the blank: kept
+    'fv43-live-noreg': ['959309', 'UPCOMING', 'MAINBOARD', 98, 153, 2, 153, '2'],          // complete live row: not read
+    'fv43-doc': ['959310', 'UPCOMING', 'MAINBOARD', 98, null, null, 153, '2'],             // a document receipt covers both: kept
+  };
+  const pageOf = (id: string) => {
+    const f = Object.values(FV).find((x) => x[0] === id)!;
+    const lot = f[6] === null ? '' : `<ul class="ipo-stats"><li class="ipo-stat ipo-stat--lot"><span class="ipo-stat__label"><span data-component="keyword-popup" data-record-id="213"><a title="Lot Size" href="/keyword/lot-size/213/">Lot Size</a></span></span><span class="ipo-stat__value">${f[6]} Shares</span></li></ul>`;
+    const fv = f[7] === null ? '' : `<dl class="ipo-dl"><div class="ipo-fact"><dt><span data-component="keyword-popup" data-record-id="279"><a title="Face Value" href="/keyword/face-value/279/">Face Value</a></span></dt><dd>\u20b9<!-- -->${f[7]}<!-- --> per share</dd></div></dl>`;
+    return `<html>${lot}${fv}</html>`;
+  };
+  let db3: Awaited<ReturnType<typeof getTestDb>>;
+  const q3 = async (query: ReturnType<typeof sql>) => ((await db3.execute(query)) as { rows: Array<Record<string, any>> }).rows;
+  const state = async () => Object.fromEntries((await q3(sql`SELECT slug, lot_size, face_value, registrar FROM ipos WHERE slug LIKE 'fv43-%'`)).map((r) => [r.slug, r]));
+  const fetched3: string[] = [];
+  const runFv = (over = {}) => runRegistrarFillPass({
+    db: db3 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
+    fetchDetailHtml: async (url: string) => { fetched3.push(url); return pageOf(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
+  });
+  beforeAll(async () => {
+    db3 = await getTestDb();
+    await q3(sql`DELETE FROM ipos WHERE slug LIKE 'fv43-%'`);
+    for (const [slug, [pageId, status, segment, cap, lot, face]] of Object.entries(FV)) {
+      await q3(sql`INSERT INTO ipos (company_name, slug, status, offering_type, segment, price_range_max, lot_size, face_value, listing_exchanges, verifier_url)
+        VALUES (${slug}, ${slug}, ${status}::ipo_status, 'IPO', ${segment}::segment, ${cap}, ${lot}, ${face},
+                ${segment === 'SME' ? '["NSE"]' : '["NSE","BSE"]'}::jsonb, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`})`);
+    }
+    await q3(sql`UPDATE ipos SET registrar = 'Kfin Technologies Ltd.' WHERE slug LIKE 'fv43-%' AND status = 'LISTED'`); // the registrar step is not under test
+    await q3(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'faceValue', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'fv43-admin'`);
+    await q3(sql`INSERT INTO documents (ipo_id, type, title, url, is_active) SELECT id, 'PRICE_BAND_AD', 'fv43 doc', 'https://example.test/fv43-doc.pdf', true FROM ipos WHERE slug = 'fv43-doc'`);
+    await q3(sql`INSERT INTO document_field_receipts (document_id, table_name, field_name, value, source_text)
+      SELECT d.id, 'ipos', f.name, '1', 'TEXT' FROM documents d JOIN ipos i ON i.id = d.ipo_id CROSS JOIN (VALUES ('lot_size'), ('face_value')) AS f(name) WHERE i.slug = 'fv43-doc'`);
+  });
+  afterAll(async () => { await q3(sql`DELETE FROM ipos WHERE slug LIKE 'fv43-%'`); });
+
+  it('with the flag off nothing is read or written', async () => {
+    fetched3.length = 0;
+    await runFv({ fillLotSize: false });
+    expect(fetched3.filter((u) => /\/9593\d\d\//.test(u))).toEqual([]);
+    expect((await state())['fv43-upcoming-main']).toMatchObject({ lot_size: null, face_value: null });
+  });
+
+  it('fills a blank lot and face value of UPCOMING and OPEN rows and a blank face value of listed rows, never replacing', async () => {
+    fetched3.length = 0;
+    const r = await runFv();
+    const now = await state();
+    expect(now['fv43-upcoming-main']).toMatchObject({ lot_size: 153, face_value: 2 });
+    expect(now['fv43-open-sme']).toMatchObject({ lot_size: 1200, face_value: 10 });
+    expect(now['fv43-upcoming-noband']).toMatchObject({ lot_size: null, face_value: 2 });
+    expect(now['fv43-upcoming-badlot']).toMatchObject({ lot_size: null, face_value: 5 });
+    expect(now['fv43-listed-blank']).toMatchObject({ lot_size: 153, face_value: 1 });
+    expect(now['fv43-stored-differs']).toMatchObject({ lot_size: 153, face_value: 10 });
+    expect(now['fv43-odd']).toMatchObject({ face_value: null });
+    expect(now['fv43-admin']).toMatchObject({ face_value: null });
+    expect(now['fv43-doc']).toMatchObject({ lot_size: null, face_value: null });
+    // a live row never gets a registrar from this pass, and a complete live row is not read
+    expect(now['fv43-upcoming-main'].registrar).toBeNull();
+    expect(fetched3.some((u) => u.includes('/959309/'))).toBe(false);
+    expect(r.counts).toMatchObject({ 'faceValue:FACE_VALUE_NOT_ALLOWED': 1, 'faceValue:KEEP_OTHER_SOURCE': 1, 'faceValue:KEEP_DOCUMENT': 1, 'lotSize:NO_BAND': 1, 'lotSize:LOT_ECONOMICS_REFUSED': 1, 'lotSize:KEEP_DOCUMENT': 1 });
+    const prov = await q3(sql`SELECT f.field_name AS field, f.source::text AS source, f.confidence AS confidence, f.data_lineage->>'od' AS od FROM field_sources f JOIN ipos i ON i.id = f.ipo_id
+      WHERE i.slug = 'fv43-upcoming-main' AND f.table_name = 'ipos' AND f.field_name IN ('lotSize', 'faceValue') ORDER BY f.field_name`);
+    expect(prov).toEqual([{ field: 'faceValue', source: 'CHITTORGARH', confidence: 60, od: 'OD-243' }, { field: 'lotSize', source: 'CHITTORGARH', confidence: 60, od: 'OD-243' }]);
+  });
+
+  it('a second run changes nothing', async () => {
+    const r = await runFv();
     expect(r.written).toBe(0);
   });
 });
