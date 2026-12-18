@@ -142,6 +142,23 @@ class Gate(unittest.TestCase):
         os.remove(f"{self.d}/.claude/rules/link.md"); os.symlink("/etc/hostname", f"{self.d}/.claude/rules/out.md"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("link leaves the repo", out)
 
+    def test_rename_does_not_open_allowance(self):
+        for i in range(6): self.write(f".claude/skills/p{i}/SKILL.md", f"---\nname: p{i}\ndescription: " + "d" * 1500 + "\n---\n")
+        self.write(".claude/skills/a/SKILL.md", "---\nname: a\ndescription: " + "d" * 1000 + "\n---\n"); self.write(".claude/skills/b/SKILL.md", "---\nname: b\ndescription: " + "d" * 500 + "\n---\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        sh(self.d, "git", "mv", ".claude/skills/a", ".claude/skills/a2"); self.write(".claude/skills/b/SKILL.md", "---\nname: b\ndescription: " + "d" * 1500 + "\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("skills-total", out)
+
+    def test_import_change_marks_rule_changed(self):
+        self.write("docs/imp.md", "y" * 100); self.write(".claude/rules/imp.md", "---\npaths:\n  - \"src/**\"\n---\nSee @../../docs/imp.md\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write("docs/imp.md", "y" * 6000); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("imp.md", out)
+
+    def test_dir_symlink_and_cycle(self):
+        self.write("docs/rs/big.md", "---\npaths:\n  - \"src/**\"\n---\n" + "x" * 5000)
+        os.symlink("../../docs/rs", f"{self.d}/.claude/rules/sub"); os.symlink("..", f"{self.d}/docs/rs/loop"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("sub/big.md", out)
+
     def test_symlink_target_change_counts_as_changed_rule(self):
         self.write("docs/shared.md", "---\npaths:\n  - \"src/**\"\n---\nsmall"); os.symlink("../../docs/shared.md", f"{self.d}/.claude/rules/link.md")
         self.commit(); sh(self.d, "git", "branch", "-f", "main")

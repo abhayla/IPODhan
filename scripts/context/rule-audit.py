@@ -104,9 +104,13 @@ def find_rules(files):
     for f in files:
         m = RULE_RX.match(f)
         if m: out[m.group(2) if m.group(1) == "" else f] = (f, m.group(1))
-        elif RULE_DIR_RX.match(f) and os.path.islink(f) and os.path.isdir(f):
-            bdir = f[:f.index(".claude/rules/")]
-            for dp, _, names in os.walk(f, followlinks=True):
+        elif (RULE_DIR_RX.match(f) or re.match(r"(^|.*/)\.claude/rules$", f)) and os.path.islink(f) and os.path.isdir(f):
+            bdir = f[:f.index(".claude/rules")]
+            seen = set()
+            for dp, dns, names in os.walk(f, followlinks=True):
+                real = os.path.realpath(dp)
+                if real in seen: dns[:] = []; continue
+                seen.add(real)
                 for n in names:
                     if n.endswith(".md"):
                         p = os.path.join(dp, n).replace(os.sep, "/")
@@ -138,6 +142,17 @@ def eff_lines(path, rd=None, hop=0, seen=()):
             p = os.path.normpath(os.path.join(os.path.dirname(path), imp))
             if p not in seen: n += eff_lines(p, rd, hop + 1, seen + (path,))
     return n
+
+
+def import_closure(path, hop=0, seen=None):
+    """The file plus every file it @imports (up to IMPORT_HOPS), as repo-relative posix paths."""
+    seen = set() if seen is None else seen
+    seen.add(os.path.relpath(os.path.realpath(path), os.path.realpath(".")).replace(os.sep, "/"))
+    if hop < IMPORT_HOPS:
+        for imp in find_imports(read(path)):
+            p = os.path.normpath(os.path.join(os.path.dirname(path), imp))
+            if os.path.isfile(p): import_closure(p, hop + 1, seen)
+    return seen
 
 
 def eff_bytes(path, hop=0, seen=()):
@@ -228,7 +243,8 @@ def check(a, files):
             why = "non-YAML scope header" if re.search(r"^#\s*Scope:", text[:400], re.M) else {"empty-paths": "empty `paths:`"}.get(st, "no YAML `paths:`")
             bad.append(f"{path}: {why}; it would load every session. Add `paths:` or list {key} in {a.allow}")
         under = [f[len(bdir):] for f in files if f.startswith(bdir)]
-        was_changed = path in changed or real in changed
+        parts = path.split("/")
+        was_changed = bool(changed & (import_closure(path) | {"/".join(parts[:i]) for i in range(1, len(parts) + 1)}))
         for g in globs:
             try: hit = matcher(g); n = sum(1 for f in under if hit(f))
             except (re.error, ValueError) as e: bad.append(f"{path}: bad glob {g!r} ({e})"); continue
@@ -260,7 +276,7 @@ def desc_totals(files, base, pred, desc=desc_of):
 def listing_ratchet(a, rep, label, kind, head, old, budget):
     """Descriptions are in context every turn: total may not pass max(budget, base total) + the new-item allowance."""
     total, btotal = sum(head.values()), sum(old.values())
-    new = sum(n for f, n in head.items() if f not in old)
+    new = max(0, sum(n for f, n in head.items() if f not in old) - sum(n for f, n in old.items() if f not in head))
     allow = min(new, a.new_skill_chars)
     if total > max(budget, btotal) + allow:
         rep.gate(kind, f"{label} descriptions total {total} chars, over max(budget {budget}, base {btotal}) + {allow} for new ones; every listing line is paid on every turn")
