@@ -1,6 +1,6 @@
 ---
 name: testing-reference
-description: Full testing procedures: flaky-test prevention, detection and quarantine, coverage, timeouts, parallel safety, mock drift, observability assertions and the structured test-output format. Use when writing, debugging or reviewing tests, quarantining a flaky test, or producing structured test results.
+description: "Full testing procedures: flaky-test prevention, detection and quarantine, coverage, timeouts, parallel safety, mock drift, observability assertions and the structured test-output format. Use when writing, debugging or reviewing tests, quarantining a flaky test, or producing structured test results."
 ---
 
 # Testing reference (moved verbatim from .claude/rules/testing.md, 18 Dec 2026)

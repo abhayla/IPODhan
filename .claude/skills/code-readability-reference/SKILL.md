@@ -1,6 +1,6 @@
 ---
 name: code-readability-reference
-description: Full readability rule: meaningful names, small functions, Boy Scout rule, comment and formatting cross-references, readability versus cleverness. Use when naming, splitting functions or reviewing readability in server code.
+description: "Full readability rule: meaningful names, small functions, Boy Scout rule, comment and formatting cross-references, readability versus cleverness. Use when naming, splitting functions or reviewing readability in server code."
 ---
 
 # code-readability reference (full text of .claude/rules/code-readability.md, moved verbatim 18 Dec 2026)

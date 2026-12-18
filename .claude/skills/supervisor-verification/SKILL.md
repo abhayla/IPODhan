@@ -1,6 +1,6 @@
 ---
 name: supervisor-verification
-description: Supervisor verification: reproduce a worker gate and inspect substance before accepting output, and drive the running UI for UI changes. Use when accepting a subagent or thread result, or verifying UI work.
+description: "Supervisor verification: reproduce a worker gate and inspect substance before accepting output, and drive the running UI for UI changes. Use when accepting a subagent or thread result, or verifying UI work."
 ---
 
 # Supervisor Verification — reading a worker's claim is not verifying it

@@ -1,6 +1,6 @@
 ---
 name: redis-best-effort-fail-open-reference
-description: Full Redis fail-open rule: web service layer getCachedOrFetch, BaseRepository.getFromCache, scraper locks. Use when writing code that reads or writes Redis or caches a fetch.
+description: "Full Redis fail-open rule: web service layer getCachedOrFetch, BaseRepository.getFromCache, scraper locks. Use when writing code that reads or writes Redis or caches a fetch."
 ---
 
 # redis-best-effort-fail-open reference (full text of .claude/rules/redis-best-effort-fail-open.md, moved verbatim 18 Dec 2026)

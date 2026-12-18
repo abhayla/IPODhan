@@ -11,12 +11,15 @@ Gate mode (--check) exits 1 with a reason per problem:
   2. every rule, every run: no dead glob (matches no tracked file under its base folder).
   3. changed rules: no glob over --broad percent of files; size <= max(--cap, baseline entry).
   4. allowlisted globals: each <= --cap and all together <= --global-cap.
-  5. CLAUDE.md, CLAUDE.local.md, AGENTS.md <= 200 lines (with @imports, 4 hops); SKILL.md <= 500 lines;
+  5. CLAUDE.md, CLAUDE.local.md, AGENTS.md <= 200 lines and <= 25000 B (with @imports, 4 hops); SKILL.md <= 500 lines;
      a skill description <= 1536 chars. Files already over a limit may only shrink.
   6. skill descriptions (and agent descriptions in `.claude/agents/*.md`) in total stay within
      max(budget, total at the base tree); a PR may add up to --new-skill-chars of new descriptions; a rename
      or move nets to zero. Rules count their @imports (inline too); symlinked rules are resolved, a link
      leaving the repo fails; a changed link target counts as a changed rule.
+  6b. frontmatter that a YAML parser rejects (unclosed quote, unquoted `: `, leading `*`) makes a rule load like
+     no `paths:`, and fails a new or changed skill/agent. A rule deleted or moved out of rules/ must keep its text
+     elsewhere (rule-removal). A skill's listing text is description + when_to_use (or its first body line).
   7. gate integrity: the allowlist and the baseline are read from the BASE commit (merge-base). A PR that
      adds an allowlist entry or raises/adds a baseline value fails unless that kind is overridden.
   8. --run-hooks (opt-in): runs the project's SessionStart/UserPromptSubmit hooks and fails when their stdout
@@ -24,7 +27,7 @@ Gate mode (--check) exits 1 with a reason per problem:
      use a throwaway checkout. Without the flag the hooks are listed, not measured.
   Overrides are per kind, one `Lean-gate change: <kind> <reason>` line each in the PR body (CI passes the lines in
   env LEAN_GATE_CHANGE; or --allow-gate-change): kinds allowlist, baseline, skills-total, agents-total,
-  hooks-total. A line with no kind covers allowlist and baseline only. Everything an override lets through is
+  hooks-total, rule-removal. A reason needs at least 3 words. A line with no kind covers allowlist and baseline only. Everything an override lets through is
   printed as `NOTE  override[kind]`.
   CI should run the BASE branch copy of this script against the PR tree.
 
@@ -34,11 +37,11 @@ comma-separated string.
 """
 import argparse, fnmatch, json, os, re, subprocess, sys
 
-CAP_CLAUDE, CAP_SKILL, CAP_DESC, IMPORT_HOPS = 200, 500, 1536, 4
+CAP_CLAUDE, CAP_SKILL, CAP_DESC, IMPORT_HOPS, CAP_DOC_BYTES = 200, 500, 1536, 4, 25000
 RULE_RX = re.compile(r"(^|.*/)\.claude/rules/(.+\.md)$")
 RULE_DIR_RX = re.compile(r"(^|.*/)\.claude/rules/.+")
 AGENT_RX = re.compile(r"(^|.*/)\.claude/agents/[^/]+\.md$")
-KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total")
+KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total", "rule-removal")
 CONTEXT_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit")
 
 
@@ -84,10 +87,25 @@ def read(path):
     return open(path, encoding="utf-8-sig", errors="replace").read().replace("\r\n", "\n")
 
 
+def yaml_problem(fm):
+    """Stdlib-only sanity check of top-level `key: value` lines; returns a reason when a YAML parser would reject it."""
+    for line in fm.split("\n"):
+        m = re.match(r"^([A-Za-z_][\w-]*):[ \t]+(\S.*)$", line)
+        if not m: continue
+        k, v = m.group(1), m.group(2).strip()
+        if v[0] in "\"'":
+            if len(v) < 2 or v[-1] != v[0]: return f"`{k}:` has an unclosed quote"
+        elif v[0] in "*&!%@`" and not (k == "paths" and v[0] == "*"): return f"`{k}:` value starts with `{v[0]}` (needs quotes)"
+        elif v[0] in "[{":
+            if v[-1] != {"[": "]", "{": "}"}[v[0]]: return f"`{k}:` has an unclosed `{v[0]}`"
+        elif v[0] not in "|>" and re.search(r": ", re.sub(r"\s#.*$", "", v)): return f"`{k}:` has an unquoted `: ` (quote the value)"
+    return None
+
+
 def parse_rule(text):
     """(status, globs). status 'ok' = scoped; 'no-frontmatter' | 'no-paths' | 'empty-paths' load every session."""
     m = re.match(r"---\n(.*?)\n---", text, re.S)
-    if not m or re.search(r"^[ ]*\t", m.group(1), re.M): return "no-frontmatter", []
+    if not m or re.search(r"^[ ]*\t", m.group(1), re.M) or yaml_problem(m.group(1)): return "no-frontmatter", []
     m2 = re.search(r"^paths:[ \t]*(.*?)(?=^[^\s-]|\Z)", m.group(1), re.S | re.M)
     if not m2: return "no-paths", []
     body = m2.group(1).strip()
@@ -119,17 +137,22 @@ def find_rules(files):
 
 
 def desc_of(text):
-    m = re.match(r"---\n(.*?)\n---", text, re.S)
+    """What the listing shows each turn: description + when_to_use (one 1536-char cap); with no description, the first body line."""
+    m = re.match(r"---\n(.*?)\n---\n?(.*)", text, re.S)
     if m and re.search(r"^disable-model-invocation:\s*true", m.group(1), re.M): return ""
-    m2 = m and re.search(r"^description:[ \t]*(.*?)(?=^\S|\Z)", m.group(1), re.S | re.M)
-    return re.sub(r"\s+", " ", m2.group(1).strip().strip("'\"|>-")).strip() if m2 else ""
+    def field(name):
+        f = m and re.search(rf"^{name}:[ \t]*(.*?)(?=^\S|\Z)", m.group(1), re.S | re.M)
+        return re.sub(r"\s+", " ", f.group(1).strip().strip("'\"|>-")).strip() if f else ""
+    d = field("description")
+    if not d and m: d = next((l.strip() for l in m.group(2).splitlines() if l.strip()), "")[:1536]
+    return (d + " " + field("when_to_use")).strip()
 
 
 def find_imports(text):
     """@path imports (whole-line or inline) outside code blocks and spans; docs: code spans are not evaluated."""
     text = re.sub(r"```.*?```|~~~.*?~~~", "", text, flags=re.S)
     text = re.sub(r"`[^`\n]*`", "", text)
-    return re.findall(r"(?<![\w@/.:-])@((?!~)[\w./-]*[\w-]\.[A-Za-z0-9]+)", text)
+    return re.findall(r"(?<![\w@/.:-])@((?!~)[\w./-]*[\w-])", text)
 
 
 def eff_lines(path, rd=None, hop=0, seen=()):
@@ -185,8 +208,10 @@ def parse_overrides(text):
         line = line.strip()
         if not line: continue
         head, _, rest = line.partition(" ")
-        if head in KINDS: out[head] = rest.strip() or "(no reason given)"
-        else: out.setdefault("allowlist", line); out.setdefault("baseline", line)
+        if head in KINDS: kinds, reason = [head], rest.strip()
+        else: kinds, reason = ["allowlist", "baseline"], line
+        if len(reason.split()) < 3: out.setdefault("_bad", []).append(line); continue
+        for k in kinds: out[k] = reason
     return out
 
 
@@ -208,7 +233,9 @@ def base_files(base):
 def check(a, files):
     try: base = merge_base(a.base); sh("git", "rev-parse", "--verify", base + "^{commit}")
     except RuntimeError: print(f"FAIL  base ref {a.base!r} not found; fetch it (fetch-depth 0)"); return 1
-    rep = Report(parse_overrides(a.allow_gate_change)); bad = rep.bad
+    ovs = parse_overrides(a.allow_gate_change)
+    rep = Report({k: v for k, v in ovs.items() if k != "_bad"}); bad = rep.bad
+    for line in ovs.get("_bad", []): bad.append(f"`Lean-gate change: {line}` needs a reason of at least 3 words")
     root = os.path.realpath(".")
     rules = find_rules(files)
     allow_t, base_t = at_base(base, a.allow), at_base(base, a.baseline)
@@ -253,6 +280,7 @@ def check(a, files):
         limit = max(a.cap, limits.get(key, 0))
         if was_changed and size > limit: bad.append(f"{path}: {size} B (with imports) is over its limit {limit} B; split it into a short rule plus a skill")
     if gtotal > a.global_cap: bad.append(f"global rules total {gtotal} B, over the {a.global_cap} B cap")
+    check_removed_rules(a, files, base, rules, rep)
     check_docs(a, files, base, rep)
     check_listing_agents(a, files, base, rep)
     if a.run_hooks: check_hooks(a, files, rep)
@@ -264,6 +292,21 @@ def check(a, files):
     for line in rep.let: print("NOTE  " + line)
     print(f"rule-audit --check: {len(bad)} problem(s), {len(rep.let)} let through by override, {len(rules)} rules, {len(allow_eff)} global")
     return 1 if bad else 0
+
+
+def check_removed_rules(a, files, base, rules, rep):
+    """A rule deleted or moved out of .claude/rules must keep its text somewhere tracked (the 'missing rule' direction)."""
+    gone = [f for f in base_files(base) if RULE_RX.match(f) and not os.path.lexists(f) and f not in files]
+    if not gone: return
+    pool = set()
+    for f in files:
+        if f.endswith((".md", ".mdc", ".txt")) and os.path.isfile(f): pool |= {re.sub(r"\s+", " ", l).strip() for l in read(f).splitlines()}
+    for f in gone:
+        lines = [re.sub(r"\s+", " ", l).strip() for l in (at_base(base, f) or "").splitlines()]
+        lines = [l for l in lines if l and l != "---" and not re.match(r"(description|paths|- )", l) and not l.startswith("# Scope")]
+        miss = [l for l in lines if l not in pool]
+        if lines and len(miss) > 0.2 * len(lines):
+            rep.gate("rule-removal", f"{f} was removed or moved and {len(miss)}/{len(lines)} of its lines exist nowhere else (first: {miss[0][:70]!r}); move the text into a skill or doc, or archive it")
 
 
 def desc_totals(files, base, pred, desc=desc_of):
@@ -293,6 +336,12 @@ def check_docs(a, files, base, rep):
         cap = CAP_SKILL if name == "SKILL.md" else CAP_CLAUDE
         n = eff_lines(f)
         if n > cap and n > old_n: rep.fail(f"{f}: {n} lines with imports (limit {cap}); move detail into a path-scoped rule, skill or references/ file")
+        if name != "SKILL.md":
+            nb, old_b = eff_bytes(f), (len(old.encode()) if old else 0)
+            if nb > CAP_DOC_BYTES and nb > old_b: rep.fail(f"{f}: {nb} B with imports (limit {CAP_DOC_BYTES} B); long lines count too")
+        fm = re.match(r"---\n(.*?)\n---", text, re.S)
+        if name == "SKILL.md" and fm and yaml_problem(fm.group(1)) and (not old or yaml_problem((re.match(r"---\n(.*?)\n---", old.replace("\r\n", "\n"), re.S) or [0, ""])[1] or "") is None):
+            rep.fail(f"{f}: invalid YAML frontmatter ({yaml_problem(fm.group(1))}); Claude Code may drop the skill")
         if name == "SKILL.md":
             d = desc_of(text)
             if len(d) > CAP_DESC and (not old or len(d) > len(desc_of(old))): rep.fail(f"{f}: description is {len(d)} chars (limit {CAP_DESC})")
@@ -307,13 +356,15 @@ def check_listing_agents(a, files, base, rep):
     head, old = desc_totals(files, base, is_agent)
     for f, n in head.items():
         if n > CAP_DESC and n > old.get(f, 0): rep.fail(f"{f}: agent description is {n} chars (limit {CAP_DESC})")
+        fm = re.match(r"---\n(.*?)\n---", read(f), re.S)
+        if fm and yaml_problem(fm.group(1)) and f not in old: rep.fail(f"{f}: invalid YAML frontmatter ({yaml_problem(fm.group(1))})")
     listing_ratchet(a, rep, "agent", "agents-total", head, old, a.agent_budget)
 
 
 def hook_commands(files):
     out = []
     for f in files:
-        if not re.search(r"(^|/)\.claude/settings\.json$", f) or not os.path.isfile(f): continue
+        if not re.search(r"(^|/)\.claude/settings(\.local)?\.json$", f) or not os.path.isfile(f): continue
         try: cfg = json.load(open(f, encoding="utf-8-sig"))
         except (OSError, ValueError): continue
         for ev in CONTEXT_HOOK_EVENTS:

@@ -1,6 +1,6 @@
 ---
 name: owner-gated-feature-flags-reference
-description: Full owner-gated feature-flag rule: default OFF, pure core first, gated live side, owner-only production activation. Use when adding or changing a feature flag or a gated live behavior.
+description: "Full owner-gated feature-flag rule: default OFF, pure core first, gated live side, owner-only production activation. Use when adding or changing a feature flag or a gated live behavior."
 ---
 
 # owner-gated-feature-flags reference (full text of .claude/rules/owner-gated-feature-flags.md, moved verbatim 18 Dec 2026)

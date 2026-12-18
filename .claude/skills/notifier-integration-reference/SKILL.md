@@ -1,6 +1,6 @@
 ---
 name: notifier-integration-reference
-description: Full notifier integration rule: env vars, notifyOwner contract, fail-open discipline, detector set, heartbeat, privacy. Use when touching owner notifications, detectors or the uptime heartbeat.
+description: "Full notifier integration rule: env vars, notifyOwner contract, fail-open discipline, detector set, heartbeat, privacy. Use when touching owner notifications, detectors or the uptime heartbeat."
 ---
 
 # notifier-integration reference (full text of .claude/rules/notifier-integration.md, moved verbatim 18 Dec 2026)

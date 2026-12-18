@@ -1,6 +1,6 @@
 ---
 name: security-baseline-reference
-description: Full security baseline: input validation, secret management, logging redaction choke point, least privilege, dependency hygiene, defense in depth, output encoding. Use when handling secrets, untrusted input, logging, credentials, dependencies, SQL or subprocess calls in server code, scripts or workflows.
+description: "Full security baseline: input validation, secret management, logging redaction choke point, least privilege, dependency hygiene, defense in depth, output encoding. Use when handling secrets, untrusted input, logging, credentials, dependencies, SQL or subprocess calls in server code, scripts or workflows."
 ---
 
 # security-baseline reference (full text of .claude/rules/security-baseline.md, moved verbatim 18 Dec 2026)

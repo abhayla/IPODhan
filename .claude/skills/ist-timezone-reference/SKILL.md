@@ -1,6 +1,6 @@
 ---
 name: ist-timezone-reference
-description: Full IST-timezone rule: why, the mechanics that bite, the rule, and the storage exception. Use when a time is shown to a person, a schedule or day boundary is computed, or a timestamp is stored or parsed.
+description: "Full IST-timezone rule: why, the mechanics that bite, the rule, and the storage exception. Use when a time is shown to a person, a schedule or day boundary is computed, or a timestamp is stored or parsed."
 ---
 
 # ist-timezone reference (full text of .claude/rules/ist-timezone.md, moved verbatim 18 Dec 2026)

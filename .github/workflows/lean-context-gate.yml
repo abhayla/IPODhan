@@ -35,4 +35,6 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           reason=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | sed -n 's/^Lean-gate change: *//p')
-          LEAN_GATE_CHANGE="$reason" python3 /tmp/gate/rule-audit.py --check --base "origin/$BASE"
+          set -o pipefail
+          LEAN_GATE_CHANGE="$reason" python3 /tmp/gate/rule-audit.py --check --base "origin/$BASE" | tee /tmp/gate/out.txt
+          { echo "### Lean context gate"; grep -E '^(FAIL|NOTE|rule-audit)' /tmp/gate/out.txt || echo "clean"; } >> "$GITHUB_STEP_SUMMARY"

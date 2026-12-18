@@ -85,7 +85,7 @@ class Gate(unittest.TestCase):
     def test_pr_cannot_raise_its_own_allowlist_or_baseline(self):
         self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("allowlist entries added", out)
-        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main", "--allow-gate-change", "approved"], cwd=self.d, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main", "--allow-gate-change", "approved by the owner"], cwd=self.d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_global_cap(self):
@@ -109,7 +109,7 @@ class Gate(unittest.TestCase):
         self.assertEqual(self.run_check()[0], 0)  # a small new skill fits the per-PR allowance
         self.write(".claude/skills/big/SKILL.md", "---\nname: big\ndescription: " + "d" * 1400 + "\n---\n"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("skills-total", out)
-        r = self.run_with("allowlist legacy reason")  # an untyped/other-kind override does not cover skills
+        r = self.run_with("allowlist legacy reason given")  # an untyped/other-kind override does not cover skills
         self.assertEqual(r.returncode, 1)
         r = self.run_with("skills-total new reference skill for the split")
         self.assertEqual(r.returncode, 0, r.stdout); self.assertIn("NOTE  override[skills-total] (new reference skill for the split) let through", r.stdout)
@@ -132,7 +132,7 @@ class Gate(unittest.TestCase):
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("Lean-gate change: allowlist", out); self.assertIn("Lean-gate change: baseline", out)
         r = self.run_with("allowlist ok.md is a digest")
         self.assertEqual(r.returncode, 1); self.assertIn("baseline", r.stdout); self.assertIn("let through: allowlist entries added", r.stdout)
-        r = self.run_with("allowlist ok.md is a digest\nbaseline legacy x.md")
+        r = self.run_with("allowlist ok.md is a digest\nbaseline legacy x.md entry")
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_symlinked_rule_resolved(self):
@@ -159,6 +159,35 @@ class Gate(unittest.TestCase):
         os.symlink("../../docs/rs", f"{self.d}/.claude/rules/sub"); os.symlink("..", f"{self.d}/docs/rs/loop"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("sub/big.md", out)
 
+    def test_listing_text_counts_when_to_use_and_missing_description(self):
+        for i in range(6): self.write(f".claude/skills/p{i}/SKILL.md", f"---\nname: p{i}\ndescription: " + "d" * 1500 + "\n---\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        for i in range(3): self.write(f".claude/skills/w{i}/SKILL.md", f"---\nname: w{i}\ndescription: short\nwhen_to_use: " + "u" * 1000 + "\n---\n")
+        self.commit(); code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("skills-total", out)
+        self.assertGreater(len(ra.desc_of("---\nname: x\n---\nFirst body line here\n")), 5)
+
+    def test_invalid_yaml_rule_counts_as_global_and_skill_fails(self):
+        self.write(".claude/rules/y.md", "---\ndescription: Release: gate\npaths:\n  - \"src/**\"\n---\nx")
+        self.write(".claude/skills/q/SKILL.md", "---\nname: q\ndescription: Use when: things\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("y.md", out); self.assertIn("q/SKILL.md: invalid YAML", out)
+        self.assertIsNotNone(ra.yaml_problem('paths: "src/**')); self.assertIsNone(ra.yaml_problem('description: "a: b"\npaths: [".x", "y"]'))
+
+    def test_extensionless_import_and_byte_cap(self):
+        self.write("docs/README", "y" * 12000); self.write("CLAUDE.md", "See @docs/README\n" + ("z" * 1000 + "\n") * 20)
+        self.commit(); code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("CLAUDE.md", out); self.assertIn("B with imports", out)
+        self.write("AGENTS.md", ("w" * 3000 + "\n") * 100); self.commit(); self.assertIn("AGENTS.md", self.run_check()[1])
+
+    def test_removed_rule_must_keep_its_text(self):
+        self.write(".claude/rules/old.md", "---\npaths:\n  - \"src/**\"\n---\n" + "".join(f"line number {i} of the rule\n" for i in range(10)))
+        self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        sh(self.d, "git", "rm", "-q", ".claude/rules/old.md"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("rule-removal", out)
+        self.write("docs/archive/old.md", "".join(f"line number {i} of the rule\n" for i in range(10))); self.commit(); self.assertEqual(self.run_check()[0], 0)
+
+    def test_override_needs_a_reason(self):
+        self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.commit()
+        r = self.run_with("allowlist because"); self.assertEqual(r.returncode, 1); self.assertIn("at least 3 words", r.stdout)
+
     def test_symlink_target_change_counts_as_changed_rule(self):
         self.write("docs/shared.md", "---\npaths:\n  - \"src/**\"\n---\nsmall"); os.symlink("../../docs/shared.md", f"{self.d}/.claude/rules/link.md")
         self.commit(); sh(self.d, "git", "branch", "-f", "main")
@@ -175,14 +204,14 @@ class Gate(unittest.TestCase):
         for i in range(3): self.write(f".claude/agents/a{i}.md", f"---\nname: a{i}\ndescription: " + "d" * 1400 + "\n---\nbody\n")
         self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write(".claude/agents/new.md", "---\nname: new\ndescription: " + "d" * 1500 + "\n---\n"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("agents-total", out)
-        self.assertEqual(self.run_with("agents-total reviewer split").returncode, 0)
+        self.assertEqual(self.run_with("agents-total reviewer split approved").returncode, 0)
 
     def test_hook_output_cap(self):
         self.write(".claude/settings.json", '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"python3 -c \\"print(\'x\'*6000)\\""}]}]}}')
         self.commit(); self.extra = ["--run-hooks"]
         try:
             code, out = self.run_check_extra(); self.assertEqual(code, 1); self.assertIn("hooks-total", out)
-            self.assertEqual(self.run_with("hooks-total approved").returncode, 0)
+            self.assertEqual(self.run_with("hooks-total approved by the owner").returncode, 0)
         finally: self.extra = []
 
     def run_check_extra(self):

@@ -1,6 +1,6 @@
 ---
 name: git-collaboration
-description: Git collaboration rules: Conventional Commits, small PRs, trunk-based flow, review before merge, merge strategy, protected branch, local PR gate. Use when committing, opening, sizing, reviewing or merging a PR.
+description: "Git collaboration rules: Conventional Commits, small PRs, trunk-based flow, review before merge, merge strategy, protected branch, local PR gate. Use when committing, opening, sizing, reviewing or merging a PR."
 ---
 
 # Git Collaboration
