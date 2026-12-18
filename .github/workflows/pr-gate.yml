@@ -101,6 +101,8 @@ jobs:
       - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
         # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
         run: node --test scripts/tests/readings-gmp-guard.test.mjs
+      - name: Machine-token proof workflow is read-only and the write-gate log topic matches real lines
+        run: node --test scripts/tests/admin-token-readings.test.mjs
       - name: Field trace reading input guard (E-persister-lm-child-not-stored)
         run: node --test scripts/tests/field-trace-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)

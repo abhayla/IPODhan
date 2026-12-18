@@ -69,6 +69,15 @@ Topics: `process` (status, restarts, uptime, memory, log paths; never the env), 
 (connection, timeout, pool, deadlock lines), `health`, `tail`. Added after the 14 Dec 2026 08:10 IST
 prod 500s, which no workflow could trace.
 
+### Admin machine-token readings (`admin-token-readings.yml`)
+
+Manual, **read-only**. Proves what the scraper's `ADMIN_API_TOKEN` may and may not do (PRs 1922 and 1926): the
+rule-editing admin writes (`update-field`, `update-field-record`, `overrides`, `rank-rules`) must answer 403 to it,
+`revalidate` (empty slug list) and `scraper/status` must answer 200, and the same write with no token must answer 401.
+The token is read from the slot's web env file on the runner (it is not an Actions secret), is never printed and never
+on a command line; every refused write is sent with an empty body. `scraper-log-readings.yml` topic `write-gate` prints
+the shadow write-gate exit summary and any `RANK_RULES_UNAVAILABLE` line, and topic `extraction-blocked` prints the `extraction_blocked[...]` lines that name the IPOs whose document extraction was blocked.
+
 ### DB connection readings (`db-connection-readings.yml`)
 
 Manual, **read-only** (one READ ONLY transaction, rolled back). Prints the app role's `rolconnlimit`, the
