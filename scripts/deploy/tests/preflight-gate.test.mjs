@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPassingPreflight } from '../preflight-gate.mjs';
+import { findPassingPreflight, checkFingerprint } from '../preflight-gate.mjs';
 
 const NOW = Date.parse('2026-12-14T12:00:00Z');
 const run = (o) => ({ head_sha: 'abc', display_title: 'Release pre-flight slot=prod', status: 'completed', conclusion: 'success', updated_at: '2026-12-14T10:00:00Z', html_url: 'u', ...o });
@@ -29,4 +29,27 @@ test('a staging run does not unlock prod', () => {
 });
 test('a later pass wins over an earlier failure', () => {
   assert.equal(findPassingPreflight([run({ conclusion: 'failure' }), run({})], 'abc', 24, NOW).ok, true);
+});
+
+const FP = 'a'.repeat(64);
+const job = (name) => ({ name });
+test('fingerprint: the same state passes', () => {
+  assert.equal(checkFingerprint({ jobs: [job('Capture x'), job(`Pre-flight fingerprint ${FP}`)] }, FP).ok, true);
+});
+test('fingerprint: a changed schema, ledger or flag set refuses', () => {
+  const r = checkFingerprint({ jobs: [job(`Pre-flight fingerprint ${FP}`)] }, 'b'.repeat(64));
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /changed since the pre-flight passed/);
+});
+test('fingerprint: a run with no stamp refuses (never a pass)', () => {
+  assert.equal(checkFingerprint({ jobs: [job('Capture x')] }, FP).ok, false);
+});
+test('fingerprint: an uncomputable current state refuses', () => {
+  assert.equal(checkFingerprint({ jobs: [job(`Pre-flight fingerprint ${FP}`)] }, '').ok, false);
+});
+test('fingerprint: a lookalike job name is not a stamp', () => {
+  assert.equal(checkFingerprint({ jobs: [job(`x Pre-flight fingerprint ${FP}`)] }, FP).ok, false);
+});
+test('a passing run exposes its id for the job lookup', () => {
+  assert.equal(findPassingPreflight([run({ id: 77 })], 'abc', 24, NOW).runId, 77);
 });
