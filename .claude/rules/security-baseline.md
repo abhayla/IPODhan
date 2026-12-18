@@ -3,6 +3,9 @@ description: Security baseline: secrets, input validation, logging redaction, le
 paths:
   - "web/lib/**"
   - "web/app/api/**"
+  - "web/middleware.ts"
+  - "web/next.config.mjs"
+  - "web/sentry.*.config.ts"
   - "scraper/src/**"
   - "packages/shared/src/**"
   - "scripts/**"

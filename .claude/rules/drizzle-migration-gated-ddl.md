@@ -8,6 +8,8 @@ paths:
   - "web/drizzle/**"
   - "web/drizzle.config.ts"
   - "packages/shared/src/db/schema.ts"
+  - "scripts/deploy-linux.sh"
+  - ".github/workflows/test.yml"
 version: "1.0.0"
 synthesized: true
 private: false

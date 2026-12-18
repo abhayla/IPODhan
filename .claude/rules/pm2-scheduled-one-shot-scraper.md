@@ -5,6 +5,8 @@ description: >
   long-running cluster, ipodhan-scraper is a scheduled one-shot whose autorestart:false
   is load-bearing. Codifies why, so the next edit doesn't reintroduce the #2 restart storm.
 paths:
+  - "scripts/deploy-linux.sh"
+  - "scripts/scraper-wake.sh"
   - ".github/workflows/deploy-linux.yml"
 version: "1.0.0"
 synthesized: true

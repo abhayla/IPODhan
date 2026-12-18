@@ -100,8 +100,7 @@ jobs:
         # rule has a dead or too-broad glob, or a changed rule is over its size limit. Self-test first.
         run: |
           python3 scripts/context/test_rule_audit.py
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          python3 scripts/context/rule-audit.py --check --base FETCH_HEAD
+          python3 scripts/context/rule-audit.py --check --base "origin/${{ github.base_ref }}"
 
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
