@@ -145,6 +145,7 @@ import { loadSwitchover, DEFAULT_SWITCHOVER_PATH } from './config/switchover.js'
 import { readFileSync as readManifestFileSync, realpathSync } from 'fs';
 import { loadValidationRules } from './config/validation-rules-loader.js';
 import { flushShadowCounters } from '@ipodhan/shared/write-path';
+import { finishShadowRun } from './services/shadow-run-finish.js';
 
 // W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
 // counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
@@ -1980,7 +1981,8 @@ export async function main() {
       logger.info('Scraper completed successfully');
       await flushOwnerNotify();
       await releaseCycleLock();
-      flushShadowCounters();
+      await finishShadowRun();
+      await flushOwnerNotify();
       process.exit(0);
     } else {
       logger.error('Scraper completed with errors');
@@ -1989,7 +1991,8 @@ export async function main() {
       }
       await flushOwnerNotify();
       await releaseCycleLock();
-      flushShadowCounters();
+      await finishShadowRun();
+      await flushOwnerNotify();
       process.exit(1);
     }
 

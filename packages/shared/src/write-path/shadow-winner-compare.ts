@@ -189,8 +189,36 @@ function warnRankRulesUnavailable(door: string, source: string | null | undefine
   logger.warn({ door, source, code: 'RANK_RULES_UNAVAILABLE', problem, count }, '[write-gate winner shadow] rank table unavailable; compare skipped (no seed fallback, write not affected)');
 }
 
+const pending = new Set<Promise<void>>();
+
+/**
+ * Waits for the compares still in flight (they are fire-and-forget at the door), at most `timeoutMs`, so the
+ * exit summary counts them. Never throws, never waits longer than the bound.
+ */
+export async function awaitPendingWinnerCompares(timeoutMs = 3000): Promise<{ waited: number; timedOut: boolean }> {
+  const waited = pending.size;
+  if (waited === 0) return { waited, timedOut: false };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), timeoutMs); });
+  const outcome = await Promise.race([Promise.allSettled([...pending]).then(() => 'done' as const), timeout]);
+  if (timer) clearTimeout(timer);
+  return { waited, timedOut: outcome === 'timeout' };
+}
+
 /** Counts one compare under door|source. Never throws. */
-export async function shadowWinnerCompare(
+export function shadowWinnerCompare(
+  door: string,
+  source: string | null | undefined,
+  fields: Record<string, unknown>,
+  input: WinnerCompareInput,
+): Promise<void> {
+  const run = countWinnerCompare(door, source, fields, input);
+  pending.add(run);
+  void run.finally(() => pending.delete(run));
+  return run;
+}
+
+async function countWinnerCompare(
   door: string,
   source: string | null | undefined,
   fields: Record<string, unknown>,
@@ -219,6 +247,7 @@ export function getWinnerCompareCounters(): Record<string, WinnerCompareCounter>
 
 export function resetWinnerCompareCounters(): void {
   counters.clear();
+  pending.clear();
 }
 
 export function flushWinnerCompareCounters(): void {
@@ -243,4 +272,11 @@ export function winnerCompareFromRow(row: Record<string, unknown> | null | undef
   const exchanges = Array.isArray(row.listingExchanges) ? row.listingExchanges.filter((x) => x === 'NSE' || x === 'BSE') : [];
   const venue = exchanges.length === 1 ? (exchanges[0] as 'NSE' | 'BSE') : null;
   return { stored: row, segment, venue, bookBuilt: row.issueType === 'BOOK_BUILDING', ...(rankRules ? { rankRules } : {}) };
+}
+
+/** Total compares skipped because the rank table could not be loaded, across every door and source. */
+export function countRankRulesUnavailable(): number {
+  let total = 0;
+  for (const c of counters.values()) total += c.skipped.RANK_RULES_UNAVAILABLE ?? 0;
+  return total;
 }
