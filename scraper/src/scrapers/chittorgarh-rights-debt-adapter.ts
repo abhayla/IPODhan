@@ -55,9 +55,6 @@ interface ChittorgarhAPIRecord {
   '~Issue_Open_Date'?: string; // ISO: "2025-10-07T00:00:00.000Z"
   '~IssueCloseDate'?: string; // ISO: "2025-10-09T00:00:00.000Z"
   '~ListingDate'?: string; // ISO: "2025-10-10T00:00:00.000Z"
-  'Minimum Application': string; // "14 Shares (Rs. 14,910)" - contains lot size
-  'Face Value (Rs.)': string; // "5.00"
-  'Registrar': string; // HTML: <a href="/registrar/slug/">Registrar Name</a>
 }
 
 /**
@@ -135,49 +132,6 @@ function parseChittorgarhAmount(amountStr: string): number {
 
   // Amount is in crores, convert to basic units (multiply by 10^7)
   return scaleToRupees(amount, RUPEES_PER_CRORE);
-}
-
-/**
- * Parse lot size from "Minimum Application" field
- * Format: "14 Shares (Rs. 14,910)" or "100 Shares"
- */
-function parseLotSize(minApplicationStr: string): number {
-  if (!minApplicationStr) return 100; // Default
-
-  try {
-    // Extract number before "Shares"
-    const match = minApplicationStr.match(/(\d+)\s*Shares?/i);
-    if (match && match[1]) {
-      const lotSize = parseInt(match[1], 10);
-      if (!isNaN(lotSize) && lotSize > 0) {
-        return lotSize;
-      }
-    }
-  } catch (error) {
-    logger.warn({ minApplicationStr, error }, 'Failed to parse lot size');
-  }
-
-  return 100; // Default
-}
-
-/**
- * Parse face value
- */
-function parseFaceValue(faceValueStr: string): number | undefined {
-  if (!faceValueStr) return undefined;
-
-  try {
-    const cleaned = faceValueStr.replace(/[,\s]/g, '');
-    const faceValue = parseFloat(cleaned);
-
-    if (!isNaN(faceValue) && faceValue > 0) {
-      return Math.round(faceValue); // Integer face value
-    }
-  } catch (error) {
-    logger.warn({ faceValueStr, error }, 'Failed to parse face value');
-  }
-
-  return undefined;
 }
 
 /**
@@ -313,18 +267,17 @@ function transformChittorgarhRecord(
       record['Total Issue Amount (Incl.Firm reservations) (Rs.cr.)']
     );
 
-    // Parse lot size
-    const lotSize = parseLotSize(record['Minimum Application']);
-
-    // Parse face value
-    const faceValue = parseFaceValue(record['Face Value (Rs.)']);
+    // Report 82 carries no Minimum Application, Face Value or Registrar column (measured live 2026-12-18,
+    // 360 rows). 0 / null mean "this source does not state it": the enrichment skips them, so another
+    // source fills them and no default is invented (the old lot size default of 100 was a guess).
+    const lotSize = 0;
+    const faceValue = 0;
 
     // Parse lead managers
     const leftLead = leftLeadManagerFromRecord(record);
     const leadManagers = leftLead ? [leftLead] : null;
 
-    // Parse registrar
-    const registrar = extractTextFromAnchor(record['Registrar']) || null;
+    const registrar = null;
 
     const enrichmentData: RightsDebtEnrichmentData = {
       companyName,

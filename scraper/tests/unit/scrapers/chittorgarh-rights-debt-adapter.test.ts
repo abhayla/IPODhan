@@ -103,9 +103,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '<a href="https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/1/" title="ABC Capital Ltd. Lead Manager Review">ABC Capital</a>',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '10 Shares (Rs. 10,000)',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '<a href="/registrar/1/">Link Intime</a>',
           },
           // 9 more non-NCD records to simulate pagination
           ...Array(9).fill({
@@ -118,9 +115,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '100 Shares',
-            'Face Value (Rs.)': '10.00',
-            Registrar: '',
           }),
         ],
       };
@@ -139,9 +133,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '<a href="https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/2/" title="XYZ Investments Ltd. Lead Manager Review">XYZ Investments</a>',
             '~Issue_Open_Date': '2025-10-15T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-17T00:00:00.000Z',
-            'Minimum Application': '1 Shares (Rs. 1,000)',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '<a href="/registrar/2/">Karvy</a>',
           },
         ],
       };
@@ -228,9 +219,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
           'Left Lead Manager': '',
           '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
           '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-          'Minimum Application': '1 Shares',
-          'Face Value (Rs.)': '1000.00',
-          Registrar: '',
         }),
       };
 
@@ -262,9 +250,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '1 Shares',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '',
           },
           {
             Company: '<a href="/ipo/regular-ipo/2/">Regular Mainboard IPO</a>',
@@ -276,9 +261,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '100 Shares',
-            'Face Value (Rs.)': '10.00',
-            Registrar: '',
           },
           {
             Company: '<a href="/ipo/bond-issue/3/">Corporate Bond Issue</a>',
@@ -290,9 +272,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '5 Shares',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '',
           },
         ],
       };
@@ -329,9 +308,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '',
-            'Minimum Application': '1 Shares',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '',
           },
         ],
       };
@@ -363,9 +339,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '1 Shares',
-            'Face Value (Rs.)': '1000.00',
-            Registrar: '',
           },
         ],
       };
@@ -444,9 +417,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '<a href="https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/1/" title="ABC Capital Ltd. Lead Manager Review">ABC Capital</a>',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '20 Shares (Rs. 10,000)',
-            'Face Value (Rs.)': '100.00',
-            Registrar: '<a href="/registrar/1/">Link Intime</a>',
           },
         ],
       };
@@ -472,6 +442,10 @@ describe('chittorgarh-rights-debt-adapter', () => {
       expect(results).toHaveLength(1);
       expect(results[0].companyName).toBe('Test REIT IPO');
       expect(results[0].category).toBe('RIGHTS');
+      // Report 82 has no Minimum Application / Face Value / Registrar column: not stated, never a default
+      expect(results[0].lotSize).toBe(0);
+      expect(results[0].faceValue).toBe(0);
+      expect(results[0].registrar).toBeNull();
 
       // Verify API calls used correct parameters
       const firstCall = (global.fetch as any).mock.calls[0][0];
@@ -495,9 +469,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
-            'Minimum Application': '20 Shares',
-            'Face Value (Rs.)': '100.00',
-            Registrar: '',
           },
         ],
       };
@@ -516,9 +487,6 @@ describe('chittorgarh-rights-debt-adapter', () => {
             'Left Lead Manager': '',
             '~Issue_Open_Date': '2025-10-15T00:00:00.000Z',
             '~IssueCloseDate': '2025-10-17T00:00:00.000Z',
-            'Minimum Application': '10 Shares',
-            'Face Value (Rs.)': '100.00',
-            Registrar: '',
           },
         ],
       };

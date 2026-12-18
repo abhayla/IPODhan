@@ -29,10 +29,7 @@ export const REQUIRED_REPORT82_COLUMNS: readonly string[] = [
  */
 export const OPTIONAL_REPORT82_COLUMNS: readonly string[] = [LEAD_MANAGER_COLUMN];
 
-/**
- * The columns the rights/debt adapter reads and that exist live (it also reads Minimum Application, Face Value
- * and Registrar, which the live report does not carry: a separate finding, so they are not guarded here).
- */
+/** The columns the rights/debt adapter reads. Minimum Application, Face Value and Registrar are not in the live report, so it no longer reads them. */
 export const ADAPTER_REPORT82_COLUMNS: readonly string[] = [
   'Company',
   'Opening Date',
