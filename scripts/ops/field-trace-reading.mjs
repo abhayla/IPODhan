@@ -43,6 +43,17 @@ async function main() {
     if (colOk) {
       const v = (await client.query(`SELECT "${col}"::text AS v FROM ipos WHERE id = $1`, [ipoRow.id])).rows[0].v;
       console.log(`COLUMN ipos.${col} now = ${cut(v)}`);
+      const isJsonb = (await client.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'ipos' AND column_name = $1 AND data_type = 'jsonb'`, [col])).rowCount;
+      if (isJsonb) {
+        // Class count over ALL IPOs (not just this slug): stored empty lists, split by who last claimed the field.
+        const c = (await client.query(
+          `SELECT count(*)::int AS total,
+                  count(*) FILTER (WHERE fs.source::text = 'ADMIN')::int AS admin,
+                  count(*) FILTER (WHERE fs.source IS NULL)::int AS untracked
+             FROM ipos i LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.row_key = '' AND fs.field_name = $1
+            WHERE jsonb_typeof(i."${col}") = 'array' AND jsonb_array_length(i."${col}") = 0`, [field])).rows[0];
+        console.log(`CLASS_EMPTY_LIST ipos.${col} stored [] on all IPOs: total=${c.total} admin_source=${c.admin} untracked=${c.untracked} scraped=${c.total - c.admin - c.untracked}`);
+      }
     } else console.log(`COLUMN ipos.${col} does not exist (field read only from the ledgers below)`);
     const fs = await client.query(
       `SELECT table_name, field_name, source::text AS source, confidence, previous_value, previous_source::text AS previous_source, witnesses, data_lineage, created_at, updated_at
