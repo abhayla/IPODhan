@@ -567,6 +567,17 @@ export function checkBandEqualsFaceValue(row) {
   return `price band ${priceMin}/${priceMax} equals the face value ${faceValue}; a face value is not an offer price (A25b)`;
 }
 
+// E-listed-face-value-10: a stored face value the IPO's own Chittorgarh page (its CHITTORGARH source row) states differently.
+// The writers of the old `|| 10` default are retired (W-02, 2026-09-02); a member after the repair is a NEW writer.
+export function checkFaceValueContradictsPage(row) {
+  if (!row) return null;
+  const stored = Number(row.faceValue);
+  const printed = Number(row.pageFaceValue);
+  if (row.faceValue === null || row.faceValue === undefined || row.pageFaceValue === null || row.pageFaceValue === undefined) return null;
+  if (!Number.isFinite(stored) || !Number.isFinite(printed) || stored === printed) return null;
+  return `stored face value ${stored} but the IPO's own Chittorgarh page states ${printed}`;
+}
+
 // A46: LISTED on the OD-199 aged-date rule alone: no listing price, and a listing date that no exchange stated.
 // Whatever its close date. A cancelled issue whose WITHDRAWN flag was never seen looks exactly like this, so the
 // owner reads the whole list; the price job removes a row from it by finding a real listing price.

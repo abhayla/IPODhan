@@ -7,8 +7,8 @@
  *
  * Class: every `ipos` row, any status, offering type IPO, with face_value = 10 and a stored verifier_url. Per row the tool
  * reads the face value from that stored page (never a name match), and replaces the 10 only with a printed 1, 2 or 5.
- * A printed value outside {1,2,5,10} clears the 10 to NULL (never written or rounded) and is listed by identity; an ADMIN-sourced value and a row with no page
- * link are kept and listed. Writes go through IPORepository.applyFaceValue plus a field_sources row (CHITTORGARH) and an
+ * A printed value outside {1,2,5,10} clears the 10 to NULL (never written or rounded) and is listed by identity; an value set by an ADMIN or a filing, and a row with no page
+ * link, are kept and listed; a write the repository drops (an admin hold) is rolled back and listed. Writes go through IPORepository.applyFaceValue plus a field_sources row (CHITTORGARH) and an
  * ADMIN claim, one transaction per row, and print before/after counts.
  *
  * dry-run by default; --apply needs --expect-db <name> equal to current_database(); production needs --allow-prod.
@@ -32,6 +32,10 @@ configureUtcTimestampParsing();
 const TOOL_NAME = 'repair-fabricated-face-value-chittorgarh';
 const UPDATED_BY = 'SYSTEM_FABRICATED_FACE_VALUE_10';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+
+class HeldWrite extends Error {
+  constructor(public readonly dropped: string[]) { super(`dropped ${dropped.join(',')}`); }
+}
 
 function readFlag(name: string): string | undefined {
   const idx = process.argv.indexOf(`--${name}`);
@@ -90,7 +94,7 @@ async function main() {
   const redis = getRedisClient();
   const stamp = new Date().toISOString();
   const claimTally = new AdminClaimTally();
-  const tally = { replace: 0, keep: 0, clear: 0, noPage: 0, broke: 0 };
+  const tally = { replace: 0, keep: 0, clear: 0, noPage: 0, held: 0, broke: 0 };
 
   for (const row of rows) {
     if (!row.verifierUrl) { tally.noPage++; console.log(`${row.slug}: KEPT (no stored Chittorgarh page link)`); continue; }
@@ -104,7 +108,8 @@ async function main() {
       try {
         if (directWriteAllowed()) {
           await (db as any).transaction(async (tx: unknown) => {
-            await new IPORepository(tx as any, redis).applyBlankedOfferFacts(row.id, ['faceValue']);
+            const res = await new IPORepository(tx as any, redis).applyBlankedOfferFacts(row.id, ['faceValue']);
+            if (res.dropped.length > 0) throw new HeldWrite(res.dropped);
           });
           writeLedgerFile(`evidence/${stamp.slice(0, 10)}-fabricated-face-value-${row.slug}/applied.json`, {
             tool: TOOL_NAME, mode: 'apply', generatedAt: stamp,
@@ -112,6 +117,7 @@ async function main() {
           });
         }
       } catch (e) {
+        if (e instanceof HeldWrite) { tally.held++; tally.clear--; console.log(`  HELD: repository dropped [${e.dropped.join(', ')}] (admin hold), nothing written`); continue; }
         tally.broke++;
         console.error(`  BROKE clearing ${row.slug}: ${e instanceof Error ? e.message : String(e)}`);
       }
@@ -129,12 +135,13 @@ async function main() {
       const note = `Face value read from the IPO's own Chittorgarh page (${row.verifierUrl})`;
       if (directWriteAllowed()) {
         const changes = await (db as any).transaction(async (tx: unknown) => {
+          const res = await new IPORepository(tx as any, redis).applyFaceValue(row.id, decision.to);
+          if (res.dropped.length > 0) throw new HeldWrite(res.dropped);
           const upserted = await upsertFieldSource(tx as never, {
             ipoId: row.id, fieldName: 'faceValue', source: 'CHITTORGARH', confidence: 100, previousValue: 10,
             dataLineage: { reason: 'stored default 10 replaced by the printed value', tool: TOOL_NAME, slug: row.slug, note },
             updatedBy: UPDATED_BY,
           });
-          await new IPORepository(tx as any, redis).applyFaceValue(row.id, decision.to);
           return upserted?.changes ?? [];
         });
         writeLedgerFile(`evidence/${stamp.slice(0, 10)}-fabricated-face-value-${row.slug}/applied.json`, {
@@ -146,6 +153,7 @@ async function main() {
       const problem = claimTally.record(row.slug, claim);
       if (problem) logger.warn({ slug: row.slug, problem }, 'ADMIN claim not filed');
     } catch (e) {
+      if (e instanceof HeldWrite) { tally.held++; tally.replace--; console.log(`  HELD: repository dropped [${e.dropped.join(', ')}] (admin hold), nothing written, no claim filed`); continue; }
       tally.broke++;
       console.error(`  BROKE writing ${row.slug}: ${e instanceof Error ? e.message : String(e)}`);
     }

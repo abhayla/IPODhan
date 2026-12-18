@@ -14,8 +14,11 @@ describe('decideFabricatedFaceValue', () => {
     expect(decideFabricatedFaceValue({ ...base, stored: 2, printed: 1 }).action).toBe('keep');
     expect(decideFabricatedFaceValue({ ...base, stored: null, printed: 1 }).action).toBe('keep');
   });
-  it('keeps an admin value', () => {
-    expect(decideFabricatedFaceValue({ ...base, storedSource: 'ADMIN' }).action).toBe('keep');
+  it.each(['ADMIN', 'DRHP', 'RHP', 'PROSPECTUS', 'PRICE_BAND_AD'])('keeps a 10 that %s set', (storedSource) => {
+    expect(decideFabricatedFaceValue({ ...base, storedSource }).action).toBe('keep');
+  });
+  it.each([null, 'NSE', 'BSE', 'CHITTORGARH'])('may replace a 10 whose source is %s', (storedSource) => {
+    expect(decideFabricatedFaceValue({ ...base, storedSource }).action).toBe('replace');
   });
   it('keeps when the page prints nothing', () => {
     expect(decideFabricatedFaceValue({ ...base, printed: null }).action).toBe('keep');

@@ -1,0 +1,10 @@
+{
+  "class_id": "a missing face value was stored as the default 10 and kept after the writer was removed",
+  "feature": "ipos.face_value on any IPO created before 2026-09-02",
+  "symptom": "44 of 326 LISTED prod rows store 10 where their own Chittorgarh page prints 1, 2, 4 or 5 (Meesho, Wakefit, Fractal print 1). Nothing re-asks the field: MAINBOARD ranks DOC, BSE, NSE and a listed IPO has no exchange board row.",
+  "first_seen": "2026-12-18 -- read from prod provenance and the 326 LISTED rows; writers `faceValue || 10` removed 2026-09-02 (4c6deae0, d4320008)",
+  "fix_prs": "repair-fabricated-face-value-chittorgarh.ts (PR 1951); a retired writer needs only the repair (root-cause-first exception)",
+  "detection_check": "d_face_value_contradicts_page",
+  "status": "guarded",
+  "spec_ref": ["§1"]
+}
