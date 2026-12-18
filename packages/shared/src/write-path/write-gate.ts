@@ -137,7 +137,7 @@ export function shadowGate(candidate: CandidateWrite): void {
       const claimed = Object.fromEntries(
         Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
       );
-      shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
+      void shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
     }
   } catch (error) {
     // The gate must never affect a write, but a gate that fails silently counts nothing: say so.
