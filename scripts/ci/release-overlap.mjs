@@ -52,7 +52,8 @@ export function readCommits(prodSha, head) {
 function prBody(n) {
   try {
     return JSON.parse(execFileSync('gh', ['api', `repos/abhayla/IPODhan/pulls/${n}`], { encoding: 'utf8' })).body ?? '';
-  } catch {
+  } catch (err) {
+    console.error(`PR #${n} body unreadable (${err.message.split('\n')[0]}): counted as UNREVIEWED`);
     return '';
   }
 }

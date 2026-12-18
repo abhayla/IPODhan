@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.1.0" (REL intersections only, owner 2026-12-18 22:34 IST, row E-proc-release-review-intersections; 2.0.0 owner 2026-12-16 17:25 IST one review R per PR and one REL per release, row B37; 1.x history and OD-200 in spec 0.0.1)
+version: "2.1.0" (R11 REL intersections only, 2026-12-18, row E-proc-release-review-intersections; 2.0.0 2026-12-16 row B37)
 
 Why: on 16 Dec about 15 Opus review rounds cost 110-135k tokens each, and the extra rounds were mostly mechanical (a stale
 `planned_cut`, CI status, waiver wording, finding ids). A review that sees only what the author chose to show it agrees
@@ -20,7 +20,7 @@ Work authored on any other model is not reviewed until Abhay says which model re
 |---|---|---|---|
 | R review | `review-diff-agent` | Opus | every non-exempt PR, once, after the code exists, before it is marked ready; covers design AND diff (~10 min) |
 | D design check | `review-design-agent` | Opus | only when the coordinator asks for it on a tier 1 row (writes `design_review: requested` on the row); otherwise not run |
-| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R9), never a PR's own diff (~10 min) |
+| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10 min) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 Older records and text that say S1, S2, D or P mean REL, REL, D and R. The deploy input `final_review=<release row>@<sha12>`
@@ -116,13 +116,41 @@ morning the red-team posts a scorecard per type (R, D, REL; older S1/S2/P/D reco
 one passed review a day and returns the exact replacement brief line when it finds a miss. Cumulative cost check: the
 coordinator compares Opus rounds per merged PR before and after 16 Dec 17:25 IST; target at most 1.2.
 
-## R9 - REL reads intersections only (owner, 2026-12-18 22:34 IST)
-A PR's own diff was reviewed by R, so REL never re-reviews it. Input: `node scripts/ci/release-overlap.mjs <prod sha> <candidate>`.
-REL reads: files touched by 2+ PRs, staging-vs-prod flag/env differences, staging proof and audit results, migration order, the
-rollback plan. Exception: an UNREVIEWED PR (no R PASS, not exempt) gets its diff reviewed. Steps: the agent file.
+## R9 - Tier 1 self-check inside the PR body or row
+For tier 1, before R is dispatched, the row or PR body carries a section `Self-check`: truth table (each input state and
+outcome), the clock (IST or UTC and when read), the consumer of the check (signal-ownership R3), every field written and by
+which code, the notify path, and the named failing-first tests. Any item that does not apply is `n/a: <reason>`, never blank.
+R returns `VERDICT: BLOCK: not dispatchable: self-check missing <item>` without reviewing (no round used). R also answers:
+"If this breaks on production next month, which check fails and tells us?" (check id or script and its consumer).
+
+## R10 - Reuse, do not duplicate
+R calls on `.claude/agents/scraper-change-reviewer-agent.md` for scraper contract checks. Where it disagrees with `CLAUDE.md`
+(for example the retired GMP source, OD-172), `CLAUDE.md` wins.
+
+## Exceptions
+A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may skip the 2 h wait of REL. The claim
+`HOTFIX: <loss> <who>` is written on the row before coding; R checks it is a real R3 loss and BLOCKs if not. REL then runs back to
+back with the deploy and is never skipped; R runs the same IST day and a BLOCK opens a P1 row.
+
+## Enforcement
+`.github/workflows/review-gate.yml` runs on every non-draft PR (`pull_request` trigger, row B27): it checks out main only and
+runs its checker, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check unless the PR
+body carries `Review tier:` (at least as strict as computed) and, for tier 1 or 2, `Tracker row: <ID>` and
+`Review: PASS @ <sha>` (the older `Diff review: PASS @ <sha>` is accepted; the sha is a prefix of the live head sha). A tier 1 PR
+no longer needs a `Design review:` line; if one is present it must match the row. A `HOTFIX:` line (20+ characters) is
+checked on the row by the red-team. The gate checks the author's claim, not the verdict; whether the record exists and is a
+PASS stays with the morning red-team. A parity test (`scripts/ci/tests/require-review-lines.test.mjs`) fails when the tier 1 list
+above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` covers the mechanical script.
+`deploy-linux.yml` slot=prod takes `final_review` = `<release row>@<first 12 hex of the sha>`, checked by
+`scripts/deploy/final-review-gate.mjs`; it proves a pointer, not a verdict: the red-team checks the row holds a GO REL record for
+that sha. Exempt: a sha that is the served sha or an ancestor of it (`scripts/deploy/is-rollback-or-redeploy.sh`). Outage path:
+`final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars).
+
+## R11 - REL reads intersections only 
+R already reviewed each PR's diff. REL reads `node scripts/ci/release-overlap.mjs <prod sha> <candidate>` output: files touched by
+2+ PRs, flag/env differences, staging proof, migration order, rollback plan; plus the diff of any UNREVIEWED PR.
 
 ## CRITICAL RULES
-- MUST limit REL to R9 inputs plus the diff of any UNREVIEWED PR.
 - MUST run R on every non-exempt PR exactly once, and REL on every prod release exactly once.
 - MUST NOT spend an Opus round on a mechanical item (R3); MUST fix CI, sha, timing and wording problems before dispatch.
 - MUST dispatch reviewers with identifiers only, never the author's conclusion.

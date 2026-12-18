@@ -26,7 +26,7 @@ Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite
 - each UNREVIEWED PR (no R PASS, not exempt): full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
 - everything under Per release and Final proofs.
 Per UNREVIEWED PR: (a) proven on staging for one data cycle, comparison no worse than production (run id, numbers); (b) "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; (c) migrations safe, no destructive DDL; (d) no GMP on a public surface (OD-172), UI mobile-proven.
-For every other PR write `R PASS on row: <sha>` from the row, nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
+For every other PR write `R PASS on row: <sha>` from the row and confirm that sha equals the PR's final head sha (not the squash commit); nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
 9. Post-deploy proofs (audit:prod, audit:data, audit:substance, reference comparison) and repair follow-ups listed with owners.
@@ -39,7 +39,7 @@ For every other PR write `R PASS on row: <sha>` from the row, nothing more. If a
 14. `scripts/assert-env-keys.sh` result; every staging `ENABLE_*` flag is set on prod or listed in `docs/ops/accepted-flag-differences.json`.
 15. No open BLOCKER from any earlier review; every waiver passes `review-mechanical.mjs waiver`.
 16. The deploy command is the documented one (`deploy-linux.yml`, slot=prod, from the release branch) with no bypass (`ALLOW_UNMERGED_DEPLOY`, `DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`) without Abhay's word on the row; rollback sha and post-deploy verification steps are written down.
-17. Per data item: "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; UI items mobile-proven yes/no + screenshot path.
+17. Per UNREVIEWED PR only: the new-IPO answer and the mobile proof, as in a-d above; reviewed PRs carry theirs on the row.
 
 ## Output
 ```
