@@ -150,6 +150,8 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
           REDIS_URL: redis://localhost:6379
+          # Admin sessions are refused unless the panel switch is on; the admin specs sign in by cookie.
+          ADMIN_PANEL_ENABLED: 'true'
 
       - name: Build
         run: npm run build
