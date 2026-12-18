@@ -1,0 +1,64 @@
+name: Provenance clear reading (read-only)
+
+# READ-ONLY (row E-fl-lm-repair). Explains every field_sources row that repair-provenance-for-absent-values.ts would delete
+# (parent value NULL, source not ADMIN): IPO slug, field, source, when written, cause class and a SAFE / HOLD / UNSAFE verdict
+# (scripts/lib/provenance-clear-classes.mjs). One READ ONLY transaction, rolled back; no apply input exists on purpose.
+# Runs the script from this run's own checkout (no deploy needed) and borrows `pg` and the env file of the slot's served release.
+# GMP fields are only counted, never listed (OD-172). Manual only. Shares the deploy's per-slot group, so it never runs mid-deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reading:
+    name: Provenance clear reading (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/lib/provenance-clear-classes.mjs
+            scripts/ops/provenance-clear-reading.mjs
+
+      - name: Read the rows the repair would clear (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/scraper" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB PG_FROM="$RELEASE/scraper/package.json"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            node scripts/ops/provenance-clear-reading.mjs
+            RC=$?
+            echo "PROVENANCE_CLEAR_EXIT=$RC"
+            exit "$RC"
+          )

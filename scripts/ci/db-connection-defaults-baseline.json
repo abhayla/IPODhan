@@ -1419,5 +1419,12 @@
     "text": "new Pool({ connectionString: stagingUrl, max: 1, options: '-c timezone=UTC' })",
     "kind": "construction",
     "reason": "Nightly sync tool (E-W5b-nightly-diff) needs two pools at once, a read-only prod pool and a staging write pool, so it cannot use the shared single-database pool; both are guarded by current_database() checks. Operator and runner script, not a server path."
+  },
+  {
+    "file": "scripts/ops/provenance-clear-reading.mjs",
+    "variable": "new",
+    "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
+    "kind": "construction",
+    "reason": "Read-only reading (E-fl-lm-repair): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
   }
 ]
