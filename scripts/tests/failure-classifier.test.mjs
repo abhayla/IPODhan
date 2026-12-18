@@ -200,3 +200,26 @@ test('extractFailures: four real fixtures produce four distinct keyed failures',
     new Set(['persist-insert-failed', 'unit-unparseable', 'spawn-timeout-soft', 'anchor-deterministic-refusal'])
   );
 });
+
+// E-cg-report82-lead-manager W1: the guard's own log line (scraper/src/scrapers/chittorgarh-scraper.ts, level 50,
+// no ipoId) must classify and resolve to an identity naming the missing columns.
+const REPORT82_COLUMNS_MISSING = {
+  level: 50, time: '2026-12-18T05:00:00.000Z',
+  url: 'https://webnodejs.chittorgarh.com/cloud/report/data-read/82/1/10/2026/2026-27/0/all/0', year: 2026, page: 1,
+  missingColumns: ['Offer for sale (Rs.cr.)', 'Fresh Capital (Rs.cr.)'], columnsSeen: ['Company'],
+  msg: 'Chittorgarh report 82: expected columns missing or renamed - refusing this read instead of blanking every row',
+};
+
+test('classifyLine: report 82 columns-missing guard line classifies as report82-columns-missing', () => {
+  assert.equal(classifyLine(REPORT82_COLUMNS_MISSING).errorClass, 'report82-columns-missing');
+  assert.ok(ERROR_CLASSES.includes('report82-columns-missing'));
+});
+
+test('extractFailures: report 82 guard line resolves to an identity naming the columns, not dropped for lack of ipoId', () => {
+  const f = extractFailures([REPORT82_COLUMNS_MISSING, { ...REPORT82_COLUMNS_MISSING, time: '2026-12-18T05:30:00.000Z' }]);
+  assert.equal(f.size, 1);
+  const [v] = [...f.values()];
+  assert.equal(v.ipoId, 'source:chittorgarh-report82');
+  assert.equal(v.docType, 'Fresh Capital (Rs.cr.)|Offer for sale (Rs.cr.)');
+  assert.equal(v.firstSeen, '2026-12-18T05:00:00.000Z');
+});

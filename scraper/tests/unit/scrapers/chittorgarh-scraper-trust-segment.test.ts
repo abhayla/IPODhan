@@ -26,7 +26,7 @@ function chittorgarhRecord(overrides: Record<string, string>) {
     'Fresh Capital (Rs.cr.)': '400.00',
     'Offer for sale (Rs.cr.)': '100.00',
     '~URLRewrite_Folder_Name': 'x',
-    'Lead Manager': '<a href="/lead-manager/x/">Some Manager</a>',
+    'Left Lead Manager': '<a href="https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/1/" title="Some Manager Ltd. Lead Manager Review">Some Manager</a>',
     '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
     '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
     '~ListingDate': '2025-10-10T00:00:00.000Z',
