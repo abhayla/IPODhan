@@ -42,6 +42,7 @@ import {
 // ScrapedIPO fields are camelCase.
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
 import { logger } from '../utils/logger.js';
+import type { QuoteOutcome } from '../scrapers/post-listing-quote.js';
 
 /** `${tableName}.${fieldName}` -> true when BSE's mapped ScrapedIPO actually carries it. */
 // Item 43 (OD-164(e), F-226): each pair below was decided on BSE's real JSON fetched 2026-10-02
@@ -62,10 +63,18 @@ export const BSE_SERVEABLE_FIELDS: ReadonlySet<string> = new Set([
   'ipos.registrar', // detail Registrar (name part)
   'ipos.leadManagers', // detail Book_Running_Lead_Manager + Co_Book_Running_Lead_Manager
   'ipos.symbol', // detail Symbol
+  // E-child-quote-fetcher-mapping: the BSE quote (getScripHeaderData by scrip code), not a board field.
+  'listing_performance.currentPriceBse',
 ]);
+
+const BSE_QUOTE_KEY = 'listing_performance.currentPriceBse';
 
 export interface BseFetcherDeps {
   ipoRepository: IPORepository;
+  /** The BSE quote read for one scrip code (production: readBsePrice, paced). Absent: the quote field is a gap. */
+  readBseQuote?: (scripCode: string) => Promise<QuoteOutcome>;
+  /** ISIN -> BSE scrip code, from the active-scrip list. THROWS when the list could not be read. */
+  loadBseScripCodes?: () => Promise<Map<string, string>>;
   /** Manifest lookup: is `${tableName}.${fieldName}` marked capability.BSE.capable? */
   isBseCapable: (tableName: string, fieldName: string) => boolean;
 }
@@ -78,6 +87,18 @@ export interface BseFetcherDeps {
  */
 export class BseFieldFetcherState {
   private board: Promise<BSEListRow[]> | null = null;
+  private scripCodes: Promise<Map<string, string>> | null = null;
+
+  /** One scrip-list read per cycle; a failed read is dropped so the next ask retries it. */
+  getScripCodes(load: () => Promise<Map<string, string>>): Promise<Map<string, string>> {
+    if (!this.scripCodes) {
+      this.scripCodes = load().catch((error) => {
+        this.scripCodes = null;
+        throw error;
+      });
+    }
+    return this.scripCodes;
+  }
   private detailByIpoNo = new Map<number, Promise<Awaited<ReturnType<typeof fetchBSEDetail>>>>();
 
   private getBoard(): Promise<BSEListRow[]> {
@@ -175,6 +196,14 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
 
     const camelFieldName = columnToCamelCase(fieldName);
     const key = `${tableName}.${camelFieldName}`;
+    if (key === BSE_QUOTE_KEY && !(deps.readBseQuote && deps.loadBseScripCodes)) {
+      return {
+        outcome: 'CHECK_FAILED',
+        reason: `BSE quote reader not wired for ${key} (coverage gap, not a manifest no)`,
+        gap: 'NO_MAPPING',
+        transient: true,
+      };
+    }
     if (!BSE_SERVEABLE_FIELDS.has(key)) {
       // Review round 2, RCA2 extended: manifest says capable.BSE.capable is
       // TRUE for this field, but the mapped ScrapedIPO shape has nothing for
@@ -190,6 +219,8 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
         transient: true,
       };
     }
+
+    if (key === BSE_QUOTE_KEY) return answerBseQuote(deps, state, ipoId);
 
     let resolved: Awaited<ReturnType<BseFieldFetcherState['resolveRow']>>;
     try {
@@ -256,4 +287,28 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
       transient: true,
     };
   };
+}
+
+/**
+ * The BSE last traded price of a listed IPO. The scrip code comes from the active-scrip list by the
+ * stored ISIN (F-155), never by name. Answer states: price -> SUPPLIED; no ISIN or no scrip for it ->
+ * NOT_AVAILABLE_YET; BSE says no such symbol or delisted -> NOT_AVAILABLE_YET (a stated absence is not a
+ * value); any refused or failed read -> CHECK_FAILED transient with the cause (OD-145: unknown, re-asked).
+ */
+async function answerBseQuote(deps: BseFetcherDeps, state: BseFieldFetcherState, ipoId: string): Promise<FieldFetcherAnswer> {
+  const ipo = await deps.ipoRepository.findById(ipoId);
+  const isin = (ipo as unknown as { isin?: string | null } | null)?.isin?.trim();
+  if (!isin) return { outcome: 'NOT_AVAILABLE_YET' };
+  let codes: Map<string, string>;
+  try {
+    codes = await state.getScripCodes(deps.loadBseScripCodes!);
+  } catch (error) {
+    return { outcome: 'CHECK_FAILED', reason: `BSE scrip list: ${error instanceof Error ? error.message : String(error)}`, transient: true };
+  }
+  const scripCode = codes.get(isin);
+  if (!scripCode) return { outcome: 'NOT_AVAILABLE_YET' };
+  const quote = await deps.readBseQuote!(scripCode);
+  if (quote.kind === 'price') return { outcome: 'SUPPLIED', value: quote.price as never };
+  if (quote.kind === 'refused') return { outcome: 'CHECK_FAILED', reason: `BSE quote refused: ${quote.detail}`, transient: true };
+  return { outcome: 'NOT_AVAILABLE_YET' };
 }
