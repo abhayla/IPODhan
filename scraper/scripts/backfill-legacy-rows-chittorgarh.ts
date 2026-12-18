@@ -13,10 +13,10 @@ import fs from 'node:fs';
 import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { and, eq, lte } from 'drizzle-orm';
-import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, applyLegacyFill, legacyCleanupAuditRow, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
+import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
-import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, upsertFieldSource } from './lib/repair-tool.js';
+import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, updateRowsReturningChanges, upsertFieldSource } from './lib/repair-tool.js';
 import { getRedisClient } from '@ipodhan/shared';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import logger from '../src/utils/logger.js';
@@ -124,7 +124,9 @@ async function main() {
       if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
       for (const fill of fills) {
         const wrote = await db.transaction(async (tx) => {
-          if (!(await applyLegacyFill(tx as never, ipo.id, fill))) return false;
+          const st = legacyFillStatement(fill);
+          const res = await updateRowsReturningChanges(tx as never, { table: 'ipos', ids: [ipo.id], guard: st.guard, set: st.set, columns: st.columns });
+          if (res.writtenIds.length === 0) return false;
           await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink));
           await upsertFieldSource(tx as never, {
             ipoId: ipo.id, tableName: 'ipos', fieldName: LEGACY_FILL_COLUMNS[fill.field].fieldSourceName, source: 'CHITTORGARH',

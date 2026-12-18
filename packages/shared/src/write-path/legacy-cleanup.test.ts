@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { applyLegacyFill, legacyCleanupAuditRow, planLegacyFills, LEGACY_CLEANUP_ACTION, type LegacyFill } from './legacy-cleanup';
+import { legacyFillStatement, legacyCleanupAuditRow, planLegacyFills, LEGACY_CLEANUP_ACTION, type LegacyFill } from './legacy-cleanup';
 import { planLegacyRows } from './legacy-rows';
 import type { FieldCell } from './field-cell';
 
@@ -33,36 +33,31 @@ describe('planLegacyFills (D49)', () => {
   });
 });
 
-describe('applyLegacyFill SQL', () => {
+describe('legacyFillStatement', () => {
   const dialect = new PgDialect();
-  async function sqlOf(fill: LegacyFill) {
-    let text = '';
-    let params: unknown[] = [];
-    const ok = await applyLegacyFill({ execute: async (q: never) => { const r = dialect.sqlToQuery(q); text = r.sql; params = r.params; return { rows: [{ id: ID }] }; } }, ID, fill);
-    return { ok, text, params };
-  }
-  it('can only touch a blank column of a listed, unlocked, visible row', async () => {
-    const { ok, text, params } = await sqlOf({ field: 'lot_size', column: 'lot_size', value: 1600, quote: null });
-    expect(ok).toBe(true);
-    expect(text).toContain('lot_size IS NULL');
-    expect(text).toContain("status = 'LISTED'");
-    expect(text).toContain('scraper_locked IS NOT TRUE');
-    expect(text).toContain('hidden_at IS NULL');
-    expect(text).toContain('field_protection_metadata');
-    expect(text).toContain('p.is_protected');
-    expect(text.match(/\bSET\b/g)).toHaveLength(1);
-    expect(params).toContain(1600);
-    expect(params).toContain('lotSize');
+  const parts = (fill: LegacyFill) => {
+    const st = legacyFillStatement(fill);
+    return { guard: dialect.sqlToQuery(st.guard), set: dialect.sqlToQuery(st.set), columns: st.columns };
+  };
+  it('can only touch a blank column of a listed, unlocked, visible, unprotected row', () => {
+    const { guard, set, columns } = parts({ field: 'lot_size', column: 'lot_size', value: 1600, quote: null });
+    expect(guard.sql).toContain('lot_size IS NULL');
+    expect(guard.sql).toContain("status = 'LISTED'");
+    expect(guard.sql).toContain('scraper_locked IS NOT TRUE');
+    expect(guard.sql).toContain('hidden_at IS NULL');
+    expect(guard.sql).toContain('field_protection_metadata');
+    expect(guard.sql).toContain('p.is_protected');
+    expect(guard.params).toContain('lotSize');
+    expect(set.sql).toContain('lot_size =');
+    expect(set.params).toContain(1600);
+    expect(columns).toEqual(['lot_size']);
   });
-  it('treats an empty ISIN as blank, and nothing else as blank', async () => {
-    const isin = await sqlOf({ field: 'isin', column: 'isin', value: 'INE1HK501016', quote: null });
-    expect(isin.text).toContain("btrim(isin) = ''");
-    const fv = await sqlOf({ field: 'face_value', column: 'face_value', value: 10, quote: null });
-    expect(fv.text).not.toContain('btrim');
+  it('treats an empty ISIN as blank, and nothing else as blank', () => {
+    expect(parts({ field: 'isin', column: 'isin', value: 'INE1HK501016', quote: null }).guard.sql).toContain("btrim(isin) = ''");
+    expect(parts({ field: 'face_value', column: 'face_value', value: 10, quote: null }).guard.sql).not.toContain('btrim');
   });
-  it('throws on a column outside the allowed list and reports no change when no row matched', async () => {
-    await expect(applyLegacyFill({ execute: async () => ({ rows: [] }) }, ID, { field: 'lot_size', column: 'status', value: 1, quote: null })).rejects.toThrow();
-    expect(await applyLegacyFill({ execute: async () => ({ rows: [] }) }, ID, { field: 'lot_size', column: 'lot_size', value: 1, quote: null })).toBe(false);
+  it('throws on a column outside the allowed list', () => {
+    expect(() => legacyFillStatement({ field: 'lot_size', column: 'status', value: 1, quote: null })).toThrow();
   });
 });
 

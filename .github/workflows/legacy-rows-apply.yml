@@ -68,7 +68,7 @@ jobs:
           TOOL="$RELEASE/scraper/scripts/backfill-legacy-rows-chittorgarh.ts"
           [ -f "$TOOL" ] || { echo "REFUSED: served release has no backfill-legacy-rows-chittorgarh.ts"; exit 1; }
           if [ "$APPLY" = "true" ]; then
-            grep -q "applyLegacyFill" "$TOOL" || { echo "REFUSED: the served release carries a tool without the D49 fill (deploy a release that has it)"; exit 1; }
+            grep -q "legacyFillStatement" "$TOOL" || { echo "REFUSED: the served release carries a tool without the D49 fill (deploy a release that has it)"; exit 1; }
           fi
           ENV_FILE="$RELEASE/web/.env.local"
           [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
