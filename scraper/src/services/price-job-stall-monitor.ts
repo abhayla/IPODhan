@@ -9,7 +9,7 @@
  * than PRICE_JOB_STALL_LIMIT_MS. The window and the open time come from the job's own exports, so the check
  * and the job cannot drift apart. No candidates in the window means nothing to price, so no alert.
  */
-import { and, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, max, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -67,15 +67,15 @@ async function readCandidateAsOf(db: NodePgDatabase<typeof schema>, now: Date) {
   const [row] = await db
     .select({
       candidateCount: sql<number>`count(${ipos.id})::int`,
-      newestAsOf: sql<Date | string | null>`max(greatest(${lp.currentPriceNseAsOf}, ${lp.currentPriceBseAsOf}))`,
+      newestNse: max(lp.currentPriceNseAsOf),
+      newestBse: max(lp.currentPriceBseAsOf),
     })
     .from(ipos)
     .leftJoin(lp, eq(lp.ipoId, ipos.id))
     .where(and(eq(ipos.status, 'LISTED'), gt(ipos.listingDate, from), lte(ipos.listingDate, today), isNull(ipos.hiddenAt)));
-  const raw = row?.newestAsOf ?? null;
-  // The column is a naive UTC timestamp: a raw aggregate returns it as text without a zone.
-  const newestAsOf =
-    raw === null ? null : raw instanceof Date ? raw : new Date(/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`);
+  // The columns are naive UTC timestamps; the driver mapping returns Dates, so no text parsing is needed.
+  const stamps = [row?.newestNse, row?.newestBse].filter((d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()));
+  const newestAsOf = stamps.length === 0 ? null : new Date(Math.max(...stamps.map((d) => d.getTime())));
   return { candidateCount: row?.candidateCount ?? 0, newestAsOf };
 }
 

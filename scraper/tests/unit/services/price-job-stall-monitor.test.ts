@@ -65,13 +65,13 @@ describe('checkPriceJobStall', () => {
     delete process.env.NOTIFIER_KEY;
   });
 
-  const dbReturning = (row: { candidateCount: number; newestAsOf: Date | string | null }) =>
-    ({ select: () => ({ from: () => ({ leftJoin: () => ({ where: () => Promise.resolve([row]) }) }) }) }) as any;
+  const dbReturning = (row: { candidateCount: number; newestAsOf: Date | null }) =>
+    ({ select: () => ({ from: () => ({ leftJoin: () => ({ where: () => Promise.resolve([{ candidateCount: row.candidateCount, newestNse: row.newestAsOf, newestBse: null }]) }) }) }) }) as any;
   const open = { isHoliday: async () => false };
 
   it('pages one P1 when stalled, with a per-hour dedupe key', async () => {
     const now = at('12:10');
-    const db = dbReturning({ candidateCount: 9, newestAsOf: '2026-12-18 05:00:00' }); // 10:30 IST, 100 min old
+    const db = dbReturning({ candidateCount: 9, newestAsOf: new Date('2026-12-18T05:00:00Z') }); // 10:30 IST, 100 min old
     const v = await checkPriceJobStall(db, now, open);
     expect(v.stalled).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
