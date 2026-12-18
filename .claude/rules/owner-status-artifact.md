@@ -1,8 +1,7 @@
-# Scope: paths
-paths:
-  - "docs/design/board/**"
-  - "scripts/ops/render-board.mjs"
-  - "scripts/ops/build-plan-board.mjs"
+---
+description: Owner status board is generated from data and updated on stage changes only.
+paths: ["docs/design/board/**", "scripts/ops/render-board.mjs", "scripts/ops/build-plan-board.mjs"]
+---
 
 # The owner-facing status artifact is generated, role-complete, and updated on stage changes only
 

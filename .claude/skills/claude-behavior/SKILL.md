@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: claude-behavior
+description: Full text of the Claude behavior rules: plan before coding, risk flags, verification, git checkpoints, comments, file structure, failure-response skills, KISS, YAGNI, honesty, standing directives. Use when planning a non-trivial task, breaking up a large change, or when a behavior rule is in doubt.
+---
 
 # Claude Behavior Rules
 
