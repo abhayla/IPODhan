@@ -43,6 +43,17 @@ async function main() {
     if (colOk) {
       const v = (await client.query(`SELECT "${col}"::text AS v FROM ipos WHERE id = $1`, [ipoRow.id])).rows[0].v;
       console.log(`COLUMN ipos.${col} now = ${cut(v)}`);
+      const isJsonb = (await client.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'ipos' AND column_name = $1 AND data_type = 'jsonb'`, [col])).rowCount;
+      if (isJsonb) {
+        // Class count over ALL IPOs (not just this slug): stored empty lists, split by who last claimed the field.
+        const c = (await client.query(
+          `SELECT count(*)::int AS total,
+                  count(*) FILTER (WHERE fs.source::text = 'ADMIN')::int AS admin,
+                  count(*) FILTER (WHERE fs.source IS NULL)::int AS untracked
+             FROM ipos i LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.row_key = '' AND fs.field_name = $1
+            WHERE jsonb_typeof(i."${col}") = 'array' AND jsonb_array_length(i."${col}") = 0`, [field])).rows[0];
+        console.log(`CLASS_EMPTY_LIST ipos.${col} stored [] on all IPOs: total=${c.total} admin_source=${c.admin} untracked=${c.untracked} scraped=${c.total - c.admin - c.untracked}`);
+      }
     } else console.log(`COLUMN ipos.${col} does not exist (field read only from the ledgers below)`);
     const fs = await client.query(
       `SELECT table_name, field_name, source::text AS source, confidence, previous_value, previous_source::text AS previous_source, witnesses, data_lineage, created_at, updated_at
@@ -56,9 +67,10 @@ async function main() {
     for (const r of rc2.rows) console.log(`RECEIPT doc=${r.doc_type} active=${r.is_active} filed=${r.filing_date} ${r.table_name}.${r.field_name} value=${cut(r.value)} text=${r.source_text} at=${ist(r.created_at)}`);
     if (!rc2.rowCount) console.log('RECEIPT none');
     const cf = await client.query(
-      `SELECT table_name, field_name, value1, value2, resolution_reason, severity, resolved_at, resolved_by, detected_at
+      `SELECT table_name, field_name, source1::text AS source1, value1, source2::text AS source2, value2, resolved_source::text AS resolved_source,
+              resolution_reason, severity, resolved_at, resolved_by, detected_at
          FROM data_conflicts WHERE ipo_id = $1 AND field_name = $2 ORDER BY detected_at`, [ipoRow.id, field]);
-    for (const r of cf.rows) console.log(`CONFLICT ${r.severity} reason=${r.resolution_reason} v1=${cut(r.value1)} v2=${cut(r.value2)} resolved=${ist(r.resolved_at)} by=${r.resolved_by} detected=${ist(r.detected_at)}`);
+    for (const r of cf.rows) console.log(`CONFLICT ${r.severity} reason=${r.resolution_reason} s1=${r.source1} v1=${cut(r.value1)} s2=${r.source2} v2=${cut(r.value2)} winner=${r.resolved_source ?? 'none'} resolved=${ist(r.resolved_at)} by=${r.resolved_by} detected=${ist(r.detected_at)}`);
     if (!cf.rowCount) console.log('CONFLICT none');
     const roles = CHILD_ROLES[field] ?? [];
     if (roles.length) {
