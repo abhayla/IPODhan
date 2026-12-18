@@ -31,3 +31,16 @@ Before: CLAUDE.md plus 16 rule files without frontmatter were loaded at every se
 The other 82 rule files already carried `paths:` frontmatter and are unchanged.
 
 Not moved into a skill: independent-review.md (its tier list is compared with `scripts/ci/review-tiers.mjs` by `scripts/ci/tests/require-review-lines.test.mjs`, so moving it needs a script change). Comment-only mentions of the old paths remain in scripts and `.claude/hooks/session-governance-status.sh`.
+
+## Follow-up: path scoping (18 Dec 2026, E-proc-rules-cut-fu2)
+
+Only the 5 global rules (core-behavior, git-and-pr-gates, data-fix-discipline, safety-never-items, root-cause-first) have no `paths:`; every other rule is path-scoped. This follow-up narrowed 13 globs so a first file read loads fewer rules. Measured with the glob matcher (bytes of rule files loaded on a first read): `web/app/page.tsx` 114,351 -> 84,305; `scraper/src/index.ts` 119,242 -> 88,765.
+
+| Rule | Now loads on |
+|---|---|
+| vue, vue-e2e, bun-elysia, hono-conventions, firebase, prisma-conventions (wrong stack for this repo) | only files of their own stack (`*.vue`, `bunfig.toml`, `*.hono.ts`, `firebase.json`, `*.prisma` ...), so never here |
+| web-deploy-readiness | `firebase.json`, nginx configs, `sites-available` (no longer every `*.tsx`) |
+| dod-verbs, goal-anchored-decisions, plan-before-coding | `docs/design/**`, `docs/reviews/**` (plus agents and skills for dod-verbs, `docs/plans/**` for plan-before-coding); the short digest is in core-behavior |
+| human-approval-gates | workflows, deploy scripts, `scripts/ops/**` |
+| independent-test-verification | e2e tests and test agents |
+| workflow | `.claude/skills/**`, `.claude/agents/**` |

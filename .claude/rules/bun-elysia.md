@@ -1,6 +1,9 @@
 ---
 description: Bun runtime and ElysiaJS framework patterns and conventions
-paths: ["**/src/**/*.ts", "**/server/**/*.ts"]
+paths:
+  - "**/bunfig.toml"
+  - "**/*.elysia.ts"
+  - "**/elysia/**/*.ts"
 ---
 
 # Bun + ElysiaJS Development Rules

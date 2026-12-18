@@ -1,5 +1,6 @@
 ---
-paths: ["**/src/**/*.vue", "**/src/**/*.ts"]
+paths:
+  - "**/*.vue"
 description: Vue 3 Composition API patterns and conventions.
 ---
 
