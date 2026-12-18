@@ -99,7 +99,6 @@ import {
 } from './filing-auto-persist.js';
 import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
-import { winnerSourceForDocType, type FilingDocType } from './filing-persister.js';
 import { isExtractableDocType } from '../config/document-admission-status.js';
 import {
   computeCalendarGate,
@@ -3338,9 +3337,8 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
   return summary;
 }
 
-const COVER_FILING_TYPES: readonly string[] = ['DRHP', 'RHP', 'PROSPECTUS', 'PRICE_BAND_AD'];
-
 /** The winner-engine source for the document whose cover printed the website; other document types keep the filing door's DRHP. */
 function coverWinnerSource(docType: string | undefined): string | undefined {
-  return docType && COVER_FILING_TYPES.includes(docType) ? winnerSourceForDocType(docType as FilingDocType) : undefined;
+  if (docType === 'PRICE_BAND_AD') return 'ADVERT';
+  return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
 }
