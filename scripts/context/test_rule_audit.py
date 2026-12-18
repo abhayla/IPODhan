@@ -184,6 +184,17 @@ class Gate(unittest.TestCase):
         code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("rule-removal", out)
         self.write("docs/archive/old.md", "".join(f"line number {i} of the rule\n" for i in range(10))); self.commit(); self.assertEqual(self.run_check()[0], 0)
 
+    def test_review_round3(self):
+        ok = ['paths: [\n  "src/**",\n  "lib/**"\n]', 'description: "a b" # note', 'description: "multi\n  line"', "x: &anchor 1"]
+        for fm in ok: self.assertIsNone(ra.yaml_problem(fm), fm)
+        self.assertIsNotNone(ra.yaml_problem('d: "open')); self.assertIsNotNone(ra.yaml_problem("d: [a"))
+        self.write("docs/big.md", "y" * 5000); self.write("CLAUDE.md", "@docs/big.md\n" + ("z" * 1000 + "\n") * 21)
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write("src/b.ts", "y"); self.commit()
+        self.assertEqual(self.run_check()[0], 0)  # over the cap with imports at base, unchanged: not a new failure
+        self.write(".claude/rules/old.md", "---\npaths:\n  - \"src/**\"\n---\n# Title\n" + "".join(f"- MUST do thing {i}\n" for i in range(8)))
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); sh(self.d, "git", "rm", "-q", ".claude/rules/old.md"); self.write("docs/t.md", "# Title\n"); self.commit()
+        self.assertIn("rule-removal", self.run_check()[1])
+
     def test_override_needs_a_reason(self):
         self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.commit()
         r = self.run_with("allowlist because"); self.assertEqual(r.returncode, 1); self.assertIn("at least 3 words", r.stdout)

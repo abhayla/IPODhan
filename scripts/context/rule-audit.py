@@ -88,17 +88,20 @@ def read(path):
 
 
 def yaml_problem(fm):
-    """Stdlib-only sanity check of top-level `key: value` lines; returns a reason when a YAML parser would reject it."""
-    for line in fm.split("\n"):
+    """Stdlib-only check of top-level `key: value` lines; reports only what a YAML parser rejects for sure
+    (multi-line quotes and flow lists are fine when a later line closes them)."""
+    lines = fm.split("\n")
+    for n, line in enumerate(lines):
         m = re.match(r"^([A-Za-z_][\w-]*):[ \t]+(\S.*)$", line)
         if not m: continue
         k, v = m.group(1), m.group(2).strip()
+        rest = "\n".join([v[1:]] + lines[n + 1:])
         if v[0] in "\"'":
-            if len(v) < 2 or v[-1] != v[0]: return f"`{k}:` has an unclosed quote"
-        elif v[0] in "*&!%@`" and not (k == "paths" and v[0] == "*"): return f"`{k}:` value starts with `{v[0]}` (needs quotes)"
+            if not re.search(r"(?<!\\)" + v[0] if v[0] == '"' else v[0], rest): return f"`{k}:` has an unclosed quote"
+        elif v[0] in "*%@`" and not (k == "paths" and v[0] == "*"): return f"`{k}:` value starts with `{v[0]}` (needs quotes)"
         elif v[0] in "[{":
-            if v[-1] != {"[": "]", "{": "}"}[v[0]]: return f"`{k}:` has an unclosed `{v[0]}`"
-        elif v[0] not in "|>" and re.search(r": ", re.sub(r"\s#.*$", "", v)): return f"`{k}:` has an unquoted `: ` (quote the value)"
+            if ({"[": "]", "{": "}"}[v[0]]) not in rest: return f"`{k}:` has an unclosed `{v[0]}`"
+        elif v[0] not in "|>&!" and re.search(r": ", re.sub(r"\s#.*$", "", v)): return f"`{k}:` has an unquoted `: ` (quote the value)"
     return None
 
 
@@ -178,13 +181,16 @@ def import_closure(path, hop=0, seen=None):
     return seen
 
 
-def eff_bytes(path, hop=0, seen=()):
-    """Own bytes plus the bytes of every file it @imports (loaded with it)."""
-    n = os.path.getsize(path)
+def eff_bytes(path, hop=0, seen=(), rd=None):
+    """Own bytes plus the bytes of every file it @imports (loaded with it). rd(path) -> text or None (default: working tree)."""
+    rd = rd or (lambda p: read(p) if os.path.isfile(p) else None)
+    t = rd(path)
+    if t is None: return 0
+    n = len(t.encode())
     if hop < IMPORT_HOPS:
-        for imp in find_imports(read(path)):
+        for imp in find_imports(t):
             p = os.path.normpath(os.path.join(os.path.dirname(path), imp))
-            if p not in seen and os.path.isfile(p): n += eff_bytes(p, hop + 1, seen + (path,))
+            if p not in seen and rd(p) is not None: n += eff_bytes(p, hop + 1, seen + (path,), rd)
     return n
 
 
@@ -302,8 +308,9 @@ def check_removed_rules(a, files, base, rules, rep):
     for f in files:
         if f.endswith((".md", ".mdc", ".txt")) and os.path.isfile(f): pool |= {re.sub(r"\s+", " ", l).strip() for l in read(f).splitlines()}
     for f in gone:
-        lines = [re.sub(r"\s+", " ", l).strip() for l in (at_base(base, f) or "").splitlines()]
-        lines = [l for l in lines if l and l != "---" and not re.match(r"(description|paths|- )", l) and not l.startswith("# Scope")]
+        body = re.sub(r"\A---\n.*?\n---\n?", "", (at_base(base, f) or "").replace("\r\n", "\n"), count=1, flags=re.S)
+        lines = [re.sub(r"\s+", " ", l).strip() for l in body.splitlines()]
+        lines = [l for l in lines if l and not l.startswith("# Scope")]
         miss = [l for l in lines if l not in pool]
         if lines and len(miss) > 0.2 * len(lines):
             rep.gate("rule-removal", f"{f} was removed or moved and {len(miss)}/{len(lines)} of its lines exist nowhere else (first: {miss[0][:70]!r}); move the text into a skill or doc, or archive it")
@@ -337,7 +344,7 @@ def check_docs(a, files, base, rep):
         n = eff_lines(f)
         if n > cap and n > old_n: rep.fail(f"{f}: {n} lines with imports (limit {cap}); move detail into a path-scoped rule, skill or references/ file")
         if name != "SKILL.md":
-            nb, old_b = eff_bytes(f), (len(old.encode()) if old else 0)
+            nb, old_b = eff_bytes(f), (eff_bytes(f, rd=lambda p: at_base(base, p)) if old else 0)
             if nb > CAP_DOC_BYTES and nb > old_b: rep.fail(f"{f}: {nb} B with imports (limit {CAP_DOC_BYTES} B); long lines count too")
         fm = re.match(r"---\n(.*?)\n---", text, re.S)
         if name == "SKILL.md" and fm and yaml_problem(fm.group(1)) and (not old or yaml_problem((re.match(r"---\n(.*?)\n---", old.replace("\r\n", "\n"), re.S) or [0, ""])[1] or "") is None):
