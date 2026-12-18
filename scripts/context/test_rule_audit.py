@@ -84,7 +84,7 @@ class Gate(unittest.TestCase):
 
     def test_pr_cannot_raise_its_own_allowlist_or_baseline(self):
         self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.commit()
-        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("gate files changed", out)
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("allowlist entries added", out)
         r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main", "--allow-gate-change", "approved"], cwd=self.d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
 
@@ -106,9 +106,71 @@ class Gate(unittest.TestCase):
         self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write("src/b.ts", "y"); self.commit()
         code, out = self.run_check(); self.assertEqual(code, 0, out)
         self.write(".claude/skills/n/SKILL.md", "---\nname: n\ndescription: new skill\n---\n"); self.commit()
-        self.assertEqual(self.run_check()[0], 1)
-        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main"], cwd=self.d, capture_output=True, text=True, env=dict(os.environ, LEAN_GATE_CHANGE="ok"))
+        self.assertEqual(self.run_check()[0], 0)  # a small new skill fits the per-PR allowance
+        self.write(".claude/skills/big/SKILL.md", "---\nname: big\ndescription: " + "d" * 1400 + "\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("skills-total", out)
+        r = self.run_with("allowlist legacy reason")  # an untyped/other-kind override does not cover skills
+        self.assertEqual(r.returncode, 1)
+        r = self.run_with("skills-total new reference skill for the split")
+        self.assertEqual(r.returncode, 0, r.stdout); self.assertIn("NOTE  override[skills-total] (new reference skill for the split) let through", r.stdout)
+
+    def run_with(self, change):
+        return subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main"] + self.extra, cwd=self.d, capture_output=True, text=True, env=dict(os.environ, LEAN_GATE_CHANGE=change))
+
+    extra = []
+
+    def test_skill_rename_and_base_tree_total(self):
+        for i in range(6): self.write(f".claude/skills/s{i}/SKILL.md", f"---\nname: s{i}\ndescription: " + "d" * 1500 + "\n---\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        sh(self.d, "git", "mv", ".claude/skills/s0", ".claude/skills/renamed"); self.commit()
+        self.assertEqual(self.run_check()[0], 0)
+        sh(self.d, "git", "rm", "-rq", ".claude/skills/s1"); self.commit()
+        self.assertEqual(self.run_check()[0], 0)
+
+    def test_overrides_are_per_kind(self):
+        self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.write("scripts/context/rule-size-baseline.json", '{"x.md": 9000}'); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("Lean-gate change: allowlist", out); self.assertIn("Lean-gate change: baseline", out)
+        r = self.run_with("allowlist ok.md is a digest")
+        self.assertEqual(r.returncode, 1); self.assertIn("baseline", r.stdout); self.assertIn("let through: allowlist entries added", r.stdout)
+        r = self.run_with("allowlist ok.md is a digest\nbaseline legacy x.md")
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_symlinked_rule_resolved(self):
+        self.write("docs/shared.md", "---\npaths:\n  - \"src/**\"\n---\n" + "x" * 5000)
+        os.symlink("../../docs/shared.md", f"{self.d}/.claude/rules/link.md"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("link.md: 5", out)
+        os.remove(f"{self.d}/.claude/rules/link.md"); os.symlink("/etc/hostname", f"{self.d}/.claude/rules/out.md"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("link leaves the repo", out)
+
+    def test_symlink_target_change_counts_as_changed_rule(self):
+        self.write("docs/shared.md", "---\npaths:\n  - \"src/**\"\n---\nsmall"); os.symlink("../../docs/shared.md", f"{self.d}/.claude/rules/link.md")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        self.write("docs/shared.md", "---\npaths:\n  - \"src/**\"\n---\n" + "x" * 5000); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("over its limit", out)
+
+    def test_inline_import_counts_toward_rule_size_and_claude_lines(self):
+        self.write("docs/big.md", "y" * 5000)
+        self.write(".claude/rules/imp.md", "---\npaths:\n  - \"src/**\"\n---\nSee @../../docs/big.md for more and `@nothing.md` too\n```\n@ignored.md\n```\n")
+        self.commit(); code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("imp.md", out); self.assertIn("with imports", out)
+        self.assertEqual(ra.find_imports("a@b.com and @src/x.ts, `@y.md`\n```\n@z.md\n```\n @~/home.md @w/v.md"), ["src/x.ts", "w/v.md"])
+
+    def test_agents_ratchet(self):
+        for i in range(3): self.write(f".claude/agents/a{i}.md", f"---\nname: a{i}\ndescription: " + "d" * 1400 + "\n---\nbody\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write(".claude/agents/new.md", "---\nname: new\ndescription: " + "d" * 1500 + "\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("agents-total", out)
+        self.assertEqual(self.run_with("agents-total reviewer split").returncode, 0)
+
+    def test_hook_output_cap(self):
+        self.write(".claude/settings.json", '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"python3 -c \\"print(\'x\'*6000)\\""}]}]}}')
+        self.commit(); self.extra = ["--run-hooks"]
+        try:
+            code, out = self.run_check_extra(); self.assertEqual(code, 1); self.assertIn("hooks-total", out)
+            self.assertEqual(self.run_with("hooks-total approved").returncode, 0)
+        finally: self.extra = []
+
+    def run_check_extra(self):
+        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main"] + self.extra, cwd=self.d, capture_output=True, text=True)
+        return r.returncode, r.stdout
 
     def test_unknown_base_prints_reason(self):
         r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "nope"], cwd=self.d, capture_output=True, text=True)
@@ -121,6 +183,13 @@ class Gate(unittest.TestCase):
         self.assertEqual(r.returncode, 1); self.assertIn("short", r.stdout)
         r = subprocess.run([sys.executable, nl, "main", "HEAD", "--allow-missing", "1"], cwd=self.d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
+
+    def test_noloss_default_covers_nested_rules(self):
+        nl = os.path.join(HERE, "noloss-check.py")
+        self.write("web/.claude/rules/n.md", "---\npaths:\n  - \"app/**\"\n---\nkeepme\n"); self.write("web/AGENTS.md", "agentline\n"); self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        self.write("web/.claude/rules/n.md", "---\npaths:\n  - \"app/**\"\n---\nchanged\n"); self.write("web/AGENTS.md", "other\n"); self.commit()
+        r = subprocess.run([sys.executable, nl, "main", "HEAD"], cwd=self.d, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1); self.assertIn("keepme", r.stdout); self.assertIn("agentline", r.stdout)
 
 
 if __name__ == "__main__":

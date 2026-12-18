@@ -1,5 +1,5 @@
 ---
-description: Security baseline: secrets, input validation, logging redaction, least privilege.
+description: "Security baseline: secrets, input validation, logging redaction, least privilege."
 paths:
   - "web/lib/**"
   - "web/app/api/**"

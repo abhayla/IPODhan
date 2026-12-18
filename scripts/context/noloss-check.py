@@ -7,9 +7,14 @@ in NEW (use it when text moves from rules into skills). Lines that are only fron
 scope headers show up as "missing": explain them with --allow-missing N (the count you explained).
 Exits 1 when more lines are missing than allowed, or when a ref is not found.
 
+Default scope: every `.claude/rules/**` (also nested monorepo folders), CLAUDE.md, CLAUDE.local.md and AGENTS.md at any depth.
+--prefix replaces that default with explicit path prefixes.
+
 Usage: python3 scripts/context/noloss-check.py OLD_REF NEW_REF [--prefix .claude/rules --prefix CLAUDE.md] [--also .claude/skills]
 """
 import argparse, re, subprocess, sys
+
+DEFAULT_SCOPE = re.compile(r"(^|.*/)(\.claude/rules/.+|(CLAUDE|CLAUDE\.local|AGENTS)\.md)$")
 
 
 def sh(*a):
@@ -29,7 +34,6 @@ def main():
     ap.add_argument("--also", action="append", default=[])
     ap.add_argument("--allow-missing", type=int, default=0)
     a = ap.parse_args()
-    a.prefix = a.prefix or [".claude/rules", "CLAUDE.md"]
     for ref in (a.old, a.new): sh("git", "rev-parse", "--verify", ref + "^{commit}")
     pairs = []
     t = sh("git", "diff", "--name-status", "-z", "-M", a.old, a.new).split("\0")
@@ -48,7 +52,8 @@ def main():
     tot = found = 0
     missing = []
     for o, n in pairs:
-        if not any(o == p or o.startswith(p.rstrip("/") + "/") for p in a.prefix): continue
+        in_scope = any(o == p or o.startswith(p.rstrip("/") + "/") for p in a.prefix) if a.prefix else bool(DEFAULT_SCOPE.match(o))
+        if not in_scope: continue
         pool = ({norm(x) for x in sh("git", "show", f"{a.new}:{n}").splitlines()} if n else set()) | extra
         for line in sh("git", "show", f"{a.old}:{o}").splitlines():
             t = norm(line)

@@ -1,5 +1,5 @@
 ---
-description: Release gate: measured staging proof before production, pre-flight, dependency order.
+description: "Release gate: measured staging proof before production, preflight, dependency order"
 paths: [".github/workflows/deploy-linux.yml", ".github/workflows/release-preflight.yml", "scripts/deploy/**", "scripts/deploy-linux.sh", "docs/ops/**", "docs/design/pull-model-completion-state.md"]
 ---
 
