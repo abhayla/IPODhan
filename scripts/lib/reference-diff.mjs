@@ -438,10 +438,10 @@ export function diffAgainstBaseline(current, baseline) {
     const b = before.get(k);
     if (b && 'site' in v && String(b.reference) === String(v.reference) && String(b.site) !== String(v.site)) changed.push(`${k}: site value was ${b.site}, now ${v.site}`);
   }
-  // An IPO the accepted run never compared (it was created after the baseline) did not get worse: it is new.
+  // An IPO the accepted run never compared (it was created after the baseline) did not get worse: its wrong fields are labelled NEW-IPO, but the caller still fails on them (OD-187). Missing and unread stay in `added`.
   // Without a baseline that compared anything, every item stays NEW, as before. Invariants name a site slug, not a reference id, so they stay items.
   const baselineIds = comparedIds(baseline);
-  const isNewIpo = (k) => baselineIds.size > 0 && !k.startsWith('invariant ') && !baselineIds.has(ipoOf(k));
+  const isNewIpo = (k) => baselineIds.size > 0 && !k.startsWith('invariant ') && !k.startsWith('missing | ') && !k.startsWith('unread | ') && !baselineIds.has(ipoOf(k));
   const addedAll = [...now.keys()].filter((k) => !before.has(k)).sort();
   const byIpo = new Map();
   for (const k of addedAll.filter(isNewIpo)) {

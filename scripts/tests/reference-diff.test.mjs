@@ -175,8 +175,8 @@ test('baseline: a new missing IPO, field difference, blank, unread detail and br
   now.results[1].detailError = 'HTTP 500';
   now.invariants.push({ check: 'listing_not_after_close', slug: 'zeta-ltd', detail: 'x' });
   const d = diffAgainstBaseline(now, base());
-  assert.deepEqual(d.added, ['invariant listing_not_after_close | zeta-ltd', 'issueSizeCr differ | gamma-ipo', 'openDate blank | gamma-ipo', 'unread | beta-ipo']);
-  assert.deepEqual(d.newIpos.map((n) => n.items), [['missing | epsilon-ipo']]);
+  assert.deepEqual(d.added, ['invariant listing_not_after_close | zeta-ltd', 'issueSizeCr differ | gamma-ipo', 'missing | epsilon-ipo', 'openDate blank | gamma-ipo', 'unread | beta-ipo']);
+  assert.deepEqual(d.newIpos, []);
 });
 
 test('baseline: a reworded display name is the same item; two issues sharing a name stay two items', () => {
@@ -192,13 +192,11 @@ test('baseline: an IPO first compared after the baseline is listed as a NEW IPO,
   const now = base();
   now.results.push(row('newco-ipo', 'Newco IPO', [differ('issueSizeCr', 5, 6), blank('lotSize', 100)]));
   now.results.push(row('lostco-ipo', 'Lostco IPO', [], { siteSlug: null }));
+  now.results.push(row('brokenco-ipo', 'Brokenco IPO', [], { detailError: 'HTTP 500' }));
   now.results[1].fields.push(differ('openDate', 'a', 'b'));
   const d = diffAgainstBaseline(now, base());
-  assert.deepEqual(d.added, ['openDate differ | beta-ipo']);
-  assert.deepEqual(d.newIpos, [
-    { ipo: 'newco-ipo', label: 'Newco IPO', items: ['issueSizeCr differ | newco-ipo', 'lotSize blank | newco-ipo'] },
-    { ipo: 'lostco-ipo', label: 'Lostco IPO', items: ['missing | lostco-ipo'] },
-  ]);
+  assert.deepEqual(d.added, ['missing | lostco-ipo', 'openDate differ | beta-ipo', 'unread | brokenco-ipo']);
+  assert.deepEqual(d.newIpos, [{ ipo: 'newco-ipo', label: 'Newco IPO', items: ['issueSizeCr differ | newco-ipo', 'lotSize blank | newco-ipo'] }]);
 });
 
 test('baseline: an IPO that was compared before and fails on a new field stays a worsened field', () => {
