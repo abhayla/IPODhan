@@ -1,6 +1,6 @@
 {
   "id": "d_listing_price_vs_report25",
-  "findingClass": "a SCRAPER-written listing price (listing_performance.listing_price) that disagrees with Chittorgarh report 25 'Close Price on Listing'; listing price is not in the 400-day reference comparison, so nothing else read it against a reference",
+  "findingClass": "a SCRAPER-written listing price (listing_performance.listing_price) that disagrees with Chittorgarh report 25 'Close Price on Listing'; listing price is not in the 400-day reference comparison, so nothing else re-read it after the write. Same publisher and column as the scraper, so it catches drift or overwrite, not a scraper mapping bug",
   "round7Findings": [],
   "failThreshold": "any visible IPO row (listed in the last 400 days) whose listing_performance row has data_source SCRAPER and a listing_price differing from the matching report 25 row by more than 0.01. Matched by ISIN, else normalised company name with listing dates within 3 days. Stored prices not found in report 25 are counted, not failed. Admin (MANUAL) and exchange (NSE_PAST_API) prices are not judged. Consumer: scripts/ops/floor-delta.mjs (NEW/GONE/SAME by IPO id, signal-ownership R3).",
   "severity": "P2",

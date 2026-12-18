@@ -1120,7 +1120,8 @@ async function checkD_chittorgarhClosedOnCloseDay() {
 }
 
 // P8 / E-listing-price-crosscheck: a SCRAPER listing price that differs from Chittorgarh report 25 by more than 0.01.
-// Listing price is not in the 400-day comparison, so this is its only reference read. Each IPO is named (signal-ownership R1).
+// Listing price is not in the 400-day comparison. Same publisher and column the scraper ingests, so this catches drift or
+// an overwrite after the write, not a mapping bug in the scraper itself. Each IPO is named (signal-ownership R1).
 // Report 25 answers a whole year per page; the loop stops when a page adds nothing new. A fetch that gets no rows is BLIND, not PASS.
 async function checkD_listingPriceVsReport25() {
   const name = 'no SCRAPER-written listing price differs from Chittorgarh report 25 (Close Price on Listing) by more than 0.01 (P8)';
@@ -1129,7 +1130,8 @@ async function checkD_listingPriceVsReport25() {
   try {
     for (const w of listingReportWindows(RUN_DATE)) {
       for (let page = 1; page <= 5; page++) {
-        const res = await fetch(listingReportUrl(w, 10, page), { headers: CHITTORGARH_DETAIL_HEADERS, signal: AbortSignal.timeout(20000) });
+        await new Promise((r) => setTimeout(r, 400));
+        const res = await fetch(listingReportUrl(w, 10, page), { headers: { ...CHITTORGARH_DETAIL_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
         if (!res.ok) throw new Error(`report 25 HTTP ${res.status}`);
         const parsed = parseReport25Rows((await res.json())?.reportTableData);
         let added = 0;
