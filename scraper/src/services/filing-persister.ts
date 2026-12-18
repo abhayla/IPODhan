@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { shadowGate, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
@@ -63,6 +64,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -264,6 +266,8 @@ export interface FilingPersisterDeps {
    * (reread-answer-clear.ts). Absent = nothing is cleared (non-null writes only, the pre-#1420 rule).
    */
   rereadAnswerDb?: RereadExecutor;
+  /** W6: where the shadow winner compare reads write_path_rank_rules. Absent = that compare is skipped as RANK_RULES_UNAVAILABLE. */
+  rankRulesDb?: AdminClaimDb;
   ipoRepository: IPORepository;
   financialStatements: FinancialStatementsRepository;
   ipoValuation: IpoValuationRepository;
@@ -996,6 +1000,11 @@ function asStatementUnit(u: FilingUnit | null): StatementUnit | null {
  * scraper_source has no RHP / PRICE_BAND_AD member; both map to DRHP, the
  * enum's authoritative-offer-document slot. See the module header.
  */
+/** W6c: the real document type for the winner engine; the scraper source above is DRHP for every document. */
+export function winnerSourceForDocType(docType: FilingDocType): 'DRHP' | 'RHP' | 'ADVERT' | 'PROSPECTUS' {
+  return docType === 'PRICE_BAND_AD' ? 'ADVERT' : docType;
+}
+
 export function scraperSourceForDocType(_docType: FilingDocType): 'DRHP' {
   return 'DRHP';
 }
@@ -2231,6 +2240,8 @@ export async function persistFilingExtraction(
       // board back with it; nothing here catches it.
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
+      // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+      shadowGate({ door: 'filing-persister.persistFilingExtraction', source, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
@@ -2240,6 +2251,7 @@ export async function persistFilingExtraction(
         lineage,
         rebuildInTx && invalidatesPlan
           ? {
+              skipWinnerCompare: true,
               inIposWriteTx: async (tx, before) => {
                 const r = await rebuildInTx(tx, ipoId, before);
                 planRebuildNote = r.rebuilt
@@ -2247,7 +2259,7 @@ export async function persistFilingExtraction(
                   : 'unchanged';
               },
             }
-          : undefined
+          : { skipWinnerCompare: true }
       );
       if (planRebuildNote !== undefined) {
         logger.info({ ipoId, docType: options.docType, planRebuild: planRebuildNote }, '#1233 plan rebuilt in the board/exchange write transaction');
@@ -3576,10 +3588,17 @@ export async function persistFilingExtraction(
   // account banks. `intermediary_role` carries all three; the REFUND bank the
   // same line names has no enum member, so the extractor does not emit it.
   const banks = list<{ name?: string; role?: string }>(extraction, 'issue_banks');
-  const BANK_ROLES = ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK'] as const;
   for (const bank of banks) {
-    const role = BANK_ROLES.find((r) => r === bank.role);
+    const role = bank.role && BANK_ROLES.has(bank.role) ? (bank.role as 'SPONSOR_BANK' | 'ESCROW_BANK' | 'PUBLIC_ISSUE_BANK') : undefined;
     if (!role || !bank.name) continue;
+    const shapeViolation = bankNameWriteViolation(role, bank.name);
+    if (shapeViolation) {
+      logger.warn(
+        { ipoId, table: 'ipo_intermediaries', role, name: bank.name, reason: shapeViolation },
+        'skipping ipo_intermediaries row: bank name is not shaped like a bank name (garbled read)'
+      );
+      continue;
+    }
     intermediaries.push({
       ipoId,
       role,

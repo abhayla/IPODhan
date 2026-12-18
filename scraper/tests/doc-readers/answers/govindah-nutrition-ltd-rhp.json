@@ -1,0 +1,101 @@
+{
+  "docId": "govindah-nutrition-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U15110MP2017PLC044463",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U15110MP2017PLC044463"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is ₹ 10 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "DETAILS OF OFFER FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Corpwis Advisors Private Limited"
+      ],
+      "page": 1,
+      "quote": "Corpwis Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "the Designated Stock Exchange will be BSE Limited (“BSE”)."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "COMPRISING A FRESH ISSUE OF UP TO 40,49,600 EQUITY SHARES OF FACE VALUE OF ₹ 10.00 EACH AGGREGATING UP TO ₹ [●] LAKHS BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "DETAILS OF OFFER FOR SALE BY PROMOTER(S)/ PROMOTER GROUP/ SELLING SHAREHOLDERS- NA"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-11",
+      "page": 2,
+      "quote": "BID / ISSUE OPENS ON: Friday, December 11, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-15",
+      "page": 2,
+      "quote": "BID / ISSUE CLOSES ON: Tuesday, December 15, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date shall be at 5:00 pm on the Bid/Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME issue under Regulation 229(2) (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME issue under Regulation 229(2) (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME issue under Regulation 229(2) (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "price band not fixed in this RHP ('THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED'); no floor printed"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "price band not fixed in this RHP; no cap printed"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot not fixed in this RHP; no number printed"
+    }
+  ]
+}

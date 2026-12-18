@@ -1,0 +1,68 @@
+name: Document reader accuracy
+
+# D32 (write path W11): re-reads every real document in scraper/tests/doc-readers/manifest.json with the CURRENT
+# document reader and fails when any field scores worse than scraper/tests/doc-readers/baseline.json.
+# Read-only: it downloads public exchange/SEBI PDFs and writes nothing anywhere. A reader change that lowers a field
+# is blocked; a change that raises one must refresh baseline.json in the same PR (node run-doc-readers.mjs --update-baseline).
+# Slow (about 1 min per document, 3 at a time), so it runs only when a reader or the test set changes, plus on demand.
+on:
+  pull_request:
+    paths:
+      - 'scraper/scripts/*.py'
+      - 'scraper/tests/doc-readers/**'
+      - '.github/workflows/doc-reader-accuracy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doc-reader-accuracy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  accuracy:
+    name: Reader accuracy vs baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            scraper/scripts/requirements.txt
+            scraper/scripts/requirements-constraints.txt
+
+      - name: Install poppler (page text for answer checks)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+
+      - name: Install the reader's dependencies (same pins as the VPS, OCR included)
+        run: python -m pip install -r scraper/scripts/requirements.txt -c scraper/scripts/requirements-constraints.txt
+
+      - name: Cache the downloaded documents
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ipodhan-doc-testset/docs
+          key: doc-testset-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+
+      - name: Score the reader against the answers
+        env:
+          DOC_TESTSET_CACHE: ${{ runner.temp }}/ipodhan-doc-testset/docs
+          PYTHONDONTWRITEBYTECODE: '1'
+          EXTRACTOR_MAX_RSS_MB: '6000'
+        run: node scraper/tests/doc-readers/run-doc-readers.mjs --jobs 3 --check --out "$RUNNER_TEMP/doc-reader-report.json"
+
+      - name: Upload the per-document report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-reader-report
+          path: ${{ runner.temp }}/doc-reader-report.json
+          if-no-files-found: ignore

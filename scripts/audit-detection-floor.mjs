@@ -78,7 +78,7 @@ import {
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
-  summariseIssueSizeConsistency, summariseFreshOfsReconciliation,
+  summariseIssueSizeConsistency, summariseFreshOfsReconciliation, summariseTimelineDatesBlank,
   checkNoUnresolvedConflictOnLiveIpo, HIGH_VALUE_FIELDS, LIVE_STATUSES,
   checkIssueSizeSegmentFloor, checkIssueSizeSharesConsistency,
   checkIssueSizeSourceCapability,
@@ -105,6 +105,7 @@ import {
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
+import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
 import { checkFixMergedNotServed, checkDeployFailureOpen } from './lib/fix-served-checks.mjs';
 import { DEPLOY_STATUS_FILE } from './deploy-status.mjs';
 import { checkPriceBand } from './lib/substance-checks.mjs';
@@ -531,6 +532,23 @@ async function checkC_freshOfsReconciliation() {
   }
   record('c_fresh_ofs_reconciliation', 'fresh issue + OFS equals issue size within 0.5% (stored values only)', result.status,
     result.detail + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => `"${v.row.company_name}" - ${v.message}`).join('; ')}` : ''));
+}
+
+// ---- (c): timeline dates blank past their expected day. Reads only stored values. ------------------------
+async function checkC_timelineDatesBlank() {
+  const rows = await q(
+    `SELECT i.id, i.company_name AS "companyName", i.slug, i.close_date AS "closeDate",
+            d.basis_of_allotment_date AS "basisOfAllotmentDate", d.initiation_of_refunds_date AS "initiationOfRefundsDate",
+            d.credit_of_shares_date AS "creditOfSharesDate"
+       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE i.hidden_at IS NULL AND i.${REAL_IPO} AND i.status IN ('CLOSED', 'LISTED')`
+  );
+  const result = summariseTimelineDatesBlank(rows.map((r) => ({ ...r, closeDate: r.closeDate instanceof Date ? istDayIso(r.closeDate) : r.closeDate })), RUN_DATE);
+  for (const { row, message } of result.violations) {
+    notify('c_timeline_dates_blank', 'P2', row.id, `timeline date blank past due: ${row.companyName}`, message);
+  }
+  record('c_timeline_dates_blank', 'CLOSED/LISTED IPO has basis, refund and credit dates once close + 2/4/6 days has passed', result.status,
+    result.detail + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => `"${v.row.slug}" - ${v.message}`).join('; ')}` : ''));
 }
 
 // ---- (c, source capability): current issueSize provenance vs field-manifest -
@@ -4732,6 +4750,17 @@ async function checkP_planNotPrintedOverFailedRead() {
     `${rows.length} plan row(s)` + (rows.length ? `: ${lines.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
+// E-W10-orphan-admin-detect (PR 1909 warn W3): an ADMIN row filed for an admin override that has no
+// ADMIN_WINS decision pointing at it is a stale claim the ranking could still pick. Listed by IPO and link.
+async function checkO_orphanAdminOverrideRow() {
+  const id = 'o_orphan_admin_override_row';
+  const name = 'every ADMIN override source row has an ADMIN_WINS decision that points at it (W10, PR 1909)';
+  const { status, rows, lines, note } = await evaluateOrphanAdminOverrideRows((sql) => q(sql));
+  for (const r of rows) notify(id, 'P2', r.id, `ADMIN override row with no ADMIN_WINS decision: ${r.slug}`, r.link);
+  record('o_orphan_admin_override_row', name, status,
+    note ?? (`${rows.length} orphan ADMIN override row(s)` + (rows.length ? `: ${lines.slice(0, MAX_OFFENDERS).join('; ')}; repair: delete the row, or save the override again from /admin` : '')));
+}
+
 async function runCheck(fn, ids = []) {
   return runCheckAgainstIds(fn, ids, { record, results });
 }
@@ -4777,6 +4806,7 @@ async function main() {
   await runCheck(checkC, ['c_issue_size_floor', 'c_issue_size_consistency']);
   await runCheck(checkC_issueSizeSourceCapability, ['c_issue_size_noncapable_source']);
   await runCheck(checkC_freshOfsReconciliation, ['c_fresh_ofs_reconciliation']);
+  await runCheck(checkC_timelineDatesBlank, ['c_timeline_dates_blank']);
   await runCheck(checkUpcomingSourceDrift, ['c_upcoming_source_drift']);
   await runCheck(checkD, ['d_lot_band_window', 'd_corporate_action_shape']);
   await runCheck(checkD_statusClosedBeforeCloseDate, ['d_status_closed_before_close_date']);
@@ -4872,6 +4902,7 @@ async function main() {
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);
   await runCheck(checkH_marketHolidayShiftedCopy, ['h_market_holiday_shifted_copy']);
   await runCheck(checkP_planNotPrintedOverFailedRead, ['p_plan_not_printed_over_failed_read']);
+  await runCheck(checkO_orphanAdminOverrideRow, ['o_orphan_admin_override_row']);
   await runCheck(checkMarketHolidaysMatchNse, ['market_holidays_match_nse']);
 
   // item 35: the admin queue's open size, resolved to IPOs (signal-ownership.md R1), printed

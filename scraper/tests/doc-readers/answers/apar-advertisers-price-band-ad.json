@@ -1,0 +1,40 @@
+{
+  "docId": "apar-advertisers-price-band-ad",
+  "docType": "PRICE_BAND_AD",
+  "awaitingHumanSpotCheck": true,
+  "fields": {},
+  "leftOut": [
+    {
+      "field": "cin",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "face_value",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "lot_size",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "open_date",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "close_date",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    },
+    {
+      "field": "lead_managers",
+      "reason": "Pack contains only page 2, which is blank; no advertisement text is available"
+    }
+  ]
+}

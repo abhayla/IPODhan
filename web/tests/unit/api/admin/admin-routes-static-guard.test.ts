@@ -59,6 +59,8 @@ const EXPECTED_ADMIN_ROUTES = [
   'ipos/[id]/route.ts',
   'ipos/[id]/visibility/route.ts',
   'ipos/route.ts',
+  'overrides/route.ts',
+  'rank-rules/route.ts',
   'metrics/data-pipeline/route.ts',
   'notifications/test/route.ts',
   'protection/fields/[ipoId]/route.ts',
@@ -92,7 +94,7 @@ function writesWithoutIdentity(source: string): string[] {
   const re = /export\s+(?:async\s+function\s+(POST|PUT|PATCH|DELETE)\b|const\s+(POST|PUT|PATCH|DELETE)\s*=\s*([A-Za-z_$][\w$]*))/g;
   for (let m = re.exec(source); m; m = re.exec(source)) {
     if (m[1]) out.push(m[1]);
-    else if (m[3] !== 'withAdminAuth') out.push(m[2]);
+    else if (m[3] !== 'withAdminAuth' && m[3] !== 'withAdminSessionAuth') out.push(m[2]);
   }
   return out;
 }

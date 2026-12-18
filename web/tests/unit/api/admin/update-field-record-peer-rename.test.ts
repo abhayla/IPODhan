@@ -17,6 +17,8 @@ import { getPeerCompaniesKey } from '@/lib/cache/cache-keys';
 vi.mock('@/lib/middleware/admin-auth', () => ({
   withAdminAuth: (handler: any) => (request: any, ...args: any[]) =>
     handler(request, { adminId: 'admin-7', adminName: 'Asha', isAuthenticated: true }, ...args),
+  withAdminSessionAuth: (handler: any) => (request: any, ...args: any[]) =>
+    handler(request, { adminId: 'admin-7', adminName: 'Asha', isAuthenticated: true }, ...args),
 }));
 
 const del = vi.fn().mockResolvedValue(1);

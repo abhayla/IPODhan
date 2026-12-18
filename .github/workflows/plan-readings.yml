@@ -2,7 +2,7 @@ name: Plan readings (read-only)
 
 # READ-ONLY (SELECT inside BEGIN READ ONLY). Resolves the pull_plan_stuck_reclaim count and the ipos.sector fill rate
 # to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, STUCK_TOP_IPOS_NOT_GAP, TICK_SIZE_PLAN, SECTOR_PLAN,
-# SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES lines. Slot is chosen by input; the database name is asserted.
+# SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES, DOC_RANK1_* lines (E-fl-docread: the floor's doc_rank1_unanswered_with_offer_doc rows by state, cause, receipt class, field, IPO). Slot is chosen by input; the database name is asserted.
 on:
   workflow_dispatch:
     inputs:
@@ -55,6 +55,7 @@ jobs:
           pg.types.setTypeParser(1114, (v) => new Date(v.replace(' ', 'T') + 'Z'));
           const stuckWhere = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours')`;
           const stuckCore = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL`;
+          const camelField = `x.field_name = (SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o) FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))`;
           const queries = [
             ['STUCK_TOTALS', `SELECT count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '14 hours'))::int AS older_14h,
                 count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours'))::int AS older_19h,
@@ -92,6 +93,22 @@ jobs:
               FROM ipos i WHERE i.offering_type = 'IPO' AND (i.sector IS NULL OR i.sector = '') GROUP BY 1,2 ORDER BY ipos DESC`],
             ['SECTOR_PLAN_CAUSES', `SELECT p.state::text AS state, left(coalesce(p.cause, '-'), 90) AS cause, count(*)::int AS rows FROM ipo_field_plan p
               WHERE p.table_name = 'ipos' AND p.field_name = 'sector' AND p.state::text NOT IN ('SUPPLIED') GROUP BY 1,2 ORDER BY rows DESC LIMIT 15`],
+            ['DOC_RANK1_BASE', `SELECT count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos FROM ipo_field_plan p WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%'`],
+            ['DOC_RANK1_BY_STATE_CAUSE', `SELECT p.state::text AS state, left(regexp_replace(substring(p.cause from 'rank1:DOC:CHECK_FAILED:[^;]*'), '[0-9a-f]{8}-[0-9a-f-]{27}', '<id>', 'g'), 90) AS cause_head,
+                count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos
+              FROM ipo_field_plan p WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%' GROUP BY 1,2 ORDER BY rows DESC LIMIT 25`],
+            ['DOC_RANK1_BY_RECEIPT_CLASS', `WITH r AS (
+                SELECT p.id, p.ipo_id, p.state::text AS state, p.last_attempt_at,
+                  (SELECT count(*) FROM documents d WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND d.extracted_at IS NOT NULL AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS fam_docs,
+                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND ${camelField} AND x.value IS NOT NULL AND x.value <> '' AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_with_value,
+                  (SELECT count(*) FROM document_field_receipts x JOIN documents d ON d.id = x.document_id WHERE d.ipo_id = p.ipo_id AND d.extraction_status = 'COMPLETED' AND d.is_active IS NOT FALSE AND x.table_name = p.table_name AND x.row_key = p.row_key AND ${camelField} AND x.value IS NOT NULL AND x.value <> '' AND d.extracted_at > p.last_attempt_at AND d.type::text IN ('RHP','DRHP','PROSPECTUS','PRICE_BAND_AD')) AS receipts_newer_than_attempt
+                FROM ipo_field_plan p WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%')
+              SELECT state, CASE WHEN fam_docs = 0 THEN 'no_family_doc' WHEN receipts_newer_than_attempt > 0 THEN 'value_receipt_newer_than_attempt(LIVE_GAP_IF_NOT_REASKED)' WHEN receipts_with_value > 0 THEN 'value_receipt_older_than_attempt' ELSE 'no_value_receipt_for_row' END AS class,
+                count(*)::int AS rows, count(DISTINCT ipo_id)::int AS ipos FROM r GROUP BY 1,2 ORDER BY rows DESC`],
+            ['DOC_RANK1_TOP_FIELDS', `SELECT p.table_name || '.' || p.field_name AS field, count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos, max(p.attempts)::int AS max_attempts
+              FROM ipo_field_plan p WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%' GROUP BY 1 ORDER BY rows DESC LIMIT 25`],
+            ['DOC_RANK1_TOP_IPOS', `SELECT i.slug, i.status::text AS ipo_status, count(*)::int AS rows, max(p.last_attempt_at) AS newest_attempt
+              FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id WHERE p.rank1_source = 'DOC' AND p.cause LIKE '%rank1:DOC:CHECK_FAILED%' GROUP BY 1,2 ORDER BY rows DESC LIMIT 15`],
           ];
           const client = new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' });
           let rc = 0;

@@ -17,6 +17,35 @@ export function bankNameShapeViolation(role: string | null | undefined, name: st
   return null;
 }
 
+/**
+ * The write-path gate: the OD-228 shape rule above PLUS the symbol-free garble tests. Only the live write uses this; the
+ * repair keeps bankNameShapeViolation alone (OD-228 fixes its delete set and a deleted row's blank is permanent on prod).
+ */
+export function bankNameWriteViolation(role: string | null | undefined, name: string | null | undefined): string | null {
+  const shape = bankNameShapeViolation(role, name);
+  if (shape) return shape;
+  if (!role || !BANK_ROLES.has(role) || typeof name !== 'string') return null;
+  return garbledTextViolation(role, name);
+}
+
+// A31d: garbles that carry no odd symbol (write path and floor only, not the repair). Real sponsor / escrow / public-issue banks have no digit in their name and no
+// stray bracket, and the advertisement text next to the bank (price per unit, role labels) is not part of the name.
+// scripts/lib/detection-floor-checks.mjs (checkIntermediaryBankName) repeats these three tests; the parity test keeps them in step.
+const NEIGHBOUR_TEXT = /\b(per\s+(unit|share|equity)|price\s+band|face\s+value|sponsor\s+banks?|escrow|refund\s+bank|public\s+(issue|offer))\b/i;
+
+function garbledTextViolation(role: string, name: string): string | null {
+  if (/\p{N}/u.test(name)) return `${role} name holds a digit, so it is a misread or joined with other text`;
+  let depth = 0;
+  for (const ch of name) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) return `${role} name has an unbalanced bracket, so it was cut or joined mid-text`;
+  if (NEIGHBOUR_TEXT.test(name)) return `${role} name holds text from the advertisement beside the bank (a price or a role label)`;
+  return null;
+}
+
 export interface BankNameRow {
   id: string;
   ipoId: string;

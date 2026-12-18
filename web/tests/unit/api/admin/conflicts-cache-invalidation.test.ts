@@ -3,14 +3,19 @@
  * `protectField` — a plain dismiss/mark-resolved) never goes through `saveAdminFieldValue`, so
  * nothing else drops the admin queue cache (`admin:queue:setup` / `admin:queue:counts`,
  * CacheTTL.ADMIN_QUEUE = 2 min). The resolved conflict would otherwise still show in the queue for
- * up to that TTL. Drives all three conflict-resolution routes through the REAL withAdminAuth (the
- * machine Bearer token) with `ConflictResolutionService` mocked to a bare success, and asserts each
+ * up to that TTL. Drives all three conflict-resolution routes through the REAL withAdminAuth (a
+ * signed-in admin session; the machine token is refused with 403) with `ConflictResolutionService` mocked to a bare success, and asserts each
  * one drops the queue cache keys on success.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.setConfig({ testTimeout: 30_000 });
 import { NextRequest } from 'next/server';
 import { adminQueueCacheKeys } from '@/lib/cache/cache-keys';
+
+vi.mock('@/lib/admin-accounts/admin-session', async (orig) => ({
+  ...(await orig<object>()),
+  resolveAdminSessionToken: vi.fn(async () => ({ adminId: 'a1', adminName: 'Admin', isOwner: false })),
+}));
 
 const resolveConflict = vi.fn();
 const bulkResolve = vi.fn();
@@ -27,7 +32,7 @@ vi.mock('@/lib/admin/admin-write-audit', () => ({ auditAdminWrite: vi.fn().mockR
 function authed(method: string, path: string, body: unknown): NextRequest {
   return new NextRequest(`http://localhost${path}`, {
     method,
-    headers: { authorization: 'Bearer machine-secret-value', 'content-type': 'application/json' },
+    headers: { cookie: 'ipodhan_admin_session=x', origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

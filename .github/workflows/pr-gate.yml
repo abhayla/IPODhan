@@ -278,6 +278,10 @@ jobs:
         # this runs its self-test so a weakened selection rule turns red here.
         run: node --test scripts/tests/shifted-holiday-copies.test.mjs
 
+      - name: Orphan ADMIN override row self-tests (E-W10-orphan-admin-detect)
+        # o_orphan_admin_override_row reads scripts/lib/orphan-admin-override-rows.mjs; the test also keeps its link prefix equal to the shared helper's.
+        run: node --test scripts/tests/orphan-admin-override-rows.test.mjs
+
       - name: NSE holiday-calendar reader self-tests (F-220/F-221)
         # market_holidays_match_nse and repair-market-holidays-from-nse.ts share
         # scripts/lib/nse-holiday-calendar.mjs; a weakened answer-state or plan rule turns red here.
@@ -613,6 +617,7 @@ jobs:
             scripts/tests/floor-delta.test.mjs \
             scripts/tests/issue-size-consistency-coverage.test.mjs \
             scripts/tests/fresh-ofs-reconciliation.test.mjs \
+            scripts/tests/timeline-dates-blank.test.mjs \
             scripts/tests/merged-not-deployed.test.mjs \
             scripts/tests/pull-frozen-checks.test.mjs
 
@@ -1593,6 +1598,9 @@ jobs:
 
       - name: Run release pre-flight gate test (R0b)
         run: node --test scripts/deploy/tests/preflight-gate.test.mjs
+
+      - name: Run slot fingerprint test (E-wf-preflight-24h)
+        run: bash scripts/deploy/tests/slot-fingerprint.test.sh
 
       - name: Run replay-on-prod-structure guard test (R0b)
         run: bash scripts/deploy/tests/replay-on-prod-structure.test.sh

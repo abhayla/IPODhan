@@ -1,0 +1,73 @@
+{
+  "docId": "appl-containers-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U28129GJ2021PLC126531",
+      "page": 1,
+      "quote": "Corporate Identity Number: U28129GJ2021PLC126531"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹ 10."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Offer for Sale Fresh issue of up to 12,50,000 Offer for Sale of up to 25,60,000 Equity Up to 38,10,000"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "For the purposes of the Offer, [●] is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 2,
+      "quote": "wherein not more than 50% of the Offer shall be allocated on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 2,
+      "quote": "Further, not less than 15% of the"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 2,
+      "quote": "and not less than 35% of the Offer shall be available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "THE OFFER COMPRISES OF A FRESH ISSUE OF UP TO 12,50,000 EQUITY SHARES AGGREGATING UP TO ₹ [•] LAKHS"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "OFFER FOR SALE OF UP TO 25,60,000 EQUITY SHARES (“OFFERED SHARES”) AGGREGATING UP TO ₹ [•] LAKHS"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across layout lines and columns (pages 1 and 2); no single verbatim quote containing both names could be reproduced with the original spacing"
+    }
+  ]
+}

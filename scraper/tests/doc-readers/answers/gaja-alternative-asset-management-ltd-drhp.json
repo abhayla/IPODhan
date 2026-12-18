@@ -1,0 +1,63 @@
+{
+  "docId": "gaja-alternative-asset-management-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U67190DL1999PLC099260",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U67190DL1999PLC099260"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 88,
+      "quote": "Offer of Equity Shares of face value ₹5 each(1)"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Offer Up to [●] Equity Up to [●] Equity Up to [●]"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "For the purposes of the Offer, [●] is the"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across layout lines on page 2; no single verbatim quote containing all names could be reproduced"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "pack shows only the placeholder 'Not more than [●] Equity Shares' with no percentage of the net offer printed"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "pack shows only the placeholder 'Not less than [●] Equity Shares' with no percentage printed"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "pack shows only the placeholder 'Not less than [●] Equity Shares' with no percentage printed"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

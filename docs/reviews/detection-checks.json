@@ -86,6 +86,16 @@
       "auditScript": "web/tests/e2e/production-verification.spec.ts"
     },
     {
+      "id": "c_timeline_dates_blank",
+      "findingClass": "CLOSED or LISTED IPO whose ipo_details basis, refund or credit date is still blank after its due day - the timeline reader or writer is dropping the date (PR 1910: the reader matched only the old Chittorgarh layout and returned blank on every current page, unflagged)",
+      "round7Findings": [],
+      "failThreshold": "any non-hidden IPO with status CLOSED/LISTED and close_date within 400 days where basis_of_allotment_date is blank after close+2d, initiation_of_refunds_date after close+4d, or credit_of_shares_date after close+6d (today read as the IST day)",
+      "severity": "P2",
+      "unverifiableWhen": "no row has a close date inside the 400-day window; unchecked rows are listed by reason with slugs",
+      "note": "E-W9-allotment-reader-detect, 17 Dec 2026. Reads only stored values, so it is independent of the reader it guards. Companion live-path change: readTimelineDateTexts now logs a warning (title + markup) when a <time> holds nested markup it cannot read, instead of a silent blank. Consumer: nightly detection floor, diffed by the floor-delta job (signal-ownership R3). Due offsets are the schema's own timeline rule (packages/shared/src/db/schema.ts, ipo_details).",
+      "owner": "Status and dates lane; consumer: nightly detection floor"
+    },
+    {
       "id": "c_upcoming_source_drift",
       "findingClass": "a live (UPCOMING/OPEN) IPO's stored ipos.issue_size has drifted from the issuer's current figure because the pipeline never re-checked an already-populated row after the issuer revised the size (#349, Karamtara: 1,750 Cr stored vs 875 Cr on the issuer's page, stale 4+ days)",
       "round7Findings": [],
@@ -251,7 +261,7 @@
       "id": "d_intermediary_bank_names",
       "findingClass": "a price band advertisement reader joins several bank roles into one ipo_intermediaries name (A31, prod 8 rows on 6 IPOs)",
       "round7Findings": [],
-      "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -, or (A31c) a name holding none of bank, limited, ltd, co-operative (possible half of a split name) or holding \" and \" between two texts that each end in bank, banking, limited or ltd (two banks merged). The A31b repair deletes only the colon and character cases",
+      "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -, or (A31c) a name holding none of bank, limited, ltd, co-operative (possible half of a split name) or holding \" and \" between two texts that each end in bank, banking, limited or ltd (two banks merged), or (A31d) a name holding any digit, an unbalanced bracket, or advertisement text (per unit/share/equity, price band, face value, sponsor/escrow/refund/public issue labels); the live write refuses the A31d names too. The A31b repair deletes only the colon and character cases",
       "severity": "P3",
       "unverifiableWhen": "never - always runs against ipo_intermediaries"
     },
@@ -1073,6 +1083,16 @@
       "why": "Replaces ratios_extraction_yield (retired here — see its entry), which counted RATIOS_BASIS_ISSUE_PRICE documents extracted-with-no-ratio on a type that has no extractor at all, so it reported UNVERIFIABLE/P1 every night for a population that could never move. On 2026-09-15 that read as '38 stuck documents' and cost an hour. This check states the honest fact once, in words that cannot be misread: N documents of never-extracted types (named per type) sit PENDING by design; this is not a queue."
     },
     {
+      "id": "o_orphan_admin_override_row",
+      "findingClass": "An ADMIN source row filed for an admin override (link admin://admin-override-<table>-<column>) that no ipo_field_overrides ADMIN_WINS decision points at. The ranking can still pick such a row, so a value the admin retired (switch to a source order, removed override) could reach readers (PR 1909 warn W3, class admin-write-path-skips-part-of-the-write-contract).",
+      "round7Findings": [],
+      "failThreshold": "FAIL when any ipo_source_rows row with source_type ADMIN and link starting admin://admin-override- has no ipo_field_overrides row with the same ipo_id, decision ADMIN_WINS, admin_source_row_id equal to the row id, and table_name and field_name that rebuild the row's link. Listed by IPO slug and link, never a bare count (signal-ownership.md R1). Nightly consumer: the detection-floor run and its P2 notifier.",
+      "severity": "P2",
+      "unverifiableWhen": "Never: both tables are read directly. A slot where ipo_source_rows is not migrated passes with a note, since no such row can exist.",
+      "note": "o_orphan_admin_override_row: implemented in scripts/audit-detection-floor.mjs (checkO_orphanAdminOverrideRow via scripts/lib/orphan-admin-override-rows.mjs); self-test scripts/tests/orphan-admin-override-rows.test.mjs (run in pr-gate). Link format has one home in packages/shared/src/write-path/admin-claim.ts; the test fails if the two prefixes drift. Staging count owed after the next staging deploy. Covers only override rows; ADMIN rows filed by repair tools are not judged here.",
+      "owner": "E-W10-orphan-admin-detect"
+    },
+    {
       "id": "ocr_amount_magnitude",
       "findingClass": "An OCR amount off by a power of ten against a text or exchange value for the same IPO field.",
       "round7Findings": [],
@@ -1569,7 +1589,8 @@
     "Retired 2026-09-21: OD-65 (owner, 2026-09-21) withdrew the re-read loop this check measures: \"everything should be done on day one itself, and it should not be repeated for the same IPO... one IPO, one round of document read.\" The loop was never built (zero `reread` hits in scraper/src), and it is now explicitly not wanted, so this check measures a population that can never become non-empty — the same shape ratios_extraction_yield was retired for on 2026-09-16. It was also mis-sized from the start: the loop was scoped from \"578 leadManagers conflicts\" and the real count, after removing same-source rows, null-on-one-side rows and byte-identical values, is 1 on staging and 2 on prod. Its §3.2 premise additionally contradicts OD-32, which deletes the PDF bytes the check's receipt requires (#853).",
     "Retired 2026-09-21: OD-65 (owner, 2026-09-21) withdrew the re-read loop this check measures: \"everything should be done on day one itself, and it should not be repeated for the same IPO... one IPO, one round of document read.\" The loop was never built (zero `reread` hits in scraper/src), and it is now explicitly not wanted, so this check measures a population that can never become non-empty — the same shape ratios_extraction_yield was retired for on 2026-09-16. It was also mis-sized from the start: the loop was scoped from \"578 leadManagers conflicts\" and the real count, after removing same-source rows, null-on-one-side rows and byte-identical values, is 1 on staging and 2 on prod. Its §3.2 premise additionally contradicts OD-32, which deletes the PDF bytes the check's receipt requires (#853).",
     "IMPLEMENTED OUTSIDE THE FLOOR SCRIPT: scripts/ops/scheduled-staleness.mjs run by .github/workflows/scheduled-staleness.yml every 3 h, after each reference-diff-guard run and by hand; red run = stale (no completed run in the limit). Only runs on branch main count (a success on a claude/ branch is not fresh). Consumer: the morning red-team reads the latest run (signal-ownership R3); red-team brief item 14. No record() call in the floor script, so it stays in notCoveredByThisManifest.",
-    "Implemented as record('self_canonical: <route> ...') in scripts/audit-prod.mjs with the predicate in scripts/lib/self-canonical.mjs (self-tested by scripts/tests/self-canonical.test.mjs, wired in pr-gate.yml). HTTP-only, not in scripts/audit-detection-floor.mjs."
+    "Implemented as record('self_canonical: <route> ...') in scripts/audit-prod.mjs with the predicate in scripts/lib/self-canonical.mjs (self-tested by scripts/tests/self-canonical.test.mjs, wired in pr-gate.yml). HTTP-only, not in scripts/audit-detection-floor.mjs.",
+    "Run-time check inside the scraper, not a row in scripts/audit-detection-floor.mjs (no record('shadow_rank_rules_unavailable') call), so it stays in notCoveredByThisManifest. Consumer (signal-ownership R3): the owner Notifier alert, read the same day. Tests: scraper/tests/unit/services/shadow-run-finish.test.ts."
   ],
   "exitCodes": {
     "0": "every check PASSed",

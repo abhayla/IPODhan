@@ -1,0 +1,69 @@
+{
+  "docId": "fusion-cx-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U72900WB2004PLC097921",
+      "page": 1,
+      "quote": "Corporate Identity Number: U72900WB2004PLC097921"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 3,
+      "quote": "THE FACE VALUE OF THE EQUITY SHARES IS ₹ 1 EACH AND THE OFFER PRICE IS [●] TIMES THE FACE VALUE"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "ISSUE OF UPTO [●] EQUITY SHARES BY OUR COMPANY AGGREGATING UPTO ₹ 6,000.00 MILLION"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "For the purposes of the Offer, [●] is the Designated Stock"
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 75,
+      "page": 3,
+      "quote": "not less than 75% of the Offer shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "Further, not more than 15% of the Offer shall be available for allocation on a proportionate basis to Non-Institutional"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "and not more than 10% of the Offer shall be"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across layout lines and columns (pages 2 and 3); no single verbatim quote containing all three names could be reproduced with the original spacing"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

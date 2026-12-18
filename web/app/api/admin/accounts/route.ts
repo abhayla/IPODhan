@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { logger } from '@/lib/logger';
-import { requireOwner, withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { requireOwner, withAdminAuth, type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { AdminAccountRepository } from '@/lib/admin-accounts/admin-account-repository';
 import { validateAccountInput, validatePassword } from '@/lib/admin-accounts/admin-account-validation';
 
@@ -17,7 +17,7 @@ export const GET = withAdminAuth(async (_request: NextRequest, admin: AdminAuthC
   return NextResponse.json({ success: true, data: accounts });
 });
 
-export const POST = withAdminAuth(async (request: NextRequest, admin: AdminAuthContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, admin: AdminAuthContext) => {
   const forbidden = requireOwner(admin);
   if (forbidden) return forbidden;
 

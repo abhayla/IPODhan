@@ -1,0 +1,112 @@
+{
+  "docId": "atharva-poly-plast-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U25209PN2014PLC150099",
+      "page": 1,
+      "quote": "Corporate Identity Number: U25209PN2014PLC150099"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is Rs. 10/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES A FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "HORIZON MANAGEMENT PRIVATE LIMITED"
+      ],
+      "page": 1,
+      "quote": "HORIZON MANAGEMENT PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "the Designated Stock Exchange will be the BSE Limited"
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 2,
+      "quote": "wherein not more than 50% of the Net Issue shall be allocated on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 2,
+      "quote": "not less than 15% of the Net Issue shall be available for allocation on a proportionate basis to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 2,
+      "quote": "not less than 35% of the Net Issue shall be available for allocation to Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "aggregating up to Rs. [●] Lakhs"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THE ENTIRE"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AT AN ISSUE PRICE OF RS. [●] PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AT AN ISSUE PRICE OF RS. [●] PER EQUITY SHARE"
+    },
+    "lot_size": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY IN CONSULTATION WITH THE BRLM"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-06-30",
+      "page": 3,
+      "quote": "BID/ISSUE OPENS ON**: JUNE 30, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-07-02",
+      "page": 3,
+      "quote": "BID/ISSUE CLOSES ON**: JULY 02, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/Issue Closing Day."
+    }
+  },
+  "leftOut": []
+}

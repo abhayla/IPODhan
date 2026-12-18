@@ -1,0 +1,76 @@
+{
+  "docId": "mehta-hitech-industries-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U72200GJ2000PLC038163",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U72200GJ2000PLC038163"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹10."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Not applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Beeline Capital Advisors Private Limited"
+      ],
+      "page": 4,
+      "quote": "Beeline Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "the Designated Stock Exchange shall be [●]."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Net Issue shall be available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 4,
+      "quote": "not less than 15% of the Net Issue shall be available for allocation on a"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 4,
+      "quote": "not less than 35% of the Net Issue shall be available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 3,
+      "quote": "AGGREGATING UP TO ₹ [●] MILLION (THE “ISSUE”)."
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not Applicable"
+    }
+  },
+  "leftOut": []
+}

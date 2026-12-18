@@ -1,0 +1,11 @@
+{
+  "id": "o_orphan_admin_override_row",
+  "findingClass": "An ADMIN source row filed for an admin override (link admin://admin-override-<table>-<column>) that no ipo_field_overrides ADMIN_WINS decision points at. The ranking can still pick such a row, so a value the admin retired (switch to a source order, removed override) could reach readers (PR 1909 warn W3, class admin-write-path-skips-part-of-the-write-contract).",
+  "round7Findings": [],
+  "failThreshold": "FAIL when any ipo_source_rows row with source_type ADMIN and link starting admin://admin-override- has no ipo_field_overrides row with the same ipo_id, decision ADMIN_WINS, admin_source_row_id equal to the row id, and table_name and field_name that rebuild the row's link. Listed by IPO slug and link, never a bare count (signal-ownership.md R1). Nightly consumer: the detection-floor run and its P2 notifier.",
+  "severity": "P2",
+  "unverifiableWhen": "Never: both tables are read directly. A slot where ipo_source_rows is not migrated passes with a note, since no such row can exist.",
+  "note": "o_orphan_admin_override_row: implemented in scripts/audit-detection-floor.mjs (checkO_orphanAdminOverrideRow via scripts/lib/orphan-admin-override-rows.mjs); self-test scripts/tests/orphan-admin-override-rows.test.mjs (run in pr-gate). Link format has one home in packages/shared/src/write-path/admin-claim.ts; the test fails if the two prefixes drift. Staging count owed after the next staging deploy. Covers only override rows; ADMIN rows filed by repair tools are not judged here.",
+  "owner": "E-W10-orphan-admin-detect",
+  "section": "checks"
+}

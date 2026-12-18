@@ -1,0 +1,121 @@
+{
+  "docId": "paras-healthcare-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U85110HR1987PLC035823",
+      "page": 3,
+      "quote": "Corporate Identity Number: U85110HR1987PLC035823"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 3,
+      "quote": "The face value of the Equity Shares is ₹ 1 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AND AN OFFER FOR SALE OF 13,708,513 EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "JM Financial Limited",
+        "BofA Securities India Limited",
+        "Nuvama Wealth Management Limited"
+      ],
+      "page": 3,
+      "quote": "JM Financial Limited BofA Securities India Limited Nuvama Wealth Management Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 2,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange is NSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 75,
+      "page": 3,
+      "quote": "at least 75% of the Offer was made available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not more than 15% of the Offer was made available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "not more than 10% of the Offer was made available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 5000,
+        "printed": "5,000.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "7,215,007 EQUITY SHARES* OF FACE VALUE OF ₹ 1 EACH AGGREGATING TO ₹ 5,000.00 MILLION* BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 9500,
+        "printed": "9,500.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 9,500.00 MILLION*, COMPRISING 4,329,004 EQUITY SHARES*"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 693,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹ 693 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 693,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹ 693 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-21",
+      "page": 3,
+      "quote": "WEDNESDAY, OCTOBER 21, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-10-23",
+      "page": 3,
+      "quote": "FRIDAY, OCTOBER 23, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date was at 5:00 p.m. on the Bid/ Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: the minimum bid lot is on the Offer Structure page (535), which is not supplied."
+    }
+  ]
+}

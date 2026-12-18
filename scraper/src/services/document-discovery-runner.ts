@@ -1479,7 +1479,8 @@ export class DocumentDiscoveryRunner {
     ipo: DiscoveryIpo,
     docType: DocumentType,
     attempts: FetchAttempt[],
-    seenBySha: Map<string, { documentId: string; docType: DocumentType }>
+    seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
+    viaVerifier = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict || isVerifyFailure(verdict)) return null;
@@ -1534,6 +1535,7 @@ export class DocumentDiscoveryRunner {
       ipo,
       coverText: cover.usable ? (cover.text ?? '') : '',
       filingDate: candidate.filingDate ?? null,
+      viaVerifier,
     });
     if (identity.verdict === 'refused') {
       attempts.push({
@@ -2170,7 +2172,8 @@ export class DocumentDiscoveryRunner {
         ipo,
         docType,
         attempts,
-        seenBySha
+        seenBySha,
+        true
       );
       if (stored) {
         rungs.push('VERIFIER:found_via_corrected_link');

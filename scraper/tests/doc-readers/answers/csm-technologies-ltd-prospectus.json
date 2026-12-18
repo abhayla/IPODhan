@@ -1,0 +1,111 @@
+{
+  "docId": "csm-technologies-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U62090OR1998PLC005380",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U62090OR1998PLC005380"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 3,
+      "quote": "THE FACE VALUE OF THE EQUITY SHARES IS ₹ 10 EACH"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Not Applicable      1,29,01,000*"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Keynote Financial Services Limited"
+      ],
+      "page": 2,
+      "quote": "Keynote Financial Services Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purposes of the Issue, BSE is the Designated Stock Exchange."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "wherein not more than 50% of the Net Issue was allocated on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Net Issue was available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Net Issue was available for allocation to Retail Individual Bidders"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not Applicable      1,29,01,000*"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 113,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹ 113 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 113,
+      "page": 11,
+      "quote": "The higher end of the price band being ₹ 113.00 per Equity Share"
+    },
+    "lot_size": {
+      "status": "STATED",
+      "value": 132,
+      "page": 11,
+      "quote": "132 Equity Shares and in multiples of 132 Equity Shares thereafter."
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-06-24",
+      "page": 11,
+      "quote": "being Wednesday, June 24, 2026."
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-06-29",
+      "page": 11,
+      "quote": "being Monday, June 29, 2026."
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date was at 5:00 pm on the Bid/Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

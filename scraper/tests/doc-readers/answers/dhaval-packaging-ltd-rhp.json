@@ -1,0 +1,99 @@
+{
+  "docId": "dhaval-packaging-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U22203GJ2015PLC084963",
+      "page": 1,
+      "quote": "Corporate Identity Numbers: U22203GJ2015PLC084963"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 2,
+      "quote": "INITIAL PUBLIC OFFER OF UPTO 37,48,800 EQUITY SHARES OF FACE VALUE OF \u20b9 10/- EACH"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 2,
+      "quote": "This Issue is being made through the Book Building Process, in terms of Rule 19(2)(b) of the Securities Contracts (Regulation) Rules, 1957, as amended (\u201cSCRR\u201d)"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "RAREVER FINANCIAL ADVISORS PRIVATE LIMITED"
+      ],
+      "page": 3,
+      "quote": "RAREVER FINANCIAL ADVISORS PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "be the BSE Limited (BSE)."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-07-30",
+      "page": 1,
+      "quote": "Bid/Issue Opens On: July 30, 2026*"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-03",
+      "page": 1,
+      "quote": "Bid/Issue Closes On**: August 03, 2026^"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "UPI mandate end time and date shall be at 5.00 p.m. on the Bid Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME issue under Regulation 229/253 (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME issue under Regulation 229/253 (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME issue under Regulation 229/253 (BSE SME), not a mainboard book-built offer; percentages are out of scope"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "price band not fixed in this RHP; the floor and cap are shown only as placeholders in the cover text and to be advertised later"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "price band not fixed in this RHP; no cap printed"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot not printed in the pack as a number; the price band and minimum lot are to be advertised later"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

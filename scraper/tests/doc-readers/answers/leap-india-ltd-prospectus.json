@@ -1,0 +1,113 @@
+{
+  "docId": "leap-india-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74900MH2013PLC245166",
+      "page": 3,
+      "quote": "Corporate Identification Number: U74900MH2013PLC245166"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 3,
+      "quote": "EQUITY SHARES OF FACE VALUE OF ₹1 EACH"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "AN OFFER FOR SALE OF 125,786,162^ EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 3,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange is NSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Net Offer was allocated on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "Further, not less than 15% of the"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "and not less than 35% of the Net Offer was available for"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 4800,
+        "printed": "4,800.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "TO ₹4,800.00 MILLION BY OUR COMPANY"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 20000,
+        "printed": "20,000.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹20,000.00 MILLION"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 159,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹159 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 159,
+      "page": 3,
+      "quote": "AT A PRICE OF ₹159 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-08-07",
+      "page": 3,
+      "quote": "FRIDAY, AUGUST 7, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-11",
+      "page": 3,
+      "quote": "TUESDAY, AUGUST 11, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "IIFL name wraps across table lines; no single verbatim quote holds all four names"
+    },
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: bid lot is not printed on the pages in the pack"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "page not in pack: UPI cut-off time is not printed on the pages in the pack"
+    }
+  ]
+}

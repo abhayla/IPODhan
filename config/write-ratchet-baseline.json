@@ -1,7 +1,7 @@
 {
-  "_comment": "Write-ratchet baseline (T-316/R0). Shrink-only allowlist of files that write to `ipos` directly or via a runtime-resolved table name. Regenerate with `node scripts/check-write-ratchet.mjs --update` only when REMOVING an entry (a file was fixed to route through the shared write path). NEVER add a new entry to grandfather a new violation — route the new write through the shared path instead. See docs/architecture/write-path-hardening.md.",
+  "_comment": "Write-ratchet baseline (T-316/R0). Shrink-only allowlist of files that write to `ipos` or `ipo_details` directly (ipo_details added by W7, 17 Dec 2026: 4 files grandfathered; raw SQL on ipo_details added by E-W7-followup, 18 Dec 2026: 3 files grandfathered) or via a runtime-resolved table name. Regenerate with `node scripts/check-write-ratchet.mjs --update` only when REMOVING an entry (a file was fixed to route through the shared write path). NEVER add a new entry to grandfather a new violation — route the new write through the shared path instead. See docs/architecture/write-path-hardening.md.",
   "generated_by": "scripts/check-write-ratchet.mjs --update",
-  "count": 37,
+  "count": 42,
   "files": [
     {
       "file": "packages/shared/src/admin/field-protection-checker.ts",
@@ -82,6 +82,12 @@
       ]
     },
     {
+      "file": "scraper/scripts/repair-fresh-ofs-unverified.ts",
+      "patterns": [
+        "raw_sql"
+      ]
+    },
+    {
       "file": "scraper/scripts/repair-registrar-id-t278f.ts",
       "patterns": [
         "drizzle"
@@ -100,6 +106,12 @@
       ]
     },
     {
+      "file": "scraper/src/services/chittorgarh-issuer-contact-fill.ts",
+      "patterns": [
+        "drizzle"
+      ]
+    },
+    {
       "file": "scraper/src/services/data-consolidation-orchestrator.ts",
       "patterns": [
         "repository"
@@ -111,6 +123,12 @@
         "drizzle",
         "raw_sql",
         "repository"
+      ]
+    },
+    {
+      "file": "scraper/src/services/filing-persist-deps.ts",
+      "patterns": [
+        "drizzle"
       ]
     },
     {
@@ -156,6 +174,12 @@
       ]
     },
     {
+      "file": "web/lib/repositories/ipo-details-repository.ts",
+      "patterns": [
+        "drizzle"
+      ]
+    },
+    {
       "file": "web/lib/repositories/ipo-repository.ts",
       "patterns": [
         "drizzle"
@@ -192,6 +216,18 @@
       ]
     },
     {
+      "file": "web/scripts/fix-timeline-dates.ts",
+      "patterns": [
+        "drizzle"
+      ]
+    },
+    {
+      "file": "web/scripts/insert-test-nse-data.ts",
+      "patterns": [
+        "raw_sql"
+      ]
+    },
+    {
       "file": "web/scripts/link-ipos-to-registrars.ts",
       "patterns": [
         "drizzle"
@@ -217,12 +253,6 @@
     },
     {
       "file": "web/scripts/update-past-close-date-status.ts",
-      "patterns": [
-        "drizzle"
-      ]
-    },
-    {
-      "file": "web/scripts/update-priority-lot-sizes.ts",
       "patterns": [
         "drizzle"
       ]

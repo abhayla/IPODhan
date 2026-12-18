@@ -1,5 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
+import { shadowGate, winnerCompareFromRow } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
@@ -1494,6 +1495,8 @@ export interface UpsertIpoOptions {
     tx: unknown,
     before: { segment: string | null; listingExchanges: string[] | null; offeringType: string | null }
   ) => Promise<void>;
+  /** W6c: an outer door (the filing persister) already counts this write's winner compare; do not count it again here. */
+  skipWinnerCompare?: boolean;
 }
 
 /**
@@ -1535,14 +1538,14 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx'] }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
   inTx?: UpsertIpoOptions['inIposWriteTx']
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, inTx ? { inTx } : undefined)).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');
@@ -1747,6 +1750,9 @@ export async function upsertIPO(
   /** #1233 round 2: see `UpsertIpoOptions`. Omitted = unchanged behaviour. */
   options?: UpsertIpoOptions
 ): Promise<string> {
+  // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
+    winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));

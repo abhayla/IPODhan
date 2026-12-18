@@ -1,0 +1,11 @@
+{
+  "id": "shadow_rank_rules_unavailable",
+  "findingClass": "A scraper run in which the write-path winner shadow compare was skipped as RANK_RULES_UNAVAILABLE (the rank table could not be loaded, or a door passed no loader), so that run's shadow counts are short and must not feed the W12 enforce go/no-go.",
+  "round7Findings": [],
+  "failThreshold": "Any compare skipped with RANK_RULES_UNAVAILABLE in one run. At the end of every scraper run finishShadowRun (scraper/src/services/shadow-run-finish.ts) first waits for pending compares (bounded 3 s), then logs an error line with code RANK_RULES_UNAVAILABLE and the skipped count, and sends a P2 owner alert (Notifier, dedupeKey rank-rules-unavailable). The count is by door and source in the '[write-gate winner shadow]' summary lines, never a bare number (signal-ownership R1).",
+  "severity": "P2",
+  "unverifiableWhen": "The Notifier is not configured on the slot (NOTIFIER_URL/NOTIFIER_KEY unset): the error log line is still written, but no alert reaches the owner.",
+  "note": "Run-time check inside the scraper, not a row in scripts/audit-detection-floor.mjs (no record('shadow_rank_rules_unavailable') call), so it stays in notCoveredByThisManifest. Consumer (signal-ownership R3): the owner Notifier alert, read the same day. Tests: scraper/tests/unit/services/shadow-run-finish.test.ts.",
+  "owner": "write path W6 (row E-W6-winner-engine)",
+  "section": "notCoveredByThisManifest"
+}

@@ -19,6 +19,27 @@ interface ApiResponse<T = any> {
 
 
 /**
+ * Readable message for a failed admin call. The server sends `error` either as a string or as
+ * `{ code, message, requestId }`; the request id is kept so a failure can be traced in the logs.
+ */
+export function adminErrorMessage(data: unknown, status: number): string {
+  const body = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const err = body.error;
+  let text: string | undefined;
+  let requestId: string | undefined;
+  if (typeof err === 'string') text = err;
+  else if (err && typeof err === 'object') {
+    const e = err as Record<string, unknown>;
+    if (typeof e.message === 'string') text = e.message;
+    else if (typeof e.code === 'string') text = e.code;
+    if (typeof e.requestId === 'string') requestId = e.requestId;
+  }
+  if (!text && typeof body.message === 'string') text = body.message;
+  const base = text || `Request failed with status ${status}`;
+  return requestId ? `${base} (request ${requestId})` : base;
+}
+
+/**
  * Make an authenticated API call to admin endpoints
  *
  * @param url - API endpoint URL (e.g., '/api/admin/protection/ipo/123')
@@ -45,8 +66,7 @@ export async function adminApiCall<T = any>(
     const data = await response.json();
 
     if (!response.ok) {
-      // Throw error with server message if available
-      throw new Error(data.error || data.message || `Request failed with status ${response.status}`);
+      throw new Error(adminErrorMessage(data, response.status));
     }
 
     return data;

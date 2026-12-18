@@ -1,0 +1,109 @@
+{
+  "docId": "oneindig-technologies-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74999HR2016PLC066271",
+      "page": 1,
+      "quote": "Corporate Identification Number: U74999HR2016PLC066271"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is \u20b9 10/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Building Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "SHARE INDIA CAPITAL SERVICES PRIVATE LIMITED"
+      ],
+      "page": 1,
+      "quote": "SHARE INDIA CAPITAL SERVICES PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "the Designated Stock Exchange will be BSE Limited (\u201cBSE\u201d)."
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 2,
+      "quote": "Further, not less than 15% of the Net Issue shall be available for allocation on a proportionate basis to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 2,
+      "quote": "not less than 35% of the Net Issue shall be available for allocation to Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "\u20b9 [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY IN CONSULTATION WITH THE BRLM"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY IN CONSULTATION WITH THE BRLM"
+    },
+    "lot_size": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "THE PRICE BAND AND THE MINIMUM BID LOT WILL BE DECIDED BY OUR COMPANY IN CONSULTATION WITH THE BRLM"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-07-30",
+      "page": 1,
+      "quote": "ISSUE OPENS ON: Thursday 30 July, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-03",
+      "page": 1,
+      "quote": "ISSUE CLOSES ON**: Monday, 03 August, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "The UPI mandate and time and date shall be at 5:00 p.m. on Bid/Issue Closing day."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "The QIB figure is inside unclosed square brackets in the printed text ([not more than 50 % of the Net Issue) ...), so it is not confirmed as final"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

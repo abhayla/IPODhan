@@ -20,7 +20,7 @@ import { getIPOBySlugKey, getIPOByIdKey, getIPODetailKey } from '@/lib/cache/cac
 import { invalidateIPOCaches } from '@/lib/cache/ipo-cache-invalidation';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { logger } from '@/lib/logger';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { saveAdminFieldValues, adminFieldsSaveResponse } from '@/lib/admin/admin-field-save';
 
 /**
@@ -180,7 +180,7 @@ export async function GET(
 /**
  * PATCH /api/admin/ipos/[id] - Update existing IPO
  */
-export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext, context: { params: Promise<{ id: string }> }) => {
+export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext, context: { params: Promise<{ id: string }> }) => {
 
 
   const requestId = generateRequestId();

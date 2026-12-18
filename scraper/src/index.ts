@@ -19,7 +19,7 @@ import {
   REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
-import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
+import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
@@ -144,6 +144,29 @@ import { loadFieldManifest, DEFAULT_MANIFEST_PATH } from './config/field-manifes
 import { loadSwitchover, DEFAULT_SWITCHOVER_PATH } from './config/switchover.js';
 import { readFileSync as readManifestFileSync, realpathSync } from 'fs';
 import { loadValidationRules } from './config/validation-rules-loader.js';
+import { flushShadowCounters } from '@ipodhan/shared/write-path';
+import { finishShadowRun } from './services/shadow-run-finish.js';
+
+// W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
+// counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
+process.on('exit', () => flushShadowCounters());
+
+/** Exit sequence shared by the one-shot jobs: alerts out, bounded wait for shadow compares, then their alert out. Never throws. */
+async function finishRun(): Promise<void> {
+  await flushOwnerNotify();
+  await finishShadowRun();
+  await flushOwnerNotify();
+}
+// A SIGTERM/SIGINT that reaches a process with no handler kills it without an 'exit' event, so flush on the
+// signal too, then hand the signal back to Node's default when nothing else is listening.
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  const flushOnSignal = (): void => {
+    flushShadowCounters();
+    process.removeListener(signal, flushOnSignal);
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  process.on(signal, flushOnSignal);
+}
 
 /** Days of scraper_logs history to retain. */
 const SCRAPER_LOG_RETENTION_DAYS = 30;
@@ -1185,11 +1208,12 @@ async function runDueStepCycle(
   // (c2) OD-187: closed-row reconcile against Chittorgarh's list, every status, at most once/day.
   // Before (d) on purpose: the page link it writes is the identity the fills in (d) match on.
   if (FEATURE_FLAGS.ENABLE_CLOSED_ROW_RECONCILE) {
+    let reconcileAttempt: Awaited<ReturnType<typeof reserveDailyAttempt>>;
     const reconcileDue = await isCatchUpCadenceDue(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
     if (!reconcileDue) {
       logger.info({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE' }, 'Due-step cycle: closed-row reconcile not due yet (< 24h since last run), skipped');
-    } else if (!(await reserveDailyAttempt(redis, CLOSED_ROW_RECONCILE_JOB, istDayIso(now), CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY)).allowed) {
-      logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY }, 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
+    } else if (!(reconcileAttempt = await reserveDailyAttempt(redis, CLOSED_ROW_RECONCILE_JOB, istDayIso(now), CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS)).allowed) {
+      logger.warn({ step: 'aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', maxAttempts: CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, minGapSeconds: CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, reason: reconcileAttempt.reason }, reconcileAttempt.reason === 'gap' ? 'Due-step cycle: closed-row reconcile tried less than the minimum gap ago, skipped until the gap passes' : 'Due-step cycle: closed-row reconcile already failed or ran the most times allowed today, skipped until tomorrow');
     } else {
       const reconcileOk = await runCycleStep('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE', () =>
         runClosedRowReconcile({ db, redis, fetchReport: () => fetchReport82({ requireAllYears: true, lookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }), minReportRows: REPORT82_MIN_ROWS, recorrectListed: FEATURE_FLAGS.ENABLE_LISTED_RECORRECT, fillLotSize: FEATURE_FLAGS.ENABLE_DETAIL_LOT_FILL, fetchDetailHtml: fetchChittorgarhDetailHtml, fetchBseDetail: fetchBSEDetail,
@@ -1634,7 +1658,7 @@ export async function main() {
     // returns here and never reaches the data cycle's lock, steps or post-steps.
     if (job === 'live') {
       const liveExitCode = await runLiveFiguresJob();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(liveExitCode);
       return;
     }
@@ -1646,7 +1670,7 @@ export async function main() {
     // steps or post-steps (the closedIpoJob post-step below is gone, item 2).
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(closedExitCode);
       return;
     }
@@ -1657,7 +1681,7 @@ export async function main() {
     // steps or post-steps.
     if (job === 'opening') {
       const openingExitCode = await runOpeningDayCheckWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(openingExitCode);
       return;
     }
@@ -1667,7 +1691,7 @@ export async function main() {
     // price columns and its own row state, and returns here.
     if (job === 'price') {
       const priceExitCode = await runPostListingPriceWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(priceExitCode);
       return;
     }
@@ -1964,6 +1988,8 @@ export async function main() {
       logger.info('Scraper completed successfully');
       await flushOwnerNotify();
       await releaseCycleLock();
+      await finishShadowRun();
+      await flushOwnerNotify();
       process.exit(0);
     } else {
       logger.error('Scraper completed with errors');
@@ -1972,6 +1998,8 @@ export async function main() {
       }
       await flushOwnerNotify();
       await releaseCycleLock();
+      await finishShadowRun();
+      await flushOwnerNotify();
       process.exit(1);
     }
 
@@ -1982,6 +2010,8 @@ export async function main() {
     );
     await flushOwnerNotify();
     await releaseCycleLock();
+    await finishShadowRun();
+    await flushOwnerNotify();
     process.exit(1);
   }
 }

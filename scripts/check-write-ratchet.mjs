@@ -67,7 +67,7 @@ const SELF_EXCLUDED_FILES = new Set([
 // scripts/tests/check-write-ratchet.test.mjs) — deleting any one of these
 // must turn its self-test fixture RED.
 export const PATTERNS = {
-  drizzle: /\.(insert|update|delete)\(\s*(schema\.)?ipos\b/,
+  drizzle: /\.(insert|update|delete)\(\s*(schema\.)?(ipos|ipoDetails)\b/,
   repository: /\bipoRepository\.(create|update|delete|upsert)\(/i,
   // T-318: also match a schema-qualified (`public.ipos`, `"public"."ipos"`)
   // or double-quoted (`"ipos"`) identifier — all are valid Postgres
@@ -75,7 +75,7 @@ export const PATTERNS = {
   // missed. The schema qualifier itself may or may not be quoted
   // independently of the table name (drizzle-kit/pg_dump commonly emit
   // `"public"."ipos"` with both sides quoted).
-  raw_sql: /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+("?public"?\.)?"?ipos"?\b/i,
+  raw_sql: /\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+("?public"?\.)?"?(ipos|ipo_details)"?\b/i,
   dynamic_table: /(getTableFromSchema\(|\(schema\s+as\s+any\)\[)/,
 };
 
@@ -758,7 +758,7 @@ function writeBaseline(foundMap) {
   const baseline = {
     _comment:
       'Write-ratchet baseline (T-316/R0). Shrink-only allowlist of files that ' +
-      'write to `ipos` directly or via a runtime-resolved table name. ' +
+      'write to `ipos` or `ipo_details` directly (ipo_details added by W7, 17 Dec 2026: 4 files grandfathered; raw SQL on ipo_details added by E-W7-followup, 18 Dec 2026: 3 files grandfathered) or via a runtime-resolved table name. ' +
       'Regenerate with `node scripts/check-write-ratchet.mjs --update` only ' +
       'when REMOVING an entry (a file was fixed to route through the shared ' +
       'write path). NEVER add a new entry to grandfather a new violation — ' +

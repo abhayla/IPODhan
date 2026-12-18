@@ -1,0 +1,111 @@
+{
+  "docId": "hd-fire-protect-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U29270MH1997PLC107536",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U29270MH1997PLC107536"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 3,
+      "quote": "The face value of the Equity Shares is ₹5 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "OFS_ONLY",
+      "page": 1,
+      "quote": "Offer for Sale          Not applicable"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Ambit Private Limited",
+        "Anand Rathi Advisors Limited",
+        "IIFL Capital Services Limited"
+      ],
+      "page": 3,
+      "quote": "Ambit Private Limited                                            Anand Rathi Advisors Limited                                         IIFL Capital Services Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 3,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange is BSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Net Offer was made available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Net Offer was made available for allocation to Non-Institutional Bidders"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "not less than 35% of the Net Offer was made available for allocation to Retail Individual Bidders"
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not applicable"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 7121.32,
+        "printed": "7,121.32",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 7,121.32 MILLION"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 271,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹ 271.00 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 271,
+      "page": 3,
+      "quote": "FOR CASH AT A PRICE OF ₹ 271.00 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-10-13",
+      "page": 2,
+      "quote": "Tuesday, October 13, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-10-15",
+      "page": 2,
+      "quote": "Thursday, October 15, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lot_size",
+      "reason": "Minimum bid lot not shown in the pack text"
+    }
+  ]
+}

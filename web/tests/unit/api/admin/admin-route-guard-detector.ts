@@ -27,7 +27,7 @@ const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'
 
 function isWithAdminAuthCall(node: ts.Expression | undefined): boolean {
   if (!node || !ts.isCallExpression(node)) return false;
-  return ts.isIdentifier(node.expression) && node.expression.text === 'withAdminAuth';
+  return ts.isIdentifier(node.expression) && (node.expression.text === 'withAdminAuth' || node.expression.text === 'withAdminSessionAuth');
 }
 
 /** Statements to inspect for the guard: unwraps a single leading `try` block. */

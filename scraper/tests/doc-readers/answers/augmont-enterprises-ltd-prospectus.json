@@ -1,0 +1,103 @@
+{
+  "docId": "augmont-enterprises-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74120MH2012PLC237346",
+      "page": 1,
+      "quote": "Corporate Identity Number: U74120MH2012PLC237346"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 5,
+      "page": 3,
+      "quote": "THE FACE VALUE OF THE EQUITY SHARES IS ₹5 EACH AND THE OFFER PRICE IS 157.60 TIMES"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "FRESH ISSUE OF 7,868,019 EQUITY SHARES^ OF FACE VALUE ₹5 EACH BY OUR COMPANY AGGREGATING TO 6,200.00 MILLION^( “FRESH ISSUE”) AND AN OFFER FOR SALE"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 3,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange is NSE."
+    },
+    "qib_pct": {
+      "status": "STATED",
+      "value": 50,
+      "page": 3,
+      "quote": "not more than 50% of the Net Offer was available for allocation on a proportionate basis to Qualified Institutional Buyers"
+    },
+    "nii_pct": {
+      "status": "STATED",
+      "value": 15,
+      "page": 3,
+      "quote": "not less than 15% of the Net Offer was available for allocation to Non-Institutional Investors"
+    },
+    "retail_pct": {
+      "status": "STATED",
+      "value": 35,
+      "page": 3,
+      "quote": "Further, not less than 35% of the Net Offer was available for allocation to Retail Individual Investors"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 788,
+      "page": 3,
+      "quote": "A PRICE OF ₹ 788.00 PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 788,
+      "page": 3,
+      "quote": "A PRICE OF ₹ 788.00 PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-08-21",
+      "page": 3,
+      "quote": "Friday, August 21, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-25",
+      "page": 3,
+      "quote": "Tuesday, August 25, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "UPI mandate end time and date was at 5:00 pm on the Bid/Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across layout lines and columns (pages 2 and 3); no single verbatim quote containing all four names could be reproduced"
+    },
+    {
+      "field": "lot_size",
+      "reason": "page not in pack: the lot size is not shown in the pages provided"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "docId": "milestone-gears-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74110HP1984PLC005831",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U74110HP1984PLC005831"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 2,
+      "page": 1,
+      "quote": "face value of the Equity Shares is ₹2 each."
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "[●] is the Designated Stock Exchange."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "BRLM names are split across table columns and line wraps on pages 2 and 92 (JM Financial Limited and Axis Capital Limited share a row, Motilal Oswal Investment Advisors Limited is on a separate line); no single verbatim quote covers all three"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "Offer Structure (page 439) not in pack"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "Offer Structure (page 439) not in pack"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "Offer Structure (page 439) not in pack"
+    },
+    {
+      "field": "issue_structure",
+      "reason": "rejected by verifier: QUOTE_NOT_ON_PAGE"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

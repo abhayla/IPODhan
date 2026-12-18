@@ -1,0 +1,99 @@
+{
+  "docId": "apar-advertisers-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74300MH2020PLC339725",
+      "page": 1,
+      "quote": "CORPORATE IDENTIFICATION NUMBER: U74300MH2020PLC339725"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is \u20b910.00 each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "PUNE E - STOCK BROKING LIMITED"
+      ],
+      "page": 1,
+      "quote": "PUNE E - STOCK BROKING LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purposes of the Issue, the Designated Stock Exchange shall be BSE Limited."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)."
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 71,
+      "page": 1,
+      "quote": "PRICE BAND: \u20b9 71.00 - \u20b9 75.00"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 75,
+      "page": 1,
+      "quote": "PRICE BAND: \u20b9 71.00 - \u20b9 75.00"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-22",
+      "page": 1,
+      "quote": "Tuesday, December 22, 2026"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME offer (BSE SME, Regulation 229); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME offer (BSE SME, Regulation 229); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME offer (BSE SME, Regulation 229); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not printed on the pack pages"
+    },
+    {
+      "field": "open_date",
+      "reason": "the opening date is split across lines in the bid programme (Friday, December 18 on page 2; the year is on a separate line), so it is not quoted verbatim"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "docId": "gujarat-victory-forgings-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U27201GJ1990PLC014433",
+      "page": 1,
+      "quote": "Corporate Identity Number: U27201GJ1990PLC014433"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹ 10/-."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 3,
+      "quote": "ISSUE OF 6,500,000^ EQUITY SHARES OF FACE VALUE OF ₹10/- EACH AGGREGATING TO ₹ 988.00 MILLION BY OUR COMPANY (THE “FRESH ISSUE”) AND AN OFFER FOR SALE"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 3,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange is NSE."
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 988,
+        "printed": "988.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 988.00 MILLION BY OUR COMPANY (THE “FRESH ISSUE”)"
+    },
+    "ofs_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 1824,
+        "printed": "1,824.00",
+        "unit": "million"
+      },
+      "page": 3,
+      "quote": "AGGREGATING TO ₹ 1,824.00 MILLION BY VIJENDRAKUMAR BISHAMBER GUPTA"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 152,
+      "page": 3,
+      "quote": "THE OFFER PRICE IS ₹ 152 PER EQUITY SHARES"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 152,
+      "page": 3,
+      "quote": "THE OFFER PRICE IS ₹ 152 PER EQUITY SHARES"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-07",
+      "page": 3,
+      "quote": "Monday, December 07, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "^UPI mandate end time and date was at 5:00 pm on the Bid/Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "the BRLM names (Monarch Networth Capital Limited, Nirbhay Capital Services Private Limited) sit on separate table lines; no single verbatim span holds both"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "printed as not more than 50% of the Offer (past tense, page 3), not of the Net Offer; base differs from the required net-offer share"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "printed as not less than 15% of the Offer (page 3), not of the Net Offer; base differs from the required net-offer share"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "printed as not less than 35% of the Offer (page 3), not of the Net Offer; base differs from the required net-offer share"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not printed on the pack pages"
+    },
+    {
+      "field": "close_date",
+      "reason": "the closing date (Wednesday, December 09) is split across lines 221 and 222 of page 3, so it is not quoted verbatim"
+    }
+  ]
+}

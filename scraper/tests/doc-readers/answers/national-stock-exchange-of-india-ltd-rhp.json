@@ -1,0 +1,93 @@
+{
+  "docId": "national-stock-exchange-of-india-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U67120MH1992PLC069769",
+      "page": 1,
+      "quote": "Corporate Identity Number: U67120MH1992PLC069769"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹1."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "OFS_ONLY",
+      "page": 1,
+      "quote": "Not applicable Up to 126,436,650 Up to 126,436,650 Equity Shares of"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange shall be BSE."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "Not applicable Up to 126,436,650 Up to 126,436,650 Equity Shares of"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "₹ [●] million"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "The UPI mandate end time and date shall be at 5.00 p.m. on the Bid/Offer Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "the BRLM table on page 2 splits each name across columns and lines; no verbatim span holds the full list"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "allocation percentages are not on the pack pages (page 84 has only sub-allocation notes)"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "allocation percentages are not on the pack pages (page 84 has only sub-allocation notes)"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "allocation percentages are not on the pack pages (page 84 has only sub-allocation notes)"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "no price band and no price placeholder on the pack pages; the RHP refers to Basis for Offer Price on page 130"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "no price band and no price placeholder on the pack pages; the RHP refers to Basis for Offer Price on page 130"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not printed on the pack pages"
+    },
+    {
+      "field": "open_date",
+      "reason": "the opening date is split across table cells and lines in the bid programme, so it is not quoted verbatim"
+    },
+    {
+      "field": "close_date",
+      "reason": "the closing date is split across table cells and lines in the bid programme, so it is not quoted verbatim"
+    }
+  ]
+}

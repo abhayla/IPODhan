@@ -1,0 +1,103 @@
+{
+  "docId": "kratikal-tech-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U62099UP2013PLC060625",
+      "page": 1,
+      "quote": "Corporate Identity Number: U62099UP2013PLC060625"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is \u20b9 10/- each."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Beeline Capital Advisors Private Limited"
+      ],
+      "page": 1,
+      "quote": "Beeline Capital Advisors Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For this Issue, the Designated Stock Exchange will be the BSE Limited (\u201cBSE\u201d)."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "(THE \u201cISSUE PRICE\u201d) AGGREGATING TO \u20b9 [\u25cf] LAKHS"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-06-30",
+      "page": 1,
+      "quote": "TUESDAY, JUNE 30, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-07-02",
+      "page": 1,
+      "quote": "THURSDAY, JULY 02, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "The UPI mandate end time and date shall be at 5.00 p.m. on the Bid/ Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME offer (BSE SME, Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME offer (BSE SME, Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME offer (BSE SME, Chapter IX); the brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is not printed on the pack pages"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

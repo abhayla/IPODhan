@@ -462,6 +462,24 @@ describe('filing-persister — PRICE_BAND_AD mapping (DEEPA oracle)', () => {
     ]);
   });
 
+  it('A31d: a garbled bank name from the advertisement read is refused, the clean banks are kept', async () => {
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    (extraction.fields as Record<string, unknown>).issue_banks = {
+      value: [
+        { name: 'Axis Bank Limited 使 per unit)# (per unit 7)', role: 'SPONSOR_BANK' },
+        { name: 'Axis Bank Limited • Sponsor Banks : HDFC Bank Limited', role: 'ESCROW_BANK' },
+        { name: 'HDFC Bank Limited', role: 'PUBLIC_ISSUE_BANK' },
+      ],
+      check: { passed: true, detail: '3 banks' },
+    };
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const rows = s.replaceIntermediaries.mock.calls[0][1] as Array<Record<string, unknown>>;
+    expect(rows.some((r) => r.role === 'SPONSOR_BANK')).toBe(false);
+    expect(rows.some((r) => r.role === 'ESCROW_BANK')).toBe(false);
+    expect(rows.filter((r) => r.role === 'PUBLIC_ISSUE_BANK').map((r) => r.name)).toEqual(['HDFC Bank Limited']);
+  });
+
   // W-88 E4: ipo_details already had compliance_officer_phone/_email columns;
   // nothing wrote them because the extractor read only the officer's name.
   it('W-88: writes the compliance officer phone and e-mail off the cover line', async () => {

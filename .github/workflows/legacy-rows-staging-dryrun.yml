@@ -1,0 +1,65 @@
+name: Legacy rows dry run on staging (manual, read-only)
+
+# Row E-W9-legacy-rows. Runs scraper/scripts/backfill-legacy-rows-chittorgarh.ts inside the release STAGING is serving,
+# against the staging database, as a DRY RUN: it reads Chittorgarh and the stored rows and files nothing. There is no
+# slot input and no apply input: staging only, and --apply is never passed. The per-field counts and the review list
+# are uploaded as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Maximum IPOs to read (blank = all old locked IPOs)'
+        type: string
+        default: ''
+
+concurrency:
+  group: deploy-linux-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: Legacy rows dry run (staging)
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 45
+    steps:
+      - name: Run the tool as a dry run in the served staging release
+        shell: bash
+        env:
+          LIMIT: ${{ inputs.limit }}
+          ROOT: /var/www/ipodhan
+          OUT_DIR: ${{ runner.temp }}/legacy-rows
+        run: |
+          set -euo pipefail
+          case "$LIMIT" in ''|*[!0-9]*) [ -z "$LIMIT" ] || { echo "REFUSED: limit must be a whole number"; exit 1; } ;; esac
+          RELEASE="$(readlink -f "$ROOT/current-staging")"
+          TOOL="$RELEASE/scraper/scripts/backfill-legacy-rows-chittorgarh.ts"
+          [ -f "$TOOL" ] || { echo "REFUSED: served staging release has no backfill-legacy-rows-chittorgarh.ts (deploy main to staging first)"; exit 1; }
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          mkdir -p "$OUT_DIR"
+          echo "release=$RELEASE limit=${LIMIT:-all} (dry run, nothing is written)"
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            ARGS=(--expect-db ipodhan_staging --out "$OUT_DIR/legacy-rows-report.json")
+            [ -n "$LIMIT" ] && ARGS+=(--limit "$LIMIT")
+            npx tsx scripts/backfill-legacy-rows-chittorgarh.ts "${ARGS[@]}" 2>&1 | tee "$OUT_DIR/run.log"
+            RC="${PIPESTATUS[0]}"
+            # the tool itself refuses (exit 1) unless current_database() equals --expect-db; this anchored grep is a second check of the line it prints
+            grep -qx "current_database(): ipodhan_staging" "$OUT_DIR/run.log" || { echo "REFUSED (after the read-only run): the tool's log has no exact line 'current_database(): ipodhan_staging'"; exit 1; }
+            exit "$RC"
+          )
+
+      - name: Upload counts and review list
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: legacy-rows-dry-run
+          path: ${{ runner.temp }}/legacy-rows/
+          if-no-files-found: warn

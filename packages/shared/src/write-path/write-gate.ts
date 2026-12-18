@@ -1,0 +1,169 @@
+import { logger } from '../logger';
+import type { WritePathIssue } from './error-codes';
+import { checkFieldCell, type FieldCell } from './field-cell';
+import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
+
+// W7 (designlog D24, lock 1): the single gate every IPO write will pass through. In this
+// LOG-ONLY stage it runs the W1 contract over a candidate write and counts what it would
+// refuse per door and source. It never blocks, never changes a value and never throws.
+
+export type GateIssueCode = WritePathIssue['code'] | 'GATE_SOURCE_MISSING';
+
+export interface GateIssue {
+  code: GateIssueCode;
+  field?: string;
+  message: string;
+}
+
+export interface FieldEvidence {
+  quote?: string | null;
+  page?: number | null;
+  pageLink?: string | null;
+}
+
+export interface CandidateWrite {
+  /** Which door the write came through, e.g. 'ipo-repository.update'. */
+  door: string;
+  /** Which source claims the values (NSE, BSE, DRHP ...) or the writer name. */
+  source: string | null | undefined;
+  ipoId?: string | null;
+  /** Column -> value, exactly as the door is about to save it. Read only. */
+  fields: Record<string, unknown>;
+  /** Only these columns are checked (the ones this write claims). Omitted = every column. */
+  onlyFields?: readonly string[];
+  /** Columns that are context, not claims. Skipped. */
+  skipFields?: readonly string[];
+  /** Per-column quote and page, when the door has them. */
+  evidence?: Record<string, FieldEvidence | undefined>;
+  /** W6c: the source the winner engine should treat the claim as, when the door's own `source` is coarser (a filing door writes DRHP for every document type). */
+  winnerSource?: string | null;
+  /** W6c: true when an outer door already compares this same write, so the inner door must not count it a second time. */
+  skipWinnerCompare?: boolean;
+  /** W6b: when the door holds the stored row, the winner engine is compared with it (log only). */
+  winnerCompare?: WinnerCompareInput;
+}
+
+export interface GateVerdict {
+  wouldRefuse: boolean;
+  issues: GateIssue[];
+}
+
+// Bookkeeping columns the database or the writer sets itself; they carry no source claim.
+const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt']);
+
+function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell {
+  if (value === null) return { status: 'NOT_FOUND' };
+  return {
+    status: 'STATED',
+    value,
+    quote: evidence?.quote ?? null,
+    page: evidence?.page ?? null,
+    pageLink: evidence?.pageLink ?? null,
+  };
+}
+
+/** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
+export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
+  const issues: GateIssue[] = [];
+  if (!candidate.source || !String(candidate.source).trim()) {
+    issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
+  }
+  for (const [field, value] of Object.entries(candidate.fields)) {
+    if (value === undefined || BOOKKEEPING_FIELDS.has(field)) continue;
+    if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
+    if (candidate.skipFields?.includes(field)) continue;
+    const issue = checkFieldCell(field, cellFor(value, candidate.evidence?.[field]));
+    if (issue) issues.push(issue);
+  }
+  return { wouldRefuse: issues.length > 0, issues };
+}
+
+export interface ShadowCounter {
+  writes: number;
+  wouldRefuse: number;
+  byCode: Record<string, number>;
+}
+
+const SUMMARY_EVERY = 100;
+const counters = new Map<string, ShadowCounter>();
+
+function counterKey(door: string, source: string | null | undefined): string {
+  return `${door}|${source && String(source).trim() ? source : '(none)'}`;
+}
+
+function summaryLine(key: string, counter: ShadowCounter): void {
+  const [door, source] = key.split('|');
+  logger.info({ door, source, ...counter }, '[write-gate shadow] would-refuse counts (log only, nothing blocked)');
+}
+
+let gateErrors = 0;
+
+function warnGateError(door: string | undefined, error: unknown): void {
+  gateErrors += 1;
+  // First error and every 100th after it, so a broken gate is visible without flooding the log.
+  if (gateErrors !== 1 && gateErrors % SUMMARY_EVERY !== 0) return;
+  try {
+    logger.warn(
+      { door, gateErrors, error: error instanceof Error ? error.message : String(error) },
+      '[write-gate shadow] gate caught an internal error (write not affected, counts may be incomplete)'
+    );
+  } catch {
+    // logging must not throw into a write either
+  }
+}
+
+export function getShadowGateErrorCount(): number {
+  return gateErrors;
+}
+
+/**
+ * Log-only call placed at a door. Never throws, never changes the candidate, never blocks.
+ * Counts are kept per door and source; a summary line is logged every 100 writes per key
+ * and on `flushShadowCounters()`.
+ */
+export function shadowGate(candidate: CandidateWrite): void {
+  try {
+    const verdict = evaluateWrite(candidate);
+    const key = counterKey(candidate.door, candidate.source);
+    const counter = counters.get(key) ?? { writes: 0, wouldRefuse: 0, byCode: {} };
+    counter.writes += 1;
+    if (verdict.wouldRefuse) {
+      counter.wouldRefuse += 1;
+      for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
+    }
+    counters.set(key, counter);
+    if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
+    if (candidate.winnerCompare && !candidate.skipWinnerCompare) {
+      const claimed = Object.fromEntries(
+        Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
+      );
+      void shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
+    }
+  } catch (error) {
+    // The gate must never affect a write, but a gate that fails silently counts nothing: say so.
+    warnGateError(candidate?.door, error);
+  }
+}
+
+export function getShadowCounters(): Record<string, ShadowCounter> {
+  return Object.fromEntries(
+    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode } }])
+  );
+}
+
+export function resetShadowCounters(): void {
+  counters.clear();
+  gateErrors = 0;
+}
+
+/** Logs one summary line per door/source and resets the counters. */
+export function flushShadowCounters(): void {
+  try {
+    for (const [key, counter] of counters) summaryLine(key, counter);
+    flushWinnerCompareCounters();
+    if (gateErrors > 0) logger.warn({ gateErrors }, '[write-gate shadow] gate internal errors this run');
+  } catch (error) {
+    warnGateError('flush', error);
+  }
+  counters.clear();
+}

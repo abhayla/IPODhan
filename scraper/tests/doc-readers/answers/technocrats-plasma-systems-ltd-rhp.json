@@ -1,0 +1,103 @@
+{
+  "docId": "technocrats-plasma-systems-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U28299MH1994PLC082603",
+      "page": 2,
+      "quote": "The Corporate Identification Number (CIN) of our Company is U28299MH1994PLC082603."
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "The face value of the Equity Shares is \u20b9 10/-"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "RAREVER FINANCIAL ADVISORS PRIVATE LIMITED"
+      ],
+      "page": 3,
+      "quote": "RAREVER FINANCIAL ADVISORS PRIVATE LIMITED"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For this Issue, the Designated Stock Exchange will be the BSE Limited (BSE)."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AT A PRICE OF \u20b9 [\u25cf]/- PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "AT A PRICE OF \u20b9 [\u25cf]/- PER EQUITY SHARE"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-08-14",
+      "page": 1,
+      "quote": "Bid/Issue Opens On: August 14, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-08-18",
+      "page": 1,
+      "quote": "Bid/Issue Closes On: August 18, 2026^**"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "UPI mandate end time and date shall be at 5.00 p.m. on the Bid Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is stated as 'will be decided'; no number or placeholder in the pack"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh); how a reader should express it is undecided"
+    }
+  ]
+}

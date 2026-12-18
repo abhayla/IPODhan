@@ -1,0 +1,56 @@
+name: Rank table prod to staging (nightly diff and sync)
+
+# Row E-W5b-nightly-diff. Prod is the one writable home of write_path_rank_rules (D3, D31, ruling
+# D31-clarification-20261218-prod-home); staging holds a copy. Every night this reads prod through a read-only
+# connection, diffs it against staging with the W5b diff (diffRankRules), prints each difference, and on a schedule
+# (or repair=true) copies prod's rows to staging. It never writes prod: the prod pool is read-only at the session and
+# the script has no prod write statement. The run conclusion is the verdict: green = SAME or REPAIRED, red = DIFFERENT
+# (report mode) or UNMEASURED. The consumer is scheduled-staleness.yml (26 h) and the morning red-team.
+# Runs the script from the release the STAGING slot serves (main deploys there first), so it needs one staging deploy
+# after this merges; before that it stops with REFUSED, never guesses.
+on:
+  schedule:
+    # 23:00 UTC = 04:30 IST, before the 05:00 IST floor reading and the 07:30 IST red-team. GitHub may start it late.
+    - cron: '0 23 * * *'
+  workflow_dispatch:
+    inputs:
+      repair:
+        description: 'Copy prod rows to staging (false = report only). A schedule run always repairs.'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-rank-rules-from-prod
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Rank table diff (prod read-only, staging write)
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Diff and, when asked, copy prod to staging
+        shell: bash
+        env:
+          REPAIR: ${{ github.event_name == 'schedule' && 'true' || inputs.repair }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set +e
+          set -uo pipefail
+          RELEASE="$(readlink -f "$ROOT/current-staging")"
+          [ -f "$RELEASE/scraper/scripts/sync-rank-rules-from-prod.ts" ] \
+            || { echo "REFUSED: the staging release has no sync-rank-rules-from-prod.ts (deploy main to staging first)"; echo "RANK_SYNC_VERDICT=UNMEASURED cause=script not deployed"; exit 1; }
+          read_url() { ( set -a; . "$1" >/dev/null 2>&1 || exit 1; set +a; printf '%s' "${DATABASE_URL:-}" ); }
+          PROD_URL="$(read_url "$ROOT/current/web/.env.local")"
+          STAGING_URL="$(read_url "$RELEASE/web/.env.local")"
+          [ -n "$PROD_URL" ] && [ -n "$STAGING_URL" ] \
+            || { echo "REFUSED: DATABASE_URL missing from the prod or staging env file"; echo "RANK_SYNC_VERDICT=UNMEASURED cause=database url unreadable"; exit 1; }
+          FLAG=""; [ "$REPAIR" = "true" ] && FLAG="--repair"
+          cd "$RELEASE/scraper"
+          PROD_DATABASE_URL="$PROD_URL" STAGING_DATABASE_URL="$STAGING_URL" npx tsx scripts/sync-rank-rules-from-prod.ts $FLAG 2>&1 | tee "$RUNNER_TEMP/rank-sync.txt"
+          RC=${PIPESTATUS[0]}
+          { echo '### Rank table prod to staging'; echo '```'; tail -60 "$RUNNER_TEMP/rank-sync.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$RC"

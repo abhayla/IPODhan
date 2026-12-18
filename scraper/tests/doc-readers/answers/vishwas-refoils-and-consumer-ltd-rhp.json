@@ -1,0 +1,105 @@
+{
+  "docId": "vishwas-refoils-and-consumer-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U10403GJ2023PLC139329",
+      "page": 1,
+      "quote": "Corporate Identity Number: U10403GJ2023PLC139329"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 2,
+      "quote": "THE FACE VALUE OF THE EQUITY SHARE IS ₹10/- EACH"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "DETAILS OF OFFER FOR SALE, SELLING SHAREHOLDERS AND THEIR AVERAGE COST OF ACQUISITION – NOT APPLICABLE AS THIS IS A FRESH"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Cumulative Capital Private Limited"
+      ],
+      "page": 1,
+      "quote": "Cumulative Capital Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purpose of this Issue, the Designated Stock Exchange is BSE Limited."
+    },
+    "fresh_issue_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "aggregating to ₹ [●] Lakhs"
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THIS IS A FRESH"
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FLOOR PRICE AND CAP PRICE ARE [●] TIMES AND [●] TIMES"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "FLOOR PRICE AND CAP PRICE ARE [●] TIMES AND [●] TIMES"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-03",
+      "page": 2,
+      "quote": "BID/ISSUE OPENS ON: THURSDAY, DECEMBER 3, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-07",
+      "page": 2,
+      "quote": "BID/ISSUE CLOSES ON: MONDAY, DECEMBER 7, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 2,
+      "quote": "The UPI mandate end time and date shall be at 5.00 p.m. on Bid/Issue Closing Date."
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME (Chapter IX) book-built issue; brief limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "lot_size",
+      "reason": "minimum bid lot is stated as 'will be decided'; no number or placeholder in the pack"
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+{
+  "docId": "national-stock-exchange-of-india-ltd-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U67120MH1992PLC069769",
+      "page": 1,
+      "quote": "Corporate Identity Number: U67120MH1992PLC069769"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 1,
+      "page": 1,
+      "quote": "The face value of each Equity Share is ₹1."
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "OFS_ONLY",
+      "page": 1,
+      "quote": "DETAILS OF THE OFFER FOR SALE BY THE TOP 10 SELLING SHAREHOLDERS"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Offer"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "BSE",
+      "page": 1,
+      "quote": "For the purposes of the Offer, the Designated Stock Exchange shall be BSE."
+    },
+    "ofs_amount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 1,
+      "quote": "aggregating to ₹ [●] million"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "lead_managers",
+      "reason": "21 BRLM names in layout columns; no single verbatim quote of at most 400 characters holds all of them"
+    },
+    {
+      "field": "qib_pct",
+      "reason": "page not in pack: Offer Structure (page 473) is not in the pack"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "page not in pack: Offer Structure (page 473) is not in the pack"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "page not in pack: Offer Structure (page 473) is not in the pack"
+    },
+    {
+      "field": "fresh_issue_amount",
+      "reason": "fresh issue cell reads 'Not applicable' but the words are split across table lines; no verbatim single-line quote"
+    }
+  ]
+}

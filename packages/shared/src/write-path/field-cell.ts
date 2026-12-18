@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import { quoteSupportsBoolean } from './boolean-quote';
+import { quoteContainsDate } from './date-parse';
+import type { WritePathIssue } from './error-codes';
+
+// D25: every source answer is exactly one of these. Only STATED may set or change a shown value.
+export const FIELD_STATUSES = ['STATED', 'NOT_PRINTED', 'NOT_FOUND', 'FAILED'] as const;
+export type FieldStatus = (typeof FIELD_STATUSES)[number];
+
+// D36 rule 1: every field = status, value, quote, page. D33: exchange and Chittorgarh values
+// carry a page link instead of a page number.
+export const fieldCellShape = z.object({
+  status: z.enum(FIELD_STATUSES),
+  value: z.unknown().nullable().optional(),
+  quote: z.string().nullable().optional(),
+  page: z.number().int().positive().nullable().optional(),
+  pageLink: z.string().url().nullable().optional(),
+  errorCode: z.string().min(1).nullable().optional(),
+  // ADMIN rows (D13) carry the tool's reason instead of a quote.
+  reason: z.string().nullable().optional(),
+  tool: z.string().nullable().optional(),
+});
+export type FieldCell = z.infer<typeof fieldCellShape>;
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalise(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/(?<=\d),(?=\d)/g, '')
+    .replace(/(\d+\.\d*?)0+(?!\d)/g, '$1')
+    .replace(/(\d)\.(?!\d)/g, '$1')
+    .replace(/₹|\brs\.?(?=\s*\d)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// D36 rules 3 and 6: the quote must contain the whole value, not a cut-off piece of it
+// ("178" or "5" are not in "1,785"; "100" is not in "1,000"). Dates are stored as ISO and
+// printed in many forms, so the quote must print the same calendar day in any accepted form.
+export function quoteContainsValue(value: unknown, quote: string, field?: string): boolean {
+  if (Array.isArray(value)) return value.every((item) => quoteContainsValue(item, quote, field));
+  if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
+  if (typeof value === 'boolean') return quoteSupportsBoolean(field, value, quote);
+  if (typeof value !== 'number' && typeof value !== 'string') return false;
+  const needle = normalise(String(value));
+  if (!needle) return false;
+  const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
+  return whole.test(normalise(quote));
+}
+
+function hasValue(value: unknown): boolean {
+  return value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
+}
+
+// D36 rules 2, 3, 5: reject, never auto-correct. Returns the issue, or null when the cell is clean.
+export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue | null {
+  const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
+  if (cell.status !== 'STATED') {
+    if (hasValue(cell.value)) {
+      return issue('NON_STATED_HAS_VALUE', `${field}: status ${cell.status} must have an empty value`);
+    }
+    if (cell.status === 'FAILED' && !cell.errorCode) {
+      return issue('FAILED_CODE_MISSING', `${field}: a FAILED field needs an error code`);
+    }
+    return null;
+  }
+  if (!hasValue(cell.value)) return issue('STATED_VALUE_MISSING', `${field}: STATED needs a value`);
+  if (!cell.quote?.trim()) return issue('STATED_QUOTE_MISSING', `${field}: STATED needs a quote`);
+  if (!cell.page && !cell.pageLink) {
+    return issue('STATED_LOCATION_MISSING', `${field}: STATED needs a page number or page link`);
+  }
+  if (!quoteContainsValue(cell.value, cell.quote, field)) {
+    return issue('VALUE_NOT_IN_QUOTE', `${field}: value is not in its quote`);
+  }
+  return null;
+}

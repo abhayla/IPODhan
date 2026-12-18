@@ -11,7 +11,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { getDocumentsKey, getPeerCompaniesKey } from '@/lib/cache/cache-keys';
@@ -72,7 +72,7 @@ export const GET = withAdminAuth(async (request: NextRequest) => {
   }
 });
 
-export const PATCH = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   let body: UpdateFieldRecordRequest;
   try {
     body = await request.json();

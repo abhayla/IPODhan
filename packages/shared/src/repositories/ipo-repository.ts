@@ -43,6 +43,8 @@ import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
+import { shadowGate } from '../write-path/write-gate';
+import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
   recordSourceKeys,
@@ -1737,9 +1739,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused);
+    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare);
   }
 
   /**
@@ -1757,8 +1759,30 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     data: Partial<IPOInsert>,
     source: string,
     inTx?: IposWriteTxHook,
-    onIdentifierRefused?: OnIdentifierRefused
+    onIdentifierRefused?: OnIdentifierRefused,
+    skipWinnerCompare?: boolean
   ): Promise<{ ipo: IPO; dropped: string[] }> {
+    // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+    // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
+    // that door (`skipWinnerCompare`), so no read and no second count happen here. The read is log-only; a
+    // failure is logged and the compare is skipped. The source here is the writer's name, not a source type,
+    // so the engine sees it as LEGACY (named limit of W6b).
+    // W2: a repository bound to a caller's transaction (drizzle's PgTransaction has `rollback`, the pool db has
+    // not) must not read for the compare inside that transaction; the compare is log-only and may never
+    // lengthen or fail a live write, so such a write is not compared at all.
+    const inCallerTx = typeof (this.db as unknown as { rollback?: unknown }).rollback === 'function';
+    const compareSkipped = skipWinnerCompare === true;
+    let storedForCompare: Record<string, unknown> | null = null;
+    let skipReason: StoredSkipReason | undefined = inCallerTx ? 'TXN_BOUND' : undefined;
+    if (!compareSkipped && !inCallerTx) {
+      try {
+        [storedForCompare = null] = (await this.db.select().from(ipos).where(eq(ipos.id, id)).limit(1)) as Record<string, unknown>[];
+      } catch (err) {
+        skipReason = 'READ_FAILED';
+        logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
+      }
+    }
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;

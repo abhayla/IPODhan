@@ -2,7 +2,7 @@
   "id": "d_intermediary_bank_names",
   "findingClass": "a price band advertisement reader joins several bank roles into one ipo_intermediaries name (A31, prod 8 rows on 6 IPOs)",
   "round7Findings": [],
-  "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -, or (A31c) a name holding none of bank, limited, ltd, co-operative (possible half of a split name) or holding \" and \" between two texts that each end in bank, banking, limited or ltd (two banks merged). The A31b repair deletes only the colon and character cases",
+  "failThreshold": "any visible ipo_intermediaries row with role SPONSOR_BANK, ESCROW_BANK or PUBLIC_ISSUE_BANK whose name holds a colon or a character other than letters, digits, spaces and & ( ) , ' . / -, or (A31c) a name holding none of bank, limited, ltd, co-operative (possible half of a split name) or holding \" and \" between two texts that each end in bank, banking, limited or ltd (two banks merged), or (A31d) a name holding any digit, an unbalanced bracket, or advertisement text (per unit/share/equity, price band, face value, sponsor/escrow/refund/public issue labels); the live write refuses the A31d names too. The A31b repair deletes only the colon and character cases",
   "severity": "P3",
   "unverifiableWhen": "never - always runs against ipo_intermediaries",
   "section": "checks"

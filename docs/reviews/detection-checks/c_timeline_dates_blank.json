@@ -1,0 +1,11 @@
+{
+  "id": "c_timeline_dates_blank",
+  "findingClass": "CLOSED or LISTED IPO whose ipo_details basis, refund or credit date is still blank after its due day - the timeline reader or writer is dropping the date (PR 1910: the reader matched only the old Chittorgarh layout and returned blank on every current page, unflagged)",
+  "round7Findings": [],
+  "failThreshold": "any non-hidden IPO with status CLOSED/LISTED and close_date within 400 days where basis_of_allotment_date is blank after close+2d, initiation_of_refunds_date after close+4d, or credit_of_shares_date after close+6d (today read as the IST day)",
+  "severity": "P2",
+  "unverifiableWhen": "no row has a close date inside the 400-day window; unchecked rows are listed by reason with slugs",
+  "note": "E-W9-allotment-reader-detect, 17 Dec 2026. Reads only stored values, so it is independent of the reader it guards. Companion live-path change: readTimelineDateTexts now logs a warning (title + markup) when a <time> holds nested markup it cannot read, instead of a silent blank. Consumer: nightly detection floor, diffed by the floor-delta job (signal-ownership R3). Due offsets are the schema's own timeline rule (packages/shared/src/db/schema.ts, ipo_details).",
+  "owner": "Status and dates lane; consumer: nightly detection floor",
+  "section": "checks"
+}

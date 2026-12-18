@@ -22,7 +22,7 @@ import { logger } from '@/lib/logger';
 import { auditAdminWrite } from '@/lib/admin/admin-write-audit';
 import { AuditActionTypes } from '@/lib/services/audit-log-service';
 import { resolveDynamicTable } from '@/lib/admin/dynamic-table-allow-list';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { readAdminFieldVersion } from '@ipodhan/shared/services/admin-field-write';
 import { saveAdminFieldValues, adminFieldsSaveResponse } from '@/lib/admin/admin-field-save';
 import {
@@ -162,7 +162,7 @@ export async function GET(
 /**
  * PATCH - Update record
  */
-export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string; id: string }> }) => {
+export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string; id: string }> }) => {
   try {
 
     const { table: tableName, id } = await params;
@@ -346,7 +346,7 @@ export const PATCH = withAdminAuth(async (request: NextRequest, adminContext: Ad
 /**
  * DELETE - Delete record
  */
-export const DELETE = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string; id: string }> }) => {
+export const DELETE = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string; id: string }> }) => {
   try {
 
     const { table: tableName, id } = await params;

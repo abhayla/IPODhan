@@ -26,6 +26,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { db } from '@ipodhan/shared';
+import { AdminClaimTally, directWriteAllowed, fileAdminClaim } from '@ipodhan/shared/write-path';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { isNull, or, and, sql } from 'drizzle-orm';
 import * as cheerio from 'cheerio';
@@ -274,6 +275,7 @@ async function backfillLotSizes(options: {
   let successCount = 0;
   let notFoundCount = 0;
   let errorCount = 0;
+  const claimTally = new AdminClaimTally();
 
   // Process each candidate
   for (let i = 0; i < candidates.length; i++) {
@@ -345,7 +347,28 @@ async function backfillLotSizes(options: {
       }
 
       // Update database (if not dry-run)
-      if (!options.dryRun) {
+      // W8 (D13, D24): the tool's answer is filed as an ADMIN claim with its reason; the direct
+      // write stays until W12 unless ADMIN_CLAIM_ONLY=1.
+      const claim = await fileAdminClaim(
+        db,
+        {
+          ipoId: candidate.id,
+          toolName: 'backfill-lot-size-from-chittorgarh',
+          now: new Date(),
+          fields: { lot_size: { value: detail.lotSize, reason: `Lot size read from the Chittorgarh page fetched ${chittorgarhUrl}` } },
+        },
+        { dryRun: options.dryRun }
+      );
+      const claimProblem = claimTally.record(candidate.companyName, claim);
+      if (claimProblem) logger.warn({ companyName: candidate.companyName, problem: claimProblem }, 'ADMIN claim not filed');
+      if (claimProblem && !options.dryRun && !directWriteAllowed()) {
+        // Claim-only run: the claim is the only write, so a claim that did not land is an error, not a success.
+        errorCount++;
+        results.push({ id: candidate.id, companyName: candidate.companyName, success: false, error: `ADMIN claim ${claimProblem}`, chittorgarhUrl });
+        continue;
+      }
+
+      if (!options.dryRun && directWriteAllowed()) {
         await db
           .update(ipos)
           .set({
@@ -389,7 +412,9 @@ async function backfillLotSizes(options: {
   console.log(`✅ Success: ${successCount} (${((successCount / candidates.length) * 100).toFixed(1)}%)`);
   console.log(`❌ Not found: ${notFoundCount} (${((notFoundCount / candidates.length) * 100).toFixed(1)}%)`);
   console.log(`⚠️  Errors: ${errorCount} (${((errorCount / candidates.length) * 100).toFixed(1)}%)`);
-  console.log(`\nMode: ${options.dryRun ? 'DRY-RUN (no database updates)' : 'EXECUTE (database updated)'}`);
+  console.log(claimTally.summaryLine());
+  const mode = options.dryRun ? 'DRY-RUN (no database updates)' : directWriteAllowed() ? 'EXECUTE (database updated)' : 'EXECUTE with ADMIN_CLAIM_ONLY=1 (claims filed, ipos not written)';
+  console.log(`\nMode: ${mode}`);
   console.log('='.repeat(80) + '\n');
 
   // Save results log
@@ -407,6 +432,7 @@ async function backfillLotSizes(options: {
       success: successCount,
       notFound: notFoundCount,
       errors: errorCount,
+      claimFailures: claimTally.failed,
       successRate: ((successCount / candidates.length) * 100).toFixed(1) + '%',
     },
     results,
@@ -442,8 +468,12 @@ async function main() {
     toolName: 'backfill-lot-size-from-chittorgarh',
   });
 
-  await backfillLotSizes({ dryRun, limit });
+  const outcome = await backfillLotSizes({ dryRun, limit });
 
+  if (!dryRun && !directWriteAllowed() && (outcome?.summary.claimFailures ?? 0) > 0) {
+    console.error(`\n❌ Backfill finished with ${outcome?.summary.claimFailures} ADMIN claim(s) not filed (ADMIN_CLAIM_ONLY=1).\n`);
+    process.exit(1);
+  }
   console.log('\n✅ Backfill complete!\n');
   process.exit(0);
 }

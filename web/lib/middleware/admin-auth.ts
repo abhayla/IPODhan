@@ -122,6 +122,27 @@ export function withAdminAuth(
   };
 }
 
+export function machineTokenForbiddenResponse(): NextResponse {
+  return NextResponse.json(
+    { error: 'Forbidden', message: 'This change can only be made by a signed-in admin' },
+    { status: 403 }
+  );
+}
+
+/**
+ * withAdminAuth for routes that change what readers see: the machine Bearer token is refused (403),
+ * only a named admin's session may call. Use for every write route that has no machine caller; the
+ * only machine writers are /api/admin/status/update and /api/admin/revalidate (requireAdminAuth).
+ */
+export function withAdminSessionAuth(
+  handler: (request: NextRequest, adminContext: AdminAuthContext, ...args: any[]) => Promise<any>
+): (request: NextRequest, ...args: any[]) => Promise<any> {
+  return withAdminAuth(async (request, adminContext, ...args) => {
+    if (adminContext.authMethod !== 'session') return machineTokenForbiddenResponse();
+    return handler(request, adminContext, ...args);
+  });
+}
+
 /** Owner-only guard for account management (OD-113). Returns a 403 response, or null to proceed. */
 export function requireOwner(adminContext: AdminAuthContext): NextResponse | null {
   if (adminContext.isOwner !== true) {

@@ -294,6 +294,54 @@ export function summariseFreshOfsReconciliation(rows) {
   return { status, examined, skipped, total, violations, unchecked, detail };
 }
 
+// ---- (c): timeline dates blank past their expected day (E-W9-allotment-reader-detect) ------------------
+// ipo_details basis / refund / credit dates are due close + 2 / 4 / 6 days (the schema's own timeline rule).
+// A CLOSED or LISTED IPO still blank after its due day means the reader or the writer is dropping the date
+// (PR 1910: every current Chittorgarh page read blank for days, nothing flagged it). Pure: today is passed in.
+export const TIMELINE_DATE_DUE_DAYS = { basisOfAllotmentDate: 2, initiationOfRefundsDate: 4, creditOfSharesDate: 6 };
+export const TIMELINE_DATE_LABELS = { basisOfAllotmentDate: 'basis', initiationOfRefundsDate: 'refund', creditOfSharesDate: 'credit' };
+export const TIMELINE_CHECK_WINDOW_DAYS = 400;
+const DAY_MS = 86_400_000;
+
+/**
+ * @param {{ closeDate?: string|Date|null, basisOfAllotmentDate?: unknown, initiationOfRefundsDate?: unknown, creditOfSharesDate?: unknown }} row
+ * @param {string} todayIst YYYY-MM-DD, the IST day the caller read from the clock
+ */
+export function timelineDatesBlankState(row, todayIst) {
+  const close = row.closeDate instanceof Date ? row.closeDate.getTime() : Date.parse(String(row.closeDate ?? ''));
+  const today = Date.parse(todayIst);
+  if (!Number.isFinite(close) || !Number.isFinite(today)) return { state: 'unchecked', reason: 'no_close_date' };
+  if ((today - close) / DAY_MS > TIMELINE_CHECK_WINDOW_DAYS) return { state: 'unchecked', reason: 'outside_window' };
+  const overdue = [];
+  for (const [field, days] of Object.entries(TIMELINE_DATE_DUE_DAYS)) {
+    const blank = row[field] === null || row[field] === undefined || row[field] === '';
+    if (blank && today > close + days * DAY_MS) overdue.push(`${TIMELINE_DATE_LABELS[field]} (due close+${days}d)`);
+  }
+  if (overdue.length === 0) return { state: 'ok', reason: '' };
+  return { state: 'violation', reason: `blank past due: ${overdue.join(', ')}; close ${String(row.closeDate).slice(0, 10)}` };
+}
+
+/** Population verdict with coverage; nothing examined is UNVERIFIABLE, never PASS. */
+export function summariseTimelineDatesBlank(rows, todayIst) {
+  const violations = [];
+  const unchecked = { no_close_date: [], outside_window: [] };
+  let examined = 0;
+  for (const row of rows) {
+    const v = timelineDatesBlankState(row, todayIst);
+    if (v.state === 'unchecked') { unchecked[v.reason].push(row.slug ?? row.companyName ?? '?'); continue; }
+    examined++;
+    if (v.state === 'violation') violations.push({ row, message: v.reason });
+  }
+  const total = rows.length;
+  const status = examined === 0 ? 'UNVERIFIABLE' : violations.length === 0 ? 'PASS' : 'FAIL';
+  const names = (list) => list.slice(0, 8).join(', ') + (list.length > 8 ? `, +${list.length - 8} more` : '');
+  const coverage = `examined ${examined} of ${total} row(s); unchecked: no_close_date ${unchecked.no_close_date.length}`
+    + (unchecked.no_close_date.length ? ` [${names(unchecked.no_close_date)}]` : '')
+    + `, outside_window ${unchecked.outside_window.length}`;
+  const detail = examined === 0 ? `${coverage} - nothing could be checked, so this is NOT a pass` : `${violations.length} violation(s); ${coverage}`;
+  return { status, examined, total, violations, unchecked, detail };
+}
+
 // ---- (d): lot x band SEBI window + corporate-action shape ------------------
 
 export function checkLotBandSebiWindow(row) {
@@ -562,6 +610,16 @@ export function checkIntermediaryBankName(row) {
   if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
   if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
   if (/[^\p{L}\p{N}\s&(),'./-]/u.test(row.name)) return `${row.role} name holds a separator or symbol character, so a bank list was joined: "${row.name}"`;
+  // A31d (parity with scraper/src/services/bank-name-shape.ts): symbol-free garbles.
+  if (/\p{N}/u.test(row.name)) return `${row.role} name holds a digit, so it is a misread or joined with other text: "${row.name}"`;
+  let depth = 0;
+  for (const ch of row.name) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) return `${row.role} name has an unbalanced bracket, so it was cut or joined mid-text: "${row.name}"`;
+  if (/\b(per\s+(unit|share|equity)|price\s+band|face\s+value|sponsor\s+banks?|escrow|refund\s+bank|public\s+(issue|offer))\b/i.test(row.name)) return `${row.role} name holds text from the advertisement beside the bank (a price or a role label): "${row.name}"`;
   // A31c: the reader used to cut "The Jammu and Kashmir Bank Limited" at " and ". Floor-only rules (the A31b repair keeps
   // its OD-228 delete set): (a) a name with none of these words, as substrings, may be a split piece ("The Jammu");
   // (b) text on both sides of " and " ending in one of these words is two banks merged. A foreign bank printed with

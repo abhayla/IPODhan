@@ -16,6 +16,8 @@
 import { db } from '@/lib/db/index';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { eq } from 'drizzle-orm';
+import { AdminClaimTally, directWriteAllowed } from '@ipodhan/shared/write-path';
+import { fileManualEntryClaims } from '@/lib/scripts-support/manual-entry-claims';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as readline from 'readline';
@@ -50,6 +52,8 @@ function question(prompt: string): Promise<string> {
   });
 }
 
+const claimTally = new AdminClaimTally();
+
 async function updateIPOData(entry: ManualEntry): Promise<UpdateResult> {
   try {
     const updates: Record<string, any> = {
@@ -83,12 +87,22 @@ async function updateIPOData(entry: ManualEntry): Promise<UpdateResult> {
       };
     }
 
-    await db
-      .update(ipos)
-      .set(updates)
-      .where(eq(ipos.id, entry.ipoId));
+    // W8: direct write first, so a claim failure never stops it; ADMIN_CLAIM_ONLY=1 skips it.
+    if (directWriteAllowed()) {
+      await db
+        .update(ipos)
+        .set(updates)
+        .where(eq(ipos.id, entry.ipoId));
+    }
 
-    console.log(`✅ Updated ${entry.companyName} (${fieldsUpdated.join(', ')})`);
+    const claimProblems = await fileManualEntryClaims(db, entry.ipoId, entry.companyName, entry, new Date(), claimTally);
+    for (const problem of claimProblems) console.warn(`ADMIN claim not filed for ${entry.companyName}: ${problem}`);
+    if (claimProblems.length > 0 && !directWriteAllowed()) {
+      // Claim-only run: the claim is the only write, so a claim that did not land is a failure.
+      throw new Error(`ADMIN_CLAIM_ONLY=1 and ${claimProblems.length} claim(s) not filed: ${claimProblems.join('; ')}`);
+    }
+
+    console.log(directWriteAllowed() ? `✅ Updated ${entry.companyName} (${fieldsUpdated.join(', ')})` : `✅ ADMIN claims filed for ${entry.companyName} (${fieldsUpdated.join(', ')}); ipos not written (ADMIN_CLAIM_ONLY=1)`);
 
     return {
       success: true,
@@ -230,7 +244,8 @@ async function interactiveMode() {
 
   console.log(`Total IPOs Processed: ${results.length}`);
   console.log(`Successful Updates: ${successful.length}`);
-  console.log(`Failed Updates: ${failed.length}\n`);
+  console.log(`Failed Updates: ${failed.length}`);
+  console.log(`${claimTally.summaryLine()}\n`);
 
   if (failed.length > 0) {
     console.log('Failed Updates:');
@@ -338,7 +353,8 @@ async function csvImportMode() {
 
   console.log(`Total IPOs Processed: ${results.length}`);
   console.log(`Successful Updates: ${successful.length}`);
-  console.log(`Failed Updates: ${failed.length}\n`);
+  console.log(`Failed Updates: ${failed.length}`);
+  console.log(`${claimTally.summaryLine()}\n`);
 
   // Save results log
   await saveResultsLog(results);
