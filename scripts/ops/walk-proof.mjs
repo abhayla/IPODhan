@@ -41,6 +41,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { columnToCamelCase } from '../lib/column-camel-case.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -247,7 +248,7 @@ async function main() {
       let ipoHasMatch = false;
 
       for (const row of suppliedRows) {
-        const camelField = row.field_name.replace(/_([a-z])/g, (_m, c) => c.toUpperCase());
+        const camelField = columnToCamelCase(row.field_name);
         const { rows: valRows } = await pool.query(
           row.table_name === 'ipos'
             ? `select ${sanitizeIdent(camelToSnake(camelField))} as value from ipos where id = $1`

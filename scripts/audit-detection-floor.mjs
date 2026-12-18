@@ -39,6 +39,7 @@ import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
 import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
+import { columnToCamelCase } from './lib/column-camel-case.mjs';
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
 import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
@@ -4102,7 +4103,7 @@ async function checkS_e1Source() {
       `field-manifest.json not readable: ${e.message}`);
     return;
   }
-  const toCamel = (c) => c.replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
+  const toCamel = columnToCamelCase;
   const e1 = Object.entries(manifest.fields)
     .filter(([, v]) => v.class === 'T')
     .map(([k]) => {
