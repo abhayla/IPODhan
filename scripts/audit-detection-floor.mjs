@@ -101,7 +101,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -933,6 +933,28 @@ async function checkD_bandEqualsFaceValue() {
     }
   }
   record('d_band_equals_face_value', 'no visible IPO stores its face value as the price band (A25b)', offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// E-listed-face-value-10: the stored face value against the value the IPO's own Chittorgarh source row states (STATED only).
+// An admin-set value is a decision, not a defect, so it is skipped. Reads 0 candidates for an IPO with no CHITTORGARH source row.
+async function checkD_faceValueContradictsPage() {
+  const rows = await q(
+    `SELECT i.id, i.company_name, i.slug, i.face_value AS "faceValue", r.fields->'face_value'->>'value' AS "pageFaceValue"
+       FROM ipos i
+       JOIN ipo_source_rows r ON r.ipo_id = i.id AND r.source_type = 'CHITTORGARH' AND r.fields->'face_value'->>'status' = 'STATED'
+      WHERE i.hidden_at IS NULL AND ${REAL_IPO} AND i.face_value IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM field_sources fs WHERE fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'faceValue' AND fs.source::text = 'ADMIN')`
+  );
+  const offenders = [];
+  for (const r of rows) {
+    const v = checkFaceValueContradictsPage({ faceValue: r.faceValue, pageFaceValue: r.pageFaceValue });
+    if (v) {
+      offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
+      notify('d_face_value_contradicts_page', 'P2', r.id, `Face value contradicts the Chittorgarh page: ${r.company_name}`, v);
+    }
+  }
+  record('d_face_value_contradicts_page', 'no visible IPO stores a face value its own Chittorgarh source row states differently (E-listed-face-value-10)', offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} violation(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -4817,6 +4839,7 @@ async function main() {
   await runCheck(checkD_closedWithoutCloseDate, ['d_closed_without_close_date']);
   await runCheck(checkD_ocrValueOverWebsite, ['d_ocr_value_over_website']);
   await runCheck(checkD_bandEqualsFaceValue, ['d_band_equals_face_value']);
+  await runCheck(checkD_faceValueContradictsPage, ['d_face_value_contradicts_page']);
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_listedButNotOnExchange, ['d_listed_but_not_on_exchange']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);

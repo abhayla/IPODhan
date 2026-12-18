@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3117,4 +3117,12 @@ test('(d_chittorgarh_closed_on_close_day) a CLOSED the updater produced after th
   const stale = { status: 'CLOSED', source: 'CHITTORGARH', closeDate: '2026-12-15', updatedAtUtc: '2026-12-15T04:00:00', todayIst: '2026-12-16' }; // Chittorgarh OPEN row of 09:30 IST on the close day, never refreshed
   assert.match(checkChittorgarhClosedOnCloseDay(stale), /on or before/);
   assert.equal(checkChittorgarhClosedOnCloseDay({ ...stale, updatedAtUtc: '2026-12-16T01:00:00' }), null); // the updater flipped it the next IST day and stamped the flip time
+});
+
+test('checkFaceValueContradictsPage: a stored face value the IPO page states differently is named (E-listed-face-value-10)', () => {
+  assert.match(checkFaceValueContradictsPage({ faceValue: 10, pageFaceValue: '1' }), /stored face value 10 but .* states 1/);
+  assert.equal(checkFaceValueContradictsPage({ faceValue: 2, pageFaceValue: '2' }), null);
+  assert.equal(checkFaceValueContradictsPage({ faceValue: 10, pageFaceValue: null }), null);
+  assert.equal(checkFaceValueContradictsPage({ faceValue: null, pageFaceValue: '1' }), null);
+  assert.equal(checkFaceValueContradictsPage(null), null);
 });

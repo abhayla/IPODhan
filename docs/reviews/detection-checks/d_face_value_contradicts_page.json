@@ -1,0 +1,9 @@
+{
+  "id": "d_face_value_contradicts_page",
+  "findingClass": "a stored face value the IPO's own Chittorgarh source row states differently: the old `|| 10` default kept on rows created before 2026-09-02 (E-listed-face-value-10; repair-fabricated-face-value-chittorgarh.ts)",
+  "round7Findings": [],
+  "failThreshold": "any visible IPO row whose face_value differs from the STATED face_value of its CHITTORGARH ipo_source_rows row, with no ADMIN provenance on the field",
+  "severity": "P2",
+  "unverifiableWhen": "an IPO has no CHITTORGARH source row (the row is not a candidate); the signal reads 0 until source rows exist for the class",
+  "section": "checks"
+}
