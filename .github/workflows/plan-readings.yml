@@ -113,7 +113,8 @@ jobs:
                 (CASE WHEN p.cause IS NOT NULL AND left(p.cause, 11) = '[held-read:'
                       THEN left(p.cause, strpos(p.cause, ']')) = '[held-read:' || coalesce(i.status::text, '') || '|' || (SELECT count(*) FROM documents hd WHERE hd.ipo_id = p.ipo_id AND hd.extraction_status = 'COMPLETED')::text || ']'
                       ELSE false END) AS held_read_current,
-                p.rank2_source, p.rank3_source
+                p.rank2_source, p.rank3_source, i.listing_date, (current_date - i.listing_date) AS days_since_listing,
+                (SELECT c.last_attempt_at FROM closed_ipo_resourcing c WHERE c.ipo_id = p.ipo_id LIMIT 1) AS closed_job_last_attempt
               FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
               CROSS JOIN LATERAL (SELECT string_agg(DISTINCT d.type::text, ',') AS doc_types, max(d.extracted_at) AS newest_extracted
                   FROM document_field_receipts x JOIN documents d ON d.id = x.document_id
