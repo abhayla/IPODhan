@@ -13,7 +13,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import * as schema from '@ipodhan/shared/db/schema';
 import { desc, asc, like, and, or, sql, eq, getTableColumns } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
@@ -36,7 +36,7 @@ function getTableFromSchema(tableName: string, mode: 'read' | 'write'): PgTable 
 /**
  * POST - Create new record
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string }> }) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext, { params }: { params: Promise<{ table: string }> }) => {
   try {
 
     const { table: tableName } = await params;
@@ -155,7 +155,7 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext: Adm
  * This endpoint exists to explicitly reject bulk delete attempts and
  * provide clear error messaging to admins.
  */
-export const DELETE = withAdminAuth(async (request: NextRequest, _adminContext: AdminAuthContext) => {
+export const DELETE = withAdminSessionAuth(async (request: NextRequest, _adminContext: AdminAuthContext) => {
 
 
   return NextResponse.json(

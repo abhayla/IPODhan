@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminAuth } from '@/lib/auth/admin-auth';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { invalidateIPOCaches } from '@/lib/cache/ipo-cache-invalidation';
@@ -162,7 +162,7 @@ export async function GET(request: NextRequest) {
  * row named (409), so the admin edits it instead of creating a duplicate. Admin session + same-origin
  * check (CSRF) via withAdminAuth.
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
   const requestId = generateRequestId();
   const requestLogger = logger.child({ requestId });
 

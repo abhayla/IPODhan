@@ -9,7 +9,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
 import { getClientIP, getUserAgent } from '@/lib/services/audit-log-service';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
@@ -55,7 +55,7 @@ export const GET = withAdminAuth(async (request: NextRequest) => {
   }
 });
 
-export const PATCH = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   let body: UpdateFieldRequest;
   try {
     body = await request.json();

@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireAdminAuth } from '@/lib/auth/admin-auth';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { auditAdminWrite } from '@/lib/admin/admin-write-audit';
 import { AuditActionTypes } from '@/lib/services/audit-log-service';
 import { db } from '@/lib/db/index';
@@ -218,7 +218,7 @@ export async function GET(request: NextRequest) {
  * Create or update anchor investor data
  */
 // Writes take the admin from withAdminAuth's context and record it (OD-104, OD-113).
-export const POST = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
   const requestId = generateRequestId();
   const startTime = Date.now();
   const requestLogger = logger.child({ requestId });
@@ -356,7 +356,7 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext: Adm
  * DELETE /api/admin/anchor-investors?ipoId={id}
  * Delete anchor investor data
  */
-export const DELETE = withAdminAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
+export const DELETE = withAdminSessionAuth(async (request: NextRequest, adminContext: AdminAuthContext) => {
   const requestId = generateRequestId();
   const startTime = Date.now();
   const requestLogger = logger.child({ requestId });

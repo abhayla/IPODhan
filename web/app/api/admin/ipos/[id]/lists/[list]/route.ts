@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { getIPOByIdKey } from '@/lib/cache/cache-keys';
@@ -55,7 +55,7 @@ export const GET = withAdminAuth(async (_request: NextRequest, _admin, context: 
   }
 });
 
-export const POST = withAdminAuth(async (request: NextRequest, admin, context: Ctx) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, admin, context: Ctx) => {
   try {
     const t = await target(context);
     if (t instanceof NextResponse) return t;

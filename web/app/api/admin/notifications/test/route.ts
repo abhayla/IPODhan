@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import {
   testEmailNotification,
   testTelegramNotification,
@@ -16,7 +16,7 @@ import {
  *
  * Body: { type: 'email' | 'telegram' | 'both', email?: string }
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body = await request.json();
     const { type, email } = body;

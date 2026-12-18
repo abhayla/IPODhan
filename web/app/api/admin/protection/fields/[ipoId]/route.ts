@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth, getAdminIdentity } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, getAdminIdentity, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { FieldProtectionRepository } from '@/lib/repositories/field-protection-repository';
@@ -76,7 +76,7 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext, { pa
  * POST /api/admin/protection/fields/[ipoId]
  * Create or update field protection
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext, { params }: RouteParams) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext, { params }: RouteParams) => {
   try {
     const { ipoId } = await params;
     const body = await request.json();
@@ -167,4 +167,4 @@ export const POST = withAdminAuth(async (request: NextRequest, adminContext, { p
  * Gone (410): deleting a protection record released an admin hold, which §9.2 item 11 (OD-121)
  * forbids. To remove a value, save the field empty through the field editor.
  */
-export const DELETE = withAdminAuth(async () => unprotectGoneResponse());
+export const DELETE = withAdminSessionAuth(async () => unprotectGoneResponse());

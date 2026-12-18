@@ -5,13 +5,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { logger } from '@/lib/logger';
-import { requireOwner, withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { requireOwner, type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { AdminAccountRepository } from '@/lib/admin-accounts/admin-account-repository';
 import { validatePassword } from '@/lib/admin-accounts/admin-account-validation';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const POST = withAdminAuth(
+export const POST = withAdminSessionAuth(
   async (request: NextRequest, admin: AdminAuthContext, { params }: { params: Promise<{ id: string }> }) => {
     const forbidden = requireOwner(admin);
     if (forbidden) return forbidden;

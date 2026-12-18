@@ -5,7 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import {
   getNotificationConfig,
   saveNotificationConfig,
@@ -53,7 +53,7 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext) => {
  * POST /api/admin/settings/notifications
  * Save notification configuration
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body = await request.json();
 

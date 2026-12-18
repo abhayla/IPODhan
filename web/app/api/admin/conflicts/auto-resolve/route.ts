@@ -35,7 +35,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ConflictResolutionService } from '@/lib/services/conflict-resolution';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { auditAdminWrite } from '@/lib/admin/admin-write-audit';
 import { AuditActionTypes } from '@/lib/services/audit-log-service';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -55,7 +55,7 @@ async function dropQueueCache(): Promise<void> {
  * POST /api/admin/conflicts/auto-resolve
  * Auto-resolve obvious conflicts
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body = await request.json().catch(() => ({}));
 

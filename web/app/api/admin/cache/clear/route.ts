@@ -4,7 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
 
@@ -54,7 +54,7 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext) => {
  * POST /api/admin/cache/clear
  * Clear cache by pattern or all caches
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body = await request.json();
     const { pattern, clearAll } = body;
