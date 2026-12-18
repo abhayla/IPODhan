@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CURRENT_QUOTE_MAX_AGE_MS, servedCurrentQuotes } from './current-quote';
+import { CURRENT_QUOTE_MAX_AGE_MS, listingVenueOf, servedCurrentQuotes } from './current-quote';
 
 const now = new Date('2026-12-18T09:00:00Z');
 const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
@@ -61,5 +61,33 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
       currentPriceBseAsOf: new Date(), currentPriceNseAsOf: new Date(), currentGainPercent: '4',
     });
     expect(out).toEqual({ ipoId: 'a', listingPrice: 120 });
+  });
+});
+
+describe('headline price picks the newer as-of (W2)', () => {
+  const row = (nseH: number, bseH: number) => ({
+    currentPriceNse: 100, currentPriceBse: 110,
+    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5',
+  });
+
+  it('takes BSE when its quote is newer than NSE', () => {
+    const r = servedCurrentQuotes(row(30, 1), now);
+    expect(r.price).toBe(110);
+    expect(r.asOf).toBe(hoursAgo(1).toISOString());
+  });
+
+  it('takes NSE when its quote is newer', () => {
+    expect(servedCurrentQuotes(row(1, 30), now).price).toBe(100);
+  });
+
+  it('on a tie takes the listing venue, NSE by default', () => {
+    expect(servedCurrentQuotes(row(2, 2), now).price).toBe(100);
+    expect(servedCurrentQuotes(row(2, 2), now, 'BSE').price).toBe(110);
+  });
+
+  it('listingVenueOf is BSE only for a BSE-only listing', () => {
+    expect(listingVenueOf(['BSE'])).toBe('BSE');
+    expect(listingVenueOf(['NSE', 'BSE'])).toBe('NSE');
+    expect(listingVenueOf(null)).toBe('NSE');
   });
 });

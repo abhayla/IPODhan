@@ -98,4 +98,14 @@ describe.skipIf(!DATABASE_URL)('listing_performance.writeCurrentQuotes (OD-246)'
     const lpRow = await pool!.query('SELECT listing_price::text AS l FROM listing_performance WHERE ipo_id=$1', [id]);
     expect(lpRow.rows[0].l).toBe('125.00');
   });
+
+  it('headline follows the newer as-of: a fresher BSE quote beats an older NSE one (W2)', async () => {
+    if (!db) return;
+    const id = await seed();
+    await repo().writeCurrentQuotes({ ipoId: id, now: NOW, nse: { price: 130, asOf: T1 } });
+    await repo().writeCurrentQuotes({ ipoId: id, now: NOW, bse: { price: 140, asOf: T2 } });
+    const r = await lp(id);
+    expect(Number(r.p)).toBe(140);
+    expect(r.g).toBe('40.00');
+  });
 });

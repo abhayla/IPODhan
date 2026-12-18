@@ -28,7 +28,7 @@ export interface ServedCurrentQuotes {
   /** Each served quote's own exchange as-of, ISO. */
   priceBseAsOf: string | null;
   priceNseAsOf: string | null;
-  /** NSE first, then BSE: the rank the spec gives `current_price` (the price job writes this same pick). */
+  /** The quote with the newer as-of, listing venue on a tie (the price job writes this same pick). */
   price: number | null;
   /** The headline price's exchange as-of, ISO; null when no quote is served. */
   asOf: string | null;
@@ -60,13 +60,30 @@ function fresh(asOf: Instant, now: Date): Date | null {
   return at;
 }
 
-export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined, now: Date): ServedCurrentQuotes {
+export type ListingVenue = 'NSE' | 'BSE';
+
+/** The tie-break exchange: BSE only for a BSE-only listing, otherwise NSE (the spec's default rank). */
+export function listingVenueOf(exchanges: readonly string[] | null | undefined): ListingVenue {
+  return exchanges && exchanges.length > 0 && exchanges.every((e) => e === 'BSE') ? 'BSE' : 'NSE';
+}
+
+export function servedCurrentQuotes(
+  row: StoredCurrentQuotes | null | undefined,
+  now: Date,
+  listingVenue: ListingVenue = 'NSE',
+): ServedCurrentQuotes {
   const bseAt = row ? fresh(row.currentPriceBseAsOf, now) : null;
   const nseAt = row ? fresh(row.currentPriceNseAsOf, now) : null;
   const priceBse = bseAt ? num(row?.currentPriceBse) : null;
   const priceNse = nseAt ? num(row?.currentPriceNse) : null;
-  const headlineAt = priceNse !== null ? nseAt : priceBse !== null ? bseAt : null;
-  const price = priceNse ?? priceBse;
+  // The headline is the quote with the newer exchange as-of; a tie goes to the listing venue.
+  let useNse = priceNse !== null;
+  if (priceNse !== null && priceBse !== null && nseAt && bseAt) {
+    const diff = nseAt.getTime() - bseAt.getTime();
+    useNse = diff !== 0 ? diff > 0 : listingVenue === 'NSE';
+  }
+  const headlineAt = useNse ? nseAt : priceBse !== null ? bseAt : null;
+  const price = useNse ? priceNse : priceBse;
   const gain = price === null ? null : row?.currentGainPercent;
   return {
     priceBse,

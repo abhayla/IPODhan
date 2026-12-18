@@ -6,12 +6,12 @@
  */
 
 import { filterPatchUnderHold } from '../services/field-hold';
-import { servedCurrentQuotes, withoutJobOwnedQuotes } from '../utils/current-quote';
+import { listingVenueOf, servedCurrentQuotes, withoutJobOwnedQuotes } from '../utils/current-quote';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
-import { listingPerformance } from '../db/schema';
+import { ipos, listingPerformance } from '../db/schema';
 import type * as schema from '../db/schema';
 import { CacheTTL, getListingPerformanceKey } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -135,7 +135,8 @@ export class ListingPerformanceRepository
           patch.currentPriceBseAsOf = params.bse.asOf;
         }
         if (Object.keys(patch).length === 0) return [] as string[];
-        const served = servedCurrentQuotes({ ...cur, ...patch }, now);
+        const [venueRow] = await tx.select({ x: ipos.listingExchanges }).from(ipos).where(eq(ipos.id, ipoId)).limit(1);
+        const served = servedCurrentQuotes({ ...cur, ...patch }, now, listingVenueOf(venueRow?.x));
         patch.currentPrice = served.price;
         const issue = cur.issuePrice === null ? null : Number(cur.issuePrice);
         patch.currentGainPercent =
