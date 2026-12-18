@@ -7,8 +7,8 @@
  */
 import { and, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import * as schema from '../db/schema.js';
-import { fieldSourceOverrides, type FieldSourceOverride, type NewFieldSourceOverride } from '../db/schema.js';
+import * as schema from '../db/schema';
+import { fieldSourceOverrides, type FieldSourceOverride, type NewFieldSourceOverride } from '../db/schema';
 
 /** Postgres error code for "relation does not exist" (undefined_table). */
 const UNDEFINED_TABLE = '42P01';

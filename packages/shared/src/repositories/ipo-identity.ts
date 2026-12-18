@@ -42,7 +42,7 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { foldCompanyIdentity } from '../utils/company-identity-fold.js';
+import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
   stripIdentitySlugSuffix,
