@@ -46,7 +46,12 @@ async function main() {
                   (SELECT count(*)::int FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                     WHERE d.ipo_id = fs.ipo_id AND d.is_active AND r.table_name = fs.table_name AND r.field_name = fs.field_name
                       AND r.value IS NOT NULL AND r.value NOT IN ('', 'null', '[]', '{}')) AS receipt_count,
-                  (SELECT count(*)::int FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_count
+                  (SELECT count(*)::int FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_count,
+                  (SELECT left(string_agg(m.name, ' | '), 200) FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_names,
+                  (SELECT left(string_agg(DISTINCT left(r.value, 80), ' | '), 200) FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+                    WHERE d.ipo_id = fs.ipo_id AND d.is_active AND r.table_name = fs.table_name AND r.field_name = fs.field_name
+                      AND r.value IS NOT NULL AND r.value NOT IN ('', 'null', '[]', '{}')) AS receipt_values,
+                  (SELECT left(p2.registrar, 120) FROM ipos p2 WHERE p2.id = fs.ipo_id AND fs.field_name = 'registrarId') AS parent_text
              FROM field_sources fs
              JOIN ${table} p ON p.${table === 'ipo_details' ? 'ipo_id' : 'id'} = fs.ipo_id
              JOIN ipos i ON i.id = fs.ipo_id
@@ -59,7 +64,7 @@ async function main() {
             { field, status: r.status, updatedAt: r.updated_at, previousValue: r.previous_value, witnesses: r.witnesses, receiptCount: r.receipt_count, childCount: r.child_count },
             now
           );
-          items.push({ table, field, slug: r.slug, status: r.status, source: r.source, updatedAt: r.updated_at, previousValue: r.previous_value, ...c });
+          items.push({ table, field, slug: r.slug, childNames: r.child_names, receiptValues: r.receipt_values, parentText: r.parent_text, witnessValues: witnessValues(r.witnesses), status: r.status, source: r.source, updatedAt: r.updated_at, previousValue: r.previous_value, ...c });
         }
       }
     }
@@ -73,6 +78,10 @@ async function main() {
     // One line per row: identity, class, when written (UTC). A previous value is shown only where a value was erased.
     for (const i of items.slice().sort((a, b) => a.cls.localeCompare(b.cls) || a.slug.localeCompare(b.slug))) {
       const prev = i.cls === 'VALUE_ERASED' ? ` prev=${cut(i.previousValue, 60)}` : '';
+      if (i.verdict === 'UNSAFE') {
+        // The evidence that made the row UNSAFE, so a person can fill it without a second read (cause of the claim's blank).
+        console.log(`EVIDENCE ${i.slug} ${i.field} child_rows=[${cut(i.childNames, 200)}] receipt_values=[${cut(i.receiptValues, 200)}] witness_values=[${cut(JSON.stringify(i.witnessValues), 200)}] ipos.registrar=[${cut(i.parentText, 120)}]`);
+      }
       console.log(`ROW ${i.cls} ${i.slug} status=${i.status} ${i.table}.${i.field} source=${i.source} at=${ist(i.updatedAt)}${prev}`);
     }
   } catch (err) {
