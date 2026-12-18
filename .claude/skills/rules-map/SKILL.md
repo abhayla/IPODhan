@@ -56,7 +56,7 @@ Rules now load only on the files they govern (docs: path-scoped rules load when 
 | error-handling, design-principles, code-readability, security-baseline, ist-timezone-mechanics, cache-key-and-ttl-ssot, redis-best-effort-fail-open, schema-imports, output-plausibility-verification, utc-naive-timestamp-normalization | same file, `paths:` narrowed to server code (`web/lib`, `web/app/api`, `scraper/src`, `packages/shared/src`, plus `scripts` or workflows where the rule names them), no longer pages or components |
 | drizzle-migration-gated-ddl, pm2-scheduled-one-shot-scraper, shared-package-build, spec-adherence | `paths:` narrowed (no blanket `.github/workflows/*.yml`) |
 
-Guard: `python3 scripts/context/rule-audit.py --check` (pr-gate and docs-gate) fails a rule with no `paths:` that is not in `scripts/context/rule-globals.txt`, a changed rule with a dead or over-broad glob, or a changed rule over 4 KB (or over its entry in `scripts/context/rule-size-baseline.json`, which can only shrink).
+Guard: `python3 scripts/context/rule-audit.py --check` (lean-context-gate.yml, base-branch copy) fails a rule with no `paths:` that is not in `scripts/context/rule-globals.txt`, a changed rule with a dead or over-broad glob, or a changed rule over 4 KB (or over its entry in `scripts/context/rule-size-baseline.json`, which can only shrink).
 
 ## Server rule split (18 Dec 2026, E-proc-server-rules-split)
 
