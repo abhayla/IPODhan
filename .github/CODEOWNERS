@@ -1,0 +1,6 @@
+# Owner review for the files that decide what every Claude Code session loads and what gates it.
+/.claude/rules/ @abhayla
+/CLAUDE.md @abhayla
+/scripts/context/ @abhayla
+/.github/workflows/ @abhayla
+/.github/CODEOWNERS @abhayla
