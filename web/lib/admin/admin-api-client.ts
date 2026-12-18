@@ -115,8 +115,8 @@ export async function adminPatch<T = any>(
 /**
  * Convenience method for DELETE requests
  */
-export async function adminDelete<T = any>(url: string): Promise<ApiResponse<T>> {
-  return adminApiCall<T>(url, { method: 'DELETE' });
+export async function adminDelete<T = any>(url: string, body?: unknown): Promise<ApiResponse<T>> {
+  return adminApiCall<T>(url, body === undefined ? { method: 'DELETE' } : { method: 'DELETE', body: JSON.stringify(body) });
 }
 
 /**
