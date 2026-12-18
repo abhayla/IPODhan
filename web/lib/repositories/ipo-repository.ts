@@ -16,6 +16,7 @@ import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
 import { BaseRepository } from './base-repository';
 import { withEffectiveAllotmentCheckUrl } from '@ipodhan/shared/utils/registrar-display';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { servedGainSql } from './served-gain-sql';
 import {
   ipos,
   financialData,
@@ -1882,7 +1883,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               orderByClause = sortOrderFn(listingPerformance.listingGainPercent);
               break;
             case 'currentGain':
-              orderByClause = sortOrderFn(listingPerformance.currentGainPercent);
+              // The gain a reader is served (blank without a fresh quote), blanks last.
+              orderByClause = sql`${servedGainSql(new Date())} ${sql.raw(sortOrder === 'asc' ? 'ASC' : 'DESC')} NULLS LAST`;
               break;
             case 'issueSize':
               orderByClause = sortOrderFn(ipos.issueSize);

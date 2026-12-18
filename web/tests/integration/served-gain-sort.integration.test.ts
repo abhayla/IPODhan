@@ -5,11 +5,13 @@ import { eq, like, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { configureUtcTimestampParsing } from '@ipodhan/shared/db';
 import { servedGainSql } from '@/lib/repositories/served-gain-sql';
+import { IPORepository } from '@/lib/repositories/ipo-repository';
 
 /** W1: the current-gain sort orders by the gain a reader is served; stale or unstamped gains are blank and last. */
 const PREFIX = 'W1 Gain Sort Fixture';
 const NOW = new Date('2026-12-18T09:00:00Z');
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000);
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] } as never;
 let pool: Pool;
 let db: ReturnType<typeof drizzle>;
 
@@ -31,9 +33,10 @@ beforeAll(async () => {
   pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: '-c timezone=UTC' });
   db = drizzle(pool, { schema });
   await cleanup();
-  await seed('Fresh10', 10, hoursAgo(1));
-  await seed('Fresh30', 30, hoursAgo(2));
-  await seed('StaleHuge', 90, hoursAgo(24 * 9));
+  const real = (h: number) => new Date(Date.now() - h * 3_600_000);
+  await seed('Fresh10', 10, real(1));
+  await seed('Fresh30', 30, real(2));
+  await seed('StaleHuge', 90, real(24 * 9));
   await seed('NoAsOf', 80, null);
 });
 afterAll(async () => { await cleanup(); await pool.end(); });
@@ -46,9 +49,21 @@ describe('servedGainSql ordering', () => {
         .from(schema.ipos)
         .leftJoin(schema.listingPerformance, eq(schema.ipos.id, schema.listingPerformance.ipoId))
         .where(like(schema.ipos.companyName, `${PREFIX}%`))
-        .orderBy(sql`${servedGainSql(NOW)} ${sql.raw(dir)} NULLS LAST`);
+        .orderBy(sql`${servedGainSql(new Date())} ${sql.raw(dir)} NULLS LAST`);
       const names = rows.map((r) => r.name.replace(`${PREFIX} `, ''));
       expect(names.slice(0, 2)).toEqual(dir === 'DESC' ? ['Fresh30', 'Fresh10'] : ['Fresh10', 'Fresh30']);
+      expect(names.slice(2).sort()).toEqual(['NoAsOf', 'StaleHuge']);
+    });
+  }
+});
+
+describe('IPORepository.findListings currentGain sort (W1)', () => {
+  for (const dir of ['desc', 'asc'] as const) {
+    it(`${dir}: orders by the served gain, blanks last`, async () => {
+      const repo = new IPORepository(db as never, noRedis);
+      const res = await repo.findListings({ sortBy: 'currentGain', sortOrder: dir, limit: 1000, page: 1 });
+      const names = res.data.filter((r) => r.companyName.startsWith(PREFIX)).map((r) => r.companyName.replace(`${PREFIX} `, ''));
+      expect(names.slice(0, 2)).toEqual(dir === 'desc' ? ['Fresh30', 'Fresh10'] : ['Fresh10', 'Fresh30']);
       expect(names.slice(2).sort()).toEqual(['NoAsOf', 'StaleHuge']);
     });
   }

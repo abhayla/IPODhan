@@ -21,7 +21,7 @@ import { ipos, listingPerformance, subscriptions } from '@/lib/db';
 import { eq, and, gte, lte, desc, asc, sql, inArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
-import { listingVenueOf, servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { servedGainSql } from '@/lib/repositories/served-gain-sql';
 
 // Validation schemas
@@ -258,7 +258,6 @@ export async function GET(request: NextRequest) {
           currentGainPercent: raw.currentGainPercent,
         },
         now,
-        listingVenueOf(raw.listingExchanges),
       );
 
       return {
