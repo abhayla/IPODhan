@@ -175,6 +175,13 @@ export const CLOSED_IPO_JOB_DEFAULT_CAP = 10;
  *       `next_due_at` and `last_attempt_at` with the same moment. Measured on staging 2026-12-13: Kanohar's 9 fields reopened by
  *       the foreign-document repair stayed unasked through two data runs. Once the job attempts the
  *       IPO its new `last_attempt_at` is later than the reopen, so the event fires once per reopen.
+ *   (5) E-fl-docread (OD-171): a document of the IPO was re-read after BOTH the job's last attempt and the
+ *       last attempt of a DOC-ranked, non-settled plan row it holds a value record for. Whatever the last
+ *       outcome. The data job's PASS 3 walks only the IPOs its document cycle selects (live window), and the
+ *       re-read of a LISTED IPO's document runs in PASS 2 extraction, not in a walk, so without this event
+ *       the claim's receipt leg (`receiptNewerThanLastAttemptSql`) is never reached for such an IPO (prod,
+ *       18 Dec 2026: 151 rows / 23 IPOs, 30 of them past the live window). The walk applies the exact
+ *       predicate; the job's new `last_attempt_at` is later than the re-read, so the event fires once per re-read.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
  * the slots first (ORDER BY), at most `cap` (ten) a night.
  *
@@ -207,6 +214,19 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
+        )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+            JOIN document_field_receipts x ON x.table_name = p.table_name AND x.row_key = p.row_key
+            JOIN documents d ON d.id = x.document_id AND d.ipo_id = p.ipo_id
+           WHERE p.ipo_id = i.id AND p.state IN ('PENDING', 'NOT_AVAILABLE_YET', 'CHECK_FAILED') AND p.last_attempt_at IS NOT NULL
+             AND 'DOC' IN (coalesce(p.rank1_source, ''), coalesce(p.rank2_source, ''), coalesce(p.rank3_source, ''))
+             AND d.is_active IS NOT FALSE AND d.extraction_status = 'COMPLETED'
+             AND d.extracted_at > p.last_attempt_at AND (d.extracted_at AT TIME ZONE 'UTC') > r.last_attempt_at
+             AND x.value IS NOT NULL AND x.value <> ''
+             AND x.field_name = (
+               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o)
+                 FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
       ), false) AS due
     ) c
@@ -282,6 +302,19 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
+        )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+            JOIN document_field_receipts x ON x.table_name = p.table_name AND x.row_key = p.row_key
+            JOIN documents d ON d.id = x.document_id AND d.ipo_id = p.ipo_id
+           WHERE p.ipo_id = i.id AND p.state IN ('PENDING', 'NOT_AVAILABLE_YET', 'CHECK_FAILED') AND p.last_attempt_at IS NOT NULL
+             AND 'DOC' IN (coalesce(p.rank1_source, ''), coalesce(p.rank2_source, ''), coalesce(p.rank3_source, ''))
+             AND d.is_active IS NOT FALSE AND d.extraction_status = 'COMPLETED'
+             AND d.extracted_at > p.last_attempt_at AND (d.extracted_at AT TIME ZONE 'UTC') > r.last_attempt_at
+             AND x.value IS NOT NULL AND x.value <> ''
+             AND x.field_name = (
+               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o)
+                 FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
       ), false) AS due
     ) c

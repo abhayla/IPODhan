@@ -60,10 +60,20 @@ describe('CLOSED_IPO_CANDIDATES_SQL — the four selection rules', () => {
            WHERE p.ipo_id = i.id AND p.state = 'PENDING' AND p.next_due_at IS NOT NULL
              AND (p.next_due_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND (p.last_attempt_at IS NULL OR p.last_attempt_at <= p.next_due_at)
-        )
-      ), false) AS due`);
+        )`);
     expect(norm(CLOSED_IPO_CANDIDATES_SQL)).toContain(clause);
     expect(norm(renderedSelection().sql)).toContain(clause);
+  });
+
+  it('E-fl-docread: a re-read document that answers a non-settled DOC-ranked plan row makes the IPO due, whatever its last outcome', () => {
+    for (const text of [norm(CLOSED_IPO_CANDIDATES_SQL), norm(renderedSelection().sql)]) {
+      expect(text).toContain(norm(`p.state IN ('PENDING', 'NOT_AVAILABLE_YET', 'CHECK_FAILED') AND p.last_attempt_at IS NOT NULL`));
+      expect(text).toContain(norm(`'DOC' IN (coalesce(p.rank1_source, ''), coalesce(p.rank2_source, ''), coalesce(p.rank3_source, ''))`));
+      expect(text).toContain(norm(`d.extracted_at > p.last_attempt_at AND (d.extracted_at AT TIME ZONE 'UTC') > r.last_attempt_at`));
+      expect(text).toContain(norm(`AND x.value IS NOT NULL AND x.value <> ''`));
+      expect(text).toContain('upper(left(t.w, 1))');
+      expect(text).toContain(norm(`), false) AS due`));
+    }
   });
 
   it('(b) close_date is STRICTLY before today — an IPO that closed TODAY is excluded', () => {
