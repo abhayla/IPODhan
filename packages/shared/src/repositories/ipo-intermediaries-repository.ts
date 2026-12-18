@@ -49,7 +49,7 @@ export interface IpoIntermediaryRow {
 
 export type IpoIntermediaryInsert = Omit<IpoIntermediaryRow, 'id' | 'createdAt' | 'updatedAt'>;
 
-function getIntermediariesKey(ipoId: string): string {
+export function getIntermediariesKey(ipoId: string): string {
   return `ipo-intermediaries:ipo:${ipoId}`;
 }
 

@@ -1359,6 +1359,8 @@ export async function clearIpoColumnsForRereadAnswer(
       RETURNING id`);
     if (res.rows.length > 0) cleared.push(column);
   }
+  // LMC-1959-W2: a cleared lead manager column leaves no BRLM child rows behind (both callers pass a drizzle tx).
+  if (cleared.includes('leadManagers')) await syncBrlmChildRows(tx as never, ipoId, []);
   return cleared;
 }
 

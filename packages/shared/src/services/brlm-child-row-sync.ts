@@ -14,6 +14,7 @@ import { ipoIntermediaries } from '../db/schema';
 import type * as schema from '../db/schema';
 import { rowKeyForName } from '../utils/company-name-normalizer';
 import { lockAndReadListOwnership } from './admin-list-hold';
+import { retireChildRowSources } from '../repositories/field-sources-retirement';
 
 export interface BrlmSyncResult {
   skipped: 'ADMIN_OWNED' | 'NO_IPO' | null;
@@ -43,12 +44,25 @@ export async function syncBrlmChildRows(
 
   const keep = new Set<string>();
   const drop: string[] = [];
+  const droppedKeys: string[] = [];
   for (const r of stored) {
     const key = r.key !== '' ? r.key : rowKeyForName(r.name);
     if (key !== null && wanted.has(key) && !keep.has(key)) keep.add(key);
-    else drop.push(r.id);
+    else {
+      drop.push(r.id);
+      // The filing persister files a source record per BRLM row under `BRLM:<key>` (OD-157): a deleted row
+      // takes its records to field_sources_retired, so no live record points at a deleted child row.
+      if (r.key !== '') droppedKeys.push(`BRLM:${r.key}`);
+      if (key !== null && key !== r.key) droppedKeys.push(`BRLM:${key}`);
+    }
   }
   for (const id of drop) await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.id, id));
+  await retireChildRowSources(tx, {
+    ipoId,
+    tableName: 'ipo_intermediaries',
+    rowKeys: droppedKeys.filter((k) => !keep.has(k.slice('BRLM:'.length))),
+    reason: 'LMC-1959-W2: ipos.lead_managers no longer names this firm',
+  });
   const add = [...wanted].filter(([key]) => !keep.has(key));
   if (add.length > 0) {
     await tx.insert(ipoIntermediaries).values(

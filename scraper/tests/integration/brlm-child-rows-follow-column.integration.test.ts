@@ -4,7 +4,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
 import { writeAdminListChange, readAdminList } from '@ipodhan/shared/services/admin-list-write';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
-import { recordDiscoveredLeadManagers, type TransactionalIposWriter } from '../../src/services/data-persister';
+import { recordDiscoveredLeadManagers, clearIpoColumnsForRereadAnswer, type TransactionalIposWriter } from '../../src/services/data-persister';
 
 /**
  * LMC-1959-W2: every writer of ipos.lead_managers leaves the BRLM child rows (ipo_intermediaries) naming the
@@ -91,6 +91,25 @@ describe.skipIf(!DATABASE_URL)('LMC-1959-W2 BRLM child rows follow ipos.lead_man
     expect(add.kind, JSON.stringify(add)).toBe('OK');
     expect(await column()).toEqual(await names());
     expect(await names()).toContain('JM Financial Limited');
+  });
+
+  it('a dropped firm takes its source records to field_sources_retired (OD-157), a kept firm keeps them', async () => {
+    for (const key of ['axis capital', 'icici securities']) {
+      await db.execute(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source)
+        VALUES (${IPO}::uuid, 'ipo_intermediaries', ${'BRLM:' + key}, 'name', 'DRHP')`);
+    }
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.update(IPO, { leadManagers: ['Axis Capital Limited'] });
+    const live = await db.execute(sql`SELECT row_key FROM field_sources WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipo_intermediaries'`);
+    const retired = await db.execute(sql`SELECT row_key FROM field_sources_retired WHERE ipo_id = ${IPO}::uuid AND table_name = 'ipo_intermediaries'`);
+    expect(live.rows.map((r: any) => r.row_key)).toEqual(['BRLM:axis capital']);
+    expect(retired.rows.map((r: any) => r.row_key)).toEqual(['BRLM:icici securities']);
+  });
+
+  it('a re-read clear of the lead manager column (OD-153/158, OD-177) removes the BRLM rows too', async () => {
+    const cleared = await clearIpoColumnsForRereadAnswer(db as never, IPO, ['leadManagers']);
+    expect(cleared).toEqual(['leadManagers']);
+    expect(await names()).toEqual([]);
   });
 
   it('an admin-owned intermediaries list is never rewritten by a writer', async () => {

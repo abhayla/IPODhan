@@ -200,6 +200,7 @@ import { findMostSimilarName } from '../utils/company-name-similarity';
 import { filterPatchUnderHold } from '../services/field-hold';
 import { guardWriterIdentifiers } from '../services/admin-identifier-alias';
 import { syncBrlmChildRows } from '../services/brlm-child-row-sync';
+import { getIntermediariesKey } from './ipo-intermediaries-repository';
 
 /** #1376: the identifier columns whose writes take the per-value lock (guardWriterIdentifiers). */
 const WRITER_IDENTIFIER_COLUMNS = ['cin', 'isin', 'symbol'] as const;
@@ -1889,6 +1890,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
+    if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
     return { ipo, dropped };
   }
 
@@ -2745,6 +2747,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .update(ipos)
             .set({ [jsKey]: p.value, updatedAt: new Date() } as Partial<typeof ipos.$inferInsert>)
             .where(eq(ipos.id, keepId));
+          // LMC-1959-W2: the carried lead managers move the survivor's BRLM child rows with them.
+          if (jsKey === 'leadManagers') await syncBrlmChildRows(tx as never, keepId, Array.isArray(p.value) ? (p.value as unknown[]) : []);
         }
 
         // OD-233: a blanked field is awaited: its value is empty and no provenance row may say otherwise, so the
