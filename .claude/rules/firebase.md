@@ -1,5 +1,8 @@
 ---
-paths: ["**/firebase/**", "**/auth/**/*.ts", "**/auth/**/*.kt", "**/auth/**/*.dart", "**/auth/**/*.py"]
+paths:
+  - "**/firebase/**"
+  - "**/firebase.json"
+  - "**/firestore.rules"
 description: Firebase Auth, Firestore, and backend token verification patterns.
 ---
 

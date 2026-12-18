@@ -1,8 +1,7 @@
 ---
 paths:
-  - "web/**"
-  - "scraper/**"
-  - "packages/**"
+  - "docs/design/**"
+  - "docs/plans/**"
 ---
 # Scope: path (paths above)
 
