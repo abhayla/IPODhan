@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bankNameShapeViolation, planBankNameRepair, type BankNameRow } from '../../../src/services/bank-name-shape.js';
+import { bankNameShapeViolation, bankNameWriteViolation, planBankNameRepair, type BankNameRow } from '../../../src/services/bank-name-shape.js';
 
 const BAD = [
   'ICIC! Bank Limited 4 SPONSOR BANKS: Axs Bank 0 Imited',
@@ -31,8 +31,15 @@ describe('A31b bankNameShapeViolation', () => {
   it('flags the stored joined names read on prod and staging', () => {
     for (const n of BAD) expect(bankNameShapeViolation('PUBLIC_ISSUE_BANK', n)).not.toBeNull();
   });
-  it('A31d: flags symbol-free garbles (trailing fragment, stray digit, unbalanced bracket, role label)', () => {
-    for (const n of SYMBOL_FREE_BAD) expect(bankNameShapeViolation('SPONSOR_BANK', n), n).not.toBeNull();
+  it('A31d: the write gate flags symbol-free garbles (trailing fragment, stray digit, unbalanced bracket, role label)', () => {
+    for (const n of SYMBOL_FREE_BAD) expect(bankNameWriteViolation('SPONSOR_BANK', n), n).not.toBeNull();
+  });
+  it('A31d: the repair rule (OD-228 delete set) does not widen: symbol-free garbles are not in it', () => {
+    for (const n of SYMBOL_FREE_BAD) expect(bankNameShapeViolation('SPONSOR_BANK', n), n).toBeNull();
+  });
+  it('A31d: the write gate keeps every real bank name and judges only bank roles', () => {
+    for (const n of GOOD) expect(bankNameWriteViolation('ESCROW_BANK', n), n).toBeNull();
+    expect(bankNameWriteViolation('BRLM', SYMBOL_FREE_BAD[0])).toBeNull();
   });
   it('keeps clean bank names', () => {
     for (const n of GOOD) expect(bankNameShapeViolation('SPONSOR_BANK', n)).toBeNull();

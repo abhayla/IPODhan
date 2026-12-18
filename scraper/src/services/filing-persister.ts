@@ -64,7 +64,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
-import { BANK_ROLES, bankNameShapeViolation } from './bank-name-shape.js';
+import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -3589,7 +3589,7 @@ export async function persistFilingExtraction(
   for (const bank of banks) {
     const role = bank.role && BANK_ROLES.has(bank.role) ? (bank.role as 'SPONSOR_BANK' | 'ESCROW_BANK' | 'PUBLIC_ISSUE_BANK') : undefined;
     if (!role || !bank.name) continue;
-    const shapeViolation = bankNameShapeViolation(role, bank.name);
+    const shapeViolation = bankNameWriteViolation(role, bank.name);
     if (shapeViolation) {
       logger.warn(
         { ipoId, table: 'ipo_intermediaries', role, name: bank.name, reason: shapeViolation },
