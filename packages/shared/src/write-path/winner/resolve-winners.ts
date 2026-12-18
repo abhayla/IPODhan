@@ -90,6 +90,7 @@ export function tableOf(field: string): string {
   return 'ipos';
 }
 
+const BAND: readonly string[] = ['price_min', 'price_max'];
 const LINKED: readonly FieldGroup[] = ['date', 'price', 'size']; // D16
 const GROUP_ORDER: readonly FieldGroup[] = ['date', 'price', 'size', 'other', 'anchor'];
 const ISSUE_TYPES = ['BOOK_BUILDING', 'FIXED_PRICE', 'HYBRID'];
@@ -262,7 +263,27 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
       }
     }
     // Members the leader did not state: next passing source, only if the combined checks still pass (D16).
-    for (const f of fields.filter((x) => !anchorFields.includes(x))) {
+    // D17: the two ends of a band are one claim. They come from one donor row, checked together, never
+    // min from one source and max from another (a band that is wrong for every source's own pair).
+    const blocked = tie === 'DATE_UNKNOWN' || tie === 'SAME_DATE';
+    const bandFields = BAND.filter((f) => fields.includes(f) && !anchorFields.includes(f));
+    if (bandFields.length === BAND.length) {
+      const base = [...first.values].filter(([x]) => fields.includes(x));
+      const donor = blocked ? undefined : passing.slice(1).find((c) => BAND.every((f) => c.values.has(f)) && (linked || BAND.every((f) => tierOf(c, f) !== null))
+        && rejected(new Map(base.concat(BAND.map((f) => [f, c.values.get(f)] as [string, unknown])))).size === 0);
+      for (const f of BAND) {
+        if (donor) {
+          winners.push(won(f, donor, 'RANK', 'band taken as one pair from the next source because the group leader did not state it (D16, D17)'));
+          decided.set(f, donor.values.get(f));
+        } else {
+          const stated = list.some((c) => c.values.has(f));
+          winners.push(stated
+            ? { outcome: 'AWAITED', field: f, tableName: tableOf(f), cause: blocked ? 'TIE_DATE_UNKNOWN' : 'ALL_FAILED_CHECKS', reasonText: 'no source holds a band that passes the group checks as a pair (D17)' }
+            : { outcome: 'NO_CLAIM', field: f, tableName: tableOf(f) });
+        }
+      }
+    }
+    for (const f of fields.filter((x) => !anchorFields.includes(x) && !(bandFields.length === BAND.length && BAND.includes(x)))) {
       const donors = passing.slice(1).filter((c) => c.values.has(f));
       if (donors.length === 0) {
         const failedOnly = list.some((c) => c.values.has(f));
@@ -276,7 +297,7 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
         if (!linked && tierOf(d, f) === null) continue;
         if (rejected(new Map([...first.values].filter(([x]) => fields.includes(x)).concat([[f, d.values.get(f)]]))).size === 0) { picked = d; break; }
       }
-      if (picked && tie !== 'DATE_UNKNOWN' && tie !== 'SAME_DATE') {
+      if (picked && !blocked) {
         winners.push(won(f, picked, 'RANK', 'stated by the next source because the group leader did not state it (D16)'));
         decided.set(f, picked.values.get(f));
       } else {
@@ -326,4 +347,22 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
   }
 
   return { ruleSet: key, winners, issues };
+}
+
+// W3 (signal-ownership R6): a rank table that cannot be loaded never silently falls back to the seed
+// order and never invents a result. The caller keeps every shown value and logs `problem`.
+export type ResolveOutcome = { ok: true; result: ResolveResult } | { ok: false; code: 'RANK_RULES_UNAVAILABLE'; problem: string };
+
+export async function resolveWinnersWithLoader(
+  loader: { load: () => Promise<RankRulesSnapshot> },
+  input: Omit<ResolveInput, 'snapshot'>,
+): Promise<ResolveOutcome> {
+  let snapshot: RankRulesSnapshot;
+  try {
+    snapshot = await loader.load();
+  } catch (err) {
+    const cause = (err as { cause?: { message?: string } } | null)?.cause?.message;
+    return { ok: false, code: 'RANK_RULES_UNAVAILABLE', problem: `${err instanceof Error ? err.message : String(err)}${cause ? ` (cause: ${cause})` : ''}` };
+  }
+  return { ok: true, result: resolveWinners({ ...input, snapshot }) };
 }

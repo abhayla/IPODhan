@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SEED_RANK_RULES } from '../rank-rules';
 import type { FieldCell } from '../field-cell';
 import type { SourceType } from '../source-row';
-import { resolveWinners, toRankRuleSetKey, type FieldWinner, type ResolveInput, type WinnerSourceRow } from './resolve-winners';
+import { resolveWinners, resolveWinnersWithLoader, toRankRuleSetKey, type FieldWinner, type ResolveInput, type WinnerSourceRow } from './resolve-winners';
 
 const stated = (value: unknown): FieldCell => ({ status: 'STATED', value, quote: 'q', page: 1 });
 const row = (id: string, sourceType: SourceType, fields: Record<string, FieldCell>, extra: Partial<WinnerSourceRow> = {}): WinnerSourceRow => ({ id, sourceType, fields, ...extra });
@@ -162,5 +162,40 @@ describe('admin (D13)', () => {
   it('BSE cannot replace an admin value on NSE SME (D22)', () => {
     const r = run([row('bse', 'BSE', { open_date: stated('2026-12-19') }, { readAt: '2026-12-18T10:00:00+05:30' }), admin({ open_date: stated('2026-12-20') })], { ruleSet: 'NSE_SME' });
     expect(src(win(r, 'open_date'))).toBe('adm:ADMIN');
+  });
+});
+
+describe('price band is one pair (D17)', () => {
+  const lotOnly = row('nse', 'NSE', { lot_size: stated(140) });
+  it('min and max never come from different donor rows', () => {
+    // The lot-only leader makes the RHP band 100-105 fail the application range as a pair (140 x 105 is too small), while its
+    // min alone passed. Before the fix min came from RHP (100) and max from CG (148).
+    const limits = [{ ruleKey: 'min_application', segment: 'MAINBOARD' as const, value: { min_value_inr: 14000, max_value_inr: 15000 }, effectiveFrom: null, effectiveTo: null, verified: true, source: 'test' }];
+    const r = run([row('nse', 'NSE', { lot_size: stated(100) }), row('rhp', 'RHP', { price_min: stated(100), price_max: stated(105) }), row('cg', 'CHITTORGARH', { price_min: stated(140), price_max: stated(148) })],
+      { rules: { segment: 'MAINBOARD', limits, today: '2026-12-17' } });
+    expect(win(r, 'price_min')).toMatchObject({ value: 140, sourceRowId: 'cg' });
+    expect(win(r, 'price_max')).toMatchObject({ value: 148, sourceRowId: 'cg' });
+  });
+  it('a donor band is taken whole when the leader states only the lot', () => {
+    const r = run([lotOnly, row('cg', 'CHITTORGARH', { price_min: stated(99), price_max: stated(104) })]);
+    expect([win(r, 'price_min'), win(r, 'price_max')].map((w) => (w.outcome === 'WON' ? w.sourceRowId : w.outcome))).toEqual(['cg', 'cg']);
+  });
+  it('is awaited when no source has a passing pair', () => {
+    const r = run([lotOnly, row('rhp', 'RHP', { price_min: stated(100), price_max: stated(90) })]);
+    expect(win(r, 'price_min').outcome).toBe('AWAITED');
+    expect(win(r, 'price_max').outcome).toBe('AWAITED');
+  });
+});
+
+describe('rank-table loader failure (W3)', () => {
+  const input = { ruleSet: 'NSE_MAINBOARD' as const, rows: [row('nse', 'NSE', { open_date: stated('2026-12-19') })], rules: { segment: 'MAINBOARD' as const, limits: [], today: '2026-12-17' } };
+  it('fails closed with the cause and no winners', async () => {
+    const r = await resolveWinnersWithLoader({ load: async () => { throw new Error('write_path_rank_rules is not usable: missing', { cause: { message: 'ECONNRESET' } }); } }, input);
+    expect(r).toMatchObject({ ok: false, code: 'RANK_RULES_UNAVAILABLE' });
+    expect(r.ok === false ? r.problem : '').toContain('ECONNRESET');
+  });
+  it('resolves with the loaded snapshot', async () => {
+    const r = await resolveWinnersWithLoader({ load: async () => SEED_RANK_RULES }, input);
+    expect(r.ok && r.result.winners.find((w) => w.field === 'open_date')?.outcome).toBe('WON');
   });
 });
