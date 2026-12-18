@@ -64,7 +64,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
-import { bankNameShapeViolation } from './bank-name-shape.js';
+import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -3586,11 +3586,10 @@ export async function persistFilingExtraction(
   // account banks. `intermediary_role` carries all three; the REFUND bank the
   // same line names has no enum member, so the extractor does not emit it.
   const banks = list<{ name?: string; role?: string }>(extraction, 'issue_banks');
-  const BANK_ROLES = ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK'] as const;
   for (const bank of banks) {
-    const role = BANK_ROLES.find((r) => r === bank.role);
+    const role = bank.role && BANK_ROLES.has(bank.role) ? (bank.role as 'SPONSOR_BANK' | 'ESCROW_BANK' | 'PUBLIC_ISSUE_BANK') : undefined;
     if (!role || !bank.name) continue;
-    const shapeViolation = bankNameShapeViolation(role, bank.name);
+    const shapeViolation = bankNameWriteViolation(role, bank.name);
     if (shapeViolation) {
       logger.warn(
         { ipoId, table: 'ipo_intermediaries', role, name: bank.name, reason: shapeViolation },
