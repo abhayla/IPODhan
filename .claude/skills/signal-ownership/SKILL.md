@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: signal-ownership
+description: Signal ownership rules R1-R7: resolve failure counts to identities, no bare known, same-day diffing consumers, new beats standing, fixed on main is not fixed. Use when reading nightly floor, audit or failure signals, writing a tick or brief, or adding a check.
+---
 
 # Signal ownership — every signal has a consumer; "known" needs an identity and a number
 

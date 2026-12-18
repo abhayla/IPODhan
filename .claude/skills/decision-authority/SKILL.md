@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: decision-authority
+description: Full decision-authority rule: what to decide alone versus escalate, the confidence gate, and the over-ask costumes. Use before asking the owner a question, before stopping to ask permission, or when deciding whether a step is gated.
+---
 
 # Decision Authority — default to deciding, escalate only by exception
 
