@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -267,6 +267,17 @@ test('lotBlankRows names CLOSED and LISTED IPOs with no lot size and skips the r
   ]);
   assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
   assert.equal(v[0].check, 'lot_blank');
+});
+
+test('faceValueBlankRows names opened IPOs with no face value and skips UPCOMING (OD-243)', () => {
+  const v = faceValueBlankRows([
+    { slug: 'a', status: 'LISTED', faceValue: null },
+    { slug: 'b', status: 'OPEN', faceValue: 0 },
+    { slug: 'c', status: 'CLOSED', faceValue: 2 },
+    { slug: 'd', status: 'UPCOMING', faceValue: null },
+  ]);
+  assert.deepEqual(v.map((x) => x.slug), ['a', 'b']);
+  assert.equal(v[0].check, 'face_value_blank');
 });
 
 import { issuerAddressRows } from '../lib/reference-diff.mjs';

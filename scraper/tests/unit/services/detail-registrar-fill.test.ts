@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { lotEconomicsViolation } from '../../../src/utils/data-validation';
-import { extractLotSizeFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
-import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml, decideLotReplace, isLotReplaceCandidate } from '../../../src/services/detail-registrar-fill';
+import { extractLotSizeFromDetailHtml, extractFaceValueDecimalFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields';
+import { decideRegistrarFill, isRegistrarCandidate, registrarFromDetailHtml, decideLotFill, isLotCandidate, lotSizeFromDetailHtml, decideLotReplace, isLotReplaceCandidate, decideFaceValueFill, isFaceValueCandidate } from '../../../src/services/detail-registrar-fill';
 
 const base = { stored: null, held: false, registrarSource: null, hasPageId: true, duplicatePageId: false } as const;
 
@@ -178,5 +178,40 @@ describe('OD-207 replace a Chittorgarh-written lot that breaks the SEBI window',
     expect(isLotReplaceCandidate({ ...pre, lotSource: null })).toBe(true);
     expect(isLotReplaceCandidate({ ...pre, lotSource: null, capIsFaceValue: true })).toBe(false);
     expect(isLotReplaceCandidate({ ...pre, storedViolates: false })).toBe(false);
+  });
+});
+
+describe('OD-243 face value fill decision', () => {
+  const fv = { stored: null, held: false, faceSource: null, documentReceipt: false, hasPageId: true, duplicatePageId: false } as const;
+  it('fills a blank face value the page prints, from the allowed set only', () => {
+    for (const v of [1, 2, 5, 10]) expect(decideFaceValueFill({ ...fv, page: v })).toBe('FILL');
+    expect(decideFaceValueFill({ ...fv, page: 2.5 })).toBe('FACE_VALUE_NOT_ALLOWED');
+    expect(decideFaceValueFill({ ...fv, page: 100 })).toBe('FACE_VALUE_NOT_ALLOWED');
+  });
+  it('never replaces a stored face value, even one that differs from the page', () => {
+    expect(decideFaceValueFill({ ...fv, stored: 10, page: 2 })).toBe('KEEP_STORED');
+  });
+  it('keeps held, admin-cleared, document-covered and unlinked rows out', () => {
+    expect(decideFaceValueFill({ ...fv, held: true, page: 2 })).toBe('KEEP_HELD');
+    expect(decideFaceValueFill({ ...fv, faceSource: 'ADMIN', page: 2 })).toBe('KEEP_OTHER_SOURCE');
+    expect(decideFaceValueFill({ ...fv, documentReceipt: true, page: 2 })).toBe('KEEP_DOCUMENT');
+    expect(decideFaceValueFill({ ...fv, hasPageId: false, page: 2 })).toBe('NO_PAGE_ID');
+    expect(decideFaceValueFill({ ...fv, duplicatePageId: true, page: 2 })).toBe('DUPLICATE_PAGE_ID');
+  });
+  it('a value-less provenance row of another source owns nothing on a blank (OD-223 reading)', () => {
+    for (const src of ['NSE', 'BSE', 'DRHP', 'CHITTORGARH', null]) expect(decideFaceValueFill({ ...fv, faceSource: src, page: 2 })).toBe('FILL');
+  });
+  it('reports a page without a face value and a failed read', () => {
+    expect(decideFaceValueFill({ ...fv, page: null })).toBe('PAGE_NO_FACE_VALUE');
+    expect(decideFaceValueFill({ ...fv, page: 'FETCH_FAILED' })).toBe('FETCH_FAILED');
+    expect(isFaceValueCandidate(fv)).toBe(true);
+    expect(isFaceValueCandidate({ ...fv, stored: 2 })).toBe(false);
+  });
+  it('reads face value and lot from the real Sagar Defence page excerpt (UPCOMING mainboard, 18 Dec 2026)', () => {
+    const html = readFileSync(fileURLToPath(new URL('../../fixtures/chittorgarh/sagar-defence-key-stats-2026-12-18.html', import.meta.url)), 'utf8');
+    expect(extractFaceValueDecimalFromDetailHtml(html)).toBe(2);
+    expect(lotSizeFromDetailHtml(html)).toBe(153);
+    // lot x cap 98 = 14,994: inside the mainboard window, so the lot fill passes the economics check
+    expect(lotEconomicsViolation({ lotSize: 153, priceRangeMax: 98, segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], offeringType: 'IPO' })).toBeNull();
   });
 });
