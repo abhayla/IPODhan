@@ -22,6 +22,7 @@ import { eq, and, gte, lte, desc, asc, sql, inArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { servedGainSql } from '@/lib/repositories/served-gain-sql';
 
 // Validation schemas
 // Note: Category accepts both segments (MAINBOARD, SME) and offering types (FPO, RIGHTS, NCD)
@@ -129,7 +130,9 @@ export async function GET(request: NextRequest) {
         orderByClause = sortOrder(listingPerformance.listingGainPercent);
         break;
       case 'currentGain':
-        orderByClause = sortOrder(listingPerformance.currentGainPercent);
+        // The gain a reader sees is the stored gain only while a fresh quote is served; sort on
+        // that same value, so rows whose quote went stale or has no as-of are blank and sort last.
+        orderByClause = sql`${servedGainSql(new Date())} ${sql.raw(validatedParams.sortOrder === 'asc' ? 'ASC' : 'DESC')} NULLS LAST`;
         break;
       case 'issueSize':
         orderByClause = sortOrder(ipos.issueSize);

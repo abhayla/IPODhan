@@ -28,7 +28,7 @@ export interface ServedCurrentQuotes {
   /** Each served quote's own exchange as-of, ISO. */
   priceBseAsOf: string | null;
   priceNseAsOf: string | null;
-  /** NSE first, then BSE: the rank the spec gives `current_price` (the price job writes this same pick). */
+  /** The quote with the newer as-of, NSE on a tie (the price job writes this same pick). */
   price: number | null;
   /** The headline price's exchange as-of, ISO; null when no quote is served. */
   asOf: string | null;
@@ -65,8 +65,14 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
   const nseAt = row ? fresh(row.currentPriceNseAsOf, now) : null;
   const priceBse = bseAt ? num(row?.currentPriceBse) : null;
   const priceNse = nseAt ? num(row?.currentPriceNse) : null;
-  const headlineAt = priceNse !== null ? nseAt : priceBse !== null ? bseAt : null;
-  const price = priceNse ?? priceBse;
+  // The headline is the quote with the newer exchange as-of; a tie goes to NSE (a BSE-only listing has no NSE quote, so the tie never arises there).
+  let useNse = priceNse !== null;
+  if (priceNse !== null && priceBse !== null && nseAt && bseAt) {
+    const diff = nseAt.getTime() - bseAt.getTime();
+    useNse = diff >= 0;
+  }
+  const headlineAt = useNse ? nseAt : priceBse !== null ? bseAt : null;
+  const price = useNse ? priceNse : priceBse;
   const gain = price === null ? null : row?.currentGainPercent;
   return {
     priceBse,

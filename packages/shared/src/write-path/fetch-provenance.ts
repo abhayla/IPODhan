@@ -6,7 +6,7 @@ import { quoteContainsValue } from './field-cell';
 // It carries the URL it was fetched from and the time of the fetch instead. Documents (RHP, DRHP,
 // advert, prospectus, corrigendum) keep the quote + page rule; ADMIN rows keep the reason rule (D13).
 export const WEB_API_SOURCES: ReadonlySet<string> = new Set([
-  'NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'API_FALLBACK', 'INVESTORGAIN_GMP',
+  'NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'API_FALLBACK',
 ]);
 
 export function isWebApiSource(source: string | null | undefined): boolean {
@@ -56,6 +56,7 @@ export function checkWebProvenance(field: string, p: FetchProvenance | undefined
  * must still contain the value, so a wrong quote is never accepted just because it is optional.
  */
 export function checkWebCell(field: string, value: unknown, quote: string | null | undefined, p: FetchProvenance | undefined): WritePathIssue | null {
+  if (Array.isArray(value) && value.length === 0) return { code: 'STATED_VALUE_MISSING', field, message: `${field}: STATED needs a value` };
   const issue = checkWebProvenance(field, p);
   if (issue) return issue;
   if (quote?.trim() && !quoteContainsValue(value, quote, field)) {

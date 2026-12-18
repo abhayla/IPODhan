@@ -4,7 +4,7 @@ import { isWebApiSource } from '@ipodhan/shared/write-path';
 
 describe('D48 source URLs', () => {
   it('every web/API source the gate recognises has a valid default URL', () => {
-    for (const s of ['NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'API_FALLBACK', 'INVESTORGAIN_GMP'] as const) {
+    for (const s of ['NSE', 'BSE', 'CHITTORGARH', 'MONEYCONTROL', 'API_FALLBACK'] as const) {
       expect(isWebApiSource(s)).toBe(true);
       expect(() => new URL(defaultSourceUrl(s))).not.toThrow();
     }

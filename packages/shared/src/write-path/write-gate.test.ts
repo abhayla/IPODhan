@@ -83,6 +83,9 @@ describe('D48: web/API sources carry URL + fetch time, not quote + page', () => 
     expect(e('Lot size: 100 shares')).toEqual([]);
     expect(e('Lot size: 1,600 shares')).toEqual(['VALUE_NOT_IN_QUOTE']);
   });
+  it('an empty list is no value, even with URL + time', () => {
+    expect(evaluateWrite(web({ provenance: prov, fields: { leadManagers: [] } })).issues.map((i) => i.code)).toEqual(['STATED_VALUE_MISSING']);
+  });
   it('a null (not found) web value needs no provenance', () => {
     expect(evaluateWrite(web({ fields: { lotSize: null } })).wouldRefuse).toBe(false);
   });

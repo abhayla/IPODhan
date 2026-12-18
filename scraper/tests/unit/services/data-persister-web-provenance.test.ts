@@ -91,22 +91,20 @@ function makeIpoRepository() {
 
 const KEY = 'data-persister.upsertIPO|BSE';
 
-describe('upsertIPO carries URL + fetch time for a web/API source (D48)', () => {
+describe('upsertIPO is judged on the fetch-scope URL + fetch time for a web/API source (D48)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetShadowCounters();
   });
 
-  it('a direct caller with no scope still gets the source URL and a fetch time, so no WEB_* refusal', async () => {
+  it('a direct caller with no scope is counted as missing URL and fetch time (no made-up default)', async () => {
     await upsertIPO(makeIpoRepository(), makeScrapedIPO(), 'BSE', null);
     const c = getShadowCounters()[KEY];
-    expect(c.byCode.WEB_URL_MISSING).toBeUndefined();
-    expect(c.byCode.WEB_FETCH_TIME_MISSING).toBeUndefined();
-    expect(c.byCode.STATED_QUOTE_MISSING).toBeUndefined();
-    expect(c.wouldRefuse).toBe(0);
+    expect(c.byCode.WEB_URL_MISSING).toBeGreaterThan(0);
+    expect(c.wouldRefuse).toBe(1);
   });
 
-  it('an orchestrator scope wins over the fallback', async () => {
+  it('inside a fetch scope the same write passes', async () => {
     await withFetchProvenance({ sourceUrl: 'https://api.bseindia.com/BseIndiaAPI/api/x', fetchedAt: new Date() }, () =>
       upsertIPO(makeIpoRepository(), makeScrapedIPO(), 'BSE', null));
     expect(getShadowCounters()[KEY].wouldRefuse).toBe(0);

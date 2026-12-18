@@ -1,7 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { shadowGate, winnerCompareFromRow, currentFetchProvenance, isWebApiSource } from '@ipodhan/shared/write-path';
-import { defaultSourceUrl } from '../base/source-urls.js';
+import { shadowGate, winnerCompareFromRow } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -1754,11 +1753,8 @@ export async function upsertIPO(
   /** #1233 round 2: see `UpsertIpoOptions`. Omitted = unchanged behaviour. */
   options?: UpsertIpoOptions
 ): Promise<string> {
-  // D48: a web/API write carries its URL and fetch time. The orchestrator opens the scope with the real fetch
-  // time; a direct caller (a script or pass that fetches and upserts in one go) gets the source's URL and now.
-  const provenance = currentFetchProvenance() ?? (isWebApiSource(source) ? { sourceUrl: defaultSourceUrl(source), fetchedAt: new Date() } : undefined);
   // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-  shadowGate({ door: 'data-persister.upsertIPO', source, provenance, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
+  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
     winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
