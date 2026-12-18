@@ -438,8 +438,20 @@ export function diffAgainstBaseline(current, baseline) {
     const b = before.get(k);
     if (b && 'site' in v && String(b.reference) === String(v.reference) && String(b.site) !== String(v.site)) changed.push(`${k}: site value was ${b.site}, now ${v.site}`);
   }
+  // An IPO the accepted run never compared (it was created after the baseline) did not get worse: it is new.
+  // Without a baseline that compared anything, every item stays NEW, as before. Invariants name a site slug, not a reference id, so they stay items.
+  const baselineIds = comparedIds(baseline);
+  const isNewIpo = (k) => baselineIds.size > 0 && !k.startsWith('invariant ') && !baselineIds.has(ipoOf(k));
+  const addedAll = [...now.keys()].filter((k) => !before.has(k)).sort();
+  const byIpo = new Map();
+  for (const k of addedAll.filter(isNewIpo)) {
+    const ipo = ipoOf(k);
+    if (!byIpo.has(ipo)) byIpo.set(ipo, { ipo, label: now.get(k).label, items: [] });
+    byIpo.get(ipo).items.push(k);
+  }
   return {
-    added: [...now.keys()].filter((k) => !before.has(k)).sort(),
+    added: addedAll.filter((k) => !isNewIpo(k)),
+    newIpos: [...byIpo.values()],
     fixed: gone.filter((k) => k.startsWith('invariant ') || stillCompared.has(ipoOf(k))),
     notCompared: gone.filter((k) => !k.startsWith('invariant ') && !stillCompared.has(ipoOf(k))),
     changed: changed.sort(),

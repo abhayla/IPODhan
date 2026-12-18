@@ -241,8 +241,10 @@ async function main() {
       process.exit(2);
     }
     const d = diffAgainstBaseline(report, baseline);
-    console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.fixed.length} FIXED, ${d.notCompared.length} no longer compared, ${d.changed.length} CHANGED, ${d.same} SAME`);
+    console.log(`\nAgainst baseline ${baselinePath}: ${d.added.length} NEW, ${d.newIpos.length} NEW IPO(s) first compared after the baseline, ${d.fixed.length} FIXED, ${d.notCompared.length} no longer compared, ${d.changed.length} CHANGED, ${d.same} SAME`);
     for (const k of d.added) console.log(`  NEW  ${k}`);
+    // A new IPO is listed with its own failures, never counted as a worsened field; it joins the baseline when the run is accepted.
+    for (const n of d.newIpos) console.log(`  NEW-IPO ${n.ipo} (${n.label}): ${n.items.length} failing item(s): ${n.items.join(', ')}`);
     for (const k of d.changed) console.log(`  CHANGED ${k}`);
     for (const k of d.fixed) console.log(`  FIXED ${k}`);
     for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
