@@ -23,7 +23,7 @@ jobs:
   dry-run:
     name: Legacy rows dry run (staging)
     runs-on: [self-hosted, linux, ipodhan]
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Run the tool as a dry run in the served staging release
         shell: bash
@@ -47,6 +47,7 @@ jobs:
             . "$ENV_FILE" || exit 1
             set +a
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            case "${DATABASE_URL##*/}" in ipodhan_staging|ipodhan_staging\?*) ;; *) echo "REFUSED: DATABASE_URL does not name ipodhan_staging"; exit 1 ;; esac
             ARGS=(--out "$OUT_DIR/legacy-rows-report.json")
             [ -n "$LIMIT" ] && ARGS+=(--limit "$LIMIT")
             npx tsx scripts/backfill-legacy-rows-chittorgarh.ts "${ARGS[@]}" 2>&1 | tee "$OUT_DIR/run.log"
