@@ -199,3 +199,31 @@ describe('DataTable', () => {
     });
   });
 });
+
+describe('DataTable sticky first column on phones', () => {
+  it('caps the sticky column at 112px so later columns (price + as-of line) stay visible at 360px', () => {
+    const cols: ColumnDef<Row>[] = [
+      { key: 'name', header: 'Name', sortable: true },
+      { key: 'date', header: 'Price', sortable: true },
+    ];
+    const { container } = render(<DataTable data={[{ id: '1', name: 'A', date: 'x' }]} columns={cols} />);
+    const firstCell = container.querySelector('tbody td');
+    expect(firstCell?.className).toContain('max-w-[112px]');
+    expect(firstCell?.className).not.toContain('max-w-[144px]');
+  });
+
+  it('gives the sticky cell an opaque background on every row so scrolled cells cannot show through', () => {
+    const cols: ColumnDef<Row>[] = [
+      { key: 'name', header: 'Name', sortable: true },
+      { key: 'date', header: 'Price', sortable: true },
+    ];
+    const data = [1, 2, 3].map((n) => ({ id: String(n), name: `N${n}`, date: 'x' }));
+    const { container } = render(<DataTable data={data} columns={cols} />);
+    const sticky = container.querySelectorAll('tbody td.sticky');
+    expect(sticky).toHaveLength(3);
+    sticky.forEach((td) => {
+      expect(td.className).not.toContain('bg-inherit');
+      expect(td.className).toMatch(/bg-white|bg-\[#FAFBFC\]/);
+    });
+  });
+});

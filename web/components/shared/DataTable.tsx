@@ -14,7 +14,7 @@
  */
 
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Table,
@@ -147,6 +147,36 @@ export function DataTable<T extends Record<string, any>>({
 
   // Minimize/Maximize state
   const [isMinimized, setIsMinimized] = useState(false);
+  // On phones the sticky first column covers whatever scrolls under it, and the
+  // last columns cannot scroll far enough to clear it (a price cell's "as of" line
+  // stayed half hidden). When the table overflows we add end padding equal to the
+  // sticky column's width and snap columns to its edge, so any column can rest
+  // fully visible beside it.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [stickyW, setStickyW] = useState(0);
+  const [endPad, setEndPad] = useState(0);
+  const noRows = data.length === 0;
+  useEffect(() => {
+    const box = boxRef.current;
+    const scroller = box?.querySelector<HTMLElement>('[data-slot=table-container]');
+    const first = box?.querySelector('th');
+    if (!scroller || !first || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const w = Math.round(first.getBoundingClientRect().width);
+      const phone = window.matchMedia?.('(max-width: 767px)').matches ?? false;
+      const pad = Number(scroller.dataset.endPad ?? 0);
+      const overflows = scroller.scrollWidth - pad > scroller.clientWidth + 1;
+      const next = phone && overflows ? w : 0;
+      scroller.dataset.endPad = String(next);
+      setStickyW(w);
+      setEndPad(next);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    ro.observe(first);
+    return () => ro.disconnect();
+  }, [columns, noRows, isMinimized]);
 
   // Pagination state
   const pageSize = paginationConfig?.pageSize || 50;
@@ -305,7 +335,11 @@ export function DataTable<T extends Record<string, any>>({
         {/* Right-edge shadow — a DARK gradient (not white-on-white, which was
             invisible) reads as depth = 'more columns →' on mobile scroll (R29 #1). */}
         <div className="pointer-events-none absolute inset-y-0 right-0 z-30 w-8 bg-gradient-to-l from-black/25 via-black/[0.06] to-transparent md:hidden" />
-        <div className="overflow-x-auto">
+        <div
+          ref={boxRef}
+          className="overflow-x-auto max-md:[&_[data-slot=table-container]]:snap-x max-md:[&_[data-slot=table-container]]:snap-proximity [&_[data-slot=table-container]]:[scroll-padding-left:var(--sticky-w,0px)] [&_[data-slot=table-container]]:[padding-right:var(--end-pad,0px)]"
+          style={{ '--sticky-w': `${stickyW}px`, '--end-pad': `${endPad}px` } as React.CSSProperties}
+        >
           {/* Compact "data terminal" rhythm — tighter than the default h-10/p-2 */}
           <Table className="[&_td]:py-1.5 [&_th]:h-9">
 
@@ -316,14 +350,24 @@ export function DataTable<T extends Record<string, any>>({
                 {columns.map((column, colIndex) => (
                   <TableHead
                     key={column.key}
-                    style={column.minWidth ? { minWidth: column.minWidth } : undefined}
+                    // The sticky first column ignores its minWidth below sm: a 200px minimum
+                    // left ~140px of a 360px screen for every other column.
+                    style={
+                      column.minWidth
+                        ? colIndex === 0
+                          ? ({ '--first-col-min': column.minWidth } as React.CSSProperties)
+                          : { minWidth: column.minWidth }
+                        : undefined
+                    }
                     className={cn(
                       'whitespace-nowrap border-b border-border text-[11px] font-medium uppercase tracking-wider text-gray-500',
                       column.className,
                       column.align === 'right' && 'text-right',
                       column.align === 'center' && 'text-center',
                       column.mobileHidden && 'hidden md:table-cell',
+                      colIndex > 0 && 'snap-start',
                       // first column stays visible while the table scrolls horizontally
+                      colIndex === 0 && column.minWidth && 'sm:min-w-[var(--first-col-min)]',
                       colIndex === 0 && 'sticky left-0 z-20 bg-inherit border-r shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]'
                     )}
                   >
@@ -404,8 +448,14 @@ export function DataTable<T extends Record<string, any>>({
                         column.align === 'right' && 'text-right tabular-nums',
                         column.align === 'center' && 'text-center',
                         column.mobileHidden && 'hidden md:table-cell',
+                        colIndex > 0 && 'snap-start',
+                        // 112px on phones: at 360px wide that leaves room for a two-line price cell
+                        // (value + "as of" stamp) plus the next column, instead of hiding the stamp.
                         colIndex === 0 &&
-                          'sticky left-0 z-10 bg-inherit border-r shadow-[3px_0_5px_-2px_rgba(0,0,0,0.12)] max-w-[144px] overflow-hidden text-ellipsis whitespace-nowrap sm:max-w-[240px] md:max-w-[320px]'
+                          'sticky left-0 z-10 border-r shadow-[3px_0_5px_-2px_rgba(0,0,0,0.12)] max-w-[112px] overflow-hidden text-ellipsis whitespace-nowrap sm:max-w-[240px] md:max-w-[320px]',
+                        // Opaque per stripe: bg-inherit resolved to transparent on even
+                        // rows, so scrolled cells showed through the sticky company name.
+                        colIndex === 0 && (rowIndex % 2 === 1 ? 'bg-[#FAFBFC]' : 'bg-white')
                       )}
                     >
                       {column.render ? column.render(row[column.key], row) : row[column.key]}
