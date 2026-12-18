@@ -5,7 +5,7 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: purple
-version: "1.3.0"
+version: "1.4.0"
 ---
 
 # Morning red-team (daily 07:30 IST, report in Abhay's hands by 08:00, ~15 min)
@@ -20,7 +20,7 @@ page is https://claude.ai/artifact/BJJ5sPpKT6NBE1W15hpeBB); `https://ipodhan.com
 `MEMORY.md`; `CLAUDE.md`, `signal-ownership.md`, `root-cause-first.md`, `independent-review.md`.
 
 ## Checklist (answer with ids and numbers)
-1. Scoreboard: which comparison fields moved or got worse since the last report (names). Two staging deploys with no movement means re-plan.
+1. Scoreboard: which comparison fields moved or got worse since the last report (names). Two staging deploys with no movement means re-plan. A count that rose (for example `freshIssueCr blank 0 -> 4`) is never WORSE by itself (signal-ownership R1): read the guard's `COUNT <field> <kind>: <before> -> <after> | WORSE (in both runs): <slugs> | NEW-ENTITY (not in baseline): <slugs>` lines from the run summary (`reference-diff-guard.yml`, step summary or log) and report WORSE only for the slugs in the WORSE list; list the NEW-ENTITY slugs as `NEW ENTITY` (created after the baseline, population grew). When comparing two readings that have no COUNT line, resolve the count to slugs yourself (the guard's BLANK/DIFFER lines name the IPOs) and check each IPO's `created_at` on the public API against the earlier reading's time before calling it worse; if you cannot, write `unmeasured`, never WORSE.
 2. Rows marked Done or Verified whose production count is not 0.
 3. NEW failing signals with no row; fixed on main but not on the prod tag (signal-ownership R4, R5).
 4. Rows with `updated_ts` older than 24 h that say working_now; ETAs already past; rows with no owner.

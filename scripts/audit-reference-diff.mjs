@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -248,6 +248,8 @@ async function main() {
     for (const k of d.changed) console.log(`  CHANGED ${k}`);
     for (const k of d.fixed) console.log(`  FIXED ${k}`);
     for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
+    // A count is not a reading (signal-ownership R1): a rise in a field's failing count is printed with the IPOs behind it, split into WORSE (compared in both runs) and NEW-ENTITY (created after the baseline).
+    for (const c of fieldCountDelta(report, baseline)) console.log(`  COUNT ${c.field} ${c.kind}: ${c.before} -> ${c.after} | WORSE (in both runs): ${c.worse.join(', ') || 'none'} | NEW-ENTITY (not in baseline): ${c.newEntities.join(', ') || 'none'}`);
     baselineNew = d.added.length + d.changed.length + d.newIpos.reduce((n, i) => n + i.items.length, 0);
     if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) are NEW or CHANGED since the last accepted run (each named above)`);
   }

@@ -119,7 +119,7 @@ jobs:
             echo "### Reference comparison guard: $SLOT"
             echo "- exit: $FINAL (0 = nothing got worse, 1 = NEW items against the baseline, 3 = worse than prod)"
             echo '```'
-            grep -E '^(Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL)' "$LOG" | head -200 || true
+            grep -E '^(Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL)' "$LOG" | head -200 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$FINAL"

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -430,4 +430,26 @@ test('kpiStaleRows: no ROE row falls back to RoNW; open IPOs, blank stored value
   assert.equal(kpiStaleRows([{ slug: 'b', status: 'OPEN', stored: { roe: '9' }, page: noRoe }]).length, 0);
   assert.equal(kpiStaleRows([{ slug: 'c', status: 'LISTED', stored: { roe: null }, page: noRoe }]).length, 0);
   assert.equal(kpiStaleRows([{ slug: 'd', status: 'LISTED', stored: { roe: '9' }, page: null }]).length, 0);
+});
+
+test('count delta: a blank count that rose only because IPOs were created after the baseline is NEW ENTITY, not WORSE', () => {
+  const earlier = report([row('alpha-ipo', 'Alpha IPO', [blank('freshIssueCr', 10)]), row('beta-ipo', 'Beta IPO')]);
+  const now = report([
+    row('alpha-ipo', 'Alpha IPO', [blank('freshIssueCr', 10)]),
+    row('beta-ipo', 'Beta IPO', [blank('ofsIssueCr', 5)]),
+    row('newco-ipo', 'Newco IPO', [blank('freshIssueCr', 7)]),
+    row('newco2-ipo', 'Newco2 IPO', [blank('freshIssueCr', 8)]),
+  ]);
+  assert.deepEqual(fieldCountDelta(now, earlier), [
+    { field: 'freshIssueCr', kind: 'blank', before: 1, after: 3, worse: [], newEntities: ['newco-ipo', 'newco2-ipo'] },
+    { field: 'ofsIssueCr', kind: 'blank', before: 0, after: 1, worse: ['beta-ipo'], newEntities: [] },
+  ]);
+});
+
+test('count delta: a fall or no change prints nothing; a baseline that compared nothing has no NEW ENTITY', () => {
+  const earlier = report([row('alpha-ipo', 'Alpha IPO', [blank('freshIssueCr', 10)])]);
+  assert.deepEqual(fieldCountDelta(report([row('alpha-ipo', 'Alpha IPO')]), earlier), []);
+  assert.deepEqual(fieldCountDelta(earlier, earlier), []);
+  const empty = report([]);
+  assert.deepEqual(fieldCountDelta(earlier, empty), [{ field: 'freshIssueCr', kind: 'blank', before: 0, after: 1, worse: ['alpha-ipo'], newEntities: [] }]);
 });
