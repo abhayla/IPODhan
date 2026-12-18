@@ -1,6 +1,6 @@
 ---
 name: cache-key-and-ttl-ssot-reference
-description: Full cache rule: keys only from generators, paired invalidation, TTLs from CacheTTL, ISR revalidate alignment. Use when adding or changing a Redis key, TTL, invalidation or page revalidate.
+description: "Full cache rule: keys only from generators, paired invalidation, TTLs from CacheTTL, ISR revalidate alignment. Use when adding or changing a Redis key, TTL, invalidation or page revalidate."
 ---
 
 # cache-key-and-ttl-ssot reference (full text of .claude/rules/cache-key-and-ttl-ssot.md, moved verbatim 18 Dec 2026)

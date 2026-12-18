@@ -1,5 +1,5 @@
 ---
-description: One Opus review per PR and per release: tiers, dispatch, verdict log, waivers, re-checks.
+description: "One Opus review per PR and per release: tiers, dispatch, verdict log, waivers, rechecks"
 paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "scripts/ci/review-*", "scripts/ci/require-review-lines.mjs", "scripts/ci/tests/*review*", ".github/workflows/review-gate.yml", "scripts/deploy/final-review-gate.mjs"]
 ---
 

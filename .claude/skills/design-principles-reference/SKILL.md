@@ -1,6 +1,6 @@
 ---
 name: design-principles-reference
-description: Full design principles with examples: SOLID, DRY, no magic values, separation of concerns, Law of Demeter, composition over inheritance. Use when designing or reviewing module boundaries, constants, layering or class hierarchies in server code.
+description: "Full design principles with examples: SOLID, DRY, no magic values, separation of concerns, Law of Demeter, composition over inheritance. Use when designing or reviewing module boundaries, constants, layering or class hierarchies in server code."
 ---
 
 # design-principles reference (full text of .claude/rules/design-principles.md, moved verbatim 18 Dec 2026)

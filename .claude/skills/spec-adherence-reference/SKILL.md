@@ -1,6 +1,6 @@
 ---
 name: spec-adherence-reference
-description: Full spec-adherence rule: the three deviation classes, class-3 triggers, the six-step class-2 process and findings sync. Use before changing anything the pull-model spec covers, when classifying a spec deviation, or when writing a PR Spec-deviation block.
+description: "Full spec-adherence rule: the three deviation classes, class-3 triggers, the six-step class-2 process and findings sync. Use before changing anything the pull-model spec covers, when classifying a spec deviation, or when writing a PR Spec-deviation block."
 ---
 
 # spec-adherence reference (full text of .claude/rules/spec-adherence.md, moved verbatim 18 Dec 2026)

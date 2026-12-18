@@ -1,6 +1,6 @@
 ---
 name: error-handling-reference
-description: Full error-handling constraints with examples: fail fast, no silent failures, explicit results, boundary validation, resource cleanup, error messages, numeric safety, fire-and-forget effects. Use when writing or reviewing error paths, catch blocks, retries or derived numbers in web/lib, API routes, scraper or shared code.
+description: "Full error-handling constraints with examples: fail fast, no silent failures, explicit results, boundary validation, resource cleanup, error messages, numeric safety, fire-and-forget effects. Use when writing or reviewing error paths, catch blocks, retries or derived numbers in web/lib, API routes, scraper or shared code."
 ---
 
 # error-handling reference (full text of .claude/rules/error-handling.md, moved verbatim 18 Dec 2026)
