@@ -114,6 +114,38 @@ describe('CHITTORGARH fetcher — SUPPLIED', () => {
   });
 });
 
+describe('CHITTORGARH fetcher — an unpublished list number is NOT_AVAILABLE_YET, never a value (E-new-ipo-blank-size-type)', () => {
+  // Defence in depth behind readChittorgarhIssueAmount (the parser no longer emits 0): a non-positive list
+  // number answered SUPPLIED got refused by the matrix bounds (min 1e6) and parked the plan row (Krishna
+  // Buildspace, 16-17 Dec 2026) instead of re-asking.
+  it.each([
+    ['issue_size', 'issueSize', 0],
+    ['issue_size', 'issueSize', Number.NaN],
+  ])('%s with list value %s=%s answers NOT_AVAILABLE_YET', async (column, key, value) => {
+    scrapeChittorgarhIPOsMock.mockResolvedValue({
+      ipos: [{ companyName: 'Krishna Buildspace IPO', [key]: value }],
+      errors: [],
+    });
+    const fetcher = buildChittorgarhFetcher(
+      { ipoRepository: makeIpoRepository('Krishna Buildspace'), isChittorgarhCapable: () => true },
+      new ChittorgarhFieldFetcherState()
+    );
+    expect(await fetcher(IPO_ID, 'ipos', '', column)).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+  });
+
+  it('still supplies a positive issue size', async () => {
+    scrapeChittorgarhIPOsMock.mockResolvedValue({
+      ipos: [{ companyName: 'Krishna Buildspace IPO', issueSize: 1346400000 }],
+      errors: [],
+    });
+    const fetcher = buildChittorgarhFetcher(
+      { ipoRepository: makeIpoRepository('Krishna Buildspace'), isChittorgarhCapable: () => true },
+      new ChittorgarhFieldFetcherState()
+    );
+    expect(await fetcher(IPO_ID, 'ipos', '', 'issue_size')).toEqual({ outcome: 'SUPPLIED', value: 1346400000 });
+  });
+});
+
 describe('CHITTORGARH fetcher — no match', () => {
   it('answers NOT_AVAILABLE_YET when no list row matches this IPO by name', async () => {
     scrapeChittorgarhIPOsMock.mockResolvedValue({ ipos: [{ companyName: 'Some Other Company Ltd' }], errors: [] });
