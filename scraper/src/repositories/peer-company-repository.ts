@@ -11,6 +11,7 @@ import { logger } from '../utils/logger';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { retireChildRowSources, type RetiredSourceRef } from '@ipodhan/shared/repositories/field-sources-retirement';
+import { getPeerCompaniesKey } from '@ipodhan/shared/cache/cache-keys';
 import { fieldSourceCacheKeys } from '@ipodhan/shared/repositories/field-sources-repository';
 import * as schema from '@ipodhan/shared/db/schema';
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm';
@@ -140,6 +141,7 @@ export class PeerCompanyRepository {
       .values(data)
       .returning();
 
+    await this.dropCaches(peerCompany.ipoId, []);
     return peerCompany;
   }
 
@@ -152,6 +154,7 @@ export class PeerCompanyRepository {
       .delete(schema.peerCompanies)
       .where(eq(schema.peerCompanies.ipoId, ipoId));
 
+    await this.dropCaches(ipoId, []);
     return result.rowCount || 0;
   }
 
@@ -166,6 +169,7 @@ export class PeerCompanyRepository {
       .values(data)
       .returning();
 
+    await this.dropCaches(data[0].ipoId, []);
     return results;
   }
 
@@ -363,21 +367,27 @@ export class PeerCompanyRepository {
       if (rowsToWrite.length === 0) return [];
       return tx.insert(schema.peerCompanies).values(rowsToWrite).returning();
     });
-    await this.dropRetiredProvenanceCache(ipoId, retired);
+    await this.dropCaches(ipoId, retired);
     return result;
   }
 
-  /** OD-157 (round 2): after commit, drop the provenance cache keys of every retired or newly written record. */
-  private async dropRetiredProvenanceCache(ipoId: string, retired: readonly RetiredSourceRef[]): Promise<void> {
-    if (!this.redis || retired.length === 0) return;
-    const keys = [...new Set(retired.flatMap((r) => fieldSourceCacheKeys(ipoId, r.tableName, r.fieldName, r.rowKey)))];
+  /**
+   * After commit, drop the web reader's cached peer list (`peers:<ipoId>`, 7-day TTL, row A33)
+   * and, OD-157 (round 2), the provenance cache keys of every retired or newly written record.
+   * A failed drop only leaves a later cache miss; the database is already correct.
+   */
+  private async dropCaches(ipoId: string, retired: readonly RetiredSourceRef[]): Promise<void> {
+    if (!this.redis) return;
+    const keys = [
+      getPeerCompaniesKey(ipoId),
+      ...new Set(retired.flatMap((r) => fieldSourceCacheKeys(ipoId, r.tableName, r.fieldName, r.rowKey))),
+    ];
     try {
       await this.redis.del(...keys);
     } catch (error) {
-      // A later cache miss is acceptable; the database is already correct.
       logger.warn(
         { ipoId, keys: keys.length, error: error instanceof Error ? error.message : String(error) },
-        '[OD-157] could not drop retired provenance cache keys'
+        '[A33] could not drop peer list and provenance cache keys'
       );
     }
   }

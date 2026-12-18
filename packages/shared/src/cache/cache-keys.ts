@@ -123,6 +123,15 @@ export function getListingPerformanceKey(ipoId: string): string {
 }
 
 /**
+ * Cache key for an IPO's peer companies. Mirror of `getPeerCompaniesKey` in
+ * `web/lib/cache/cache-keys.ts` (the web reader caches under it for 7 days); the scraper's
+ * peer writer drops it after every write so a corrected row is not served stale (row A33).
+ */
+export function getPeerCompaniesKey(ipoId: string): string {
+  return `peers:${ipoId}`;
+}
+
+/**
  * Get all cache key patterns for IPO invalidation
  *
  * #551: mirrors `web/lib/cache/cache-keys.ts`'s `getIPOInvalidationKeys` byte
