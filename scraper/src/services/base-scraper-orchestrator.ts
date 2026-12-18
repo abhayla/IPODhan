@@ -198,7 +198,7 @@ export class BaseScraperOrchestrator {
 
       // Step 6: Update IPO if there are allowed fields
       if (result.fieldsUpdated.length > 0) {
-        await ipoRepository.update(existingIPO.id, updateData, { door: 'ipo-repository.update:merge' });
+        await ipoRepository.update(existingIPO.id, updateData);
         result.updated = true;
 
         logger.info(

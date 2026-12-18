@@ -1382,7 +1382,7 @@ export { normalizeCompanyNameForMatching };
 /** Minimal repository surface `writeOpeningDayIpoFields` needs. */
 export interface OpeningDayWriteRepo {
   /** `IPORepository.updateReportingHolds`: the write, plus the fields an admin hold dropped (§9.2 item 19). */
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:merge' }) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>) => Promise<{ dropped: string[] }>;
   create: (values: any, opts: { sourceKeys: any[] | null; boundBy: string }) => Promise<{ id: string }>;
 }
 
@@ -1438,7 +1438,7 @@ export async function writeOpeningDayIpoFields(params: {
     if (Object.keys(set).length === 0) return { outcome: 'unchanged', ipoId: existing.id, written: {}, fieldSources: [] };
     // OD-131 + §9.2 item 19: a field an admin hold dropped was NOT written, so it is not in
     // `written` and gets no provenance row — the ADMIN row stays that field's source.
-    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set, { door: 'ipo-repository.update:merge' });
+    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set);
     ipoId = existing.id;
     written = Object.fromEntries(Object.entries(set).filter(([k]) => !dropped.includes(k)));
     if (Object.keys(written).length === 0) return { outcome: 'unchanged', ipoId, written: {}, fieldSources: [] };
