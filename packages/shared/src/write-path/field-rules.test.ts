@@ -241,11 +241,19 @@ describe('W3c: yes/no value quote check', () => {
   });
   it.each([
     '(1) Our Company has not issued bonus shares; (2) our Company has undertaken a Pre-IPO Placement of Equity Shares',
-    'There is no guarantee of listing. (a) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
-    '(i) There is no assurance of allotment. (ii) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
-    'Risk factors: (3) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
-  ])('still starts a statement at a list marker after a boundary: %s', (q) => {
+    'There is no guarantee of listing. (1) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
+    '(1) There is no assurance of allotment. (2) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
+    'Nil. (3) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
+  ])('still starts a statement at a numbered marker after a boundary: %s', (q) => {
     expect(checkFieldCell('pre_ipo_placement', cell(true, q))).toBeNull();
+  });
+  it.each([
+    'There is no assurance, i.e. (1) our Company has undertaken a Pre-IPO Placement of Equity Shares',
+    'There is no assurance, i.e. (a) our Company has undertaken a Pre-IPO Placement of Equity Shares',
+    'There is no assurance of listing. (a) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
+    'Nil.(3) Our Company has undertaken a Pre-IPO Placement of Equity Shares',
+  ])('fails closed when an abbreviation, a letter marker or a missing space hides the boundary: %s', (q) => {
+    expect(checkFieldCell('pre_ipo_placement', cell(true, q))?.code).toBe('VALUE_NOT_IN_QUOTE');
   });
   it('reads a numbered clause that holds the negation on the cue', () => {
     expect(checkFieldCell('pre_ipo_placement', cell(false, '(1) No Pre-IPO Placement has been undertaken'))).toBeNull();

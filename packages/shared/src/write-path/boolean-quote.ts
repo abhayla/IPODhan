@@ -36,12 +36,16 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
 
 const NEGATION_REACH_CHARS = 80;
 const NEGATION_WORD = /\b(?:no(?!\.)|not|nil|none|never|neither|nor|without)\b/i;
-// A "(3)" / "(a)" / "(ii)" list marker starts a new statement only at the start of the quote or
-// right after a sentence end; mid-sentence ("no guarantee (1) our Company has ...") it is part of
-// the sentence and never splits it. "Rs." and "No." do not end one. A bare newline is a PDF line
-// wrap, not a boundary: the quote is whitespace-collapsed before it is scanned.
-const SENTENCE_END =
-  /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;|(?:^|(?<=[.;!?]\s))(?<!\b(?:Rs|No|Nos|Re)\.\s)\((?:\d{1,2}|[a-z]|[ivx]{2,4})\)/g;
+// A "(3)" footnote marker starts a new statement only at the start of the quote or right after a
+// sentence end; mid-sentence ("no guarantee (1) our Company has ...") it is part of the sentence
+// and never splits it. An abbreviation's period ("i.e.", "Ltd.", "Rs.", "No.") is not a sentence
+// end. Letter and roman markers "(a)" / "(ii)" never split: a quote that needs them fails closed.
+// A bare newline is a PDF line wrap, not a boundary: the quote is whitespace-collapsed first.
+const ABBREVIATION = 'i\\.e|e\\.g|viz|etc|vs|Ltd|Pvt|Inc|Co|Rs|No|Nos|Re';
+const SENTENCE_END = new RegExp(
+  `(?<!\\b(?:${ABBREVIATION}))[.;!?]\\s+(?=[A-Z])|;|(?:^|(?<=[.;!?]\\s))(?<!\\b(?:${ABBREVIATION})\\.\\s)\\(\\d{1,2}\\)`,
+  'g',
+);
 const NEGATION_RIGHT_BEFORE_CUE = /\b(?:no(?!\.)|nil|never)\s+$/i;
 
 type CueReading = 'positive' | 'negated' | 'ambiguous';
