@@ -19,7 +19,7 @@ export const CLASSES = {
   VALUE_ERASED: { verdict: 'UNSAFE', why: 'a value existed (previous_value set) and was later nulled: find who erased it' },
   STILL_WRITTEN: { verdict: 'HOLD', why: `written in the last ${RECENT_DAYS} days: the live path still creates these, clearing returns them until the root fix is proven` },
   NOT_YET_APPLICABLE: { verdict: 'SAFE', why: 'the field cannot have a value at this status yet; the claim is false' },
-  NEVER_HAD_VALUE: { verdict: 'SAFE', why: 'no value was ever stored or seen anywhere; a claim from before the NOTHING_TO_RECORD guard' },
+  NEVER_HAD_VALUE: { verdict: 'SAFE', why: 'no value in the row, its witnesses, its document receipts or its child rows, and none erased; a claim from before the NOTHING_TO_RECORD guard' },
   UNEXPLAINED: { verdict: 'UNSAFE', why: 'evidence is unreadable or contradictory: not cleared until a person explains it' },
 };
 

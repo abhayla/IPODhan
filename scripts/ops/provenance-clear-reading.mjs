@@ -1,12 +1,13 @@
 // E-fl-lm-repair: READ-ONLY reading of every provenance row repair-provenance-for-absent-values.ts would delete,
 // with its cause class and a clear verdict. Selects the same population as that tool (parent column NULL, source
-// not ADMIN), inside one READ ONLY transaction that is rolled back. Nothing here writes. GMP fields are never read (OD-172).
+// not ADMIN), inside one READ ONLY transaction that is rolled back. Nothing here writes. GMP fields are only counted, never listed (OD-172).
 // Env: DATABASE_URL, EXPECT_DB, PG_FROM (a package.json inside the served release, used to find `pg`).
 import { createRequire } from 'node:module';
 import { classifyRow, tally, CLASSES } from '../lib/provenance-clear-classes.mjs';
 
 const CHILD_ROLES = { leadManagers: ['BRLM'], registrar: ['REGISTRAR'], registrarId: ['REGISTRAR'] };
 const snake = (s) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+const ist = (d) => `${d.toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' })} IST`;
 const cut = (v, n) => (v == null ? v : String(v).length > n ? `${String(v).slice(0, n)}...` : String(v));
 
 async function main() {
@@ -24,14 +25,21 @@ async function main() {
     if (db !== process.env.EXPECT_DB) throw new Error(`expected database ${process.env.EXPECT_DB}, got ${db}`);
     const now = (await client.query('SELECT now() AS now')).rows[0].now;
     const items = [];
+    let excludedGmp = 0;
     for (const table of ['ipos', 'ipo_details']) {
       const cols = (await client.query('SELECT column_name FROM information_schema.columns WHERE table_name = $1', [table])).rows;
       const columns = new Set(cols.map((r) => r.column_name));
       if (!columns.size) continue;
-      const fields = (await client.query("SELECT DISTINCT field_name FROM field_sources WHERE table_name = $1 AND field_name !~* 'gmp'", [table])).rows;
+      const fields = (await client.query('SELECT DISTINCT field_name FROM field_sources WHERE table_name = $1', [table])).rows;
       for (const { field_name: field } of fields) {
         const column = columns.has(field) ? field : columns.has(snake(field)) ? snake(field) : null;
         if (!column) continue;
+        if (/gmp/i.test(field)) {
+          // OD-172: a GMP field is counted, never listed or classified.
+          const n = await client.query(`SELECT count(*)::int AS n FROM field_sources fs JOIN ${table} p ON p.${table === 'ipo_details' ? 'ipo_id' : 'id'} = fs.ipo_id WHERE fs.table_name = $1 AND fs.field_name = $2 AND p."${column}" IS NULL AND fs.source <> 'ADMIN'`, [table, field]);
+          excludedGmp += n.rows[0].n;
+          continue;
+        }
         const roles = CHILD_ROLES[field] ?? [];
         const { rows } = await client.query(
           `SELECT i.slug, i.status::text AS status, fs.source::text AS source, fs.updated_at, fs.previous_value, fs.witnesses,
@@ -57,7 +65,7 @@ async function main() {
     }
     await client.query('ROLLBACK');
     const by = (v) => items.filter((i) => i.verdict === v).length;
-    console.log(`PROVENANCE_CLEAR_READING total=${items.length} safe=${by('SAFE')} hold=${by('HOLD')} unsafe=${by('UNSAFE')} (total must equal BEFORE of the repair dry run)`);
+    console.log(`PROVENANCE_CLEAR_READING total=${items.length} safe=${by('SAFE')} hold=${by('HOLD')} unsafe=${by('UNSAFE')} excluded_gmp=${excludedGmp} (total + excluded_gmp must equal BEFORE of the repair dry run)`);
     for (const [k, v] of Object.entries(CLASSES)) console.log(`CLASS ${k} ${v.verdict}: ${v.why}`);
     for (const [name, keyOf] of [['field', (i) => i.field], ['source', (i) => i.source], ['status', (i) => i.status]]) {
       for (const [k, n] of tally(items, keyOf)) console.log(`BY_${name.toUpperCase()} ${k} = ${n}`);
@@ -65,7 +73,7 @@ async function main() {
     // One line per row: identity, class, when written (UTC). A previous value is shown only where a value was erased.
     for (const i of items.slice().sort((a, b) => a.cls.localeCompare(b.cls) || a.slug.localeCompare(b.slug))) {
       const prev = i.cls === 'VALUE_ERASED' ? ` prev=${cut(i.previousValue, 60)}` : '';
-      console.log(`ROW ${i.cls} ${i.slug} status=${i.status} ${i.table}.${i.field} source=${i.source} at=${i.updatedAt.toISOString()}${prev}`);
+      console.log(`ROW ${i.cls} ${i.slug} status=${i.status} ${i.table}.${i.field} source=${i.source} at=${ist(i.updatedAt)}${prev}`);
     }
   } catch (err) {
     console.log(`READING FAILED: ${err.message} (code ${err.code ?? 'n/a'})`);

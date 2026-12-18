@@ -4,7 +4,7 @@ name: Provenance clear reading (read-only)
 # (parent value NULL, source not ADMIN): IPO slug, field, source, when written, cause class and a SAFE / HOLD / UNSAFE verdict
 # (scripts/lib/provenance-clear-classes.mjs). One READ ONLY transaction, rolled back; no apply input exists on purpose.
 # Runs the script from this run's own checkout (no deploy needed) and borrows `pg` and the env file of the slot's served release.
-# GMP fields are never read (OD-172). Manual only. Shares the deploy's per-slot group, so it never runs mid-deploy.
+# GMP fields are only counted, never listed (OD-172). Manual only. Shares the deploy's per-slot group, so it never runs mid-deploy.
 on:
   workflow_dispatch:
     inputs:

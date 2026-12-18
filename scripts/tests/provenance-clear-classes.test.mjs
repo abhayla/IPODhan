@@ -51,6 +51,6 @@ test('the reading script and workflow can only read (E-fl-lm-repair)', () => {
   assert.match(script, /BEGIN READ ONLY/);
   assert.match(script, /ROLLBACK/);
   assert.doesNotMatch(script, /\b(INSERT|UPDATE|DELETE|TRUNCATE|DROP|ALTER)\b\s/i);
-  assert.match(script, /!~\* 'gmp'/);
+  assert.match(script, /gmp\/i\.test\(field\)/);
   assert.doesNotMatch(wf, /^\s+apply:/m);
 });
