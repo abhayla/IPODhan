@@ -19,7 +19,6 @@ import { pathToFileURL } from 'node:url';
 import type { RankRuleRow } from '@ipodhan/shared/write-path';
 import { planRankRuleSync } from '../src/services/rank-rule-sync.js';
 
-export const PROD_POOL_OPTIONS = '-c timezone=UTC -c default_transaction_read_only=on';
 configureUtcTimestampParsing();
 
 const SELECT_ROWS = 'SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers, updated_at AS "updatedAt" FROM write_path_rank_rules ORDER BY rule_set, field_group';
@@ -63,19 +62,23 @@ export async function run(repair: boolean): Promise<number> {
   const prodUrl = process.env.PROD_DATABASE_URL;
   const stagingUrl = process.env.STAGING_DATABASE_URL;
   if (!prodUrl || !stagingUrl) return unmeasured('PROD_DATABASE_URL and STAGING_DATABASE_URL must both be set');
-  const prodPool = new Pool({ connectionString: prodUrl, max: 1, options: '-c timezone=UTC -c default_transaction_read_only=on' /* keep in sync with PROD_POOL_OPTIONS */ });
+  const prodPool = new Pool({ connectionString: prodUrl, max: 1, options: '-c timezone=UTC -c default_transaction_read_only=on' });
   const stagingPool = new Pool({ connectionString: stagingUrl, max: 1, options: '-c timezone=UTC' });
   try {
     const [prodDb, stagingDb] = [await currentDatabase(prodPool), await currentDatabase(stagingPool)];
     console.log(`prod current_database()=${prodDb}; staging current_database()=${stagingDb}; mode=${repair ? 'REPAIR' : 'REPORT'}`);
     if (prodDb !== 'ipodhan') return unmeasured(`prod pool is "${prodDb}", expected ipodhan`);
     if (stagingDb !== 'ipodhan_staging') return unmeasured(`staging pool is "${stagingDb}", expected ipodhan_staging: refusing to read or write`);
-    const plan = planRankRuleSync(await readRows(prodPool), await readRows(stagingPool));
+    const tableOn = async (q: Queryable) => (await q.query("SELECT to_regclass('public.write_path_rank_rules') AS t")).rows[0] as { t: string | null };
+    if (!(await tableOn(prodPool)).t) return unmeasured('prod table not deployed: write_path_rank_rules does not exist on prod yet (expected red until the prod train carries migration 20261218040000)');
+    if (!(await tableOn(stagingPool)).t) return unmeasured('staging table not deployed: write_path_rank_rules does not exist on staging (deploy main to staging first)');
+    const prodRows = await readRows(prodPool);
+    const plan = planRankRuleSync(prodRows, await readRows(stagingPool));
     if (plan.stagingProblems.length) console.log(`staging table problems: ${plan.stagingProblems.join('; ')}`);
     if (plan.verdict === 'PROD_UNUSABLE') return unmeasured(`prod table is not usable, nothing copied: ${plan.prodProblems.join('; ')}`);
     for (const line of plan.differences) console.log(`DIFF ${line}`);
     if (plan.verdict === 'SAME') {
-      console.log('RANK_SYNC_VERDICT=SAME rows=25');
+      console.log(`RANK_SYNC_VERDICT=SAME rows=${prodRows.length}`);
       return 0;
     }
     if (!repair) {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FIELD_GROUPS, RULE_SET_KEYS, SEED_RANK_RULES, type RankRuleRow } from '@ipodhan/shared/write-path';
 import { planRankRuleSync } from '../../src/services/rank-rule-sync';
-import { applyToStaging, PROD_POOL_OPTIONS } from '../../scripts/sync-rank-rules-from-prod';
+import { applyToStaging } from '../../scripts/sync-rank-rules-from-prod';
 
 // A valid edit: swap the RHP and Chittorgarh tiers of one group.
 const edit = (all: RankRuleRow[], ruleSet: string, fieldGroup: string): RankRuleRow[] =>
@@ -64,9 +64,10 @@ describe('applyToStaging', () => {
 
 describe('prod is read-only by construction', () => {
   it('the prod pool is read-only and the only write statements target the staging client', () => {
-    expect(PROD_POOL_OPTIONS).toContain('default_transaction_read_only=on');
     const src = readFileSync(new URL('../../scripts/sync-rank-rules-from-prod.ts', import.meta.url), 'utf8');
     expect(src).not.toMatch(/prodPool\.(query|connect)\([^)]*(INSERT|UPDATE|DELETE)/);
     expect(src.match(/prodPool\.connect/g)).toBeNull();
+    // The real prod Pool call itself carries the session-level read-only option.
+    expect(src).toMatch(/const prodPool = new Pool\(\{[^}]*default_transaction_read_only=on[^}]*\}\)/);
   });
 });
