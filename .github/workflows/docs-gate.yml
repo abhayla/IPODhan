@@ -61,6 +61,14 @@ jobs:
         # starts this workflow and never pr-gate, and the parity test is what notices the drift.
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
+      - name: "Rule load audit (rule-audit.py --check)"
+        # Fails when a rule outside scripts/context/rule-globals.txt has no YAML `paths:`, a changed
+        # rule has a dead or too-broad glob, or a changed rule is over its size limit. Self-test first.
+        run: |
+          python3 scripts/context/test_rule_audit.py
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          python3 scripts/context/rule-audit.py --check --base FETCH_HEAD
+
       - name: Build cards keep their promise
         # Run explicitly as well as via the design gate below, so a build-card
         # failure names itself in the step list instead of arriving as one line

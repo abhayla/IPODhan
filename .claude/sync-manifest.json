@@ -13,7 +13,21 @@
         "rules/engineering-roles.md": "skills/engineering-roles/SKILL.md",
         "rules/git-collaboration.md": "skills/git-collaboration/SKILL.md",
         "rules/supervisor-verification.md": "skills/supervisor-verification/SKILL.md",
-        "rules/prompt-auto-enhance-rule.md": "skills/prompt-enhance-pipeline/SKILL.md"
+        "rules/prompt-auto-enhance-rule.md": "skills/prompt-enhance-pipeline/SKILL.md",
+        "rules/android-compose-ui.md": "../docs/archived-rules/android-compose-ui.md",
+        "rules/android-kotlin.md": "../docs/archived-rules/android-kotlin.md",
+        "rules/android.md": "../docs/archived-rules/android.md",
+        "rules/bun-elysia.md": "../docs/archived-rules/bun-elysia.md",
+        "rules/fastapi-backend.md": "../docs/archived-rules/fastapi-backend.md",
+        "rules/fastapi-database.md": "../docs/archived-rules/fastapi-database.md",
+        "rules/firebase.md": "../docs/archived-rules/firebase.md",
+        "rules/flutter.md": "../docs/archived-rules/flutter.md",
+        "rules/hono-conventions.md": "../docs/archived-rules/hono-conventions.md",
+        "rules/prisma-conventions.md": "../docs/archived-rules/prisma-conventions.md",
+        "rules/self-hosted-windows-vps-deploy.md": "../docs/archived-rules/self-hosted-windows-vps-deploy.md",
+        "rules/vue-e2e.md": "../docs/archived-rules/vue-e2e.md",
+        "rules/vue.md": "../docs/archived-rules/vue.md",
+        "rules/web-deploy-readiness.md": "../docs/archived-rules/web-deploy-readiness.md"
       }
     }
   },

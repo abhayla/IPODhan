@@ -1,7 +1,6 @@
 ---
 paths:
   - "docs/design/**"
-  - "docs/plans/**"
 ---
 # Scope: path (paths above)
 

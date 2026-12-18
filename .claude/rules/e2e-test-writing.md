@@ -1,6 +1,6 @@
 ---
 description: Nudges to e2e-best-practices skill when writing or modifying E2E tests.
-paths: ["**/e2e/**", "**/tests/e2e/**", "**/*.e2e.*", "**/integration_test/**"]
+paths: ["**/e2e/**", "**/tests/e2e/**", "**/*.e2e.*"]
 ---
 
 # E2E Test Writing

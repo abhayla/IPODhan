@@ -1,6 +1,6 @@
 ---
 description: Meta-guidance for writing effective CLAUDE.md rules, choosing config file placement, and structuring project instructions.
-paths: [".claude/**/*.md", "CLAUDE.md", "CLAUDE.local.md"]
+paths: [".claude/**/*.md", "CLAUDE.md"]
 ---
 
 # Rule Writing Meta-Guide

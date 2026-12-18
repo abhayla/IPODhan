@@ -1,9 +1,12 @@
 ---
 paths:
-  - "web/**/*.ts"
-  - "web/**/*.tsx"
-  - "scraper/src/**/*.ts"
-  - "packages/**/*.ts"
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "web/middleware.ts"
+  - "web/instrumentation*.ts"
+  - "web/sentry.*.config.ts"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
 ---
 
 # Error Handling & Defensive Coding
