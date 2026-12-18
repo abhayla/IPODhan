@@ -3,7 +3,7 @@
 // not ADMIN), inside one READ ONLY transaction that is rolled back. Nothing here writes. GMP fields are only counted, never listed (OD-172).
 // Env: DATABASE_URL, EXPECT_DB, PG_FROM (a package.json inside the served release, used to find `pg`).
 import { createRequire } from 'node:module';
-import { classifyRow, tally, CLASSES } from '../lib/provenance-clear-classes.mjs';
+import { classifyRow, tally, witnessValues, CLASSES } from '../lib/provenance-clear-classes.mjs';
 
 const CHILD_ROLES = { leadManagers: ['BRLM'], registrar: ['REGISTRAR'], registrarId: ['REGISTRAR'] };
 const snake = (s) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
