@@ -43,7 +43,8 @@ import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
-import { shadowGate } from '../write-path/write-gate';
+import { shadowGate, type FieldEvidence } from '../write-path/write-gate';
+import type { FetchProvenance } from '../write-path/fetch-provenance';
 import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
@@ -387,6 +388,29 @@ export type IposWriteTxHook = (
   tx: unknown,
   before: { segment: string | null; listingExchanges: string[] | null; offeringType: string | null }
 ) => Promise<void>;
+
+/**
+ * What a write tells the gate about its values (D36, D48). Without it the gate sees only the writer's
+ * name ("update()"), which is no source, so every value looked like an unquoted document claim.
+ * `source` is the real source (NSE, CHITTORGARH, DRHP ...), `evidence` the quote and page per column
+ * of a document read, `provenance` the URL and fetch time of a web/API read.
+ */
+export interface WriteClaim {
+  source?: string;
+  evidence?: Record<string, FieldEvidence | undefined>;
+  provenance?: FetchProvenance;
+}
+
+/**
+ * The document-hint columns are pointers. `verifierUrl` is always a Chittorgarh page, so its URL is its own
+ * provenance; `companyWebsite` is read off a filing cover and carries the caller's quote and page.
+ */
+function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | undefined {
+  if (patch.verifierUrl === undefined && !claim) return undefined;
+  const evidence: Record<string, FieldEvidence | undefined> = { ...(claim?.evidence ?? {}) };
+  if (typeof patch.verifierUrl === 'string') evidence.verifierUrl = { sourceUrl: patch.verifierUrl, fetchedAt: new Date() };
+  return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance };
+}
 
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
@@ -1724,13 +1748,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async update(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; onIdentifierRefused?: OnIdentifierRefused }
+    options?: { honourProtection?: { source: string }; onIdentifierRefused?: OnIdentifierRefused; claim?: WriteClaim }
   ): Promise<IPO> {
     // §9.2 item 19: EVERY update() honours the admin hold inside its own transaction — scraper,
     // repair tool or job alike (ADMIN outranks every source, §2.7). The admin path itself writes
     // through `applyAdminCorrigendumValue`, never here. `source` only names the writer in the log.
     return (
-      await this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', undefined, options?.onIdentifierRefused)
+      await this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', undefined, options?.onIdentifierRefused, undefined, options?.claim)
     ).ipo;
   }
 
@@ -1744,9 +1768,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare);
+    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options?.claim);
   }
 
   /**
@@ -1765,7 +1789,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     source: string,
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
-    skipWinnerCompare?: boolean
+    skipWinnerCompare?: boolean,
+    claim?: WriteClaim
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1787,7 +1812,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
       }
     }
-    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
+    shadowGate({ door: 'ipo-repository.update', source: claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: claim?.evidence, provenance: claim?.provenance, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
@@ -3545,7 +3570,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    */
   async updateDocumentSourceHints(
     ipoId: string,
-    hints: { companyWebsite?: string; verifierUrl?: string }
+    hints: { companyWebsite?: string; verifierUrl?: string },
+    claim?: WriteClaim
   ): Promise<{ id: string; slug: string } | null> {
     const patch: Partial<IPOInsert> = {};
     if (hints.companyWebsite !== undefined) patch.companyWebsite = hints.companyWebsite;
@@ -3554,7 +3580,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 19: an admin-held website / verifier URL is never replaced by a discovered hint.
     let row: IPO;
     try {
-      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints')).ipo;
+      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints', undefined, undefined, undefined, hintClaim(patch, claim))).ipo;
     } catch (error) {
       if (error instanceof EntityNotFoundError) return null;
       throw error;
