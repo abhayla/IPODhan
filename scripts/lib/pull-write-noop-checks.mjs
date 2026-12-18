@@ -1,6 +1,7 @@
 // PULL-NOOP and PULL-WRITE (issue #1490): pure verdict logic, so a fake query can plant every shape.
 // Both checks used to mis-model correct behaviour: PULL-NOOP counted any field_sources.updated_at
 // as a write; PULL-WRITE compared a GLOBAL table.field set, ignoring the IPO and the row key.
+import { columnToCamelCase } from './column-camel-case.mjs';
 import { resolveColumn, isBlankCurrentValue, isSafeTableName } from './pull-noblank-checks.mjs';
 
 /**
@@ -31,7 +32,7 @@ export function classifyNoopWrites(rows) {
   return { touched: rows.length, realChanges, unexplained, exemptedReread, exemptedAnswers };
 }
 
-export const toCamel = (c) => c.replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
+export const toCamel = columnToCamelCase;
 
 const sval = (v) => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 

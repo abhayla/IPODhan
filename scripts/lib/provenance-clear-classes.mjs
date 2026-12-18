@@ -5,6 +5,7 @@
 // lives somewhere the claim still points at (a child table, a document receipt). This pure function gives every such row
 // a cause class and a verdict, so a repair never clears a row nobody can explain. Pure: no clock, no database.
 
+import { fieldNameToColumn } from './column-camel-case.mjs';
 export const RECENT_DAYS = 3;
 const DAY_MS = 86_400_000;
 
@@ -23,7 +24,7 @@ export const CLASSES = {
   UNEXPLAINED: { verdict: 'UNSAFE', why: 'evidence is unreadable or contradictory: not cleared until a person explains it' },
 };
 
-const snake = (s) => String(s).replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+const snake = (s) => fieldNameToColumn(String(s));
 
 /** True when a stored text/JSON value says something (not null, '', 'null', '[]', '{}'). */
 export function hasContent(v) {
