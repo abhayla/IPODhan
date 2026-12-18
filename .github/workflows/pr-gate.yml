@@ -1474,6 +1474,7 @@ jobs:
           tests/integration/closed-ipo-job-plan-then-walk.integration.test.ts
           tests/integration/closed-ipo-answers-round-selection.integration.test.ts
           tests/integration/closed-ipo-receipt-reread-selection.integration.test.ts
+          tests/integration/closed-ipo-reader-change-selection.integration.test.ts
           tests/integration/closed-ipo-plan-reconcile.integration.test.ts
           tests/integration/consolidation-dedup.integration.test.ts
           tests/integration/normalizer-sql-agreement.integration.test.ts

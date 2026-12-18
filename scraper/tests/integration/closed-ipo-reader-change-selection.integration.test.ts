@@ -1,4 +1,4 @@
-// implements: OD-245 (reader-change re-pick), E-timeline-reread-stage-gate
+// implements: R-294, OD-245 (reader-change re-pick), E-timeline-reread-stage-gate
 // The class: a LISTED IPO outside the data job's live window whose refund/credit plan rows the OLD reader settled
 // EXHAUSTED. The data job's PASS 3 never walks it, so the claim's reader_changed leg is never reached unless the closed-IPO
 // job re-picks the IPO. REAL selection query on ipodhan_test. DATABASE_URL unset = "no tests", exit 0: read the COUNT.

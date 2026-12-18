@@ -1,4 +1,4 @@
-// implements: R-285
+// implements: R-285, R-294
 // E-timeline-reread-stage-gate (ARCH-3), OD-171 amended: a change to a WEBSITE reader's answer logic re-asks the rows the
 // old reader settled. REAL claim SQL + REAL walk on ipodhan_test; the website rank is a stub fetcher standing for the fixed reader.
 //
