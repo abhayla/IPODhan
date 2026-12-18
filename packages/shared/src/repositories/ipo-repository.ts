@@ -408,6 +408,7 @@ export interface WriteClaim {
 function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | undefined {
   if (patch.verifierUrl === undefined && !claim) return undefined;
   const evidence: Record<string, FieldEvidence | undefined> = { ...(claim?.evidence ?? {}) };
+  // app-clock-ok: gate-only fetch time of a hint, never stored or ordered against a database time
   if (typeof patch.verifierUrl === 'string') evidence.verifierUrl = { sourceUrl: patch.verifierUrl, fetchedAt: new Date() };
   return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance };
 }
