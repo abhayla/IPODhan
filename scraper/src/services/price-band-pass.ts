@@ -123,7 +123,7 @@ export function inputOf(row: PriceBandPassRow, listPrice: number | null, duplica
 }
 
 /** D48: the exchange that owns every written field, else the Chittorgarh page the band was read from. */
-function priceBandClaim(writes: ReadonlyArray<{ writeSource?: 'NSE' | 'BSE' }>, pageUrl: string | null, readAt: string) {
+export function priceBandClaim(writes: ReadonlyArray<{ writeSource?: 'NSE' | 'BSE' }>, pageUrl: string | null, readAt: string) {
   const owners = new Set(writes.map((w) => w.writeSource ?? null));
   const owner = owners.size === 1 ? [...owners][0] : null;
   return owner ? webClaim(owner, exchangeSiteUrl(owner), readAt) : webClaim('CHITTORGARH', pageUrl, readAt);

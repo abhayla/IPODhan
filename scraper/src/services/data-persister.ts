@@ -1619,9 +1619,8 @@ export async function writePostListingPrice(params: {
   }
   const set: Record<string, unknown> = samePrice ? { currentPriceUpdatedAt: asOf } : { currentPrice: rounded, currentPriceUpdatedAt: asOf };
   // OD-131 + §9.2 item 19: an admin-held price column was not written; it gets no NSE/BSE provenance row.
-  // D48: the price is the exchange's own answer; the gate wants its page and the instant it was read.
-  // app-clock-ok: gate-only read time of the quote, never stored or ordered against a database time
-  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { claim: webClaim(source, exchangeSiteUrl(source), new Date()) });
+  // D48: the price is the exchange's own answer; the gate wants its page and the exchange's own as-of instant.
+  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { claim: webClaim(source, exchangeSiteUrl(source), asOf) });
   const writtenFields = Object.keys(set).filter((f) => !dropped.includes(f));
   if (writtenFields.length === 0) return { outcome: 'unchanged', written: [], fieldSources: [] };
   const tracked: string[] = [];

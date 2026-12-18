@@ -35,3 +35,45 @@ describe('web claims name a real source the write gate accepts (D48)', () => {
     expect(coverWebsiteEvidence('no site printed here', 'https://www.acme.in')).toBeUndefined();
   });
 });
+
+import { vi } from 'vitest';
+import { writeDelistingState, writePostListingPrice, writePostListingState } from '../../../src/services/data-persister.js';
+import { priceBandClaim } from '../../../src/services/price-band-pass.js';
+
+describe('the live writers pass their claim to the repository', () => {
+  it('writeDelistingState names the exchange and instant of the latest strike read', async () => {
+    const update = vi.fn().mockResolvedValue({});
+    await writeDelistingState({ ipoRepository: { update } as never, ipoId: 'i', delistAt: new Date('2026-12-18T10:00:00Z'),
+      next: { strikes: 3, reads: [{ at: '2026-12-17T10:00:00.000Z', exchange: 'BSE', detail: 'a' }, { at: '2026-12-18T10:00:00.000Z', exchange: 'NSE', detail: 'b' }] } });
+    const opts = update.mock.calls[0][2];
+    expect(opts.door).toBe('ipo-repository.update:status');
+    expect(opts.claim).toEqual({ source: 'NSE', provenance: { sourceUrl: 'https://www.nseindia.com/', fetchedAt: '2026-12-18T10:00:00.000Z' } });
+  });
+
+  it('writeDelistingState with no strike read sends no claim', async () => {
+    const update = vi.fn().mockResolvedValue({});
+    await writeDelistingState({ ipoRepository: { update } as never, ipoId: 'i', delistAt: null, next: { strikes: 0, reads: [] } });
+    expect(update.mock.calls[0][2].claim).toBeUndefined();
+  });
+
+  it('writePostListingPrice claims the exchange with the exchange as-of instant', async () => {
+    const updateReportingHolds = vi.fn().mockResolvedValue({ dropped: [] });
+    const asOf = new Date('2026-12-18T09:30:00Z');
+    await writePostListingPrice({ ipoRepository: { update: vi.fn(), updateReportingHolds } as never, fieldSources: { trackFieldUpdate: vi.fn() } as never,
+      sourceTrackingEnabled: false, ipoId: 'i', existing: { currentPrice: null, currentPriceUpdatedAt: null }, price: 101, asOf, source: 'BSE' });
+    expect(updateReportingHolds.mock.calls[0][2].claim).toEqual({ source: 'BSE', provenance: { sourceUrl: 'https://www.bseindia.com/', fetchedAt: asOf } });
+  });
+
+  it('writePostListingState claims NSE', async () => {
+    const update = vi.fn().mockResolvedValue({});
+    await writePostListingState({ ipoRepository: { update } as never, ipoId: 'i', patch: { nseSeries: 'EQ' } });
+    expect(update.mock.calls[0][2].claim.source).toBe('NSE');
+  });
+
+  it('priceBandClaim: one owner -> that exchange; mixed or none -> the Chittorgarh page', () => {
+    const page = 'https://www.chittorgarh.com/ipo/a/1/';
+    expect(priceBandClaim([{ writeSource: 'NSE' }, { writeSource: 'NSE' }], page, 't').source).toBe('NSE');
+    expect(priceBandClaim([{ writeSource: 'NSE' }, { writeSource: 'BSE' }], page, 't')).toEqual({ source: 'CHITTORGARH', provenance: { sourceUrl: page, fetchedAt: 't' } });
+    expect(priceBandClaim([{}], page, 't').source).toBe('CHITTORGARH');
+  });
+});
