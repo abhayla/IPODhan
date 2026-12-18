@@ -57,3 +57,24 @@ Rules now load only on the files they govern (docs: path-scoped rules load when 
 | drizzle-migration-gated-ddl, pm2-scheduled-one-shot-scraper, shared-package-build, spec-adherence | `paths:` narrowed (no blanket `.github/workflows/*.yml`) |
 
 Guard: `python3 scripts/context/rule-audit.py --check` (pr-gate and docs-gate) fails a rule with no `paths:` that is not in `scripts/context/rule-globals.txt`, a changed rule with a dead or over-broad glob, or a changed rule over 4 KB (or over its entry in `scripts/context/rule-size-baseline.json`, which can only shrink).
+
+## Server rule split (18 Dec 2026, E-proc-server-rules-split)
+
+Each rule below is now a short must-do rule (Top-Level MUST NOTs and CRITICAL RULES, under 4 KB) in the same `.claude/rules/` file; the full original text, verbatim, is in the skill named in the row, which loads on demand.
+
+| Rule (short rule stays) | Full text now in skill |
+|---|---|
+| error-handling | error-handling-reference |
+| security-baseline | security-baseline-reference |
+| spec-adherence | spec-adherence-reference |
+| design-principles | design-principles-reference |
+| architecture-patterns (must-dos rewritten from its sections and CLAUDE.md) | architecture-patterns-reference |
+| code-readability | code-readability-reference |
+| ist-timezone | ist-timezone-reference |
+| non-fatal-side-effects | non-fatal-side-effects-reference |
+| notifier-integration | notifier-integration-reference |
+| owner-gated-feature-flags | owner-gated-feature-flags-reference |
+| cache-key-and-ttl-ssot | cache-key-and-ttl-ssot-reference |
+| redis-best-effort-fail-open | redis-best-effort-fail-open-reference |
+
+Measured first-read bytes (glob matcher, `rule-audit.py --sample`): scraper source `scraper/src/index.ts` 88,975 -> 48,863; web API route `web/app/api/calendar/route.ts` 68,001 -> 44,616. No-loss: `noloss-check.py 9f8858c HEAD --also .claude/skills` found 797 of 798 old lines; the 1 missing is the rewritten architecture-patterns frontmatter description. Not split (no CRITICAL RULES section to keep): ist-timezone-mechanics.
