@@ -38,6 +38,7 @@
 // Exit: 0 every check passed · 1 a check failed · 2 refused (wrong database, no creds).
 
 import { randomUUID } from 'node:crypto';
+import { columnToCamelCase } from './lib/column-camel-case.mjs';
 import { createUtcPool, installUtcTimestampParsing } from './lib/pg-utc.mjs';
 
 // Only ever these, unless --allow-db names another. `ipodhan` (production) is NOT here
@@ -169,7 +170,7 @@ async function main() {
 
     // The point of the table: can the deleted row be reconstructed?
     const snap = log.drop_row;
-    const camel = (k) => k.replace(/_([a-z])/g, (_m, c) => c.toUpperCase());
+    const camel = columnToCamelCase;
     const snapGet = (k) => (k in snap ? snap[k] : snap[camel(k)]);
     const beforeKeys = Object.keys(before);
     const missing = beforeKeys.filter((k) => !(k in snap) && !(camel(k) in snap));

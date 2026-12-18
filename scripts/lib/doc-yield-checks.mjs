@@ -4,6 +4,7 @@
 // B4(c): a shape the check cannot resolve (unknown document type, a field the manifest does not
 // list, an unparsable amount) is counted and named and is never silently a PASS.
 import { familyForField } from '../../scraper/config/plan-supersession-rule.mjs';
+import { fieldNameToColumn } from './column-camel-case.mjs';
 
 export const OFFER_DOC_TYPES = Object.freeze(['RHP', 'DRHP', 'PROSPECTUS']);
 // Floor share of the fields a document type gives. Today's staging median is 3 receipts of ~100
@@ -12,7 +13,7 @@ export const DOC_YIELD_FLOOR_SHARE = 0.10;
 // OCR magnitude window: |log10(ocr/other)| within 0.02 of a whole number k >= 1 (about 5% either side).
 export const OCR_MAGNITUDE_WINDOW_LOG10 = 0.02;
 
-export const toSnake = (name) => String(name).replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+export const toSnake = (name) => fieldNameToColumn(String(name));
 const fieldKey = (table, field) => `${table}.${toSnake(field)}`;
 const verdict = (offenders, unresolved) =>
   offenders.length ? 'FAIL' : unresolved > 0 ? 'UNVERIFIABLE' : 'PASS';

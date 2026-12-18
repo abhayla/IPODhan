@@ -8,8 +8,9 @@
 // of that map undercounted a real class by 90% (counted one field, found 61 of a real 650).
 
 /** camelCase -> snake_case, the field_sources.field_name convention. */
+import { fieldNameToColumn } from './column-camel-case.mjs';
 export function toSnake(name) {
-  return name.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+  return fieldNameToColumn(name);
 }
 
 /**

@@ -39,6 +39,8 @@ import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
 import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
+import { columnToCamelCase, DIGIT_AFTER_UNDERSCORE_COLUMNS } from './lib/column-camel-case.mjs';
+const DIGIT_COLUMN_CASE_SQL = Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ');
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
 import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
@@ -125,6 +127,7 @@ import {
   SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD, PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS,
 } from './lib/scraper-wake-detection.mjs';
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
+import { findListingPriceDisagreements, parseReport25Rows, listingReportUrl, listingReportWindows } from './lib/listing-price-crosscheck.mjs';
 import { checkPriceJobZeroPricedStreak, PRICE_JOB_ZERO_PRICED_STREAK_THRESHOLD } from './lib/post-listing-price-checks.mjs';
 import { COVER_REFUSALS_SQL, describeCoverRefusal } from './lib/cover-name-refusals.mjs';
 import { CIN_REFUSALS_SQL, describeCinRefusal } from './lib/cin-refusals.mjs';
@@ -1119,6 +1122,51 @@ async function checkD_chittorgarhClosedOnCloseDay() {
     (offenders.length ? ' [known cause until the fix is on prod and the rows age out: tracker row E-status-closeday]' : ''));
 }
 
+// P8 / E-listing-price-crosscheck: a SCRAPER listing price that differs from Chittorgarh report 25 by more than 0.01.
+// Listing price is not in the 400-day comparison. Same publisher and column the scraper ingests, so this catches drift or
+// an overwrite after the write, not a mapping bug in the scraper itself. Each IPO is named (signal-ownership R1).
+// Report 25 answers a whole year per page; the loop stops when a page adds nothing new. A fetch that gets no rows is BLIND, not PASS.
+async function checkD_listingPriceVsReport25() {
+  const name = 'no SCRAPER-written listing price differs from Chittorgarh report 25 (Close Price on Listing) by more than 0.01 (P8)';
+  const reportRows = [];
+  const seen = new Set();
+  try {
+    for (const w of listingReportWindows(RUN_DATE)) {
+      for (let page = 1; page <= 5; page++) {
+        await new Promise((r) => setTimeout(r, 400));
+        const res = await fetch(listingReportUrl(w, 10, page), { headers: { ...CHITTORGARH_DETAIL_HEADERS, Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+        if (!res.ok) throw new Error(`report 25 HTTP ${res.status}`);
+        const parsed = parseReport25Rows((await res.json())?.reportTableData);
+        let added = 0;
+        for (const r of parsed) {
+          const k = `${r.isin ?? r.name}|${r.listingDate}`;
+          if (!seen.has(k)) { seen.add(k); reportRows.push(r); added++; }
+        }
+        if (added === 0) break;
+      }
+    }
+  } catch (e) {
+    record('d_listing_price_vs_report25', name, 'UNVERIFIABLE', `could not read Chittorgarh report 25 (${e.message}) — BLIND tonight, not passing`);
+    return;
+  }
+  if (reportRows.length === 0) {
+    record('d_listing_price_vs_report25', name, 'UNVERIFIABLE', 'Chittorgarh report 25 returned zero priced rows — BLIND tonight, not passing');
+    return;
+  }
+  const rows = await q(
+    `SELECT i.id, i.slug, i.company_name AS name, i.isin, to_char(lp.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            lp.listing_price AS "listingPrice", lp.data_source::text AS "dataSource"
+       FROM ipos i JOIN listing_performance lp ON lp.ipo_id = i.id
+      WHERE lp.data_source = 'SCRAPER' AND COALESCE(lp.listing_price, 0) > 0 AND lp.listing_date IS NOT NULL
+        AND lp.listing_date >= (CURRENT_DATE - INTERVAL '400 days') AND i.hidden_at IS NULL AND ${REAL_IPO.replace('offering_type', 'i.offering_type')}`
+  );
+  const v = findListingPriceDisagreements(rows, reportRows);
+  for (const o of v.offenders) notify('d_listing_price_vs_report25', 'P2', o.id, `Listing price differs from report 25: ${o.name}`, o.detail);
+  record('d_listing_price_vs_report25', name, v.offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${v.offenders.length} disagreement(s) of ${v.compared} compared (${v.unmatched} stored prices not in report 25)` +
+    (v.offenders.length ? `: ${v.offenders.slice(0, MAX_OFFENDERS).map((o) => o.detail).join('; ')}` : ''));
+}
+
 // E-status-updater-prov: an OPEN or CLOSED status whose status field_sources row is older than the date that drives it.
 // Rows flipped before the fix reached production appear until their date leaves the 7-day window (known cause:
 // tracker row E-status-updater-prov, signal-ownership R2).
@@ -1316,7 +1364,7 @@ async function checkR_provenanceWithoutValue() {
             (fs.updated_at >= now() - interval '24 hours') AS fresh
        FROM field_sources fs
        JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
-       CROSS JOIN LATERAL (SELECT lower(regexp_replace(fs.field_name, '([A-Z])', '_' || chr(92) || '1', 'g')) AS col) c
+       CROSS JOIN LATERAL (SELECT CASE fs.field_name ${DIGIT_COLUMN_CASE_SQL} ELSE lower(regexp_replace(fs.field_name, '([A-Z])', '_' || chr(92) || '1', 'g')) END AS col) c
       WHERE fs.table_name = 'ipos'
         AND fs.row_key = ''
         AND to_jsonb(i) ? c.col
@@ -2247,14 +2295,16 @@ async function checkM() {
   // E-persister-lm-child-not-stored / LMC-1959-W1: BRLM child rows and the ipos column are two homes of one
   // fact; the check compares the two SETS of names (not only "column empty").
   const brlmChildren = await q(`
-    SELECT i.company_name, array_agg(c.name ORDER BY c.name) AS child_names, i.lead_managers
+    SELECT i.company_name, array_agg(c.name ORDER BY c.name) AS child_names, i.lead_managers,
+           EXISTS (SELECT 1 FROM field_protection_metadata p
+                    WHERE p.ipo_id = i.id AND p.table_name = 'ipo_intermediaries' AND p.field_name = '*' AND p.is_protected = true) AS admin_owned
       FROM ipo_intermediaries c
       JOIN ipos i ON i.id = c.ipo_id AND i.hidden_at IS NULL
      WHERE c.role::text = 'BRLM'
      GROUP BY i.id, i.company_name, i.lead_managers
   `);
   const brlmChildOffenders = brlmChildren
-    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildNames: r.child_names, leadManagers: r.lead_managers }))
+    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildNames: r.child_names, leadManagers: r.lead_managers, intermediariesAdminOwned: r.admin_owned }))
     .filter(Boolean);
   for (const v of brlmChildOffenders) notify('m_brlm_children_have_column', 'P2', v, 'BRLM child rows and ipos.lead_managers name different lead managers', v);
   record('m_brlm_children_have_column', `every IPO with BRLM child rows has the same set of lead managers in ipos.lead_managers (${brlmChildren.length} IPO(s) with BRLM child rows)`,
@@ -4102,7 +4152,7 @@ async function checkS_e1Source() {
       `field-manifest.json not readable: ${e.message}`);
     return;
   }
-  const toCamel = (c) => c.replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
+  const toCamel = columnToCamelCase;
   const e1 = Object.entries(manifest.fields)
     .filter(([, v]) => v.class === 'T')
     .map(([k]) => {
@@ -4895,6 +4945,7 @@ async function main() {
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
   await runCheck(checkD_chittorgarhClosedOnCloseDay, ['d_chittorgarh_closed_on_close_day']);
+  await runCheck(checkD_listingPriceVsReport25, ['d_listing_price_vs_report25']);
   await runCheck(checkD_statusRowOlderThanDrivingDate, ['d_status_row_older_than_driving_date']);
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);

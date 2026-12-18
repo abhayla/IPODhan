@@ -191,6 +191,7 @@ jobs:
         run: |
           node --test scripts/tests/audit-detection-floor.test.mjs
           node --test scripts/tests/pull-write-noop-checks.test.mjs
+          node --test scripts/tests/column-camel-case.test.mjs
           node --test scripts/tests/detection-floor-issue-size-select.test.mjs
           node --test scripts/tests/detection-floor-hidden-population.test.mjs
           node --test scripts/tests/check-design-consistency-exit.test.mjs
@@ -617,6 +618,7 @@ jobs:
             scripts/tests/audit-reverse-sweep.test.mjs \
             scripts/tests/cache-poison-bisect.test.mjs \
             scripts/tests/listing-price-coverage.test.mjs \
+            scripts/tests/listing-price-crosscheck.test.mjs \
             scripts/tests/check-ledger-rows-for-done-cards.test.mjs \
             scripts/tests/details-row-coverage.test.mjs \
             scripts/tests/document-state-checks-name-their-entity.test.mjs \

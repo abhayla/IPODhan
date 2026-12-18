@@ -35,7 +35,7 @@ import { createUtcPool } from '../pg-utc.mjs';
 
 /** `camelCase` -> `snake_case`, the convention `field_sources.field_name` uses. */
 function toSnake(name) {
-  return name.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+  return fieldNameToColumn(name);
 }
 
 /**
@@ -104,6 +104,7 @@ export default async function provenanceParentNotNullInvariant(pool) {
 
 // --------------------------------------------------------------------- CLI
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fieldNameToColumn } from '../column-camel-case.mjs';
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const pool = createUtcPool(
