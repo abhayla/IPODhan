@@ -2164,6 +2164,7 @@ export class DocumentDiscoveryRunner {
     });
 
     let anyLinkFailed = false;
+    let cinRefused = false;
     for (const link of links) {
       triedUrls.add(link.url);
       const source = sourceOfDocumentUrl(link.url);
@@ -2179,11 +2180,24 @@ export class DocumentDiscoveryRunner {
         rungs.push('VERIFIER:found_via_corrected_link');
         return { kind: 'found', documentId: stored.documentId, bytes: stored.bytes };
       }
+      // E1680b: the download worked and the cover's CIN is another company's. That answer is
+      // final for this link (the bytes will not change), so it is a settled miss, not an outage:
+      // counting it as a failed link kept the row in BLOCKED_ALL with its retry ladder and a P2 page.
+      if (identityRefusalFor(attempts, link.url) === 'identity_cin_mismatch') {
+        cinRefused = true;
+        continue;
+      }
       // The verifier pointed at an exchange URL and that download failed. The
       // filing exists; we could not fetch it.
       anyLinkFailed = true;
     }
-    rungs.push(anyLinkFailed ? 'VERIFIER:failed:corrected_link_failed' : 'VERIFIER:no_new_link');
+    rungs.push(
+      anyLinkFailed
+        ? 'VERIFIER:failed:corrected_link_failed'
+        : cinRefused
+          ? 'VERIFIER:refused:identity_cin_mismatch'
+          : 'VERIFIER:no_new_link'
+    );
     return anyLinkFailed
       ? failed('the verifier pointed at an exchange URL that would not download')
       : absent(answer);
