@@ -76,7 +76,7 @@ rule-editing admin writes (`update-field`, `update-field-record`, `overrides`, `
 `revalidate` (empty slug list) and `scraper/status` must answer 200, and the same write with no token must answer 401.
 The token is read from the slot's web env file on the runner (it is not an Actions secret), is never printed and never
 on a command line; every refused write is sent with an empty body. `scraper-log-readings.yml` topic `write-gate` prints
-the shadow write-gate exit summary and any `RANK_RULES_UNAVAILABLE` line.
+the shadow write-gate exit summary and any `RANK_RULES_UNAVAILABLE` line, and topic `extraction-blocked` prints the `extraction_blocked[...]` lines that name the IPOs whose document extraction was blocked.
 
 ### DB connection readings (`db-connection-readings.yml`)
 

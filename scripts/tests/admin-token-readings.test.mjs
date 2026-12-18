@@ -74,3 +74,11 @@ test('scraper-log-readings write-gate topic is offered and reads the shadow summ
   ]) assert.match(line, re, line);
   assert.ok(!re.test('[write-gate] something unrelated'));
 });
+
+test('scraper-log-readings extraction-blocked topic matches the document-cycle lines and nothing else', () => {
+  assert.ok(LOG_WF.match(/options: \[(outage-visit[^\]]*)\]/)[1].split(',').map((s) => s.trim()).includes('extraction-blocked'));
+  const re = new RegExp(LOG_WF.match(/extraction-blocked\) PATTERN='([^']*)'/)[1]);
+  assert.match('extraction_blocked[parked_after_attempts] Acme Ltd(RHP): timeout', re);
+  assert.match('extraction_blocked[ocr_unavailable]=3: acme-ltd beta-ltd', re);
+  assert.ok(!re.test('extraction blocked'));
+});
