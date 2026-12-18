@@ -1927,7 +1927,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    */
   async applyBlankedOfferFacts(
     id: string,
-    fields: ReadonlyArray<'lotSize' | 'segment' | 'issueSize'>
+    fields: ReadonlyArray<'lotSize' | 'segment' | 'issueSize' | 'faceValue'>
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     const patch: Record<string, null> = {};
     for (const f of fields) patch[f] = null;

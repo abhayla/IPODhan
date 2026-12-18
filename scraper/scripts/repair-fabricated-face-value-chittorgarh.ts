@@ -7,7 +7,7 @@
  *
  * Class: every `ipos` row, any status, offering type IPO, with face_value = 10 and a stored verifier_url. Per row the tool
  * reads the face value from that stored page (never a name match), and replaces the 10 only with a printed 1, 2 or 5.
- * A printed value outside {1,2,5,10} is refused and listed by identity; an ADMIN-sourced value and a row with no page
+ * A printed value outside {1,2,5,10} clears the 10 to NULL (never written or rounded) and is listed by identity; an ADMIN-sourced value and a row with no page
  * link are kept and listed. Writes go through IPORepository.applyFaceValue plus a field_sources row (CHITTORGARH) and an
  * ADMIN claim, one transaction per row, and print before/after counts.
  *
@@ -90,13 +90,33 @@ async function main() {
   const redis = getRedisClient();
   const stamp = new Date().toISOString();
   const claimTally = new AdminClaimTally();
-  const tally = { replace: 0, keep: 0, refuse: 0, noPage: 0, broke: 0 };
+  const tally = { replace: 0, keep: 0, clear: 0, noPage: 0, broke: 0 };
 
   for (const row of rows) {
     if (!row.verifierUrl) { tally.noPage++; console.log(`${row.slug}: KEPT (no stored Chittorgarh page link)`); continue; }
     const storedSource = await readFieldSource(db as never, { ipoId: row.id, fieldName: 'faceValue' });
     const printed = await fetchPrintedFaceValue(row.verifierUrl);
     const decision = decideFabricatedFaceValue({ stored: row.faceValue, storedSource, printed: printed.value });
+    if (decision.action === 'clear') {
+      tally.clear++;
+      console.log(`${row.slug} (${row.status}): 10 -> NULL - ${decision.reason}  ${row.verifierUrl}`);
+      if (!APPLY) continue;
+      try {
+        if (directWriteAllowed()) {
+          await (db as any).transaction(async (tx: unknown) => {
+            await new IPORepository(tx as any, redis).applyBlankedOfferFacts(row.id, ['faceValue']);
+          });
+          writeLedgerFile(`evidence/${stamp.slice(0, 10)}-fabricated-face-value-${row.slug}/applied.json`, {
+            tool: TOOL_NAME, mode: 'apply', generatedAt: stamp,
+            changes: [{ table: 'ipos', rowKey: row.id, field: 'face_value', before: 10, after: null }],
+          });
+        }
+      } catch (e) {
+        tally.broke++;
+        console.error(`  BROKE clearing ${row.slug}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      continue;
+    }
     if (decision.action !== 'replace') {
       tally[decision.action]++;
       console.log(`${row.slug}: ${decision.action.toUpperCase()} - ${decision.reason}${printed.reason ? ` (${printed.reason})` : ''}`);

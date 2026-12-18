@@ -7,14 +7,14 @@
  * ranks DOC, BSE, NSE for face value and a LISTED IPO has no exchange board row to re-ask.
  *
  * The decision is shared by the live reader and the repair tool: a stored 10 is replaced only by a value the
- * IPO's own Chittorgarh page prints, and only one of the equity denominations (OD-62: refuse, never round).
+ * IPO's own Chittorgarh page prints, and only one of the equity denominations (OD-62: never round).
  */
 export const EQUITY_FACE_VALUES: readonly number[] = [1, 2, 5, 10];
 
 export type FabricatedFaceValueDecision =
   | { action: 'replace'; to: number }
   | { action: 'keep'; reason: string }
-  | { action: 'refuse'; reason: string };
+  | { action: 'clear'; reason: string };
 
 export function decideFabricatedFaceValue(input: {
   stored: number | null;
@@ -27,7 +27,9 @@ export function decideFabricatedFaceValue(input: {
   if (printed === null) return { action: 'keep', reason: 'the IPO page prints no face value' };
   if (printed === 10) return { action: 'keep', reason: 'the IPO page also prints 10' };
   if (!EQUITY_FACE_VALUES.includes(printed)) {
-    return { action: 'refuse', reason: `the IPO page prints ${printed}, outside {1,2,5,10}; nothing is rounded` };
+    // A stored 10 the page contradicts is never kept, and a value outside the set is never written or rounded (OD-62):
+    // the field is cleared so readers see it awaited (coordinator ruling, 2026-12-18; Tempsens prints 4).
+    return { action: 'clear', reason: `the IPO page prints ${printed}, outside {1,2,5,10}: the stored 10 is cleared, ${printed} is not written` };
   }
   return { action: 'replace', to: printed };
 }

@@ -20,8 +20,8 @@ describe('decideFabricatedFaceValue', () => {
   it('keeps when the page prints nothing', () => {
     expect(decideFabricatedFaceValue({ ...base, printed: null }).action).toBe('keep');
   });
-  it('refuses a printed value outside {1,2,5,10} instead of rounding (Tempsens prints 4)', () => {
-    expect(decideFabricatedFaceValue({ ...base, printed: 4 }).action).toBe('refuse');
-    expect(decideFabricatedFaceValue({ ...base, printed: 2.5 }).action).toBe('refuse');
+  it('clears the 10, never writes or rounds, when the page prints a value outside {1,2,5,10} (Tempsens prints 4)', () => {
+    expect(decideFabricatedFaceValue({ ...base, printed: 4 }).action).toBe('clear');
+    expect(decideFabricatedFaceValue({ ...base, printed: 2.5 }).action).toBe('clear');
   });
 });
