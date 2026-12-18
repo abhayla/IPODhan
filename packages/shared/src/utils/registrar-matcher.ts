@@ -28,6 +28,14 @@ const REGISTRAR_ALIASES: Record<string, string> = {
   'bigshare servies': 'bigshare services',
 };
 
+/**
+ * A legal suffix cut off mid-word by a source's width limit: "MUFG Intime India Private Limi" (30 characters, prod
+ * 2026-12-18, crystal-crop-protection-ltd) never matched, so its registrar_id stayed NULL for good. Only a partial
+ * of the LEGAL FORM is repaired (at least "private l" or "pvt l"): the words before it must still equal a reference
+ * name exactly, so a name cut inside the company words stays unmatched and is never guessed at.
+ */
+const PARTIAL_LEGAL_SUFFIX = /\s+(?:private\s+l(?:i(?:m(?:i(?:t(?:e)?)?)?)?)?|pvt\.?\s+l(?:t)?)$/i;
+
 function normalizeRegistrarName(name: string): string {
   return name
     .toLowerCase()
@@ -51,6 +59,8 @@ function normalizeRegistrarName(name: string): string {
     // below (anchored on `\s+`) never fires.
     .replace(/([a-z])(limited|ltd|private)\b/gi, '$1 $2')
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(PARTIAL_LEGAL_SUFFIX, '')
     .trim()
     .replace(/\s+(private\s+limited|pvt\.?\s+ltd\.?|private\s+ltd\.?|pvt\.?|limited|ltd\.?)$/i, '')
     .trim();
