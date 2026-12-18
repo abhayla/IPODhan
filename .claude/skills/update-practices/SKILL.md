@@ -50,7 +50,7 @@ files, skip `.example` templates.
 
 ## STEP 3: Compare — Patterns
 
-For each pattern in the hub registry:
+For each pattern in the hub registry (first read `_meta.local_moves` in `.claude/sync-manifest.json`: a hub path listed there is compared with its new local home, and its old path is never recreated):
 - Check if it exists locally at `.claude/<type-dir>/<name>`
 - Compare the hub `hash` field against the local file's normalized SHA256
 - Identify new, updated, or removed patterns
