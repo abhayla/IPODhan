@@ -146,17 +146,12 @@ import { readFileSync as readManifestFileSync, realpathSync } from 'fs';
 import { loadValidationRules } from './config/validation-rules-loader.js';
 import { flushShadowCounters } from '@ipodhan/shared/write-path';
 import { finishShadowRun } from './services/shadow-run-finish.js';
+import { finishRun, finishRunOnSignal } from './services/run-exit-sequence.js';
 
 // W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
 // counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
 process.on('exit', () => flushShadowCounters());
 
-/** Exit sequence shared by the one-shot jobs: alerts out, bounded wait for shadow compares, then their alert out. Never throws. */
-async function finishRun(): Promise<void> {
-  await flushOwnerNotify();
-  await finishShadowRun();
-  await flushOwnerNotify();
-}
 // A SIGTERM/SIGINT that reaches a process with no handler kills it without an 'exit' event, so flush on the
 // signal too, then hand the signal back to Node's default when nothing else is listening.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -564,6 +559,7 @@ async function runLiveFiguresJob(): Promise<number> {
     const exitCode = errors.length > 0 ? 1 : 130;
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseLiveLock(), { timeoutMs: releaseTimeoutMs, label: 'live lock release' })
+      .then(() => finishRunOnSignal())
       .finally(() => process.exit(exitCode));
   };
   process.once('SIGTERM', onSignal);
@@ -770,6 +766,7 @@ async function runClosedIpoWake(): Promise<number> {
     logger.warn({ signal }, 'Closed-IPO job: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForClosedJob(), { timeoutMs: releaseTimeoutMs, label: 'closed-IPO cycle lock release' })
+      .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
   process.once('SIGTERM', onSignal);
@@ -912,6 +909,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
     logger.warn({ signal }, 'Opening-day check: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForOpeningCheck(), { timeoutMs: releaseTimeoutMs, label: 'opening-day check cycle lock release' })
+      .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
   process.once('SIGTERM', onSignal);
@@ -1775,7 +1773,7 @@ export async function main() {
         void raceWithTimeout(
           () => releaseHeldLocks().then(() => releaseCycleLock()),
           { timeoutMs: releaseTimeoutMs, label: 'lock release' }
-        ).finally(() => process.exit(exitCode));
+        ).then(() => finishRunOnSignal()).finally(() => process.exit(exitCode));
       };
       process.once('SIGTERM', onSignal);
       process.once('SIGINT', onSignal);

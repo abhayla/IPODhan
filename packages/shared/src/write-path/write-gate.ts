@@ -166,4 +166,5 @@ export function flushShadowCounters(): void {
     warnGateError('flush', error);
   }
   counters.clear();
+  gateErrors = 0;
 }
