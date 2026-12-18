@@ -91,16 +91,6 @@ import {
 } from './field-plan-walk-doc-fetcher.js';
 import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
 import { logger } from '../utils/logger.js';
-import {
-  createPacer,
-  defaultBseRawFetch,
-  EXCHANGE_CALL_GAP_MS,
-  EXCHANGE_REQUEST_TIMEOUT_MS,
-  readBsePrice,
-  readNsePrice,
-} from '../scrapers/post-listing-quote.js';
-import { fetchNseSymbolQuoteRaw } from '../scrapers/nse-api-client.js';
-import { fetchBseScripMaster } from '../scrapers/bse-scrip-master.js';
 import { buildBseFetcher, BseFieldFetcherState, BSE_SERVEABLE_FIELDS } from './field-plan-walk-bse-fetcher.js';
 import { buildNseFetcher, NseFieldFetcherState, NSE_SERVEABLE_FIELDS } from './field-plan-walk-nse-fetcher.js';
 import {
@@ -260,28 +250,8 @@ export function buildFieldPlanWalkFetchers(
     openFailuresReader: (ipoId: string) => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipoId),
   });
 
-  // One pacer for every quote read of this walk (the price job's 400 ms gap, spec §7.4 politeness).
-  const quotePace = createPacer(EXCHANGE_CALL_GAP_MS);
   const bseState = new BseFieldFetcherState();
-  const bseFetcher = buildBseFetcher(
-    {
-      ipoRepository,
-      isBseCapable: isCapable('BSE'),
-      readBseQuote: (scripCode) =>
-        readBsePrice(scripCode, {
-          fetchRaw: async (url) => {
-            await quotePace();
-            return defaultBseRawFetch(url);
-          },
-        }),
-      loadBseScripCodes: async () => {
-        await quotePace();
-        const master = await fetchBseScripMaster({ timeoutMs: 2 * EXCHANGE_REQUEST_TIMEOUT_MS });
-        return new Map([...master.byIsin].map(([isin, row]) => [isin, row.scripCode]));
-      },
-    },
-    bseState
-  );
+  const bseFetcher = buildBseFetcher({ ipoRepository, isBseCapable: isCapable('BSE') }, bseState);
   const nseState = new NseFieldFetcherState();
   const nseFetcher = buildNseFetcher(
     {
@@ -293,14 +263,6 @@ export function buildFieldPlanWalkFetchers(
           .filter((k) => k.source === 'NSE' && k.keyType === 'NSE_ISSUE' && k.state === 'ACTIVE')
           .map((k) => k.keyValue),
       fetchNseDetail: fetchNSEIPODetailPayload,
-      readNseQuote: (symbol, segment, cachedSeries) =>
-        readNsePrice(symbol, segment, {
-          cachedSeries,
-          fetchRaw: async (s, series) => {
-            await quotePace();
-            return fetchNseSymbolQuoteRaw(s, series, EXCHANGE_REQUEST_TIMEOUT_MS);
-          },
-        }),
     },
     nseState
   );

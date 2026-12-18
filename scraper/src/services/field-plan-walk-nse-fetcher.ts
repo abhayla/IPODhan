@@ -53,7 +53,6 @@ import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-n
 import { scrapeNSEIPOs } from '../scrapers/nse-scraper.js';
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
 import { logger } from '../utils/logger.js';
-import type { QuoteOutcome } from '../scrapers/post-listing-quote.js';
 import { canonicalNseSeries } from '../utils/nse-series.js';
 import { parseNseDetailFields, type NseDetailField, type NseDetailParse } from '../scrapers/nse-detail-fields.js';
 
@@ -91,8 +90,6 @@ export const NSE_DETAIL_ONLY_FIELDS: ReadonlyMap<string, NseDetailField> = new M
   ['ipo_details.subCategoriesUpi', 'subCategoriesUpi'], // "Sub-Categories applicable for UPI"
 ]);
 
-const NSE_QUOTE_KEY = 'listing_performance.currentPriceNse';
-
 export const NSE_SERVEABLE_FIELDS: ReadonlyMap<string, string> = new Map<string, string>([
   ['ipos.symbol', 'symbol'],
   ['ipos.companyName', 'companyName'],
@@ -107,8 +104,6 @@ export const NSE_SERVEABLE_FIELDS: ReadonlyMap<string, string> = new Map<string,
   ['ipos.priceRangeMax', 'priceRangeMax'],
   ['ipos.lotSize', 'lotSize'],
   ['ipos.isin', 'isin'],
-  // E-child-quote-fetcher-mapping: the NSE quote (getSymbolData), not a board field.
-  [NSE_QUOTE_KEY, 'currentPriceNse'],
   // Item 43: ipo-detail-only fields (value = the detail field that carries them).
   ...NSE_DETAIL_ONLY_FIELDS,
 ]);
@@ -124,8 +119,6 @@ export interface NseFetcherDeps {
   nseIssueKeys?: (ipoId: string) => Promise<string[]>;
   /** #1486: the raw `/api/ipo-detail` payload; THROWS when NSE could not be read. */
   fetchNseDetail?: (symbol: string, series: 'EQ' | 'SME') => Promise<unknown>;
-  /** The NSE quote read (production: readNsePrice, paced). Absent: the quote field stays a NO_MAPPING gap. */
-  readNseQuote?: (symbol: string, segment: string | null, cachedSeries: string | null) => Promise<QuoteOutcome>;
 }
 
 /** Board key -> the ipo-detail field that carries it; a board key not listed here is not in ipo-detail. */
@@ -281,8 +274,7 @@ export function buildNseFetcher(deps: NseFetcherDeps, state: NseFieldFetcherStat
     const camelFieldName = columnToCamelCase(fieldName);
     const key = `${tableName}.${camelFieldName}`;
     const boardKey = NSE_SERVEABLE_FIELDS.get(key);
-    if (key === NSE_QUOTE_KEY && deps.readNseQuote) return answerNseQuote(deps, ipoId);
-    if (!boardKey || key === NSE_QUOTE_KEY) {
+    if (!boardKey) {
       // Manifest says capable, this adapter cannot serve it yet. A code gap
       // stays re-askable so extending the mapping later does not require
       // manually requeueing every field it would otherwise have retired.
@@ -391,34 +383,4 @@ function logIfDiffersFromStored(read: Extract<DetailRead, { status: 'read' }>, b
     { counter: 'nse_detail_differs_from_stored', slug: read.ipo.slug ?? null, key: read.key, field: boardKey, stored, detail },
     'PASS 3 NSE fetcher: ipo-detail differs from the stored value'
   );
-}
-
-/**
- * The NSE last traded price of a listed IPO, read by the stored symbol (or the ACTIVE NSE_ISSUE key's
- * symbol and series, OD-85). Answer states: price -> SUPPLIED; no symbol, or NSE says no such symbol or
- * delisted -> NOT_AVAILABLE_YET; a refused or failed read -> CHECK_FAILED transient with the cause (OD-145).
- */
-async function answerNseQuote(deps: NseFetcherDeps, ipoId: string): Promise<FieldFetcherAnswer> {
-  const ipo = (await deps.ipoRepository.findById(ipoId)) as unknown as
-    | { symbol?: string | null; segment?: string | null }
-    | null;
-  let symbol = ipo?.symbol?.trim() || null;
-  let series: string | null = null;
-  if (deps.nseIssueKeys) {
-    try {
-      const keys = await deps.nseIssueKeys(ipoId);
-      if (keys.length === 1) {
-        const [keySymbol, keySeries] = keys[0].split('|');
-        symbol = symbol ?? (keySymbol?.trim() || null);
-        series = keySeries?.trim() || null;
-      }
-    } catch (error) {
-      return { outcome: 'CHECK_FAILED', reason: `NSE source keys: ${error instanceof Error ? error.message : String(error)}`, transient: true };
-    }
-  }
-  if (!symbol) return { outcome: 'NOT_AVAILABLE_YET' };
-  const quote = await deps.readNseQuote!(symbol, ipo?.segment ?? null, series);
-  if (quote.kind === 'price') return { outcome: 'SUPPLIED', value: quote.price as never };
-  if (quote.kind === 'refused') return { outcome: 'CHECK_FAILED', reason: `NSE quote refused: ${quote.detail}`, transient: true };
-  return { outcome: 'NOT_AVAILABLE_YET' };
 }

@@ -1383,7 +1383,7 @@ describe.skipIf(!DATABASE_URL)(`ipo_field_plan repository (${RUN_LABEL})`, () =>
       expect(stale.find((r) => r.id === id)).toBeDefined();
     });
 
-    it('an SME IPO gains a walk-owned BSE-only row via upsertGeneratedRows (subscriptions.* are job-owned since OD-100, so listing_performance.current_price_bse stands in)', async () => {
+    it('an SME IPO gains a walk-owned BSE-only row via upsertGeneratedRows (subscriptions.* are job-owned since OD-100, so listing_performance.current_price stands in; the _bse/_nse quote columns are job-owned too since OD-244)', async () => {
       await db
         .update(schema.ipos)
         .set({ segment: 'SME', listingExchanges: ['BSE'] })
@@ -1398,7 +1398,7 @@ describe.skipIf(!DATABASE_URL)(`ipo_field_plan repository (${RUN_LABEL})`, () =>
       const ipoType = resolveIpoTypeKey({ segment: 'SME', listingExchanges: ['BSE'] });
       expect(ipoType).toBe('SME_BSE');
       const policy = resolveFieldSourcePolicy(
-        { table: 'listing_performance', column: 'current_price_bse', ipoType },
+        { table: 'listing_performance', column: 'current_price', ipoType },
         { manifest }
       );
       expect(policy.ranks[0]).toBe('BSE');
@@ -1408,7 +1408,7 @@ describe.skipIf(!DATABASE_URL)(`ipo_field_plan repository (${RUN_LABEL})`, () =>
           ipoId: IPO_ID,
           tableName: 'listing_performance',
           rowKey: '',
-          fieldName: 'current_price_bse',
+          fieldName: 'current_price',
           rank1Source: policy.ranks[0] ?? null,
           rank2Source: policy.ranks[1] ?? null,
           rank3Source: policy.ranks[2] ?? null,

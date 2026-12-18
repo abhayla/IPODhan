@@ -47,10 +47,10 @@ function loadManifest(): { fields: Record<string, any> } {
 }
 
 describe('field-manifest comparisonFamily (S3b step 1, issue #775)', () => {
-  it('every one of the 176 manifest fields carries a comparisonFamily', () => {
+  it('every one of the 174 manifest fields carries a comparisonFamily', () => {
     const manifest = loadManifest();
     const keys = Object.keys(manifest.fields);
-    expect(keys.length).toBe(176); // OD-100 (#1022): 14 job-owned fields (gmp, subscriptions, demand graph), no manifest row
+    expect(keys.length).toBe(174); // OD-100 (#1022): 14 job-owned fields (gmp, subscriptions, demand graph), OD-244: the 2 listing_performance quote columns, no manifest row
 
     const missing = keys.filter((k) => !manifest.fields[k].comparisonFamily);
     expect(missing).toEqual([]);
@@ -95,7 +95,7 @@ describe('field-manifest comparisonFamily (S3b step 1, issue #775)', () => {
         ratioCount++;
       }
     }
-    expect(moneyCount).toBe(71); // OD-100 (#1022): 5 MONEY-shaped job-owned fields retired (listing_performance quote columns stay walk-owned)
+    expect(moneyCount).toBe(69); // OD-100 (#1022): 5 MONEY-shaped job-owned fields retired; OD-244: the 2 listing_performance quote columns retired too
     expect(ratioCount).toBe(17); // OD-100 (#1022, review round 2): 7 RATIO-shaped (MULTIPLE) subscriptions fields retired
   });
 
