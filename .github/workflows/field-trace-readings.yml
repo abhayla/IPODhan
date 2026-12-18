@@ -45,9 +45,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            scripts/ops/field-trace-reading.mjs
 
       - name: Read the trace (SELECT only)
         shell: bash
