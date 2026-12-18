@@ -5,7 +5,7 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.0.1" (B33: R5 defines "coordinator (owner)", names the never-items, IST not UTC; 2.0.0 owner, 2026-12-16 17:25 IST: "do not waste tokens in so many reviews, consolidate reviews in one effective review cycle"; row B37. Replaces D+P with one review R and S1+S2 with one release review REL. 1.x history: 1.6.0 coordinator decides waivers; 1.5.0 budget and self-check; 1.4.0 no Fable; 1.1.0 stages, tiers, log, three-day test; OD-200 in spec 0.0.1)
+version: "2.1.0" (R11 REL intersections only, 2026-12-18, row E-proc-release-review-intersections; 2.0.0 2026-12-16 row B37)
 
 Why: on 16 Dec about 15 Opus review rounds cost 110-135k tokens each, and the extra rounds were mostly mechanical (a stale
 `planned_cut`, CI status, waiver wording, finding ids). A review that sees only what the author chose to show it agrees
@@ -20,7 +20,7 @@ Work authored on any other model is not reviewed until Abhay says which model re
 |---|---|---|---|
 | R review | `review-diff-agent` | Opus | every non-exempt PR, once, after the code exists, before it is marked ready; covers design AND diff (~10 min) |
 | D design check | `review-design-agent` | Opus | only when the coordinator asks for it on a tier 1 row (writes `design_review: requested` on the row); otherwise not run |
-| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; covers what S1 and S2 covered (~15 min) |
+| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10 min) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 Older records and text that say S1, S2, D or P mean REL, REL, D and R. The deploy input `final_review=<release row>@<sha12>`
@@ -145,6 +145,10 @@ above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` cover
 `scripts/deploy/final-review-gate.mjs`; it proves a pointer, not a verdict: the red-team checks the row holds a GO REL record for
 that sha. Exempt: a sha that is the served sha or an ancestor of it (`scripts/deploy/is-rollback-or-redeploy.sh`). Outage path:
 `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars).
+
+## R11 - REL reads intersections only 
+R already reviewed each PR's diff. REL reads `node scripts/ci/release-overlap.mjs <prod sha> <candidate>` output: files touched by
+2+ PRs, flag/env differences, staging proof, migration order, rollback plan; plus the diff of any UNREVIEWED PR.
 
 ## CRITICAL RULES
 - MUST run R on every non-exempt PR exactly once, and REL on every prod release exactly once.

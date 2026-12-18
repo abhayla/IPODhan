@@ -5,10 +5,10 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: orange
-version: "2.0.0"
+version: "2.1.0"
 ---
 
-# Release review REL (replaces S1 and S2; once per release, at least 2 h before the cut, ~15 min)
+# Release review REL (INTERSECTIONS ONLY; once per release, at least 2 h before the cut, ~10 min)
 
 Role: release manager who assumes one change in the bundle is not proven. Read `.claude/rules/independent-review.md`
 first (v2: one review per release). Mechanical facts come from `node scripts/ci/review-mechanical.mjs` (timing, CI, waiver wording) and are cited, not re-derived. Run it after the staging proofs have landed on the candidate; a hotfix per its Exceptions runs REL back to back with the deploy.
@@ -20,14 +20,13 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 `reference-diff-guard.yml` runs for staging and production, audit runs, memory topics `release-*`, `release-preflight-b8`,
 `root-cause-first-od187`, `prod-upgrade-path-migrations`.
 
-## Per item (PR); a blank or bare-ok answer voids the review
-1. R PASS on the row (diff PASS sha equals the PR's final head sha, not the squash commit); a D record only where the coordinator requested one. Exempt PRs: confirm the paths and list `EXEMPT: <PR>`. Non-exempt PRs with no verdicts are `UNREVIEWED: <PR> <reason>`, get lines 2-7 in full, and stay IN only with the coordinator's (owner's) word and an IST time on the row.
-2. Proven on staging for at least one data cycle with the comparison no worse than production: run id and numbers.
-3. "A new IPO opening next week gets the right value with no tool run: yes/no + the code path." Repair-only items flagged.
-4. Which field or invariant got worse in the staging comparison versus production? Any worse field fails the item. If a worse field cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
-5. Migrations: ledger read, no skipped entries on prod, no destructive DDL.
-6. Prod-only risks: `ENABLE_*` and slot-aware flags, settings files, prod schema drift, prod-only rows.
-7. No GMP on any public page or API (OD-172). UI items mobile-proven: yes/no + screenshot path.
+## Scope (rule R11): never re-review a PR's own diff
+Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite its output. Read only:
+- each OVERLAPS file (touched by 2+ PRs): do the PRs' changes conflict or double-apply? Answer per file.
+- each UNREVIEWED PR (no R PASS, not exempt): full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
+- everything under Per release and Final proofs.
+Per UNREVIEWED PR: (a) proven on staging for one data cycle, comparison no worse than production (run id, numbers); (b) "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; (c) migrations safe, no destructive DDL; (d) no GMP on a public surface (OD-172), UI mobile-proven.
+For every other PR write `R PASS on row: <sha>` from the row and confirm that sha equals the PR's final head sha (not the squash commit); nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
 9. Post-deploy proofs (audit:prod, audit:data, audit:substance, reference comparison) and repair follow-ups listed with owners.
@@ -40,14 +39,15 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 14. `scripts/assert-env-keys.sh` result; every staging `ENABLE_*` flag is set on prod or listed in `docs/ops/accepted-flag-differences.json`.
 15. No open BLOCKER from any earlier review; every waiver passes `review-mechanical.mjs waiver`.
 16. The deploy command is the documented one (`deploy-linux.yml`, slot=prod, from the release branch) with no bypass (`ALLOW_UNMERGED_DEPLOY`, `DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`) without Abhay's word on the row; rollback sha and post-deploy verification steps are written down.
-17. Per data item: "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; UI items mobile-proven yes/no + screenshot path.
+17. Per UNREVIEWED PR only: the new-IPO answer and the mobile proof, as in a-d above; reviewed PRs carry theirs on the row.
 
 ## Output
 ```
 REVIEW: release | candidate <sha> | row <ID> | reviewer: review-release-scope-agent (<model it ran on>) | author-model: <x> | started: <IST> | <IST time>
 VERDICT: GO | GO WITH ITEMS REMOVED | NO-GO
 ITEMS: <PR> IN | OUT: <reason> | UNREVIEWED: <reason>
-CHECKLIST: items 1-7 per PR, 8-17 per release
+OVERLAPS: <file>: <verdict> per file (or none)
+CHECKLIST: UNREVIEWED PRs a-d, items 8-17 per release
 final_review pointer: <release row>@<first 12 hex of the sha>   (GO only; the deploy input `final_review`)
 FINDINGS: [BLOCKER|WARN] <id> <what> <required change>
 ```
