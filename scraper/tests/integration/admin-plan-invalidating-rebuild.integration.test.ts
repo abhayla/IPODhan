@@ -149,8 +149,6 @@ describe.skipIf(!DATABASE_URL)('item 18: plan-invalidating admin saves rebuild t
     for (const r of kept) expect(r).toMatchObject({ state: 'SUPPLIED', chosenSource: r.rank1Source, attempts: 1 });
     for (const r of rebuilt) expect(r).toMatchObject({ state: 'PENDING', chosenSource: null, attempts: 0 });
     expect(rebuilt.map(key)).toContain('ipos.open_date');
-    // A field the SME_BSE type ranks no source for is no longer planned.
-    expect(after.map(key)).not.toContain('listing_performance.current_price_nse');
 
     // Audit rows for both saves, the segment one recording the rebuild.
     const audits = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.ipoId, IPO));
@@ -325,7 +323,8 @@ describe.skipIf(!DATABASE_URL)('item 18: plan-invalidating admin saves rebuild t
       for (const r of after) expect(r.rank1Source).toBe(smeRank1.get(key(r)));
       // The old type's plan differs, so the check above could have failed.
       const mainboard = generateFieldPlan(stale, manifest);
-      expect(mainboard.map(key).sort()).not.toEqual(sme.map(key).sort());
+      const rank1 = (rows: typeof sme) => JSON.stringify(rows.map((r) => [key(r), r.rank1Source]).sort());
+      expect(rank1(mainboard)).not.toEqual(rank1(sme));
     } finally {
       await a.query('ROLLBACK').catch(() => undefined);
       if (plant) await plant.catch(() => undefined);

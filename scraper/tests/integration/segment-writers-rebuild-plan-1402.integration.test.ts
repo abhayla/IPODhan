@@ -74,7 +74,7 @@ describe('#1402: non-walk writers of a plan input rebuild the plan in the same t
   });
 
   it('the SME and MAINBOARD plans differ for this row (the test can fail)', () => {
-    const sme = expectedRank1({ id: IPO, segment: 'SME', listingExchanges: ['NSE'], offeringType: 'IPO' });
+    const sme = expectedRank1({ id: IPO, segment: 'SME', listingExchanges: ['BSE'], offeringType: 'IPO' });
     const mb = expectedRank1({ id: IPO, segment: 'MAINBOARD', listingExchanges: ['NSE'], offeringType: 'IPO' });
     expect([...mb].some(([k, v]) => sme.get(k) !== v) || sme.size !== mb.size).toBe(true);
   });
