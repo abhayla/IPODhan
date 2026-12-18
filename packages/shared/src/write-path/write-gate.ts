@@ -1,6 +1,7 @@
 import { logger } from '../logger';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
+import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
 
 // W7 (designlog D24, lock 1): the single gate every IPO write will pass through. In this
@@ -19,6 +20,9 @@ export interface FieldEvidence {
   quote?: string | null;
   page?: number | null;
   pageLink?: string | null;
+  /** D48: web/API values carry the URL and the fetch time instead of quote + page. */
+  sourceUrl?: string | null;
+  fetchedAt?: Date | string | null;
 }
 
 export interface CandidateWrite {
@@ -33,6 +37,8 @@ export interface CandidateWrite {
   onlyFields?: readonly string[];
   /** Columns that are context, not claims. Skipped. */
   skipFields?: readonly string[];
+  /** D48: URL and fetch time for every web/API column of this write. Falls back to the surrounding `withFetchProvenance` scope. */
+  provenance?: FetchProvenance;
   /** Per-column quote and page, when the door has them. */
   evidence?: Record<string, FieldEvidence | undefined>;
   /** W6c: the source the winner engine should treat the claim as, when the door's own `source` is coarser (a filing door writes DRHP for every document type). */
@@ -68,11 +74,17 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   if (!candidate.source || !String(candidate.source).trim()) {
     issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
   }
+  const webApi = isWebApiSource(candidate.source);
+  const provenance = candidate.provenance ?? currentFetchProvenance();
   for (const [field, value] of Object.entries(candidate.fields)) {
     if (value === undefined || BOOKKEEPING_FIELDS.has(field)) continue;
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
-    const issue = checkFieldCell(field, cellFor(value, candidate.evidence?.[field]));
+    const evidence = candidate.evidence?.[field];
+    // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
+    const issue = webApi && value !== null
+      ? checkWebCell(field, value, evidence?.quote, { sourceUrl: evidence?.sourceUrl ?? provenance?.sourceUrl, fetchedAt: evidence?.fetchedAt ?? provenance?.fetchedAt })
+      : checkFieldCell(field, cellFor(value, evidence));
     if (issue) issues.push(issue);
   }
   return { wouldRefuse: issues.length > 0, issues };
