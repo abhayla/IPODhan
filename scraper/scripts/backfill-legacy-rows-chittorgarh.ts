@@ -2,7 +2,8 @@
  * W9 / D23: legacy rows for old locked IPOs. Reads each IPO's Chittorgarh detail page ONCE and files two
  * source rows (ipo_source_rows only): LEGACY (the value stored today) and CHITTORGARH (schema-checked).
  * Per field: match = confirmed, blank = filled (the Chittorgarh row is then the only source the resolver sees),
- * differ = review list. It NEVER writes ipos. Dry-run by default; --apply files the two rows per IPO.
+ * differ = review list. Dry-run by default; --apply files the two rows per IPO and, per D49, fills BLANK ipos columns
+ * (passing the 7-day lock for blanks only: a non-blank value is never changed, a locked or hidden row is skipped).
  *
  * Old IPO = LISTED more than 7 days ago (D20 lock). New IPOs use every source through the live path (W6).
  * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts --expect-db <name> [--apply] [--limit N] [--out report.json]
@@ -12,10 +13,10 @@ import fs from 'node:fs';
 import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { and, eq, lte } from 'drizzle-orm';
-import { LEGACY_FIELDS, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
+import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, applyLegacyFill, legacyCleanupAuditRow, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
-import { openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
+import { openRepairDb, readExpectDbFlag, upsertFieldSource } from './lib/repair-tool.js';
 import logger from '../src/utils/logger.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
@@ -86,7 +87,7 @@ async function main() {
 
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
-  let noPage = 0, rejected = 0, filed = 0, done = 0;
+  let noPage = 0, rejected = 0, filed = 0, done = 0, fillsPlanned = 0, fillsWritten = 0;
   for (const ipo of old) {
     if (done >= LIMIT) break;
     done++;
@@ -110,14 +111,28 @@ async function main() {
     });
     for (const f of LEGACY_FIELDS) counts[f][plan.outcomes[f]]++;
     if (plan.issues.length) { rejected++; logger.warn({ ipo: ipo.companyName, issues: plan.issues }, 'source row rejected'); }
+    const fills = planLegacyFills(plan, cells);
+    fillsPlanned += fills.length;
     for (const item of plan.review) review.push({ ipoId: ipo.id, company: ipo.companyName, page: pageLink, ...item });
     if (APPLY) {
       if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
       if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
+      for (const fill of fills) {
+        const wrote = await db.transaction(async (tx) => {
+          if (!(await applyLegacyFill(tx as never, ipo.id, fill))) return false;
+          await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink));
+          await upsertFieldSource(tx as never, {
+            ipoId: ipo.id, tableName: 'ipos', fieldName: LEGACY_FILL_COLUMNS[fill.field].fieldSourceName, source: 'CHITTORGARH',
+            previousValue: null, dataLineage: { method: 'SCRAPE', tool: TOOL, decision: 'D49', page: pageLink }, updatedBy: TOOL,
+          });
+          return true;
+        });
+        if (wrote) fillsWritten++;
+      }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, counts, review }, null, 2));
-  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, counts }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, counts, review }, null, 2));
+  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, counts }, null, 2));
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
   process.exit(0);
 }

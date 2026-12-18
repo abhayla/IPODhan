@@ -13,3 +13,4 @@ export * from './legacy-rows';
 export * from './source-row-store';
 export * from './winner';
 export * from './shadow-winner-compare';
+export * from './legacy-cleanup';
