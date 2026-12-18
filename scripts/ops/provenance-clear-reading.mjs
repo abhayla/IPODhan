@@ -54,6 +54,8 @@ async function main() {
                   (SELECT left(jsonb_build_object('lineage', fs.data_lineage, 'updated_by', fs.updated_by, 'created_at', fs.created_at, 'previous_source', fs.previous_source,
                       'verdict', fs.verdict, 'confidence', fs.confidence, 'ipo_updated_at', i.updated_at, 'last_manual_edit_at', i.last_manual_edit_at,
                       'child_created', (SELECT jsonb_agg(m.created_at) FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])),
+                      'retired', (SELECT jsonb_agg(jsonb_build_object('at', rt.retired_at, 'reason', left(rt.retired_reason, 120), 'source', rt.record->>'source')) FROM field_sources_retired rt WHERE rt.ipo_id = fs.ipo_id AND rt.table_name = fs.table_name AND rt.field_name = fs.field_name),
+                      'failures', (SELECT jsonb_agg(jsonb_build_object('rule', ef.rule_id, 'cause', left(ef.cause, 120), 'value', left(ef.extracted_value, 60))) FROM field_extraction_failures ef WHERE ef.ipo_id = fs.ipo_id AND ef.table_name = fs.table_name AND ef.field_name = fs.field_name),
                       'docs', (SELECT jsonb_agg(jsonb_build_object('type', d.type, 'active', d.is_active, 'filed', d.filing_date)) FROM documents d WHERE d.ipo_id = fs.ipo_id))::text, 1500)) AS history,
                   (SELECT left(p2.registrar, 120) FROM ipos p2 WHERE p2.id = fs.ipo_id AND fs.field_name = 'registrarId') AS parent_text
              FROM field_sources fs
