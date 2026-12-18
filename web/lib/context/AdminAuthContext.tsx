@@ -28,7 +28,12 @@ const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefin
 async function fetchMe(): Promise<SignedInAdmin | null> {
   try {
     const res = await fetch('/api/admin/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Drain the body: an unread response keeps the request "in flight" in the browser, so the
+      // login page never reaches network idle (found 2026-12-18 via the admin-audit-log E2E).
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
     const body = await res.json();
     return body?.data ?? null;
   } catch {
