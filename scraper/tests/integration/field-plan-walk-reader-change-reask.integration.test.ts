@@ -73,11 +73,11 @@ describe('a website-reader fix re-asks rows the old reader settled, once (ipodha
     return {
       fieldPlanRepository: planRepo as never,
       orchestrator,
-      sourceFetchers: { CG: fixedReader },
+      sourceFetchers: { CHITTORGARH: fixedReader },
       ipoRepository: {
         findById: async (id: string) => (await db.select().from(schema.ipos).where(eq(schema.ipos.id, id)))[0] ?? null,
       } as never,
-      resolvePolicy: (async () => ({ ranks: ['CG'], documentType: null, origin: { kind: 'registry', version: 2 }, na: false })) as never,
+      resolvePolicy: (async () => ({ ranks: ['CHITTORGARH'], documentType: null, origin: { kind: 'registry', version: 2 }, na: false })) as never,
       fetcherChange: readerChange,
       ...over,
     };
@@ -86,7 +86,7 @@ describe('a website-reader fix re-asks rows the old reader settled, once (ipodha
     const last = new Date(Date.now() - agoMs).toISOString();
     const [row] = await db.insert(schema.ipoFieldPlan).values({
       ipoId: IPO, tableName: 'ipos', rowKey: '', fieldName,
-      rank1Source: 'CG', state, manifestVersion: 2, nextDueAt: null, attempts: 3,
+      rank1Source: 'CHITTORGARH', state, manifestVersion: 2, nextDueAt: null, attempts: 3,
     } as never).returning({ id: schema.ipoFieldPlan.id });
     await db.execute(sql`UPDATE ipo_field_plan SET last_attempt_at = ${last}::timestamp WHERE id = ${row.id}::uuid`);
     return row.id;

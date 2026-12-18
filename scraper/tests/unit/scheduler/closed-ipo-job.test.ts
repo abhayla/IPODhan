@@ -11,6 +11,7 @@
  *   - BEHAVIOUR rules drive the real `runClosedIpoJob` with a stub db.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { FIELD_READER_LOGIC_SINCE } from '../../../src/services/extractor-version-floors.js';
 import {
   runClosedIpoJob,
   CLOSED_IPO_CANDIDATES_SQL,
@@ -118,7 +119,7 @@ describe('closedIpoCandidatesQuery — OD-81 FIELDS_PENDING events', () => {
     const q = renderedSelection();
     expect(norm(q.sql)).toBe(norm(CLOSED_IPO_CANDIDATES_SQL));
     // answersRound defaults to false: no answers-only pick unless the caller can run the round.
-    expect(q.params).toEqual(['v-now', false, 10]);
+    expect(q.params).toEqual(['v-now', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, 10]);
   });
 
   it('event (1) stage change (#932): the FORWARD step recorded CLOSED -> LISTED now', () => {
@@ -172,17 +173,17 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
   it('selects a LISTED IPO with answers_round_at NULL even when no re-pick rule makes it due, only when answersRound is bound true', () => {
     const t = norm(CLOSED_IPO_CANDIDATES_SQL);
     expect(t).toContain(
-      norm(`w.walk OR ( $2 AND i.answers_round_at IS NULL AND (
+      norm(`w.walk OR ( $3 AND i.answers_round_at IS NULL AND (
         (upper(i.status::text) = 'LISTED' AND i.close_date < CURRENT_DATE)
         OR (upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))
       ) )`)
     );
-    expect(new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true)).params).toEqual(['v', true, 10]);
+    expect(new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true)).params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
   });
 
   it('is the LOWEST priority: never-walked first, then due re-picks, then answers-only -- inside the same LIMIT', () => {
     const t = norm(CLOSED_IPO_CANDIDATES_SQL);
-    expect(t).toMatch(/ORDER BY \(NOT w\.walk\), \(r\.ipo_id IS NOT NULL\), i\.close_date DESC, i\.id LIMIT \$3$/);
+    expect(t).toMatch(/ORDER BY \(NOT w\.walk\), \(r\.ipo_id IS NOT NULL\), i\.close_date DESC, i\.id LIMIT \$4$/);
     // #1493: answersOnly is "not a walk pick", not "not due": a never-walked UPCOMING non-IPO row is
     // due by the LEFT JOIN rule yet must only run the round.
     expect(t).toContain('NOT w.walk AS "answersOnly"');
@@ -194,7 +195,7 @@ describe('closedIpoCandidatesQuery — OD-163(b) answers-only picks', () => {
     // The executed template carries the same branch (bound params only: version, answersRound, cap).
     const q = new PgDialect().sqlToQuery(closedIpoCandidatesQuery('v', 10, true));
     expect(norm(q.sql)).toContain(norm(`(upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))`));
-    expect(q.params).toEqual(['v', true, 10]);
+    expect(q.params).toEqual(["v", JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
   });
 
   it('a NULL re-pick test is "not due", never unknown (coalesce), so an answers-only row is labelled answersOnly=true', () => {
@@ -264,7 +265,7 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
     expect(summary).toMatchObject({ attempted: 1, answersRoundOnly: 1 });
     // The selection was asked to include answers-only picks.
     const q = new PgDialect().sqlToQuery(stub.execute.mock.calls[0][0]);
-    expect(q.params).toEqual(['v1', true, 10]);
+    expect(q.params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), true, 10]);
   });
 
   it('#1493: counts answers-only picks by status/offering type in the summary (the run log line)', async () => {
@@ -296,7 +297,7 @@ describe('runClosedIpoJob — OD-163(b) answers-only picks', () => {
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[0][0]).params).toEqual(['v1', false, 10]);
+    expect(new PgDialect().sqlToQuery(stub.execute.mock.calls[0][0]).params).toEqual(['v1', JSON.stringify(FIELD_READER_LOGIC_SINCE), false, 10]);
   });
 
   it('a throwing answers round is non-fatal: the next pick still runs and nothing is written for it', async () => {

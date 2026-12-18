@@ -150,8 +150,8 @@ export interface DocFetcherChangeReask {
  * reader_changed leg. EXHAUSTED is terminal and had no other way back, so a reader fix never reached the IPOs
  * the old reader had settled "not here" (prod 2026-12-18: Sobo Films, Meta Tech refund/credit dates after PR 1910).
  *
- * A reader fix puts its field here in the same change, with an instant at or after the change reaches the
- * environment; a field not listed re-asks nothing. Starting entries: the Chittorgarh timetable readers of PR 1910.
+ * A reader fix puts its field here in the same change, with an instant at or after the change reaches the LAST
+ * environment (production): an instant earlier than a deploy misses rows an environment still on the old reader exhausted in between; a field not listed re-asks nothing. Starting entries: the Chittorgarh timetable readers of PR 1910.
  */
 export const FIELD_READER_LOGIC_SINCE: Readonly<Record<string, string>> = {
   'ipo_details.basis_of_allotment_date': '2026-12-18T09:00:00Z',

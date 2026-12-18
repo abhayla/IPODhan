@@ -29,6 +29,7 @@ import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import * as schema from '@ipodhan/shared/db/schema';
 import { logger } from '../utils/logger.js';
+import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
 
 export type ClosedIpoOutcome = 'DONE' | 'PARTIAL' | 'FAILED';
 
@@ -182,6 +183,10 @@ export const CLOSED_IPO_JOB_DEFAULT_CAP = 10;
  *       the claim's receipt leg (`receiptNewerThanLastAttemptSql`) is never reached for such an IPO (prod,
  *       18 Dec 2026: 151 rows / 23 IPOs, 30 of them past the live window). The walk applies the exact
  *       predicate; the job's new `last_attempt_at` is later than the re-read, so the event fires once per re-read.
+ *   (6) OD-245: a plan row of the IPO is EXHAUSTED, CHECK_FAILED or NOT_AVAILABLE_YET for a field whose website
+ *       reader changed (`FIELD_READER_LOGIC_SINCE`) after BOTH that row's last attempt and the job's last attempt on
+ *       the IPO. Whatever the last outcome. The walk's claim leg `reader_changed` then re-asks the row once; the job's
+ *       new `last_attempt_at` is later than the instant, so the event fires once per reader change. Never a timer.
  * Other PARTIAL/FAILED causes keep OD-78 unchanged. Never-walked IPOs still take
  * the slots first (ORDER BY), at most `cap` (ten) a night.
  *
@@ -228,6 +233,12 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
                SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o)
                  FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+            CROSS JOIN LATERAL (SELECT (($2::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
+           WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
+             AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at AND r.last_attempt_at < rc.at
+        )
       ), false) AS due
     ) c
     CROSS JOIN LATERAL (
@@ -237,14 +248,14 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
      AND (
        w.walk
        OR (
-         $2 AND i.answers_round_at IS NULL AND (
+         $3 AND i.answers_round_at IS NULL AND (
            (upper(i.status::text) = 'LISTED' AND i.close_date < CURRENT_DATE)
            OR (upper(i.status::text) IN ('CLOSED', 'UPCOMING') AND i.offering_type::text NOT IN ('IPO', 'OFS'))
          )
        )
      )
    ORDER BY (NOT w.walk), (r.ipo_id IS NOT NULL), i.close_date DESC, i.id
-   LIMIT $3
+   LIMIT $4
 `;
 
 /**
@@ -274,7 +285,13 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
  * (OD-163(a) coverage runs at the IPO's next walk, and this job never walks an UPCOMING row).
  * The round asks only fields that apply to the type (section 1.11, manifest `na`; field-plan-answers-round.ts).
  */
-export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number, answersRound = false) {
+export function closedIpoCandidatesQuery(
+  resourcedAtVersion: string,
+  cap: number,
+  answersRound = false,
+  readerChanges: Readonly<Record<string, string>> = FIELD_READER_LOGIC_SINCE
+) {
+  const readerChangesJson = JSON.stringify(readerChanges);
   // Parameters are BOUND, never interpolated. `resourcedAtVersion` is an
   // internal string today, but a query built by string-replacement is the
   // wrong shape regardless of who supplies the value.
@@ -316,6 +333,12 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
                SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o)
                  FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
+        OR EXISTS (
+          SELECT 1 FROM ipo_field_plan p
+            CROSS JOIN LATERAL (SELECT ((${readerChangesJson}::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
+           WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
+             AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at AND r.last_attempt_at < rc.at
+        )
       ), false) AS due
     ) c
     CROSS JOIN LATERAL (
@@ -340,9 +363,10 @@ export async function selectClosedIpoCandidates(
   db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
   resourcedAtVersion: string,
   cap: number,
-  answersRound = false
+  answersRound = false,
+  readerChanges: Readonly<Record<string, string>> = FIELD_READER_LOGIC_SINCE
 ): Promise<ClosedIpoCandidate[]> {
-  const result = await db.execute(closedIpoCandidatesQuery(resourcedAtVersion, cap, answersRound));
+  const result = await db.execute(closedIpoCandidatesQuery(resourcedAtVersion, cap, answersRound, readerChanges));
   return (result.rows ?? result) as unknown as ClosedIpoCandidate[];
 }
 
