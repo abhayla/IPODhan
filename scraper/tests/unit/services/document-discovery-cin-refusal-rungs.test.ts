@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import { join } from 'node:path';
+import { readCins, verifyDocumentIdentity } from '../../../src/services/document-identity-binding.js';
 import {
   DocumentDiscoveryRunner,
   type DiscoveryIpo,
@@ -75,16 +76,10 @@ afterEach(async () => {
  * E1680c (P2, identity binding): a SEBI or company-page document whose cover prints another
  * company's CIN is a SETTLED miss, like the verifier rung of E1680b (PR 1956). It used to end the
  * rung as `failed`, which the chain reads as an outage: BLOCKED_ALL, the retry ladder and a P2 page,
- * for bytes that will never change. And a cover that prints only the REGISTRAR's CIN (the issuer's
- * own sits on a later page) must not refuse the real document.
- *
- * The registrar cover is the real NSE RHP cover capture (cover-block fixture, REGISTRAR TO THE
- * OFFER block) with the issuer's own CIN line removed (a cover whose extraction lost it) and MUFG
- * Intime's published CIN line added under that heading.
+ * for bytes that will never change.
  */
 const ACME_CIN = 'U12345MH2001PLC123456';
 const OTHER_CIN = 'U99999DL1990PLC000001';
-const REGISTRAR_CIN = 'U67190MH1999PTC118368';
 const ACME = {
   id: 'ipo-acme',
   companyName: 'Acme Industries Limited',
@@ -96,12 +91,6 @@ const ACME = {
   closeDate: '2026-09-21',
   listingDate: '2026-09-24',
 };
-
-const realCover = readFileSync(join(__dirname, '../../fixtures/cover-block/nse-rhp-cover-no-identifiable-promoter.txt'), 'utf8');
-const REGISTRAR_ONLY_COVER = realCover
-  .split('<<<PAGE 2>>>')[0]
-  .replace('Corporate Identity Number: U67120MH1992PLC069769\n', '')
-  .replace('REGISTRAR TO THE OFFER', `REGISTRAR TO THE OFFER\nMUFG Intime India Private Limited CIN: ${REGISTRAR_CIN}`);
 
 const sebiProspectus = (date: string) => ({
   'smid=12': html(
@@ -202,23 +191,36 @@ describe('E1680c SEBI and company rungs settle a CIN refusal', () => {
     );
     expect(chain(result.attempts as never)).toContain('COMPANY:failed:no_usable_link');
   }, 60_000);
+});
 
-  it("SEBI: a real cover that prints only the registrar's CIN does not refuse the issuer's own document", async () => {
-    // The cover is NSE's own RHP, so the IPO is NSE's (CIN as printed on its page 2).
-    const nse = { ...ACME, companyName: 'National Stock Exchange of India Limited', symbol: 'NSE', cin: 'U67120MH1992PLC069769' };
-    const listing = sebiProspectus('Sep 22, 2026');
-    const { runner, documents } = makeRunner(
-      {
-        ...CLEAN_EXCHANGES,
-        ...listing,
-        'smid=12': html(
-          (listing['smid=12'].body.toString() as string).replaceAll('Acme Industries Limited', nse.companyName)
-        ),
-      },
-      REGISTRAR_ONLY_COVER
-    );
-    const result = await runner.runIpo({ ...nse, stage: 'CLOSED' }, allBut('PROSPECTUS') as never);
-    expect(chain(result.attempts as never)).not.toContain('identity_cin_mismatch');
-    expect(documents.rows.map((d) => d.type)).toEqual(['PROSPECTUS']);
-  }, 60_000);
+/**
+ * Real SME RHP covers print the registrar's, lead manager's and others' CINs next to the issuer's.
+ * The issuer's own CIN is always among them, so the stored CIN is found and the real document binds;
+ * a wrong stored CIN still refuses it. (Reviewer R1963-1: no heuristic that drops "intermediary"
+ * CINs, because on these captures it removed none and could only loosen the identity check.)
+ */
+describe('E1680c real covers that print several CINs', () => {
+  const cover = (name: string): string =>
+    (JSON.parse(readFileSync(join(__dirname, '../../fixtures/cover-block', `${name}.json`), 'utf8')).pages as [number, string][])
+      .map((p) => p[1])
+      .join('\n');
+  const real = [
+    ['dove-soft-sme-rhp', 'U74900MH2011PLC221087'],
+    ['rkfal-sme-rhp', 'U18109WB2010PLC144256'],
+    ['rkfal-sme-drhp', 'U18109WB2010PLC144256'],
+  ] as const;
+
+  for (const [name, cin] of real) {
+    it(`${name}: prints several CINs, the issuer's stored CIN still binds and a wrong one refuses`, () => {
+      const text = cover(name);
+      expect(readCins(text).length).toBeGreaterThan(1);
+      expect(verifyDocumentIdentity({ source: 'SEBI', docType: 'RHP', ipo: { cin }, coverText: text })).toEqual({
+        verdict: 'bound',
+        by: 'cin',
+      });
+      expect(
+        verifyDocumentIdentity({ source: 'SEBI', docType: 'RHP', ipo: { cin: OTHER_CIN }, coverText: text })
+      ).toMatchObject({ verdict: 'refused', reason: 'identity_cin_mismatch' });
+    });
+  }
 });

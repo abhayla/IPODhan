@@ -55,34 +55,6 @@ export type IdentityVerdict =
   | { verdict: 'not_checked' }
   | { verdict: 'refused'; reason: 'identity_cin_mismatch' | 'identity_date_outside_window' | 'identity_unverified'; detail: string };
 
-/**
- * E1680c: a CIN printed in an intermediary's block (registrar, book running lead manager, share
- * transfer agent) is that firm's, not the issuer's. Offer-document covers print them next to the
- * issuer's; a cover cut to its first page can print ONLY them. They are looked up in the 200
- * characters before the CIN, back to the previous CIN, and the full label "Corporate Identity
- * Number" directly before the CIN keeps it as the issuer's (an agent's block prints a bare "CIN:"). "Registrar of Companies" is the RoC, not an agent.
- */
-const INTERMEDIARY_CONTEXT_RX =
-  /registrar\s+to\s+the\s+(?:offer|issue)|registrar\s+and\s+(?:share\s+)?transfer|share\s+transfer\s+agent|book[\s-]+running\s+lead\s+manager|lead\s+manager|\bBRLMs?\b|\bRTA\b/i;
-const ISSUER_LABEL_RX = /corporate\s+identi(?:ty|fication)\s+number\s*[:\-]?\s*$/i;
-
-/** The CINs a cover prints for the ISSUER: every CIN except those printed in an intermediary's block. */
-export function readIssuerCins(text: string | null | undefined): string[] {
-  if (!text) return [];
-  const upper = String(text).toUpperCase();
-  const out: string[] = [];
-  let prevEnd = 0;
-  for (const m of upper.matchAll(CIN_RX)) {
-    const at = m.index ?? 0;
-    const before = upper.slice(Math.max(prevEnd, at - 200), at);
-    prevEnd = at + m[1].length;
-    const labelled = ISSUER_LABEL_RX.test(before);
-    const intermediary = INTERMEDIARY_CONTEXT_RX.test(before) && !labelled;
-    if (!intermediary && !out.includes(m[1])) out.push(m[1]);
-  }
-  return out;
-}
-
 /** Every CIN printed in a text (cover pages print the issuer's; distinct, in order). */
 export function readCins(text: string | null | undefined): string[] {
   if (!text) return [];
@@ -173,7 +145,7 @@ export function verifyDocumentIdentity(params: {
   const strict = !exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType);
 
   const stored = String(params.ipo.cin ?? '').trim().toUpperCase();
-  const printed = readIssuerCins(params.coverText);
+  const printed = readCins(params.coverText);
   let cinMatch = false;
   if (stored !== '' && printed.length > 0) {
     if (!printed.includes(stored)) {
