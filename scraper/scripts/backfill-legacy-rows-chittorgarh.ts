@@ -16,7 +16,9 @@ import { and, eq, lte } from 'drizzle-orm';
 import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, applyLegacyFill, legacyCleanupAuditRow, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
-import { openRepairDb, readExpectDbFlag, upsertFieldSource } from './lib/repair-tool.js';
+import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, upsertFieldSource } from './lib/repair-tool.js';
+import { getRedisClient } from '@ipodhan/shared';
+import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import logger from '../src/utils/logger.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
@@ -77,8 +79,11 @@ async function main() {
     process.exit(1);
   }
   // openRepairDb compares current_database() with expectDb before any read or write and exits on a mismatch.
-  await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
+  const opened = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
 
+  const cacheGuard = APPLY
+    ? guardCacheInvalidation({ dbName: opened.dbName, toolName: TOOL, keys: ['ipo:*'] })
+    : { blocked: true };
   const now = new Date();
   const { map: pages, failedYears } = await discover();
   const old = await db.select().from(schema.ipos)
@@ -127,7 +132,10 @@ async function main() {
           });
           return true;
         });
-        if (wrote) fillsWritten++;
+        if (wrote) {
+          fillsWritten++;
+          if (!cacheGuard.blocked) await invalidateIPOCaches(getRedisClient() as never, ipo.id, ipo.slug);
+        }
       }
     }
   }

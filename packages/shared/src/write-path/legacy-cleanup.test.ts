@@ -48,8 +48,11 @@ describe('applyLegacyFill SQL', () => {
     expect(text).toContain("status = 'LISTED'");
     expect(text).toContain('scraper_locked IS NOT TRUE');
     expect(text).toContain('hidden_at IS NULL');
+    expect(text).toContain('field_protection_metadata');
+    expect(text).toContain('p.is_protected');
     expect(text.match(/\bSET\b/g)).toHaveLength(1);
     expect(params).toContain(1600);
+    expect(params).toContain('lotSize');
   });
   it('treats an empty ISIN as blank, and nothing else as blank', async () => {
     const isin = await sqlOf({ field: 'isin', column: 'isin', value: 'INE1HK501016', quote: null });

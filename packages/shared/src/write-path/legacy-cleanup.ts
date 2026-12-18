@@ -57,11 +57,15 @@ export async function applyLegacyFill(db: CleanupDb, ipoId: string, fill: Legacy
   const col = LEGACY_FILL_COLUMNS[fill.field]?.column;
   if (!col || col !== fill.column) throw new Error(`legacy cleanup: column ${fill.column} is not on the allowed list`);
   const c = sql.raw(col);
+  // An admin's per-field protection (field_protection_metadata) is a lock too: a protected blank stays blank.
+  const protectedField = LEGACY_FILL_COLUMNS[fill.field].fieldSourceName;
   const blankTest = fill.field === 'isin' ? sql`(${c} IS NULL OR btrim(${c}) = '')` : sql`${c} IS NULL`;
   const res = (await db.execute(sql`
     UPDATE ipos SET ${c} = ${fill.value}, updated_at = now()
      WHERE id = ${ipoId}::uuid AND status = 'LISTED' AND ${blankTest}
        AND scraper_locked IS NOT TRUE AND hidden_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM field_protection_metadata p
+                        WHERE p.ipo_id = ipos.id AND p.table_name = 'ipos' AND p.field_name = ${protectedField} AND p.is_protected)
     RETURNING id
   ` as never)) as { rows?: unknown[] } | unknown[];
   const rows = Array.isArray(res) ? res : (res.rows ?? []);
