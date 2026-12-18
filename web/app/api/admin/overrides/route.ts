@@ -7,7 +7,7 @@
  * GET    ?view=fields&ipoId         per-IPO field view: shown value, winning source, rule, override
  * POST   {action: preview|save, fieldKey, decision: ADMIN_WINS|SOURCE_ORDER, value | sourceOrder, reason, ipoIds}
  *         (a typed value is filed as an ADMIN source row, D13; the override row holds only the decision)
- * DELETE ?ipoId&field&reason        remove one override; reason (same minimum as a save) is required and recorded in audit_logs
+ * DELETE {ipoId, field, reason}     remove one override; the JSON body carries the reason (never the URL, which is logged); same minimum as a save, recorded in audit_logs
  * Authentication: withAdminAuth; POST and DELETE need a signed-in admin session (the machine token gets 403, D31).
  * Nothing here changes ipos / ipo_details.
  */
@@ -76,11 +76,11 @@ export const DELETE = withAdminAuth(async (request: NextRequest, admin) => {
   try {
     const refused = sessionOnly(admin);
     if (refused) return refused;
-    const p = request.nextUrl.searchParams;
-    const ipoId = p.get('ipoId') ?? '';
-    const field = p.get('field') ?? '';
-    if (!UUID.test(ipoId) || !/^[a-z_]+\.[a-z][a-z0-9_]*$/.test(field)) return bad('ipoId and field are required');
-    const out = await removeOverride(ipoId, field, p.get('reason') ?? '', admin.adminName);
+    const b = (await request.json().catch(() => null)) as { ipoId?: unknown; field?: unknown; reason?: unknown } | null;
+    const ipoId = typeof b?.ipoId === 'string' ? b.ipoId : '';
+    const field = typeof b?.field === 'string' ? b.field : '';
+    if (!UUID.test(ipoId) || !/^[a-z_]+\.[a-z][a-z0-9_]*$/.test(field)) return bad('ipoId and field are required in the JSON body');
+    const out = await removeOverride(ipoId, field, typeof b?.reason === 'string' ? b.reason : '', admin.adminName);
     if (out.issues.length) return NextResponse.json({ success: false, ...out }, { status: 400 });
     return NextResponse.json({ success: true, removed: out.removed });
   } catch (error) {

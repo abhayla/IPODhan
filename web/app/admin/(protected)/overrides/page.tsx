@@ -106,7 +106,7 @@ export default function AdminOverridesPage() {
     if (why.length < limits.reasonMin) return;
     if (!window.confirm(`Remove the override on ${a.field} for ${a.companyName}? Its admin value is deleted too.`)) return;
     try {
-      await adminDelete(`/api/admin/overrides?ipoId=${a.ipoId}&field=${encodeURIComponent(a.field)}&reason=${encodeURIComponent(why)}`);
+      await adminDelete('/api/admin/overrides', { ipoId: a.ipoId, field: a.field, reason: why });
       setRemoveReason((r) => ({ ...r, [key]: '' }));
       await loadActive();
     } catch (e) {
