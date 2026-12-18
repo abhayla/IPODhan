@@ -7,7 +7,7 @@ skill description totals, and `--sample FILE ...` (rules and bytes loaded on a f
 Gate mode (--check) exits 1 with a reason per problem:
   1. rules: every tracked `**/.claude/rules/**/*.md` (recursive, nested monorepo dirs; globs are matched
      relative to the folder that holds that `.claude`). A rule outside the allowlist needs YAML `paths:`
-     (malformed YAML or an empty `paths:` loads like no paths, so it counts as global).
+     (tab-indented YAML (a hard YAML error) or an empty `paths:` loads like no paths, so it counts as global).
   2. every rule, every run: no dead glob (matches no tracked file under its base folder).
   3. changed rules: no glob over --broad percent of files; size <= max(--cap, baseline entry).
   4. allowlisted globals: each <= --cap and all together <= --global-cap.
@@ -16,7 +16,7 @@ Gate mode (--check) exits 1 with a reason per problem:
   6. skill descriptions in total stay within max(--skill-budget, total at base).
   7. gate integrity: the allowlist and the baseline are read from the BASE commit (merge-base). A PR that
      adds an allowlist entry or raises/adds a baseline value fails unless --allow-gate-change REASON is given
-     (CI passes it from a `Lean-gate change:` line in the PR body, which makes it a visible review line).
+     (or env LEAN_GATE_CHANGE; CI passes it from a `Lean-gate change:` line in the PR body, a visible review line).
   CI should run the BASE branch copy of this script against the PR tree.
 
 Glob semantics follow https://code.claude.com/docs/en/memory: `*.md` matches anywhere, `/*.md` only the
@@ -74,8 +74,8 @@ def read(path):
 def parse_rule(text):
     """(status, globs). status 'ok' = scoped; 'no-frontmatter' | 'no-paths' | 'empty-paths' load every session."""
     m = re.match(r"---\n(.*?)\n---", text, re.S)
-    if not m: return "no-frontmatter", []
-    m2 = re.search(r"^paths:[ \t]*(.*?)(?=^\S|\Z)", m.group(1), re.S | re.M)
+    if not m or re.search(r"^[ ]*\t", m.group(1), re.M): return "no-frontmatter", []
+    m2 = re.search(r"^paths:[ \t]*(.*?)(?=^[^\s-]|\Z)", m.group(1), re.S | re.M)
     if not m2: return "no-paths", []
     body = m2.group(1).strip()
     if body.startswith("[") and body.endswith("]"): body = body[1:-1]
@@ -96,16 +96,20 @@ def find_rules(files):
 
 def desc_of(text):
     m = re.match(r"---\n(.*?)\n---", text, re.S)
+    if m and re.search(r"^disable-model-invocation:\s*true", m.group(1), re.M): return ""
     m2 = m and re.search(r"^description:[ \t]*(.*?)(?=^\S|\Z)", m.group(1), re.S | re.M)
     return re.sub(r"\s+", " ", m2.group(1).strip().strip("'\"|>-")).strip() if m2 else ""
 
 
-def eff_lines(path, hop=0, seen=()):
-    t = read(path); n = len(t.splitlines())
+def eff_lines(path, rd=None, hop=0, seen=()):
+    rd = rd or (lambda p: read(p) if os.path.isfile(p) else None)
+    t = rd(path)
+    if t is None: return 0
+    n = len(t.replace("\r\n", "\n").splitlines())
     if hop < IMPORT_HOPS:
         for imp in re.findall(r"^@(\S+\.md)\s*$", t, re.M):
             p = os.path.normpath(os.path.join(os.path.dirname(path), imp))
-            if os.path.isfile(p) and p not in seen: n += eff_lines(p, hop + 1, seen + (path,))
+            if p not in seen: n += eff_lines(p, rd, hop + 1, seen + (path,))
     return n
 
 
@@ -176,7 +180,7 @@ def check_docs(a, files, base):
         if name not in ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "SKILL.md") or not os.path.isfile(f): continue
         try: text = read(f)
         except OSError as e: bad.append(f"{f}: unreadable ({e.strerror or e})"); continue
-        old = at_base(base, f); old_n = len(old.splitlines()) if old else 0
+        old = at_base(base, f); old_n = eff_lines(f, lambda p: at_base(base, p)) if old else 0
         cap = CAP_SKILL if name == "SKILL.md" else CAP_CLAUDE
         n = eff_lines(f)
         if n > cap and n > old_n: bad.append(f"{f}: {n} lines with imports (limit {cap}); move detail into a path-scoped rule, skill or references/ file")
@@ -184,13 +188,17 @@ def check_docs(a, files, base):
             d = desc_of(text); total += len(d); btotal += len(desc_of(old.replace("\r\n", "\n"))) if old else 0
             if len(d) > CAP_DESC and (not old or len(d) > len(desc_of(old))): bad.append(f"{f}: description is {len(d)} chars (limit {CAP_DESC})")
     base_total = sum(len(desc_of(t)) for p in files if os.path.basename(p) == "SKILL.md" and (t := at_base(base, p)))
-    if total > max(a.skill_budget, base_total): bad.append(f"skill descriptions total {total} chars, over max(budget {a.skill_budget}, base {base_total}); every listing line is paid on every turn")
+    if total > max(a.skill_budget, base_total) and not a.allow_gate_change: bad.append(f"skill descriptions total {total} chars, over max(budget {a.skill_budget}, base {base_total}); every listing line is paid on every turn")
     return bad
 
 
 def report(a, files):
     rules = find_rules(files)
-    parsed = {k: parse_rule(read(p)) for k, (p, _) in rules.items()}
+    parsed = {}
+    for k, (p, _) in rules.items():
+        try: parsed[k] = parse_rule(read(p))
+        except OSError as e: print(f"  UNREADABLE  {p}: {e.strerror or e}")
+    rules = {k: v for k, v in rules.items() if k in parsed}
     always = [k for k, (s, _) in parsed.items() if s != "ok"]
     size = lambda k: os.path.getsize(rules[k][0])
     print(f"{len(rules)} rules, {len(always)} load at session start ({sum(size(k) for k in always)} bytes):")
@@ -220,7 +228,7 @@ def main():
     ap.add_argument("--skill-budget", type=int, default=8000)
     ap.add_argument("--allow", default="scripts/context/rule-globals.txt")
     ap.add_argument("--baseline", default="scripts/context/rule-size-baseline.json")
-    ap.add_argument("--allow-gate-change", default="")
+    ap.add_argument("--allow-gate-change", default=os.environ.get("LEAN_GATE_CHANGE", ""))
     ap.add_argument("--write-baseline", action="store_true")
     a = ap.parse_args()
     try:

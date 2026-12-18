@@ -97,6 +97,19 @@ class Gate(unittest.TestCase):
         self.commit(); code, out = self.run_check()
         self.assertEqual(code, 1); self.assertIn("CLAUDE.md: 250 lines", out); self.assertIn("description is", out)
 
+    def test_review_findings(self):
+        self.assertEqual(ra.parse_rule('---\npaths:\n- "src/**"\n---\n'), ("ok", ["src/**"]))
+        self.assertEqual(ra.parse_rule("---\npaths:\n\t- x/**\n---\n")[0], "no-frontmatter")
+        self.write("CLAUDE.md", "@big.md\n"); self.write("big.md", "x\n" * 250)
+        self.write(".claude/skills/h/SKILL.md", "---\nname: h\ndisable-model-invocation: true\ndescription: " + "d" * 2000 + "\n---\n")
+        for i in range(6): self.write(f".claude/skills/s{i}/SKILL.md", f"---\nname: s{i}\ndescription: " + "d" * 1500 + "\n---\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write("src/b.ts", "y"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 0, out)
+        self.write(".claude/skills/n/SKILL.md", "---\nname: n\ndescription: new skill\n---\n"); self.commit()
+        self.assertEqual(self.run_check()[0], 1)
+        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main"], cwd=self.d, capture_output=True, text=True, env=dict(os.environ, LEAN_GATE_CHANGE="ok"))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_unknown_base_prints_reason(self):
         r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "nope"], cwd=self.d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 1); self.assertIn("not found", r.stdout)

@@ -2,7 +2,7 @@ name: Lean context gate
 
 # Row E-proc-lean-gaps. Runs the BASE branch copy of scripts/context/rule-audit.py against the PR tree, so a PR
 # cannot weaken the gate by editing the script, its allowlist or its size baseline (both are read from the merge-base).
-# Overriding an upward change to those files needs a `Lean-gate change: <reason>` line in the PR body.
+# The reason travels in env LEAN_GATE_CHANGE so an older base copy never rejects a new flag. Overriding an upward change to those files needs a `Lean-gate change: <reason>` line in the PR body.
 # The PR's own copy of this YAML is what runs (pull_request_target ends startup_failure in this repo, row B27), so
 # deleting this job is stopped only by making "Lean context gate / audit" a required check plus CODEOWNERS review.
 on:
@@ -35,4 +35,4 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           reason=$(printf '%s\n' "$PR_BODY" | sed -n 's/^Lean-gate change: *//p' | head -1)
-          python3 /tmp/gate/rule-audit.py --check --base "origin/$BASE" --allow-gate-change "$reason"
+          LEAN_GATE_CHANGE="$reason" python3 /tmp/gate/rule-audit.py --check --base "origin/$BASE"
