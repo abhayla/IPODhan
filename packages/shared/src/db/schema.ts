@@ -1014,6 +1014,11 @@ export const listingPerformance = pgTable('listing_performance', {
   currentPrice: numeric('current_price', { precision: 10, scale: 2, mode: 'number' }), // @deprecated Use currentPriceBse or currentPriceNse
   currentPriceBse: numeric('current_price_bse', { precision: 10, scale: 2, mode: 'number' }),
   currentPriceNse: numeric('current_price_nse', { precision: 10, scale: 2, mode: 'number' }),
+  // OD-246: the exchange's own as-of instant (NSE lastUpdateTime / BSE Ason) of each quote above,
+  // written by the 15-minute post-listing price job together with the price. A reader shows the
+  // time, and serves no quote once it is older than CURRENT_QUOTE_MAX_AGE_MS or has no as-of.
+  currentPriceBseAsOf: timestamp('current_price_bse_as_of'),
+  currentPriceNseAsOf: timestamp('current_price_nse_as_of'),
   currentGainPercent: numeric('current_gain_percent', {
     precision: 7,
     scale: 2,

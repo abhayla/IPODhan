@@ -225,10 +225,8 @@ export function buildListingPerformanceRecord(
     listingPrice: listingClose,
     issuePrice: issuePrice,
     listingGainPercent: gain !== null ? gain.toFixed(2) : null,
-    currentPrice: row.currentBse ?? row.currentNse ?? null,
-    currentPriceBse: row.currentBse ?? null,
-    currentPriceNse: row.currentNse ?? null,
-    currentGainPercent: row.currentGainPct !== null ? row.currentGainPct.toFixed(2) : null,
+    // OD-246: no current_price*, current_gain_percent here. The 15-minute post-listing price job is
+    // their only writer (each quote with its exchange as-of); a report-25 value has no as-of time.
     dataSource: 'SCRAPER', // Chittorgarh report-25 (listing_performance.data_source allows MANUAL|SCRAPER|NSE_PAST_API)
   };
 }

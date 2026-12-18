@@ -63,7 +63,7 @@ describe('getMainboardPerformanceData', () => {
       meta: { page: 1, limit: 100, total: 3, hasNext: false },
     });
     mockFindByIPOIds.mockResolvedValue([
-      { ipoId: 'mb-1', currentPrice: '145.20', currentGainPercent: '21.00' },
+      { ipoId: 'mb-1', currentPrice: '145.20', currentPriceNse: 145.2, currentPriceNseAsOf: new Date(), currentGainPercent: '21.00' },
     ]);
 
     const result = await getMainboardPerformanceData('2026');

@@ -43,7 +43,7 @@ describe('getHistoricalIPOsData', () => {
       meta: { page: 1, limit: 20, total: 1, hasNext: false },
     });
     mockFindByIPOIds.mockResolvedValue([
-      { ipoId: 'ipo-1', currentPrice: '135.00', currentGainPercent: 12.5 },
+      { ipoId: 'ipo-1', currentPrice: '135.00', currentPriceNse: 135, currentPriceNseAsOf: new Date(), currentGainPercent: 12.5 },
     ]);
 
     const result = await getHistoricalIPOsData({ year: 'All', sort: 'listing_date', sortOrder: 'desc' });
@@ -62,6 +62,21 @@ describe('getHistoricalIPOsData', () => {
     const result = await getHistoricalIPOsData({ year: 'All' });
 
     expect(result).toBeUndefined();
+  });
+
+  it('OD-246: a stored quote with no as-of, or an as-of older than 7 days, is not served as live', async () => {
+    mockFindHistorical.mockResolvedValue({
+      data: [{ id: 'ipo-1', companyName: 'X Ltd' }, { id: 'ipo-2', companyName: 'Y Ltd' }],
+      meta: { page: 1, limit: 20, total: 2, hasNext: false },
+    });
+    mockFindByIPOIds.mockResolvedValue([
+      { ipoId: 'ipo-1', currentPrice: '135.00', currentPriceNse: 135, currentGainPercent: 12.5 },
+      { ipoId: 'ipo-2', currentPrice: '90.00', currentPriceNse: 90, currentPriceNseAsOf: new Date(Date.now() - 8 * 86_400_000), currentGainPercent: 3 },
+    ]);
+
+    const result = await getHistoricalIPOsData({ year: 'All' });
+
+    expect(result?.data.map((r) => [r.currentPriceLive, r.currentGainLive])).toEqual([[null, null], [null, null]]);
   });
 
   it('degrades gracefully when the listing-performance enrichment fails', async () => {

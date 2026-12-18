@@ -40,6 +40,7 @@ import { ListingPerformanceRepository } from '@/lib/repositories/listing-perform
 import { DatabaseError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
 import { historicalIPOQueryParamsSchema } from '@/lib/db/validations';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 
 // ==================== ERROR RESPONSE TYPE ====================
 
@@ -190,12 +191,16 @@ export async function GET(request: NextRequest) {
     const lpByIpo = new Map(
       lpRows.filter((r) => r.ipoId).map((r) => [r.ipoId as string, r])
     );
+    const now = new Date();
     const enrichedData = result.data.map((ipo) => {
       const lp = lpByIpo.get(ipo.id);
+      // OD-246: no quote without a fresh exchange as-of.
+      const quotes = servedCurrentQuotes(lp, now);
       return {
         ...ipo,
-        currentPriceLive: toNum(lp?.currentPrice ?? null),
-        currentGainLive: toNum(lp?.currentGainPercent ?? null),
+        currentPriceLive: quotes.price,
+        currentPriceAsOf: quotes.asOf,
+        currentGainLive: quotes.gainPercent,
       };
     });
 

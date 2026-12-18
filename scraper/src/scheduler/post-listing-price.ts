@@ -5,7 +5,8 @@
  *
  * Every 15 minutes in exchange market hours (09:15-15:30 IST, Mon-Fri, not an NSE holiday),
  * for each IPO with status LISTED whose listing date is inside the 90-day window (IST dates):
- * read the last traded price and write ONLY `ipos.current_price` and its as-of stamp.
+ * read the last traded price and write `ipos.current_price` with its as-of stamp, and (OD-246) each
+ * exchange's own quote with its own as-of into `listing_performance` (the only writer of those columns).
  *
  *   Which exchange wins: NSE, then BSE — the rank the spec gives `current_price` (§1 field
  *   table row 171: NSE rank 1, BSE rank 2). BSE is read only when NSE has no price, so a
@@ -137,6 +138,8 @@ export interface PriceStatePatch {
   nseSeries?: string;
 }
 
+export type PriceQuote = Extract<QuoteOutcome, { kind: 'price' }>;
+
 export type PriceWriteOutcome = 'updated' | 'confirmed' | 'unchanged' | 'stale';
 
 export interface PriceJobDeps {
@@ -148,6 +151,8 @@ export interface PriceJobDeps {
   loadBseScrips: () => Promise<Map<string, string>>;
   writePrice: (c: PriceCandidate, q: Extract<QuoteOutcome, { kind: 'price' }>) => Promise<PriceWriteOutcome>;
   writeState: (c: PriceCandidate, patch: PriceStatePatch) => Promise<void>;
+  /** OD-246: the per-exchange quotes for `listing_performance`; best-effort, never the candidate's outcome. */
+  writeQuotes?: (c: PriceCandidate, quotes: { nse?: PriceQuote; bse?: PriceQuote }) => Promise<void>;
   /** #1310: stamps `priceLastAttemptAt` on EVERY candidate this run actually attempted. */
   writeAttempt: (c: PriceCandidate, at: Date) => Promise<void>;
   /** #983: persist the delisting count; `delistAt` set = the third strike, status becomes DELISTED. */
@@ -370,6 +375,27 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
         }
       }
 
+      // OD-246: both exchanges' quotes feed listing_performance, each with its own as-of. NSE won, so
+      // BSE is read as well when its scrip code is known; a failed or refused BSE read only means no
+      // BSE quote this run. The delisting verdict above is unchanged: bseAnswer stays 'not-asked'.
+      const quotes: { nse?: PriceQuote; bse?: PriceQuote } = {
+        nse: winner?.exchange === 'NSE' ? winner : undefined,
+        bse: winner?.exchange === 'BSE' ? winner : undefined,
+      };
+      if (winner?.exchange === 'NSE' && isin && deps.writeQuotes) {
+        try {
+          const scrip = await scripFor(isin);
+          if (scrip.code) {
+            const bse = await deps.readBse(scrip.code);
+            summary.calls.bse += bse.calls;
+            if (bse.kind === 'price' && guardPriceRead(c, bse, deps.now).ok === true) quotes.bse = bse;
+          }
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error);
+          deps.log(`post-listing price: ${name} BSE quote read failed (non-fatal): ${detail}`, { ipoId: c.id, reason: 'bse-quote-failed', error: detail });
+        }
+      }
+
       if (winner) {
         priced = true;
         const outcome = await deps.writePrice(c, winner);
@@ -394,6 +420,14 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
           `post-listing price: ${name} ${outcome} ${winner.exchange} ${winner.price} as of ${winner.asOfText}${isinNote ? ` (${isinNote})` : ''}`,
           { ipoId: c.id, exchange: winner.exchange, price: winner.price, asOf: winner.asOf.toISOString(), outcome, series: winner.series ?? null, isinNote },
         );
+        if (deps.writeQuotes) {
+          try {
+            await deps.writeQuotes(c, quotes);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            deps.log(`post-listing price: ${name} quote write failed (non-fatal): ${detail}`, { ipoId: c.id, reason: 'quote-write-failed', error: detail });
+          }
+        }
         await stampAttempt();
         continue;
       }

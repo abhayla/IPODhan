@@ -37,6 +37,10 @@ export interface IPOListingData {
   listingDayGainPercent: number | null;
   currentPriceBSE: number | null;
   currentPriceNSE: number | null;
+  /** OD-246: the exchange's own time of the served quote (ISO); null when no quote is served. */
+  currentPriceAsOf: string | null;
+  currentPriceBSEAsOf: string | null;
+  currentPriceNSEAsOf: string | null;
   currentGainPercent: number | null;
   marketCap: number | null;
 }

@@ -138,10 +138,6 @@ export async function main() {
         listingPrice: rnd(r.listingClose),
         issuePrice: rnd(r.issuePrice ?? c.priceRangeMax),
         listingGainPercent: gainOrNull(r.listingGainPct),
-        currentPrice: rnd(r.currentBse ?? r.currentNse),
-        currentPriceBse: rnd(r.currentBse),
-        currentPriceNse: rnd(r.currentNse),
-        currentGainPercent: gainOrNull(r.currentGainPct),
         dataSource: 'SCRAPER',
       });
       written++;

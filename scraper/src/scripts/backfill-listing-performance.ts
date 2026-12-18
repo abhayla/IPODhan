@@ -79,7 +79,6 @@ async function fetchBSEListingData(
 ): Promise<{
   listingPrice: number | null;
   listingDate: string | null;
-  currentPrice: number | null;
 } | null> {
   try {
     // BSE Historical data API
@@ -97,13 +96,11 @@ async function fetchBSEListingData(
     // Extract listing price and date
     const listingPrice = data?.Data?.[0]?.CurrRate?.LTP || null;
     const listingDate = data?.Data?.[0]?.TDate || null;
-    const currentPrice = data?.ltp || listingPrice;
 
     if (listingPrice && typeof listingPrice === 'number' && listingPrice > 0) {
       return {
         listingPrice: Math.round(listingPrice),
         listingDate: listingDate ? new Date(listingDate).toISOString().split('T')[0] : null,
-        currentPrice: currentPrice ? Math.round(currentPrice) : null,
       };
     }
 
@@ -309,10 +306,6 @@ export async function backfillListingPerformance(): Promise<BackfillResult> {
                 listingPrice: Math.round(listingPrice),
                 issuePrice: issuePrice ? Math.round(issuePrice) : null,
                 listingGainPercent: listingGainPercent ? listingGainPercent.toFixed(2) : null,
-                currentPrice: null,
-                currentPriceBse: null,
-                currentPriceNse: null,
-                currentGainPercent: null,
                 dataSource: 'NSE_PAST_API',
               };
 
@@ -339,10 +332,6 @@ export async function backfillListingPerformance(): Promise<BackfillResult> {
               listingPrice: mcData.listingPrice,
               issuePrice: ipo.priceRangeMax ? Math.round(ipo.priceRangeMax) : null,
               listingGainPercent: mcData.listingGain ? mcData.listingGain.toString() : null,
-              currentPrice: null,
-              currentPriceBse: null,
-              currentPriceNse: null,
-              currentGainPercent: null,
               dataSource: 'SCRAPER',
             };
 

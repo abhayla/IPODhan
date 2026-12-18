@@ -18,6 +18,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
 import type { HistoricalIPO, HistoricalIPOQueryParams, PaginatedResponse } from '@/lib/repositories/types';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -51,12 +52,16 @@ export async function getHistoricalIPOsData(
       .catch(() => []);
     const lpByIpo = new Map(lpRows.filter((r) => r.ipoId).map((r) => [r.ipoId as string, r]));
 
+    const now = new Date();
     const enrichedData = result.data.map((ipo) => {
       const lp = lpByIpo.get(ipo.id);
+      // OD-246: no quote without a fresh exchange as-of.
+      const quotes = servedCurrentQuotes(lp, now);
       return {
         ...ipo,
-        currentPriceLive: toNumber(lp?.currentPrice ?? null),
-        currentGainLive: toNumber(lp?.currentGainPercent ?? null),
+        currentPriceLive: quotes.price,
+        currentPriceAsOf: quotes.asOf,
+        currentGainLive: quotes.gainPercent,
       };
     });
 

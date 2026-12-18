@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { formatIssueSizeCrores } from '@/lib/utils';
+import { formatInIst } from '@/lib/utils/date-formatter';
 import {
   Table,
   TableBody,
@@ -63,6 +64,21 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
   const formatNumber = (num: number | null) => {
     if (num === null || num === undefined) return '-';
     return new Intl.NumberFormat('en-IN').format(num);
+  };
+
+  // OD-246: a served quote always carries the exchange's own time; with no fresh quote the cell is blank.
+  const formatQuote = (num: number | null, asOf: string | null) => {
+    if (num === null || num === undefined) return '-';
+    return (
+      <>
+        {formatNumber(num)}
+        {asOf ? (
+          <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
+            as of {formatInIst(asOf, 'd MMM HH:mm')} IST
+          </span>
+        ) : null}
+      </>
+    );
   };
 
   const formatPercent = (percent: number | null) => {
@@ -161,10 +177,10 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                   Listing Gain % <SortIcon field="listingDayGain" />
                 </button>
               </TableHead>
-              <TableHead className="text-right min-w-[120px]">
+              <TableHead className="text-right min-w-[160px]">
                 Current Price BSE (₹)
               </TableHead>
-              <TableHead className="text-right min-w-[120px]">
+              <TableHead className="text-right min-w-[160px]">
                 Current Price NSE (₹)
               </TableHead>
               <TableHead className="text-right min-w-[100px]">
@@ -216,8 +232,8 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                 <TableCell>{formatDate(ipo.allotmentDate)}</TableCell>
                 <TableCell className="text-right">{formatNumber(ipo.listingDayClosePrice)}</TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.listingDayGainPercent)}</TableCell>
-                <TableCell className="text-right">{formatNumber(ipo.currentPriceBSE)}</TableCell>
-                <TableCell className="text-right">{formatNumber(ipo.currentPriceNSE)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf)}</TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.currentGainPercent)}</TableCell>
                 <TableCell className="text-right">{formatNumber(ipo.marketCap)}</TableCell>
               </TableRow>

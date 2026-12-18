@@ -23,6 +23,7 @@ import type { HistoricalIPO } from '@/lib/repositories/types';
 import { MonogramChip } from '@/components/shared/MonogramChip';
 import { useRouter } from 'next/navigation';
 import { useHistoricalFilters } from '@/contexts/HistoricalFiltersContext';
+import { formatInIst } from '@/lib/utils/date-formatter';
 
 interface HistoricalIPOTableProps {
   ipos: HistoricalIPO[];
@@ -201,7 +202,16 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
               {hasCurrent && (
                 <>
                   <TableCell className="border-l border-border/60 text-right tabular-nums">
-                    {ipo.currentPriceLive !== null && ipo.currentPriceLive !== undefined ? formatCurrency(ipo.currentPriceLive) : <span className="text-gray-400">—</span>}
+                    {ipo.currentPriceLive !== null && ipo.currentPriceLive !== undefined ? (
+                      <>
+                        {formatCurrency(ipo.currentPriceLive)}
+                        {ipo.currentPriceAsOf ? (
+                          <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
+                            as of {formatInIst(ipo.currentPriceAsOf, 'd MMM HH:mm')} IST
+                          </span>
+                        ) : null}
+                      </>
+                    ) : <span className="text-gray-400">—</span>}
                   </TableCell>
                   <TableCell className="text-right">
                     {ipo.currentGainLive !== null && ipo.currentGainLive !== undefined ? formatListingGain(ipo.currentGainLive) : <span className="text-gray-400">—</span>}

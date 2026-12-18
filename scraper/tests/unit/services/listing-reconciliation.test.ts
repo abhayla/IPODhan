@@ -168,7 +168,7 @@ describe('buildListingPerformanceRecord', () => {
     expect(rec.issuePrice).toBe(200);
     expect(parseFloat(rec.listingGainPercent as string)).toBeCloseTo(25, 0);
   });
-  it('#79: keeps a decimal ₹ price (145.78) AND an unbounded current gain (>999.99) unrounded', () => {
+  it('#79: keeps a decimal ₹ price (145.78) and writes no current quote (OD-246)', () => {
     // The exact class that failed 36/42 upserts: decimal price (rejected by integer col)
     // + current gain >999.99 (overflowed numeric(5,2)). Both must survive into the record.
     const rec = buildListingPerformanceRecord(
@@ -176,9 +176,11 @@ describe('buildListingPerformanceRecord', () => {
       cgRow({ issuePrice: 10, listingClose: 145.78, currentBse: 165.5, currentNse: 164.9, currentGainPct: 1500 }),
     );
     expect(rec.listingPrice).toBe(145.78);       // decimal preserved → numeric(10,2) accepts it
-    expect(rec.currentPriceBse).toBe(165.5);
-    expect(rec.currentPriceNse).toBe(164.9);
-    expect(rec.currentGainPercent).toBe('1500.00'); // fits numeric(7,2) (±99999.99), no overflow
+    // OD-246: the report-25 quotes carry no as-of time, so the listing step never writes them.
+    expect(rec).not.toHaveProperty('currentPrice');
+    expect(rec).not.toHaveProperty('currentPriceBse');
+    expect(rec).not.toHaveProperty('currentPriceNse');
+    expect(rec).not.toHaveProperty('currentGainPercent');
   });
 });
 

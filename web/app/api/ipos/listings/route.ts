@@ -21,6 +21,7 @@ import { ipos, listingPerformance, subscriptions } from '@/lib/db';
 import { eq, and, gte, lte, desc, asc, sql, inArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 
 // Validation schemas
 // Note: Category accepts both segments (MAINBOARD, SME) and offering types (FPO, RIGHTS, NCD)
@@ -182,6 +183,8 @@ export async function GET(request: NextRequest) {
         currentPrice: listingPerformance.currentPrice,
         currentPriceBSE: listingPerformance.currentPriceBse,
         currentPriceNSE: listingPerformance.currentPriceNse,
+        currentPriceBseAsOf: listingPerformance.currentPriceBseAsOf,
+        currentPriceNseAsOf: listingPerformance.currentPriceNseAsOf,
         currentGainPercent: listingPerformance.currentGainPercent,
       })
       .from(ipos)
@@ -224,6 +227,7 @@ export async function GET(request: NextRequest) {
     // §9.2 item 18 / §1.11: a field the row's (possibly corrected) type makes not applicable is
     // null in the list, as on the detail page. `issuePrice` displays the price band's cap as its
     // fallback, so it is hidden with `ipos.price_range_max`.
+    const now = new Date();
     const data = ipoListings.map((raw) => {
       const subscription = subscriptionMap.get(raw.id);
       const naIpos = new Set(notApplicableColumns(raw, 'ipos'));
@@ -241,6 +245,17 @@ export async function GET(request: NextRequest) {
         currentPriceBSE: naListing.has('currentPriceBse') ? null : raw.currentPriceBSE,
         currentPriceNSE: naListing.has('currentPriceNse') ? null : raw.currentPriceNSE,
       };
+
+      const quotes = servedCurrentQuotes(
+        {
+          currentPriceBse: ipo.currentPriceBSE,
+          currentPriceNse: ipo.currentPriceNSE,
+          currentPriceBseAsOf: ipo.currentPriceBseAsOf,
+          currentPriceNseAsOf: ipo.currentPriceNseAsOf,
+          currentGainPercent: raw.currentGainPercent,
+        },
+        now,
+      );
 
       return {
         id: ipo.id,
@@ -265,12 +280,16 @@ export async function GET(request: NextRequest) {
         // Listing performance
         listingDayClosePrice: ipo.listingPrice || null,
         listingDayGainPercent: ipo.listingGainPercent ? Number(ipo.listingGainPercent) : null,
-        currentPriceBSE: ipo.currentPriceBSE || null,
-        currentPriceNSE: ipo.currentPriceNSE || null,
-        currentGainPercent: ipo.currentGainPercent ? Number(ipo.currentGainPercent) : null,
+        // OD-246: a quote is served only with a fresh exchange as-of, which is served with it.
+        currentPriceBSE: quotes.priceBse,
+        currentPriceNSE: quotes.priceNse,
+        currentPriceAsOf: quotes.asOf,
+        currentPriceBSEAsOf: quotes.priceBseAsOf,
+        currentPriceNSEAsOf: quotes.priceNseAsOf,
+        currentGainPercent: quotes.gainPercent,
         // Calculate market cap estimate: issueSize * (currentPrice / issuePrice)
-        marketCap: ipo.issueSize && ipo.issuePrice && (ipo.currentPriceBSE || ipo.currentPriceNSE)
-          ? Number(ipo.issueSize) * ((ipo.currentPriceBSE || ipo.currentPriceNSE!) / Number(ipo.issuePrice))
+        marketCap: ipo.issueSize && ipo.issuePrice && (quotes.priceBse ?? quotes.priceNse)
+          ? Number(ipo.issueSize) * ((quotes.priceBse ?? quotes.priceNse)! / Number(ipo.issuePrice))
           : null,
       };
     });
