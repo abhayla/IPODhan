@@ -423,11 +423,11 @@ const EXCHANGES_SETTLED_SKIP_VERDICT = 'skipped:exchanges_settled_it';
  * unrecognised label as an answer by default — the false-PASS direction).
  * Mirrors every non-skip/non-failed outcome `rungs.push`ed in
  * document-discovery-runner.ts: `found`, `not_listed`, `no_link`,
- * `found_via_corrected_link`, `no_new_link`. A new answered label added to the
+ * `found_via_corrected_link`, `no_new_link`, `refused:identity_cin_mismatch` (E1680b). A new answered label added to the
  * runner without being added here is a SKIP miss, not a silent PASS — the safe
  * failure direction for a detection check.
  */
-const ANSWERED_RUNG_VERDICTS = ['found', 'not_listed', 'no_link', 'found_via_corrected_link', 'no_new_link'];
+const ANSWERED_RUNG_VERDICTS = ['found', 'not_listed', 'no_link', 'found_via_corrected_link', 'no_new_link', 'refused:identity_cin_mismatch'];
 
 /** Parse a `rungs[<docType>]: A:v -> B:v -> ...` chain into `{source, verdict}` tokens. */
 function parseChainTokens(chain) {

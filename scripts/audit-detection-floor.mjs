@@ -125,6 +125,7 @@ import {
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
 import { checkPriceJobZeroPricedStreak, PRICE_JOB_ZERO_PRICED_STREAK_THRESHOLD } from './lib/post-listing-price-checks.mjs';
 import { COVER_REFUSALS_SQL, describeCoverRefusal } from './lib/cover-name-refusals.mjs';
+import { CIN_REFUSALS_SQL, describeCinRefusal } from './lib/cin-refusals.mjs';
 import { CIN_LEG_SQL, SHA_LEG_SQL, describeForeignDocument, mergeForeignDocumentFindings } from './lib/document-of-another-ipo.mjs';
 import { collectNotApplicableDocuments, NOT_APPLICABLE_CHECK_NAME, EXTRACTABLE_DOC_TYPES_MIRROR } from './lib/not-applicable-documents.mjs';
 import { adminQueueSize, formatAdminQueueBlock } from './ops/admin-queue-size.mjs';
@@ -1409,6 +1410,28 @@ async function checkD_coverNameRefusals() {
     `${rows.length} refusal(s) on the last run of each document` +
       (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map(describeCoverRefusal).join('; ')}` : '') +
       (rows.length ? ' | read each URL: a real cover with a spelling variant is a false refusal (fix coverNamesCompany); a different company is a correct refusal' : '')
+  );
+}
+
+// ---- (d, CIN refusals): E1680b - a document refused on a cover CIN that is not the IPO's is settled as a miss, so
+// the row no longer shows BLOCKED_ALL. Listed by identity so a wrongly refused real document is read by hand;
+// the nightly floor-delta consumer (signal-ownership R3) diffs it by slug:docType:source.
+async function checkD_cinRefusals() {
+  if (!(await tableExists('document_fetch_state'))) {
+    record('d_cin_refusals', 'CIN refusals are listed by IPO and stored CIN (E1680b)', 'UNVERIFIABLE', 'document_fetch_state does not exist on this database');
+    return;
+  }
+  const rows = await q(CIN_REFUSALS_SQL);
+  for (const r of rows) {
+    notify('d_cin_refusals', 'P2', `${r.slug}:${r.docType}:${r.source}`, `CIN refusal on ${r.companyName}`, describeCinRefusal(r));
+  }
+  record(
+    'd_cin_refusals',
+    'CIN refusals are listed by IPO and stored CIN (E1680b)',
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    `${rows.length} refusal(s) on the last run of each document` +
+      (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map(describeCinRefusal).join('; ')}` : '') +
+      (rows.length ? ' | read each URL: a wrong stored ipos.cin or a third-party CIN on the cover refuses a real document (fix the CIN or readCins); a different company is a correct refusal' : '')
   );
 }
 
@@ -4851,6 +4874,7 @@ async function main() {
   await runCheck(checkD_strandedReadmit, ['d_stranded_readmit']);
   await runCheck(checkD_documentOfAnotherIpo, ['d_document_of_another_ipo']);
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
+  await runCheck(checkD_cinRefusals, ['d_cin_refusals']);
   await runCheck(checkD_neverSettledKeyedListed, ['d_never_settled_keyed_listed']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
