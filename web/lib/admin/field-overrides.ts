@@ -9,6 +9,7 @@ import { and, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import {
   ipoFieldOverrides,
+  auditLogs,
   ipoFieldWinners,
   ipoSourceRows,
   ipos,
@@ -26,6 +27,7 @@ import {
   previewOverride,
   splitFieldKey,
   type OverrideIssue,
+  OVERRIDE_REASON_MIN_CHARS,
   type OverrideRequest,
   type PreviewRow,
   type RuleChangeInput,
@@ -175,18 +177,38 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   return { issues: [], saved: todo.length };
 }
 
-/** Removes the decision and, for ADMIN_WINS, the ADMIN source row it pointed at (else the claim would keep winning). */
-export async function removeOverride(ipoId: string, fieldKey: string): Promise<number> {
+/**
+ * Removes the decision and, for ADMIN_WINS, the ADMIN source row it pointed at (else the claim would keep winning).
+ * A reason of the same minimum length as a save is required, and it is recorded (who, why, what was removed) in the
+ * same transaction as the delete, so a removal can never happen unexplained.
+ */
+export async function removeOverride(ipoId: string, fieldKey: string, reason: string, adminName: string): Promise<{ issues: OverrideIssue[]; removed: number }> {
+  if (typeof reason !== 'string' || reason.trim().length < OVERRIDE_REASON_MIN_CHARS) {
+    return { issues: [{ code: 'OVERRIDE_REASON_SHORT', message: `a reason of at least ${OVERRIDE_REASON_MIN_CHARS} characters is required` }], removed: 0 };
+  }
   const { table, column } = splitOk(fieldKey);
-  return getDb().transaction(async (tx) => {
+  const removed = await getDb().transaction(async (tx) => {
     const gone = await tx
       .delete(ipoFieldOverrides)
       .where(and(eq(ipoFieldOverrides.ipoId, ipoId), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.fieldName, column)))
-      .returning({ id: ipoFieldOverrides.id, adminRow: ipoFieldOverrides.adminSourceRowId });
+      .returning({ id: ipoFieldOverrides.id, adminRow: ipoFieldOverrides.adminSourceRowId, decision: ipoFieldOverrides.decision, sourceOrder: ipoFieldOverrides.sourceOrder, oldReason: ipoFieldOverrides.reason });
     const rowIds = gone.map((g) => g.adminRow).filter((i): i is string => !!i);
     if (rowIds.length) await tx.delete(ipoSourceRows).where(inArray(ipoSourceRows.id, rowIds));
+    for (const g of gone) {
+      await tx.insert(auditLogs).values({
+        adminUser: adminName,
+        actionType: 'FIELD_OVERRIDE_REMOVED',
+        ipoId,
+        tableName: table,
+        fieldName: column,
+        oldValue: g.decision,
+        details: { reason: reason.trim(), decision: g.decision, sourceOrder: g.sourceOrder, savedReason: g.oldReason, entryPoint: '/api/admin/overrides' },
+        success: true,
+      });
+    }
     return gone.length;
   });
+  return { issues: [], removed };
 }
 
 export async function listOverrides(filter: { fieldKey?: string; ipoId?: string }) {

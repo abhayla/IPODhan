@@ -9,7 +9,7 @@ import { NextRequest } from 'next/server';
 const { save, preview, remove } = vi.hoisted(() => ({
   save: vi.fn(async () => ({ issues: [] })),
   preview: vi.fn(async () => ({ issues: [] })),
-  remove: vi.fn(async () => 1),
+  remove: vi.fn(async () => ({ issues: [], removed: 1 })),
 }));
 vi.mock('@/lib/admin/field-overrides', () => ({
   editableFieldKeys: vi.fn(() => []),
