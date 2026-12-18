@@ -53,3 +53,12 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
   }
   return out;
 }
+
+/** Evidence is log-only context for the gate; a failure to build it must never fail a document write. */
+export function safeFilingEvidence(extraction: EvidenceSource, values: Record<string, unknown>): Record<string, FieldEvidence> {
+  try {
+    return filingEvidence(extraction, values);
+  } catch {
+    return {};
+  }
+}
