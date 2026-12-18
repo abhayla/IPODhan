@@ -193,6 +193,8 @@ describe('W3c: yes/no value quote check', () => {
     'The Company may consider a Pre-IPO Placement of up to Rs. 500 million',
     'Fresh Issue of up to Rs. 4,000 million, subject to reduction by a Pre-IPO Placement of up to Rs. 800 million',
     'No Pre-IPO Placement has been undertaken',
+    'No\nPre-IPO Placement has been undertaken',
+    'No Pre-IPO\nPlacement has been undertaken',
     'No Pre-IPO Placement was undertaken by the Company',
     'There is nil Pre-IPO Placement was completed',
     'Neither a Pre-IPO Placement has been undertaken nor is proposed',

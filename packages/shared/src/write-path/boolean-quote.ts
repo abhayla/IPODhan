@@ -36,8 +36,9 @@ export const BOOLEAN_QUOTE_RULES: Record<string, BooleanQuoteRule> = {
 
 const NEGATION_REACH_CHARS = 80;
 const NEGATION_WORD = /\b(?:no(?!\.)|not|nil|none|never|neither|nor|without)\b/i;
-// A newline or a "(3)" footnote marker starts a new statement; "Rs." and "No." do not end one.
-const SENTENCE_END = /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;|\n|\(\d{1,2}\)/g;
+// A "(3)" footnote marker starts a new statement; "Rs." and "No." do not end one. A bare newline
+// is a PDF line wrap, not a boundary: the quote is whitespace-collapsed before it is scanned.
+const SENTENCE_END = /(?<!\b(?:Rs|No|Nos|Re))[.;!?]\s+(?=[A-Z])|;|\(\d{1,2}\)/g;
 const NEGATION_RIGHT_BEFORE_CUE = /\b(?:no(?!\.)|nil|never)\s+$/i;
 
 type CueReading = 'positive' | 'negated' | 'ambiguous';
@@ -64,6 +65,7 @@ function snakeCase(field: string): string {
 export function quoteSupportsBoolean(field: string | undefined, value: boolean, quote: string): boolean {
   const rule = field ? BOOLEAN_QUOTE_RULES[snakeCase(field)] : undefined;
   if (!rule) return true;
+  quote = quote.replace(/\s+/g, ' ').trim();
   if (!rule.label.test(quote)) return false;
   const cue = rule.positive.exec(quote);
   const reading = cue && !rule.conditional?.test(quote) ? readCue(quote, cue.index) : 'negated';
