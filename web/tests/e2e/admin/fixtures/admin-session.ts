@@ -7,7 +7,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
-import { Client } from 'pg';
+import { createUtcPool } from '../../../../../scripts/lib/pg-utc.mjs';
 
 export const ADMIN_SESSION_COOKIE = 'ipodhan_admin_session';
 const E2E_ADMIN_EMAIL = 'e2e-admin-session@ipodhan.test';
@@ -24,8 +24,7 @@ function connectionString(): string {
 }
 
 export async function createAdminSessionToken(): Promise<string> {
-  const client = new Client({ connectionString: connectionString(), options: '-c timezone=UTC' });
-  await client.connect();
+  const client = createUtcPool({ connectionString: connectionString(), max: 1 });
   try {
     const user = await client.query<{ id: string }>(
       `INSERT INTO admin_users (name, email, phone, password_hash, is_owner)
