@@ -1,0 +1,87 @@
+name: Admin machine-token readings (read-only)
+
+# READ-ONLY proof of what the scraper's machine token (ADMIN_API_TOKEN) may and may not do. Manual only.
+# Why: PRs 1922 and 1926 made every rule-editing admin write session-only (the machine token gets 403) while the
+# scraper keeps calling revalidate and status with that token. The token lives in the slot's web env file on the VPS,
+# not in Actions secrets, so no cloud session could prove either half. This sources the env on the self-hosted runner,
+# sends a fixed list of requests to the slot's own web app on 127.0.0.1 and compares each status code with the one the
+# code promises. Nothing here can change data: every refused write is sent with an EMPTY body and the route answers 403
+# before it reads the body; the one request that is expected to succeed is a revalidate with an empty slug list and a GET.
+# The token is never printed and never put on a command line (it goes to curl on stdin). No free-text input.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose web app and env file are read'
+        type: choice
+        options: [staging, prod]
+        default: staging
+
+concurrency:
+  group: admin-token-readings
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  readings:
+    name: Admin machine-token readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 3
+    steps:
+      - name: Probe fixed admin routes with the machine token
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/web" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${ADMIN_API_TOKEN:-}" ] || { echo "REFUSED: ADMIN_API_TOKEN not set in $ENV_FILE"; exit 1; }
+            case "${PORT:-}" in ''|*[!0-9]*) echo "REFUSED: PORT missing or not a number in $ENV_FILE"; exit 1 ;; esac
+            BASE="http://127.0.0.1:$PORT"
+            echo "slot=$SLOT release=$RELEASE base=$BASE token_length=${#ADMIN_API_TOKEN}"
+            FAIL=0
+            # probe <label> <expected status> <method> <path> <body> <token: yes|no>
+            probe() {
+              local label="$1" want="$2" method="$3" path="$4" body="$5" auth="$6" out code text
+              out="$(mktemp)"
+              if [ "$auth" = "yes" ]; then
+                code="$(printf 'header = "Authorization: Bearer %s"\n' "$ADMIN_API_TOKEN" | curl -sS -K - -o "$out" -w '%{http_code}' -m 20 -X "$method" -H 'Content-Type: application/json' --data "$body" "$BASE$path" 2>&1)"
+              else
+                code="$(curl -sS -o "$out" -w '%{http_code}' -m 20 -X "$method" -H 'Content-Type: application/json' --data "$body" "$BASE$path" 2>&1)"
+              fi
+              # Only an error text is printed, and only from a refusal; a 200 body is never printed.
+              text=""
+              if [ "$code" != "200" ]; then text="$(head -c 300 "$out" | tr -d '\r\n')"; fi
+              rm -f "$out"
+              if [ "$code" = "$want" ]; then
+                echo "OK   $label: $method $path -> $code (expected $want) $text"
+              else
+                echo "FAIL $label: $method $path -> $code (expected $want) $text"
+                FAIL=$((FAIL + 1))
+              fi
+            }
+            # Writes that edit rules or values: the machine token must be refused (D31, PRs 1922 and 1926).
+            probe update-field-refused         403 PATCH  /api/admin/update-field        '{}' yes
+            probe update-field-record-refused  403 PATCH  /api/admin/update-field-record '{}' yes
+            probe overrides-post-refused       403 POST   /api/admin/overrides           '{}' yes
+            probe overrides-delete-refused     403 DELETE /api/admin/overrides           '{}' yes
+            probe rank-rules-post-refused      403 POST   /api/admin/rank-rules          '{}' yes
+            # What the scraper uses the token for: must still work.
+            probe revalidate-empty-list-works  200 POST   /api/admin/revalidate          '{"slugs":[]}' yes
+            probe scraper-status-works         200 GET    /api/admin/scraper/status      '' yes
+            # Control: the same write with NO token is refused for a different reason (401), so a 403 above is the session rule.
+            probe update-field-no-token        401 PATCH  /api/admin/update-field        '{}' no
+            if [ "$FAIL" -gt 0 ]; then echo "RESULT: $FAIL probe(s) did not match"; exit 1; fi
+            echo "RESULT: all probes matched on slot=$SLOT"
+          )

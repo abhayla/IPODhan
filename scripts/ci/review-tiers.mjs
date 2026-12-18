@@ -37,7 +37,7 @@ export const TIER1_WORKFLOW_NAMES = [
 export const TIER2_WORKFLOWS = [
   'pr-gate.yml', 'main-gate.yml', 'ci.yml', 'test.yml', 'prod-verify.yml', 'secret-scan.yml', 'docs-gate.yml',
   'phone-360-check.yml', 'db-connection-readings.yml', 'provenance-readings.yml', 'scraper-log-readings.yml',
-  'web-log-readings.yml',
+  'web-log-readings.yml', 'admin-token-readings.yml',
 ];
 const TIER2_PREFIXES = ['docs/reviews/detection-checks/', 'docs/reviews/failure-classes/'];
 const TIER2_FILES = ['docs/design/findings.json', 'CLAUDE.md'];

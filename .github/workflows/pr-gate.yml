@@ -101,6 +101,8 @@ jobs:
       - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
         # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
         run: node --test scripts/tests/readings-gmp-guard.test.mjs
+      - name: Machine-token proof workflow is read-only and the write-gate log topic matches real lines
+        run: node --test scripts/tests/admin-token-readings.test.mjs
       - name: Schema reading flags whitespace-like characters only, not legitimate non-ASCII names (A54)
         run: node --test scripts/tests/schema-readings-odd-name.test.mjs
       - name: Self-hosted jobs use only tools the runner has (14 Dec 2026)
