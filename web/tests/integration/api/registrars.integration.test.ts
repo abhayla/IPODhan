@@ -257,7 +257,7 @@ describe('GET /api/registrars', () => {
       const response = await GET(request);
 
       const cacheControl = response.headers.get('Cache-Control');
-      expect(cacheControl).toBe('public, max-age=604800'); // 7 days
+      expect(cacheControl).toBe('public, max-age=300, s-maxage=300, stale-while-revalidate=600');
     });
 
     it('should cache results in Redis', async () => {

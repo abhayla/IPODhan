@@ -134,7 +134,7 @@ describe('Market Holidays API Endpoint', () => {
       const response = await GET(request);
 
       const cacheControl = response.headers.get('Cache-Control');
-      expect(cacheControl).toBe('public, max-age=2592000');
+      expect(cacheControl).toBe('public, max-age=300, s-maxage=300, stale-while-revalidate=600');
     });
 
     it('should filter holidays by year', async () => {

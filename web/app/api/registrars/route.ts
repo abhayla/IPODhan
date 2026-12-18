@@ -18,7 +18,7 @@ import { z } from 'zod';
  *   registrars: Registrar[]
  * }
  *
- * Cache-Control: public, max-age=604800 (7 days)
+ * Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=600
  */
 
 // Schema for query parameter validation
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
       { registrars },
       {
         headers: {
-          'Cache-Control': 'public, max-age=604800', // 7 days
+          'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600', // 5 min: scraper cannot purge the CDN (A33)
         },
       }
     );
