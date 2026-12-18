@@ -6,7 +6,7 @@
  */
 
 import { filterPatchUnderHold } from '../services/field-hold';
-import { servedCurrentQuotes } from '../utils/current-quote';
+import { servedCurrentQuotes, withoutJobOwnedQuotes } from '../utils/current-quote';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -62,7 +62,9 @@ export class ListingPerformanceRepository
   /**
    * Create or update listing performance for an IPO
    */
-  async upsert(data: ListingPerformanceInsert): Promise<ListingPerformance> {
+  async upsert(input: ListingPerformanceInsert): Promise<ListingPerformance> {
+    // OD-246: the six quote columns belong to the post-listing price job (`writeCurrentQuotes`).
+    const data = withoutJobOwnedQuotes(input);
     try {
       // §9.2 item 19: the conflict-update never replaces an admin-held listing_performance field;
       // the hold is re-read under the ipos row lock inside this transaction (field-hold.ts).

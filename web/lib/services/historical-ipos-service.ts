@@ -60,6 +60,7 @@ export async function getHistoricalIPOsData(
       return {
         ...ipo,
         currentPriceLive: quotes.price,
+        currentPriceAsOf: quotes.asOf,
         currentGainLive: quotes.gainPercent,
       };
     });

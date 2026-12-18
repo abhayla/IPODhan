@@ -75,6 +75,7 @@ async function getSegmentPerformanceData(
         listingDayClose: toNumber(ipo.listingClose) ?? 0,
         listingDayGain: ipo.listingGainPercent as number,
         currentPrice: quotes.price,
+        currentPriceAsOf: quotes.asOf,
         profitLoss: quotes.gainPercent,
       };
     });

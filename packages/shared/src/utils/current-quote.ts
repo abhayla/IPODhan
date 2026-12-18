@@ -78,3 +78,23 @@ export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined,
     gainPercent: gain === null || gain === undefined || gain === '' ? null : Number.isFinite(Number(gain)) ? Number(gain) : null,
   };
 }
+
+/**
+ * OD-246: the columns only the post-listing price job writes. A report-25 value, a manual script
+ * or any other caller going through `upsert` must not set them: a stored price would then be served
+ * under the job's fresh exchange time.
+ */
+export const JOB_OWNED_QUOTE_COLUMNS = [
+  'currentPrice',
+  'currentPriceBse',
+  'currentPriceNse',
+  'currentPriceBseAsOf',
+  'currentPriceNseAsOf',
+  'currentGainPercent',
+] as const;
+
+export function withoutJobOwnedQuotes<T extends Record<string, unknown>>(data: T): T {
+  const kept: Record<string, unknown> = { ...data };
+  for (const k of JOB_OWNED_QUOTE_COLUMNS) delete kept[k];
+  return kept as T;
+}

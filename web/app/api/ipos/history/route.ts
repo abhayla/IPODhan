@@ -199,6 +199,7 @@ export async function GET(request: NextRequest) {
       return {
         ...ipo,
         currentPriceLive: quotes.price,
+        currentPriceAsOf: quotes.asOf,
         currentGainLive: quotes.gainPercent,
       };
     });

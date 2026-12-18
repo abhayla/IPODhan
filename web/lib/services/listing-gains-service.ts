@@ -22,6 +22,7 @@ export interface ListingGain {
   listingGainPercent: number | null;
   currentGainPercent: number | null;
   currentPrice: number | null;
+  currentPriceAsOf: string | null;
 }
 
 export type ListingGainsMap = Record<string, ListingGain>;
@@ -57,6 +58,7 @@ export async function getListingGainsByIds(ipoIds: string[]): Promise<ListingGai
         listingGainPercent: toNum(row.listingGainPercent),
         currentGainPercent: quotes.gainPercent,
         currentPrice: quotes.price,
+        currentPriceAsOf: quotes.asOf,
       };
     }
     return map;

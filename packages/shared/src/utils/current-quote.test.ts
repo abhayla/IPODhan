@@ -52,3 +52,14 @@ describe('servedCurrentQuotes (OD-246)', () => {
     expect(servedCurrentQuotes(null, now).price).toBeNull();
   });
 });
+
+describe('withoutJobOwnedQuotes (OD-246)', () => {
+  it('drops the six job-owned columns and keeps every other field', async () => {
+    const { withoutJobOwnedQuotes } = await import('./current-quote');
+    const out = withoutJobOwnedQuotes({
+      ipoId: 'a', listingPrice: 120, currentPrice: 1, currentPriceBse: 2, currentPriceNse: 3,
+      currentPriceBseAsOf: new Date(), currentPriceNseAsOf: new Date(), currentGainPercent: '4',
+    });
+    expect(out).toEqual({ ipoId: 'a', listingPrice: 120 });
+  });
+});

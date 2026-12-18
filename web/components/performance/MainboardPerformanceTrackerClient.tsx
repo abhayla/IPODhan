@@ -19,6 +19,7 @@ import { DataTable, ColumnDef, renderFunctions } from '@/components/shared/DataT
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
 import { useAdminSession } from '@/hooks/useAdminSession';
+import { formatInIst } from '@/lib/utils/date-formatter';
 
 // ==================== TYPES ====================
 
@@ -35,6 +36,8 @@ export interface PerformanceData {
   listingDayClose: number;
   listingDayGain: number; // Calculated: ((listingDayClose - issuePrice) / issuePrice) × 100
   currentPrice: number | null;
+  /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
+  currentPriceAsOf: string | null;
   profitLoss: number | null; // Calculated: ((currentPrice - issuePrice) / issuePrice) × 100
 }
 
@@ -159,10 +162,19 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
     sortable: true,
     searchable: false,
     align: 'right',
-    render: (value) => {
+    render: (value, row) => {
       // AC#18: Rupee symbol (₹) displayed correctly
       if (value === null || value === undefined) return '-';
-      return `₹${value.toFixed(2)}`;
+      return (
+        <>
+          {`₹${value.toFixed(2)}`}
+          {row.currentPriceAsOf ? (
+            <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
+              as of {formatInIst(row.currentPriceAsOf, 'd MMM HH:mm')} IST
+            </span>
+          ) : null}
+        </>
+      );
     },
   },
   {
@@ -191,6 +203,7 @@ interface HistoricalIPOApiRow {
   listingClose: string | number | null;
   listingGainPercent: number | null;
   currentPriceLive: number | null;
+  currentPriceAsOf?: string | null;
   currentGainLive: number | null;
 }
 
@@ -241,6 +254,7 @@ async function fetchMainboardPerformanceData(year: string): Promise<PerformanceD
         listingDayClose,
         listingDayGain: row.listingGainPercent as number,
         currentPrice: row.currentPriceLive,
+        currentPriceAsOf: row.currentPriceAsOf ?? null,
         profitLoss: row.currentGainLive,
       };
     });

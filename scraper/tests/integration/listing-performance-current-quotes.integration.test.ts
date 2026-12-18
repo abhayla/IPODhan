@@ -85,4 +85,17 @@ describe.skipIf(!DATABASE_URL)('listing_performance.writeCurrentQuotes (OD-246)'
     expect(row.nse_t).toBeNull();
     expect(row.bse).toBe('131.00');
   });
+
+  it('upsert never writes a job-owned quote column (a report-25 style caller cannot set a price)', async () => {
+    const id = await seed();
+    await repo().writeCurrentQuotes({ ipoId: id, now: NOW, nse: { price: 130, asOf: T2 } });
+    await repo().upsert({ ipoId: id, listingPrice: 125, issuePrice: 100, currentPrice: 999, currentPriceNse: 999, currentPriceBse: 998, currentGainPercent: '899.00', dataSource: 'SCRAPER' } as any);
+    const row = await lp(id);
+    expect(row.nse).toBe('130.00');
+    expect(row.bse).toBeNull();
+    expect(row.p).toBe('130.00');
+    expect(row.g).toBe('30.00');
+    const lpRow = await pool!.query('SELECT listing_price::text AS l FROM listing_performance WHERE ipo_id=$1', [id]);
+    expect(lpRow.rows[0].l).toBe('125.00');
+  });
 });

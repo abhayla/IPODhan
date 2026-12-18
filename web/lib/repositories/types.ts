@@ -266,6 +266,7 @@ export type HistoricalIPO = IPO & {
   // Enriched at the API boundary from listing_performance (ipos.current_* are
   // empty); distinct names avoid clashing with the IPO row's current* columns.
   currentPriceLive?: number | null;
+  currentPriceAsOf?: string | null;
   currentGainLive?: number | null;
   year: number;
 };
