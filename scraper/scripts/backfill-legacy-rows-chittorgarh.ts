@@ -5,7 +5,7 @@
  * differ = review list. It NEVER writes ipos. Dry-run by default; --apply files the two rows per IPO.
  *
  * Old IPO = LISTED more than 7 days ago (D20 lock). New IPOs use every source through the live path (W6).
- * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts [--apply] [--limit N] [--out report.json]
+ * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts --expect-db <name> [--apply] [--limit N] [--out report.json]
  */
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import { and, eq, lte } from 'drizzle-orm';
 import { LEGACY_FIELDS, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
-import { openRepairDb } from './lib/repair-tool.js';
+import { openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
 import logger from '../src/utils/logger.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
@@ -56,6 +56,13 @@ async function discover(): Promise<{ map: Map<string, PageCandidate[]>; failedYe
   return { map, failedYears };
 }
 
+const TOOL = 'backfill-legacy-rows-chittorgarh';
+
+/** The target database the operator named; null (missing, bare or empty flag) means the run is refused. */
+export function resolveExpectDb(argv: readonly string[]): string | null {
+  return readExpectDbFlag(argv) || null;
+}
+
 async function main() {
   const APPLY = process.argv.includes('--apply');
   const li = process.argv.indexOf('--limit');
@@ -63,7 +70,13 @@ async function main() {
   if (Number.isNaN(LIMIT)) throw new Error('--limit needs a number');
   const oi = process.argv.indexOf('--out');
   const OUT = oi >= 0 ? process.argv[oi + 1] : 'legacy-rows-report.json';
-  await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: 'backfill-legacy-rows-chittorgarh' });
+  const expectDb = resolveExpectDb(process.argv.slice(2));
+  if (!expectDb) {
+    console.error(`${TOOL}: --expect-db <name> is required on every run (dry or applied); refusing to guess the target database.`);
+    process.exit(1);
+  }
+  // openRepairDb compares current_database() with expectDb before any read or write and exits on a mismatch.
+  await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
 
   const now = new Date();
   const { map: pages, failedYears } = await discover();
