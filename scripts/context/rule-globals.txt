@@ -1,0 +1,6 @@
+# Rules allowed to load at every session start (no `paths:`). Keep to a handful of short digests.
+core-behavior.md
+data-fix-discipline.md
+git-and-pr-gates.md
+root-cause-first.md
+safety-never-items.md

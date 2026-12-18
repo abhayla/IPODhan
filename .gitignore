@@ -412,3 +412,6 @@ docs/design/probes/fixtures/pdf/
 /web/scripts/state/
 # local PR gate logs (scripts/ci/local-pr-gate.mjs)
 .local-gate/
+
+__pycache__/
+*.pyc

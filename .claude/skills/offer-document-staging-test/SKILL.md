@@ -37,8 +37,8 @@ written into "The owner's contract" below in the same turn, with the date.
 | C9 | Report: short summary in chat (counts plus top causes) and the full field table on one Artifact page, updated in place after each document. | assistant default, reversible |
 
 Standing rules that also apply (read, not repeated here): `.claude/skills/defect-fix-contract/SKILL.md` (six items per
-fix), `.claude/rules/staging-is-the-release-gate.md` (OD-146: nothing to production), `.claude/rules/
-spec-verified-recommendations.md` (spec first; every proven finding gets an F-id), the global "VPS is production"
+fix), `.claude/rules/staging-is-the-release-gate.md` (OD-146: nothing to production), `.claude/skills/
+spec-verified-recommendations/SKILL.md` (spec first; every proven finding gets an F-id), the global "VPS is production"
 rule (no ad-hoc runs on the VPS host; staging is read through the DB tunnel and its logs).
 
 ## Prerequisites

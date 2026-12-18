@@ -31,3 +31,29 @@ Before: CLAUDE.md plus 16 rule files without frontmatter were loaded at every se
 The other 82 rule files already carried `paths:` frontmatter and are unchanged.
 
 Not moved into a skill: independent-review.md (its tier list is compared with `scripts/ci/review-tiers.mjs` by `scripts/ci/tests/require-review-lines.test.mjs`, so moving it needs a script change). Comment-only mentions of the old paths remain in scripts and `.claude/hooks/session-governance-status.sh`.
+
+## Follow-up: path scoping (18 Dec 2026, E-proc-rules-cut-fu2)
+
+Only the 5 global rules (core-behavior, git-and-pr-gates, data-fix-discipline, safety-never-items, root-cause-first) have no `paths:`; every other rule is path-scoped. This follow-up narrowed 13 globs so a first file read loads fewer rules. Measured with the glob matcher (bytes of rule files loaded on a first read): `web/app/page.tsx` 114,351 -> 84,305; `scraper/src/index.ts` 119,242 -> 88,765.
+
+| Rule | Now loads on |
+|---|---|
+| vue, vue-e2e, bun-elysia, hono-conventions, firebase, prisma-conventions (wrong stack for this repo) | only files of their own stack (`*.vue`, `bunfig.toml`, `*.hono.ts`, `firebase.json`, `*.prisma` ...), so never here |
+| web-deploy-readiness | `firebase.json`, nginx configs, `sites-available` (no longer every `*.tsx`) |
+| dod-verbs, goal-anchored-decisions, plan-before-coding | `docs/design/**`, `docs/reviews/**` (plus agents and skills for dod-verbs, `docs/plans/**` for plan-before-coding); the short digest is in core-behavior |
+| human-approval-gates | workflows, deploy scripts, `scripts/ops/**` |
+| independent-test-verification | e2e tests and test agents |
+| workflow | `.claude/skills/**`, `.claude/agents/**` |
+
+## Relevance pass (18 Dec 2026, E-proc-rules-relevance)
+
+Rules now load only on the files they govern (docs: path-scoped rules load when Claude reads, writes or edits a matching file; rules without `paths` load at launch).
+
+| Change | Where the text is now |
+|---|---|
+| testing.md (23.9 KB) cut to a 3.3 KB rule | rest verbatim in skill `testing-reference` (`SKILL.md` and `structured-test-output.md`) |
+| Dead-stack rules (android*, flutter, firebase, fastapi*, prisma, vue*, hono, bun-elysia, self-hosted-windows-vps-deploy, web-deploy-readiness) | moved unchanged to `docs/archived-rules/`; copy one back to `.claude/rules/` with a `paths:` list to use it |
+| error-handling, design-principles, code-readability, security-baseline, ist-timezone-mechanics, cache-key-and-ttl-ssot, redis-best-effort-fail-open, schema-imports, output-plausibility-verification, utc-naive-timestamp-normalization | same file, `paths:` narrowed to server code (`web/lib`, `web/app/api`, `scraper/src`, `packages/shared/src`, plus `scripts` or workflows where the rule names them), no longer pages or components |
+| drizzle-migration-gated-ddl, pm2-scheduled-one-shot-scraper, shared-package-build, spec-adherence | `paths:` narrowed (no blanket `.github/workflows/*.yml`) |
+
+Guard: `python3 scripts/context/rule-audit.py --check` (pr-gate and docs-gate) fails a rule with no `paths:` that is not in `scripts/context/rule-globals.txt`, a changed rule with a dead or over-broad glob, or a changed rule over 4 KB (or over its entry in `scripts/context/rule-size-baseline.json`, which can only shrink).

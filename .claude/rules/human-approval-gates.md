@@ -1,8 +1,8 @@
 ---
 paths:
-  - "web/**"
-  - "scraper/**"
-  - "packages/**"
+  - ".github/workflows/**"
+  - "scripts/deploy*"
+  - "scripts/ops/**"
 ---
 # Scope: path (paths above)
 

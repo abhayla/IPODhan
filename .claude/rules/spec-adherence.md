@@ -7,7 +7,6 @@ paths:
   - "web/app/admin/**"
   - "web/app/api/admin/**"
   - "scripts/**"
-  - ".github/**"
 ---
 # Scope: path (paths above)
 

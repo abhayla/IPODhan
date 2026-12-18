@@ -1,6 +1,8 @@
 ---
 description: Hono backend route conventions — instance setup, inline Zod validation, ownership checks, response envelopes, opt-in pagination, and rate limiting.
-paths: ["**/server/**/*.ts", "**/routes/**/*.ts", "**/api/**/*.ts"]
+paths:
+  - "**/hono/**/*.ts"
+  - "**/*.hono.ts"
 ---
 
 # Hono Route Conventions

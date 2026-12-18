@@ -2,7 +2,12 @@
 name: ist-timezone-mechanics
 description: >
   Holds the measured incident history behind the IST rule and the timestamp mechanics that bite (timestamp vs timestamptz, raw-pg vs drizzle binding, UTC pool options) for any code that reads, writes or compares times.
-paths: ["web/**", "scraper/**", "packages/shared/**", "scripts/**", "docs/design/probes/**", ".github/workflows/**"]
+paths:
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
+  - "scripts/**"
 version: "1.0.0"
 ---
 

@@ -1,6 +1,8 @@
 ---
 description: Vuetify + Playwright E2E conventions — component animation timing, single-worker data-dependent suites, networkidle navigation, and the vee-validate fill() gotcha.
-paths: ["**/e2e/**/*.ts", "**/*.spec.ts", "**/tests/e2e/**/*"]
+paths:
+  - "**/*.vue"
+  - "**/vuetify.config.*"
 ---
 
 # Vue E2E (Vuetify + Playwright)

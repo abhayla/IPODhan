@@ -1,6 +1,17 @@
 ---
 description: Security baseline: secrets, input validation, logging redaction, least privilege.
-paths: ["web/**", "scraper/**", "packages/shared/**", "scripts/**", ".github/workflows/**", ".husky/**"]
+paths:
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "web/middleware.ts"
+  - "web/instrumentation*.ts"
+  - "web/next.config.mjs"
+  - "web/sentry.*.config.ts"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
+  - "scripts/**"
+  - ".github/workflows/**"
+  - ".husky/**"
 ---
 
 # Security Baseline

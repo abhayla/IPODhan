@@ -9,7 +9,7 @@
  * from data already fetched, what the merge plan should be.
  */
 
-import { foldCompanyIdentity, OPEN_DATE_TOLERANCE_DAYS, isoDay, daysBetween } from './company-identity-fold.js';
+import { foldCompanyIdentity, OPEN_DATE_TOLERANCE_DAYS, isoDay, daysBetween } from './company-identity-fold';
 
 export { OPEN_DATE_TOLERANCE_DAYS };
 

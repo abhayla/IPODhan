@@ -95,6 +95,13 @@ jobs:
           node --test scripts/tests/check-ci-step-install-order.test.mjs
           node scripts/ci/check-ci-step-install-order.mjs
 
+      - name: "Rule load audit (rule-audit.py --check)"
+        # Fails when a rule outside scripts/context/rule-globals.txt has no YAML `paths:`, a changed
+        # rule has a dead or too-broad glob, or a changed rule is over its size limit. Self-test first.
+        run: |
+          python3 scripts/context/test_rule_audit.py
+          python3 scripts/context/rule-audit.py --check --base "origin/${{ github.base_ref }}"
+
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs
@@ -1474,6 +1481,7 @@ jobs:
           tests/integration/closed-ipo-job-plan-then-walk.integration.test.ts
           tests/integration/closed-ipo-answers-round-selection.integration.test.ts
           tests/integration/closed-ipo-receipt-reread-selection.integration.test.ts
+          tests/integration/closed-ipo-reader-change-selection.integration.test.ts
           tests/integration/closed-ipo-plan-reconcile.integration.test.ts
           tests/integration/consolidation-dedup.integration.test.ts
           tests/integration/normalizer-sql-agreement.integration.test.ts
@@ -1563,6 +1571,7 @@ jobs:
           tests/integration/field-plan-walk-doc-reader-miss-1246.integration.test.ts
           tests/integration/field-plan-walk-receipt-reopen-1498.integration.test.ts
           tests/integration/field-plan-walk-fetcher-change-reask.integration.test.ts
+          tests/integration/field-plan-walk-reader-change-reask.integration.test.ts
           tests/integration/newer-document-suggestions.integration.test.ts
           tests/integration/admin-write-database-clock.integration.test.ts
           tests/integration/admin-alerts-loaders.integration.test.ts
