@@ -93,7 +93,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
     const candidates = await selectPriceCandidates(db as any, now);
     const ipoRepository = new IPORepository(db, redis);
     const fieldSources = new FieldSourcesRepository(db, redis);
-    const listingPerformance = new ListingPerformanceRepository(db as any, redis);
+    const listingPerformance = new ListingPerformanceRepository(db, redis);
     const pace = createPacer(EXCHANGE_CALL_GAP_MS);
     const summary = await runPostListingPriceJob({
       now,
