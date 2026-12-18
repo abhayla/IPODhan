@@ -1212,3 +1212,9 @@ test('checkBrlmChildRowsHaveColumn: column entries that are not strings do not c
   const v = checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: [{ name: 'A Capital Ltd' }] });
   assert.match(v, /only in child rows: A Capital Ltd/);
 });
+
+test('checkBrlmChildRowsHaveColumn: an admin-owned intermediaries list is exempt; the same rows unowned still FAIL (E-LMC-1959-W3)', () => {
+  const base = { companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: ['B Securities Ltd'] };
+  assert.equal(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: true }), null);
+  assert.match(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: false }), /only in child rows/);
+});

@@ -249,6 +249,8 @@ export function checkNseLeadManagerProvenanceHasValue(row) {
  * Row: { companyName, brlmChildNames: string[], leadManagers: unknown[] | null }.
  */
 export function checkBrlmChildRowsHaveColumn(row) {
+  // E-LMC-1959-W3: an admin-owned ipo_intermediaries list (OD-107) is kept by design; syncBrlmChildRows skips it.
+  if (row.intermediariesAdminOwned === true) return null;
   const childNames = (Array.isArray(row.brlmChildNames) ? row.brlmChildNames : []).filter((n) => typeof n === 'string' && n.trim() !== '');
   if (childNames.length === 0) return null;
   const column = Array.isArray(row.leadManagers) ? row.leadManagers : [];
