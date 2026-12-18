@@ -1474,6 +1474,20 @@ function spawnExtractor(
 }
 
 /**
+ * A31c-W2 (signal-ownership R6): the extractor exits 0 when its bank reader drops a piece of a sponsor / escrow /
+ * public-issue bank line, so the dropped text only ever reached stderr, which a clean exit discarded. Name each dropped
+ * piece with its cause in a warn so a missing bank is traceable to the text the reader refused.
+ */
+export function logDroppedBankPieces(stderr: unknown): string[] {
+  const dropped = String(stderr ?? '')
+    .split('\n')
+    .filter((line) => line.startsWith('issue_banks: dropped'))
+    .map((line) => line.slice('issue_banks: dropped '.length).trim());
+  if (dropped.length > 0) logger.warn({ dropped }, 'extractor dropped bank-name pieces: each has a cause named in its text');
+  return dropped;
+}
+
+/**
  * Spawn the python extractor and parse its stdout.
  *
  * `spawnSync` matches the existing python-spawn idiom in
@@ -1593,6 +1607,7 @@ export const defaultExtractorRunner: ExtractorRunner = ({ pdfPath, docType, sme,
       hardFailure,
     };
   }
+  logDroppedBankPieces(result.stderr);
   let parsed: FilingExtraction;
   try {
     parsed = JSON.parse(result.stdout) as FilingExtraction;

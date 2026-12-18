@@ -983,6 +983,41 @@ describe('parseHardFailureCount / markHardFailure — W-137 hard-failure marker'
   });
 });
 
+describe('A31c-W2 — dropped bank pieces are logged when the extractor exits 0', () => {
+  beforeEach(() => {
+    spawnSyncMock.mockReset();
+    delete process.env.PYTHON_BIN;
+  });
+
+  it('warns with each dropped piece and its cause, and still returns the extraction', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    spawnSyncMock.mockReturnValueOnce({
+      status: 0,
+      stdout: JSON.stringify({ fields: {} }),
+      stderr:
+        "issue_banks: dropped a piece that is not shaped like a bank name: 'Foo'\nissue_banks: dropped a piece holding another label: 'Refund Bank : Axis'\nother noise\n",
+    });
+    const result = defaultExtractorRunner({ pdfPath: 'x.pdf', docType: 'RHP', sme: false });
+    expect(result.ok).toBe(true);
+    const call = warn.mock.calls.find((c) => String(c[1]).includes('dropped bank-name pieces'));
+    expect(call?.[0]).toEqual({
+      dropped: [
+        "a piece that is not shaped like a bank name: 'Foo'",
+        "a piece holding another label: 'Refund Bank : Axis'",
+      ],
+    });
+    warn.mockRestore();
+  });
+
+  it('is silent when nothing was dropped', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    spawnSyncMock.mockReturnValueOnce({ status: 0, stdout: JSON.stringify({ fields: {} }), stderr: '' });
+    defaultExtractorRunner({ pdfPath: 'x.pdf', docType: 'RHP', sme: false });
+    expect(warn.mock.calls.some((c) => String(c[1]).includes('dropped bank-name pieces'))).toBe(false);
+    warn.mockRestore();
+  });
+});
+
 describe('defaultExtractorRunner — W-137 hard-failure classification', () => {
   beforeEach(() => {
     spawnSyncMock.mockReset();
