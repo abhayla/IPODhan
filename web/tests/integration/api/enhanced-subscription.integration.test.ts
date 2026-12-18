@@ -236,18 +236,14 @@ describe('Enhanced Subscription Integration Tests', () => {
       // Clear cache first
       await redis.del(`subscription:latest:${testIpoId}`);
 
-      // First query (cache miss)
-      const start1 = Date.now();
-      await subscriptionRepository.findLatest(testIpoId);
-      const duration1 = Date.now() - start1;
+      // First query (cache miss) must populate the cache key
+      const first = await subscriptionRepository.findLatest(testIpoId);
+      expect(await redis.exists(`subscription:latest:${testIpoId}`)).toBe(1);
 
-      // Second query (cache hit)
-      const start2 = Date.now();
-      await subscriptionRepository.findLatest(testIpoId);
-      const duration2 = Date.now() - start2;
-
-      // Cache hit should be faster
-      expect(duration2).toBeLessThan(duration1);
+      // Second query (cache hit) returns the same row. Asserting on cache state,
+      // not on wall-clock ms, which ties on a fast runner (1ms vs 1ms).
+      const second = await subscriptionRepository.findLatest(testIpoId);
+      expect(second?.id).toBe(first?.id);
     });
   });
 });
