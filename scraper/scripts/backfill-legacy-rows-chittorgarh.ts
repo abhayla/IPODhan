@@ -159,6 +159,8 @@ async function main() {
   }
   fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, fillsFailed, counts, plannedFills, review }, null, 2));
   console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, fillsFailed, counts }, null, 2));
+  // The artifact host is not reachable from every reader, so the review list is also in the run log, one line per item.
+  for (const r of review) console.log(`REVIEW ${JSON.stringify({ company: r.company, field: r.field, stored: r.stored, chittorgarh: r.chittorgarh, page: r.page })}`);
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
   process.exit(fillsFailed > 0 ? 1 : 0);
 }
