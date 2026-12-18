@@ -126,7 +126,7 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
     const aggregators = src.indexOf('isChittorgarhListDue(now, chittorgarhListLastRun)');
     expect(step).toBeGreaterThan(0);
     expect(step).toBeLessThan(aggregators);
-    expect(src).toMatch(/if \(reconcileOk\) await markCatchUpCadenceRan\(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY/);
+    expect(src).toMatch(/if \(reconcileOk\) \{\s+await markCatchUpCadenceRan\(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY[^\n]*\n\s+await clearAttemptGap\(redis, CLOSED_ROW_RECONCILE_JOB\)/);
   });
 
   it('is gated by its flag, which is off for production until the owner sets it (owner-gated-feature-flags)', () => {
