@@ -1,6 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { gateWrite, WriteGateRefusedError, winnerCompareFromRow } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -32,7 +32,7 @@ import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import { runPreRankChecks, type PreRankCheckDeps } from './data-consolidation-service.js';
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
-import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories';
+import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim } from '@ipodhan/shared/repositories';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { createConsolidationService, createTradingCalendar, type FieldExtractionFailuresRecorder } from './consolidation-factory.js';
@@ -1502,6 +1502,8 @@ export interface UpsertIpoOptions {
   ) => Promise<void>;
   /** W6c: an outer door (the filing persister) already counts this write's winner compare; do not count it again here. */
   skipWinnerCompare?: boolean;
+  /** D36: the quote and page of each document value, so the gate and the inner `ipos` write judge it with its evidence. */
+  evidence?: Record<string, FieldEvidence | undefined>;
 }
 
 /**
@@ -1543,14 +1545,15 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean; claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
-  inTx?: UpsertIpoOptions['inIposWriteTx']
+  inTx?: UpsertIpoOptions['inIposWriteTx'],
+  claim?: WriteClaim
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true })).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true, ...(claim ? { claim } : {}) })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');
@@ -1756,7 +1759,7 @@ export async function upsertIPO(
   options?: UpsertIpoOptions
 ): Promise<string> {
   // W7 (D24): shadow count; D50: refuses the whole upsert (no row read or written) once the main-merge door is in enforce.
-  const mergeGate = gateWrite({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
+  const mergeGate = gateWrite({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields, evidence: options?.evidence,
     winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
   if (mergeGate.refused) throw new WriteGateRefusedError('data-persister.upsertIPO', source, mergeGate.issues);
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
@@ -2282,7 +2285,8 @@ async function upsertIPOInScope(
                 ipoRepository as never,
                 existingIPO.id,
                 finalData,
-                resolveIposWriteTx(ipoRepository as never, existingIPO.id, finalData, existingIPO as any, options?.inIposWriteTx)
+                resolveIposWriteTx(ipoRepository as never, existingIPO.id, finalData, existingIPO as any, options?.inIposWriteTx),
+                { source, evidence: options?.evidence }
               );
             }
 
@@ -2429,7 +2433,8 @@ async function upsertIPOInScope(
           ipoRepository as never,
           existingIPO.id,
           guardedFallback,
-          resolveIposWriteTx(ipoRepository as never, existingIPO.id, guardedFallback, existingIPO as any, options?.inIposWriteTx)
+          resolveIposWriteTx(ipoRepository as never, existingIPO.id, guardedFallback, existingIPO as any, options?.inIposWriteTx),
+          { source, evidence: options?.evidence }
         );
         // OD-131 + §9.2 item 19: what the admin hold dropped was not stored; nothing below claims it.
         const storedFallback = withoutHeld(guardedFallback, fallbackHeld);
@@ -3564,7 +3569,8 @@ export async function recordDiscoveredLeadManagers(
 export interface DocumentSourceHintWriter {
   updateDocumentSourceHints(
     id: string,
-    hints: { companyWebsite?: string; verifierUrl?: string }
+    hints: { companyWebsite?: string; verifierUrl?: string },
+    claim?: WriteClaim
   ): Promise<unknown>;
 }
 
@@ -3572,7 +3578,8 @@ export async function recordDocumentSourceHints(
   ipoRepository: DocumentSourceHintWriter,
   ipoId: string,
   hints: { companyWebsite?: string | null; verifierUrl?: string | null },
-  existing?: { companyWebsite?: string | null }
+  existing?: { companyWebsite?: string | null },
+  claim?: WriteClaim
 ): Promise<void> {
   // M-b: validate the HOST on the way in, not only where it is read. Both of
   // these are fetched later by the discovery runner, and a row written by any
@@ -3594,6 +3601,6 @@ export async function recordDocumentSourceHints(
   if (verifier) patch.verifierUrl = verifier.slice(0, 512);
   if (Object.keys(patch).length === 0) return;
 
-  await ipoRepository.updateDocumentSourceHints(ipoId, patch as never);
+  await ipoRepository.updateDocumentSourceHints(ipoId, patch as never, claim);
   logger.debug({ ipoId, website: Boolean(patch.companyWebsite), verifier: Boolean(verifier) }, 'Recorded document source hints');
 }

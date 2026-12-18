@@ -85,7 +85,7 @@ describe('filing-persister - item 39 round 2: cover website to ipos.company_webs
     const h = makeDeps({ companyWebsite: null });
     const summary = await persistFilingExtraction(IPO_ID, extraction('RHP', VNL), { docType: 'RHP', apply: true }, h.deps);
     expect(hintsMock).toHaveBeenCalledTimes(1);
-    expect(hintsMock).toHaveBeenCalledWith(h.ipoRepository, IPO_ID, { companyWebsite: 'www.vishalnirmiti.com' }, { companyWebsite: null });
+    expect(hintsMock).toHaveBeenCalledWith(h.ipoRepository, IPO_ID, { companyWebsite: 'www.vishalnirmiti.com' }, { companyWebsite: null }, expect.objectContaining({ source: expect.any(String), evidence: expect.any(Object) }));
     expect(summary.ipos_fields).toContain('companyWebsite');
   });
 

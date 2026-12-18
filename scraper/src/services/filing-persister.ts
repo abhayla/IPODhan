@@ -62,6 +62,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
@@ -2248,7 +2249,8 @@ export async function persistFilingExtraction(
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
       // W7 (D24): shadow count; D50: refuses (nothing written for this document) once the documents door is in enforce.
-      const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
+      const evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
+      const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
       if (documentGate.refused) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
       await upsertIPO(
         deps.ipoRepository,
@@ -2260,6 +2262,7 @@ export async function persistFilingExtraction(
         rebuildInTx && invalidatesPlan
           ? {
               skipWinnerCompare: true,
+              evidence,
               inIposWriteTx: async (tx, before) => {
                 const r = await rebuildInTx(tx, ipoId, before);
                 planRebuildNote = r.rebuilt
@@ -2267,7 +2270,7 @@ export async function persistFilingExtraction(
                   : 'unchanged';
               },
             }
-          : { skipWinnerCompare: true }
+          : { skipWinnerCompare: true, evidence }
       );
       if (planRebuildNote !== undefined) {
         logger.info({ ipoId, docType: options.docType, planRebuild: planRebuildNote }, '#1233 plan rebuilt in the board/exchange write transaction');
@@ -2302,7 +2305,8 @@ export async function persistFilingExtraction(
             deps.ipoRepository,
             ipoId,
             { companyWebsite: docWebsite },
-            { companyWebsite: existing.companyWebsite ?? null }
+            { companyWebsite: existing.companyWebsite ?? null },
+            { source, evidence: filingEvidence(extraction as FilingExtraction & PageTextCarrier, { companyWebsite: website.slice(0, 255) }) }
           );
           iposFields.push('companyWebsite');
         }
