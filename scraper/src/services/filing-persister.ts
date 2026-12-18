@@ -64,6 +64,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { bankNameShapeViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
   checkCrossDocumentAgreement,
@@ -3589,6 +3590,14 @@ export async function persistFilingExtraction(
   for (const bank of banks) {
     const role = BANK_ROLES.find((r) => r === bank.role);
     if (!role || !bank.name) continue;
+    const shapeViolation = bankNameShapeViolation(role, bank.name);
+    if (shapeViolation) {
+      logger.warn(
+        { ipoId, table: 'ipo_intermediaries', role, name: bank.name, reason: shapeViolation },
+        'skipping ipo_intermediaries row: bank name is not shaped like a bank name (garbled read)'
+      );
+      continue;
+    }
     intermediaries.push({
       ipoId,
       role,
