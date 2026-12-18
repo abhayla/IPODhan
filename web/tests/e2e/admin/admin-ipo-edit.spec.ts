@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
  * Admin IPO Edit Workflow E2E Tests
@@ -6,13 +7,12 @@ import { test, expect } from '@playwright/test';
  * (the GMP tab is retired, OD-172)
  */
 
-const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || 'test-admin-token-for-e2e';
 
 test.describe('Admin IPO Edit - Navigation', () => {
   test.beforeEach(async ({ page }) => {
     // Login and navigate to admin dashboard
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -99,7 +99,7 @@ test.describe('Admin IPO Edit - Navigation', () => {
 test.describe('Admin IPO Edit - Basic Info Tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -193,7 +193,7 @@ test.describe('Admin IPO Edit - Basic Info Tab', () => {
 test.describe('Admin IPO Edit - Financials Tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -285,7 +285,7 @@ test.describe('Admin IPO Edit - Financials Tab', () => {
 test.describe('Admin IPO Edit - Subscriptions Tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -345,7 +345,7 @@ test.describe('Admin IPO Edit - Subscriptions Tab', () => {
 test.describe('Admin IPO Edit - Documents Tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -408,7 +408,7 @@ test.describe('Admin IPO Edit - Documents Tab', () => {
 test.describe('Admin IPO Edit - Protection Tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -485,7 +485,7 @@ test.describe('Admin IPO Edit - Protection Tab', () => {
 test.describe('Admin IPO Edit - Save & Cache Invalidation', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
 
@@ -562,7 +562,7 @@ test.describe('Admin IPO Edit - Save & Cache Invalidation', () => {
 test.describe('Admin IPO Edit - Error Handling', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });

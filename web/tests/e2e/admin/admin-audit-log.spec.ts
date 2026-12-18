@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
+import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
  * Admin Audit Log E2E Tests
  * Tests audit log viewing, filtering, pagination, and CSV export
  */
 
-const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || 'test-admin-token-for-e2e';
 
 test.describe('Admin Audit Log - Navigation', () => {
   test.beforeEach(async ({ page }) => {
     // Login and navigate to admin dashboard
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -46,7 +46,7 @@ test.describe('Admin Audit Log - Navigation', () => {
 test.describe('Admin Audit Log - Table Display', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
@@ -158,7 +158,7 @@ test.describe('Admin Audit Log - Table Display', () => {
 test.describe('Admin Audit Log - Filtering', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
@@ -352,7 +352,7 @@ test.describe('Admin Audit Log - Filtering', () => {
 test.describe('Admin Audit Log - Pagination', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
@@ -440,7 +440,7 @@ test.describe('Admin Audit Log - Pagination', () => {
 test.describe('Admin Audit Log - CSV Export', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
@@ -509,7 +509,7 @@ test.describe('Admin Audit Log - CSV Export', () => {
 test.describe('Admin Audit Log - Details View', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
@@ -575,7 +575,7 @@ test.describe('Admin Audit Log - Details View', () => {
 test.describe('Admin Audit Log - Performance', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
   });
 
   test('should load audit log page quickly', async ({ page }) => {
@@ -626,7 +626,7 @@ test.describe('Admin Audit Log - Performance', () => {
 test.describe('Admin Audit Log - Empty State', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
   });
