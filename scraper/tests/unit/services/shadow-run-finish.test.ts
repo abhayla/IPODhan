@@ -58,3 +58,13 @@ describe('every shadow door passes a rank-rules database to the compare (W6 load
     expect(read('scraper/src/services/filing-persist-deps.ts')).toMatch(/rankRulesDb: db as never/);
   });
 });
+
+describe('every exit of the scraper CLI finishes the shadow run (W6 counts complete)', () => {
+  const src = readFileSync(resolve(__dirname, '../../../src/index.ts'), 'utf8');
+  it.each(['live', 'closed', 'opening', 'price'])('the %s job awaits finishRun before process.exit', (job) => {
+    expect(src).toMatch(new RegExp(`await finishRun\\(\\);\\s*process\\.exit\\(${job}ExitCode\\)`));
+  });
+  it('the unhandled-error exit awaits finishShadowRun before process.exit(1)', () => {
+    expect(src).toMatch(/Scraper CLI failed with unhandled error[\s\S]*?await finishShadowRun\(\);\s*await flushOwnerNotify\(\);\s*process\.exit\(1\)/);
+  });
+});

@@ -150,6 +150,13 @@ import { finishShadowRun } from './services/shadow-run-finish.js';
 // W6b/W7: the scraper is one-shot per wake and always ends in process.exit, so the shadow-gate
 // counters (under 100 writes per door) would never be logged; flush them on the way out (sync log, never throws).
 process.on('exit', () => flushShadowCounters());
+
+/** Exit sequence shared by the one-shot jobs: alerts out, bounded wait for shadow compares, then their alert out. Never throws. */
+async function finishRun(): Promise<void> {
+  await flushOwnerNotify();
+  await finishShadowRun();
+  await flushOwnerNotify();
+}
 // A SIGTERM/SIGINT that reaches a process with no handler kills it without an 'exit' event, so flush on the
 // signal too, then hand the signal back to Node's default when nothing else is listening.
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -1651,7 +1658,7 @@ export async function main() {
     // returns here and never reaches the data cycle's lock, steps or post-steps.
     if (job === 'live') {
       const liveExitCode = await runLiveFiguresJob();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(liveExitCode);
       return;
     }
@@ -1663,7 +1670,7 @@ export async function main() {
     // steps or post-steps (the closedIpoJob post-step below is gone, item 2).
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(closedExitCode);
       return;
     }
@@ -1674,7 +1681,7 @@ export async function main() {
     // steps or post-steps.
     if (job === 'opening') {
       const openingExitCode = await runOpeningDayCheckWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(openingExitCode);
       return;
     }
@@ -1684,7 +1691,7 @@ export async function main() {
     // price columns and its own row state, and returns here.
     if (job === 'price') {
       const priceExitCode = await runPostListingPriceWake();
-      await flushOwnerNotify();
+      await finishRun();
       process.exit(priceExitCode);
       return;
     }
@@ -2003,6 +2010,8 @@ export async function main() {
     );
     await flushOwnerNotify();
     await releaseCycleLock();
+    await finishShadowRun();
+    await flushOwnerNotify();
     process.exit(1);
   }
 }
