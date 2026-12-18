@@ -23,10 +23,15 @@ export const JOB_OWNED_TABLES = {
   subscriptions: 'Live-figures job (section 2.1, every 30 minutes 10:00-18:30 IST: "subscription and the demand graph"; "never touch ... a field plan row")',
   ipo_demand_graph: 'Live-figures job (section 2.1, every 30 minutes 10:00-18:30 IST: "subscription and the demand graph"; "never touch ... a field plan row")',
 };
-// Individual job-owned fields: none today. The S5 Post-listing price job writes ONLY ipos.current_price
-// (scraper/src/scheduler/post-listing-price.ts), which is not a field-plan field; listing_performance.current_price*
-// are NOT written by any scheduled job, so they stay walk-owned (supervisor correction, 2026-09-25).
-export const JOB_OWNED_FIELDS = {};
+// Individual job-owned fields (OD-244, 2026-12-18, amends OD-100's "stay walk-owned"): the two listing_performance
+// quote columns. The listing step rewrites them from Chittorgarh report 25 on every run
+// (scraper/src/services/listing-reconciliation.ts, listing-performance-repository.ts upsert). The Post-listing price
+// job writes only ipos.current_price, so a per-exchange 15-minute read (OD-54, OD-29) is not built. A walk-supplied
+// quote would be a second writer and, as SUPPLIED is terminal, would freeze (Opus review of PR 1972, B1 and B2).
+export const JOB_OWNED_FIELDS = {
+  'listing_performance.current_price_bse': 'Listing step (Chittorgarh report 25 upsert, OD-244)',
+  'listing_performance.current_price_nse': 'Listing step (Chittorgarh report 25 upsert, OD-244)',
+};
 
 // ---------- ipos (32) ----------
 add('ipos','symbol','D',['DOC','NSE','BSE'],{doc:'E7 cover'});
@@ -286,8 +291,8 @@ add('listing_performance','listing_gain_percent','C',['—','—','—'],{formul
 add('listing_performance','current_price','M',['NSE','BSE','CG'],{only:'post-listing market data'});
 add('listing_performance','current_gain_percent','C',['—','—','—'],{formula:'(current − issue) ÷ issue × 100'});
 add('listing_performance','last_updated','I',['—','—','—'],{});
-add('listing_performance','current_price_bse','M',['BSE','—','—'],{only:'BSE quote by definition',exchOnly:'BSE'});
-add('listing_performance','current_price_nse','M',['NSE','—','—'],{only:'NSE quote by definition',exchOnly:'NSE'});
+add('listing_performance','current_price_bse','M',['BSE','—','—'],{only:'BSE quote by definition',exchOnly:'BSE',jobOwned:JOB_OWNED_FIELDS['listing_performance.current_price_bse']});
+add('listing_performance','current_price_nse','M',['NSE','—','—'],{only:'NSE quote by definition',exchOnly:'NSE',jobOwned:JOB_OWNED_FIELDS['listing_performance.current_price_nse']});
 add('listing_performance','symbol','C',['—','—','—'],{formula:'copy of ipos.symbol'});
 add('listing_performance','company_name','C',['—','—','—'],{formula:'copy of ipos.company_name'});
 add('listing_performance','listing_date','C',['—','—','—'],{formula:'copy of ipos.listing_date (E-1 sourced)'});

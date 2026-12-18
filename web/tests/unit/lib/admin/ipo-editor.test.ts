@@ -70,8 +70,9 @@ describe('item 7 / OD-105: which fields are editable, by §1 class', () => {
   it('the C, I and D/T/M lists match the spec table for the editor tables (drift guard)', async () => {
     const specPath = path.resolve(__dirname, '../../../../../docs/design/field-source-resolution.spec.mjs');
     const spec = await import(pathToFileURL(specPath).href);
-    const inTables = (spec.F as Array<{ t: string; c: string; cls: string }>).filter((f) =>
-      (EDITOR_TABLES as readonly string[]).includes(f.t)
+    // Job-owned fields (OD-100, OD-244) carry no manifest row, so the editor catalog has none of them.
+    const inTables = (spec.F as Array<{ t: string; c: string; cls: string; o?: { jobOwned?: string } }>).filter(
+      (f) => (EDITOR_TABLES as readonly string[]).includes(f.t) && !f.o?.jobOwned
     );
     const specC = inTables.filter((f) => f.cls === 'C').map((f) => `${f.t}.${f.c}`).sort();
     expect(Object.keys(DERIVED_FIELDS).sort()).toEqual(specC);
@@ -90,7 +91,7 @@ describe('item 7 / OD-105: which fields are editable, by §1 class', () => {
     expect(counts['C:derived']).toBe(8);
     expect(counts['I:setting']).toBe(2);
     expect(counts['T:readonly']).toBe(1);
-    expect(counts['M:readonly']).toBe(4);
+    expect(counts['M:readonly']).toBe(2); // OD-244: the two listing_performance quote columns are job-owned, so not in the catalog
   });
 });
 

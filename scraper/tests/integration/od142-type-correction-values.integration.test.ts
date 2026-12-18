@@ -216,17 +216,17 @@ describe.skipIf(!DATABASE_URL)('OD-142: values after a type/segment correction (
   });
 
   it('a field the corrected type no longer plans loses its open item (not applicable, item 18)', async () => {
-    // SME_NSE -> SME_BSE drops listing_performance.current_price_nse (its SME_BSE rank list is empty).
+    // IPO -> BUYBACK drops ipos.lot_size (its offering-type na list, spec 1.11); no IPO-type rank list is empty any more (OD-244).
     await db.execute(sql`DELETE FROM ipo_field_plan WHERE ipo_id = ${IPO}::uuid`);
-    await db.execute(sql`UPDATE ipos SET segment = 'SME', listing_exchanges = '["NSE"]'::jsonb WHERE id = ${IPO}::uuid`);
-    await plantSupplied({ id: IPO, segment: 'SME', listingExchanges: ['NSE'] });
+    await db.execute(sql`UPDATE ipos SET segment = 'MAINBOARD', listing_exchanges = '["BSE"]'::jsonb, offering_type = 'IPO' WHERE id = ${IPO}::uuid`);
+    await plantSupplied({ id: IPO, segment: 'MAINBOARD', listingExchanges: ['BSE'], offeringType: 'IPO' });
     await db.execute(sql`
       INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, resolution_reason, evidence)
-      VALUES (${IPO}::uuid, 'listing_performance', '', 'currentPriceNse', 'NSE', '101', 'NSE', NULL, ${SOURCE_NO_LONGER_FIRST},
-              '{"origin":"SOURCE_NO_LONGER_FIRST","newRank1":"NSE"}'::jsonb)`);
-    expect((await save('listingExchanges', ['BSE'])).kind).toBe('OK');
-    const planned = await db.execute(sql`SELECT 1 FROM ipo_field_plan WHERE ipo_id = ${IPO}::uuid AND field_name = 'current_price_nse'`);
+      VALUES (${IPO}::uuid, 'ipos', '', 'lotSize', 'BSE', '101', 'BSE', NULL, ${SOURCE_NO_LONGER_FIRST},
+              '{"origin":"SOURCE_NO_LONGER_FIRST","newRank1":"BSE"}'::jsonb)`);
+    expect((await save('offeringType', 'BUYBACK')).kind).toBe('OK');
+    const planned = await db.execute(sql`SELECT 1 FROM ipo_field_plan WHERE ipo_id = ${IPO}::uuid AND field_name = 'lot_size'`);
     expect(planned.rows).toEqual([]);
-    expect((await openItems()).map((r) => r.field_name)).not.toContain('currentPriceNse');
+    expect((await openItems()).map((r) => r.field_name)).not.toContain('lotSize');
   });
 });

@@ -5722,48 +5722,6 @@
       "unit": "keep",
       "comparisonFamily": "MONEY"
     },
-    "listing_performance.current_price_bse": {
-      "class": "M",
-      "rank": {
-        "MAINBOARD": [
-          "BSE"
-        ],
-        "SME_BSE": [
-          "BSE"
-        ],
-        "SME_NSE": []
-      },
-      "capability": {
-        "BSE": {
-          "capable": true,
-          "reason": "BSE quote by definition"
-        }
-      },
-      "na": [],
-      "unit": "keep",
-      "comparisonFamily": "MONEY"
-    },
-    "listing_performance.current_price_nse": {
-      "class": "M",
-      "rank": {
-        "MAINBOARD": [
-          "NSE"
-        ],
-        "SME_BSE": [],
-        "SME_NSE": [
-          "NSE"
-        ]
-      },
-      "capability": {
-        "NSE": {
-          "capable": true,
-          "reason": "NSE quote by definition"
-        }
-      },
-      "na": [],
-      "unit": "keep",
-      "comparisonFamily": "MONEY"
-    },
     "registrars.name": {
       "class": "D",
       "documentType": "RHP",
