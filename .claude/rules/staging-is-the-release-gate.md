@@ -1,4 +1,7 @@
-# Scope: global
+---
+description: Release gate: measured staging proof before production, pre-flight, dependency order.
+paths: [".github/workflows/deploy-linux.yml", ".github/workflows/release-preflight.yml", "scripts/deploy/**", "scripts/deploy-linux.sh", "docs/ops/**", "docs/design/pull-model-completion-state.md"]
+---
 
 # Staging is the release gate: nothing targets production until staging is feature-complete
 

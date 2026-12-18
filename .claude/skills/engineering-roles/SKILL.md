@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: engineering-roles
+description: Autonomous engineering-role router: task signal to role to the skills and agents that do the work. Use at the start of a non-trivial task to state the role, or when sequencing several roles.
+---
 
 # Engineering Roles — Autonomous Role Router
 

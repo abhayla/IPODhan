@@ -115,7 +115,7 @@ genuine forks go to the interview.
 Grill the user **one genuine fork at a time**, each with an explicit
 **recommended answer**, until every fork is resolved.
 
-This interview is the legitimate exception to `core/.claude/rules/decision-authority.md`'s
+This interview is the legitimate exception to `core/.claude/skills/decision-authority/SKILL.md`'s
 anti-over-ask rule — because the run is unattended, a wrong assumption costs
 hours, so converging on intent up front is correct. But still apply that rule's
 discipline: **only genuine forks** (irreversible / materially different valid

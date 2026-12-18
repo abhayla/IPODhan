@@ -1,3 +1,4 @@
+import { makeLoggerSync } from '@ipodhan/shared/logger-flush';
 import { flushShadowCounters } from '@ipodhan/shared/write-path';
 import { raceWithTimeout } from '../utils/race-with-timeout.js';
 import { flushOwnerNotify } from './owner-notify.js';
@@ -26,6 +27,7 @@ export function installFallbackSignalFlush(target: SignalTarget = process): void
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     const flushOnSignal = (): void => {
       if (target.listenerCount(signal) > 1) return;
+      makeLoggerSync();
       flushShadowCounters();
       target.removeListener(signal, flushOnSignal);
       if (target.listenerCount(signal) === 0) target.kill(target.pid, signal);

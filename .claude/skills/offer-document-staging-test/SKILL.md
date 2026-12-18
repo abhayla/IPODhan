@@ -36,7 +36,7 @@ written into "The owner's contract" below in the same turn, with the date.
 | C8 | Each fix is proven on the subject document plus at least two other real documents of the same type (one other mainboard, one SME). | assistant recommendation, owner accepted the process |
 | C9 | Report: short summary in chat (counts plus top causes) and the full field table on one Artifact page, updated in place after each document. | assistant default, reversible |
 
-Standing rules that also apply (read, not repeated here): `.claude/rules/defect-fix-contract.md` (six items per
+Standing rules that also apply (read, not repeated here): `.claude/skills/defect-fix-contract/SKILL.md` (six items per
 fix), `.claude/rules/staging-is-the-release-gate.md` (OD-146: nothing to production), `.claude/rules/
 spec-verified-recommendations.md` (spec first; every proven finding gets an F-id), the global "VPS is production"
 rule (no ad-hoc runs on the VPS host; staging is read through the DB tunnel and its logs).

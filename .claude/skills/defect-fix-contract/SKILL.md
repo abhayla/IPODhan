@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: defect-fix-contract
+description: The six-item defect-fix contract (RCA, class, failing test first, class-level fix, real-data proof, detection upgrade). Use when writing, briefing or reviewing any defect fix or data repair.
+---
 
 # Defect-fix contract — every defect is fixed for the CLASS, proven on real data
 

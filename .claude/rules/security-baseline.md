@@ -1,4 +1,7 @@
-# Scope: global
+---
+description: Security baseline: secrets, input validation, logging redaction, least privilege.
+paths: ["web/**", "scraper/**", "packages/shared/**", "scripts/**", ".github/workflows/**", ".husky/**"]
+---
 
 # Security Baseline
 
