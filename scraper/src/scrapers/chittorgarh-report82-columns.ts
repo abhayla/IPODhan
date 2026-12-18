@@ -18,11 +18,16 @@ export const REQUIRED_REPORT82_COLUMNS: readonly string[] = [
   'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)',
   'Fresh Capital (Rs.cr.)',
   'Offer for sale (Rs.cr.)',
-  LEAD_MANAGER_COLUMN,
   '~Issue_Open_Date',
   '~IssueCloseDate',
   '~ListingDate',
 ];
+
+/**
+ * Columns whose absence blanks only their own field, never the read: a rename of the lead manager column
+ * leaves issue size, dates and the rest loading. A missing one is still logged (class report82-columns-missing).
+ */
+export const OPTIONAL_REPORT82_COLUMNS: readonly string[] = [LEAD_MANAGER_COLUMN];
 
 /**
  * The columns the rights/debt adapter reads and that exist live (it also reads Minimum Application, Face Value
