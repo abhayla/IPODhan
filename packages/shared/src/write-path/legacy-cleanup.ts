@@ -64,6 +64,16 @@ export function legacyFillStatement(fill: LegacyFill): { guard: SQL; set: SQL; c
   return { guard, set: sql`${c} = ${fill.value}, updated_at = now()`, columns: [col] };
 }
 
+/** The value the guarded UPDATE replaced, read from its own RETURNING. A missing entry or a non-blank value is a refusal (D49). */
+export function assertFillReplacedBlank(changes: ReadonlyArray<{ field: string; before: unknown }>, column: string): unknown {
+  const entry = changes.find((c) => c.field === column);
+  if (!entry) throw new Error(`legacy cleanup: the update returned no old value for ${column}`);
+  if (entry.before !== null && entry.before !== undefined && String(entry.before).trim() !== '') {
+    throw new Error(`legacy cleanup would have overwritten ${column}`);
+  }
+  return entry.before;
+}
+
 export function legacyCleanupAuditRow(ipoId: string, fill: LegacyFill, pageLink: string | null, oldValue: unknown = null) {
   return {
     adminUser: LEGACY_TOOL,

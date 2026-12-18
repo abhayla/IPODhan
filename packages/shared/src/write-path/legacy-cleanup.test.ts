@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { legacyFillStatement, legacyCleanupAuditRow, planLegacyFills, LEGACY_CLEANUP_ACTION, type LegacyFill } from './legacy-cleanup';
+import { assertFillReplacedBlank, legacyFillStatement, legacyCleanupAuditRow, planLegacyFills, LEGACY_CLEANUP_ACTION, type LegacyFill } from './legacy-cleanup';
 import { planLegacyRows } from './legacy-rows';
 import type { FieldCell } from './field-cell';
 
@@ -74,5 +74,18 @@ describe('legacyCleanupAuditRow', () => {
     expect(r.oldValue).toBeNull();
     expect(r.newValue).toBe('INE1HK501016');
     expect(r.details.decision).toBe('D49');
+  });
+});
+
+describe('assertFillReplacedBlank', () => {
+  it('accepts a blank old value and returns it', () => {
+    expect(assertFillReplacedBlank([{ field: 'isin', before: null }], 'isin')).toBeNull();
+    expect(assertFillReplacedBlank([{ field: 'isin', before: '  ' }], 'isin')).toBe('  ');
+  });
+  it('throws on a non-blank old value, so the fill rolls back', () => {
+    expect(() => assertFillReplacedBlank([{ field: 'lot_size', before: '800' }], 'lot_size')).toThrow(/overwritten/);
+  });
+  it('throws when the update returned no entry for the column', () => {
+    expect(() => assertFillReplacedBlank([], 'isin')).toThrow(/no old value/);
   });
 });

@@ -14,7 +14,7 @@ import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { and, eq, lte, sql } from 'drizzle-orm';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
-import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
+import { assertFillReplacedBlank, LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
 import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, updateRowsReturningChanges, upsertFieldSource } from './lib/repair-tool.js';
@@ -94,7 +94,7 @@ async function main() {
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
   const plannedFills: Array<Record<string, unknown>> = [];
-  let noPage = 0, rejected = 0, filed = 0, done = 0, fillsPlanned = 0, fillsWritten = 0;
+  let noPage = 0, rejected = 0, filed = 0, done = 0, fillsPlanned = 0, fillsWritten = 0, fillsFailed = 0;
   for (const ipo of old) {
     if (done >= LIMIT) break;
     done++;
@@ -126,7 +126,9 @@ async function main() {
       if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
       if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
       for (const fill of fills) {
-        const wrote = await db.transaction(async (tx) => {
+        let wrote = false;
+        try {
+        wrote = await db.transaction(async (tx) => {
           // Admin lock re-read inside the transaction, through the one shared predicate: a locked or hidden row is skipped (D49).
           const lockRes = (await tx.execute(sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${ipo.id}::uuid FOR UPDATE`)) as unknown as { rows?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
           const lockRow = (Array.isArray(lockRes) ? lockRes : lockRes.rows ?? [])[0];
@@ -135,8 +137,7 @@ async function main() {
           const res = await updateRowsReturningChanges(tx as never, { table: 'ipos', ids: [ipo.id], guard: st.guard, set: st.set, columns: st.columns });
           if (res.writtenIds.length === 0) return false;
           // The statement itself returned the old value it replaced: it must have been blank, else the whole transaction rolls back.
-          const before = res.changes.find((c) => c.field === fill.column)?.before;
-          if (before !== null && before !== undefined && String(before).trim() !== '') throw new Error(`legacy cleanup would have overwritten ${fill.column} of ${ipo.companyName}`);
+          const before = assertFillReplacedBlank(res.changes, fill.column);
           await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink, before));
           await upsertFieldSource(tx as never, {
             ipoId: ipo.id, tableName: 'ipos', fieldName: LEGACY_FILL_COLUMNS[fill.field].fieldSourceName, source: 'CHITTORGARH',
@@ -144,6 +145,11 @@ async function main() {
           });
           return true;
         });
+        } catch (err) {
+          // One failed fill rolls back alone; the run goes on and the report still gets written (D49).
+          fillsFailed++;
+          logger.error({ ipo: ipo.companyName, field: fill.field, cause: err instanceof Error ? err.message : String(err) }, 'legacy cleanup fill refused');
+        }
         if (wrote) {
           fillsWritten++;
           if (!cacheGuard.blocked) await invalidateIPOCaches(getRedisClient() as never, ipo.id, ipo.slug);
@@ -151,10 +157,10 @@ async function main() {
       }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, counts, plannedFills, review }, null, 2));
-  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, counts }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, fillsFailed, counts, plannedFills, review }, null, 2));
+  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, fillsFailed, counts }, null, 2));
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
-  process.exit(0);
+  process.exit(fillsFailed > 0 ? 1 : 0);
 }
 
 const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
