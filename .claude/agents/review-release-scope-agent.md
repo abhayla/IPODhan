@@ -20,7 +20,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 `reference-diff-guard.yml` runs for staging and production, audit runs, memory topics `release-*`, `release-preflight-b8`,
 `root-cause-first-od187`, `prod-upgrade-path-migrations`.
 
-## Scope (rule R9): never re-review a PR's own diff
+## Scope (rule R11): never re-review a PR's own diff
 Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite its output. Read only:
 - each OVERLAPS file (touched by 2+ PRs): do the PRs' changes conflict or double-apply? Answer per file.
 - each UNREVIEWED PR (no R PASS, not exempt): full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
