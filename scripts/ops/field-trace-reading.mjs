@@ -56,9 +56,10 @@ async function main() {
     for (const r of rc2.rows) console.log(`RECEIPT doc=${r.doc_type} active=${r.is_active} filed=${r.filing_date} ${r.table_name}.${r.field_name} value=${cut(r.value)} text=${r.source_text} at=${ist(r.created_at)}`);
     if (!rc2.rowCount) console.log('RECEIPT none');
     const cf = await client.query(
-      `SELECT table_name, field_name, value1, value2, resolution_reason, severity, resolved_at, resolved_by, detected_at
+      `SELECT table_name, field_name, source1::text AS source1, value1, source2::text AS source2, value2, resolved_source::text AS resolved_source,
+              resolution_reason, severity, resolved_at, resolved_by, detected_at
          FROM data_conflicts WHERE ipo_id = $1 AND field_name = $2 ORDER BY detected_at`, [ipoRow.id, field]);
-    for (const r of cf.rows) console.log(`CONFLICT ${r.severity} reason=${r.resolution_reason} v1=${cut(r.value1)} v2=${cut(r.value2)} resolved=${ist(r.resolved_at)} by=${r.resolved_by} detected=${ist(r.detected_at)}`);
+    for (const r of cf.rows) console.log(`CONFLICT ${r.severity} reason=${r.resolution_reason} s1=${r.source1} v1=${cut(r.value1)} s2=${r.source2} v2=${cut(r.value2)} winner=${r.resolved_source ?? 'none'} resolved=${ist(r.resolved_at)} by=${r.resolved_by} detected=${ist(r.detected_at)}`);
     if (!cf.rowCount) console.log('CONFLICT none');
     const roles = CHILD_ROLES[field] ?? [];
     if (roles.length) {
