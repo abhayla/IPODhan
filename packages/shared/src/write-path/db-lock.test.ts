@@ -15,15 +15,24 @@ describe('db lock SQL', () => {
       expect(sql).toContain(`has_table_privilege('ipodhan_app', 'public.${t}', 'TRUNCATE')`);
     }
     expect(sql).toContain('WITH INHERIT FALSE, SET TRUE');
-    expect(sql).toContain('CREATE ROLE ipodhan_gate NOLOGIN NOINHERIT');
+    expect(sql).toContain('CREATE ROLE ipodhan_staging_gate NOLOGIN NOINHERIT');
     expect(sql.indexOf('BEGIN;')).toBeLessThan(sql.indexOf('COMMIT;'));
   });
 
   it('rollback restores the app privileges and drops the gate role', () => {
     const sql = renderRollbackSql(opts);
-    expect(sql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLE');
-    expect(sql).toContain('DROP ROLE ipodhan_gate');
+    expect(sql).toContain('GRANT INSERT, UPDATE, DELETE, TRUNCATE ON TABLE');
+    expect(sql).toContain('DROP ROLE ipodhan_staging_gate');
     expect(sql).toContain("current_database() <> 'ipodhan_staging'");
+  });
+
+  it('gate role is per database and apply checks the result before COMMIT', () => {
+    expect(renderApplySql({ database: 'ipodhan' })).toContain('CREATE ROLE ipodhan_gate NOLOGIN');
+    const sql = renderApplySql(opts);
+    expect(sql).toContain('post-check failed');
+    expect(sql.indexOf('post-check failed')).toBeLessThan(sql.indexOf('COMMIT;'));
+    expect(sql).toContain('NOT m.inherit_option AND m.set_option');
+    expect(sql).toContain('refusing to reuse it');
   });
 
   it('refuses unsafe identifiers and equal roles', () => {
