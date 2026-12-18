@@ -21,3 +21,15 @@ describe('legacy rows tool target guard (row E-W9-legacy-rows)', () => {
     expect(yml).not.toMatch(/npx tsx[^\n]*--apply/);
   });
 });
+
+describe('legacy rows apply workflow (D49)', () => {
+  const yml = fs.readFileSync(path.resolve(__dirname, '../../../.github/workflows/legacy-rows-apply.yml'), 'utf8');
+  it('defaults to a dry run and refuses a prod apply off a release/prod-* branch', () => {
+    expect(yml).toMatch(/apply:[\s\S]*?default: false/);
+    expect(yml).toContain('refs/heads/release/prod-*');
+  });
+  it('checks the exact current_database() line against expect_db and passes --allow-prod only for prod', () => {
+    expect(yml).toContain('grep -qx "current_database(): $EXPECT_DB"');
+    expect(yml).toContain('[ "$SLOT" = "prod" ] && ARGS+=(--allow-prod)');
+  });
+});
