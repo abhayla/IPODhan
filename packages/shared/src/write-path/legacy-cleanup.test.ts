@@ -60,6 +60,13 @@ describe('legacyFillStatement', () => {
   });
 });
 
+describe('legacyCleanupAuditRow old value', () => {
+  it('records the value the update returned as the old one', () => {
+    const r = legacyCleanupAuditRow(ID, { field: 'isin', column: 'isin', value: 'INE1HK501016', quote: null }, PAGE, '');
+    expect(r.oldValue).toBe('');
+  });
+});
+
 describe('legacyCleanupAuditRow', () => {
   it('logs a LEGACY_CLEANUP entry with the old value null, the new value, and the decision', () => {
     const r = legacyCleanupAuditRow(ID, { field: 'isin', column: 'isin', value: 'INE1HK501016', quote: 'ISIN INE1HK501016' }, PAGE);

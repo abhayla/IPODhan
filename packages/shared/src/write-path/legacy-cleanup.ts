@@ -64,14 +64,14 @@ export function legacyFillStatement(fill: LegacyFill): { guard: SQL; set: SQL; c
   return { guard, set: sql`${c} = ${fill.value}, updated_at = now()`, columns: [col] };
 }
 
-export function legacyCleanupAuditRow(ipoId: string, fill: LegacyFill, pageLink: string | null) {
+export function legacyCleanupAuditRow(ipoId: string, fill: LegacyFill, pageLink: string | null, oldValue: unknown = null) {
   return {
     adminUser: LEGACY_TOOL,
     actionType: LEGACY_CLEANUP_ACTION,
     ipoId,
     tableName: 'ipos',
     fieldName: fill.column,
-    oldValue: null,
+    oldValue: oldValue === null || oldValue === undefined ? null : String(oldValue),
     newValue: String(fill.value),
     details: { decision: 'D49', source: 'CHITTORGARH', page: pageLink, quote: fill.quote },
     success: true,

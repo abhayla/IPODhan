@@ -93,6 +93,7 @@ async function main() {
 
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
+  const plannedFills: Array<Record<string, unknown>> = [];
   let noPage = 0, rejected = 0, filed = 0, done = 0, fillsPlanned = 0, fillsWritten = 0;
   for (const ipo of old) {
     if (done >= LIMIT) break;
@@ -119,6 +120,7 @@ async function main() {
     if (plan.issues.length) { rejected++; logger.warn({ ipo: ipo.companyName, issues: plan.issues }, 'source row rejected'); }
     const fills = planLegacyFills(plan, cells);
     fillsPlanned += fills.length;
+    for (const f of fills) plannedFills.push({ ipoId: ipo.id, company: ipo.companyName, field: f.field, value: f.value, page: pageLink });
     for (const item of plan.review) review.push({ ipoId: ipo.id, company: ipo.companyName, page: pageLink, ...item });
     if (APPLY) {
       if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
@@ -132,7 +134,10 @@ async function main() {
           const st = legacyFillStatement(fill);
           const res = await updateRowsReturningChanges(tx as never, { table: 'ipos', ids: [ipo.id], guard: st.guard, set: st.set, columns: st.columns });
           if (res.writtenIds.length === 0) return false;
-          await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink));
+          // The statement itself returned the old value it replaced: it must have been blank, else the whole transaction rolls back.
+          const before = res.changes.find((c) => c.field === fill.column)?.before;
+          if (before !== null && before !== undefined && String(before).trim() !== '') throw new Error(`legacy cleanup would have overwritten ${fill.column} of ${ipo.companyName}`);
+          await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink, before));
           await upsertFieldSource(tx as never, {
             ipoId: ipo.id, tableName: 'ipos', fieldName: LEGACY_FILL_COLUMNS[fill.field].fieldSourceName, source: 'CHITTORGARH',
             previousValue: null, dataLineage: { method: 'SCRAPE', tool: TOOL, decision: 'D49', page: pageLink }, updatedBy: TOOL,
@@ -146,7 +151,7 @@ async function main() {
       }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, counts, review }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, counts, plannedFills, review }, null, 2));
   console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, counts }, null, 2));
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
   process.exit(0);
