@@ -122,7 +122,7 @@ export class ListingPerformanceRepository
         const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, ipoId)).limit(1);
         if (!cur) return [] as string[];
         const moves = (stored: Date | null, next: { price: number; asOf: Date } | undefined) =>
-          next !== undefined && (stored === null || next.asOf.getTime() >= new Date(stored).getTime());
+          next !== undefined && (stored === null || next.asOf.getTime() >= stored.getTime());
         const patch: Record<string, unknown> = {};
         if (params.nse && moves(cur.currentPriceNseAsOf, params.nse)) {
           patch.currentPriceNse = params.nse.price;
