@@ -3,7 +3,7 @@
 // not ADMIN), inside one READ ONLY transaction that is rolled back. Nothing here writes. GMP fields are only counted, never listed (OD-172).
 // Env: DATABASE_URL, EXPECT_DB, PG_FROM (a package.json inside the served release, used to find `pg`).
 import { createRequire } from 'node:module';
-import { classifyRow, tally, CLASSES } from '../lib/provenance-clear-classes.mjs';
+import { classifyRow, tally, witnessValues, CLASSES } from '../lib/provenance-clear-classes.mjs';
 
 const CHILD_ROLES = { leadManagers: ['BRLM'], registrar: ['REGISTRAR'], registrarId: ['REGISTRAR'] };
 const snake = (s) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
@@ -46,7 +46,18 @@ async function main() {
                   (SELECT count(*)::int FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                     WHERE d.ipo_id = fs.ipo_id AND d.is_active AND r.table_name = fs.table_name AND r.field_name = fs.field_name
                       AND r.value IS NOT NULL AND r.value NOT IN ('', 'null', '[]', '{}')) AS receipt_count,
-                  (SELECT count(*)::int FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_count
+                  (SELECT count(*)::int FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_count,
+                  (SELECT left(string_agg(m.name, ' | '), 200) FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])) AS child_names,
+                  (SELECT left(string_agg(DISTINCT left(r.value, 80), ' | '), 200) FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+                    WHERE d.ipo_id = fs.ipo_id AND d.is_active AND r.table_name = fs.table_name AND r.field_name = fs.field_name
+                      AND r.value IS NOT NULL AND r.value NOT IN ('', 'null', '[]', '{}')) AS receipt_values,
+                  (SELECT left(jsonb_build_object('lineage', fs.data_lineage, 'updated_by', fs.updated_by, 'created_at', fs.created_at, 'previous_source', fs.previous_source,
+                      'verdict', fs.verdict, 'confidence', fs.confidence, 'ipo_updated_at', i.updated_at, 'last_manual_edit_at', i.last_manual_edit_at,
+                      'child_created', (SELECT jsonb_agg(m.created_at) FROM ipo_intermediaries m WHERE m.ipo_id = fs.ipo_id AND m.role::text = ANY($3::text[])),
+                      'retired', (SELECT jsonb_agg(jsonb_build_object('at', rt.retired_at, 'reason', left(rt.retired_reason, 120), 'source', rt.record->>'source')) FROM field_sources_retired rt WHERE rt.ipo_id = fs.ipo_id AND rt.table_name = fs.table_name AND rt.field_name = fs.field_name),
+                      'failures', (SELECT jsonb_agg(jsonb_build_object('rule', ef.rule_id, 'cause', left(ef.cause, 120), 'value', left(ef.extracted_value, 60))) FROM field_extraction_failures ef WHERE ef.ipo_id = fs.ipo_id AND ef.table_name = fs.table_name AND ef.field_name = fs.field_name),
+                      'docs', (SELECT jsonb_agg(jsonb_build_object('type', d.type, 'active', d.is_active, 'filed', d.filing_date)) FROM documents d WHERE d.ipo_id = fs.ipo_id))::text, 1500)) AS history,
+                  (SELECT left(p2.registrar, 120) FROM ipos p2 WHERE p2.id = fs.ipo_id AND fs.field_name = 'registrarId') AS parent_text
              FROM field_sources fs
              JOIN ${table} p ON p.${table === 'ipo_details' ? 'ipo_id' : 'id'} = fs.ipo_id
              JOIN ipos i ON i.id = fs.ipo_id
@@ -59,7 +70,7 @@ async function main() {
             { field, status: r.status, updatedAt: r.updated_at, previousValue: r.previous_value, witnesses: r.witnesses, receiptCount: r.receipt_count, childCount: r.child_count },
             now
           );
-          items.push({ table, field, slug: r.slug, status: r.status, source: r.source, updatedAt: r.updated_at, previousValue: r.previous_value, ...c });
+          items.push({ table, field, slug: r.slug, childNames: r.child_names, history: r.history, receiptValues: r.receipt_values, parentText: r.parent_text, witnessValues: witnessValues(r.witnesses), status: r.status, source: r.source, updatedAt: r.updated_at, previousValue: r.previous_value, ...c });
         }
       }
     }
@@ -73,6 +84,11 @@ async function main() {
     // One line per row: identity, class, when written (UTC). A previous value is shown only where a value was erased.
     for (const i of items.slice().sort((a, b) => a.cls.localeCompare(b.cls) || a.slug.localeCompare(b.slug))) {
       const prev = i.cls === 'VALUE_ERASED' ? ` prev=${cut(i.previousValue, 60)}` : '';
+      if (i.verdict === 'UNSAFE') {
+        // The evidence that made the row UNSAFE, so a person can fill it without a second read (cause of the claim's blank).
+        console.log(`EVIDENCE ${i.slug} ${i.field} child_rows=[${cut(i.childNames, 200)}] receipt_values=[${cut(i.receiptValues, 200)}] witness_values=[${cut(JSON.stringify(i.witnessValues), 200)}] ipos.registrar=[${cut(i.parentText, 120)}]`);
+      }
+      if (i.verdict === 'UNSAFE') console.log(`HISTORY ${i.slug} ${i.field} ${i.history}`);
       console.log(`ROW ${i.cls} ${i.slug} status=${i.status} ${i.table}.${i.field} source=${i.source} at=${ist(i.updatedAt)}${prev}`);
     }
   } catch (err) {

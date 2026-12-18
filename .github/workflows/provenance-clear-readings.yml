@@ -33,6 +33,7 @@ jobs:
           sparse-checkout: |
             scripts/lib/provenance-clear-classes.mjs
             scripts/ops/provenance-clear-reading.mjs
+          sparse-checkout-cone-mode: false
 
       - name: Read the rows the repair would clear (SELECT only)
         shell: bash
