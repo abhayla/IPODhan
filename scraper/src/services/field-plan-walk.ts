@@ -2256,7 +2256,7 @@ function runWrite(
 
 /** D48: records the time a fetcher answered, so a write made from the answer carries its true fetch time. */
 function stampFetchTime(answer: FieldFetcherAnswer): void {
-  if (answer.outcome === 'SUPPLIED' && !answer.fetchedAt) answer.fetchedAt = new Date().toISOString();
+  if (answer.outcome === 'SUPPLIED' && !answer.fetchedAt) answer.fetchedAt = new Date().toISOString(); // app-clock-ok: the time the fetcher answered, a provenance note for the log-only gate, never ordered against a database time
 }
 
 async function runWriteInner(

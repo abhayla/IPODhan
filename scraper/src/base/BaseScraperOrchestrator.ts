@@ -265,7 +265,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // Step 1: Scrape data (subclass-specific)
       const scrapedData = await this.scrapeData();
       // D48: every web/API value written below was fetched by the call above, at this time, from this URL.
-      const fetchProvenance = { sourceUrl: this.getSourceUrl(), fetchedAt: new Date() };
+      const fetchProvenance = { sourceUrl: this.getSourceUrl(), fetchedAt: new Date() }; // app-clock-ok: the time the fetch returned, a provenance note for the log-only gate, never ordered against a database time
 
       logger.info({
         totalIPOs: scrapedData.ipos.length,
