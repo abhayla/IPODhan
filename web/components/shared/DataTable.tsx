@@ -404,8 +404,10 @@ export function DataTable<T extends Record<string, any>>({
                         column.align === 'right' && 'text-right tabular-nums',
                         column.align === 'center' && 'text-center',
                         column.mobileHidden && 'hidden md:table-cell',
+                        // 112px on phones: at 360px wide that leaves room for a two-line price cell
+                        // (value + "as of" stamp) plus the next column, instead of hiding the stamp.
                         colIndex === 0 &&
-                          'sticky left-0 z-10 bg-inherit border-r shadow-[3px_0_5px_-2px_rgba(0,0,0,0.12)] max-w-[144px] overflow-hidden text-ellipsis whitespace-nowrap sm:max-w-[240px] md:max-w-[320px]'
+                          'sticky left-0 z-10 bg-inherit border-r shadow-[3px_0_5px_-2px_rgba(0,0,0,0.12)] max-w-[112px] overflow-hidden text-ellipsis whitespace-nowrap sm:max-w-[240px] md:max-w-[320px]'
                       )}
                     >
                       {column.render ? column.render(row[column.key], row) : row[column.key]}

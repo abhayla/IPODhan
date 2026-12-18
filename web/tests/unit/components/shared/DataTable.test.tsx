@@ -199,3 +199,16 @@ describe('DataTable', () => {
     });
   });
 });
+
+describe('DataTable sticky first column on phones', () => {
+  it('caps the sticky column at 112px so later columns (price + as-of line) stay visible at 360px', () => {
+    const cols: ColumnDef<Row>[] = [
+      { key: 'name', header: 'Name', sortable: true },
+      { key: 'date', header: 'Price', sortable: true },
+    ];
+    const { container } = render(<DataTable data={[{ id: '1', name: 'A', date: 'x' }]} columns={cols} />);
+    const firstCell = container.querySelector('tbody td');
+    expect(firstCell?.className).toContain('max-w-[112px]');
+    expect(firstCell?.className).not.toContain('max-w-[144px]');
+  });
+});
