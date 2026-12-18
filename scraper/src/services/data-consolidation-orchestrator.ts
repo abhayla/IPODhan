@@ -537,7 +537,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused }
+          { honourProtection: { source }, onIdentifierRefused, door: 'ipo-repository.update:merge' }
         );
 
         ipoId = existingIPO.id;

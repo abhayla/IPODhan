@@ -1,6 +1,6 @@
 /**
  * W12 (D50): per-door enforcement switches. Pure plumbing: this file only answers "is this door
- * enforced?"; it does not run the gate rules and nothing calls it to refuse a write yet.
+ * enforced?"; it does not run the gate rules; `gateWrite` (write-gate.ts) asks it before a door refuses a write.
  *
  * Doors switch one group at a time, in this order. A group is enforced only when its own flag is
  * exactly `enforce` AND every earlier group is enforced too, so a later door can never be switched
@@ -29,14 +29,26 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'filing-persister.persistFilingExtraction': 'documents',
   'backfill-lot-size-from-chittorgarh': 'fill-jobs',
   'lone-leg-repair.clear': 'fill-jobs',
+  'ipo-repository.update:merge': 'main-merge',
+  'ipo-repository.update:status': 'status',
+  'ipo-repository.update:admin': 'admin',
 };
 
 /**
  * Doors that exist in code but are not in a group yet. They stay shadow whatever the flags say.
- * ipo-repository.update serves status, admin and merge callers alike, so it needs a per-caller
- * door name before it can join a group; the ratchet test fails if a new door appears in neither list.
+ * `ipo-repository.update` is the default door of a caller that names none of the three below
+ * (repair `apply*` tools, rating, document hints); the ratchet test fails if a new door appears in neither list.
  */
 export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update'];
+
+/**
+ * The door a caller of `ipo-repository.update` / `updateReportingHolds` names so its write maps to a
+ * group: `:merge` = consolidation and opening-day merges, `:status` = status and date passes,
+ * `:admin` = a write made on an admin's behalf. Omitted = the ungrouped `ipo-repository.update`.
+ */
+export interface RepositoryDoorOption {
+  door?: 'ipo-repository.update:merge' | 'ipo-repository.update:status' | 'ipo-repository.update:admin';
+}
 
 export function doorGroupFor(door: string): DoorGroup | null {
   return DOOR_GROUP_BY_DOOR[door] ?? null;

@@ -43,8 +43,10 @@ import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
-import { shadowGate, type FieldEvidence } from '../write-path/write-gate';
+import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
+import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
+import type { RepositoryDoorOption } from '../write-path/door-enforcement';
 import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
@@ -1749,13 +1751,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async update(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; onIdentifierRefused?: OnIdentifierRefused; claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; onIdentifierRefused?: OnIdentifierRefused } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<IPO> {
     // §9.2 item 19: EVERY update() honours the admin hold inside its own transaction — scraper,
     // repair tool or job alike (ADMIN outranks every source, §2.7). The admin path itself writes
     // through `applyAdminCorrigendumValue`, never here. `source` only names the writer in the log.
     return (
-      await this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', undefined, options?.onIdentifierRefused, undefined, options?.claim)
+      await this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', undefined, options?.onIdentifierRefused, undefined, options)
     ).ipo;
   }
 
@@ -1769,9 +1771,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options?.claim);
+    return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
 
   /**
@@ -1791,7 +1793,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
-    claim?: WriteClaim
+    doorOption?: RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1813,7 +1815,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
       }
     }
-    shadowGate({ door: 'ipo-repository.update', source: claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: claim?.evidence, provenance: claim?.provenance, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
+    // D50: a door in `enforce` refuses here, before the transaction, so the stored row is untouched.
+    const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
+    if (gate.refused) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
@@ -3581,7 +3585,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 19: an admin-held website / verifier URL is never replaced by a discovered hint.
     let row: IPO;
     try {
-      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints', undefined, undefined, undefined, hintClaim(patch, claim))).ipo;
+      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints', undefined, undefined, undefined, { claim: hintClaim(patch, claim) })).ipo;
     } catch (error) {
       if (error instanceof EntityNotFoundError) return null;
       throw error;

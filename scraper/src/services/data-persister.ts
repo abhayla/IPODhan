@@ -1,6 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { shadowGate, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -671,6 +671,8 @@ function shouldSkipRetry(error: any): boolean {
   // only repeats the same hold.
   // OD-85: a duplicate-key report or a SUPERSEDED key is the same kind of decision.
   if (SOURCE_KEY_NO_WRITE_ERROR_NAMES.has(error?.name)) return true;
+  // D50: a gate refusal is a decision (the door is in enforce), not a transient failure.
+  if (error instanceof WriteGateRefusedError) return true;
   const pgCode = error?.code;
   return [
     PG_ERROR_CODES.UNIQUE_VIOLATION,
@@ -1473,7 +1475,7 @@ export async function writeOpeningDayIpoFields(params: {
 
 /** Minimal repository surface the post-listing price writes need (item 7 S5). */
 export interface PostListingPriceWriteRepo {
-  update: (ipoId: string, data: Record<string, unknown>) => Promise<unknown>;
+  update: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:status' }) => Promise<unknown>;
 }
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
@@ -1713,7 +1715,7 @@ export async function writeDelistingState(params: {
     set.status = 'DELISTED';
     set.delistedAt = params.delistAt;
   }
-  await params.ipoRepository.update(params.ipoId, set);
+  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:status' });
   return Object.keys(set);
 }
 
@@ -1756,9 +1758,10 @@ export async function upsertIPO(
   /** #1233 round 2: see `UpsertIpoOptions`. Omitted = unchanged behaviour. */
   options?: UpsertIpoOptions
 ): Promise<string> {
-  // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields, evidence: options?.evidence,
+  // W7 (D24): shadow count; D50: refuses the whole upsert (no row read or written) once the main-merge door is in enforce.
+  const mergeGate = gateWrite({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields, evidence: options?.evidence,
     winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
+  if (mergeGate.refused) throw new WriteGateRefusedError('data-persister.upsertIPO', source, mergeGate.issues);
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));

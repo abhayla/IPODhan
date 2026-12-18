@@ -22,7 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
-import { shadowGate, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
@@ -2248,9 +2248,10 @@ export async function persistFilingExtraction(
       // board back with it; nothing here catches it.
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
-      // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
+      // W7 (D24): shadow count; D50: refuses (nothing written for this document) once the documents door is in enforce.
       const evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
-      shadowGate({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
+      const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
+      if (documentGate.refused) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
