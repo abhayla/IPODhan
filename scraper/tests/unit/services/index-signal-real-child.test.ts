@@ -6,20 +6,20 @@
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { constants } from 'node:os';
 import path from 'node:path';
 
 const scraperRoot = path.resolve(__dirname, '../../..');
-const tsxCli = createRequire(import.meta.url).resolve('tsx/cli');
+const tsxEsm = createRequire(import.meta.url).resolve('tsx/esm');
 const childFile = path.join(scraperRoot, 'tests/unit/services/fixtures/index-signal-child.ts');
 
 interface ChildResult { code: number | null; signal: NodeJS.Signals | null; out: string }
 
 function runChild(signal: NodeJS.Signals, mode: 'bare' | 'job'): Promise<ChildResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [tsxCli, '--tsconfig', 'tsx.tsconfig.json', childFile], {
+    // `node --import tsx` (no tsx launcher in between) so the signal reaches the child itself, as it does under pm2
+    const child = spawn(process.execPath, ['--import', tsxEsm, childFile], {
       cwd: scraperRoot,
-      env: { ...process.env, CHILD_MODE: mode },
+      env: { ...process.env, CHILD_MODE: mode, TSX_TSCONFIG_PATH: path.join(scraperRoot, 'tsx.tsconfig.json') },
     });
     let out = '';
     let sent = false;
@@ -40,15 +40,14 @@ const summaryLines = (out: string): number => out.split('\n').filter((l) => l.in
 describe('index.ts signal listener, real child process', () => {
   it.each(['SIGTERM', 'SIGINT'] as const)('%s with no job handler: counters flushed once, then the child dies by that signal', async (signal) => {
     const r = await runChild(signal, 'bare');
-    // the tsx launcher relays the child's death as exit code 128+signal, so accept either form
-    expect(r.signal === signal || r.code === 128 + constants.signals[signal]).toBe(true);
-    expect(summaryLines(r.out)).toBe(1);
+    expect(r.signal).toBe(signal);
+    expect(summaryLines(r.out), r.out.slice(-600)).toBe(1);
   }, 45_000);
 
   it('SIGTERM with a job handler: the job owns the exit (code 130) and the summary is still logged exactly once', async () => {
     const r = await runChild('SIGTERM', 'job');
     expect(r.signal).toBeNull();
     expect(r.code).toBe(130);
-    expect(summaryLines(r.out)).toBe(1);
+    expect(summaryLines(r.out), r.out.slice(-600)).toBe(1);
   }, 45_000);
 });

@@ -11,5 +11,5 @@ if (process.env.CHILD_MODE === 'job') {
 }
 
 shadowGate({ door: 'child.door', source: 'NSE', fields: { lotSize: 50 } });
-console.log('CHILD_READY');
+console.log('CHILD_READY', JSON.stringify({ sigterm: process.listenerCount('SIGTERM'), sigint: process.listenerCount('SIGINT') }));
 setInterval(() => {}, 1000);
