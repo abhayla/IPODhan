@@ -89,8 +89,12 @@ function nseDrhp(): FilingExtraction {
 }
 
 function makeDeps(): FilingPersisterDeps {
-  return {
-    ipoRepository: {
+  const ipoRepository = {
+      // After the write the column holds the cover's list, unless a stored one (another source's) was there.
+      findByIdUncached: vi.fn(async () => {
+        const row = (await ipoRepository.findById()) as { leadManagers?: string[] };
+        return { ...row, leadManagers: row.leadManagers ?? ['Kotak Mahindra Capital Company Limited'] };
+      }),
       findById: vi.fn(async () => ({
         id: IPO_ID,
         companyName: 'National Stock Exchange of India Limited',
@@ -100,7 +104,9 @@ function makeDeps(): FilingPersisterDeps {
         status: 'UPCOMING',
         listingExchanges: [],
       })),
-    },
+  };
+  return {
+    ipoRepository,
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
     promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },

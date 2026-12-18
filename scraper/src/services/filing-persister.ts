@@ -3517,7 +3517,14 @@ export async function persistFilingExtraction(
   // number (one BRLM) and the registrar's contact lines are filed only when the document's read IS
   // that value - never pinned onto a list another source or the admin chose.
   const docBrlms = coverLeadManagers(extraction);
-  const heldBrlms = (iposWritable.leadManagers as string[] | undefined) ?? existing.leadManagers ?? [];
+  // The write above may keep the column as it was (upsertIPO sanitizes the list and its conflict rules
+  // can refuse it), so on an applied write that offered a list the rows follow what the column holds
+  // AFTER the write, read uncached; never the list this run meant to write (E-persister-lm-child-not-stored).
+  const offeredBrlms = iposWritable.leadManagers as string[] | undefined;
+  const heldBrlms =
+    apply && offeredBrlms !== undefined
+      ? ((await deps.ipoRepository.findByIdUncached(ipoId))?.leadManagers ?? [])
+      : (offeredBrlms ?? existing.leadManagers ?? []);
   const brlmNames = heldBrlms.filter((n): n is string => !!n);
   const docBrlmsHeld =
     docBrlms !== null && normalizeReceiptValue(docBrlms) === normalizeReceiptValue(brlmNames);

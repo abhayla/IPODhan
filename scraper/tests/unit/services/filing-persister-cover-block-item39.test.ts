@@ -15,7 +15,16 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { upsertIPOMock } = vi.hoisted(() => ({ upsertIPOMock: vi.fn(async () => 'ipo-id') }));
+const { upsertIPOMock, dbRow } = vi.hoisted(() => {
+  const dbRow = { current: {} as Record<string, unknown>, refuseLeadManagers: false };
+  // The real upsertIPO stores the columns it is given; `refuseLeadManagers` models a write that keeps the column as it was.
+  const upsertIPOMock = vi.fn(async (_repo: unknown, scraped: Record<string, unknown>) => {
+    const { leadManagers, ...rest } = scraped ?? {};
+    dbRow.current = { ...dbRow.current, ...rest, ...(leadManagers !== undefined && !dbRow.refuseLeadManagers ? { leadManagers } : {}) };
+    return 'ipo-id';
+  });
+  return { upsertIPOMock, dbRow };
+});
 vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: upsertIPOMock }));
 vi.mock('../../../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -62,19 +71,22 @@ const RKFAL_FIELDS = {
 };
 
 function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) {
+  dbRow.refuseLeadManagers = false;
+  dbRow.current = {
+    id: IPO_ID,
+    companyName: 'R K Fashion Accessories Limited',
+    slug: 'r-k-fashion-accessories-ltd',
+    segment: 'SME',
+    offeringType: 'IPO',
+    status: 'UPCOMING',
+    listingExchanges: ['NSE'],
+    ...stored,
+  };
   const replaceForIpo = vi.fn(async () => []);
   const deps = {
     ipoRepository: {
-      findById: vi.fn(async () => ({
-        id: IPO_ID,
-        companyName: 'R K Fashion Accessories Limited',
-        slug: 'r-k-fashion-accessories-ltd',
-        segment: 'SME',
-        offeringType: 'IPO',
-        status: 'UPCOMING',
-        listingExchanges: ['NSE'],
-        ...stored,
-      })),
+      findById: vi.fn(async () => ({ ...dbRow.current })),
+      findByIdUncached: vi.fn(async () => ({ ...dbRow.current })),
     },
     financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
@@ -148,6 +160,14 @@ describe('filing-persister — item 39 cover block', () => {
       }
     );
   };
+
+  it('E-persister-lm-child-not-stored: a write that leaves the column empty leaves no BRLM child row', async () => {
+    const h = makeDeps();
+    dbRow.refuseLeadManagers = true;
+    await persistFilingExtraction(IPO_ID, extraction('RHP', RKFAL_FIELDS), { docType: 'RHP', apply: true }, h.deps);
+    expect(scrapedOf().leadManagers).toEqual([BRLM]);
+    expect(rowsOf(h).filter((r) => r.role === 'BRLM')).toEqual([]);
+  });
 
   it('a DIFFERENT stored value (a website wrote it): receipt only, the column is unchanged', async () => {
     const h = makeDeps({ leadManagers: ['Some Other Capital Limited'], registrar: 'Old Registry Limited' });
