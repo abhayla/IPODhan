@@ -21,7 +21,7 @@ import { z } from 'zod';
  *   fetchedAt: string (ISO timestamp)
  * }
  *
- * Cache-Control: public, max-age=2592000 (30 days)
+ * Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=600
  */
 
 // Schema for query parameter validation
@@ -96,7 +96,7 @@ export async function GET(request: NextRequest) {
       },
       {
         headers: {
-          'Cache-Control': 'public, max-age=2592000', // 30 days
+          'Cache-Control': 'public, max-age=300, s-maxage=300, stale-while-revalidate=600', // 5 min: scraper cannot purge the CDN (A33)
         },
       }
     );
