@@ -891,7 +891,7 @@
   {
     "file": "scraper/tests/unit/scripts/persist-filing-db-guard.test.ts",
     "variable": "new",
-    "text": "new Pool({ host: LIVE_HOST, port: Number(LIVE_PORT), database: 'ipodhan_test', // fixed — never taken from the env, on purpose user: LIVE_USER, password: LIVE_PASSWORD, connectionTimeoutMillis: 10000,",
+    "text": "new Pool({ host: LIVE_HOST, port: Number(LIVE_PORT), database: 'ipodhan_test', // fixed \u2014 never taken from the env, on purpose user: LIVE_USER, password: LIVE_PASSWORD, connectionTimeoutMillis: 10000,",
     "kind": "construction",
     "reason": "Test outside tests/integration builds its own client from a test-database URL or fixed ipodhan_test target; not verified to be behind the integration global guard. Route it through the sanctioned module when the file is next touched (#1142 follow-up)."
   },
@@ -900,14 +900,14 @@
     "variable": "DATABASE_NAME",
     "text": "process.env.DATABASE_NAME || 'ipodhan_test'",
     "kind": "env-default",
-    "reason": "Defaults DATABASE_NAME to 'ipodhan_test' — a test database, not production. The script also refuses to run against anything outside DEFAULT_ALLOWED_DBS ['ipodhan_test', 'ipodhan_staging'] before it writes, so this default cannot land on prod."
+    "reason": "Defaults DATABASE_NAME to 'ipodhan_test' \u2014 a test database, not production. The script also refuses to run against anything outside DEFAULT_ALLOWED_DBS ['ipodhan_test', 'ipodhan_staging'] before it writes, so this default cannot land on prod."
   },
   {
     "file": "scripts/assert-merge-log-restores.mjs",
     "variable": "DATABASE_USER",
     "text": "process.env.DATABASE_USER || 'postgres'",
     "kind": "env-default",
-    "reason": "DATABASE_USER defaults to 'postgres', but the DATABASE_NAME default (above) and the script's own ALLOWED_DBS refusal keep this pinned to the test database — not the DATABASE_NAME-to-production escalation class #640 covers."
+    "reason": "DATABASE_USER defaults to 'postgres', but the DATABASE_NAME default (above) and the script's own ALLOWED_DBS refusal keep this pinned to the test database \u2014 not the DATABASE_NAME-to-production escalation class #640 covers."
   },
   {
     "file": "scripts/assert-row-key-constraints.ts",
@@ -963,7 +963,7 @@
     "variable": "DATABASE_USER",
     "text": "process.env.DATABASE_USER ?? 'ipodhan_app'",
     "kind": "env-default",
-    "reason": "DATABASE_USER defaults to 'ipodhan_app' — the least-privilege application role (see CLAUDE.md), not the 'postgres' superuser. The script's DATABASES list is a hardcoded ['ipodhan', 'ipodhan_staging'] read-only audit target, never env-driven, so there is no silent-target-switch risk either."
+    "reason": "DATABASE_USER defaults to 'ipodhan_app' \u2014 the least-privilege application role (see CLAUDE.md), not the 'postgres' superuser. The script's DATABASES list is a hardcoded ['ipodhan', 'ipodhan_staging'] read-only audit target, never env-driven, so there is no silent-target-switch risk either."
   },
   {
     "file": "scripts/check-stage3-dod.mjs",
@@ -998,7 +998,7 @@
     "variable": "DATABASE_USER",
     "text": "env.DATABASE_USER || 'postgres'",
     "kind": "env-default",
-    "reason": "DATABASE_USER defaults to 'postgres', but `database` is hardcoded to the literal 'ipodhan_test' a few lines below (never env-driven) — this tool cannot connect to production regardless of the DATABASE_USER default."
+    "reason": "DATABASE_USER defaults to 'postgres', but `database` is hardcoded to the literal 'ipodhan_test' a few lines below (never env-driven) \u2014 this tool cannot connect to production regardless of the DATABASE_USER default."
   },
   {
     "file": "scripts/ops/reassign-test-db-ownership.mjs",
@@ -1313,14 +1313,14 @@
     "variable": "DATABASE_NAME",
     "text": "process.env.DATABASE_NAME || 'NOT SET'",
     "kind": "env-default",
-    "reason": "`|| 'NOT SET'` is a console.log display label for a diagnostic printout, not a value fed into the Pool a few lines below — that Pool reads process.env.DATABASE_NAME with no fallback at all."
+    "reason": "`|| 'NOT SET'` is a console.log display label for a diagnostic printout, not a value fed into the Pool a few lines below \u2014 that Pool reads process.env.DATABASE_NAME with no fallback at all."
   },
   {
     "file": "web/scripts/test-db-connection.ts",
     "variable": "DATABASE_USER",
     "text": "process.env.DATABASE_USER || 'NOT SET'",
     "kind": "env-default",
-    "reason": "Same as line 27 — a console.log display label ('NOT SET'), not the value passed to the Pool."
+    "reason": "Same as line 27 \u2014 a console.log display label ('NOT SET'), not the value passed to the Pool."
   },
   {
     "file": "web/scripts/verify-anchor-table.ts",
@@ -1426,5 +1426,12 @@
     "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
     "kind": "construction",
     "reason": "Read-only reading (E-fl-lm-repair): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
+  },
+  {
+    "file": "scripts/ops/field-trace-reading.mjs",
+    "variable": "new",
+    "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
+    "kind": "construction",
+    "reason": "Read-only field trace reading (E-persister-lm-child-not-stored): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
   }
 ]
