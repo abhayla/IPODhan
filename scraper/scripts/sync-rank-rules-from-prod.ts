@@ -12,13 +12,16 @@
  * (report mode), 1 UNMEASURED (prod unusable, wrong database, read or write failed).
  */
 // repair-tool-exempt: 2026-12-18 writes only write_path_rank_rules on a pool that must report current_database() = ipodhan_staging; prod pool is read-only; openRepairDb has one pool
+import '../../scripts/lib/alias-preflight-auto.mjs';
 import { Pool } from 'pg';
+import { configureUtcTimestampParsing } from '@ipodhan/shared';
 import { pathToFileURL } from 'node:url';
 import type { RankRuleRow } from '@ipodhan/shared/write-path';
 import { planRankRuleSync } from '../src/services/rank-rule-sync.js';
 
 export const PROD_POOL_OPTIONS = '-c timezone=UTC -c default_transaction_read_only=on';
-const STAGING_POOL_OPTIONS = '-c timezone=UTC';
+configureUtcTimestampParsing();
+
 const SELECT_ROWS = 'SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers, updated_at AS "updatedAt" FROM write_path_rank_rules ORDER BY rule_set, field_group';
 
 type Queryable = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }> };
@@ -60,8 +63,8 @@ export async function run(repair: boolean): Promise<number> {
   const prodUrl = process.env.PROD_DATABASE_URL;
   const stagingUrl = process.env.STAGING_DATABASE_URL;
   if (!prodUrl || !stagingUrl) return unmeasured('PROD_DATABASE_URL and STAGING_DATABASE_URL must both be set');
-  const prodPool = new Pool({ connectionString: prodUrl, max: 1, options: PROD_POOL_OPTIONS });
-  const stagingPool = new Pool({ connectionString: stagingUrl, max: 1, options: STAGING_POOL_OPTIONS });
+  const prodPool = new Pool({ connectionString: prodUrl, max: 1, options: '-c timezone=UTC -c default_transaction_read_only=on' /* keep in sync with PROD_POOL_OPTIONS */ });
+  const stagingPool = new Pool({ connectionString: stagingUrl, max: 1, options: '-c timezone=UTC' });
   try {
     const [prodDb, stagingDb] = [await currentDatabase(prodPool), await currentDatabase(stagingPool)];
     console.log(`prod current_database()=${prodDb}; staging current_database()=${stagingDb}; mode=${repair ? 'REPAIR' : 'REPORT'}`);
