@@ -291,6 +291,7 @@ describe('F-233: which child tables take the singleton row key is structural, no
     ipo_intermediaries: schema.ipoIntermediaries,
     peer_companies: schema.peerCompanies,
     financial_data: schema.financialData,
+    listing_performance: schema.listingPerformance,
   };
 
   it('every child-writer table has a schema entry here (a new table fails until classified)', () => {

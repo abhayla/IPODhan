@@ -31,7 +31,8 @@ export type ChildRowTable =
   | 'anchor_investors'
   | 'ipo_intermediaries'
   | 'peer_companies'
-  | 'financial_data';
+  | 'financial_data'
+  | 'listing_performance';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -117,6 +118,14 @@ function buildSpecs(): Record<ChildRowTable, ChildRowSpec> {
     keyColumns: singleton,
     requiredForInsert: [],
   },
+  // E-child-tables-unserved: one row per IPO (`listing_performance.ipo_id` is UNIQUE). The quote columns
+  // (current_price_bse / _nse) are walk-planned, so the table must be served. A row is never CREATED from a
+  // quote alone: an insert needs the listing date, so a not-yet-listed IPO is refused (CHILD_ROW_NOT_CREATABLE).
+  listing_performance: {
+    table: schema.listingPerformance,
+    keyColumns: singleton,
+    requiredForInsert: ['listingDate'],
+  },
   };
 }
 
@@ -137,6 +146,7 @@ export const CHILD_ROW_TABLES: readonly ChildRowTable[] = [
   'ipo_intermediaries',
   'peer_companies',
   'financial_data',
+  'listing_performance',
 ];
 
 export type ChildRowRefusal =

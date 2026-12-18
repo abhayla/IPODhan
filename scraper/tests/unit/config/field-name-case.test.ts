@@ -6,6 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { getTableColumns, getTableName } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
 import { columnToCamelCase, fieldNameToColumn } from '../../../src/config/field-name-case.js';
 
 const MANIFEST_PATH = join(__dirname, '..', '..', '..', 'config', 'field-manifest.json');
@@ -39,13 +41,9 @@ describe('field-name-case (item 3 S1b, C2)', () => {
     expect(failures).toEqual([]);
   });
 
-  it('digits and existing underscores survive the round trip (ronw_weighted_3y)', () => {
-    // columnToCamelCase's `/_([a-z])/g` only consumes an underscore followed by a
-    // lowercase letter, so `_3y` (underscore + digit) is left as-is — the round trip
-    // still holds because fieldNameToColumn only ever inserts `_` before an uppercase
-    // letter, never before a digit.
+  it('an underscore before a digit is dropped like any other (ronw_weighted_3y -> ronwWeighted3y, the schema property)', () => {
     const camel = columnToCamelCase('ronw_weighted_3y');
-    expect(camel).toBe('ronwWeighted_3y');
+    expect(camel).toBe('ronwWeighted3y');
     expect(fieldNameToColumn(camel)).toBe('ronw_weighted_3y');
   });
 
@@ -54,3 +52,27 @@ describe('field-name-case (item 3 S1b, C2)', () => {
     expect(fieldNameToColumn('bseIpoNo')).toBe('bse_ipo_no');
   });
 });
+
+describe('field-name-case: every schema column (E-child-tables-unserved)', () => {
+  it('every column with `_<digit>` camel-cases to its drizzle property, and fieldNameToColumn undoes it', () => {
+    const failures: string[] = [];
+    for (const value of Object.values(schema)) {
+      let table: string | undefined;
+      try {
+        table = getTableName(value as never);
+      } catch {
+        continue;
+      }
+      if (!table) continue;
+      for (const [prop, col] of Object.entries(getTableColumns(value as never) as Record<string, { name: string }>)) {
+        // Acronym properties (retailHNISubscription) are a separate class, guarded per manifest field by
+        // manifest-child-columns.test.ts; this test owns the `_<digit>` class.
+        if (!/_\d/.test(col.name)) continue;
+        if (columnToCamelCase(col.name) !== prop) failures.push(`${table}.${col.name}: camel=${columnToCamelCase(col.name)} property=${prop}`);
+        else if (fieldNameToColumn(prop) !== col.name) failures.push(`${table}.${prop}: back=${fieldNameToColumn(prop)} column=${col.name}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+});
+

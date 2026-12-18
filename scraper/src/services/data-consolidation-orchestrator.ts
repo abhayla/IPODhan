@@ -87,7 +87,8 @@ export type ChildConsolidationTable =
   | 'anchor_investors'
   | 'ipo_intermediaries'
   | 'peer_companies'
-  | 'financial_data';
+  | 'financial_data'
+  | 'listing_performance';
 
 // #1419: the row writer must serve every member of this set, and nothing outside it.
 type _SameChildTables = [ChildConsolidationTable] extends [ChildRowTable]

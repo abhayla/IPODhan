@@ -226,8 +226,8 @@ export function buildListingPerformanceRecord(
     issuePrice: issuePrice,
     listingGainPercent: gain !== null ? gain.toFixed(2) : null,
     currentPrice: row.currentBse ?? row.currentNse ?? null,
-    currentPriceBSE: row.currentBse ?? null,
-    currentPriceNSE: row.currentNse ?? null,
+    currentPriceBse: row.currentBse ?? null,
+    currentPriceNse: row.currentNse ?? null,
     currentGainPercent: row.currentGainPct !== null ? row.currentGainPct.toFixed(2) : null,
     dataSource: 'SCRAPER', // Chittorgarh report-25 (listing_performance.data_source allows MANUAL|SCRAPER|NSE_PAST_API)
   };
