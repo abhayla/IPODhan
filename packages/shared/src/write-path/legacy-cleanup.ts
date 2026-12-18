@@ -48,7 +48,8 @@ export function planLegacyFills(plan: Pick<LegacyPlan, 'outcomes'>, cells: Parti
 /**
  * The statement parts of one fill, for the shared repair helper `updateRowsReturningChanges` (scraper/scripts/lib/repair-tool.ts),
  * which owns the UPDATE itself (write ratchet: no new file may write `ipos`). The guard is the guarantee: the column must be
- * NULL (or an empty ISIN), the row must be listed, and neither admin-locked, hidden nor field-protected.
+ * NULL (or an empty ISIN), the row must be listed, not hidden and not field-protected. The admin row lock is read by the caller through the shared
+ * scraperWriteBlockedRaw predicate (the lock may be read nowhere else, scraper-write-block-sites.test.ts).
  */
 export function legacyFillStatement(fill: LegacyFill): { guard: SQL; set: SQL; columns: string[] } {
   const col = LEGACY_FILL_COLUMNS[fill.field]?.column;
@@ -57,7 +58,7 @@ export function legacyFillStatement(fill: LegacyFill): { guard: SQL; set: SQL; c
   const protectedField = LEGACY_FILL_COLUMNS[fill.field].fieldSourceName;
   const blankTest = fill.field === 'isin' ? sql`(${c} IS NULL OR btrim(${c}) = '')` : sql`${c} IS NULL`;
   const guard = sql`status = 'LISTED' AND ${blankTest}
-       AND scraper_locked IS NOT TRUE AND hidden_at IS NULL
+       AND hidden_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM field_protection_metadata p
                         WHERE p.ipo_id = ipos.id AND p.table_name = 'ipos' AND p.field_name = ${protectedField} AND p.is_protected)`;
   return { guard, set: sql`${c} = ${fill.value}, updated_at = now()`, columns: [col] };

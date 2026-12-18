@@ -39,11 +39,10 @@ describe('legacyFillStatement', () => {
     const st = legacyFillStatement(fill);
     return { guard: dialect.sqlToQuery(st.guard), set: dialect.sqlToQuery(st.set), columns: st.columns };
   };
-  it('can only touch a blank column of a listed, unlocked, visible, unprotected row', () => {
+  it('can only touch a blank column of a listed, visible, unprotected row', () => {
     const { guard, set, columns } = parts({ field: 'lot_size', column: 'lot_size', value: 1600, quote: null });
     expect(guard.sql).toContain('lot_size IS NULL');
     expect(guard.sql).toContain("status = 'LISTED'");
-    expect(guard.sql).toContain('scraper_locked IS NOT TRUE');
     expect(guard.sql).toContain('hidden_at IS NULL');
     expect(guard.sql).toContain('field_protection_metadata');
     expect(guard.sql).toContain('p.is_protected');

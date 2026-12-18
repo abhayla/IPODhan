@@ -12,7 +12,8 @@ import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
-import { and, eq, lte } from 'drizzle-orm';
+import { and, eq, lte, sql } from 'drizzle-orm';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
@@ -124,6 +125,10 @@ async function main() {
       if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
       for (const fill of fills) {
         const wrote = await db.transaction(async (tx) => {
+          // Admin lock re-read inside the transaction, through the one shared predicate: a locked or hidden row is skipped (D49).
+          const lockRes = (await tx.execute(sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${ipo.id}::uuid FOR UPDATE`)) as unknown as { rows?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
+          const lockRow = (Array.isArray(lockRes) ? lockRes : lockRes.rows ?? [])[0];
+          if (!lockRow || scraperWriteBlockedRaw(lockRow as never).blocked) return false;
           const st = legacyFillStatement(fill);
           const res = await updateRowsReturningChanges(tx as never, { table: 'ipos', ids: [ipo.id], guard: st.guard, set: st.set, columns: st.columns });
           if (res.writtenIds.length === 0) return false;
