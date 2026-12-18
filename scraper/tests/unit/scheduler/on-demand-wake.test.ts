@@ -59,6 +59,7 @@ describe('on-demand wake', () => {
       /CHITTORGARH_LIST_LAST_RUN_KEY = '([^']+)'/.exec(read('scheduler/aggregator-cadence.ts'))?.[1],
       `${prefix}${constant('ISSUE_TYPE_FILL_CADENCE_KEY')}`,
       `${prefix}${constant('CLOSED_ROW_RECONCILE_CADENCE_KEY')}`,
+      `attempt-cap:gap:${/CLOSED_ROW_RECONCILE_JOB = '([^']+)'/.exec(read('scheduler/closed-row-reconcile.ts'))?.[1]}`,
     ]);
     expect(ON_DEMAND_STAMP_KEYS.closed).toEqual([`${prefix}${constant('CLOSED_IPO_JOB_CADENCE_KEY')}`]);
   });

@@ -7,6 +7,26 @@ import { logger } from '../utils/logger.js';
 const KEY_PREFIX = 'attempt-cap:';
 const ONE_DAY_SECONDS = 26 * 3600;
 
+/** The Redis key that spaces `step`'s attempts (set by reserveDailyAttempt, one home for its spelling). */
+export function attemptGapKey(step: string): string {
+  return `${KEY_PREFIX}gap:${step}`;
+}
+
+/**
+ * Drops the gap after the step SUCCEEDED, so the gap spaces failed retries only: a later due cycle (the next
+ * day, or an on-demand wake) is never refused for a gap that belongs to a run which already finished
+ * (E-wf-retry-gap-clear). Best effort: a Redis error leaves the gap to expire by itself.
+ */
+export async function clearAttemptGap(redis: Pick<Redis, 'del'>, step: string): Promise<boolean> {
+  try {
+    await redis.del(attemptGapKey(step));
+    return true;
+  } catch (error) {
+    logger.warn({ step, error: error instanceof Error ? error.message : String(error) }, '[attempt-cap] could not clear the retry gap (it expires by itself)');
+    return false;
+  }
+}
+
 /**
  * True when this attempt may run. Redis down: fail open (the step runs), exactly as the cadence check does.
  *
@@ -24,7 +44,7 @@ export async function reserveDailyAttempt(
   const key = `${KEY_PREFIX}${step}:${istDay}`;
   try {
     if (minGapSeconds > 0) {
-      const gapOk = await redis.set(`${KEY_PREFIX}gap:${step}`, '1', 'EX', minGapSeconds, 'NX');
+      const gapOk = await redis.set(attemptGapKey(step), '1', 'EX', minGapSeconds, 'NX');
       if (gapOk === null) return { allowed: false, attempt: 0, reason: 'gap' };
     }
     const attempt = await redis.incr(key);

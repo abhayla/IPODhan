@@ -28,6 +28,8 @@ import { runTimetableDatesPass, trackedProvenanceWriter, type DatesPassResult } 
 
 /** Written to `ipo_source_keys.bound_by`, so a daily link and a hand-run link can be told apart. */
 export const CLOSED_ROW_RECONCILE_JOB = 'closed-row-reconcile';
+/** scraper_steps.step of the reconcile's own ledger row: the DB home of "when did it last succeed" (the Redis stamp is only its cache). */
+export const CLOSED_ROW_RECONCILE_LEDGER_STEP = 'closedRowReconcile';
 /** How far back the reconcile reads report 82, across the year line: wider than the 400-day reference comparison. */
 export const CLOSED_ROW_RECONCILE_LOOKBACK_DAYS = 420;
 /** A failing reconcile retries on a 30-minute wake, at most this many tries an IST day, then it waits for tomorrow. */

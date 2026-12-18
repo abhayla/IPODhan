@@ -287,6 +287,9 @@ jobs:
       - name: Orphan ADMIN override row self-tests (E-W10-orphan-admin-detect)
         # o_orphan_admin_override_row reads scripts/lib/orphan-admin-override-rows.mjs; the test also keeps its link prefix equal to the shared helper's.
         run: node --test scripts/tests/orphan-admin-override-rows.test.mjs
+      - name: Closed-row reconcile freshness self-tests (E-wf-reconcile-stale-check)
+        # r_closed_row_reconcile_stale reads the scraper_steps closedRowReconcile ledger row; the test keeps the step name equal to the scraper's.
+        run: node --test scripts/tests/closed-row-reconcile-freshness.test.mjs
 
       - name: NSE holiday-calendar reader self-tests (F-220/F-221)
         # market_holidays_match_nse and repair-market-holidays-from-nse.ts share

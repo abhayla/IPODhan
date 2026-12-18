@@ -19,7 +19,7 @@ import {
   REPORT82_MIN_ROWS,
 } from './services/chittorgarh-issue-type-job.js';
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
-import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB } from './scheduler/closed-row-reconcile.js';
+import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
@@ -61,7 +61,7 @@ import {
 } from './services/document-cycle.js';
 import { raceWithTimeout, DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS } from './utils/race-with-timeout.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { reserveDailyAttempt } from './scheduler/daily-attempt-cap.js';
+import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-cap.js';
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import {
@@ -1040,6 +1040,14 @@ async function runDueStepCycle(
   const now = new Date();
   const cycleResult: DueStepCycleResult = { success: true, errors: [] };
 
+  const recordReconcileLedger = async (ok: boolean, reason: string | null): Promise<void> => {
+    try {
+      await db.insert(scraperSteps).values({ cycleId: randomUUID(), step: CLOSED_ROW_RECONCILE_LEDGER_STEP, status: ok ? 'ok' : 'failed', reason, durationMs: 0, trigger: readWakeTrigger() });
+    } catch (error) {
+      logger.error({ step: CLOSED_ROW_RECONCILE_LEDGER_STEP, error: error instanceof Error ? error.message : String(error) }, 'Failed to write reconcile ledger row (non-fatal)');
+    }
+  };
+
   /**
    * Round-3 H2: run one step, log its failure AND record it. A thrown step no
    * longer disappears; a step that returns `success: false` (a scraper that
@@ -1210,8 +1218,14 @@ async function runDueStepCycle(
           createMissingRows: FEATURE_FLAGS.ENABLE_CREATE_MISSING_ROWS ? (pageIds) => runChittorgarhScraper({ allowedStatuses: [], createMissingStatuses: ['CLOSED'], onlyPageIds: pageIds, reportLookbackDays: CLOSED_ROW_RECONCILE_LOOKBACK_DAYS }) : undefined,
           notifyReview: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'closed-row-reconcile-review', dedupeKey }), logger })
       );
-      // Stamped on its own result: a failed reconcile retries next wake, and never un-stamps another step.
-      if (reconcileOk) await markCatchUpCadenceRan(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+      // Stamped on its own result and never un-stamps another step. A failed reconcile is retried once the
+      // minimum gap has passed (not next wake); a success drops the gap, so it only ever spaces failed retries.
+      // Every attempt leaves a scraper_steps row: the nightly check r_closed_row_reconcile_stale reads it from the DB.
+      await recordReconcileLedger(reconcileOk, reconcileOk ? null : cycleResult.errors.filter((e) => e.startsWith('aggregator:CHITTORGARH_CLOSED_ROW_RECONCILE')).join('; ') || 'failed');
+      if (reconcileOk) {
+        await markCatchUpCadenceRan(redis, CLOSED_ROW_RECONCILE_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+        await clearAttemptGap(redis, CLOSED_ROW_RECONCILE_JOB);
+      }
     }
   }
 

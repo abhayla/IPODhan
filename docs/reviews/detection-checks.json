@@ -1470,6 +1470,16 @@
       "owner": "#1166 items 1 and 3 (OD-156, OD-157)"
     },
     {
+      "id": "r_closed_row_reconcile_stale",
+      "findingClass": "The closed-row reconcile (Chittorgarh list vs stored closed rows) is a once-a-day step whose only record was a Redis stamp, and a failing run was retried only inside its retry gap; nothing the nightly floor could read said it had stopped succeeding (E-wf-reconcile-stale-check, review of PR 1891).",
+      "round7Findings": [],
+      "failThreshold": "FAIL when the slot has any scraper_steps row for step closedRowReconcile and the newest status ok row is older than 26 hours, or none exists. Detail names the last ok time, the failed attempts since and the last attempt time, never a bare count (signal-ownership.md R1). A slot with no such row at all passes with a note (flag off or ledger not yet deployed). Consumer: scripts/ops/floor-delta.mjs diffs the [FAIL] line by check id each night (signal-ownership.md R3).",
+      "severity": "P2",
+      "unverifiableWhen": "scraper_steps table not present on the slot.",
+      "note": "r_closed_row_reconcile_stale: implemented in scripts/audit-detection-floor.mjs (checkR_closedRowReconcileStale via scripts/lib/closed-row-reconcile-freshness.mjs); self-test scripts/tests/closed-row-reconcile-freshness.test.mjs (run in pr-gate). Written by scraper/src/index.ts recordReconcileLedger on every allowed attempt. Prod runs the reconcile flag off, so it passes with the no-row note there until the flag is on.",
+      "owner": "E-wf-reconcile-stale-check"
+    },
+    {
       "id": "r_provenance_parent_not_null",
       "findingClass": "a field_sources row names a field whose value on the parent row is NULL — a false claim that a source supplied a value which does not exist, so every audit reading field_sources reports the field as sourced and healthy while the page shows nothing",
       "round7Findings": [],
