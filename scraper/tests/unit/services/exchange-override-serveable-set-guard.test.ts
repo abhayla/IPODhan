@@ -25,7 +25,11 @@ describe('exchange serveable sets (manifest-flip guard)', () => {
   // baseline as usual. Release stays gated by the E-1 list (EXCHANGE_OVERRIDE_FIELDS): of the fields
   // below only openDate and closeDate can release an admin hold, and only when BSE is the
   // highest-ranked exchange that states them (OD-141). Pinned by exchange-override-bse-dates.test.ts.
-  it('BSE serves exactly the 11 mapped fields', () => {
+  // OD-145 revisit for E-child-quote-fetcher-mapping (PR 1972): listing_performance.currentPriceBse is a
+  // price, not a date, so it is outside EXCHANGE_OVERRIDE_FIELDS and can release no admin hold. It was
+  // CHECK_FAILED NO_MAPPING before (never NOT_PRINTED), and a not-yet-stated quote answers
+  // NOT_AVAILABLE_YET, so no null baseline is recorded for it.
+  it('BSE serves exactly the 12 mapped fields', () => {
     const fields = [...BSE_SERVEABLE_FIELDS].sort();
     const expected = [
       'ipos.closeDate',
@@ -39,6 +43,7 @@ describe('exchange serveable sets (manifest-flip guard)', () => {
       'ipos.priceRangeMin',
       'ipos.registrar',
       'ipos.symbol',
+      'listing_performance.currentPriceBse',
     ];
     const added = fields.filter((f) => !expected.includes(f));
     expect(
