@@ -188,7 +188,19 @@ jobs:
           curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
             "https://api.github.com/repos/$REPO/actions/workflows/release-preflight.yml/runs?per_page=50&head_sha=$SHA" > "$RUNNER_TEMP/preflight-runs.json" \
             || { echo "REFUSED: cannot list release-preflight runs (see the curl error above)"; exit 1; }
-          node scripts/deploy/preflight-gate.mjs "$RUNNER_TEMP/preflight-runs.json" "$SHA" 24 || {
+          node scripts/deploy/preflight-gate.mjs "$RUNNER_TEMP/preflight-runs.json" "$SHA" 24 > "$RUNNER_TEMP/preflight-ok.txt" || {
+            cat "$RUNNER_TEMP/preflight-ok.txt"
+            echo "Run release-preflight.yml with --ref <the release branch>, slot=prod, then dispatch this deploy again."
+            exit 1
+          }
+          cat "$RUNNER_TEMP/preflight-ok.txt"
+          # E-wf-preflight-24h: the pass is also bound to prod's schema, ledger and ENABLE_ flags as the pre-flight read them.
+          RUN_ID="$(grep -oE 'run_id=[0-9]+' "$RUNNER_TEMP/preflight-ok.txt" | cut -d= -f2)"
+          curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=50" > "$RUNNER_TEMP/preflight-jobs.json" \
+            || { echo "REFUSED: cannot list the jobs of pre-flight run $RUN_ID"; exit 1; }
+          NOW_FP="$(bash scripts/deploy/slot-fingerprint.sh prod)" || { echo "REFUSED: cannot fingerprint prod's current state"; exit 1; }
+          node scripts/deploy/preflight-gate.mjs fingerprint "$RUNNER_TEMP/preflight-jobs.json" "$NOW_FP" || {
             echo "Run release-preflight.yml with --ref <the release branch>, slot=prod, then dispatch this deploy again."
             exit 1
           }

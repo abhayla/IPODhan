@@ -1599,6 +1599,9 @@ jobs:
       - name: Run release pre-flight gate test (R0b)
         run: node --test scripts/deploy/tests/preflight-gate.test.mjs
 
+      - name: Run slot fingerprint test (E-wf-preflight-24h)
+        run: bash scripts/deploy/tests/slot-fingerprint.test.sh
+
       - name: Run replay-on-prod-structure guard test (R0b)
         run: bash scripts/deploy/tests/replay-on-prod-structure.test.sh
 

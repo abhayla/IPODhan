@@ -35,6 +35,8 @@ jobs:
     name: Capture ${{ inputs.slot }} settings and structure
     runs-on: [self-hosted, linux, ipodhan]
     timeout-minutes: 15
+    outputs:
+      fingerprint: ${{ steps.fp.outputs.fingerprint }}
     steps:
       - name: Checkout the release candidate
         uses: actions/checkout@v4
@@ -88,6 +90,16 @@ jobs:
           ) || exit 1
           echo "structure.sql: $(wc -l < dump/structure.sql) lines; ledger.sql: $(grep -c '^COPY\|^INSERT' dump/ledger.sql) statements"
           echo "dumped_at_utc=$(date -u +%FT%TZ) slot=$SLOT candidate=$(git rev-parse HEAD) ledger_rows=$(grep -c '^[0-9]' dump/ledger.sql || true)" > dump/MANIFEST.txt
+
+      - name: Fingerprint the state this pre-flight judges (schema, ledger, ENABLE_ flags)
+        id: fp
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+        run: |
+          set -uo pipefail
+          FP="$(bash scripts/deploy/slot-fingerprint.sh "$SLOT")" || { echo "PREFLIGHT FAILED: cannot fingerprint the $SLOT state"; exit 1; }
+          echo "fingerprint=$FP" >> "$GITHUB_OUTPUT"
 
       - name: Keep the dump for the replay job
         uses: actions/upload-artifact@v4
@@ -143,3 +155,13 @@ jobs:
         run: |
           cat dump/MANIFEST.txt
           bash scripts/deploy/replay-on-prod-structure.sh postgres://postgres:postgres@localhost:5432/preflight_rehearse dump
+
+  # Runs only when capture and replay both passed. deploy-linux.yml reads this job's name from the run's job list
+  # and compares it with the slot's state at deploy time (scripts/deploy/preflight-gate.mjs fingerprint).
+  stamp:
+    name: Pre-flight fingerprint ${{ needs.capture.outputs.fingerprint }}
+    needs: [capture, replay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "state ${{ needs.capture.outputs.fingerprint }} passed pre-flight for slot=${{ inputs.slot }}"
