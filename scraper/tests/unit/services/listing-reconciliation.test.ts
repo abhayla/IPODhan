@@ -176,8 +176,8 @@ describe('buildListingPerformanceRecord', () => {
       cgRow({ issuePrice: 10, listingClose: 145.78, currentBse: 165.5, currentNse: 164.9, currentGainPct: 1500 }),
     );
     expect(rec.listingPrice).toBe(145.78);       // decimal preserved → numeric(10,2) accepts it
-    expect(rec.currentPriceBSE).toBe(165.5);
-    expect(rec.currentPriceNSE).toBe(164.9);
+    expect(rec.currentPriceBse).toBe(165.5);
+    expect(rec.currentPriceNse).toBe(164.9);
     expect(rec.currentGainPercent).toBe('1500.00'); // fits numeric(7,2) (±99999.99), no overflow
   });
 });
@@ -189,8 +189,8 @@ describe('#79: insertListingPerformanceSchema accepts decimal prices', () => {
       listingPrice: 145.78,
       issuePrice: 114.5,
       currentPrice: 165.5,
-      currentPriceBSE: 165.5,
-      currentPriceNSE: 164.9,
+      currentPriceBse: 165.5,
+      currentPriceNse: 164.9,
       listingGainPercent: '27.53',
       currentGainPercent: '1500.00',
     });

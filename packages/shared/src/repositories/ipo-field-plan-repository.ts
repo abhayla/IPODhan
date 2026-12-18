@@ -258,7 +258,7 @@ function receiptNewerThanLastAttemptSql(receiptDocTypesJson: string, fetcherChan
                    AND r.value IS NOT NULL
                    AND r.value <> ''
                    AND r.field_name = (
-                     SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o)
+                     SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o)
                        FROM unnest(string_to_array(ipo_field_plan.field_name, '_')) WITH ORDINALITY AS t(w, o)
                    )
               ))`;

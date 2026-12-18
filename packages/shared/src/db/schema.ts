@@ -1011,9 +1011,9 @@ export const listingPerformance = pgTable('listing_performance', {
     precision: 7,
     scale: 2,
   }),
-  currentPrice: numeric('current_price', { precision: 10, scale: 2, mode: 'number' }), // @deprecated Use currentPriceBSE or currentPriceNSE
-  currentPriceBSE: numeric('current_price_bse', { precision: 10, scale: 2, mode: 'number' }),
-  currentPriceNSE: numeric('current_price_nse', { precision: 10, scale: 2, mode: 'number' }),
+  currentPrice: numeric('current_price', { precision: 10, scale: 2, mode: 'number' }), // @deprecated Use currentPriceBse or currentPriceNse
+  currentPriceBse: numeric('current_price_bse', { precision: 10, scale: 2, mode: 'number' }),
+  currentPriceNse: numeric('current_price_nse', { precision: 10, scale: 2, mode: 'number' }),
   currentGainPercent: numeric('current_gain_percent', {
     precision: 7,
     scale: 2,

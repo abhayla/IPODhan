@@ -180,8 +180,8 @@ export async function GET(request: NextRequest) {
         listingPrice: listingPerformance.listingPrice,
         listingGainPercent: listingPerformance.listingGainPercent,
         currentPrice: listingPerformance.currentPrice,
-        currentPriceBSE: listingPerformance.currentPriceBSE,
-        currentPriceNSE: listingPerformance.currentPriceNSE,
+        currentPriceBSE: listingPerformance.currentPriceBse,
+        currentPriceNSE: listingPerformance.currentPriceNse,
         currentGainPercent: listingPerformance.currentGainPercent,
       })
       .from(ipos)

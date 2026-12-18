@@ -90,8 +90,8 @@ export const insertListingPerformanceSchema = createInsertSchema(
     listingPrice: z.number().positive(),
     issuePrice: z.number().positive(),
     currentPrice: z.number().positive().optional().nullable(),
-    currentPriceBSE: z.number().positive().optional().nullable(),
-    currentPriceNSE: z.number().positive().optional().nullable(),
+    currentPriceBse: z.number().positive().optional().nullable(),
+    currentPriceNse: z.number().positive().optional().nullable(),
     // Listing-day OHLC — numeric columns (string-typed by drizzle), coerce + allow null until populated.
     listingOpenPrice: z.coerce.number().positive().optional().nullable(),
     listingHighPrice: z.coerce.number().positive().optional().nullable(),

@@ -21,6 +21,7 @@ export const SINGLETON_ROW_CHILD_TABLES: ReadonlySet<string> = new Set([
   'ipo_details',
   'anchor_investors',
   'financial_data',
+  'listing_performance',
 ]);
 
 /**

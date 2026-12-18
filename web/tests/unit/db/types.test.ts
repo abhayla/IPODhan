@@ -180,8 +180,8 @@ describe('Database Types', () => {
         issuePrice: 100,
         listingGainPercent: '50.00',
         currentPrice: 160,
-        currentPriceBSE: 158,
-        currentPriceNSE: 162,
+        currentPriceBse: 158,
+        currentPriceNse: 162,
         currentGainPercent: '60.00',
         dataSource: 'MANUAL',
         createdAt: new Date(),
@@ -191,8 +191,8 @@ describe('Database Types', () => {
 
       expect(mockListingPerformance).toBeDefined();
       expectTypeOf(mockListingPerformance.listingPrice).toEqualTypeOf<number | null>();
-      expectTypeOf(mockListingPerformance.currentPriceBSE).toEqualTypeOf<number | null>();
-      expectTypeOf(mockListingPerformance.currentPriceNSE).toEqualTypeOf<number | null>();
+      expectTypeOf(mockListingPerformance.currentPriceBse).toEqualTypeOf<number | null>();
+      expectTypeOf(mockListingPerformance.currentPriceNse).toEqualTypeOf<number | null>();
     });
   });
 

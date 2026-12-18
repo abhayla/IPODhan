@@ -225,7 +225,7 @@ export const CLOSED_IPO_CANDIDATES_SQL = `
              AND d.extracted_at > p.last_attempt_at AND (d.extracted_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND x.value IS NOT NULL AND x.value <> ''
              AND x.field_name = (
-               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o)
+               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o)
                  FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
       ), false) AS due
@@ -313,7 +313,7 @@ export function closedIpoCandidatesQuery(resourcedAtVersion: string, cap: number
              AND d.extracted_at > p.last_attempt_at AND (d.extracted_at AT TIME ZONE 'UTC') > r.last_attempt_at
              AND x.value IS NOT NULL AND x.value <> ''
              AND x.field_name = (
-               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o)
+               SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o)
                  FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))
         )
       ), false) AS due

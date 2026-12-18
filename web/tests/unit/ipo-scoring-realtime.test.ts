@@ -110,8 +110,8 @@ const mockListingPerformance: ListingPerformance = {
   issuePrice: 120,
   listingGainPercent: 37.5, // 37.5% listing gain
   currentPrice: 170,
-  currentPriceBSE: 170,
-  currentPriceNSE: 171,
+  currentPriceBse: 170,
+  currentPriceNse: 171,
   currentGainPercent: 41.67,
   dataSource: 'SCRAPER',
   createdAt: new Date(),

@@ -310,8 +310,8 @@ export async function backfillListingPerformance(): Promise<BackfillResult> {
                 issuePrice: issuePrice ? Math.round(issuePrice) : null,
                 listingGainPercent: listingGainPercent ? listingGainPercent.toFixed(2) : null,
                 currentPrice: null,
-                currentPriceBSE: null,
-                currentPriceNSE: null,
+                currentPriceBse: null,
+                currentPriceNse: null,
                 currentGainPercent: null,
                 dataSource: 'NSE_PAST_API',
               };
@@ -340,8 +340,8 @@ export async function backfillListingPerformance(): Promise<BackfillResult> {
               issuePrice: ipo.priceRangeMax ? Math.round(ipo.priceRangeMax) : null,
               listingGainPercent: mcData.listingGain ? mcData.listingGain.toString() : null,
               currentPrice: null,
-              currentPriceBSE: null,
-              currentPriceNSE: null,
+              currentPriceBse: null,
+              currentPriceNse: null,
               currentGainPercent: null,
               dataSource: 'SCRAPER',
             };

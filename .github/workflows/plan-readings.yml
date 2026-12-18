@@ -55,7 +55,7 @@ jobs:
           pg.types.setTypeParser(1114, (v) => new Date(v.replace(' ', 'T') + 'Z'));
           const stuckWhere = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours')`;
           const stuckCore = `(p.state = 'NOT_AVAILABLE_YET' OR (p.state = 'CHECK_FAILED' AND p.attempts < 5)) AND p.claimed_at IS NULL`;
-          const camelField = `x.field_name = (SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) ELSE '_' || t.w END, '' ORDER BY t.o) FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))`;
+          const camelField = `x.field_name = (SELECT string_agg(CASE WHEN t.o = 1 THEN t.w WHEN t.w ~ '^[a-z]' THEN upper(left(t.w, 1)) || substr(t.w, 2) WHEN t.w ~ '^[0-9]' THEN t.w ELSE '_' || t.w END, '' ORDER BY t.o) FROM unnest(string_to_array(p.field_name, '_')) WITH ORDINALITY AS t(w, o))`;
           const queries = [
             ['STUCK_TOTALS', `SELECT count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '14 hours'))::int AS older_14h,
                 count(*) FILTER (WHERE ${stuckCore} AND (p.last_attempt_at IS NULL OR p.last_attempt_at < now() - interval '19 hours'))::int AS older_19h,

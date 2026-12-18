@@ -36,7 +36,7 @@ export const foldCompanyName = foldCompanyIdentity;
 
 /** `field_sources.field_name` is camelCase (listingDate, bseIpoNo), not the snake_case column name. */
 export function columnToCamelCase(column: string): string {
-  return column.replace(/_([a-z])/g, (_match, ch: string) => ch.toUpperCase());
+  return column.replace(/_([a-z0-9])/g, (_match, ch: string) => ch.toUpperCase());
 }
 
 /**
