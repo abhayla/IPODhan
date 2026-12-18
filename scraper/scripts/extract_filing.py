@@ -925,6 +925,18 @@ ISSUE_BANK_RXS = [
 ]
 
 
+_APOSTROPHE_VARIANTS_RX = re.compile("[\u2018\u2019\u02bc\u0060\u00b4]")
+_INTRAWORD_DASH_RX = re.compile("(?<=\\S)[\u2010-\u2013\u2212](?=\\S)")
+
+
+def _normalise_bank_glyphs(blob):
+    """A31c-W1: typographic apostrophes become ' and a dash variant joining two
+    words ("Co\u2013operative", U+2010..U+2013, U+2212) becomes "-", so the
+    value is not cut inside a real name ("St Mary\u2019s Co\u2013op Bank Ltd").
+    A dash with a space on either side stays a separator."""
+    return _INTRAWORD_DASH_RX.sub("-", _APOSTROPHE_VARIANTS_RX.sub("'", blob))
+
+
 def _bank_names(blob):
     """The banks named after one "<ROLE> BANK(s):" label.
 
@@ -940,7 +952,7 @@ def _bank_names(blob):
     rather than filed under the wrong role (the refund bank has no role).
     Two banks in one role are joined by "and" (never a comma inside a name).
     """
-    value = re.split(r"[^\w\s&(),'/:\-]", blob.replace("\u2019", "'"), maxsplit=1)[0]
+    value = re.split(r"[^\w\s&(),'/:\-]", _normalise_bank_glyphs(blob), maxsplit=1)[0]
     out, dropped = [], []
     for piece in _split_bank_value(value):
         name = piece.strip()
@@ -954,6 +966,7 @@ def _bank_names(blob):
             out.append(name)
         elif name:
             dropped.append(name)
+            sys.stderr.write("issue_banks: dropped a piece that is not shaped like a bank name: %r\n" % name)
     _bank_names.dropped = dropped
     return out
 

@@ -50,6 +50,13 @@ describe('resolveRegistrarId', () => {
     ['MUFG Intime India Private Limited', 'r-linkintime'],
     ['MUFG Intime India Private Limited (formerly known as Link Intime India Private Limited)', 'r-linkintime'],
     ['MUFG Intime India Pvt. Ltd.', 'r-linkintime'],
+    // A source's width limit cut the legal form mid-word (prod 2026-12-18: 30 characters, crystal-crop-protection-ltd).
+    ['MUFG Intime India Private Limi', 'r-linkintime'],
+    ['Integrated Registry Management Services Private Li', 'r-irms'],
+    ['Skyline Financial Services Pvt L', 'r-skyline'],
+    // A cut inside the company words is never completed.
+    ['MUFG Intime Ind', null],
+    ['Skyline Financial Serv', null],
     // Registrars with NO reference row — genuinely unmatched, never guessed.
     ['ADROIT CORPORATE SERVICES PRIVATE LIMITED', null],
     ['Maashitla Securities Private Limited', null],
