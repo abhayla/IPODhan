@@ -16,6 +16,7 @@
 import { db } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 
 export interface ListingGain {
   listingGainPercent: number | null;
@@ -47,12 +48,15 @@ export async function getListingGainsByIds(ipoIds: string[]): Promise<ListingGai
     };
 
     const map: ListingGainsMap = {};
+    const now = new Date();
     for (const row of rows) {
       if (!row.ipoId) continue;
+      // OD-246: no quote without a fresh exchange as-of.
+      const quotes = servedCurrentQuotes(row, now);
       map[row.ipoId] = {
         listingGainPercent: toNum(row.listingGainPercent),
-        currentGainPercent: toNum(row.currentGainPercent),
-        currentPrice: toNum(row.currentPrice),
+        currentGainPercent: quotes.gainPercent,
+        currentPrice: quotes.price,
       };
     }
     return map;

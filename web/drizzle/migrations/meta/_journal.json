@@ -575,6 +575,13 @@
       "when": 1797541200000,
       "tag": "20261218040000_write_path_rank_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797592166215,
+      "tag": "20261218110926_listing_perf_quote_as_of",
+      "breakpoints": true
     }
   ]
 }

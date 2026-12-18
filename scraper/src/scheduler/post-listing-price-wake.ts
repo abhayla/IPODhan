@@ -18,6 +18,7 @@
  * the lock's TTL if the process is killed outright.
  */
 import { db, getRedisClient, IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import logger from '../utils/logger.js';
 import { DistributedLock } from '../utils/distributed-lock.js';
@@ -92,6 +93,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
     const candidates = await selectPriceCandidates(db as any, now);
     const ipoRepository = new IPORepository(db, redis);
     const fieldSources = new FieldSourcesRepository(db, redis);
+    const listingPerformance = new ListingPerformanceRepository(db as any, redis);
     const pace = createPacer(EXCHANGE_CALL_GAP_MS);
     const summary = await runPostListingPriceJob({
       now,
@@ -133,6 +135,11 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
           evidence: { price: q.price, asOf: q.asOf.toISOString(), exchangeAsOfText: q.asOfText, outcome: result.outcome, fieldSources: result.fieldSources.length },
         });
         return result.outcome;
+      },
+      writeQuotes: async (c, quotes) => {
+        const toQuote = (q?: { price: number; asOf: Date }) => (q ? { price: q.price, asOf: q.asOf } : undefined);
+        const { written } = await listingPerformance.writeCurrentQuotes({ ipoId: c.id, now, nse: toQuote(quotes.nse), bse: toQuote(quotes.bse) });
+        if (written.length > 0) await recordLiveStep(c.id, 'H5', { source: 'quotes', evidence: { written } });
       },
       writeState: async (c, patch) => {
         await writePostListingState({

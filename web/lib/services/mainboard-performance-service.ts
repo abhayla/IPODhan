@@ -15,6 +15,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
 import type { PerformanceData } from '@/components/performance/MainboardPerformanceTrackerClient';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -60,8 +61,11 @@ async function getSegmentPerformanceData(
     const lpRows = await lpRepo.findByIPOIds(segmentRows.map((ipo) => ipo.id)).catch(() => []);
     const lpByIpo = new Map(lpRows.filter((r) => r.ipoId).map((r) => [r.ipoId as string, r]));
 
+    const now = new Date();
     return segmentRows.map((ipo) => {
       const lp = lpByIpo.get(ipo.id);
+      // OD-246: no quote without a fresh exchange as-of.
+      const quotes = servedCurrentQuotes(lp, now);
       return {
         id: ipo.id,
         companyName: ipo.companyName,
@@ -70,8 +74,8 @@ async function getSegmentPerformanceData(
         issuePrice: toNumber(ipo.issuePrice) ?? 0,
         listingDayClose: toNumber(ipo.listingClose) ?? 0,
         listingDayGain: ipo.listingGainPercent as number,
-        currentPrice: toNumber(lp?.currentPrice ?? null),
-        profitLoss: toNumber(lp?.currentGainPercent ?? null),
+        currentPrice: quotes.price,
+        profitLoss: quotes.gainPercent,
       };
     });
   } catch (error) {

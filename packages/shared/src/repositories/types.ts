@@ -221,6 +221,12 @@ export interface IDocumentRepository {
 export interface IListingPerformanceRepository {
   findByIPO(ipoId: string): Promise<ListingPerformance | null>;
   upsert(data: ListingPerformanceInsert): Promise<ListingPerformance>;
+  writeCurrentQuotes(params: {
+    ipoId: string;
+    now: Date;
+    nse?: { price: number; asOf: Date };
+    bse?: { price: number; asOf: Date };
+  }): Promise<{ written: string[] }>;
   delete(ipoId: string): Promise<void>;
 }
 

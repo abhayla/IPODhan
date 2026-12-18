@@ -15,6 +15,7 @@ import Fuse from 'fuse.js';
 import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
 import { BaseRepository } from './base-repository';
 import { withEffectiveAllotmentCheckUrl } from '@ipodhan/shared/utils/registrar-display';
+import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import {
   ipos,
   financialData,
@@ -1802,6 +1803,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       listingDayGainPercent: number | null;
       currentPriceBSE: number | null;
       currentPriceNSE: number | null;
+      currentPriceAsOf: string | null;
+      currentPriceBSEAsOf: string | null;
+      currentPriceNSEAsOf: string | null;
       currentGainPercent: number | null;
       marketCap: number | null;
     }>;
@@ -1946,6 +1950,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               currentPrice: listingPerformance.currentPrice,
               currentPriceBSE: listingPerformance.currentPriceBse,
               currentPriceNSE: listingPerformance.currentPriceNse,
+              currentPriceBseAsOf: listingPerformance.currentPriceBseAsOf,
+              currentPriceNseAsOf: listingPerformance.currentPriceNseAsOf,
               currentGainPercent: listingPerformance.currentGainPercent,
             })
             .from(ipos)
@@ -1986,8 +1992,19 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
 
           // Combine data
+          const now = new Date();
           const data = ipoListings.map((ipo) => {
             const subscription = subscriptionMap.get(ipo.id);
+            const quotes = servedCurrentQuotes(
+              {
+                currentPriceBse: ipo.currentPriceBSE,
+                currentPriceNse: ipo.currentPriceNSE,
+                currentPriceBseAsOf: ipo.currentPriceBseAsOf,
+                currentPriceNseAsOf: ipo.currentPriceNseAsOf,
+                currentGainPercent: ipo.currentGainPercent,
+              },
+              now,
+            );
 
             return {
               id: ipo.id,
@@ -2022,18 +2039,19 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               listingDayGainPercent: ipo.listingGainPercent
                 ? Number(ipo.listingGainPercent)
                 : null,
-              currentPriceBSE: ipo.currentPriceBSE || null,
-              currentPriceNSE: ipo.currentPriceNSE || null,
-              currentGainPercent: ipo.currentGainPercent
-                ? Number(ipo.currentGainPercent)
-                : null,
+              currentPriceBSE: quotes.priceBse,
+              currentPriceNSE: quotes.priceNse,
+              currentPriceAsOf: quotes.asOf,
+              currentPriceBSEAsOf: quotes.priceBseAsOf,
+              currentPriceNSEAsOf: quotes.priceNseAsOf,
+              currentGainPercent: quotes.gainPercent,
               // Calculate market cap estimate: issueSize * (currentPrice / issuePrice)
               marketCap:
                 ipo.issueSize &&
                 ipo.issuePrice &&
-                (ipo.currentPriceBSE || ipo.currentPriceNSE)
+                (quotes.priceBse ?? quotes.priceNse)
                   ? Number(ipo.issueSize) *
-                    ((ipo.currentPriceBSE || ipo.currentPriceNSE!) /
+                    ((quotes.priceBse ?? quotes.priceNse)! /
                       Number(ipo.issuePrice))
                   : null,
             };

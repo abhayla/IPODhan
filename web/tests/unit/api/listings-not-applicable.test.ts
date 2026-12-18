@@ -34,6 +34,8 @@ const base = {
   currentPrice: '1020',
   currentPriceBSE: 1020,
   currentPriceNSE: 1020,
+  currentPriceBseAsOf: new Date(),
+  currentPriceNseAsOf: new Date(),
   currentGainPercent: '2',
 };
 const rows = [

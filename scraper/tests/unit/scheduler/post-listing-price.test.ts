@@ -507,3 +507,51 @@ describe('decidePriceJobExit (#1310 round 2, MINOR-3)', () => {
     }
   });
 });
+
+describe('OD-246: each exchange quote is handed to writeQuotes with its own as-of', () => {
+  type Q = Extract<QuoteOutcome, { kind: 'price' }>;
+  const withQuotes = (h: ReturnType<typeof harness>) => {
+    const quotes: Array<{ id: string; nse?: Q; bse?: Q }> = [];
+    h.deps.writeQuotes = async (c, q) => { quotes.push({ id: c.id, nse: q.nse, bse: q.bse }); };
+    return quotes;
+  };
+  const bseAt = (p: number): QuoteOutcome => ({ kind: 'price', exchange: 'BSE', price: p, asOf: new Date('2026-09-24T06:40:00Z'), asOfText: '24-Sep-2026 12:10:00', calls: 1 });
+
+  it('NSE wins and the ISIN is known: BSE is read as well and both quotes are written (2 calls + 1 list)', async () => {
+    const h = harness([cand({ companyName: 'Hero', symbol: 'HERO', isin: 'INE1' })], { HERO: price('NSE', 117.31) }, { B1: bseAt(117.5) }, { INE1: 'B1' });
+    const quotes = withQuotes(h);
+    const s = await runPostListingPriceJob(h.deps);
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0].nse?.price).toBe(117.31);
+    expect(quotes[0].bse?.price).toBe(117.5);
+    expect(quotes[0].bse?.asOf.toISOString()).toBe('2026-09-24T06:40:00.000Z');
+    expect(s.calls).toEqual({ nse: 1, bse: 1, bseList: 1, total: 3 });
+  });
+
+  it('a BSE outage on the extra read leaves the NSE quote written and the run clean', async () => {
+    const h = harness([cand({ companyName: 'Hero', symbol: 'HERO', isin: 'INE1' })], { HERO: price('NSE', 117.31) }, { B1: refused('BSE') }, { INE1: 'B1' });
+    const quotes = withQuotes(h);
+    const s = await runPostListingPriceJob(h.deps);
+    expect(quotes[0].nse?.price).toBe(117.31);
+    expect(quotes[0].bse).toBeUndefined();
+    expect(s.refused).toEqual([]);
+    expect(s.updated).toEqual(['Hero']);
+  });
+
+  it('NSE has no price and BSE answers: only the BSE quote is handed over', async () => {
+    const h = harness([cand({ companyName: 'Sme', symbol: 'SME', isin: 'INE2' })], { SME: none('NSE', 1) }, { B2: bseAt(55) }, { INE2: 'B2' });
+    const quotes = withQuotes(h);
+    await runPostListingPriceJob(h.deps);
+    expect(quotes[0].nse).toBeUndefined();
+    expect(quotes[0].bse?.price).toBe(55);
+  });
+
+  it('a throwing quote write is swallowed: the price outcome and the attempt stamp stand', async () => {
+    const h = harness([cand({ companyName: 'Hero', symbol: 'HERO' })], { HERO: price('NSE', 117.31) }, {});
+    h.deps.writeQuotes = async () => { throw new Error('db down'); };
+    const s = await runPostListingPriceJob(h.deps);
+    expect(s.updated).toEqual(['Hero']);
+    expect(s.refused).toEqual([]);
+    expect(h.attempts).toHaveLength(1);
+  });
+});
