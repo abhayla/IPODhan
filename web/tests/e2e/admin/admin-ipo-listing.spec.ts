@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
+import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
  * Admin IPO Listing & Filtering E2E Tests
  * Tests dashboard functionality, search, filters, and pagination
  */
 
-const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || 'test-admin-token-for-e2e';
 
 test.describe('Admin IPO Listing', () => {
   test.beforeEach(async ({ page }) => {
     // Login and navigate to admin dashboard
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -62,7 +62,7 @@ test.describe('Admin IPO Listing', () => {
 test.describe('Admin IPO Search', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -139,7 +139,7 @@ test.describe('Admin IPO Search', () => {
 test.describe('Admin IPO Filters', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -279,7 +279,7 @@ test.describe('Admin IPO Filters', () => {
 test.describe('Admin IPO Pagination', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -372,7 +372,7 @@ test.describe('Admin IPO Pagination', () => {
 test.describe('Admin IPO Table Actions', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -417,7 +417,7 @@ test.describe('Admin IPO Table Actions', () => {
 test.describe('Admin IPO Table Performance', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
   });
 
   test('should load IPO table within 5 seconds', async ({ page }) => {

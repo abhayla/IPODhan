@@ -1,17 +1,17 @@
 import { test, expect } from '@playwright/test';
+import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
  * Admin Cache Management E2E Tests
  * Tests cache statistics display, cache clearing operations, and confirmation dialogs
  */
 
-const ADMIN_TOKEN = process.env.ADMIN_AUTH_TOKEN || 'test-admin-token-for-e2e';
 
 test.describe('Admin Cache Management - Navigation', () => {
   test.beforeEach(async ({ page }) => {
     // Login and navigate to admin dashboard
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin');
     await page.waitForLoadState('networkidle');
   });
@@ -43,7 +43,7 @@ test.describe('Admin Cache Management - Navigation', () => {
 test.describe('Admin Cache Statistics Display', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/settings');
     await page.waitForLoadState('networkidle');
   });
@@ -143,7 +143,7 @@ test.describe('Admin Cache Statistics Display', () => {
 test.describe('Admin Cache Clearing Operations', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/settings');
     await page.waitForLoadState('networkidle');
   });
@@ -333,7 +333,7 @@ test.describe('Admin Cache Clearing Operations', () => {
 test.describe('Admin Cache Management - Success Notifications', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/settings');
     await page.waitForLoadState('networkidle');
   });
@@ -413,7 +413,7 @@ test.describe('Admin Cache Management - Success Notifications', () => {
 test.describe('Admin Cache Management - Error Handling', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/settings');
     await page.waitForLoadState('networkidle');
   });
@@ -459,7 +459,7 @@ test.describe('Admin Cache Management - Error Handling', () => {
 test.describe('Admin Cache Management - Refresh Functionality', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
     await page.goto('/admin/settings');
     await page.waitForLoadState('networkidle');
   });
@@ -509,7 +509,7 @@ test.describe('Admin Cache Management - Refresh Functionality', () => {
 test.describe('Admin Cache Management - Performance', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/admin/login');
-    await page.evaluate((token) => localStorage.setItem('admin_token', token), ADMIN_TOKEN);
+    await signInAsAdmin(page.context());
   });
 
   test('should load cache statistics quickly', async ({ page }) => {
