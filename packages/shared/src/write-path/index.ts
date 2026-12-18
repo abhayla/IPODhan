@@ -14,3 +14,5 @@ export * from './source-row-store';
 export * from './winner';
 export * from './shadow-winner-compare';
 export * from './db-lock';
+export * from './legacy-cleanup';
+export * from './door-enforcement';
