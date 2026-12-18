@@ -14,6 +14,24 @@ export function bankNameShapeViolation(role: string | null | undefined, name: st
   if (!role || !BANK_ROLES.has(role) || typeof name !== 'string') return null;
   if (name.includes(':')) return `${role} name holds a ":" so it carries another role's label`;
   if (/[^\p{L}\p{N}\s&(),'./-]/u.test(name)) return `${role} name holds a separator or symbol character, so a bank list was joined`;
+  return garbledTextViolation(role, name);
+}
+
+// A31d: garbles that carry no odd symbol. Real sponsor / escrow / public-issue banks have no digit in their name and no
+// stray bracket, and the advertisement text next to the bank (price per unit, role labels) is not part of the name.
+// scripts/lib/detection-floor-checks.mjs (checkIntermediaryBankName) repeats these three tests; the parity test keeps them in step.
+const NEIGHBOUR_TEXT = /\b(per\s+(unit|share|equity)|price\s+band|face\s+value|sponsor\s+banks?|escrow|refund\s+bank|public\s+(issue|offer))\b/i;
+
+function garbledTextViolation(role: string, name: string): string | null {
+  if (/\p{N}/u.test(name)) return `${role} name holds a digit, so it is a misread or joined with other text`;
+  let depth = 0;
+  for (const ch of name) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) return `${role} name has an unbalanced bracket, so it was cut or joined mid-text`;
+  if (NEIGHBOUR_TEXT.test(name)) return `${role} name holds text from the advertisement beside the bank (a price or a role label)`;
   return null;
 }
 

@@ -610,6 +610,16 @@ export function checkIntermediaryBankName(row) {
   if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
   if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
   if (/[^\p{L}\p{N}\s&(),'./-]/u.test(row.name)) return `${row.role} name holds a separator or symbol character, so a bank list was joined: "${row.name}"`;
+  // A31d (parity with scraper/src/services/bank-name-shape.ts): symbol-free garbles.
+  if (/\p{N}/u.test(row.name)) return `${row.role} name holds a digit, so it is a misread or joined with other text: "${row.name}"`;
+  let depth = 0;
+  for (const ch of row.name) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (depth < 0) break;
+  }
+  if (depth !== 0) return `${row.role} name has an unbalanced bracket, so it was cut or joined mid-text: "${row.name}"`;
+  if (/\b(per\s+(unit|share|equity)|price\s+band|face\s+value|sponsor\s+banks?|escrow|refund\s+bank|public\s+(issue|offer))\b/i.test(row.name)) return `${row.role} name holds text from the advertisement beside the bank (a price or a role label): "${row.name}"`;
   // A31c: the reader used to cut "The Jammu and Kashmir Bank Limited" at " and ". Floor-only rules (the A31b repair keeps
   // its OD-228 delete set): (a) a name with none of these words, as substrings, may be a split piece ("The Jammu");
   // (b) text on both sides of " and " ending in one of these words is two banks merged. A foreign bank printed with

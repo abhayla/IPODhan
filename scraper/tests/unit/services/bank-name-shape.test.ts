@@ -8,11 +8,31 @@ const BAD = [
   'HDFC Bank Limited • Public Offer Account Bank',
   'Axis Bank Limited \u4f7f per unit)# (per unit 7)',
 ];
-const GOOD = ['HDFC Bank Limited', 'ICICI Bank Ltd.', 'Kotak Mahindra Bank Limited', 'State Bank of India', 'AU Small Finance Bank (SFB)'];
+const GOOD = [
+  'HDFC Bank Limited', 'ICICI Bank Ltd.', 'Kotak Mahindra Bank Limited', 'State Bank of India', 'AU Small Finance Bank (SFB)',
+  'Jammu & Kashmir Bank', 'The Jammu and Kashmir Bank Limited', 'Bank of Baroda', 'Punjab & Sind Bank', 'IDFC FIRST Bank Limited',
+  'Standard Chartered Bank', 'IndusInd Bank Limited', 'Yes Bank Limited', 'RBL Bank Limited', 'Citibank N.A.', 'Axis Bank Limited',
+  'The Hongkong and Shanghai Banking Corporation Limited',
+];
+// A31d: garbles with no odd symbol (the shape the first rule let through).
+const SYMBOL_FREE_BAD = [
+  'Axis Bank Limited per unit',
+  'Axis Bank Limited (per unit',
+  'ICICI Bank Limited 4',
+  'Axs Bank 0 Imited',
+  'ICIC1 Bank Limited',
+  'HDFC Bank Limited Sponsor Banks',
+  'HDFC Bank Limited Escrow Collection Bank',
+  'Kotak Mahindra Bank Limited price band',
+  'Axis Bank Limited) HDFC',
+];
 
 describe('A31b bankNameShapeViolation', () => {
   it('flags the stored joined names read on prod and staging', () => {
     for (const n of BAD) expect(bankNameShapeViolation('PUBLIC_ISSUE_BANK', n)).not.toBeNull();
+  });
+  it('A31d: flags symbol-free garbles (trailing fragment, stray digit, unbalanced bracket, role label)', () => {
+    for (const n of SYMBOL_FREE_BAD) expect(bankNameShapeViolation('SPONSOR_BANK', n), n).not.toBeNull();
   });
   it('keeps clean bank names', () => {
     for (const n of GOOD) expect(bankNameShapeViolation('SPONSOR_BANK', n)).toBeNull();
@@ -41,7 +61,7 @@ describe('A31b parity with the floor check d_intermediary_bank_names', () => {
   it('the floor flags every name the repair flags (it may flag more, A31c)', async () => {
     const { checkIntermediaryBankName } = await import('../../../../scripts/lib/detection-floor-checks.mjs');
     for (const role of ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK', 'BRLM', 'REGISTRAR']) {
-      for (const name of [...BAD, ...GOOD, '']) {
+      for (const name of [...BAD, ...SYMBOL_FREE_BAD, ...GOOD, '']) {
         if (bankNameShapeViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
       }
     }
