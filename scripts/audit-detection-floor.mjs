@@ -71,6 +71,7 @@ import {
   checkStrandedNotExtractable,
   AUTO_PERSIST_DOC_TYPES_MIRROR,
   checkNseLeadManagerProvenanceHasValue,
+  checkBrlmChildRowsHaveColumn,
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
@@ -2218,6 +2219,22 @@ async function checkM() {
   for (const v of nseOffenders) notify('m_brlm_nse_provenance', 'P2', v, 'field_sources names NSE as the lead-manager source but ipos.lead_managers is empty', v);
   record('m_brlm_nse_provenance', `every field_sources row naming NSE as the source of ipos.lead_managers has a non-empty stored value (${nseProvenance.length} such provenance row(s))`,
     nseOffenders.length === 0 ? 'PASS' : 'FAIL', nseOffenders.slice(0, MAX_OFFENDERS).join('; '));
+
+  // E-persister-lm-child-not-stored: BRLM child rows and the ipos column are two homes of one fact.
+  const brlmChildren = await q(`
+    SELECT i.company_name, count(*)::int AS child_count,
+           coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0)::int AS stored_count
+      FROM ipo_intermediaries c
+      JOIN ipos i ON i.id = c.ipo_id AND i.hidden_at IS NULL
+     WHERE c.role::text = 'BRLM'
+     GROUP BY i.id, i.company_name, i.lead_managers
+  `);
+  const brlmChildOffenders = brlmChildren
+    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildCount: r.child_count, storedLeadManagerCount: r.stored_count }))
+    .filter(Boolean);
+  for (const v of brlmChildOffenders) notify('m_brlm_children_have_column', 'P2', v, 'BRLM child rows exist but ipos.lead_managers is empty', v);
+  record('m_brlm_children_have_column', `every IPO with BRLM child rows has a non-empty ipos.lead_managers (${brlmChildren.length} IPO(s) with BRLM child rows)`,
+    brlmChildOffenders.length === 0 ? 'PASS' : 'FAIL', brlmChildOffenders.slice(0, MAX_OFFENDERS).join('; '));
 
   // T-403 M6: does the stored type still agree with the classifier? Fixing the
   // classifier only helped documents discovered afterwards; nothing compared the
@@ -4876,7 +4893,7 @@ async function main() {
   await runCheck(checkCycleOverrunAudit, ['m_cycle_overrun']);
   await runCheck(checkL, ['l_nse_status_crosscheck']);
   await runCheck(checkJ, ['j_sector_populated', 'j_segment_not_null', 'j_cron_executable', 'j_dead_source_retire_by']);
-  await runCheck(checkM, ['m_document_state', 'm_blocked_all_age', 'm_outage_stamped_early', 'm_found_not_extracted', 'm_not_yet_filed_age', 'm_upcoming_missing_price_band_tracking', 'm_absence_without_evidence', 'm_extract_failed', 'm_extraction_stuck', 'm_live_ipo_has_state', 'j_live_row_without_provenance', 'listed_rotation_stall', 'issuer_ratio_yield', 'prospectus_promoters_peers_yield', 'm_brlm_count', 'm_brlm_nse_provenance', 'm_document_type_classifier']);
+  await runCheck(checkM, ['m_document_state', 'm_blocked_all_age', 'm_outage_stamped_early', 'm_found_not_extracted', 'm_not_yet_filed_age', 'm_upcoming_missing_price_band_tracking', 'm_absence_without_evidence', 'm_extract_failed', 'm_extraction_stuck', 'm_live_ipo_has_state', 'j_live_row_without_provenance', 'listed_rotation_stall', 'issuer_ratio_yield', 'prospectus_promoters_peers_yield', 'm_brlm_count', 'm_brlm_nse_provenance', 'm_brlm_children_have_column', 'm_document_type_classifier']);
   await runCheck(checkN, ['m_fix_merged_not_served']);
   await runCheck(checkO, ['m_deploy_failure_open']);
   await runCheck(checkP, ['p_document_provenance_share']);
