@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   verifyDocumentIdentity,
   readCins,
+  readIssuerCins,
   readCoverDatedDate,
   parseFilingDate,
 } from '../../../src/services/document-identity-binding.js';
@@ -168,5 +169,39 @@ describe('verifyDocumentIdentity: verifier-rung exchange documents (E1680)', () 
   it('leaves exchange documents from the IPO own record unchecked', () => {
     const v = verifyDocumentIdentity({ ...base, viaVerifier: false, coverText: 'Corporate Identity Number: U31909UP1972PLC003635' });
     expect(v).toEqual({ verdict: 'not_checked' });
+  });
+});
+
+describe('E1680c: intermediary CINs are not the issuer\'s', () => {
+  const REG = 'U67190MH1999PTC118368';
+  const OTHER = 'U99999DL1990PLC000001';
+
+  it('a registrar CIN alone does not refuse the issuer\'s document', () => {
+    const cover = `REGISTRAR TO THE OFFER MUFG Intime India Private Limited CIN: ${REG} PROSPECTUS`;
+    expect(readIssuerCins(cover)).toEqual([]);
+    expect(
+      verifyDocumentIdentity({ source: 'SEBI', docType: 'RHP', ipo: NSE, coverText: cover }).verdict
+    ).toBe('not_checked');
+  });
+
+  it('a BRLM CIN does not hide a wrong issuer CIN: the real mismatch still refuses', () => {
+    const cover =
+      `Corporate Identity Number: ${OTHER} BOOK RUNNING LEAD MANAGER Axis Capital Limited CIN: ${REG}`;
+    expect(readIssuerCins(cover)).toEqual([OTHER]);
+    expect(
+      verifyDocumentIdentity({ source: 'SEBI', docType: 'RHP', ipo: NSE, coverText: cover })
+    ).toMatchObject({ verdict: 'refused', reason: 'identity_cin_mismatch' });
+  });
+
+  it('"Registrar of Companies" is the RoC, not an agent: the issuer CIN after it still counts', () => {
+    const cover = `issued by the Registrar of Companies, Maharashtra. Corporate Identity Number: ${NSE.cin}`;
+    expect(readIssuerCins(cover)).toEqual([NSE.cin]);
+  });
+
+  it('a strict type with only an intermediary CIN still needs a date to bind', () => {
+    const cover = `REGISTRAR TO THE OFFER MUFG Intime India Private Limited CIN: ${REG}`;
+    expect(
+      verifyDocumentIdentity({ source: 'SEBI', docType: 'PROSPECTUS', ipo: NSE, coverText: cover })
+    ).toMatchObject({ verdict: 'refused', reason: 'identity_unverified' });
   });
 });

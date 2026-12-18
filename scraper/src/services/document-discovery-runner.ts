@@ -1961,11 +1961,12 @@ export class DocumentDiscoveryRunner {
     );
     const refusal = stored ? null : identityRefusalFor(attempts, pdfUrl);
     rungs.push(stored ? 'SEBI:found' : refusal ? `SEBI:refused:${refusal}` : 'SEBI:failed:rejected');
-    // A listed filing whose download or verification failed is a failure, not
-    // an absence — it exists, we could not get it.
-    return stored
-      ? { kind: 'found', documentId: stored.documentId, bytes: stored.bytes }
-      : failed('SEBI PDF download or verification failed');
+    if (stored) return { kind: 'found', documentId: stored.documentId, bytes: stored.bytes };
+    // E1680c: the download worked and the cover's CIN is another company's. The bytes will not
+    // change, so this is a settled miss (the detail page's 200 is the evidence), not an outage.
+    // Any other refusal or download failure stays a failure: the filing exists, we could not get it.
+    const settled = refusal === 'identity_cin_mismatch' ? answeredFrom(detail, row.detailUrl) : null;
+    return settled ? absent(settled) : failed('SEBI PDF download or verification failed');
   }
 
   /**
@@ -2074,6 +2075,8 @@ export class DocumentDiscoveryRunner {
         }
         const refusal = identityRefusalFor(attempts, link.url);
         if (refusal) rungs.push(`COMPANY:refused:${refusal}`);
+        // E1680c: a CIN refusal is final for this link (the bytes will not change): a settled miss.
+        if (refusal === 'identity_cin_mismatch') continue;
         // The page linked this filing and the download failed: it exists.
         anyPageFailed = true;
       }
