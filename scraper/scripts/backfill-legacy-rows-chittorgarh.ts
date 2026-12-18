@@ -2,7 +2,8 @@
  * W9 / D23: legacy rows for old locked IPOs. Reads each IPO's Chittorgarh detail page ONCE and files two
  * source rows (ipo_source_rows only): LEGACY (the value stored today) and CHITTORGARH (schema-checked).
  * Per field: match = confirmed, blank = filled (the Chittorgarh row is then the only source the resolver sees),
- * differ = review list. It NEVER writes ipos. Dry-run by default; --apply files the two rows per IPO.
+ * differ = review list. Dry-run by default; --apply files the two rows per IPO and, per D49, fills BLANK ipos columns
+ * (passing the 7-day lock for blanks only: a non-blank value is never changed, a locked or hidden row is skipped).
  *
  * Old IPO = LISTED more than 7 days ago (D20 lock). New IPOs use every source through the live path (W6).
  * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts --expect-db <name> [--apply] [--limit N] [--out report.json]
@@ -11,11 +12,14 @@ import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
-import { and, eq, lte } from 'drizzle-orm';
-import { LEGACY_FIELDS, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
+import { and, eq, lte, sql } from 'drizzle-orm';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
+import { LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { failedCells, readChittorgarhCells } from '../src/scrapers/chittorgarh-source-row.js';
-import { openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
+import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, updateRowsReturningChanges, upsertFieldSource } from './lib/repair-tool.js';
+import { getRedisClient } from '@ipodhan/shared';
+import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import logger from '../src/utils/logger.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
@@ -76,8 +80,11 @@ async function main() {
     process.exit(1);
   }
   // openRepairDb compares current_database() with expectDb before any read or write and exits on a mismatch.
-  await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
+  const opened = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
 
+  const cacheGuard = APPLY
+    ? guardCacheInvalidation({ dbName: opened.dbName, toolName: TOOL, keys: ['ipo:*'] })
+    : { blocked: true };
   const now = new Date();
   const { map: pages, failedYears } = await discover();
   const old = await db.select().from(schema.ipos)
@@ -86,7 +93,7 @@ async function main() {
 
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
-  let noPage = 0, rejected = 0, filed = 0, done = 0;
+  let noPage = 0, rejected = 0, filed = 0, done = 0, fillsPlanned = 0, fillsWritten = 0;
   for (const ipo of old) {
     if (done >= LIMIT) break;
     done++;
@@ -110,14 +117,37 @@ async function main() {
     });
     for (const f of LEGACY_FIELDS) counts[f][plan.outcomes[f]]++;
     if (plan.issues.length) { rejected++; logger.warn({ ipo: ipo.companyName, issues: plan.issues }, 'source row rejected'); }
+    const fills = planLegacyFills(plan, cells);
+    fillsPlanned += fills.length;
     for (const item of plan.review) review.push({ ipoId: ipo.id, company: ipo.companyName, page: pageLink, ...item });
     if (APPLY) {
       if (plan.legacyRow) { await saveSourceRow(db, plan.legacyRow, { keepExisting: true }); filed++; }
       if (plan.chittorgarhRow) { await saveSourceRow(db, plan.chittorgarhRow, { readStatus: plan.chittorgarhReadStatus }); filed++; }
+      for (const fill of fills) {
+        const wrote = await db.transaction(async (tx) => {
+          // Admin lock re-read inside the transaction, through the one shared predicate: a locked or hidden row is skipped (D49).
+          const lockRes = (await tx.execute(sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${ipo.id}::uuid FOR UPDATE`)) as unknown as { rows?: Array<Record<string, unknown>> } | Array<Record<string, unknown>>;
+          const lockRow = (Array.isArray(lockRes) ? lockRes : lockRes.rows ?? [])[0];
+          if (!lockRow || scraperWriteBlockedRaw(lockRow as never).blocked) return false;
+          const st = legacyFillStatement(fill);
+          const res = await updateRowsReturningChanges(tx as never, { table: 'ipos', ids: [ipo.id], guard: st.guard, set: st.set, columns: st.columns });
+          if (res.writtenIds.length === 0) return false;
+          await tx.insert(schema.auditLogs).values(legacyCleanupAuditRow(ipo.id, fill, pageLink));
+          await upsertFieldSource(tx as never, {
+            ipoId: ipo.id, tableName: 'ipos', fieldName: LEGACY_FILL_COLUMNS[fill.field].fieldSourceName, source: 'CHITTORGARH',
+            previousValue: null, dataLineage: { method: 'SCRAPE', tool: TOOL, decision: 'D49', page: pageLink }, updatedBy: TOOL,
+          });
+          return true;
+        });
+        if (wrote) {
+          fillsWritten++;
+          if (!cacheGuard.blocked) await invalidateIPOCaches(getRedisClient() as never, ipo.id, ipo.slug);
+        }
+      }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, counts, review }, null, 2));
-  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, counts }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, counts, review }, null, 2));
+  console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, counts }, null, 2));
   console.log(`review list: ${review.length} items -> ${OUT}${APPLY ? '' : '\nDRY-RUN: nothing filed. Re-run with --apply.'}`);
   process.exit(0);
 }
