@@ -196,6 +196,15 @@ class Gate(unittest.TestCase):
         self.commit(); sh(self.d, "git", "branch", "-f", "main"); sh(self.d, "git", "rm", "-q", ".claude/rules/old.md"); self.write("docs/t.md", "# Title\n"); self.commit()
         self.assertIn("rule-removal", self.run_check()[1])
 
+    def test_commands_ratchet_staged_and_empty_tree_base(self):
+        for i in range(6): self.write(f".claude/commands/c{i}.md", f"---\ndescription: " + "d" * 1500 + "\n---\nbody\n")
+        self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write(".claude/commands/new.md", "---\ndescription: " + "d" * 1500 + "\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("commands-total", out)
+        sh(self.d, "git", "reset", "-q", "--hard", "main")
+        self.write(".claude/rules/staged.md", "---\npaths:\n  - \"src/**\"\n---\n" + "x" * 5000); sh(self.d, "git", "add", "-A")  # staged, not committed
+        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "main"], cwd=self.d, capture_output=True, text=True); self.assertEqual(r.returncode, 1); self.assertIn("staged.md", r.stdout)
+        r = subprocess.run([sys.executable, SCRIPT, "--check", "--base", "4b825dc642cb6eb9a060e54bf8d69288fbee4904"], cwd=self.d, capture_output=True, text=True); self.assertIn("staged.md", r.stdout)
+
     def test_override_needs_a_reason(self):
         self.write("scripts/context/rule-globals.txt", "g.md\nok.md\n"); self.commit()
         r = self.run_with("allowlist because"); self.assertEqual(r.returncode, 1); self.assertIn("at least 3 words", r.stdout)

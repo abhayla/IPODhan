@@ -27,7 +27,7 @@ Gate mode (--check) exits 1 with a reason per problem:
      use a throwaway checkout. Without the flag the hooks are listed, not measured.
   Overrides are per kind, one `Lean-gate change: <kind> <reason>` line each in the PR body (CI passes the lines in
   env LEAN_GATE_CHANGE; or --allow-gate-change): kinds allowlist, baseline, skills-total, agents-total,
-  hooks-total, rule-removal. A reason needs at least 3 words. A line with no kind covers allowlist and baseline only. Everything an override lets through is
+  hooks-total, rule-removal, commands-total. A reason needs at least 3 words. A line with no kind covers allowlist and baseline only. Everything an override lets through is
   printed as `NOTE  override[kind]`.
   CI should run the BASE branch copy of this script against the PR tree.
 
@@ -41,7 +41,8 @@ CAP_CLAUDE, CAP_SKILL, CAP_DESC, IMPORT_HOPS, CAP_DOC_BYTES = 200, 500, 1536, 4,
 RULE_RX = re.compile(r"(^|.*/)\.claude/rules/(.+\.md)$")
 RULE_DIR_RX = re.compile(r"(^|.*/)\.claude/rules/.+")
 AGENT_RX = re.compile(r"(^|.*/)\.claude/agents/[^/]+\.md$")
-KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total", "rule-removal")
+COMMAND_RX = re.compile(r"(^|.*/)\.claude/commands/.+\.md$")
+KINDS = ("allowlist", "baseline", "skills-total", "agents-total", "hooks-total", "rule-removal", "commands-total")
 CONTEXT_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit")
 
 
@@ -241,7 +242,7 @@ def base_files(base):
 
 
 def check(a, files):
-    try: base = merge_base(a.base); sh("git", "rev-parse", "--verify", base + "^{commit}")
+    try: base = merge_base(a.base); sh("git", "cat-file", "-e", base)
     except RuntimeError: print(f"FAIL  base ref {a.base!r} not found; fetch it (fetch-depth 0)"); return 1
     ovs = parse_overrides(a.allow_gate_change)
     rep = Report({k: v for k, v in ovs.items() if k != "_bad"}); bad = rep.bad
@@ -262,7 +263,7 @@ def check(a, files):
         if raised: rep.gate("baseline", f"size baseline raised vs base: {'; '.join(raised)}")
     allow_eff = cur_allow if "allowlist" in rep.ov else allow
     limits = cur_sizes if "baseline" in rep.ov else sizes_base
-    changed = set(sh("git", "diff", "--name-only", "-z", base, "HEAD").split("\0"))
+    changed = set(sh("git", "diff", "--name-only", "-z", base).split("\0"))  # base vs working tree: staged edits count
     gtotal = 0
     for key in sorted(allow_eff - set(rules)): bad.append(f"{key}: named in the global allowlist but missing")
     for key, (path, bdir) in sorted(rules.items()):
@@ -370,6 +371,8 @@ def check_listing_agents(a, files, base, rep):
         fm = re.match(r"---\n(.*?)\n---", read(f), re.S)
         if fm and yaml_problem(fm.group(1)) and f not in old: rep.fail(f"{f}: invalid YAML frontmatter ({yaml_problem(fm.group(1))})")
     listing_ratchet(a, rep, "agent", "agents-total", head, old, a.agent_budget)
+    head, old = desc_totals(files, base, lambda f: bool(COMMAND_RX.match(f)))
+    listing_ratchet(a, rep, "command", "commands-total", head, old, a.agent_budget)
 
 
 def hook_commands(files):
