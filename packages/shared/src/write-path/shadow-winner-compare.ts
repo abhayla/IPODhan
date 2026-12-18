@@ -1,8 +1,11 @@
 import { logger } from '../logger';
 import type { FieldCell } from './field-cell';
-import { chooseRuleSet, fieldGroupOf, SEED_RANK_RULES } from './rank-rules';
+import type { AdminClaimDb } from './admin-claim';
+import { chooseRuleSet, fieldGroupOf } from './rank-rules';
+import { createDbRankRulesLoader } from './rank-rules/rank-rule-store';
+import type { RankRulesLoader, RankRulesSnapshot } from './rank-rules/rank-rule-types';
 import { SOURCE_TYPES, type SourceType } from './source-row';
-import { resolveWinners, type WinnerSourceRow } from './winner';
+import { resolveWinnersWithLoader, type WinnerSourceRow } from './winner';
 
 // W6b (designlog D13-D19): SHADOW compare of the winner engine against the value a door is about to
 // write over. Log-only: it reads the candidate and the stored row the caller already holds, counts
@@ -24,6 +27,34 @@ export interface WinnerCompareInput {
   bookBuilt?: boolean;
   /** Why `stored` is null, when the caller knows; counted as its own skip reason. Absent = NO_STORED. */
   skipReason?: StoredSkipReason;
+  /**
+   * Where the rank table is read from (write_path_rank_rules). Absent = the compare is skipped as
+   * RANK_RULES_UNAVAILABLE; there is no seed fallback (signal-ownership R6).
+   */
+  rankRules?: RankRulesLoader;
+}
+
+const SNAPSHOT_TTL_MS = 60_000;
+const loaders = new WeakMap<object, RankRulesLoader>();
+
+/**
+ * One cached loader per database handle. A good snapshot is reused for a minute so a live write never waits
+ * on a read; a failure is cached for the same minute (and shared by calls in flight) so an outage does not
+ * add one failing query per write. The cache holds a copy of the admin-editable table, refreshed every minute.
+ */
+export function cachedRankRulesLoader(db: AdminClaimDb, now: () => number = Date.now): RankRulesLoader {
+  const known = loaders.get(db);
+  if (known) return known;
+  const inner = createDbRankRulesLoader(db);
+  let held: { at: number; value: Promise<RankRulesSnapshot> } | null = null;
+  const loader: RankRulesLoader = {
+    load: () => {
+      if (!held || now() - held.at >= SNAPSHOT_TTL_MS) held = { at: now(), value: inner.load() };
+      return held.value;
+    },
+  };
+  loaders.set(db, loader);
+  return loader;
 }
 
 /** Why no stored row was available to compare against (each is its own counter, so a rate can be read). */
@@ -42,7 +73,7 @@ export interface CompareLine {
   outcome: CompareOutcome;
 }
 
-export type CompareSkip = StoredSkipReason | 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS' | 'ENGINE_ERROR';
+export type CompareSkip = StoredSkipReason | 'NO_STORED' | 'RULE_SET_UNKNOWN' | 'NO_COMPARABLE_FIELDS' | 'ENGINE_ERROR' | 'RANK_RULES_UNAVAILABLE';
 
 // The engine answers in the field-rules draft names; the database columns use the alias on the left.
 const ALIASES: Record<string, string> = {
@@ -78,13 +109,13 @@ function same(a: unknown, b: unknown): boolean {
 
 const istToday = (now: Date): string => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** Pure: what the engine would decide for the fields this write claims. Never throws. */
-export function compareWithWinner(
+/** What the engine would decide for the fields this write claims, ranked by the loaded table. Never throws. */
+export async function compareWithWinner(
   fields: Record<string, unknown>,
   source: string | null | undefined,
   input: WinnerCompareInput,
   now: Date = new Date(),
-): { lines: CompareLine[] } | { skipped: CompareSkip } {
+): Promise<{ lines: CompareLine[] } | { skipped: CompareSkip; problem?: string }> {
   try {
     if (!input.stored) return { skipped: input.skipReason ?? 'NO_STORED' };
     const choice = chooseRuleSet({ board: input.segment ?? null, venue: input.venue ?? null });
@@ -107,13 +138,15 @@ export function compareWithWinner(
     const rows: WinnerSourceRow[] = [{ id: 'candidate', sourceType: sourceTypeOf(source), fields: candidateCells }];
     if (Object.keys(storedCells).length > 0) rows.push({ id: 'stored', sourceType: 'LEGACY', fields: storedCells });
 
-    const result = resolveWinners({
-      snapshot: SEED_RANK_RULES,
+    if (!input.rankRules) return { skipped: 'RANK_RULES_UNAVAILABLE', problem: 'no rank-rules loader supplied by the caller' };
+    const outcome = await resolveWinnersWithLoader(input.rankRules, {
       ruleSet: choice.key,
       bookBuilt: input.bookBuilt,
       rows,
       rules: { segment: input.segment ?? null, limits: [], today: istToday(now) },
     });
+    if (outcome.ok === false) return { skipped: 'RANK_RULES_UNAVAILABLE', problem: outcome.problem };
+    const result = outcome.result;
 
     const lines: CompareLine[] = [];
     for (const w of result.winners) {
@@ -150,19 +183,28 @@ function summary(key: string, c: WinnerCompareCounter): void {
   logger.info({ door, source, ...c }, '[write-gate winner shadow] engine vs stored counts (log only, nothing changed)');
 }
 
+// signal-ownership R6: an unusable rank table says why, on the first miss and every 100th after it.
+function warnRankRulesUnavailable(door: string, source: string | null | undefined, problem: string | undefined, count: number): void {
+  if (count !== 1 && count % SUMMARY_EVERY !== 0) return;
+  logger.warn({ door, source, code: 'RANK_RULES_UNAVAILABLE', problem, count }, '[write-gate winner shadow] rank table unavailable; compare skipped (no seed fallback, write not affected)');
+}
+
 /** Counts one compare under door|source. Never throws. */
-export function shadowWinnerCompare(
+export async function shadowWinnerCompare(
   door: string,
   source: string | null | undefined,
   fields: Record<string, unknown>,
   input: WinnerCompareInput,
-): void {
+): Promise<void> {
   try {
     const key = `${door}|${source && String(source).trim() ? source : '(none)'}`;
+    const out = await compareWithWinner(fields, source, input);
     const c = counters.get(key) ?? { compares: 0, skipped: {}, byFieldOutcome: {} };
-    const out = compareWithWinner(fields, source, input);
     c.compares += 1;
-    if ('skipped' in out) c.skipped[out.skipped] = (c.skipped[out.skipped] ?? 0) + 1;
+    if ('skipped' in out) {
+      c.skipped[out.skipped] = (c.skipped[out.skipped] ?? 0) + 1;
+      if (out.skipped === 'RANK_RULES_UNAVAILABLE') warnRankRulesUnavailable(door, source, out.problem, c.skipped[out.skipped]);
+    }
     else for (const l of out.lines) c.byFieldOutcome[`${l.field}:${l.outcome}`] = (c.byFieldOutcome[`${l.field}:${l.outcome}`] ?? 0) + 1;
     counters.set(key, c);
     if (c.compares % SUMMARY_EVERY === 0) summary(key, c);
@@ -194,10 +236,11 @@ export function flushWinnerCompareCounters(): void {
  * counters (W3). `skipReason` says why there is no row (W6e): a write bound to a caller transaction
  * (TXN_BOUND), an insert of a new IPO (NEW_IPO) or a failed read (READ_FAILED); without it the skip is NO_STORED.
  */
-export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined, skipReason?: StoredSkipReason): WinnerCompareInput {
-  if (!row) return skipReason ? { stored: null, skipReason } : { stored: null };
+export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined, skipReason?: StoredSkipReason, rankRulesDb?: AdminClaimDb): WinnerCompareInput {
+  const rankRules = rankRulesDb ? cachedRankRulesLoader(rankRulesDb) : undefined;
+  if (!row) return { stored: null, ...(skipReason ? { skipReason } : {}), ...(rankRules ? { rankRules } : {}) };
   const segment = row.segment === 'MAINBOARD' || row.segment === 'SME' ? row.segment : null;
   const exchanges = Array.isArray(row.listingExchanges) ? row.listingExchanges.filter((x) => x === 'NSE' || x === 'BSE') : [];
   const venue = exchanges.length === 1 ? (exchanges[0] as 'NSE' | 'BSE') : null;
-  return { stored: row, segment, venue, bookBuilt: row.issueType === 'BOOK_BUILDING' };
+  return { stored: row, segment, venue, bookBuilt: row.issueType === 'BOOK_BUILDING', ...(rankRules ? { rankRules } : {}) };
 }

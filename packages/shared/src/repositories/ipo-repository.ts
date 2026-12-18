@@ -1782,7 +1782,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         logger.warn({ ipoId: id, err: err instanceof Error ? err.message : String(err) }, '[write-gate winner shadow] stored-row read failed; compare skipped');
       }
     }
-    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason), skipWinnerCompare: compareSkipped });
+    shadowGate({ door: 'ipo-repository.update', source, ipoId: id, fields: data as Record<string, unknown>, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;

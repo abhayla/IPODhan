@@ -278,7 +278,7 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
         } else {
           const stated = list.some((c) => c.values.has(f));
           winners.push(stated
-            ? { outcome: 'AWAITED', field: f, tableName: tableOf(f), cause: blocked ? 'TIE_DATE_UNKNOWN' : 'ALL_FAILED_CHECKS', reasonText: 'no source holds a band that passes the group checks as a pair (D17)' }
+            ? { outcome: 'AWAITED', field: f, tableName: tableOf(f), cause: tie === 'SAME_DATE' ? 'TIE_SAME_DATE' : blocked ? 'TIE_DATE_UNKNOWN' : 'ALL_FAILED_CHECKS', reasonText: 'no source holds a band that passes the group checks as a pair (D17)' }
             : { outcome: 'NO_CLAIM', field: f, tableName: tableOf(f) });
         }
       }

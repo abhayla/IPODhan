@@ -180,6 +180,15 @@ describe('price band is one pair (D17)', () => {
     const r = run([lotOnly, row('cg', 'CHITTORGARH', { price_min: stated(99), price_max: stated(104) })]);
     expect([win(r, 'price_min'), win(r, 'price_max')].map((w) => (w.outcome === 'WON' ? w.sourceRowId : w.outcome))).toEqual(['cg', 'cg']);
   });
+  it('a band blocked by an equal-date tie is labelled TIE_SAME_DATE, an unknown date TIE_DATE_UNKNOWN', () => {
+    const rows = (d1: string | null, d2: string | null) => [
+      row('adv', 'ADVERT', { lot_size: stated(100) }, { publishedDate: d1 }),
+      row('cor', 'CORRIGENDUM', { lot_size: stated(120) }, { publishedDate: d2 }),
+      row('cg', 'CHITTORGARH', { price_min: stated(99), price_max: stated(104) }),
+    ];
+    expect(win(run(rows('2026-12-05', '2026-12-05')), 'price_min')).toMatchObject({ outcome: 'AWAITED', cause: 'TIE_SAME_DATE' });
+    expect(win(run(rows(null, '2026-12-05')), 'price_min')).toMatchObject({ outcome: 'AWAITED', cause: 'TIE_DATE_UNKNOWN' });
+  });
   it('is awaited when no source has a passing pair', () => {
     const r = run([lotOnly, row('rhp', 'RHP', { price_min: stated(100), price_max: stated(90) })]);
     expect(win(r, 'price_min').outcome).toBe('AWAITED');

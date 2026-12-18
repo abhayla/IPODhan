@@ -19,18 +19,22 @@ function makeRepo(selectImpl: () => Promise<unknown[]>, extra: Record<string, un
   return { repo: new IPORepository(db as never, redis as never), db };
 }
 
+const settle = () => new Promise((r) => setImmediate(r));
+
 describe('ipo-repository.update winner shadow compare (W6c)', () => {
   beforeEach(() => resetWinnerCompareCounters());
 
   it('counts one compare per direct write', async () => {
     const { repo } = makeRepo(async () => [stored]);
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    await settle();
     expect(getWinnerCompareCounters()['ipo-repository.update|update()'].compares).toBe(1);
   });
 
   it('counts nothing and reads nothing when upsertIPO already compared the write', async () => {
     const { repo, db } = makeRepo(async () => [stored]);
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never, { skipWinnerCompare: true }).catch(() => undefined);
+    await settle();
     expect(getWinnerCompareCounters()['ipo-repository.update|update()']).toBeUndefined();
     expect(db.select).not.toHaveBeenCalled();
   });
@@ -44,6 +48,7 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
   it('W6e: a transaction-bound repository does not read, and counts a TXN_BOUND skip', async () => {
     const { repo, db } = makeRepo(async () => [stored], { rollback: vi.fn() });
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    await settle();
     expect(db.select).not.toHaveBeenCalled();
     const c = getWinnerCompareCounters()['ipo-repository.update|update()'];
     expect(c.compares).toBe(1);
@@ -53,12 +58,14 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
   it('W6e: skipWinnerCompare wins over a transaction-bound repository (no count at all)', async () => {
     const { repo } = makeRepo(async () => [stored], { rollback: vi.fn() });
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never, { skipWinnerCompare: true }).catch(() => undefined);
+    await settle();
     expect(getWinnerCompareCounters()['ipo-repository.update|update()']).toBeUndefined();
   });
 
   it('W3: an empty stored-row read is counted as a NO_STORED skip', async () => {
     const { repo } = makeRepo(async () => []);
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    await settle();
     const c = getWinnerCompareCounters()['ipo-repository.update|update()'];
     expect(c.compares).toBe(1);
     expect(c.skipped).toEqual({ NO_STORED: 1 });
@@ -67,6 +74,7 @@ describe('ipo-repository.update winner shadow compare (W6c)', () => {
   it('W6e: a failed stored-row read is counted as a READ_FAILED skip', async () => {
     const { repo } = makeRepo(async () => { throw new Error('boom'); });
     await repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never).catch(() => undefined);
+    await settle();
     expect(getWinnerCompareCounters()['ipo-repository.update|update()'].skipped).toEqual({ READ_FAILED: 1 });
   });
 });
