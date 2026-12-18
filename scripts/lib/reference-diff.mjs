@@ -459,6 +459,37 @@ export function diffAgainstBaseline(current, baseline) {
   };
 }
 
+/**
+ * Per-field failing count, earlier reading against current, resolved to IPO identities (signal-ownership R1:
+ * a count is not a reading). Only fields whose count ROSE are returned. `worse` = IPOs compared in both readings
+ * that fail now and did not before; `newEntities` = IPOs the earlier reading never compared (created after it),
+ * whose blanks are the population growing, not a stored value lost. A baseline that compared nothing has no
+ * NEW ENTITY: every item stays `worse`. Missing, unread and invariant items are not fields and are not listed.
+ */
+export function fieldCountDelta(current, earlier) {
+  const now = failureItems(current);
+  const before = failureItems(earlier);
+  const knownIds = comparedIds(earlier);
+  const parse = (k) => /^(\S+) (blank|differ) \| /.exec(k);
+  const groups = new Map();
+  const slot = (field, kind) => {
+    const g = `${field} ${kind}`;
+    if (!groups.has(g)) groups.set(g, { field, kind, before: 0, after: 0, worse: [], newEntities: [] });
+    return groups.get(g);
+  };
+  for (const k of before.keys()) { const m = parse(k); if (m) slot(m[1], m[2]).before += 1; }
+  for (const k of now.keys()) {
+    const m = parse(k);
+    if (!m) continue;
+    const g = slot(m[1], m[2]);
+    g.after += 1;
+    if (before.has(k)) continue;
+    (knownIds.size > 0 && !knownIds.has(ipoOf(k)) ? g.newEntities : g.worse).push(ipoOf(k));
+  }
+  return [...groups.values()].filter((g) => g.after > g.before).sort((a, b) => `${a.field} ${a.kind}`.localeCompare(`${b.field} ${b.kind}`))
+    .map((g) => ({ ...g, worse: g.worse.sort(), newEntities: g.newEntities.sort() }));
+}
+
 /** Rows read on each side; a run that read far fewer than the accepted one compared less, it did not fix more. */
 export function coverageShrank(current, baseline) {
   const out = [];
