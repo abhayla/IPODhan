@@ -21,7 +21,7 @@ export const REQUIRED_REPORT82_COLUMNS: readonly string[] = [
 ];
 
 /** Required columns that no row of a non-empty payload carries. An empty payload proves nothing, so it returns []. */
-export function findMissingReport82Columns(rows: ReadonlyArray<Record<string, unknown>> | undefined): string[] {
+export function findMissingReport82Columns(rows: ReadonlyArray<object> | undefined): string[] {
   if (!rows || rows.length === 0) return [];
   return REQUIRED_REPORT82_COLUMNS.filter(col => !rows.some(r => r != null && Object.prototype.hasOwnProperty.call(r, col)));
 }
