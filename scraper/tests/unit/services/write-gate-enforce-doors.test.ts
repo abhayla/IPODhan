@@ -22,6 +22,7 @@ vi.mock('../../../src/services/data-consolidation-service.js', async (importOrig
 
 const { upsertIPO } = await import('../../../src/services/data-persister.js');
 const { clearIpoDetailsColumn } = await import('../../../src/services/ipo-details-clear.js');
+const { withFetchProvenance } = await import('@ipodhan/shared/write-path');
 const { WriteGateRefusedError, resetShadowCounters, ENFORCE_FLAG_BY_GROUP, DOOR_GROUPS } = await import('@ipodhan/shared/write-path');
 
 function enforceThrough(group: (typeof DOOR_GROUPS)[number]) {
@@ -65,6 +66,18 @@ describe('upsertIPO (main-merge door)', () => {
     const r = repo();
     await upsertIPO(r, scraped(), 'BSE', null);
     expect(r.create).toHaveBeenCalled();
+  });
+});
+
+describe('B1: a write that passed the outer upsertIPO door is not gated a second time', () => {
+  it('under main-merge enforce, a web write with URL + fetch time still reaches updateReportingHolds, with no inner door', async () => {
+    enforceThrough('main-merge');
+    const r = repo();
+    r.updateReportingHolds = vi.fn().mockResolvedValue({ dropped: [] });
+    const existing = { id: 'ipo-1', slug: 'mopshop-distribution-ltd', companyName: 'Mopshop Distribution Ltd.', status: 'UPCOMING', segment: 'SME', listingExchanges: ['BSE'], offeringType: 'IPO' } as any;
+    await withFetchProvenance({ sourceUrl: 'https://api.bseindia.com/x', fetchedAt: new Date('2026-12-18T10:00:00Z') }, () => upsertIPO(r, scraped(), 'BSE', existing));
+    expect(r.updateReportingHolds).toHaveBeenCalled();
+    for (const call of r.updateReportingHolds.mock.calls) expect(call[2]?.door).toBeUndefined();
   });
 });
 

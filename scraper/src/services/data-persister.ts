@@ -671,6 +671,8 @@ function shouldSkipRetry(error: any): boolean {
   // only repeats the same hold.
   // OD-85: a duplicate-key report or a SUPERSEDED key is the same kind of decision.
   if (SOURCE_KEY_NO_WRITE_ERROR_NAMES.has(error?.name)) return true;
+  // D50: a gate refusal is a decision (the door is in enforce), not a transient failure.
+  if (error instanceof WriteGateRefusedError) return true;
   const pgCode = error?.code;
   return [
     PG_ERROR_CODES.UNIQUE_VIOLATION,
@@ -1541,14 +1543,14 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean; door?: 'ipo-repository.update:merge' }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
   inTx?: UpsertIpoOptions['inIposWriteTx']
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true, door: 'ipo-repository.update:merge' })).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');
