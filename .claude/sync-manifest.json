@@ -4,7 +4,18 @@
     "hub_repo": "abhayla/claude-best-practices",
     "hub_version": "3.1.0",
     "last_sync": "2026-06-28T03:13:41.270981+00:00",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "local_moves": {
+      "note": "Hub rules moved into local skills on 2026-12-18 (PR 1976, skill rules-map). update-practices must NOT restore the old rule path; compare the hub file against the new home instead, and never recreate the rule file. Hash entries stay so drift is still detectable.",
+      "moves": {
+        "rules/claude-behavior.md": "skills/claude-behavior/SKILL.md",
+        "rules/decision-authority.md": "skills/decision-authority/SKILL.md",
+        "rules/engineering-roles.md": "skills/engineering-roles/SKILL.md",
+        "rules/git-collaboration.md": "skills/git-collaboration/SKILL.md",
+        "rules/supervisor-verification.md": "skills/supervisor-verification/SKILL.md",
+        "rules/prompt-auto-enhance-rule.md": "skills/prompt-enhance-pipeline/SKILL.md"
+      }
+    }
   },
   "files": {
     "agents/android-build-fixer-agent.md": {

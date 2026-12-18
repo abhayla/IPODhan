@@ -8,13 +8,13 @@ exec 2>/dev/null
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root="."
 
 echo "=== GOVERNANCE (session-start variables) ==="
-echo "ORCHESTRATOR_SUPERVISOR=on  rule=.claude/rules/supervisor-verification.md"
+echo "ORCHESTRATOR_SUPERVISOR=on  skill=.claude/skills/supervisor-verification/SKILL.md"
 echo "SUPERVISOR_DUTY=reproduce-gate+inspect-substance-before-accepting-any-worker-output"
 
 echo "GIT_BRANCH=$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
 echo "GIT_UNCOMMITTED=$(git -C "$root" status --porcelain 2>/dev/null | grep -c .)"
 echo "ROLE_CODEQUALITY=required-after-any-build (independent pass — see independent-test-verification.md)"
-echo "ROLE_ROUTER=.claude/rules/engineering-roles.md  (state Role:<name> on non-trivial tasks)"
+echo "ROLE_ROUTER=.claude/skills/engineering-roles/SKILL.md  (state Role:<name> on non-trivial tasks)"
 
 # Enhance-misses telemetry loop: the prompt-enhance pipeline (no-overask-guard.sh)
 # logs banner/block/role misses to .enhance-misses.log, but a write-only log is
