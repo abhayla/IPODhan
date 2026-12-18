@@ -1,0 +1,106 @@
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { Pool } from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql, eq, and } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { IPORepository } from '@ipodhan/shared/repositories';
+import { writeAdminListChange, readAdminList } from '@ipodhan/shared/services/admin-list-write';
+import { recordDiscoveredLeadManagers, type TransactionalIposWriter } from '../../src/services/data-persister';
+
+/**
+ * LMC-1959-W2: every writer of ipos.lead_managers leaves the BRLM child rows (ipo_intermediaries) naming the
+ * same firms as the column, so the audit check m_brlm_children_have_column has nothing to find. Red before
+ * the fix: the NSE/BSE/walk writers changed the column and left the rows alone.
+ *
+ *   cd scraper && npx vitest run -c vitest.integration.config.ts tests/integration/brlm-child-rows-follow-column.integration.test.ts
+ */
+const DATABASE_URL = process.env.DATABASE_URL;
+const IPO = '00000000-0000-4000-8000-0000000b1c01';
+const SLUG = 'lmc-1959-w2-proof-ipo';
+const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] } as never;
+
+let pool: Pool;
+let db: ReturnType<typeof drizzle<typeof schema>>;
+
+async function brlmRows() {
+  return db
+    .select({ name: schema.ipoIntermediaries.name, reg: schema.ipoIntermediaries.sebiRegNo, key: schema.ipoIntermediaries.normalizedName })
+    .from(schema.ipoIntermediaries)
+    .where(and(eq(schema.ipoIntermediaries.ipoId, IPO), eq(schema.ipoIntermediaries.role, 'BRLM')));
+}
+const names = async () => (await brlmRows()).map((r) => r.name).sort();
+async function column() {
+  const [r] = await db.select({ lm: schema.ipos.leadManagers }).from(schema.ipos).where(eq(schema.ipos.id, IPO));
+  return ((r?.lm ?? []) as string[]).slice().sort();
+}
+async function seedBrlm(rows: Array<{ name: string; key: string; reg?: string }>) {
+  for (const r of rows) {
+    await db.insert(schema.ipoIntermediaries).values({ ipoId: IPO, role: 'BRLM', name: r.name, normalizedName: r.key, sebiRegNo: r.reg ?? null });
+  }
+}
+
+describe.skipIf(!DATABASE_URL)('LMC-1959-W2 BRLM child rows follow ipos.lead_managers', () => {
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    db = drizzle(pool, { schema });
+  });
+  afterAll(async () => {
+    if (db) await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
+    await pool?.end();
+  });
+  beforeEach(async () => {
+    await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO ipos (id, company_name, slug, category, status, lead_managers)
+      VALUES (${IPO}::uuid, 'LMC Proof Limited', ${SLUG}, 'MAINBOARD', 'UPCOMING', '["Axis Capital Limited","ICICI Securities Limited"]'::jsonb)`);
+    await seedBrlm([
+      { name: 'Axis Capital Limited', key: 'axis capital', reg: 'INM000012029' },
+      { name: 'ICICI Securities Limited', key: 'icici securities' },
+    ]);
+  });
+
+  it('IPORepository.update with a new list keeps a retained firm row (and its SEBI number), drops a removed firm, adds a new one', async () => {
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.update(IPO, { leadManagers: ['Axis Capital Limited', 'Kotak Mahindra Capital Company Limited'] });
+    expect(await column()).toEqual(['Axis Capital Limited', 'Kotak Mahindra Capital Company Limited']);
+    expect(await names()).toEqual(['Axis Capital Limited', 'Kotak Mahindra Capital Company Limited']);
+    expect((await brlmRows()).find((r) => r.name === 'Axis Capital Limited')?.reg).toBe('INM000012029');
+  });
+
+  it('IPORepository.update that does not touch lead managers leaves the rows alone', async () => {
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.update(IPO, { sector: 'Banking' });
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+  });
+
+  it('recordDiscoveredLeadManagers (BSE/NSE fill of an empty column) files the BRLM rows', async () => {
+    await db.execute(sql`UPDATE ipos SET lead_managers = '[]'::jsonb WHERE id = ${IPO}::uuid`);
+    await db.delete(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+    const r = await recordDiscoveredLeadManagers({ invalidateIpoCache: async () => undefined }, IPO, ['Axis Capital Limited'], 'BSE', db as unknown as TransactionalIposWriter);
+    expect(r.written).toBe(true);
+    expect(await names()).toEqual(['Axis Capital Limited']);
+  });
+
+  it('IPORepository.create with lead managers files the BRLM rows', async () => {
+    const repo = new IPORepository(db as never, noRedis);
+    await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
+    const created = await repo.create({ id: IPO, companyName: 'LMC Proof Limited', slug: SLUG, category: 'MAINBOARD', segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', leadManagers: ['Axis Capital Limited'] } as never);
+    expect(created.id).toBe(IPO);
+    expect(await names()).toEqual(['Axis Capital Limited']);
+  });
+
+  it('an admin list edit of lead managers (applyAdminCorrigendumValue) moves the rows with the column', async () => {
+    const opened = await readAdminList(db as never, IPO, 'lead_managers');
+    const add = await writeAdminListChange(db as never, { ipoId: IPO, list: 'lead_managers', op: { kind: 'add', row: { name: 'JM Financial Limited' } }, actor: { name: 'lmc-admin', adminId: 'admin-lmc' }, entryPoint: 'test', expectedVersion: opened.version });
+    expect(add.kind, JSON.stringify(add)).toBe('OK');
+    expect(await column()).toEqual(await names());
+    expect(await names()).toContain('JM Financial Limited');
+  });
+
+  it('an admin-owned intermediaries list is never rewritten by a writer', async () => {
+    await db.execute(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected, auto_protected, manually_edited_at, manually_edited_by, edit_note, created_at, updated_at)
+      VALUES (${IPO}::uuid, 'ipo_intermediaries', '*', true, true, now(), 'lmc-admin', 'proof', now(), now())`);
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.update(IPO, { leadManagers: ['Kotak Mahindra Capital Company Limited'] });
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+  });
+});

@@ -199,6 +199,7 @@ import {
 import { findMostSimilarName } from '../utils/company-name-similarity';
 import { filterPatchUnderHold } from '../services/field-hold';
 import { guardWriterIdentifiers } from '../services/admin-identifier-alias';
+import { syncBrlmChildRows } from '../services/brlm-child-row-sync';
 
 /** #1376: the identifier columns whose writes take the per-value lock (guardWriterIdentifiers). */
 const WRITER_IDENTIFIER_COLUMNS = ['cin', 'isin', 'symbol'] as const;
@@ -1662,7 +1663,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // #1376: a create carrying a CIN / ISIN / symbol runs the identifier guard in its transaction.
       const writesIdentifier = WRITER_IDENTIFIER_COLUMNS.some((c) => (data as Record<string, unknown>)[c] != null);
       let createRefusals: IdentifierRefusal[] = [];
-      const ipo = keys.length === 0 && !writesIdentifier && !inTx
+      // LMC-1959-W2: a create that carries lead managers files the BRLM child rows in the same transaction.
+      const writesLeadManagers = Array.isArray((data as Record<string, unknown>).leadManagers);
+      const ipo = keys.length === 0 && !writesIdentifier && !inTx && !writesLeadManagers
         ? (await this.db.insert(ipos).values(data).returning())[0]
         : await this.db.transaction(async (tx) => {
         const row = { ...data } as Record<string, unknown>;
@@ -1684,6 +1687,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const rec = await recordSourceKeys(tx, created.id, keys, { boundVia: 'CREATE', boundBy: options?.boundBy ?? 'unknown' });
           noteSourceKeyBind(created.id, rec.insertedIds);
         }
+        if (writesLeadManagers) await syncBrlmChildRows(tx, created.id, created.leadManagers);
         if (inTx) await inTx(tx, created);
         return created;
       });
@@ -1872,6 +1876,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           .set({ ...(patch as Partial<IPOInsert>), updatedAt: new Date() })
           .where(eq(ipos.id, id))
           .returning();
+        // LMC-1959-W2: the BRLM child rows follow the column this write left behind.
+        if ('leadManagers' in patch) await syncBrlmChildRows(tx, id, (written as IPO).leadManagers);
         return runInTx(written as IPO);
       });
     } catch (error) {
@@ -2082,6 +2088,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       .update(ipos)
       .set({ [fieldName]: value, lastManualEditAt: sql`now()` } as never)
       .where(eq(ipos.id, id));
+    if (fieldName === 'leadManagers') await syncBrlmChildRows(tx, id, Array.isArray(value) ? value : []);
   }
 
   /**

@@ -1,0 +1,69 @@
+/**
+ * LMC-1959-W2: ipo_intermediaries rows of role BRLM are the child-row copy of ipos.lead_managers.
+ * Only the filing persister used to rebuild them, so the NSE, BSE, walk and admin writers could change
+ * the column and leave the rows naming other firms. Every writer of the column now calls this inside
+ * its own transaction, with the list the column holds after its write.
+ *
+ * Only role BRLM is touched. A firm kept in the list keeps its row (and the SEBI number and contact
+ * lines the filing persister filed on it); a firm dropped loses its row; a new firm gets a bare row.
+ * An admin-owned intermediaries list (spec 9.2 item 8, OD-107) is never changed here.
+ */
+import { and, eq } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { ipoIntermediaries } from '../db/schema';
+import type * as schema from '../db/schema';
+import { rowKeyForName } from '../utils/company-name-normalizer';
+import { lockAndReadListOwnership } from './admin-list-hold';
+
+export interface BrlmSyncResult {
+  skipped: 'ADMIN_OWNED' | 'NO_IPO' | null;
+  inserted: number;
+  deleted: number;
+}
+
+export async function syncBrlmChildRows(
+  tx: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  names: readonly unknown[] | null | undefined
+): Promise<BrlmSyncResult> {
+  const wanted = new Map<string, string>();
+  for (const n of names ?? []) {
+    if (typeof n !== 'string') continue;
+    const key = rowKeyForName(n);
+    if (key !== null && !wanted.has(key)) wanted.set(key, n.trim());
+  }
+  const { exists, owned } = await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries');
+  if (!exists) return { skipped: 'NO_IPO', inserted: 0, deleted: 0 };
+  if (owned) return { skipped: 'ADMIN_OWNED', inserted: 0, deleted: 0 };
+
+  const stored = await tx
+    .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
+    .from(ipoIntermediaries)
+    .where(and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'BRLM')));
+
+  const keep = new Set<string>();
+  const drop: string[] = [];
+  for (const r of stored) {
+    const key = r.key !== '' ? r.key : rowKeyForName(r.name);
+    if (key !== null && wanted.has(key) && !keep.has(key)) keep.add(key);
+    else drop.push(r.id);
+  }
+  for (const id of drop) await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.id, id));
+  const add = [...wanted].filter(([key]) => !keep.has(key));
+  if (add.length > 0) {
+    await tx.insert(ipoIntermediaries).values(
+      add.map(([key, name]) => ({
+        ipoId,
+        role: 'BRLM' as const,
+        name,
+        normalizedName: key,
+        sebiRegNo: null,
+        contactPerson: null,
+        phone: null,
+        email: null,
+        grievanceEmail: null,
+      }))
+    );
+  }
+  return { skipped: null, inserted: add.length, deleted: drop.length };
+}

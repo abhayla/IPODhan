@@ -8,6 +8,11 @@ vi.mock('@ipodhan/shared/repositories', async (importOriginal) => {
   return { ...actual, sourceKeyLineageFor: vi.fn().mockReturnValue(null) };
 });
 
+vi.mock('@ipodhan/shared/services/brlm-child-row-sync', () => ({
+  syncBrlmChildRows: vi.fn().mockResolvedValue({ skipped: null, inserted: 0, deleted: 0 }),
+}));
+
+import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { recordDiscoveredLeadManagers } from '../../../src/services/data-persister.js';
 import { sourceKeyLineageFor } from '@ipodhan/shared/repositories';
 
@@ -145,6 +150,8 @@ describe('T-503 — discovered BSE lead managers reach ipos.lead_managers', () =
       source: 'BSE',
       previousSource: null,
     });
+    // LMC-1959-W2: the BRLM child rows are rebuilt from the same sanitized list, in the same transaction.
+    expect(syncBrlmChildRows).toHaveBeenCalledWith(expect.anything(), 'ipo-steamhouse', leadManagers);
   });
 
   it('carries the previousSource forward when a provenance row already exists', async () => {

@@ -3,6 +3,7 @@ import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { shadowGate, winnerCompareFromRow } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
+import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
@@ -3433,6 +3434,8 @@ export async function recordDiscoveredLeadManagers(
 
     if (updated.length === 0) return false;
     writtenSlug = updated[0]?.slug ?? null;
+    // LMC-1959-W2: the BRLM child rows follow the column this write just filled.
+    await syncBrlmChildRows(tx as never, ipoId, sanitized);
 
     const previous = await tx
       .select({ source: fieldSourcesTable.source })
