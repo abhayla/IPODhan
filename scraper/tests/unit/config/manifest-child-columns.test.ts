@@ -47,7 +47,7 @@ describe('manifest fields of child-writer tables resolve to a schema property', 
     expect([...unserved]).toEqual([]);
   });
 
-  // OD-244: the quote columns are job-owned (listing step + 15-minute price job), so the walk plans no row for
+  // OD-244: the quote columns are job-owned (the listing step, OD-244), so the walk plans no row for
   // them; listing_performance stays a served child table for the fields that remain walk-planned.
   it('listing_performance quote columns are job-owned: not in the manifest, so no plan row', () => {
     expect(CHILD_ROW_TABLES).toContain('listing_performance');

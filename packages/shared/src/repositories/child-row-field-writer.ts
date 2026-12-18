@@ -119,7 +119,7 @@ function buildSpecs(): Record<ChildRowTable, ChildRowSpec> {
     requiredForInsert: [],
   },
   // E-child-tables-unserved: one row per IPO (`listing_performance.ipo_id` is UNIQUE). The quote columns
-  // (current_price_bse / _nse) are walk-planned, so the table must be served. A row is never CREATED from a
+  // (current_price_bse / _nse) are job-owned since OD-244 and not walk-planned; the table is served for its walk-planned fields. A row is never CREATED from a
   // quote alone: an insert needs the listing date, so a not-yet-listed IPO is refused (CHILD_ROW_NOT_CREATABLE).
   listing_performance: {
     table: schema.listingPerformance,

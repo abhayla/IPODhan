@@ -24,13 +24,13 @@ export const JOB_OWNED_TABLES = {
   ipo_demand_graph: 'Live-figures job (section 2.1, every 30 minutes 10:00-18:30 IST: "subscription and the demand graph"; "never touch ... a field plan row")',
 };
 // Individual job-owned fields (OD-244, 2026-12-18, amends OD-100's "stay walk-owned"): the two listing_performance
-// quote columns. The listing step already rewrites them from Chittorgarh report 25 on every run
-// (scraper/src/services/listing-reconciliation.ts, listing-performance-repository.ts upsert) and the Post-listing
-// price job is the 15-minute refresh path (OD-54, OD-29). A walk-supplied quote would be a second writer and, as
-// SUPPLIED is terminal, would freeze (Opus review of PR 1972, B1 and B2). So the walk never asks for them.
+// quote columns. The listing step rewrites them from Chittorgarh report 25 on every run
+// (scraper/src/services/listing-reconciliation.ts, listing-performance-repository.ts upsert). The Post-listing price
+// job writes only ipos.current_price, so a per-exchange 15-minute read (OD-54, OD-29) is not built. A walk-supplied
+// quote would be a second writer and, as SUPPLIED is terminal, would freeze (Opus review of PR 1972, B1 and B2).
 export const JOB_OWNED_FIELDS = {
-  'listing_performance.current_price_bse': 'Listing step (Chittorgarh report 25 upsert) and Post-listing price job (OD-54, OD-29, OD-244)',
-  'listing_performance.current_price_nse': 'Listing step (Chittorgarh report 25 upsert) and Post-listing price job (OD-54, OD-29, OD-244)',
+  'listing_performance.current_price_bse': 'Listing step (Chittorgarh report 25 upsert, OD-244)',
+  'listing_performance.current_price_nse': 'Listing step (Chittorgarh report 25 upsert, OD-244)',
 };
 
 // ---------- ipos (32) ----------
