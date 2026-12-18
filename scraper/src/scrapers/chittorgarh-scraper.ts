@@ -9,7 +9,7 @@
  */
 
 import logger from '../utils/logger.js';
-import { findMissingReport82Columns, Report82ColumnsMissingError, leftLeadManagerFromRecord } from './chittorgarh-report82-columns.js';
+import { OPTIONAL_REPORT82_COLUMNS, findMissingReport82Columns, Report82ColumnsMissingError, leftLeadManagerFromRecord } from './chittorgarh-report82-columns.js';
 import { issueTypeFromPricingMethod } from './chittorgarh-report82-fields.js';
 import { isVerifierUrl } from '../services/company-host-source.js';
 import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-utils.js';
@@ -423,6 +423,11 @@ export async function fetchChittorgarhAPI(
     logger.error({ url, year, page, missingColumns, columnsSeen: seen },
       'Chittorgarh report 82: expected columns missing or renamed - refusing this read instead of blanking every row');
     throw new Report82ColumnsMissingError(missingColumns, seen);
+  }
+  const missingOptional = findMissingReport82Columns(data.reportTableData, OPTIONAL_REPORT82_COLUMNS);
+  if (missingOptional.length > 0) {
+    logger.warn({ url, year, page, missingColumns: missingOptional, columnsSeen: Object.keys(data.reportTableData[0] ?? {}) },
+      'Chittorgarh report 82: expected columns missing or renamed - optional column blank for this read, other fields still loaded');
   }
 
   logger.debug(
