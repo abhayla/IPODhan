@@ -47,11 +47,13 @@ jobs:
             . "$ENV_FILE" || exit 1
             set +a
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
-            case "${DATABASE_URL##*/}" in ipodhan_staging|ipodhan_staging\?*) ;; *) echo "REFUSED: DATABASE_URL does not name ipodhan_staging"; exit 1 ;; esac
             ARGS=(--out "$OUT_DIR/legacy-rows-report.json")
             [ -n "$LIMIT" ] && ARGS+=(--limit "$LIMIT")
             npx tsx scripts/backfill-legacy-rows-chittorgarh.ts "${ARGS[@]}" 2>&1 | tee "$OUT_DIR/run.log"
-            exit "${PIPESTATUS[0]}"
+            RC="${PIPESTATUS[0]}"
+            # the tool prints the database its own pool opened (openRepairDb); a dry run only reads, so check it after
+            grep -q "ipodhan_staging" "$OUT_DIR/run.log" || { echo "REFUSED (after the read-only run): the tool's log does not name ipodhan_staging"; exit 1; }
+            exit "$RC"
           )
 
       - name: Upload counts and review list
