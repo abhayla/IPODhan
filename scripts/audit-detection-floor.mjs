@@ -107,6 +107,7 @@ import {
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
 import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
+import { evaluateClosedRowReconcileFreshness } from './lib/closed-row-reconcile-freshness.mjs';
 import { checkFixMergedNotServed, checkDeployFailureOpen } from './lib/fix-served-checks.mjs';
 import { DEPLOY_STATUS_FILE } from './deploy-status.mjs';
 import { checkPriceBand } from './lib/substance-checks.mjs';
@@ -4823,6 +4824,13 @@ async function checkO_orphanAdminOverrideRow() {
     note ?? (`${rows.length} orphan ADMIN override row(s)` + (rows.length ? `: ${lines.slice(0, MAX_OFFENDERS).join('; ')}; repair: delete the row, or save the override again from /admin` : '')));
 }
 
+// E-wf-reconcile-stale-check: the once-a-day closed-row reconcile must have a successful run in the last 26 h.
+async function checkR_closedRowReconcileStale() {
+  const { status, detail } = await evaluateClosedRowReconcileFreshness((sql) => q(sql), tableExists);
+  if (status === 'FAIL') notify('r_closed_row_reconcile_stale', 'P2', 'closedRowReconcile', 'Closed-row reconcile has not succeeded in 26 h', detail);
+  record('r_closed_row_reconcile_stale', 'the closed-row reconcile succeeded within the last 26 h (scraper_steps closedRowReconcile)', status, detail);
+}
+
 async function runCheck(fn, ids = []) {
   return runCheckAgainstIds(fn, ids, { record, results });
 }
@@ -4967,6 +4975,7 @@ async function main() {
   await runCheck(checkH_marketHolidayShiftedCopy, ['h_market_holiday_shifted_copy']);
   await runCheck(checkP_planNotPrintedOverFailedRead, ['p_plan_not_printed_over_failed_read']);
   await runCheck(checkO_orphanAdminOverrideRow, ['o_orphan_admin_override_row']);
+  await runCheck(checkR_closedRowReconcileStale, ['r_closed_row_reconcile_stale']);
   await runCheck(checkMarketHolidaysMatchNse, ['market_holidays_match_nse']);
 
   // item 35: the admin queue's open size, resolved to IPOs (signal-ownership.md R1), printed

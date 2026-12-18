@@ -10,7 +10,7 @@
  * one cycle (OD-178, owner's standing go-ahead of 2026-12-12 on Claude's recommendation): a document
  * or plan row already tried in the current slot is tried once more, a row this run has already tried
  * is not tried twice, and the weekend / holiday rule for closed and listed IPOs does not apply.
- * NOT opened: OD-56 (a LISTED IPO's open document row is attempted once per stage), attempt caps,
+ * NOT opened: OD-56 (a LISTED IPO's open document row is attempted once per stage), the per-day attempt cap (only its retry gap is cleared),
  * and "an unchanged document is not re-read".
  *
  * Staging only. Production keeps its slots: a prod wake with the variable set is refused and runs
@@ -18,6 +18,7 @@
  */
 import { setOnDemandRunStart } from '@ipodhan/shared/scheduler/data-job-slots';
 import logger from '../utils/logger.js';
+import { attemptGapKey } from './daily-attempt-cap.js';
 
 export const ON_DEMAND_ENV = 'SCRAPER_ON_DEMAND';
 
@@ -29,6 +30,8 @@ export const ON_DEMAND_STAMP_KEYS: Readonly<Record<string, readonly string[]>> =
     'due-step:chittorgarh-list-last-run',
     'scheduler:last-run:due-step-issue-type-fill',
     'scheduler:last-run:due-step-closed-row-reconcile',
+    // The retry gap of the same step: a stamp cleared for "run now" must not be refused for a gap (E-wf-retry-gap-clear).
+    attemptGapKey('closed-row-reconcile'),
   ],
   closed: ['scheduler:last-run:closed-ipo-job'],
 };
