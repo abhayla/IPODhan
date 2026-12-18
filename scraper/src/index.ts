@@ -136,6 +136,7 @@ import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
+import { checkPriceJobStall } from './services/price-job-stall-monitor.js';
 import { checkDeployDrift, getMainShaFromOrigin, getServedShaForSlot } from './services/deploy-drift-monitor.js';
 import { checkCrossSourceDisagreements } from './services/cross-source-disagreement-monitor.js';
 import { getKeylessCoverage } from './services/keyless-coverage-monitor.js';
@@ -2531,6 +2532,14 @@ async function triggerDataQualityWatchdog(): Promise<StepResult> {
     const reason = error instanceof Error ? error.message : String(error);
     logger.error({ error: reason }, 'Freshness SLO evaluation failed (non-fatal)');
     failures.push(`freshness: ${reason}`);
+  }
+
+  try {
+    await checkPriceJobStall(db, new Date());
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    logger.error({ error: reason }, 'Price-job stall check failed (non-fatal)');
+    failures.push(`price-job-stall: ${reason}`);
   }
 
   try {
