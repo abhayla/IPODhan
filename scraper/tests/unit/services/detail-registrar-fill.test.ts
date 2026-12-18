@@ -208,7 +208,7 @@ describe('OD-243 face value fill decision', () => {
     expect(isFaceValueCandidate({ ...fv, stored: 2 })).toBe(false);
   });
   it('reads face value and lot from the real Sagar Defence page excerpt (UPCOMING mainboard, 18 Dec 2026)', () => {
-    const html = readFileSync(fileURLToPath(new URL('../../fixtures/chittorgarh/sagar-defence-key-stats-2026-12-18.html', import.meta.url)), 'utf8');
+    const html = readFileSync(fileURLToPath(new URL('../../fixtures/chittorgarh/sagar-defence-engineering-key-stats-2026-12-18.html', import.meta.url)), 'utf8');
     expect(extractFaceValueDecimalFromDetailHtml(html)).toBe(2);
     expect(lotSizeFromDetailHtml(html)).toBe(153);
     // lot x cap 98 = 14,994: inside the mainboard window, so the lot fill passes the economics check
