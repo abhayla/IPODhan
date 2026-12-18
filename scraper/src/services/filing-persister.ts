@@ -83,6 +83,7 @@ import { createChildRowNoter } from './child-row-unresolved-noter.js';
 import { documentMayWriteField, fieldDocumentFamily } from './document-family-gate.js';
 import type { ConsolidatedChildRowsResult, ChildRowInput, ChildConsolidationTable } from './data-consolidation-orchestrator.js';
 import { scaleToRupees } from '../utils/rupee-amount.js';
+import { sanitizeLeadManagers } from '../utils/validators.js';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
@@ -504,7 +505,13 @@ export function coverLeadManagers(extraction: FilingExtraction): string[] | null
   const v = trusted(extraction, 'lead_managers');
   if (!Array.isArray(v)) return null;
   const names = v.filter((n): n is string => typeof n === 'string' && n.trim().length > 0).map((n) => n.trim());
-  return names.length > 0 && names.length === v.length ? names : null;
+  if (names.length === 0 || names.length !== v.length) return null;
+  // The write path stores lead managers through sanitizeLeadManagers. The column, the receipt and the
+  // BRLM rows all read THIS list, so a name the sanitizer refuses is not a value here (a half-read
+  // list is a miss, never a partial answer). Before, the rows were built from the raw list and could
+  // exist for an IPO whose ipos.lead_managers stayed NULL (dhanwel-hybrid-seeds-ltd).
+  if (names.some((n) => sanitizeLeadManagers([n]) === null)) return null;
+  return sanitizeLeadManagers(names);
 }
 
 /**

@@ -267,6 +267,36 @@ describe('filing-persister — item 39 cover block', () => {
     expect(reg?.email).toBeNull();
   });
 
+  // E-persister-lm-child-not-stored (dhanwel-hybrid-seeds-ltd): the BRLM rows were built from the
+  // document's raw list while the column went through sanitizeLeadManagers, so a name the write
+  // path refuses left BRLM rows with a NULL ipos.lead_managers. One list now feeds the column, the
+  // receipt and the rows.
+  it('a list the write path would refuse writes no column, no receipt and no BRLM rows', async () => {
+    const h = makeDeps();
+    const summary = await persistFilingExtraction(
+      IPO_ID,
+      extraction('RHP', { lead_managers: value(['Contact Person\tJohn Doe']) }),
+      { docType: 'RHP', apply: true },
+      h.deps
+    );
+    expect(scrapedOf()).not.toHaveProperty('leadManagers');
+    expect(receiptOf(summary, 'leadManagers')).toBeUndefined();
+    expect(rowsOf(h).filter((r) => r.role === 'BRLM')).toEqual([]);
+  });
+
+  it('a firm with no legal-entity keyword is kept in the column, the receipt and the rows alike', async () => {
+    const h = makeDeps();
+    const summary = await persistFilingExtraction(
+      IPO_ID,
+      extraction('RHP', { lead_managers: value(['Wealth Mine Networks']) }),
+      { docType: 'RHP', apply: true },
+      h.deps
+    );
+    expect(scrapedOf().leadManagers).toEqual(['Wealth Mine Networks']);
+    expect(receiptOf(summary, 'leadManagers')?.value).toContain('Wealth Mine Networks');
+    expect(rowsOf(h).filter((r) => r.role === 'BRLM').map((r) => r.name)).toEqual(['Wealth Mine Networks']);
+  });
+
   it('a single document BRLM carries its own INM number', async () => {
     const h = makeDeps();
     await persistFilingExtraction(

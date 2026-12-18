@@ -39,6 +39,7 @@ import {
   checkStrandedNotExtractable,
   AUTO_PERSIST_DOC_TYPES_MIRROR,
   checkNseLeadManagerProvenanceHasValue,
+  checkBrlmChildRowsHaveColumn,
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
 } from '../lib/document-state-checks.mjs';
@@ -1188,4 +1189,11 @@ test('(E1688) checkOutageStampedEarly passes a legitimate third-visit stamp, an 
   assert.equal(checkOutageStampedEarly({ ...base, state: 'NOT_FOUND', lastAttemptAt: new Date('2026-12-15T18:31:00Z') }), null);
   assert.equal(checkOutageStampedEarly({ ...base, ipoStatus: 'CLOSED', lastAttemptAt: new Date('2026-12-15T18:31:00Z') }), null);
   assert.equal(checkOutageStampedEarly({ ...base, blockedSinceAt: null }), null);
+});
+
+test('checkBrlmChildRowsHaveColumn: BRLM child rows with an empty column FAIL; a filled column or no rows PASS', () => {
+  const bad = checkBrlmChildRowsHaveColumn({ companyName: 'Dhanwel Hybrid Seeds Ltd', brlmChildCount: 1, storedLeadManagerCount: 0 });
+  assert.match(bad, /Dhanwel Hybrid Seeds Ltd.*1 BRLM child row.*0 entries/);
+  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildCount: 2, storedLeadManagerCount: 2 }), null);
+  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildCount: 0, storedLeadManagerCount: 0 }), null);
 });

@@ -236,6 +236,20 @@ export function checkNseLeadManagerProvenanceHasValue(row) {
   return `"${entityOf(row)}": field_sources records NSE as the source of lead_managers, but ipos.lead_managers has ${count} entries`;
 }
 
+/**
+ * E-persister-lm-child-not-stored: a BRLM child row (ipo_intermediaries) names a lead manager, so the
+ * IPO's own `ipos.lead_managers` must hold a list too. The filing persister used to build the BRLM rows
+ * from the document's raw list while the column went through sanitizeLeadManagers, leaving an IPO with
+ * BRLM rows and a NULL column (dhanwel-hybrid-seeds-ltd). The two homes of one fact must agree.
+ */
+export function checkBrlmChildRowsHaveColumn(row) {
+  const children = Number(row.brlmChildCount ?? 0);
+  if (!Number.isFinite(children) || children <= 0) return null;
+  const count = Number(row.storedLeadManagerCount ?? 0);
+  if (Number.isFinite(count) && count > 0) return null;
+  return `"${entityOf(row)}": ${children} BRLM child row(s) exist but ipos.lead_managers has ${count} entries`;
+}
+
 /** Count BRLM + all '#'-separated co-BRLMs in a raw BSE payload pair. */
 export function countBsePayloadLeadManagers(brlmField, coField) {
   const count = (field) =>
