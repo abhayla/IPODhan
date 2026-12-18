@@ -2247,14 +2247,16 @@ async function checkM() {
   // E-persister-lm-child-not-stored / LMC-1959-W1: BRLM child rows and the ipos column are two homes of one
   // fact; the check compares the two SETS of names (not only "column empty").
   const brlmChildren = await q(`
-    SELECT i.company_name, array_agg(c.name ORDER BY c.name) AS child_names, i.lead_managers
+    SELECT i.company_name, array_agg(c.name ORDER BY c.name) AS child_names, i.lead_managers,
+           EXISTS (SELECT 1 FROM field_protection_metadata p
+                    WHERE p.ipo_id = i.id AND p.table_name = 'ipo_intermediaries' AND p.field_name = '*' AND p.is_protected = true) AS admin_owned
       FROM ipo_intermediaries c
       JOIN ipos i ON i.id = c.ipo_id AND i.hidden_at IS NULL
      WHERE c.role::text = 'BRLM'
      GROUP BY i.id, i.company_name, i.lead_managers
   `);
   const brlmChildOffenders = brlmChildren
-    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildNames: r.child_names, leadManagers: r.lead_managers }))
+    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildNames: r.child_names, leadManagers: r.lead_managers, intermediariesAdminOwned: r.admin_owned }))
     .filter(Boolean);
   for (const v of brlmChildOffenders) notify('m_brlm_children_have_column', 'P2', v, 'BRLM child rows and ipos.lead_managers name different lead managers', v);
   record('m_brlm_children_have_column', `every IPO with BRLM child rows has the same set of lead managers in ipos.lead_managers (${brlmChildren.length} IPO(s) with BRLM child rows)`,
