@@ -25,6 +25,7 @@ import {
   type BSEDetailRow,
 } from '../src/scrapers/bse-api-scraper.js';
 import { normalizeCompanyNameForMatching, upsertIPO } from '../src/services/data-persister.js';
+import { withWebRead } from '../src/services/write-source-claims.js';
 import { IPORepository, getRedisClient, resolveIpoRow } from '@ipodhan/shared';
 import { generateSlug } from '../src/utils/validators.js';
 
@@ -197,7 +198,7 @@ export async function main() {
         isin: payload.isin,
         symbol: payload.symbol,
       });
-      await upsertIPO(ipoRepository, payload, 'BSE', preResolvedIPO);
+      await withWebRead(BSE_API_BASE, () => upsertIPO(ipoRepository, payload, 'BSE', preResolvedIPO));
       ok++;
       logger.info({ ipoNo: m.ipoNo, company: m.bse.companyName, fills: m.fills }, 'enriched');
     } catch (e) {

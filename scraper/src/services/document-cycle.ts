@@ -2064,7 +2064,12 @@ export async function runDocumentCycle(
             ipoRepository,
             ipo.id,
             { companyWebsite: result.learnedCompanyWebsite },
-            { companyWebsite: ipo.companyWebsite }
+            { companyWebsite: ipo.companyWebsite },
+            {
+              source: 'DRHP',
+              winnerSource: coverWinnerSource(result.learnedCompanyWebsiteDocType),
+              evidence: result.learnedCompanyWebsiteEvidence ? { companyWebsite: result.learnedCompanyWebsiteEvidence } : {},
+            }
           );
         } catch (error) {
           logger.warn(
@@ -3330,4 +3335,10 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
     );
   }
   return summary;
+}
+
+/** The winner-engine source for the document whose cover printed the website; other document types keep the filing door's DRHP. */
+function coverWinnerSource(docType: string | undefined): string | undefined {
+  if (docType === 'PRICE_BAND_AD') return 'ADVERT';
+  return docType === 'DRHP' || docType === 'RHP' || docType === 'PROSPECTUS' ? docType : undefined;
 }

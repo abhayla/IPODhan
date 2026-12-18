@@ -14,7 +14,7 @@ const MAX_QUOTE = 400;
 // Written through their own writer, so not in the one-to-one clearable list.
 const EXTRA_FIELDS: Record<string, string> = { companyWebsite: 'company_website' };
 
-function windows(text: string): string[] {
+export function quoteWindows(text: string): string[] {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -43,7 +43,7 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
     if (!field || value === null || value === undefined) continue;
     const pages = [...new Set([...(field.pages ?? []), ...(field.page === null || field.page === undefined ? [] : [field.page])])];
     for (const idx of pages) {
-      const quote = windows(texts.get(idx) ?? '').find((w) => quoteContainsValue(value, w, column));
+      const quote = quoteWindows(texts.get(idx) ?? '').find((w) => quoteContainsValue(value, w, column));
       if (quote) {
         // The extractor counts pages from zero; the stored page is the one a reader turns to (document-page-text.ts).
         out[column] = { quote: quote.slice(0, MAX_QUOTE), page: idx + 1 };
@@ -52,6 +52,16 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
     }
   }
   return out;
+}
+
+/** The cover line that prints the issuer's website, as the quote and page 1 (the cover) for the write gate. */
+export function coverWebsiteEvidence(coverText: string, site: string): FieldEvidence | undefined {
+  try {
+    const quote = quoteWindows(coverText).find((w) => quoteContainsValue(site, w, 'companyWebsite'));
+    return quote ? { quote: quote.slice(0, MAX_QUOTE), page: 1 } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Evidence is log-only context for the gate; a failure to build it must never fail a document write. */

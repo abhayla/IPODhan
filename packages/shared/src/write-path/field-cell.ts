@@ -39,6 +39,14 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// A website is stored as https://host; a cover prints it as host or www.host, with or without its scheme.
+// Only the host is compared, exactly: never inside an email address or a longer host.
+function quoteContainsHost(host: string, quote: string): boolean {
+  const bare = escapeRegExp(host.toLowerCase().replace(/^www\./, ''));
+  const found = new RegExp(`(?<![a-z0-9.@-])(?:www\\.)?${bare}(?![a-z0-9-]|\\.[a-z0-9])`, 'i');
+  return found.test(quote);
+}
+
 // D36 rules 3 and 6: the quote must contain the whole value, not a cut-off piece of it
 // ("178" or "5" are not in "1,785"; "100" is not in "1,000"). Dates are stored as ISO and
 // printed in many forms, so the quote must print the same calendar day in any accepted form.
@@ -47,7 +55,12 @@ export function quoteContainsValue(value: unknown, quote: string, field?: string
   if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
   if (typeof value === 'boolean') return quoteSupportsBoolean(field, value, quote);
   if (typeof value !== 'number' && typeof value !== 'string') return false;
-  const needle = normalise(String(value));
+  if (typeof value === 'string') {
+    const host = /^https?:\/\/([a-z0-9][a-z0-9.-]*)\/?$/i.exec(value.trim())?.[1];
+    if (host) return quoteContainsHost(host, quote);
+  }
+  const text = String(value);
+  const needle = normalise(text);
   if (!needle) return false;
   const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
   return whole.test(normalise(quote));

@@ -32,6 +32,7 @@ import { sanitizeRegistrar } from '../utils/validators.js';
 import { lotEconomicsViolation } from '../utils/data-validation.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
 import { requireSkipSlugs } from './unsafe-link-slugs.js';
+import { webClaim } from './write-source-claims.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -323,7 +324,7 @@ async function applyRow(deps: RegistrarFillDeps, row: RegistrarFillRow, planned:
     if (registrar !== null) { patch.registrar = registrar; if (registrarId) patch.registrarId = registrarId; }
     if (lot !== null) patch.lotSize = lot;
     if (faceValue !== null) patch.faceValue = faceValue;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller } });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller }, claim: webClaim('CHITTORGARH', cur.verifierUrl, readAt) });
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
     const stamp = async (fieldName: string, incoming: string, od: string, previous: string | null = null, method = 'CHITTORGARH_DETAIL_PAGE') => {
       // app-clock-ok: readAt is a lineage note, not an ordering timestamp

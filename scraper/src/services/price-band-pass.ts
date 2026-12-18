@@ -28,6 +28,7 @@ import {
 } from './price-band-chittorgarh-catch-up.js';
 import { readExchangeBand, type ExchangeBand } from './exchange-band-reader.js';
 import { BASE_SOURCE_CONFIDENCE } from '../config/source-confidence.js';
+import { webClaim, exchangeSiteUrl } from './write-source-claims.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -121,6 +122,13 @@ export function inputOf(row: PriceBandPassRow, listPrice: number | null, duplica
   };
 }
 
+/** D48: the exchange that owns every written field, else the Chittorgarh page the band was read from. */
+export function priceBandClaim(writes: ReadonlyArray<{ writeSource?: 'NSE' | 'BSE' }>, pageUrl: string | null, readAt: string) {
+  const owners = new Set(writes.map((w) => w.writeSource ?? null));
+  const owner = owners.size === 1 ? [...owners][0] : null;
+  return owner ? webClaim(owner, exchangeSiteUrl(owner), readAt) : webClaim('CHITTORGARH', pageUrl, readAt);
+}
+
 async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned: PriceDecision[], listPrice: number | null, page: PageBand, pageId: string, readAt: string, reads?: ExchangeReads): Promise<boolean> {
   const changed = await deps.db.transaction(async (tx) => {
     if (!rowsOf(await tx.execute(sql`SELECT id FROM ipos WHERE id = ${row.id} FOR UPDATE`))[0]) return false;
@@ -132,7 +140,7 @@ async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned:
     if (!again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference) || writes.length === 0) return false;
     const patch: Record<string, number> = {};
     for (const w of writes) patch[w.field] = w.reference as number;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller } });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller }, claim: priceBandClaim(writes, cur.verifierUrl, readAt) });
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
     for (const w of writes) {
       const before = num(cur[w.field]);
