@@ -128,8 +128,11 @@ describe('Category 3.2: Duplicate Prevention Under Load', () => {
     expect(finalIPOs.length).toBeGreaterThan(0);
     expect(finalIPOs.length).toBeLessThanOrEqual(5); // Allow race window, but prevent massive duplication
 
-    // At least some deduplication should occur
-    expect(deduplicated).toBeGreaterThan(0);
+    // Whether an attempt dedupes or loses the unique-slug insert depends on
+    // timing, so assert the invariant (some attempt was stopped, none lost):
+    expect(created).toBeGreaterThan(0);
+    expect(deduplicated + rejected.length).toBeGreaterThan(0);
+    expect(created + deduplicated + rejected.length).toBe(20);
 
     // Verify the IPO is complete
     expect(finalIPOs[0].companyName).toBe(newCompanyName);
