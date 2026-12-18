@@ -1,4 +1,7 @@
-# Scope: global
+---
+description: IST is the project timezone for every human-facing time; storage stays UTC.
+paths: ["web/**", "scraper/**", "packages/shared/**", "scripts/**", "docs/design/probes/**", ".github/workflows/**"]
+---
 
 # IST is the project's timezone. Every time a human reads is IST.
 

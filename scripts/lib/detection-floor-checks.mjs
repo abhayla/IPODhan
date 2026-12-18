@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { istDayIso } from './ist-day.mjs';
 import { pickListingSentenceDocument } from '../../scraper/config/listing-sentence-precedence.mjs';
 import { inferSegmentFromLotValue, SME_INFERENCE_MIN_LOT_VALUE } from './substance-checks.mjs';
+import { fieldNameToColumn } from './column-camel-case.mjs';
 // Pure predicates for the T-335 "detection floor" — the round-7 fresh-review
 // coverage floor promoted into FAIL-level nightly-audit checks (see
 // docs/reviews/round-7-detection-rca.md and evidence/2026-08-26-T-322/DETECTION-RCA.md).
@@ -601,7 +602,7 @@ export function checkListedButNotOnExchange(row) {
 // scraper/src/services/tool-admin-stamp-selection.ts decideToolStamp; scraper/tests/unit/services/tool-admin-stamp-selection.test.ts
 // runs both on the same cases. Reads 0 once the repair has run and stays 0 because the live path no longer stamps them.
 const TOOL_STAMP_WINDOW_MS = 10 * 60 * 1000;
-const toolStampField = (n) => String(n).replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`).replace(/^_/, '').toLowerCase();
+const toolStampField = (n) => fieldNameToColumn(String(n)).replace(/^_/, '').toLowerCase();
 export function checkToolAdminStamp(row) {
   if (!row || row.source !== 'ADMIN') return null;
   const f = toolStampField(row.fieldName);

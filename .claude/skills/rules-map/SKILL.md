@@ -1,0 +1,33 @@
+---
+name: rules-map
+description: Checklist of where every former always-loaded rule lives after the 18 Dec 2026 context cut (skill, path-scoped rule or global digest). Use when a rule file you remember is missing or you need to find a rule's full text.
+---
+
+# Rules map (18 Dec 2026, PROC row, M-PROC)
+
+Before: CLAUDE.md plus 16 rule files without frontmatter were loaded at every session start (about 115.8 KB). After: CLAUDE.md plus 5 short global rules. Old path -> new home; the full text of each moved rule is unchanged except a frontmatter header.
+
+| Old rule (`.claude/rules/`) | New home | Load |
+|---|---|---|
+| claude-behavior.md | skills/claude-behavior/SKILL.md; digest in core-behavior.md | on demand |
+| decision-authority.md | skills/decision-authority/SKILL.md; digest in core-behavior.md | on demand |
+| supervisor-verification.md | skills/supervisor-verification/SKILL.md; digest in core-behavior.md | on demand |
+| engineering-roles.md | skills/engineering-roles/SKILL.md; digest in core-behavior.md | on demand |
+| git-collaboration.md | skills/git-collaboration/SKILL.md; digest in git-and-pr-gates.md | on demand |
+| defect-fix-contract.md | skills/defect-fix-contract/SKILL.md; digest in data-fix-discipline.md | on demand |
+| signal-ownership.md | skills/signal-ownership/SKILL.md; digest in data-fix-discipline.md | on demand |
+| spec-verified-recommendations.md | skills/spec-verified-recommendations/SKILL.md; digest in data-fix-discipline.md | on demand |
+| prompt-auto-enhance-rule.md | skills/prompt-enhance-pipeline/SKILL.md (banner mandate no longer loaded every turn) | on demand |
+| independent-review.md | stays (tests and CI scripts read it); now has `paths:` | review files |
+| staging-is-the-release-gate.md | stays (CLAUDE.md and docs cite it); now has `paths:` | deploy files |
+| owner-status-artifact.md | stays; frontmatter fixed (the old `# Scope: paths` header was not YAML, so it loaded always) | board files |
+| recurrence-detection-gate.md | stays; same frontmatter fix | scraper write paths |
+| ist-timezone.md | stays; now has `paths:`; digest in data-fix-discipline.md | web, scraper, shared, scripts |
+| security-baseline.md | stays; now has `paths:`; never-items in safety-never-items.md | code and workflow paths |
+| root-cause-first.md | stays global, unchanged | always |
+| (new) core-behavior, git-and-pr-gates, data-fix-discipline, safety-never-items | global digests | always |
+| (new) release-and-review-gates skill | entry point to the four release/review rules | on demand |
+
+The other 82 rule files already carried `paths:` frontmatter and are unchanged.
+
+Not moved into a skill: independent-review.md (its tier list is compared with `scripts/ci/review-tiers.mjs` by `scripts/ci/tests/require-review-lines.test.mjs`, so moving it needs a script change). Comment-only mentions of the old paths remain in scripts and `.claude/hooks/session-governance-status.sh`.

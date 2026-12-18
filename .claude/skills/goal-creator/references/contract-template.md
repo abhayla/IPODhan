@@ -55,7 +55,7 @@ Paste the §0.1/§0.2/§0.3 blocks and the verification pointer block from
 
 ## Commit + push policy
 - **Granularity:** <one commit per stage | per logical change>
-- **Message format:** Conventional Commits (`core/.claude/rules/git-collaboration.md`)
+- **Message format:** Conventional Commits (`core/.claude/skills/git-collaboration/SKILL.md`)
 - **Branch / push target:** <feature-branch> → <main? PR?> (per the project's git authority)
 - **Do NOT stage:** <unrelated untracked items the working tree may carry>
 

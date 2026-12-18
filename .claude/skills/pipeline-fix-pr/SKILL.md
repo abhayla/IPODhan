@@ -25,7 +25,7 @@ N commits on the working branch; honors team's PR-required workflow.
 **Request:** $ARGUMENTS — `<diffs-glob-or-list> [--base <branch>] [--no-push]`
 
 > Spec reference: `docs/specs/test-pipeline-three-lane-spec.md` v1.6 §5 REQ-C003
-> Project convention: `core/.claude/rules/git-collaboration.md` § "Review Before Merge"
+> Project convention: `core/.claude/skills/git-collaboration/SKILL.md` § "Review Before Merge"
 
 ---
 
