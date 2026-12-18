@@ -8,7 +8,8 @@
  * POST   {action: preview|save, fieldKey, decision: ADMIN_WINS|SOURCE_ORDER, value | sourceOrder, reason, ipoIds}
  *         (a typed value is filed as an ADMIN source row, D13; the override row holds only the decision)
  * DELETE ?ipoId&field               remove one override
- * Authentication: withAdminAuth. Nothing here changes ipos / ipo_details.
+ * Authentication: withAdminAuth; POST and DELETE need a signed-in admin session (the machine token gets 403, D31).
+ * Nothing here changes ipos / ipo_details.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth } from '@/lib/middleware/admin-auth';
@@ -17,6 +18,8 @@ import { ORDERABLE_SOURCES, OVERRIDE_GROUP_MAX, OVERRIDE_REASON_MIN_CHARS } from
 import { editableFieldKeys, buildPreview, ipoFieldView, listOverrides, removeOverride, saveOverrides, searchIpos } from '@/lib/admin/field-overrides';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const sessionOnly = (admin: { authMethod?: string }) =>
+  admin.authMethod === 'session' ? null : NextResponse.json({ success: false, error: 'overrides can only be changed by a signed-in admin' }, { status: 403 });
 const bad = (message: string) => NextResponse.json({ success: false, error: message }, { status: 400 });
 
 export const GET = withAdminAuth(async (request: NextRequest) => {
@@ -42,6 +45,8 @@ export const GET = withAdminAuth(async (request: NextRequest) => {
 
 export const POST = withAdminAuth(async (request: NextRequest, admin) => {
   try {
+    const refused = sessionOnly(admin);
+    if (refused) return refused;
     const b = (await request.json()) as { action?: string; fieldKey?: string; decision?: string; value?: unknown; sourceOrder?: unknown; reason?: string; ipoIds?: unknown };
     if (b.action !== 'preview' && b.action !== 'save') return bad('action must be preview or save');
     if (typeof b.fieldKey !== 'string' || typeof b.reason !== 'string') return bad('fieldKey and reason are required');
@@ -67,8 +72,10 @@ export const POST = withAdminAuth(async (request: NextRequest, admin) => {
   }
 });
 
-export const DELETE = withAdminAuth(async (request: NextRequest) => {
+export const DELETE = withAdminAuth(async (request: NextRequest, admin) => {
   try {
+    const refused = sessionOnly(admin);
+    if (refused) return refused;
     const p = request.nextUrl.searchParams;
     const ipoId = p.get('ipoId') ?? '';
     const field = p.get('field') ?? '';
