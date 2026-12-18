@@ -2,6 +2,7 @@
 paths:
   - "web/app/**"
   - "web/components/**"
+  - "web/lib/services/**"
   - "scraper/src/**"
 ---
 # Scope: path (paths above)
