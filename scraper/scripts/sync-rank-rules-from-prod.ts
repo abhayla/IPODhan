@@ -11,6 +11,7 @@
  * Last line is RANK_SYNC_VERDICT=<SAME|DIFFERENT|REPAIRED|UNMEASURED ...>. Exit: 0 SAME or REPAIRED, 3 DIFFERENT
  * (report mode), 1 UNMEASURED (prod unusable, wrong database, read or write failed).
  */
+// repair-tool-exempt: 2026-12-18 writes only write_path_rank_rules on a pool that must report current_database() = ipodhan_staging; prod pool is read-only; openRepairDb has one pool
 import { Pool } from 'pg';
 import { pathToFileURL } from 'node:url';
 import type { RankRuleRow } from '@ipodhan/shared/write-path';
