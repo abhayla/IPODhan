@@ -1718,6 +1718,8 @@ export async function writeDelistingState(params: {
     set.status = 'DELISTED';
     set.delistedAt = params.delistAt;
   }
+  // Out of scope for the claim (W1): a reset (no reads left) only clears the counter columns; it states no
+  // value from an exchange, so it carries none. A strike or the DELISTED status names the read it came from.
   // The strikes and the DELISTED status come from the latest exchange read the count holds; it names its exchange and instant.
   const last = params.next.reads[params.next.reads.length - 1];
   const claim = last ? webClaim(last.exchange, exchangeSiteUrl(last.exchange), last.at) : undefined;

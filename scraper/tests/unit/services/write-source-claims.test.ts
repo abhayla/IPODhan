@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateWrite } from '@ipodhan/shared/write-path';
+import { evaluateWrite, quoteContainsValue } from '@ipodhan/shared/write-path';
 import { webClaim, exchangeSiteUrl, withWebRead, CHITTORGARH_REPORT_82_URL } from '../../../src/services/write-source-claims.js';
 import { coverWebsiteEvidence } from '../../../src/services/filing-field-evidence.js';
 
@@ -75,5 +75,26 @@ describe('the live writers pass their claim to the repository', () => {
     expect(priceBandClaim([{ writeSource: 'NSE' }, { writeSource: 'NSE' }], page, 't').source).toBe('NSE');
     expect(priceBandClaim([{ writeSource: 'NSE' }, { writeSource: 'BSE' }], page, 't')).toEqual({ source: 'CHITTORGARH', provenance: { sourceUrl: page, fetchedAt: 't' } });
     expect(priceBandClaim([{}], page, 't').source).toBe('CHITTORGARH');
+  });
+
+  it('a rating from any source other than the computing door still needs a claim', () => {
+    expect(evaluateWrite({ door: 'x', source: 'update()', fields: { rating: 4 } }).wouldRefuse).toBe(true);
+  });
+});
+
+describe('quote matching stays exact for everything but a website host', () => {
+  const cell = (value: unknown, quote: string) => quoteContainsValue(value, quote, 'f');
+  it('a website matches its host with or without scheme and www', () => {
+    expect(cell('https://example.com', 'Website: www.example.com')).toBe(true);
+    expect(cell('https://example.com', 'visit https://example.com/ today')).toBe(true);
+  });
+  it('a website never matches inside an email or a longer host', () => {
+    expect(cell('https://example.com', 'write to ir@example.com')).toBe(false);
+    expect(cell('https://example.com', 'www.example.com.au')).toBe(false);
+    expect(cell('https://example.com', 'mail.example.com')).toBe(false);
+  });
+  it('other strings are not scheme-loosened', () => {
+    expect(cell('https://example.com/path', 'example.com/path')).toBe(false);
+    expect(cell('abc/', 'abc')).toBe(false);
   });
 });

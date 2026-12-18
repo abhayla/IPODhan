@@ -779,6 +779,8 @@ export interface IpoRunResult {
   learnedCompanyWebsite?: string;
   /** D36: the cover line and page that print `learnedCompanyWebsite`, when the cover text carries it. */
   learnedCompanyWebsiteEvidence?: FieldEvidence;
+  /** The document type whose cover printed `learnedCompanyWebsite`. */
+  learnedCompanyWebsiteDocType?: DocumentType;
 }
 
 // ---------------------------------------------------------------------------
@@ -960,6 +962,7 @@ export class DocumentDiscoveryRunner {
   /** Issuer website learned from a filing cover, so rung 4 costs no extra fetch. */
   private readonly companyUrlByIpo = new Map<string, string>();
   private readonly companyUrlEvidenceByIpo = new Map<string, FieldEvidence>();
+  private readonly companyUrlDocTypeByIpo = new Map<string, DocumentType>();
   /**
    * Item 22 (Tier A round 1, MAJOR 2): document types a zip member supplied for
    * an IPO during its current `runIpo`, with the row that holds them. The
@@ -1519,6 +1522,7 @@ export class DocumentDiscoveryRunner {
         this.companyUrlByIpo.set(ipo.id, site);
         const evidence = coverWebsiteEvidence(cover.text ?? '', site);
         if (evidence) this.companyUrlEvidenceByIpo.set(ipo.id, evidence);
+        this.companyUrlDocTypeByIpo.set(ipo.id, docType);
       }
     }
 
@@ -2995,6 +2999,8 @@ export class DocumentDiscoveryRunner {
       result.learnedCompanyWebsite = learned;
       const evidence = this.companyUrlEvidenceByIpo.get(ipo.id);
       if (evidence) result.learnedCompanyWebsiteEvidence = evidence;
+      const coverType = this.companyUrlDocTypeByIpo.get(ipo.id);
+      if (coverType) result.learnedCompanyWebsiteDocType = coverType;
     }
 
     result.networkCalls = this.deps.counter.count(ipo.id) - callsBefore;

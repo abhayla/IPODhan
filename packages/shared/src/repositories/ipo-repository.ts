@@ -401,6 +401,8 @@ export interface WriteClaim {
   source?: string;
   evidence?: Record<string, FieldEvidence | undefined>;
   provenance?: FetchProvenance;
+  /** The real document type behind a filing door's coarse `source` (DRHP for every filing document). */
+  winnerSource?: string;
 }
 
 /**
@@ -412,7 +414,7 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
   const evidence: Record<string, FieldEvidence | undefined> = { ...(claim?.evidence ?? {}) };
   // app-clock-ok: gate-only fetch time of a hint, never stored or ordered against a database time
   if (typeof patch.verifierUrl === 'string') evidence.verifierUrl = { sourceUrl: patch.verifierUrl, fetchedAt: new Date() };
-  return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance };
+  return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance, winnerSource: claim?.winnerSource };
 }
 
 export class IPORepository extends BaseRepository implements IIPORepository {
@@ -1816,7 +1818,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
     }
     // D50: a door in `enforce` refuses here, before the transaction, so the stored row is untouched.
-    const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
+    const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerSource: doorOption?.claim?.winnerSource, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
     if (gate.refused) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];

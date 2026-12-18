@@ -56,8 +56,12 @@ export interface GateVerdict {
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
+const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt']);
+
 // The rating is computed from stored columns (rating-service), so it is nobody's claim; its inputs carry the sources.
-const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt', 'rating', 'ratingRationale']);
+// Only the computing door is exempt: any other source writing a rating still needs its own claim.
+const RATING_SOURCE = 'updateRating';
+const RATING_FIELDS: ReadonlySet<string> = new Set(['rating', 'ratingRationale']);
 
 function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell {
   if (value === null) return { status: 'NOT_FOUND' };
@@ -80,6 +84,7 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   const provenance = candidate.provenance ?? currentFetchProvenance();
   for (const [field, value] of Object.entries(candidate.fields)) {
     if (value === undefined || BOOKKEEPING_FIELDS.has(field)) continue;
+    if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
     const evidence = candidate.evidence?.[field];
