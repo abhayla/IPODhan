@@ -1,0 +1,14 @@
+{
+  "id": "d_cin_refusals",
+  "findingClass": "A document refused because its cover printed a CIN that is not the IPO's stored ipos.cin (attempt outcome identity_cin_mismatch on document_fetch_state.last_attempt). Since E1680b the verifier rung settles it as a miss (no BLOCKED_ALL, no P2 page), so this listing is where the refusal stays visible; a wrong stored CIN or a third-party CIN on the cover refuses a real document the same way.",
+  "round7Findings": [],
+  "failThreshold": "any document_fetch_state row whose last_attempt holds an attempt with outcome starting identity_cin_mismatch (; reported per refusal with the IPO slug, stored CIN, document type, source, printed CIN and URL, never as a bare count. P2: a listing is a reading task.",
+  "severity": "P2",
+  "unverifiableWhen": "document_fetch_state does not exist on the database",
+  "note": "SQL and the per-row line live in scripts/lib/cin-refusals.mjs; tests in scripts/tests/cin-refusals.test.mjs (imported by scripts/tests/audit-detection-floor.test.mjs). Only the last run's attempts per IPO and document type are kept. Consumer: floor-delta (NEW/GONE by slug:docType:source). Baseline: none measured yet (first staging nightly after merge).",
+  "owner": "E1680b",
+  "section": "checks",
+  "spec_ref": [
+    "§2.3"
+  ]
+}

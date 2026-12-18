@@ -2670,6 +2670,7 @@ test('(upcoming_source_drift) mutation guard: inverting the diff>tolerance check
 import './zip-member-rows.test.mjs';
 import './document-of-another-ipo.test.mjs';
 import './cover-name-refusals.test.mjs';
+import './cin-refusals.test.mjs';
 import './pull-write-noop-checks.test.mjs';
 import './hidden-ipo-child-writes.test.mjs';
 import './create-provenance-checks.test.mjs';

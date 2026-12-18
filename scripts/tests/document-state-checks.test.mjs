@@ -453,7 +453,7 @@ test('67h answeredRungsIn requires an explicit answered label — an unknown lab
     'COMPANY:skipped:no_company_url -> VERIFIER:skipped:no_verifier_url';
   assert.deepEqual(answeredRungsIn(chainWithUnknownVerdict), []);
   // But every currently-real answered label from the runner IS recognised.
-  for (const verdict of ['found', 'not_listed', 'no_link', 'found_via_corrected_link', 'no_new_link']) {
+  for (const verdict of ['found', 'not_listed', 'no_link', 'found_via_corrected_link', 'no_new_link', 'refused:identity_cin_mismatch']) {
     const chain = `rungs[DRHP]: SEBI:${verdict}`;
     assert.equal(answeredRungsIn(chain).length, 1, `${verdict} must count as answered`);
   }

@@ -68,7 +68,7 @@ afterEach(async () => {
   await fsp.rm(storeDir, { recursive: true, force: true });
 });
 
-function makeRunner(cover: string) {
+function makeRunner(cover: string, extraLink = false) {
   const responses: Record<string, HttpResponse> = {
     IPO_HomePageDetail: res(200, 'text/html', '{"Table":[]}'),
     GetMkt_ISSUE_BBS_IPO: res(200, 'application/json', JSON.stringify({ IPONO_0: [{ IPO_NO: '7916' }] })),
@@ -78,8 +78,10 @@ function makeRunner(cover: string) {
     chittorgarh: res(
       200,
       'text/html',
-      '<a href="https://listing.bseindia.com/Download/Prospectus_Linked.pdf">Prospectus</a>'
+      '<a href="https://listing.bseindia.com/Download/Prospectus_Linked.pdf">Prospectus</a>' +
+        (extraLink ? '<a href="https://listing.bseindia.com/Download/Prospectus_Dead.pdf">Prospectus</a>' : '')
     ),
+    ...(extraLink ? { 'Prospectus_Dead.pdf': res(500, 'text/html', 'x') } : {}),
     'Prospectus_Linked.pdf': res(200, 'application/pdf', bigPdf),
   };
   const fetcher: HttpFetcher = async (url) => {
@@ -136,5 +138,12 @@ describe('E1680b verifier link refused on CIN', () => {
 
     expect(chain(result.attempts as never)).toContain('VERIFIER:refused:identity_cin_mismatch');
     expect(store.all().find((r) => r.docType === 'PROSPECTUS')!.state).not.toBe('BLOCKED_ALL');
+  }, 60_000);
+
+  it('a CIN-refused link next to a link that fails to download is still a failed rung (outage stays an outage)', async () => {
+    const { runner } = makeRunner(DOVE_COVER, true);
+    const result = await runner.runIpo({ ...BASE_IPO, cin: ADISOFT_CIN }, dueOnlyProspectus as never);
+
+    expect(chain(result.attempts as never)).toContain('VERIFIER:failed:corrected_link_failed');
   }, 60_000);
 });
