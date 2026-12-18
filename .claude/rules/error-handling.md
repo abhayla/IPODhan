@@ -2,6 +2,9 @@
 paths:
   - "web/lib/**"
   - "web/app/api/**"
+  - "web/middleware.ts"
+  - "web/instrumentation*.ts"
+  - "web/sentry.*.config.ts"
   - "scraper/src/**"
   - "packages/shared/src/**"
 ---

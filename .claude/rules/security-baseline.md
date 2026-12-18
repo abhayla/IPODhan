@@ -4,6 +4,7 @@ paths:
   - "web/lib/**"
   - "web/app/api/**"
   - "web/middleware.ts"
+  - "web/instrumentation*.ts"
   - "web/next.config.mjs"
   - "web/sentry.*.config.ts"
   - "scraper/src/**"

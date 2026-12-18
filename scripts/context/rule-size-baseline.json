@@ -10,7 +10,7 @@
  "design-principles.md": 5780,
  "design-ssot.md": 4209,
  "drizzle-migration-gated-ddl.md": 7770,
- "error-handling.md": 7152,
+ "error-handling.md": 7235,
  "independent-review.md": 15079,
  "independent-test-verification.md": 4234,
  "ist-timezone-mechanics.md": 5352,
@@ -24,7 +24,7 @@
  "pm2-scheduled-one-shot-scraper.md": 4272,
  "production-deployment.md": 4861,
  "redis-best-effort-fail-open.md": 4412,
- "security-baseline.md": 6224,
+ "security-baseline.md": 6254,
  "spec-adherence.md": 5830,
  "staging-deploy-cadence.md": 4823,
  "staging-is-the-release-gate.md": 9162
