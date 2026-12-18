@@ -211,4 +211,19 @@ describe('DataTable sticky first column on phones', () => {
     expect(firstCell?.className).toContain('max-w-[112px]');
     expect(firstCell?.className).not.toContain('max-w-[144px]');
   });
+
+  it('gives the sticky cell an opaque background on every row so scrolled cells cannot show through', () => {
+    const cols: ColumnDef<Row>[] = [
+      { key: 'name', header: 'Name', sortable: true },
+      { key: 'date', header: 'Price', sortable: true },
+    ];
+    const data = [1, 2, 3].map((n) => ({ id: String(n), name: `N${n}`, date: 'x' }));
+    const { container } = render(<DataTable data={data} columns={cols} />);
+    const sticky = container.querySelectorAll('tbody td.sticky');
+    expect(sticky).toHaveLength(3);
+    sticky.forEach((td) => {
+      expect(td.className).not.toContain('bg-inherit');
+      expect(td.className).toMatch(/bg-white|bg-\[#FAFBFC\]/);
+    });
+  });
 });
