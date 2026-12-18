@@ -15,6 +15,7 @@ import { NextRequest } from 'next/server';
 const ADMIN = { adminId: 'admin-42', adminName: 'Ravi', isAuthenticated: true };
 vi.mock('@/lib/middleware/admin-auth', () => ({
   withAdminAuth: (handler: any) => (request: any, ...args: any[]) => handler(request, ADMIN, ...args),
+  withAdminSessionAuth: (handler: any) => (request: any, ...args: any[]) => handler(request, ADMIN, ...args),
   getAdminIdentity: () => 'Anonymous',
 }));
 vi.mock('@/lib/auth/admin-auth', () => ({ requireAdminAuth: vi.fn(async () => null) }));

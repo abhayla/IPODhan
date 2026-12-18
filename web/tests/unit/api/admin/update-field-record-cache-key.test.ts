@@ -98,6 +98,8 @@ describe('admin cache-key parity', () => {
     vi.doMock('@/lib/middleware/admin-auth', () => ({
       withAdminAuth: (handler: any) => (request: any, ...args: any[]) =>
         handler(request, { adminId: 'admin-1', adminName: 'Admin', isAuthenticated: true }, ...args),
+      withAdminSessionAuth: (handler: any) => (request: any, ...args: any[]) =>
+        handler(request, { adminId: 'admin-1', adminName: 'Admin', isAuthenticated: true }, ...args),
     }));
     const save = vi.fn();
     vi.doMock('@/lib/admin/admin-field-save', async (orig) => ({ ...(await orig<object>()), saveAdminFieldValue: save }));

@@ -5,7 +5,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth, getAdminIdentity } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, getAdminIdentity, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { ipos } from '@ipodhan/shared/db/schema';
@@ -74,7 +74,7 @@ export const GET = withAdminAuth(async (request: NextRequest, adminContext, { pa
  * PATCH /api/admin/protection/ipo/[ipoId]
  * Update IPO lock status
  */
-export const PATCH = withAdminAuth(async (request: NextRequest, adminContext, { params }: RouteParams) => {
+export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminContext, { params }: RouteParams) => {
   let ipoId: string = '';
   let scraperLocked: boolean = false;
 

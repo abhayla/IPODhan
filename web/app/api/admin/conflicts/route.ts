@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ConflictResolutionService } from '@/lib/services/conflict-resolution';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminAuth, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { adminWriteResponse } from '@/lib/admin/admin-field-save';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { adminQueueCacheKeys } from '@/lib/cache/cache-keys';
@@ -87,7 +87,7 @@ export const GET = withAdminAuth(async (request: NextRequest, _adminContext) => 
  *   expectedVersion: string   // the conflict's `version` from GET; missing -> 400 stale editor
  * }
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body = await request.json();
 

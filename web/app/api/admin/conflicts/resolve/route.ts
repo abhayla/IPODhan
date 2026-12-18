@@ -6,7 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withAdminAuth } from '@/lib/middleware/admin-auth';
+import { withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { STALE_EDITOR_REASON } from '@ipodhan/shared/services/admin-field-write';
 import { saveAdminFieldValue, adminWriteResponse, unprotectGoneResponse, UNPROTECT_GONE_MESSAGE } from '@/lib/admin/admin-field-save';
@@ -42,7 +42,7 @@ interface ResolveConflictResponse {
  * POST /api/admin/conflicts/resolve
  * Resolve field protection conflicts
  */
-export const POST = withAdminAuth(async (request: NextRequest, adminContext) => {
+export const POST = withAdminSessionAuth(async (request: NextRequest, adminContext) => {
   try {
     const body: ResolveConflictRequest = await request.json();
 

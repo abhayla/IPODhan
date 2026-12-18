@@ -14,7 +14,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { invalidateIPOCaches } from '@/lib/cache/ipo-cache-invalidation';
 import { revalidateForSlugs } from '@/lib/services/page-revalidation-service';
 import { logger } from '@/lib/logger';
-import { withAdminAuth, type AdminAuthContext } from '@/lib/middleware/admin-auth';
+import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { hideIpo, unhideIpo, HIDE_REASON_MAX_LENGTH } from '@/lib/services/ipo-visibility-service';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +26,7 @@ const BodySchema = z.discriminatedUnion('action', [
 
 const STATUS_FOR: Record<string, number> = { NOT_FOUND: 404, ALREADY_HIDDEN: 409, NOT_HIDDEN: 409, REASON_REQUIRED: 400 };
 
-export const POST = withAdminAuth(
+export const POST = withAdminSessionAuth(
   async (request: NextRequest, admin: AdminAuthContext, { params }: { params: Promise<{ id: string }> }) => {
     const { id } = await params;
     if (!UUID_RE.test(id)) return NextResponse.json({ error: 'Bad Request', message: 'Invalid id' }, { status: 400 });
