@@ -1,7 +1,7 @@
 ---
 paths:
   - "docs/**"
-  - "web/app/**"
+  - "web/app/**/*.tsx"
   - "web/components/**"
 ---
 # Scope: path (paths above)

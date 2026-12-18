@@ -7,6 +7,7 @@ description: >
 paths:
   - "web/lib/**"
   - "web/app/api/**"
+  - "web/app/**/page.tsx"
   - "packages/shared/src/**"
 version: "1.0.0"
 synthesized: true

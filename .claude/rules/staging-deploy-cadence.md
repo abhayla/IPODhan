@@ -1,6 +1,7 @@
 ---
 paths:
-  - ".github/workflows/**"
+  - ".github/workflows/deploy-linux.yml"
+  - ".github/workflows/release-preflight.yml"
   - "scripts/deploy*"
   - "scripts/ops/**"
 ---
