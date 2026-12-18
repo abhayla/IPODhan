@@ -1,6 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { shadowGate, winnerCompareFromRow } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -1380,7 +1380,7 @@ export { normalizeCompanyNameForMatching };
 /** Minimal repository surface `writeOpeningDayIpoFields` needs. */
 export interface OpeningDayWriteRepo {
   /** `IPORepository.updateReportingHolds`: the write, plus the fields an admin hold dropped (§9.2 item 19). */
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:merge' }) => Promise<{ dropped: string[] }>;
   create: (values: any, opts: { sourceKeys: any[] | null; boundBy: string }) => Promise<{ id: string }>;
 }
 
@@ -1436,7 +1436,7 @@ export async function writeOpeningDayIpoFields(params: {
     if (Object.keys(set).length === 0) return { outcome: 'unchanged', ipoId: existing.id, written: {}, fieldSources: [] };
     // OD-131 + §9.2 item 19: a field an admin hold dropped was NOT written, so it is not in
     // `written` and gets no provenance row — the ADMIN row stays that field's source.
-    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set);
+    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set, { door: 'ipo-repository.update:merge' });
     ipoId = existing.id;
     written = Object.fromEntries(Object.entries(set).filter(([k]) => !dropped.includes(k)));
     if (Object.keys(written).length === 0) return { outcome: 'unchanged', ipoId, written: {}, fieldSources: [] };
@@ -1473,7 +1473,7 @@ export async function writeOpeningDayIpoFields(params: {
 
 /** Minimal repository surface the post-listing price writes need (item 7 S5). */
 export interface PostListingPriceWriteRepo {
-  update: (ipoId: string, data: Record<string, unknown>) => Promise<unknown>;
+  update: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:status' }) => Promise<unknown>;
 }
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
@@ -1541,14 +1541,14 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean; door?: 'ipo-repository.update:merge' }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
   inTx?: UpsertIpoOptions['inIposWriteTx']
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true })).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true, door: 'ipo-repository.update:merge' })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');
@@ -1710,7 +1710,7 @@ export async function writeDelistingState(params: {
     set.status = 'DELISTED';
     set.delistedAt = params.delistAt;
   }
-  await params.ipoRepository.update(params.ipoId, set);
+  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:status' });
   return Object.keys(set);
 }
 
@@ -1753,9 +1753,10 @@ export async function upsertIPO(
   /** #1233 round 2: see `UpsertIpoOptions`. Omitted = unchanged behaviour. */
   options?: UpsertIpoOptions
 ): Promise<string> {
-  // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
-  shadowGate({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
+  // W7 (D24): shadow count; D50: refuses the whole upsert (no row read or written) once the main-merge door is in enforce.
+  const mergeGate = gateWrite({ door: 'data-persister.upsertIPO', source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields,
     winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
+  if (mergeGate.refused) throw new WriteGateRefusedError('data-persister.upsertIPO', source, mergeGate.issues);
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));
