@@ -742,6 +742,13 @@
     "reason": "Integration test builds its own pool for the test database; every integration run is behind the global prod/staging refusal (scraper/vitest.integration.setup.ts -> assertSafeIntegrationTargets). Move to scraper/tests/test-utils/db.ts when the file is next touched (#1142 follow-up)."
   },
   {
+    "file": "web/tests/integration/served-gain-sort.integration.test.ts",
+    "variable": "new",
+    "text": "new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: '-c timezone=UTC' })",
+    "kind": "construction",
+    "reason": "Integration test builds its own pool for the test database; web integration runs are behind the integration setup safety refusal. Move to a shared test util when the file is next touched (#1142 follow-up)."
+  },
+  {
     "file": "scraper/tests/integration/postponed-relaunch-1298.integration.test.ts",
     "variable": "new",
     "text": "new Pool({ connectionString: DATABASE_URL, max: 3, options: '-c timezone=UTC' })",
