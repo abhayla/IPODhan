@@ -1,0 +1,83 @@
+name: Field trace reading (read-only)
+
+# READ-ONLY (row E-persister-lm-child-not-stored). Traces ONE field of ONE IPO in a UTC window: the column now, its field_sources
+# row (source, witnesses, lineage, previous value), the document receipts filed for it, its data_conflicts, the child rows for
+# lead managers / registrar, and the scraper runs inside the window. One READ ONLY transaction, rolled back. Inputs are checked
+# by scripts/ops/field-trace-reading.mjs (slug, plain field name, UTC window up to 7 days); GMP fields are refused (OD-172).
+# Runs the script from this run's own checkout and borrows `pg` and the env file of the slot's served release. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+      slug:
+        description: 'IPO slug, e.g. dhanwel-hybrid-seeds-ltd'
+        type: string
+        required: true
+      field:
+        description: 'Field name as stored in field_sources, e.g. leadManagers'
+        type: string
+        required: true
+      from_utc:
+        description: 'Window start, UTC, e.g. 2026-12-16T19:00:00Z'
+        type: string
+        required: true
+      to_utc:
+        description: 'Window end, UTC, e.g. 2026-12-16T20:00:00Z'
+        type: string
+        required: true
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reading:
+    name: Field trace (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/ops/field-trace-reading.mjs
+
+      - name: Read the trace (SELECT only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          SLUG: ${{ inputs.slug }}
+          FIELD: ${{ inputs.field }}
+          FROM_UTC: ${{ inputs.from_utc }}
+          TO_UTC: ${{ inputs.to_utc }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -d "$RELEASE/scraper" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE expected_db=$EXPECT_DB"
+          export EXPECT_DB PG_FROM="$RELEASE/scraper/package.json"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
+            node scripts/ops/field-trace-reading.mjs
+            RC=$?
+            echo "FIELD_TRACE_EXIT=$RC"
+            exit "$RC"
+          )
