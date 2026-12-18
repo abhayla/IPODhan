@@ -63,3 +63,24 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
     expect(out).toEqual({ ipoId: 'a', listingPrice: 120 });
   });
 });
+
+describe('headline price picks the newer as-of (W2)', () => {
+  const row = (nseH: number, bseH: number) => ({
+    currentPriceNse: 100, currentPriceBse: 110,
+    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5',
+  });
+
+  it('takes BSE when its quote is newer than NSE', () => {
+    const r = servedCurrentQuotes(row(30, 1), now);
+    expect(r.price).toBe(110);
+    expect(r.asOf).toBe(hoursAgo(1).toISOString());
+  });
+
+  it('takes NSE when its quote is newer', () => {
+    expect(servedCurrentQuotes(row(1, 30), now).price).toBe(100);
+  });
+
+  it('on a tie takes NSE', () => {
+    expect(servedCurrentQuotes(row(2, 2), now).price).toBe(100);
+  });
+});
