@@ -39,7 +39,8 @@ import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
 import { mostRecentFieldPlanSlotBoundary, PULL_PLAN_STUCK_RECLAIM_MAX_ATTEMPTS, isStrandedPendingRow, LIVE_IPO_STATUSES, isConfigGapAtCapRow, isStalledGapRow, FIELD_PLAN_GAP_STALLED_DAYS, classifyStuckReclaimRow } from './lib/field-plan-slot.mjs';
-import { columnToCamelCase } from './lib/column-camel-case.mjs';
+import { columnToCamelCase, DIGIT_AFTER_UNDERSCORE_COLUMNS } from './lib/column-camel-case.mjs';
+const DIGIT_COLUMN_CASE_SQL = Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS).map(([k, v]) => `WHEN '${k}' THEN '${v}'`).join(' ');
 import { evaluatePullNoblank } from './lib/pull-noblank-checks.mjs';
 import { classifyNoopWrites, evaluatePullWrite } from './lib/pull-write-noop-checks.mjs';
 import { CREATE_PROVENANCE_COLUMNS, CREATE_PROVENANCE_LEGACY_CUTOFF_UTC, evaluateLegacyCeiling, buildUnprovenancedColumnsSql, evaluateUnprovenancedColumns } from './lib/create-provenance-checks.mjs';
@@ -1317,7 +1318,7 @@ async function checkR_provenanceWithoutValue() {
             (fs.updated_at >= now() - interval '24 hours') AS fresh
        FROM field_sources fs
        JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
-       CROSS JOIN LATERAL (SELECT lower(regexp_replace(fs.field_name, '([A-Z])', '_' || chr(92) || '1', 'g')) AS col) c
+       CROSS JOIN LATERAL (SELECT CASE fs.field_name ${DIGIT_COLUMN_CASE_SQL} ELSE lower(regexp_replace(fs.field_name, '([A-Z])', '_' || chr(92) || '1', 'g')) END AS col) c
       WHERE fs.table_name = 'ipos'
         AND fs.row_key = ''
         AND to_jsonb(i) ? c.col

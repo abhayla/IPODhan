@@ -26,3 +26,21 @@ test('no detection script keeps the old /_([a-z])/ rule', () => {
     assert.ok(!src.includes('/_([a-z])/g'), `${f} still uses the old rule`);
   }
 });
+
+import { fieldNameToColumn, DIGIT_AFTER_UNDERSCORE_COLUMNS } from '../lib/column-camel-case.mjs';
+
+test('fieldNameToColumn inverts digit columns and matches the shared list', () => {
+  assert.equal(fieldNameToColumn('ronwWeighted3y'), 'ronw_weighted_3y');
+  assert.equal(fieldNameToColumn('issueSize'), 'issue_size');
+  assert.equal(fieldNameToColumn('rank1Source'), 'rank1_source');
+  const src = readFileSync(new URL('../../scraper/src/config/field-name-case.ts', import.meta.url), 'utf8');
+  for (const [k, v] of Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS)) assert.ok(src.includes(`${k}: '${v}'`), k);
+  for (const [k, v] of Object.entries(DIGIT_AFTER_UNDERSCORE_COLUMNS)) assert.equal(columnToCamelCase(v), k);
+});
+
+test('no detection script keeps the old camel-to-snake regex without the digit list', () => {
+  for (const f of ['lib/pull-noblank-checks.mjs', 'lib/doc-yield-checks.mjs', 'lib/provenance-clear-classes.mjs', 'lib/detection-floor-checks.mjs', 'ops/walk-proof.mjs', 'ops/field-trace-reading.mjs', 'ops/provenance-clear-reading.mjs', 'lib/repair-invariants/provenance-parent-not-null.mjs']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.ok(!src.includes('replace(/[A-Z]/g, (m) =>'), `${f} still has its own snake_case rule`);
+  }
+});

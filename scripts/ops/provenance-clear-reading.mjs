@@ -4,9 +4,10 @@
 // Env: DATABASE_URL, EXPECT_DB, PG_FROM (a package.json inside the served release, used to find `pg`).
 import { createRequire } from 'node:module';
 import { classifyRow, tally, witnessValues, CLASSES } from '../lib/provenance-clear-classes.mjs';
+import { fieldNameToColumn } from '../lib/column-camel-case.mjs';
 
 const CHILD_ROLES = { leadManagers: ['BRLM'], registrar: ['REGISTRAR'], registrarId: ['REGISTRAR'] };
-const snake = (s) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+const snake = fieldNameToColumn;
 const ist = (d) => `${d.toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' })} IST`;
 const cut = (v, n) => (v == null ? v : String(v).length > n ? `${String(v).slice(0, n)}...` : String(v));
 

@@ -41,7 +41,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { columnToCamelCase } from '../lib/column-camel-case.mjs';
+import { columnToCamelCase, fieldNameToColumn } from '../lib/column-camel-case.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -255,7 +255,7 @@ async function main() {
             : `select * from ${sanitizeIdent(row.table_name)} where ipo_id = $1 and row_key = $2 limit 1`,
           row.table_name === 'ipos' ? [ipo.id] : [ipo.id, row.row_key]
         ).catch((e) => ({ rows: [{ value: `<read failed: ${e.message}>` }] }));
-        const value = row.table_name === 'ipos' ? valRows[0]?.value : valRows[0]?.[camelField.toLowerCase()];
+        const value = row.table_name === 'ipos' ? valRows[0]?.value : valRows[0]?.[fieldNameToColumn(row.field_name)] ?? valRows[0]?.[camelField.toLowerCase()];
 
         let matchLabel = 'PROVENANCE-ONLY (no independent source prints this field)';
         let category = 'provenance-only';
@@ -333,7 +333,7 @@ async function main() {
 }
 
 function camelToSnake(s) {
-  return s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+  return fieldNameToColumn(s);
 }
 
 /** Identifiers used in interpolated SQL here come only from a fixed, code-known allowlist path

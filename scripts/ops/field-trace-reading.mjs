@@ -2,12 +2,13 @@
 // Reads field_sources, document_field_receipts, data_conflicts, ipo_intermediaries and the ipos row; one READ ONLY transaction,
 // rolled back. Nothing here writes. GMP fields are refused (OD-172). Env: DATABASE_URL, EXPECT_DB, PG_FROM, SLUG, FIELD, FROM_UTC, TO_UTC.
 import { createRequire } from 'node:module';
+import { fieldNameToColumn } from '../lib/column-camel-case.mjs';
 
 const CHILD_ROLES = { leadManagers: ['BRLM'], registrar: ['REGISTRAR'], registrarId: ['REGISTRAR'] };
 const SLUG = /^[a-z0-9-]{1,120}$/;
 const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,60}$/;
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z$/;
-const snake = (s) => s.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+const snake = fieldNameToColumn;
 const cut = (v, n = 300) => (v == null ? v : String(v).length > n ? `${String(v).slice(0, n)}...` : String(v));
 const ist = (d) => (d ? `${new Date(d).toISOString()} (${new Date(d).toLocaleString('sv-SE', { timeZone: 'Asia/Kolkata' })} IST)` : 'null');
 
