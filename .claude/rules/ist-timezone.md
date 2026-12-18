@@ -25,3 +25,4 @@ Short rule (must-do lines). Full text, examples and rationale: skill `ist-timezo
   a value that looks plausible is the failure mode here, so plausibility is not evidence.
 - MUST NOT "fix" a drift on one side only. Writer and reader must agree, and the proof is a
   round-trip with drift 0.
+- MUST NOT let a timezone conversion shift a date on its way to a page.

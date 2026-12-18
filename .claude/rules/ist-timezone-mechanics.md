@@ -13,7 +13,7 @@ version: "1.0.0"
 
 # IST timezone: why, and the mechanics that bite
 
-<!-- Moved verbatim from ist-timezone.md (E-rules-size, 16 Dec 2026) so the always-loaded rule is shorter; this file loads when you open web, scraper, shared or scripts files. The rule, the storage exception and the CRITICAL RULES stay in ist-timezone.md. -->
+<!-- Moved verbatim from ist-timezone.md (E-rules-size, 16 Dec 2026) so the always-loaded rule is shorter; this file loads when you open web, scraper, shared or scripts files. The CRITICAL RULES stay in ist-timezone.md; the rule and the storage exception are in skill `ist-timezone-reference`. -->
 
 ## Why this rule exists
 

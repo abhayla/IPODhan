@@ -85,7 +85,7 @@ IPODhan/
 
 ## Architecture patterns and troubleshooting
 
-The six critical patterns (schema single source of truth, repository pattern, service layer, cache keys, slugs, scraper multi-source priority), the API route pattern and the common-troubleshooting table live in `.claude/rules/architecture-patterns.md`; they load when you open files under `web/`, `packages/shared/` or `scraper/`. The four Critical Rules above always apply. Two traps worth knowing without opening it: `web/lib/db/schema.ts` is a STALE legacy copy (edit `packages/shared/src/db/schema.ts`), and every `pg.Pool` needs `options: '-c timezone=UTC'` plus `configureUtcTimestampParsing()`.
+The six critical patterns (schema single source of truth, repository pattern, service layer, cache keys, slugs, scraper multi-source priority), the API route pattern and the common-troubleshooting table live in skill `architecture-patterns-reference` (must-dos stay in `.claude/rules/architecture-patterns.md`); the rule loads when you open files under `web/`, `packages/shared/` or `scraper/`. The four Critical Rules above always apply. Two traps worth knowing without opening it: `web/lib/db/schema.ts` is a STALE legacy copy (edit `packages/shared/src/db/schema.ts`), and every `pg.Pool` needs `options: '-c timezone=UTC'` plus `configureUtcTimestampParsing()`.
 
 ---
 

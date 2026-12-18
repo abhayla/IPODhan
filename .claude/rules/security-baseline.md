@@ -32,4 +32,5 @@ Short rule (must-do lines). Full text, examples and rationale: skill `security-b
 - MUST NOT catch-and-ignore security exceptions — let them propagate to logging and alerting
 - MUST run dependency vulnerability scans on every PR, not just on release
 - MUST rotate any secret that appears in git history, even after force-push
+- MUST NOT log full request/response bodies for auth, OTP, token, or profile endpoints; log field names or shapes, never raw values
 - MUST route logging through one structured logger with field-level redaction; MUST NOT interpolate secrets into a log message string (redaction covers fields, not the formatted message)
