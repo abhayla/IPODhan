@@ -34,7 +34,7 @@ Not moved into a skill: independent-review.md (its tier list is compared with `s
 
 ## Follow-up: path scoping (18 Dec 2026, E-proc-rules-cut-fu2)
 
-Only the 5 global rules (core-behavior, git-and-pr-gates, data-fix-discipline, safety-never-items, root-cause-first) have no `paths:`; every other rule is path-scoped. This follow-up narrowed 13 globs so a first file read loads fewer rules. Measured with the glob matcher (bytes of rule files loaded on a first read): `web/app/page.tsx` 111,102 -> 81,056; `scraper/src/index.ts` 94,143 -> 68,367.
+Only the 5 global rules (core-behavior, git-and-pr-gates, data-fix-discipline, safety-never-items, root-cause-first) have no `paths:`; every other rule is path-scoped. This follow-up narrowed 13 globs so a first file read loads fewer rules. Measured with the glob matcher (bytes of rule files loaded on a first read): `web/app/page.tsx` 114,351 -> 84,305; `scraper/src/index.ts` 119,242 -> 88,765.
 
 | Rule | Now loads on |
 |---|---|
