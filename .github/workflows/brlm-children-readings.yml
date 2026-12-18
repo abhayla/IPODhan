@@ -1,0 +1,71 @@
+name: BRLM child rows vs column readings (read-only)
+
+# READ-ONLY. Counts visible IPOs whose BRLM child rows (ipo_intermediaries, role BRLM) name a different set of lead
+# managers than ipos.lead_managers (check m_brlm_children_have_column, tracker row E-LMC-1959-W2). Needed because the
+# check ships on main before the served release has it, so audit:prod cannot show the number yet. Names are compared
+# by lower-cased letters and digits only (an approximation of rowKeyForName, so the count is an UPPER BOUND: Ltd vs Limited spellings count as mismatches). Nothing is written.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reading:
+    name: BRLM children vs column (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Read mismatches (read-only)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          cd "$RELEASE" || exit 1
+          (
+            set +e
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            unset DATABASE_HOST DATABASE_PORT DATABASE_NAME DATABASE_USER DATABASE_PASSWORD
+            [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set"; exit 1; }
+            case "$DATABASE_URL" in
+              */"$EXPECT_DB"|*/"$EXPECT_DB"\?*) ;;
+              *) echo "REFUSED: DATABASE_URL does not name database $EXPECT_DB"; exit 1 ;;
+            esac
+            node --input-type=module -e '
+              import pg from "pg";
+              const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, options: "-c timezone=UTC -c default_transaction_read_only=on" });
+              const rows = (await pool.query(`
+                SELECT i.slug, i.status::text AS status, i.lead_managers, array_agg(c.name ORDER BY c.name) AS child_names
+                  FROM ipo_intermediaries c JOIN ipos i ON i.id = c.ipo_id AND i.hidden_at IS NULL
+                 WHERE c.role::text = $$BRLM$$ GROUP BY i.id, i.slug, i.status, i.lead_managers`)).rows;
+              const key = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+              const set = (a) => [...new Set((Array.isArray(a) ? a : []).filter((x) => typeof x === "string").map(key))].sort().join("|");
+              const bad = rows.filter((r) => set(r.child_names) !== set(r.lead_managers) || (Array.isArray(r.lead_managers) ? r.lead_managers.length : 0) === 0 && r.child_names.length > 0);
+              console.log(`BRLM_READ slot=${process.env.DATABASE_URL.split("/").pop().split("?")[0]} ipos_with_brlm_children=${rows.length} mismatched_upper_bound=${bad.length}`);
+              for (const r of bad.slice(0, 60)) console.log(`MISMATCH ${r.slug} [${r.status}] column=${JSON.stringify(r.lead_managers)} children=${JSON.stringify(r.child_names)}`);
+              await pool.end();
+            '
+          )
+          exit $?
