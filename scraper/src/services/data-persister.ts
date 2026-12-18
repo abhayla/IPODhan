@@ -34,6 +34,7 @@ import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim } from '@ipodhan/shared/repositories';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { webClaim, exchangeSiteUrl } from './write-source-claims.js';
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { createConsolidationService, createTradingCalendar, type FieldExtractionFailuresRecorder } from './consolidation-factory.js';
 import type { TradingCalendar } from './trading-calendar.js';
@@ -1475,12 +1476,12 @@ export async function writeOpeningDayIpoFields(params: {
 
 /** Minimal repository surface the post-listing price writes need (item 7 S5). */
 export interface PostListingPriceWriteRepo {
-  update: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:status' }) => Promise<unknown>;
+  update: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:status'; claim?: WriteClaim }) => Promise<unknown>;
 }
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
 export interface PostListingPriceHoldRepo extends PostListingPriceWriteRepo {
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
 }
 
 /**
@@ -1618,7 +1619,9 @@ export async function writePostListingPrice(params: {
   }
   const set: Record<string, unknown> = samePrice ? { currentPriceUpdatedAt: asOf } : { currentPrice: rounded, currentPriceUpdatedAt: asOf };
   // OD-131 + §9.2 item 19: an admin-held price column was not written; it gets no NSE/BSE provenance row.
-  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set);
+  // D48: the price is the exchange's own answer; the gate wants its page and the instant it was read.
+  // app-clock-ok: gate-only read time of the quote, never stored or ordered against a database time
+  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { claim: webClaim(source, exchangeSiteUrl(source), new Date()) });
   const writtenFields = Object.keys(set).filter((f) => !dropped.includes(f));
   if (writtenFields.length === 0) return { outcome: 'unchanged', written: [], fieldSources: [] };
   const tracked: string[] = [];
@@ -1691,7 +1694,8 @@ export async function writePostListingState(params: {
   const set: Record<string, unknown> = {};
   if (patch.nseSeries !== undefined) set.priceNseSeries = patch.nseSeries;
   if (Object.keys(set).length === 0) return [];
-  await params.ipoRepository.update(params.ipoId, set);
+  // app-clock-ok: gate-only read time of the NSE quote that named the series, never stored
+  await params.ipoRepository.update(params.ipoId, set, { claim: webClaim('NSE', exchangeSiteUrl('NSE'), new Date()) });
   return Object.keys(set);
 }
 
@@ -1715,7 +1719,10 @@ export async function writeDelistingState(params: {
     set.status = 'DELISTED';
     set.delistedAt = params.delistAt;
   }
-  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:status' });
+  // The strikes and the DELISTED status come from the latest exchange read the count holds; it names its exchange and instant.
+  const last = params.next.reads[params.next.reads.length - 1];
+  const claim = last ? webClaim(last.exchange, exchangeSiteUrl(last.exchange), last.at) : undefined;
+  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:status', ...(claim ? { claim } : {}) });
   return Object.keys(set);
 }
 

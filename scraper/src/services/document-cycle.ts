@@ -2064,7 +2064,8 @@ export async function runDocumentCycle(
             ipoRepository,
             ipo.id,
             { companyWebsite: result.learnedCompanyWebsite },
-            { companyWebsite: ipo.companyWebsite }
+            { companyWebsite: ipo.companyWebsite },
+            { source: 'DRHP', evidence: result.learnedCompanyWebsiteEvidence ? { companyWebsite: result.learnedCompanyWebsiteEvidence } : {} }
           );
         } catch (error) {
           logger.warn(

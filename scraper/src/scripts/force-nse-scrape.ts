@@ -13,6 +13,7 @@ dotenv.config({ path: join(__dirname, '../../.env') });
 import { db, getRedisClient, resolveIpoRow } from '@ipodhan/shared';
 import { IPORepository } from '@ipodhan/shared';
 import { upsertIPO, normalizeCompanyNameForMatching } from '../services/data-persister.js';
+import { withWebRead } from '../services/write-source-claims.js';
 import { generateSlug, type ScrapedIPO } from '../utils/validators.js';
 import { parseNSEDate } from '../scrapers/nse-api-client.js';
 
@@ -109,7 +110,7 @@ async function scrapeNSEDirect() {
           slug: generateSlug(ipo.companyName),
           symbol: ipo.symbol,
         });
-        const ipoId = await upsertIPO(ipoRepository, ipo, 'NSE', preResolvedIPO);
+        const ipoId = await withWebRead(BASE_URL, () => upsertIPO(ipoRepository, ipo, 'NSE', preResolvedIPO));
         console.log(`✅ ${ipo.companyName}`);
         successCount++;
       } catch (error) {

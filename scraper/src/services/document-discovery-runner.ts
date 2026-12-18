@@ -53,6 +53,8 @@ import {
   type VerifySuccess,
 } from './document-download-verifier.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { coverWebsiteEvidence } from './filing-field-evidence.js';
+import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir } from './document-store.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
 import { extractCoverText as extractCoverTextFromPdf } from './pdf-cover-text.js';
@@ -775,6 +777,8 @@ export interface IpoRunResult {
    * rung 4 reachable on the NEXT document this IPO needs.
    */
   learnedCompanyWebsite?: string;
+  /** D36: the cover line and page that print `learnedCompanyWebsite`, when the cover text carries it. */
+  learnedCompanyWebsiteEvidence?: FieldEvidence;
 }
 
 // ---------------------------------------------------------------------------
@@ -955,6 +959,7 @@ export class DocumentDiscoveryRunner {
   private readonly boardAttempts: FetchAttempt[] = [];
   /** Issuer website learned from a filing cover, so rung 4 costs no extra fetch. */
   private readonly companyUrlByIpo = new Map<string, string>();
+  private readonly companyUrlEvidenceByIpo = new Map<string, FieldEvidence>();
   /**
    * Item 22 (Tier A round 1, MAJOR 2): document types a zip member supplied for
    * an IPO during its current `runIpo`, with the row that holds them. The
@@ -1510,7 +1515,11 @@ export class DocumentDiscoveryRunner {
     const hasTextLayer = cover.usable === true;
     if (!this.companyUrlByIpo.has(ipo.id) && cover.usable) {
       const site = extractWebsiteFromCoverText(cover.text ?? '');
-      if (site) this.companyUrlByIpo.set(ipo.id, site);
+      if (site) {
+        this.companyUrlByIpo.set(ipo.id, site);
+        const evidence = coverWebsiteEvidence(cover.text ?? '', site);
+        if (evidence) this.companyUrlEvidenceByIpo.set(ipo.id, evidence);
+      }
     }
 
     // W-29: the zip member's OWN classification wins over the fetch kind.
@@ -2982,7 +2991,11 @@ export class DocumentDiscoveryRunner {
     this.zipSuppliedByIpo.delete(ipo.id);
 
     const learned = this.companyUrlByIpo.get(ipo.id);
-    if (learned && !ipo.companyWebsite) result.learnedCompanyWebsite = learned;
+    if (learned && !ipo.companyWebsite) {
+      result.learnedCompanyWebsite = learned;
+      const evidence = this.companyUrlEvidenceByIpo.get(ipo.id);
+      if (evidence) result.learnedCompanyWebsiteEvidence = evidence;
+    }
 
     result.networkCalls = this.deps.counter.count(ipo.id) - callsBefore;
     return result;

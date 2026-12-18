@@ -27,6 +27,7 @@ import {
 
 import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
 import { requireSkipSlugs } from './unsafe-link-slugs.js';
+import { webClaim, CHITTORGARH_REPORT_82_URL } from './write-source-claims.js';
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
@@ -184,9 +185,8 @@ export async function applyRowDates(
     const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch, {
       honourProtection: { source: deps.caller },
       door: 'ipo-repository.update:status',
-      // D48: these dates come from the Chittorgarh page this row links to; the caller's name is no source.
-      // app-clock-ok: gate-only fetch time of the reference read, never stored or ordered against a database time
-      claim: { source: 'CHITTORGARH', provenance: { sourceUrl: row.verifierUrl, fetchedAt: new Date() } },
+      // D48: the dates come from Chittorgarh report 82, read at `readAt`; neither the row's page link nor the write time is the source.
+      claim: webClaim('CHITTORGARH', CHITTORGARH_REPORT_82_URL, readAt),
     });
     // An admin hold placed since the plan: nothing of this row is written (the transaction is undone).
     if (dropped.length > 0) throw new HeldSincePlan(row.slug);

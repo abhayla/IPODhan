@@ -56,7 +56,8 @@ export interface GateVerdict {
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
-const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt']);
+// The rating is computed from stored columns (rating-service), so it is nobody's claim; its inputs carry the sources.
+const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt', 'rating', 'ratingRationale']);
 
 function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell {
   if (value === null) return { status: 'NOT_FOUND' };

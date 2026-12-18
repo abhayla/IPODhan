@@ -47,7 +47,9 @@ export function quoteContainsValue(value: unknown, quote: string, field?: string
   if (typeof value === 'string' && ISO_DATE.test(value)) return quoteContainsDate(value, quote);
   if (typeof value === 'boolean') return quoteSupportsBoolean(field, value, quote);
   if (typeof value !== 'number' && typeof value !== 'string') return false;
-  const needle = normalise(String(value));
+  // A website is stored as https://host; a cover prints it as www.host or with its own scheme, so the scheme is not part of what must be quoted.
+  const text = typeof value === 'string' ? value.replace(/^https?:\/\//i, '').replace(/\/$/, '') : String(value);
+  const needle = normalise(text);
   if (!needle) return false;
   const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
   return whole.test(normalise(quote));
