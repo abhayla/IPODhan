@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { evaluateWrite, shadowGate, getShadowCounters, resetShadowCounters, flushShadowCounters, getShadowGateErrorCount, type CandidateWrite } from './write-gate';
 import { logger } from '../logger';
+import { withFetchProvenance } from './fetch-provenance';
 
 vi.mock('../logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -16,7 +17,7 @@ const good: CandidateWrite = {
   door: 'test-door',
   source: 'NSE',
   fields: { lotSize: 100 },
-  evidence: { lotSize: { quote: 'Lot size: 100 shares', pageLink: 'https://www.nseindia.com/x' } },
+  evidence: { lotSize: { quote: 'Lot size: 100 shares', pageLink: 'https://www.nseindia.com/x', sourceUrl: 'https://www.nseindia.com/x', fetchedAt: '2026-12-18T10:00:00Z' } },
 };
 
 describe('evaluateWrite', () => {
@@ -25,7 +26,7 @@ describe('evaluateWrite', () => {
   });
 
   it('would refuse a value with no quote and no location, per field', () => {
-    const v = evaluateWrite({ door: 'd', source: 'NSE', fields: { lotSize: 100, issuePrice: 55 } });
+    const v = evaluateWrite({ door: 'd', source: 'RHP', fields: { lotSize: 100, issuePrice: 55 } });
     expect(v.wouldRefuse).toBe(true);
     expect(v.issues.map((i) => [i.field, i.code])).toEqual([
       ['lotSize', 'STATED_QUOTE_MISSING'],
@@ -49,6 +50,47 @@ describe('evaluateWrite', () => {
   });
 });
 
+describe('D48: web/API sources carry URL + fetch time, not quote + page', () => {
+  const prov = { sourceUrl: 'https://www.nseindia.com/api/x', fetchedAt: new Date('2026-12-18T10:00:00Z') };
+  const web = (over: Partial<CandidateWrite> = {}): CandidateWrite => ({ door: 'd', source: 'NSE', fields: { lotSize: 100 }, ...over });
+
+  it('passes an NSE value that has URL + fetch time and no quote', () => {
+    expect(evaluateWrite(web({ provenance: prov }))).toEqual({ wouldRefuse: false, issues: [] });
+  });
+  it('passes when the URL and time come from the surrounding scope', () => {
+    expect(withFetchProvenance(prov, () => evaluateWrite(web({ source: 'CHITTORGARH' })))).toEqual({ wouldRefuse: false, issues: [] });
+  });
+  it('refuses a web value with no URL, and one with no fetch time', () => {
+    expect(evaluateWrite(web()).issues.map((i) => i.code)).toEqual(['WEB_URL_MISSING']);
+    expect(evaluateWrite(web({ provenance: { sourceUrl: prov.sourceUrl } })).issues.map((i) => i.code)).toEqual(['WEB_FETCH_TIME_MISSING']);
+    expect(evaluateWrite(web({ provenance: { sourceUrl: 'not a url', fetchedAt: prov.fetchedAt } })).issues.map((i) => i.code)).toEqual(['WEB_URL_MISSING']);
+    expect(evaluateWrite(web({ provenance: { sourceUrl: prov.sourceUrl, fetchedAt: 'garbage' } })).issues.map((i) => i.code)).toEqual(['WEB_FETCH_TIME_MISSING']);
+  });
+  it('a per-field URL and time override the write-level ones', () => {
+    const v = evaluateWrite(web({ evidence: { lotSize: { sourceUrl: 'https://www.bseindia.com/p', fetchedAt: '2026-12-18T10:00:00Z' } } }));
+    expect(v.wouldRefuse).toBe(false);
+  });
+  it('still refuses a document source (RHP) without quote and page, URL + time do not help', () => {
+    const v = evaluateWrite({ door: 'd', source: 'RHP', fields: { lotSize: 100 }, provenance: prov });
+    expect(v.issues.map((i) => i.code)).toEqual(['STATED_QUOTE_MISSING']);
+  });
+  it('still holds ADMIN to the existing rule (no free pass from URL + time)', () => {
+    const v = evaluateWrite({ door: 'd', source: 'ADMIN', fields: { lotSize: 100 }, provenance: prov });
+    expect(v.issues.map((i) => i.code)).toEqual(['STATED_QUOTE_MISSING']);
+  });
+  it('a web quote is optional, but a quote that lacks the value is still refused', () => {
+    const e = (quote: string) => evaluateWrite(web({ provenance: prov, evidence: { lotSize: { quote } } })).issues.map((i) => i.code);
+    expect(e('Lot size: 100 shares')).toEqual([]);
+    expect(e('Lot size: 1,600 shares')).toEqual(['VALUE_NOT_IN_QUOTE']);
+  });
+  it('an empty list is no value, even with URL + time', () => {
+    expect(evaluateWrite(web({ provenance: prov, fields: { leadManagers: [] } })).issues.map((i) => i.code)).toEqual(['STATED_VALUE_MISSING']);
+  });
+  it('a null (not found) web value needs no provenance', () => {
+    expect(evaluateWrite(web({ fields: { lotSize: null } })).wouldRefuse).toBe(false);
+  });
+});
+
 describe('shadowGate is log only', () => {
   beforeEach(() => resetShadowCounters());
 
@@ -66,12 +108,12 @@ describe('shadowGate is log only', () => {
   });
 
   it('counts writes and would-refuse per door and source, by code', () => {
-    shadowGate({ door: 'a', source: 'NSE', fields: { lotSize: 100 } });
-    shadowGate({ door: 'a', source: 'NSE', fields: { lotSize: 100, issuePrice: 5 } });
+    shadowGate({ door: 'a', source: 'RHP', fields: { lotSize: 100 } });
+    shadowGate({ door: 'a', source: 'RHP', fields: { lotSize: 100, issuePrice: 5 } });
     shadowGate({ ...good, door: 'a', source: 'BSE' });
     shadowGate({ door: 'b', source: undefined, fields: {} });
     const c = getShadowCounters();
-    expect(c['a|NSE']).toEqual({ writes: 2, wouldRefuse: 2, byCode: { STATED_QUOTE_MISSING: 3 } });
+    expect(c['a|RHP']).toEqual({ writes: 2, wouldRefuse: 2, byCode: { STATED_QUOTE_MISSING: 3 } });
     expect(c['a|BSE']).toEqual({ writes: 1, wouldRefuse: 0, byCode: {} });
     expect(c['b|(none)']).toEqual({ writes: 1, wouldRefuse: 1, byCode: { GATE_SOURCE_MISSING: 1 } });
   });

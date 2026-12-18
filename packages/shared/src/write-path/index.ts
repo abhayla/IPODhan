@@ -7,6 +7,7 @@ export * from './source-row';
 export * from './admin-claim';
 export * from './identity';
 export * from './overrides';
+export * from './fetch-provenance';
 export * from './write-gate';
 export * from './rank-rules';
 export * from './legacy-rows';

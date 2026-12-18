@@ -60,6 +60,8 @@ import { isHealthyEmptyRead } from '../services/healthy-empty-read.js';
 import { count, inArray } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
+import { withFetchProvenance } from '@ipodhan/shared/write-path';
+import { defaultSourceUrl } from './source-urls.js';
 
 /**
  * Result interface for scraper execution
@@ -194,6 +196,11 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
   // Scraper name (e.g., 'NSE', 'BSE', 'MONEYCONTROL')
   protected abstract getScraperName(): ScraperSource;
 
+  /** D48: the URL this source's values are fetched from; web/API writes carry it with the fetch time. A scraper with a more exact endpoint overrides it. */
+  protected getSourceUrl(): string {
+    return defaultSourceUrl(this.getScraperName());
+  }
+
   // Scraper-specific data fetching logic
   protected abstract scrapeData(): Promise<ScrapedData<TIPO, TSubscription>>;
 
@@ -257,6 +264,8 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
 
       // Step 1: Scrape data (subclass-specific)
       const scrapedData = await this.scrapeData();
+      // D48: every web/API value written below was fetched by the call above, at this time, from this URL.
+      const fetchProvenance = { sourceUrl: this.getSourceUrl(), fetchedAt: new Date() }; // app-clock-ok: the time the fetch returned, a provenance note for the log-only gate, never ordered against a database time
 
       logger.info({
         totalIPOs: scrapedData.ipos.length,
@@ -280,11 +289,11 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       for (const scrapedIPO of scrapedData.ipos) {
         try {
           // OD-85: one record = one source-key lineage scope (field_sources.data_lineage.sourceKeyIds).
-          const processResult = await withSourceKeyLineage(() => this.processIPO(
+          const processResult = await withFetchProvenance(fetchProvenance, () => withSourceKeyLineage(() => this.processIPO(
             scrapedIPO,
             scrapedData.subscriptions,
             result
-          ));
+          )));
 
           if (processResult.slug) {
             updatedIPOSlugs.push(processResult.slug);

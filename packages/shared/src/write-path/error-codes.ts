@@ -8,6 +8,9 @@ export const WRITE_PATH_ERROR_CODES = [
   'STATED_QUOTE_MISSING',
   'STATED_LOCATION_MISSING',
   'VALUE_NOT_IN_QUOTE',
+  // web/API value (D48): URL + fetch time replace quote + page
+  'WEB_URL_MISSING',
+  'WEB_FETCH_TIME_MISSING',
   'FAILED_CODE_MISSING',
   // source row layer 1 (D35)
   'SOURCE_IPO_UNMATCHED',

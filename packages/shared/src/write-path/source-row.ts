@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, fieldCellShape } from './field-cell';
+import { checkWebCell, isWebApiSource } from './fetch-provenance';
 
 // D35: the allowed source types of a source row.
 export const SOURCE_TYPES = [
@@ -66,7 +67,12 @@ export function checkSourceRow(raw: unknown): SourceRowCheck {
   if (!row.readAt) add('SOURCE_READ_TIME_MISSING', 'read time missing');
   for (const [name, cell] of Object.entries(row.fields)) {
     // D13 / D23: an ADMIN or LEGACY cell is justified by a stated reason, not by a quote from a document.
-    const issue = type === 'ADMIN' || type === 'LEGACY' ? checkAdminCell(name, cell) : checkFieldCell(name, cell);
+    // D48: NSE, BSE and Chittorgarh rows are web/API reads; the row's own link + read time are their provenance.
+    const issue = type === 'ADMIN' || type === 'LEGACY'
+      ? checkAdminCell(name, cell)
+      : isWebApiSource(type) && cell.status === 'STATED'
+        ? checkWebCell(name, cell.value, cell.quote, { sourceUrl: cell.pageLink ?? row.link, fetchedAt: row.readAt })
+        : checkFieldCell(name, cell);
     if (issue) issues.push(issue);
   }
   return issues.length === 0 ? { ok: true, row } : { ok: false, issues };

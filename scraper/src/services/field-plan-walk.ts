@@ -56,6 +56,8 @@ import { outcomeCodeNameOf } from './consolidation-outcome-codes.js';
 import { areEquivalent } from './normalization-engine.js';
 import { getFieldRules } from '../config/field-priority-matrix.js';
 import { mapManifestSourceToScraperSource } from '../config/field-source-codes.js';
+import { withFetchProvenance } from '@ipodhan/shared/write-path';
+import { defaultSourceUrl } from '../base/source-urls.js';
 import { columnToCamelCase } from '../config/field-name-case.js';
 import {
   resolveFieldSourcePolicy,
@@ -281,6 +283,8 @@ export type FieldFetcherAnswer =
        * for the admin ONLY when the write is accepted (a refused write replaced nothing).
        */
       adminListing?: DocAdminListing;
+      /** D48: when the fetcher returned this answer, stamped by the walk; the web/API write gate needs it. */
+      fetchedAt?: string;
       /** A provenance remark recorded as the answer's cause (e.g. OD-167 "RoNW used for ROE"). */
       cause?: string;
     }
@@ -1030,6 +1034,7 @@ export async function askEveryListedRank(
     let answer: FieldFetcherAnswer;
     try {
       answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, context);
+      stampFetchTime(answer);
     } catch (error) {
       answers.push(rankAnswer(rank, source, 'FAILED', { cause: `rank${rank}:${source}:THROWN:${causeOf(error)}` }));
       continue;
@@ -1411,6 +1416,7 @@ async function attemptOneField(
     let answer: FieldFetcherAnswer;
     try {
       answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks });
+      stampFetchTime(answer);
     } catch (error) {
       // TRANSIENT: a throw is a socket, a timeout, a 503 -- this minute's
       // fact, not the field's. Never an abandoned claim either: falling out
@@ -2026,6 +2032,7 @@ async function tryProvisional(
     let answer: FieldFetcherAnswer;
     try {
       answer = await fetcher(ipoId, plan.tableName, plan.rowKey, plan.fieldName, { ranks: policy.ranks });
+      stampFetchTime(answer);
     } catch (error) {
       // TAGGED `:THROWN:` like the main loop's catch (#785 review): a throw here
       // is the same socket/timeout/5xx fact. Untagged, a genuine network failure
@@ -2234,7 +2241,25 @@ function checkConsolidatorAgreed(
  * SUPPLIED against 7 rows on staging whose value the consolidator did not
  * actually accept.
  */
-async function runWrite(
+/** D48: the write runs inside a scope holding the fetcher's URL and the time it answered. */
+function runWrite(
+  ipoId: string,
+  plan: any,
+  source: string,
+  answer: Extract<FieldFetcherAnswer, { outcome: 'SUPPLIED' }>,
+  deps: FieldPlanWalkDeps,
+  planRankWins = false
+): Promise<WriteVerdict> {
+  const provenance = { sourceUrl: defaultSourceUrl(mapManifestSourceToScraperSource(source)), fetchedAt: answer.fetchedAt ?? null };
+  return withFetchProvenance(provenance, () => runWriteInner(ipoId, plan, source, answer, deps, planRankWins));
+}
+
+/** D48: records the time a fetcher answered, so a write made from the answer carries its true fetch time. */
+function stampFetchTime(answer: FieldFetcherAnswer): void {
+  if (answer.outcome === 'SUPPLIED' && !answer.fetchedAt) answer.fetchedAt = new Date().toISOString(); // app-clock-ok: the time the fetcher answered, a provenance note for the log-only gate, never ordered against a database time
+}
+
+async function runWriteInner(
   ipoId: string,
   plan: any,
   source: string,
