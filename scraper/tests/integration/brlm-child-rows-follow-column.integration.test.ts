@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql, eq, and } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared/repositories';
 import { writeAdminListChange, readAdminList } from '@ipodhan/shared/services/admin-list-write';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { recordDiscoveredLeadManagers, type TransactionalIposWriter } from '../../src/services/data-persister';
 
 /**
@@ -19,8 +18,7 @@ const IPO = '00000000-0000-4000-8000-0000000b1c01';
 const SLUG = 'lmc-1959-w2-proof-ipo';
 const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] } as never;
 
-let pool: Pool;
-let db: ReturnType<typeof drizzle<typeof schema>>;
+let db: Awaited<ReturnType<typeof getTestDb>>;
 
 async function brlmRows() {
   return db
@@ -41,12 +39,11 @@ async function seedBrlm(rows: Array<{ name: string; key: string; reg?: string }>
 
 describe.skipIf(!DATABASE_URL)('LMC-1959-W2 BRLM child rows follow ipos.lead_managers', () => {
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
-    db = drizzle(pool, { schema });
+    db = await getTestDb();
   });
   afterAll(async () => {
     if (db) await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
-    await pool?.end();
+    await cleanupTestDb();
   });
   beforeEach(async () => {
     await db.execute(sql`DELETE FROM ipos WHERE id = ${IPO}::uuid`);
