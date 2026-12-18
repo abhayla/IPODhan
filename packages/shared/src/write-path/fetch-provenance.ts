@@ -41,7 +41,7 @@ function validUrl(value: string | null | undefined): boolean {
 
 function validTime(value: Date | string | null | undefined): boolean {
   if (value === null || value === undefined || value === '') return false;
-  return !Number.isNaN(new Date(value).getTime());
+  return !Number.isNaN(value instanceof Date ? value.getTime() : Date.parse(value));
 }
 
 /** D48: the check a STATED web/API value must pass instead of quote + page. */
