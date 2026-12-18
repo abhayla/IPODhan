@@ -1191,9 +1191,24 @@ test('(E1688) checkOutageStampedEarly passes a legitimate third-visit stamp, an 
   assert.equal(checkOutageStampedEarly({ ...base, blockedSinceAt: null }), null);
 });
 
-test('checkBrlmChildRowsHaveColumn: BRLM child rows with an empty column FAIL; a filled column or no rows PASS', () => {
-  const bad = checkBrlmChildRowsHaveColumn({ companyName: 'Dhanwel Hybrid Seeds Ltd', brlmChildCount: 1, storedLeadManagerCount: 0 });
+test('checkBrlmChildRowsHaveColumn: BRLM child rows with an empty column FAIL; matching sets or no rows PASS', () => {
+  const bad = checkBrlmChildRowsHaveColumn({ companyName: 'Dhanwel Hybrid Seeds Ltd', brlmChildNames: ['Alpha Capital Ltd'], leadManagers: null });
   assert.match(bad, /Dhanwel Hybrid Seeds Ltd.*1 BRLM child row.*0 entries/);
-  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildCount: 2, storedLeadManagerCount: 2 }), null);
-  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildCount: 0, storedLeadManagerCount: 0 }), null);
+  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd', 'B Securities Ltd'], leadManagers: ['B Securities Limited', 'A Capital Ltd.'] }), null);
+  assert.equal(checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: [], leadManagers: [] }), null);
+});
+
+test('checkBrlmChildRowsHaveColumn: a non-empty column that DIFFERS from the child set FAILs, naming both sides', () => {
+  const wrongName = checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: ['B Securities Ltd'] });
+  assert.match(wrongName, /only in child rows: A Capital Ltd/);
+  assert.match(wrongName, /only in ipos\.lead_managers: B Securities Ltd/);
+  const missingOne = checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd', 'B Securities Ltd'], leadManagers: ['A Capital Ltd'] });
+  assert.match(missingOne, /only in child rows: B Securities Ltd/);
+  const extraInColumn = checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: ['A Capital Ltd', 'B Securities Ltd'] });
+  assert.match(extraInColumn, /only in ipos\.lead_managers: B Securities Ltd/);
+});
+
+test('checkBrlmChildRowsHaveColumn: column entries that are not strings do not crash and count as differences', () => {
+  const v = checkBrlmChildRowsHaveColumn({ companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: [{ name: 'A Capital Ltd' }] });
+  assert.match(v, /only in child rows: A Capital Ltd/);
 });
