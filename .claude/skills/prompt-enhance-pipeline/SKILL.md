@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: prompt-enhance-pipeline
+description: The per-prompt enhancement pipeline rule (stages 0 to 6, banner, enhanced-prompt block, clarification gate). Use only when the owner asks for prompt enhancement or the /prompt-auto-enhance flow.
+---
 
 # Prompt Auto-Enhance
 

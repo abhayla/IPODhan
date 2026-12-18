@@ -1,4 +1,7 @@
-# Scope: global
+---
+name: spec-verified-recommendations
+description: Rule that every owner question and recommendation is verified against the pull-model spec first (Spec basis line, OD rows, findings). Use before asking the owner anything or recommending a design or data rule.
+---
 
 # Every question and recommendation to the owner is verified against the spec first
 

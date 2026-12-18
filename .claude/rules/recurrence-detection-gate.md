@@ -1,9 +1,7 @@
-# Scope: paths
-paths:
-  - "scraper/src/services/**"
-  - "scraper/src/scrapers/**"
-  - "scraper/src/config/field-priority-matrix.ts"
-  - "scraper/scripts/*.py"
+---
+description: Scraper write-path PRs must change a detection check or declare none.
+paths: ["scraper/src/services/**", "scraper/src/scrapers/**", "scraper/src/config/field-priority-matrix.ts", "scraper/scripts/*.py", "docs/reviews/**", "scripts/lib/substance-checks.mjs"]
+---
 
 # Recurrence loop, part 1: detection-change gate
 
