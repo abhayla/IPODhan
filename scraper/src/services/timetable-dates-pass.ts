@@ -181,7 +181,13 @@ export async function applyRowDates(
 
     const patch: Partial<Record<DateField, string>> = {};
     for (const w of writes) patch[w.field] = w.reference as string;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch, { honourProtection: { source: deps.caller }, door: 'ipo-repository.update:status' });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch, {
+      honourProtection: { source: deps.caller },
+      door: 'ipo-repository.update:status',
+      // D48: these dates come from the Chittorgarh page this row links to; the caller's name is no source.
+      // app-clock-ok: gate-only fetch time of the reference read, never stored or ordered against a database time
+      claim: { source: 'CHITTORGARH', provenance: { sourceUrl: row.verifierUrl, fetchedAt: new Date() } },
+    });
     // An admin hold placed since the plan: nothing of this row is written (the transaction is undone).
     if (dropped.length > 0) throw new HeldSincePlan(row.slug);
     const now = (await loadRows(tx, sql`i.id = ${row.id}`))[0];
