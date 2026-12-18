@@ -187,6 +187,12 @@ function heldReadCurrentSql() {
 export interface FieldPlanFetcherChangeReask {
   since: Date;
   currentVersionFloors: Record<string, string>;
+  /**
+   * A WEBSITE reader's logic change (E-timeline-reread-stage-gate): `table.field` -> the ISO instant its reader's
+   * answer logic changed. A row in EXHAUSTED / CHECK_FAILED / NOT_AVAILABLE_YET last attempted before that instant
+   * is re-asked once (the attempt stamps `last_attempt_at` past it). A field absent here re-opens nothing.
+   */
+  readerChanges?: Record<string, string>;
 }
 
 export const FIELD_PLAN_RECEIPT_REOPEN_STATES = ['PENDING', 'NOT_AVAILABLE_YET', 'CHECK_FAILED'] as const;
@@ -868,6 +874,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
     // #884 review round 2: the CURRENT gap keys per field; a gap row stamped with one of its field's is not due.
     const gapKeysJson = params.gapKeys === undefined ? null : JSON.stringify(params.gapKeys);
     const receiptDocTypesJson = JSON.stringify(params.receiptDocTypes ?? {});
+    const readerChangesJson = params.fetcherChange?.readerChanges ? JSON.stringify(params.fetcherChange.readerChanges) : null;
     // Drizzle's `sql` tagged template SPREADS a plain JS array interpolated
     // into it as a comma-separated parameter list (`$1, $2, ...`), never as
     // a single array-typed bind — `${excludeIds}::uuid[]` therefore compiled
@@ -1075,6 +1082,17 @@ export class IpoFieldPlanRepository extends BaseRepository {
                  AND ${receiptNewerThanLastAttemptSql(receiptDocTypesJson, params.fetcherChange)}${legFilter()}
                ORDER BY last_attempt_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) receipt_newer`,
+        // E-timeline-reread-stage-gate: a change to a field's WEBSITE reader re-asks the rows the old reader settled.
+        // EXHAUSTED is terminal (next_due_at NULL) and no other leg offers it, so a reader fix never reached it.
+        // `readerChanges` names the instant per `table.field`; the attempt stamps last_attempt_at past it, so once.
+        sql`SELECT id, 3 AS pri, last_attempt_at AS ord FROM (
+              SELECT id, last_attempt_at FROM ipo_field_plan
+               WHERE state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET')
+                 AND ${readerChangesJson}::jsonb IS NOT NULL
+                 AND last_attempt_at IS NOT NULL
+                 AND last_attempt_at < ((${readerChangesJson}::jsonb) ->> (table_name || '.' || field_name))::timestamp${legFilter()}
+               ORDER BY last_attempt_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+            ) reader_changed`,
         // verify_due_leg REMOVED in S2 — verify_state/verify_due_at no longer exist on
         // ipo_field_plan (see the method doc comment above).
       ];

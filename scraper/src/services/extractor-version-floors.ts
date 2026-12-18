@@ -139,7 +139,25 @@ export interface DocFetcherChangeReask {
   since: Date;
   /** Upper-case document type -> the oldest extractor version whose record counts as current. A type absent here re-asks nothing (fail closed). */
   currentVersionFloors: Record<string, string>;
+  /** `table.field` -> ISO instant the field's website reader last changed (see FIELD_READER_LOGIC_SINCE). */
+  readerChanges?: Record<string, string>;
 }
+
+/**
+ * E-timeline-reread-stage-gate (ARCH-3): when the answer logic of a field's WEBSITE reader last changed,
+ * `table.field` (the plan row's snake_case key) -> ISO UTC instant. A plan row for the field in EXHAUSTED,
+ * CHECK_FAILED or NOT_AVAILABLE_YET, last attempted before the instant, is re-asked once by the claim query's
+ * reader_changed leg. EXHAUSTED is terminal and had no other way back, so a reader fix never reached the IPOs
+ * the old reader had settled "not here" (prod 2026-12-18: Sobo Films, Meta Tech refund/credit dates after PR 1910).
+ *
+ * A reader fix puts its field here in the same change, with an instant at or after the change reaches the LAST
+ * environment (production): an instant earlier than a deploy misses rows an environment still on the old reader exhausted in between; a field not listed re-asks nothing. Starting entries: the Chittorgarh timetable readers of PR 1910.
+ */
+export const FIELD_READER_LOGIC_SINCE: Readonly<Record<string, string>> = {
+  'ipo_details.basis_of_allotment_date': '2026-12-18T09:00:00Z',
+  'ipo_details.initiation_of_refunds_date': '2026-12-18T09:00:00Z',
+  'ipo_details.credit_of_shares_date': '2026-12-18T09:00:00Z',
+};
 
 /**
  * Builds the fetcher-change input for every document type the DOC rank reads (`receiptDocTypes`
@@ -147,7 +165,8 @@ export interface DocFetcherChangeReask {
  */
 export function buildDocFetcherChangeReask(
   receiptDocTypes: Record<string, readonly string[]>,
-  since: string = DOC_FETCHER_LOGIC_SINCE
+  since: string = DOC_FETCHER_LOGIC_SINCE,
+  readerChanges: Readonly<Record<string, string>> = FIELD_READER_LOGIC_SINCE
 ): DocFetcherChangeReask {
   const at = new Date(since);
   if (Number.isNaN(at.getTime())) throw new Error(`DOC_FETCHER_LOGIC_SINCE is not an ISO instant: ${since}`);
@@ -155,5 +174,5 @@ export function buildDocFetcherChangeReask(
   for (const types of Object.values(receiptDocTypes)) {
     for (const t of types) currentVersionFloors[t.toUpperCase()] = rereadSinceFor(t);
   }
-  return { since: at, currentVersionFloors };
+  return { since: at, currentVersionFloors, readerChanges: { ...readerChanges } };
 }

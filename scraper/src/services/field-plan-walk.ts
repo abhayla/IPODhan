@@ -443,7 +443,7 @@ export interface FieldPlanWalkRepository {
     excludeIds?: string[];
     gapKeys?: Record<string, readonly string[]>;
     receiptDocTypes?: Record<string, readonly string[]>;
-    fetcherChange?: { since: Date; currentVersionFloors: Record<string, string> };
+    fetcherChange?: { since: Date; currentVersionFloors: Record<string, string>; readerChanges?: Record<string, string> };
   }): Promise<any | null>;
   recordOutcome(
     params: RecordOutcomeCallParams
@@ -473,7 +473,7 @@ export interface FieldPlanWalkRepository {
   listReceiptNewerRows?(params: {
     ipoId: string;
     receiptDocTypes?: Record<string, readonly string[]>;
-    fetcherChange?: { since: Date; currentVersionFloors: Record<string, string> };
+    fetcherChange?: { since: Date; currentVersionFloors: Record<string, string>; readerChanges?: Record<string, string> };
   }): Promise<Array<{ id: string; tableName: string; rowKey: string; fieldName: string; state: string; attempts: number }>>;
   /** #1498 review MINOR 3: stamp last_attempt_at on a receipt-re-opened row a settle did not stamp. */
   stampReceiptReopenAttempt?(params: { planRowId: string }): Promise<{ stamped: boolean }>;
@@ -552,7 +552,7 @@ export interface FieldPlanWalkDeps {
    * and per-type current-version floors (`buildDocFetcherChangeReask`). A DOC-ranked row attempted before
    * the marker, with a current record, is re-opened once by the same receipt leg. Absent: never.
    */
-  fetcherChange?: { since: Date; currentVersionFloors: Record<string, string> };
+  fetcherChange?: { since: Date; currentVersionFloors: Record<string, string>; readerChanges?: Record<string, string> };
   protectionFilter?: ProtectionFilter;
   /**
    * §2.4 clarification / §9.2 item 9: refreshes ONLY witnesses + verdict on a held field's existing
