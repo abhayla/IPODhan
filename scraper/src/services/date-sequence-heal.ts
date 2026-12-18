@@ -105,7 +105,7 @@ async function applyRow(deps: DateHealDeps, row: DateHealRow): Promise<boolean> 
     await tx.execute(sql`SELECT id FROM field_sources WHERE ipo_id = ${row.id} AND table_name = 'ipos' AND field_name = 'allotmentDate' AND row_key = '' FOR UPDATE`);
     const cur = rowsOf<DateHealRow>(await tx.execute(sql`${selectRows()} AND i.id = ${row.id}`))[0];
     if (!cur || decideDateSequenceHeal(inputOf(cur)).verdict !== 'NULL_ALLOTMENT') return false;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, { allotmentDate: null }, { honourProtection: { source: deps.caller } });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, { allotmentDate: null }, { honourProtection: { source: deps.caller }, door: 'ipo-repository.update:status' });
     if (dropped.length > 0) throw new HeldSincePlan(row.slug);
     const after = rowsOf<{ allotmentDate: string | null }>(await tx.execute(sql`SELECT allotment_date::text AS "allotmentDate" FROM ipos WHERE id = ${row.id}`))[0];
     if (after?.allotmentDate !== null) throw new Error(`allotment date of ${row.slug} was not blanked; nothing written`);

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { evaluateWrite, shadowGate, getShadowCounters, resetShadowCounters, flushShadowCounters, getShadowGateErrorCount, type CandidateWrite } from './write-gate';
+import { evaluateWrite, gateWrite, WriteGateRefusedError, shadowGate, getShadowCounters, resetShadowCounters, flushShadowCounters, getShadowGateErrorCount, type CandidateWrite } from './write-gate';
 import { logger } from '../logger';
 import { withFetchProvenance } from './fetch-provenance';
 
@@ -162,5 +162,64 @@ describe('onlyFields and skipFields', () => {
     const fields = { companyName: 'Acme Ltd', lotSize: 100, status: 'OPEN' };
     expect(evaluateWrite({ door: 'd', source: 'DRHP', fields, onlyFields: ['lotSize'] }).issues.map((i) => i.field)).toEqual(['lotSize']);
     expect(evaluateWrite({ door: 'd', source: 'DRHP', fields, skipFields: ['companyName', 'status'] }).issues.map((i) => i.field)).toEqual(['lotSize']);
+  });
+});
+
+describe('gateWrite: enforce switches (D50)', () => {
+  beforeEach(() => resetShadowCounters());
+  const bad = (door: string): CandidateWrite => ({ door, source: 'RHP', fields: { lotSize: 100 } });
+  const ENFORCED_DOOR_PER_GROUP: Array<[string, string, string]> = [
+    ['main-merge', 'consolidation', 'WRITE_GATE_ENFORCE_MAIN_MERGE'],
+    ['documents', 'filing-persister.persistFilingExtraction', 'WRITE_GATE_ENFORCE_DOCUMENTS'],
+    ['fill-jobs', 'lone-leg-repair.clear', 'WRITE_GATE_ENFORCE_FILL_JOBS'],
+    ['status', 'ipo-repository.update:status', 'WRITE_GATE_ENFORCE_STATUS'],
+    ['admin', 'ipo-repository.update:admin', 'WRITE_GATE_ENFORCE_ADMIN'],
+  ];
+  const ORDER = ['WRITE_GATE_ENFORCE_MAIN_MERGE', 'WRITE_GATE_ENFORCE_DOCUMENTS', 'WRITE_GATE_ENFORCE_FILL_JOBS', 'WRITE_GATE_ENFORCE_STATUS', 'WRITE_GATE_ENFORCE_ADMIN'];
+  const envUpTo = (flag: string) => Object.fromEntries(ORDER.slice(0, ORDER.indexOf(flag) + 1).map((f) => [f, 'enforce']));
+
+  it.each(ENFORCED_DOOR_PER_GROUP)('%s door refuses a failing write only when its group is in enforce', (_group, door, flag) => {
+    expect(gateWrite(bad(door), {}).refused).toBe(false);
+    const r = gateWrite(bad(door), envUpTo(flag));
+    expect(r.refused).toBe(true);
+    expect(r.issues.map((i) => i.code)).toEqual(['STATED_QUOTE_MISSING']);
+  });
+
+  it.each(ENFORCED_DOOR_PER_GROUP)('%s door in shadow still counts the would-refuse', (_group, door) => {
+    gateWrite(bad(door), {});
+    expect(getShadowCounters()[`${door}|RHP`]).toMatchObject({ writes: 1, wouldRefuse: 1 });
+  });
+
+  it('one group in enforce leaves every other group in shadow', () => {
+    const env = { WRITE_GATE_ENFORCE_MAIN_MERGE: 'enforce' };
+    expect(gateWrite(bad('consolidation'), env).refused).toBe(true);
+    for (const [, door] of ENFORCED_DOOR_PER_GROUP.slice(1)) expect(gateWrite(bad(door), env).refused).toBe(false);
+  });
+
+  it('an enforced door lets a passing write through', () => {
+    const env = envUpTo('WRITE_GATE_ENFORCE_ADMIN');
+    expect(gateWrite({ ...good, door: 'consolidation' }, env).refused).toBe(false);
+  });
+
+  it('the plain ipo-repository.update door and unknown doors are never refused', () => {
+    const env = envUpTo('WRITE_GATE_ENFORCE_ADMIN');
+    expect(gateWrite(bad('ipo-repository.update'), env).refused).toBe(false);
+    expect(gateWrite(bad('some.new.door'), env).refused).toBe(false);
+  });
+
+  it('logs a refusal with door, source and codes, and the typed error carries them', () => {
+    const env = envUpTo('WRITE_GATE_ENFORCE_MAIN_MERGE');
+    const r = gateWrite({ ...bad('consolidation'), ipoId: 'ipo-1' }, env);
+    expect(logger.warn).toHaveBeenCalledWith(expect.objectContaining({ door: 'consolidation', source: 'RHP', ipoId: 'ipo-1', codes: ['STATED_QUOTE_MISSING'] }), expect.stringContaining('[write-gate enforce]'));
+    const err = new WriteGateRefusedError('consolidation', 'RHP', r.issues);
+    expect(err.message).toContain('consolidation');
+    expect(err.issues).toHaveLength(1);
+  });
+
+  it('an internal gate error in enforce mode lets the write through and is counted', () => {
+    const env = envUpTo('WRITE_GATE_ENFORCE_MAIN_MERGE');
+    const hostile = { door: 'consolidation', source: 'RHP', get fields(): Record<string, unknown> { throw new Error('boom'); } } as unknown as CandidateWrite;
+    expect(gateWrite(hostile, env).refused).toBe(false);
+    expect(getShadowGateErrorCount()).toBeGreaterThan(0);
   });
 });

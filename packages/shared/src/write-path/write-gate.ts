@@ -1,4 +1,5 @@
 import { logger } from '../logger';
+import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
@@ -133,7 +134,7 @@ export function getShadowGateErrorCount(): number {
  * Counts are kept per door and source; a summary line is logged every 100 writes per key
  * and on `flushShadowCounters()`.
  */
-export function shadowGate(candidate: CandidateWrite): void {
+export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
   try {
     const verdict = evaluateWrite(candidate);
     const key = counterKey(candidate.door, candidate.source);
@@ -151,10 +152,46 @@ export function shadowGate(candidate: CandidateWrite): void {
       );
       void shadowWinnerCompare(candidate.door, candidate.winnerSource ?? candidate.source, claimed, candidate.winnerCompare);
     }
+    return verdict;
   } catch (error) {
     // The gate must never affect a write, but a gate that fails silently counts nothing: say so.
     warnGateError(candidate?.door, error);
+    return null;
   }
+}
+
+/** Thrown by a door that is in `enforce` when the gate refuses its write. Nothing was written. */
+export class WriteGateRefusedError extends Error {
+  constructor(
+    readonly door: string,
+    readonly source: string | null | undefined,
+    readonly issues: GateIssue[]
+  ) {
+    super(`write gate refused ${door} write from ${source ?? '(none)'}: ${issues.map((i) => `${i.field ?? '-'}:${i.code}`).join(', ')}`);
+    this.name = 'WriteGateRefusedError';
+  }
+}
+
+type GateEnv = Record<string, string | undefined>;
+
+/**
+ * D50: the call a door makes before it writes. It always counts like `shadowGate`; when the door's
+ * group is in `enforce` (see door-enforcement.ts) and the gate would refuse, `refused` is true and the
+ * door MUST NOT write, so the stored value stays. A gate that fails internally lets the write through
+ * (counted and warned), the same fail-open the shadow stage has; only a clean refusal blocks.
+ */
+export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[] } {
+  const verdict = shadowGate(candidate);
+  if (!verdict || !verdict.wouldRefuse || doorMode(candidate.door, env) !== 'enforce') return { refused: false, issues: [] };
+  try {
+    logger.warn(
+      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, codes: verdict.issues.map((i) => i.code), fields: verdict.issues.map((i) => i.field) },
+      '[write-gate enforce] write refused, stored value kept'
+    );
+  } catch {
+    // logging must not turn a refusal into a write
+  }
+  return { refused: true, issues: verdict.issues };
 }
 
 export function getShadowCounters(): Record<string, ShadowCounter> {
