@@ -115,3 +115,48 @@ describe('PeerCompanyRepository.replaceForIpo (F-1 / GitHub #443)', () => {
     expect(transactionSpy).not.toHaveBeenCalled();
   });
 });
+
+describe('PeerCompanyRepository drops the web peer-list cache after a write (row A33)', () => {
+  it('replaceForIpo deletes peers:<ipoId> once the transaction has committed', async () => {
+    const { tx } = makeMockTx([{ id: 'p-1' }]);
+    const order: string[] = [];
+    const mockDb = {
+      transaction: vi.fn(async (cb: (tx: unknown) => unknown) => {
+        const out = await cb(tx);
+        order.push('commit');
+        return out;
+      }),
+    } as never;
+    const redis = { del: vi.fn(async (...keys: string[]) => { order.push(`del:${keys.join(',')}`); }) };
+    const repo = new PeerCompanyRepository(mockDb, redis);
+
+    await repo.replaceForIpo('ipo-1', [makeRow({})]);
+
+    expect(order).toEqual(['commit', 'del:peers:ipo-1']);
+  });
+
+  it('a Redis failure does not fail the write that already committed', async () => {
+    const { tx } = makeMockTx([{ id: 'p-1' }]);
+    const mockDb = { transaction: vi.fn((cb: (tx: unknown) => unknown) => cb(tx)) } as never;
+    const redis = { del: vi.fn(async () => { throw new Error('redis down'); }) };
+    const repo = new PeerCompanyRepository(mockDb, redis);
+
+    await expect(repo.replaceForIpo('ipo-1', [makeRow({})])).resolves.toEqual([{ id: 'p-1' }]);
+  });
+
+  it('deleteByIPOId and batchCreate drop the same key', async () => {
+    const redis = { del: vi.fn(async () => undefined) };
+    const chain = { where: vi.fn(async () => ({ rowCount: 2 })) };
+    const mockDb = {
+      delete: vi.fn(() => chain),
+      insert: vi.fn(() => ({ values: vi.fn(() => ({ returning: vi.fn(async () => [{ id: 'p-1' }]) })) })),
+    } as never;
+    const repo = new PeerCompanyRepository(mockDb, redis);
+
+    await repo.deleteByIPOId('ipo-2');
+    await repo.batchCreate([makeRow({ ipoId: 'ipo-3' })]);
+
+    expect(redis.del).toHaveBeenNthCalledWith(1, 'peers:ipo-2');
+    expect(redis.del).toHaveBeenNthCalledWith(2, 'peers:ipo-3');
+  });
+});
