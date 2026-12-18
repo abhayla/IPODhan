@@ -89,6 +89,7 @@ import {
   DOC_READABLE_TABLES,
   type DocFetcherDeps,
 } from './field-plan-walk-doc-fetcher.js';
+import { buildDocFetcherChangeReask } from './extractor-version-floors.js';
 import { logger } from '../utils/logger.js';
 import { buildBseFetcher, BseFieldFetcherState, BSE_SERVEABLE_FIELDS } from './field-plan-walk-bse-fetcher.js';
 import { buildNseFetcher, NseFieldFetcherState, NSE_SERVEABLE_FIELDS } from './field-plan-walk-nse-fetcher.js';
@@ -511,9 +512,18 @@ export function buildFieldPlanWalkHoldDeps(
 
 export function buildFieldPlanWalkReopenDeps(
   redis: ReturnType<typeof getRedisClient> = getRedisClient()
-): Pick<FieldPlanWalkDeps, 'supersessionForReopened' | 'logAdminConflict' | 'listDocDifferenceForAdmin'> {
+): Pick<
+  FieldPlanWalkDeps,
+  'supersessionForReopened' | 'logAdminConflict' | 'listDocDifferenceForAdmin' | 'receiptDocTypes' | 'fetcherChange'
+> {
   const conflicts = new DataConflictsRepository(db, redis);
+  // OD-171 (E-fl-docread): every walk that takes these deps (the data job's PASS 3 AND the closed-IPO job) re-opens
+  // a DOC-ranked row a newer document record answers. Without them the claim's receipt leg fails closed and a
+  // LISTED IPO's re-read document is never asked again.
+  const receiptDocTypes = buildFieldPlanReceiptDocTypes();
   return {
+    receiptDocTypes,
+    fetcherChange: buildDocFetcherChangeReask(receiptDocTypes),
     supersessionForReopened: (ipoId, planRowId) => findSupersessorForReopenedRow(db as never, ipoId, planRowId),
     logAdminConflict: (input) => conflicts.upsertConflict(input as never),
     listDocDifferenceForAdmin: makeDocDifferenceListing(),
