@@ -1,8 +1,7 @@
 ---
 paths:
-  - "web/app/**"
-  - "web/components/**"
   - "scraper/src/**"
+  - "web/app/admin/**"
 ---
 # Scope: path (paths above)
 

@@ -1,9 +1,8 @@
 ---
 paths:
-  - "web/**/*.ts"
-  - "web/**/*.tsx"
-  - "scraper/src/**/*.ts"
-  - "packages/**/*.ts"
+  - "web/lib/**"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
 ---
 
 # Design Principles

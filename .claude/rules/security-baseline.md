@@ -1,6 +1,13 @@
 ---
 description: Security baseline: secrets, input validation, logging redaction, least privilege.
-paths: ["web/**", "scraper/**", "packages/shared/**", "scripts/**", ".github/workflows/**", ".husky/**"]
+paths:
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
+  - "scripts/**"
+  - ".github/workflows/**"
+  - ".husky/**"
 ---
 
 # Security Baseline

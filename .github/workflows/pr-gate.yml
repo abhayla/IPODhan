@@ -95,6 +95,14 @@ jobs:
           node --test scripts/tests/check-ci-step-install-order.test.mjs
           node scripts/ci/check-ci-step-install-order.mjs
 
+      - name: "Rule load audit (rule-audit.py --check)"
+        # Fails when a rule outside scripts/context/rule-globals.txt has no YAML `paths:`, a changed
+        # rule has a dead or too-broad glob, or a changed rule is over its size limit. Self-test first.
+        run: |
+          python3 scripts/context/test_rule_audit.py
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          python3 scripts/context/rule-audit.py --check --base FETCH_HEAD
+
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs

@@ -1,9 +1,9 @@
 ---
 paths:
-  - "web/**/*.ts"
-  - "web/**/*.tsx"
-  - "scraper/src/**/*.ts"
-  - "packages/**/*.ts"
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "scraper/src/**"
+  - "packages/shared/src/**"
 ---
 
 # Error Handling & Defensive Coding

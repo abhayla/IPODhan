@@ -4,7 +4,11 @@ description: >
   Enforces the database schema single source of truth (packages/shared/src/db/schema.ts)
   and the @ipodhan/shared exports whitelist. Prevents imports of the stale legacy schema
   copy and deep src/ imports that bypass the package's public API.
-paths: ["web/**/*.ts", "web/**/*.tsx", "scraper/**/*.ts", "packages/shared/src/**/*.ts"]
+paths:
+  - "web/lib/**"
+  - "web/app/api/**"
+  - "scraper/**"
+  - "packages/shared/**"
 version: "1.0.1"
 synthesized: true
 private: false
