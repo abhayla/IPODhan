@@ -31,7 +31,7 @@ function apiRecord(overrides: Record<string, string> = {}) {
     'Issue Price (Rs.)': '250.00 to 260.00',
     'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '1000.00',
     'Listing at': 'BSE, NSE',
-    'Lead Manager': '<a href="/lead-manager/xyz-capital/">XYZ Capital</a>',
+    'Left Lead Manager': '<a href="https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/9/" title="XYZ Capital Ltd. Lead Manager Review">XYZ Capital</a>',
     '~Issue_Open_Date': '2025-10-07T00:00:00.000Z',
     '~IssueCloseDate': '2025-10-09T00:00:00.000Z',
     '~ListingDate': '',
@@ -68,7 +68,7 @@ describe('chittorgarh-scraper', () => {
       expect(result.ipos[0].listingExchange).toBe('BOTH');
       expect(result.ipos[0].segment).toBe('MAINBOARD');
       expect(result.ipos[0].offeringType).toBe('IPO');
-      expect(result.ipos[0].leadManagers).toEqual(['XYZ Capital']);
+      expect(result.ipos[0].leadManagers).toBeUndefined(); // MAINBOARD: the manifest does not rank CHITTORGARH for lead managers
       expect(result.ipos[0].dataSource).toBe('CHITTORGARH');
       expect(result.errors).toHaveLength(0);
     });

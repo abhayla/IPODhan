@@ -4,7 +4,7 @@ import { fetchRightsIssuesFromChittorgarh } from '../../../src/scrapers/chittorg
 // Same clock-made placeholder as the main list (Transline Technologies, 16 Dec 2026): blank display, non-midnight ISO.
 const row = (open: string, iso: string) => ({
   Company: '<a href="https://www.chittorgarh.com/ipo/x-rights/1/">X Rights Issue</a>',
-  'Opening Date': open, 'Closing Date': '', '~Issue_Open_Date': iso, '~IssueCloseDate': '',
+  'Opening Date': open, 'Issue Price (Rs.)': '100.00', 'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '10.00', 'Closing Date': '', '~Issue_Open_Date': iso, '~IssueCloseDate': '',
 });
 
 describe('rights/debt adapter never stores a placeholder open date', () => {

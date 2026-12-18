@@ -31,6 +31,7 @@ import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import type { RightsDebtEnrichmentData } from './rights-debt-enrichment-scraper.js';
 import { scaleToRupees, RUPEES_PER_CRORE } from '../utils/rupee-amount.js';
 import { report82YearsFor, isPlaceholderIsoDate } from './chittorgarh-scraper.js';
+import { ADAPTER_REPORT82_COLUMNS, findMissingReport82Columns, Report82ColumnsMissingError, leftLeadManagerFromRecord } from './chittorgarh-report82-columns.js';
 
 const CHITTORGARH_API_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REPORT_ID = '82'; // IPO list report ID
@@ -50,7 +51,7 @@ interface ChittorgarhAPIRecord {
   'Issue Price (Rs.)': string; // "1140.00" or "120.00 to 125.00"
   'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': string; // "11607.01"
   'Listing at': string; // "BSE, NSE" or "NSE SME" or "BSE SME"
-  'Lead Manager': string; // HTML: <a href="/lead-manager/slug/">Manager Name</a>
+  'Left Lead Manager'?: string; // HTML: <a title="Full Name Lead Manager Review">Short name</a>
   '~Issue_Open_Date'?: string; // ISO: "2025-10-07T00:00:00.000Z"
   '~IssueCloseDate'?: string; // ISO: "2025-10-09T00:00:00.000Z"
   '~ListingDate'?: string; // ISO: "2025-10-10T00:00:00.000Z"
@@ -180,24 +181,6 @@ function parseFaceValue(faceValueStr: string): number | undefined {
 }
 
 /**
- * Parse lead managers from comma-separated list
- */
-function parseLeadManagers(leadManagerStr: string): string[] | null {
-  if (!leadManagerStr) return null;
-
-  const managerName = extractTextFromAnchor(leadManagerStr);
-  if (!managerName) return null;
-
-  // Split by comma if multiple managers
-  const managers = managerName
-    .split(',')
-    .map(m => m.trim())
-    .filter(m => m.length > 0);
-
-  return managers.length > 0 ? managers : null;
-}
-
-/**
  * Fetch Rights/Debt issues from Chittorgarh API
  *
  * IMPORTANT: perPage is limited to 10 by the API. Requests with perPage > 10
@@ -238,6 +221,14 @@ async function fetchChittorgarhAPI(
   }
 
   const data = (await response.json()) as ChittorgarhAPIResponse;
+
+  const missingColumns = findMissingReport82Columns(data.reportTableData, ADAPTER_REPORT82_COLUMNS);
+  if (missingColumns.length > 0) {
+    const columnsSeen = Object.keys(data.reportTableData[0] ?? {});
+    logger.error({ url, year, page, category, missingColumns, columnsSeen },
+      'Chittorgarh report 82: expected columns missing or renamed - refusing this read instead of blanking every row');
+    throw new Report82ColumnsMissingError(missingColumns, columnsSeen);
+  }
 
   // Enhanced error logging
   if (data.error) {
@@ -329,7 +320,8 @@ function transformChittorgarhRecord(
     const faceValue = parseFaceValue(record['Face Value (Rs.)']);
 
     // Parse lead managers
-    const leadManagers = parseLeadManagers(record['Lead Manager']);
+    const leftLead = leftLeadManagerFromRecord(record);
+    const leadManagers = leftLead ? [leftLead] : null;
 
     // Parse registrar
     const registrar = extractTextFromAnchor(record['Registrar']) || null;

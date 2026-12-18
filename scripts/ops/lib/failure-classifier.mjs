@@ -63,6 +63,15 @@ const RULES = [
     match: (l) => typeof l.msg === 'string' && /^Anchor allocation report failed/.test(l.msg) && l.deterministic === true,
   },
   {
+    // E-cg-report82-lead-manager (W1): the report 82 column guard
+    // (scraper/src/scrapers/chittorgarh-report82-columns.ts) refuses a whole read when an expected column
+    // is missing or renamed. The line carries no ipoId (the read is source-wide), so extractFailures
+    // keys it by the missing column names instead; matched on the guard's own literal message so a
+    // rewording breaks this rule's test rather than reclassifying it as nothing.
+    errorClass: 'report82-columns-missing',
+    match: (l) => typeof l.msg === 'string' && l.msg.startsWith('Chittorgarh report 82: expected columns missing or renamed'),
+  },
+  {
     // Scope per T-496 dod: level 40/50 lines carrying one of the named markers
     // (hardFailure / "persist failed" / "refused" / "spawn failed" / "report failed"),
     // or an explicit hardFailure:true. This deliberately excludes document-discovery
@@ -143,7 +152,14 @@ export function extractFailures(parsedLines) {
   const failures = new Map();
   for (const l of parsedLines) {
     const classified = classifyLine(l);
-    if (!classified || !classified.ipoId) continue;
+    if (!classified) continue;
+    if (classified.errorClass === 'report82-columns-missing') {
+      // Source-wide failure: identity is the source plus the named columns (R1: never a bare count).
+      classified.ipoId = 'source:chittorgarh-report82';
+      classified.docType = Array.isArray(l.missingColumns) && l.missingColumns.length ? [...l.missingColumns].sort().join('|') : '-';
+      classified.company = 'Chittorgarh report 82';
+    }
+    if (!classified.ipoId) continue;
 
     const key = `${classified.ipoId}::${classified.docType ?? '-'}::${classified.errorClass}`;
     const company = classified.company ?? companyByIpoId.get(classified.ipoId) ?? 'unknown';

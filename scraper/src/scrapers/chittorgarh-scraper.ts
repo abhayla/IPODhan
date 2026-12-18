@@ -9,7 +9,7 @@
  */
 
 import logger from '../utils/logger.js';
-import { findMissingReport82Columns, Report82ColumnsMissingError } from './chittorgarh-report82-columns.js';
+import { findMissingReport82Columns, Report82ColumnsMissingError, leftLeadManagerFromRecord } from './chittorgarh-report82-columns.js';
 import { issueTypeFromPricingMethod } from './chittorgarh-report82-fields.js';
 import { isVerifierUrl } from '../services/company-host-source.js';
 import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-utils.js';
@@ -94,7 +94,7 @@ interface ChittorgarhAPIRecord {
   'Pricing Method'?: string; // "Bookbuilding" | "Fixed Price" (stated independently of the price)
   'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': string; // "11607.01"
   'Listing at': string; // "BSE, NSE" or "NSE SME" or "BSE SME"
-  'Lead Manager': string; // HTML: <a href="/lead-manager/slug/">Manager Name</a>
+  'Left Lead Manager'?: string; // HTML: <a href=".../ipo-lead-manager-review/99/all/28/" title="Full Name Lead Manager Review">Short name</a>
   '~Issue_Open_Date'?: string; // ISO: "2025-10-07T00:00:00.000Z"
   '~IssueCloseDate'?: string; // ISO: "2025-10-09T00:00:00.000Z"
   '~ListingDate'?: string; // ISO: "2025-10-10T00:00:00.000Z"
@@ -661,7 +661,10 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
         const status = determineStatus(openDate, effectiveCloseDate, listingDate);
 
         // Extract lead manager (optional)
-        const leadManager = extractTextFromAnchor(record['Lead Manager']);
+        // Report 82 names only the LEFT lead, and the lead_managers manifest ranks CHITTORGARH only for the
+        // two SME boards (never MAINBOARD), so only an SME row offers it; it can fill a blank and is
+        // replaced by any higher source (document, exchange). Unknown stays blank.
+        const leadManager = listingInfo.segment === 'SME' ? leftLeadManagerFromRecord(record) : null;
 
         // T-287F2: a business trust (InvIT/REIT) does not sit on the equity
         // mainboard/SME axis at all (see schema.ts: "segment ... nullable for
