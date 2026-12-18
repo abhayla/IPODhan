@@ -97,7 +97,11 @@ def yaml_problem(fm):
         k, v = m.group(1), m.group(2).strip()
         rest = "\n".join([v[1:]] + lines[n + 1:])
         if v[0] in "\"'":
-            if not re.search(r"(?<!\\)" + v[0] if v[0] == '"' else v[0], rest): return f"`{k}:` has an unclosed quote"
+            rx = r'(?<!\\)"' if v[0] == '"' else r"'(?!')"
+            if v[0] == "'": rest = rest.replace("''", "\x00\x00")
+            mm = re.search(rx, rest)
+            tail = rest[mm.end():].split("\n", 1)[0] if mm else None
+            if tail is None or not re.match(r"^\s*(#.*)?$", tail): return f"`{k}:` has an unclosed quote"
         elif v[0] in "*%@`" and not (k == "paths" and v[0] == "*"): return f"`{k}:` value starts with `{v[0]}` (needs quotes)"
         elif v[0] in "[{":
             if ({"[": "]", "{": "}"}[v[0]]) not in rest: return f"`{k}:` has an unclosed `{v[0]}`"

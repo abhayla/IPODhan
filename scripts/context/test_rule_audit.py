@@ -187,6 +187,7 @@ class Gate(unittest.TestCase):
     def test_review_round3(self):
         ok = ['paths: [\n  "src/**",\n  "lib/**"\n]', 'description: "a b" # note', 'description: "multi\n  line"', "x: &anchor 1"]
         for fm in ok: self.assertIsNone(ra.yaml_problem(fm), fm)
+        self.assertIsNotNone(ra.yaml_problem('description: "foo\npaths:\n  - "src/**"')); self.assertIsNone(ra.yaml_problem("d: 'it''s fine'"))
         self.assertIsNotNone(ra.yaml_problem('d: "open')); self.assertIsNotNone(ra.yaml_problem("d: [a"))
         self.write("docs/big.md", "y" * 5000); self.write("CLAUDE.md", "@docs/big.md\n" + ("z" * 1000 + "\n") * 21)
         self.commit(); sh(self.d, "git", "branch", "-f", "main"); self.write("src/b.ts", "y"); self.commit()
