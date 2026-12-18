@@ -17,4 +17,10 @@ describe('scraper shadow counter flush', () => {
   it('flushes the counters on process exit', () => {
     expect(src).toMatch(/process\.on\('exit', \(\) => flushShadowCounters\(\)\)/);
   });
+
+  it('every signal exit handler finishes the shadow run after the lock release', () => {
+    const handlers = src.split('const onSignal = ').slice(1);
+    expect(handlers.length).toBeGreaterThanOrEqual(4);
+    for (const h of handlers) expect(h.slice(0, 1800)).toMatch(/\.then\(\(\) => finishRunOnSignal\(\)\)\s*\.finally\(\(\) => process\.exit|\)\.then\(\(\) => finishRunOnSignal\(\)\)\.finally\(\(\) => process\.exit/);
+  });
 });

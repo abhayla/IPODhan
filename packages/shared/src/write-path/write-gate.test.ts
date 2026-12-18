@@ -104,6 +104,15 @@ describe('gate errors are warned, not swallowed', () => {
     flushShadowCounters();
     expect(vi.mocked(logger.warn).mock.calls.some(([o]) => (o as { gateErrors?: number }).gateErrors === 1)).toBe(true);
   });
+
+  it('flush resets the error total, so a second flush in the same process does not repeat it', () => {
+    shadowGate(throwing());
+    flushShadowCounters();
+    vi.mocked(logger.warn).mockClear();
+    flushShadowCounters();
+    expect(getShadowGateErrorCount()).toBe(0);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('onlyFields and skipFields', () => {

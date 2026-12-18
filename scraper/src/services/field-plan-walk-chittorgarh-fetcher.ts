@@ -296,6 +296,10 @@ export function buildChittorgarhFetcher(
           : (row as unknown as Record<string, unknown>)[camelFieldName];
       // Absent stays absent: an empty column is "not printed yet" (re-asked), never a value.
       if (value === undefined || value === null || value === '') return { outcome: 'NOT_AVAILABLE_YET' };
+      // The list parser returns 0 for a money or price cell Chittorgarh has not filled yet. A number that is
+      // not positive is "not printed yet", never a value: SUPPLIED 0 was refused by the matrix bounds and
+      // parked the plan row instead of re-asking it (E-new-ipo-blank-size-type).
+      if (typeof value === 'number' && !(value > 0)) return { outcome: 'NOT_AVAILABLE_YET' };
       return { outcome: 'SUPPLIED', value };
     }
 
