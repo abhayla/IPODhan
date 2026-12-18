@@ -36,6 +36,7 @@ export default function AdminOverridesPage() {
   const [value, setValue] = useState('');
   const [order, setOrder] = useState<string[]>([]);
   const [reason, setReason] = useState('');
+  const [removeReason, setRemoveReason] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<Preview[] | null>(null);
   const [active, setActive] = useState<Active[]>([]);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -100,9 +101,13 @@ export default function AdminOverridesPage() {
   };
 
   const remove = async (a: Active) => {
+    const key = `${a.ipoId}-${a.field}`;
+    const why = removeReason[key]?.trim() ?? '';
+    if (why.length < limits.reasonMin) return;
     if (!window.confirm(`Remove the override on ${a.field} for ${a.companyName}? Its admin value is deleted too.`)) return;
     try {
-      await adminDelete(`/api/admin/overrides?ipoId=${a.ipoId}&field=${encodeURIComponent(a.field)}`);
+      await adminDelete(`/api/admin/overrides?ipoId=${a.ipoId}&field=${encodeURIComponent(a.field)}&reason=${encodeURIComponent(why)}`);
+      setRemoveReason((r) => ({ ...r, [key]: '' }));
       await loadActive();
     } catch (e) {
       setMessage({ ok: false, text: e instanceof Error ? e.message : 'Remove failed' });
@@ -211,13 +216,17 @@ export default function AdminOverridesPage() {
         {active.length === 0 ? <p className="text-gray-400 text-sm">None.</p> : (
           <ul className="divide-y divide-gray-700" data-testid="active-overrides">
             {active.map((a) => (
-              <li key={`${a.ipoId}-${a.field}`} className="py-2 flex items-start gap-3">
-                <div className="flex-1 min-w-0 text-sm text-gray-200 break-words">
+              <li key={`${a.ipoId}-${a.field}`} className="py-2 space-y-2">
+                <div className="min-w-0 text-sm text-gray-200 break-words">
                   <div className="font-medium">{a.companyName} · {a.field}</div>
                   <div>{a.decision === 'ADMIN_WINS' ? `Value: ${show(a.adminFields?.[a.field.split('.')[1]]?.value)}` : `Order: ${(a.sourceOrder ?? []).join(' > ')}`}</div>
                   <div className="text-gray-400">{a.reason} ({a.createdBy})</div>
                 </div>
-                <button type="button" className={`${btn} bg-red-700 text-white`} onClick={() => void remove(a)}>Remove</button>
+                <textarea aria-label={`Reason to remove ${a.field} for ${a.companyName}`} className={`${input} py-2 min-h-16`} value={removeReason[`${a.ipoId}-${a.field}`] ?? ''} onChange={(e) => setRemoveReason((r) => ({ ...r, [`${a.ipoId}-${a.field}`]: e.target.value }))} placeholder={`Why remove (at least ${limits.reasonMin} characters)`} />
+                <div className="flex items-center gap-3">
+                  <button type="button" disabled={(removeReason[`${a.ipoId}-${a.field}`]?.trim().length ?? 0) < limits.reasonMin} className={`${btn} bg-red-700 text-white disabled:opacity-40`} onClick={() => void remove(a)}>Remove</button>
+                  <span className="text-xs text-gray-400">{removeReason[`${a.ipoId}-${a.field}`]?.trim().length ?? 0} / {limits.reasonMin} characters</span>
+                </div>
               </li>
             ))}
           </ul>

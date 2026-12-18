@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { ipoFieldOverrides, ipoSourceRows, ipos, writePathRuleChanges } from '@ipodhan/shared/db/schema';
+import { auditLogs, ipoFieldOverrides, ipoSourceRows, ipos, writePathRuleChanges } from '@ipodhan/shared/db/schema';
 import { buildPreview, ipoFieldView, listOverrides, recordRuleChange, removeOverride, saveOverrides } from '@/lib/admin/field-overrides';
 
 const tag = `w10-${Date.now()}`;
@@ -105,7 +105,12 @@ describe('admin field overrides', () => {
     expect(f.override?.decision).toBe('ADMIN_WINS');
     expect(f.override?.value).toBe('2026-12-22');
     expect(f.winner).toBeNull();
-    expect(await removeOverride(ids[1], 'ipos.open_date')).toBe(1);
+    expect((await removeOverride(ids[1], 'ipos.open_date', 'short')).removed).toBe(0);
+    expect((await ipoFieldView(ids[1]))!.fields.find((x) => x.key === 'ipos.open_date')!.override).not.toBeNull();
+    expect((await removeOverride(ids[1], 'ipos.open_date', 'entered on the wrong IPO, removing it', tag)).removed).toBe(1);
+    const logged = await getDb().select().from(auditLogs).where(and(eq(auditLogs.ipoId, ids[1]), eq(auditLogs.actionType, 'FIELD_OVERRIDE_REMOVED')));
+    expect(logged.length).toBe(1);
+    expect((logged[0].details as { reason: string }).reason).toBe('entered on the wrong IPO, removing it');
     expect((await ipoFieldView(ids[1]))!.fields.find((x) => x.key === 'ipos.open_date')!.override).toBeNull();
     expect((await adminRows(ids[1])).length).toBe(0);
   });
