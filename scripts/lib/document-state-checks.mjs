@@ -13,6 +13,8 @@
 // never read, a source blocked for a week with the P2 alert long since scrolled
 // off. Each check below turns one of those silences into a nightly FAIL.
 
+import { rowKeyForName } from './normalize-company-name.mjs';
+
 /** BLOCKED_ALL past this age is an outage or a wrong link, not a passing blip. */
 export const BLOCKED_ALL_MAX_HOURS = 24;
 
@@ -237,17 +239,39 @@ export function checkNseLeadManagerProvenanceHasValue(row) {
 }
 
 /**
- * E-persister-lm-child-not-stored: a BRLM child row (ipo_intermediaries) names a lead manager, so the
- * IPO's own `ipos.lead_managers` must hold a list too. The filing persister used to build the BRLM rows
- * from the document's raw list while the column went through sanitizeLeadManagers, leaving an IPO with
- * BRLM rows and a NULL column (dhanwel-hybrid-seeds-ltd). The two homes of one fact must agree.
+ * E-persister-lm-child-not-stored (widened by LMC-1959-W1): the BRLM child rows (ipo_intermediaries)
+ * and `ipos.lead_managers` are two homes of one fact, so the SET of lead managers must be the same in
+ * both, compared by the one row-key function the write paths use (rowKeyForName). The filing persister
+ * builds the rows from the value the column holds (filing-persister.ts, item 39), so any difference is a
+ * write that updated one home and not the other. The first form fired only when the column was empty
+ * (dhanwel-hybrid-seeds-ltd) and missed a column that held other names. An IPO with no BRLM child rows
+ * is not checked here (the BSE count and NSE provenance checks cover the column alone).
+ * Row: { companyName, brlmChildNames: string[], leadManagers: unknown[] | null }.
  */
 export function checkBrlmChildRowsHaveColumn(row) {
-  const children = Number(row.brlmChildCount ?? 0);
-  if (!Number.isFinite(children) || children <= 0) return null;
-  const count = Number(row.storedLeadManagerCount ?? 0);
-  if (Number.isFinite(count) && count > 0) return null;
-  return `"${entityOf(row)}": ${children} BRLM child row(s) exist but ipos.lead_managers has ${count} entries`;
+  const childNames = (Array.isArray(row.brlmChildNames) ? row.brlmChildNames : []).filter((n) => typeof n === 'string' && n.trim() !== '');
+  if (childNames.length === 0) return null;
+  const column = Array.isArray(row.leadManagers) ? row.leadManagers : [];
+  const keyed = (names) => {
+    const m = new Map();
+    for (const n of names) {
+      if (typeof n !== 'string') continue;
+      const k = rowKeyForName(n);
+      if (k !== null && !m.has(k)) m.set(k, n.trim());
+    }
+    return m;
+  };
+  const childMap = keyed(childNames);
+  const columnMap = keyed(column);
+  const onlyChildren = [...childMap].filter(([k]) => !columnMap.has(k)).map(([, n]) => n);
+  const onlyColumn = [...columnMap].filter(([k]) => !childMap.has(k)).map(([, n]) => n);
+  const nonStringColumn = column.length - [...column].filter((n) => typeof n === 'string').length;
+  if (onlyChildren.length === 0 && onlyColumn.length === 0 && nonStringColumn === 0) return null;
+  const parts = [];
+  if (onlyChildren.length > 0) parts.push(`only in child rows: ${onlyChildren.join(', ')}`);
+  if (onlyColumn.length > 0) parts.push(`only in ipos.lead_managers: ${onlyColumn.join(', ')}`);
+  if (nonStringColumn > 0) parts.push(`${nonStringColumn} non-text entr${nonStringColumn === 1 ? 'y' : 'ies'} in ipos.lead_managers`);
+  return `"${entityOf(row)}": ${childMap.size} BRLM child row(s) vs ${columnMap.size} entries in ipos.lead_managers (${parts.join('; ')})`;
 }
 
 /** Count BRLM + all '#'-separated co-BRLMs in a raw BSE payload pair. */

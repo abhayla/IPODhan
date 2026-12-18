@@ -2243,20 +2243,20 @@ async function checkM() {
   record('m_brlm_nse_provenance', `every field_sources row naming NSE as the source of ipos.lead_managers has a non-empty stored value (${nseProvenance.length} such provenance row(s))`,
     nseOffenders.length === 0 ? 'PASS' : 'FAIL', nseOffenders.slice(0, MAX_OFFENDERS).join('; '));
 
-  // E-persister-lm-child-not-stored: BRLM child rows and the ipos column are two homes of one fact.
+  // E-persister-lm-child-not-stored / LMC-1959-W1: BRLM child rows and the ipos column are two homes of one
+  // fact; the check compares the two SETS of names (not only "column empty").
   const brlmChildren = await q(`
-    SELECT i.company_name, count(*)::int AS child_count,
-           coalesce(CASE WHEN jsonb_typeof(i.lead_managers) = 'array' THEN jsonb_array_length(i.lead_managers) END, 0)::int AS stored_count
+    SELECT i.company_name, array_agg(c.name ORDER BY c.name) AS child_names, i.lead_managers
       FROM ipo_intermediaries c
       JOIN ipos i ON i.id = c.ipo_id AND i.hidden_at IS NULL
      WHERE c.role::text = 'BRLM'
      GROUP BY i.id, i.company_name, i.lead_managers
   `);
   const brlmChildOffenders = brlmChildren
-    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildCount: r.child_count, storedLeadManagerCount: r.stored_count }))
+    .map((r) => checkBrlmChildRowsHaveColumn({ companyName: r.company_name, brlmChildNames: r.child_names, leadManagers: r.lead_managers }))
     .filter(Boolean);
-  for (const v of brlmChildOffenders) notify('m_brlm_children_have_column', 'P2', v, 'BRLM child rows exist but ipos.lead_managers is empty', v);
-  record('m_brlm_children_have_column', `every IPO with BRLM child rows has a non-empty ipos.lead_managers (${brlmChildren.length} IPO(s) with BRLM child rows)`,
+  for (const v of brlmChildOffenders) notify('m_brlm_children_have_column', 'P2', v, 'BRLM child rows and ipos.lead_managers name different lead managers', v);
+  record('m_brlm_children_have_column', `every IPO with BRLM child rows has the same set of lead managers in ipos.lead_managers (${brlmChildren.length} IPO(s) with BRLM child rows)`,
     brlmChildOffenders.length === 0 ? 'PASS' : 'FAIL', brlmChildOffenders.slice(0, MAX_OFFENDERS).join('; '));
 
   // T-403 M6: does the stored type still agree with the classifier? Fixing the

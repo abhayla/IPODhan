@@ -894,7 +894,7 @@
       "id": "m_brlm_children_have_column",
       "findingClass": "an IPO has BRLM child rows (ipo_intermediaries) but ipos.lead_managers is null or empty: the filing persister built the rows from the document's raw list while the column went through sanitizeLeadManagers, so the two homes of one fact disagreed (dhanwel-hybrid-seeds-ltd)",
       "sourceTask": "E-persister-lm-child-not-stored",
-      "failThreshold": "EXISTS a visible IPO with at least one ipo_intermediaries row of role BRLM whose ipos.lead_managers is null or an empty array",
+      "failThreshold": "EXISTS a visible IPO with at least one ipo_intermediaries row of role BRLM whose set of names (compared by rowKeyForName) differs from the set in ipos.lead_managers: a name only in the child rows, a name only in the column, a non-text column entry, or an empty column (LMC-1959-W1)",
       "severity": "P2",
       "unverifiableWhen": "never emitted UNVERIFIABLE: a population of zero IPOs with BRLM child rows is a clean PASS"
     },
