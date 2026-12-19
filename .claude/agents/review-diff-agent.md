@@ -36,7 +36,7 @@ PR body and row (tier 1: the `Self-check` section, rule R9), `CLAUDE.md`, matchi
 7. Tests: one red before the change on the real function; touched integration tests: cite the `ci.yml`/`test.yml` dispatch run id that ran them, else `FAIL: not run`.
 8. Detection check changed or `No detection change: <20+ chars>` present (scraper write paths).
 9. Rules: Conventional Commits, no `--no-verify`/skip-ci, no secrets, no GMP anywhere public, failures logged with their cause.
-10. UI: mobile-proven yes/no (Playwright 360x800 and desktop, no horizontal scroll, 44px taps, screenshots).
+10. UI: mobile-proven yes/no (Playwright 360x800, 768 and desktop, no horizontal scroll, 44px taps, one screenshot per viewport per changed page).
 11. `HOTFIX:` on the row? It must name money moving wrongly, data destroyed or an irreversible reader decision (`staging-is-the-release-gate.md` R3), else BLOCK: run D first.
 12. Migrations: journal chain intact, no destructive DDL outside `_gated/`. (CI is read by the script, not you.)
 

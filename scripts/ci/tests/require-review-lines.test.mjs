@@ -122,6 +122,21 @@ test('body: declared versus computed tier', () => {
   assert.equal(check('', C2).ok, false);
 });
 
+test('classify: scriptOnly only for test files and scripts', async () => {
+  const io = { readBase: async () => null, readHead: async () => null };
+  const f = (...n) => n.map((filename) => ({ filename, status: 'modified' }));
+  assert.equal((await classifyFiles(f('scripts/ops/x.mjs', 'web/tests/unit/a.test.ts'), io)).scriptOnly, true);
+  assert.equal((await classifyFiles(f('web/app/page.tsx'), io)).scriptOnly, false);
+  assert.equal((await classifyFiles(f('scraper/src/a.ts', 'a.test.ts'), io)).scriptOnly, false);
+});
+
+test('body: script-only PRs accept a SCRIPT line, others do not', () => {
+  const S = { ...C2, scriptOnly: true };
+  assert.equal(check('Review tier: 2\nTracker row: B1\nReview: SCRIPT @ abcdef1', S).ok, true);
+  assert.equal(check('Review tier: 2\nTracker row: B1\nReview: SCRIPT @ abcdef1', C2).ok, false);
+  assert.equal(check('Review tier: 2\nTracker row: B1\nReview: SCRIPT @ abcdef1', C1).ok, false);
+});
+
 test('body: design, diff and row lines', () => {
   assert.equal(check(T1.replace('D-B26-4', 'D-B24-1'), C1).ok, false);
   assert.equal(check(T1.replace('design-sha256 6b492d4e51f3', ''), C1).ok, false);

@@ -186,5 +186,8 @@ export async function classifyFiles(files, io, opts = {}) {
     notes.push(`only ${files.length} of ${opts.changedFiles} changed files are listed; tier 1 by default`);
   }
   if (files.length === 0) rank = T1;
-  return { tier: TIER_OF_RANK[rank], rank, reasons, notes };
+  // Token rule (owner 2026-12-19): test-only and script-only PRs get a script check, no Opus review.
+  const scriptOnly = rank === T2 && reasons.every((r) => r.rank === X0
+    || (r.rank === T2 && (TEST_FILE_RE.test(r.path) || r.path.startsWith('scripts/'))));
+  return { tier: TIER_OF_RANK[rank], rank, scriptOnly, reasons, notes };
 }

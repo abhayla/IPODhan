@@ -28,8 +28,9 @@ the 400-day comparison, so a fix that made another field worse went unseen. That
 5. **Reviewers reject output-only fixes.** A review answers, in these words: "A new IPO opening next week gets the
    right value with no tool run: yes/no + the code path". A "no" fails the review unless the PR is the named
    follow-up of a root fix.
-6. **A guard proves nothing broke.** After every staging deploy and every night the 400-day reference comparison is
-   compared with its stored baseline; a field, a missing-IPO count or an invariant that got worse is a failure that
+6. **A guard proves nothing broke.** Once per release train, on staging (never per PR; owner 2026-12-19) and in the release
+   thread's checklist, the 400-day reference comparison is compared with its stored baseline; a train that makes any field
+   worse does not go to prod; a field, a missing-IPO count or an invariant that got worse is a failure that
    is acted on before any other work (`signal-ownership.md` R4).
 
 ## Exceptions
@@ -45,4 +46,4 @@ the 400-day comparison, so a fix that made another field worse went unseen. That
 - MUST keep the decision function shared by the live path and the repair, under `scraper/src/`.
 - MUST state `Fix kind:` in every data-fix PR, and name the root fix in a `REPAIR` PR.
 - MUST answer the new-IPO question in every review of a data fix; MUST reject an output-only fix.
-- MUST compare the 400-day comparison with its baseline after every staging deploy; worse is a failure.
+- MUST compare the 400-day comparison with its baseline once per release train on staging, never per PR; worse blocks the train.
