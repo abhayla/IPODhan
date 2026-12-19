@@ -14,6 +14,7 @@ import {
   classifyMergeability,
   classifyChecks,
   classifyReviewGate,
+  restToPrView,
   importSpecifiers,
   resolveSpecifier,
   evaluateStaleness,
@@ -176,6 +177,24 @@ test('review gate: absent, CANCELLED and an unrelated passing check are all refu
   assert.equal(classifyReviewGate(null).ok, false);
   assert.equal(classifyReviewGate([gate('COMPLETED', 'CANCELLED', '2026-12-18T10:00:00Z')]).ok, false);
   assert.equal(classifyReviewGate([checkRun('pr-gate', 'COMPLETED', 'SUCCESS')]).ok, false);
+});
+
+test('restToPrView: a REST pull maps to the gh pr view shape the gate reads (cloud threads have no GraphQL)', () => {
+  const v = restToPrView(
+    { number: 7, state: 'open', draft: false, mergeable: true, mergeable_state: 'clean', head: { sha: 'abc', ref: 'f' }, base: { ref: 'main' }, title: 't' },
+    [{ name: 'Review lines', status: 'completed', conclusion: 'success', started_at: '2026-12-19T03:17:11Z' }],
+  );
+  assert.equal(classifyMergeability(v).ok, true);
+  assert.equal(classifyReviewGate(v.statusCheckRollup).ok, true);
+  assert.equal(classifyChecks(v.statusCheckRollup).ok, true);
+  const pending = restToPrView({ number: 7, state: 'open', draft: false, mergeable: true, mergeable_state: 'clean', head: { sha: 'abc' }, base: {} }, [{ name: 'Review lines', status: 'in_progress', conclusion: null }]);
+  assert.equal(classifyReviewGate(pending.statusCheckRollup).ok, false);
+  const reruns = restToPrView({ number: 7, state: 'open', draft: false, mergeable: true, mergeable_state: 'clean', head: { sha: 'abc' }, base: {} }, [
+    { name: 'pr-gate', status: 'completed', conclusion: 'cancelled', started_at: '2026-12-19T03:00:00Z' },
+    { name: 'pr-gate', status: 'completed', conclusion: 'success', started_at: '2026-12-19T03:05:00Z' },
+  ]);
+  assert.equal(reruns.statusCheckRollup.length, 1);
+  assert.equal(classifyChecks(reruns.statusCheckRollup).ok, true);
 });
 
 // ---------------------------------------------------------------------------

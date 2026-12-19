@@ -51,6 +51,7 @@ import {
   classifyMergeability,
   classifyChecks,
   classifyReviewGate,
+  restToPrView,
   evaluateStaleness,
   importSpecifiers,
   loadTypeScript,
@@ -94,10 +95,22 @@ function gitLines(repo, args) {
 
 function loadPr(opts) {
   if (opts.prJson) return JSON.parse(readFileSync(opts.prJson, 'utf8'));
-  const raw = execFileSync('gh', ['pr', 'view', opts.pr, '--json', PR_FIELDS], {
-    cwd: opts.repo, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-  });
-  return JSON.parse(raw);
+  const ghOpts = { cwd: opts.repo, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 };
+  try {
+    return JSON.parse(execFileSync('gh', ['pr', 'view', opts.pr, '--json', PR_FIELDS], { ...ghOpts, stdio: ['ignore', 'pipe', 'pipe'] }));
+  } catch {
+    // GraphQL is blocked in cloud threads: read the same facts over REST.
+    const api = (path) => JSON.parse(execFileSync('gh', ['api', path], ghOpts));
+    const repo = '{owner}/{repo}'; // gh fills these from the git remote
+    const pull = api(`repos/${repo}/pulls/${opts.pr}`);
+    const runs = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const r = api(`repos/${repo}/commits/${pull.head.sha}/check-runs?per_page=100&page=${page}`).check_runs;
+      runs.push(...r);
+      if (r.length < 100) break;
+    }
+    return restToPrView(pull, runs);
+  }
 }
 
 const HR = '-'.repeat(78);

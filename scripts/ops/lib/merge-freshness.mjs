@@ -163,6 +163,35 @@ export function classifyChecks(rollup) {
   };
 }
 
+/**
+ * Cloud threads cannot call GraphQL, so `gh pr view` fails there and the gate never ran (row B24). This maps the
+ * REST pull plus its check runs into the same shape `gh pr view --json ...` returns.
+ */
+export function restToPrView(pull, checkRuns = []) {
+  const upper = (v) => (v == null ? v : String(v).toUpperCase());
+  return {
+    number: pull.number,
+    state: upper(pull.state),
+    isDraft: pull.draft === true,
+    mergeable: pull.mergeable === true ? 'MERGEABLE' : pull.mergeable === false ? 'CONFLICTING' : 'UNKNOWN',
+    mergeStateStatus: upper(pull.mergeable_state),
+    headRefOid: pull.head?.sha,
+    headRefName: pull.head?.ref,
+    baseRefName: pull.base?.ref,
+    url: pull.html_url,
+    title: pull.title,
+    // gh pr view's rollup holds only the newest run per check; REST lists every run, so keep the newest per name.
+    statusCheckRollup: [...checkRuns.reduce((m, c) => {
+      const prev = m.get(c.name);
+      if (!prev || (Date.parse(c.started_at) || 0) >= (Date.parse(prev.started_at) || 0)) m.set(c.name, c);
+      return m;
+    }, new Map()).values()].map((c) => ({
+      __typename: 'CheckRun', name: c.name, status: upper(c.status), conclusion: upper(c.conclusion),
+      startedAt: c.started_at, completedAt: c.completed_at,
+    })),
+  };
+}
+
 export const REVIEW_GATE_CHECK = 'Review lines';
 
 /**
