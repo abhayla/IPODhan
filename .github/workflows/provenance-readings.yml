@@ -256,6 +256,14 @@ jobs:
                   ORDER BY table_name, field_name, row_key LIMIT 400`,
                 [id, process.env.TABLES === 'all']
               );
+              // The source record keys (OD-85: NSE_ISSUE is SYMBOL|SERIES) the walk asks each source by.
+              const keys = await client.query(
+                `SELECT source, key_type, key_value, state, bound_via, bound_by, created_at, left(attrs::text, 300) AS attrs
+                   FROM ipo_source_keys WHERE ipo_id = $1 ORDER BY source, key_type, created_at LIMIT 50`,
+                [id]
+              );
+              console.log(`source keys: ${keys.rows.length}`);
+              for (const r of keys.rows) console.log(`  key ${JSON.stringify(r)}`);
               console.log(`plan rows: ${plan.rows.length}`);
               for (const r of plan.rows) console.log(`  plan ${JSON.stringify(r)}`);
               // Source-vs-source conflicts the consolidator recorded (both values, who won and why): the
