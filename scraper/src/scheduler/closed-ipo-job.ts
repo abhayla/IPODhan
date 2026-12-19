@@ -24,7 +24,7 @@
  *     per class (signal-ownership R1), not a string someone greps.
  */
 
-import { selectReaderChangePicks, CLOSED_IPO_READER_LANE_CAP } from './closed-ipo-reader-lane.js';
+import { selectReaderChangePicks, CLOSED_IPO_READER_LANE_CAP, READER_LANE_MIN_SAMPLE, READER_LANE_MAX_UNREACHABLE_RATE } from './closed-ipo-reader-lane.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
@@ -52,6 +52,8 @@ export interface ClosedIpoCandidate {
   offeringType?: string | null;
   /** Selected ONLY for its OD-163(b) answers-only round: run that; no walk, no resourcing row. */
   answersOnly?: boolean;
+  /** Picked by the reader-change lane (OD-245), after the ordinary picks. */
+  readerLane?: boolean;
 }
 
 export interface ClosedIpoJobDeps {
@@ -410,7 +412,7 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
   // OD-245: reader-change backlog rides its own cap, after the ordinary picks, so it never displaces them.
   const taken = new Set(mainPicks.map((c) => c.id));
   const readerPicks = (await selectReaderChangePicks(deps.db, CLOSED_IPO_READER_LANE_CAP)).filter((c) => !taken.has(c.id));
-  const candidates = [...mainPicks, ...(readerPicks as unknown as typeof mainPicks)];
+  const candidates = [...mainPicks, ...readerPicks.map((c) => ({ ...c, readerLane: true }))] as typeof mainPicks;
   summary.candidatesConsidered = candidates.length;
 
   if (candidates.length > 0) {
@@ -429,7 +431,13 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
     );
   }
 
+  let laneAttempted = 0;
+  let laneUnreachable = 0;
   for (const candidate of candidates) {
+    if (candidate.readerLane && laneAttempted >= READER_LANE_MIN_SAMPLE && laneUnreachable / laneAttempted > READER_LANE_MAX_UNREACHABLE_RATE) {
+      logger.warn({ laneAttempted, laneUnreachable }, 'closed-IPO job: reader-change lane stopped for the night, source unreachable rate above 50%');
+      break;
+    }
     if (candidate.answersOnly) {
       // OD-163(b): no walk and no closed_ipo_resourcing write -- the outcome row stays the walk's
       // fact. The round's own stamp (`ipos.answers_round_at`) is the record: a round stopped at its
@@ -474,6 +482,10 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
 
     summary.attempted += 1;
     summary.outcomes[outcome] += 1;
+    if (candidate.readerLane) {
+      laneAttempted += 1;
+      if (causeClass === 'SOURCE_UNREACHABLE') laneUnreachable += 1;
+    }
 
     await deps.db
       .insert(schema.closedIpoResourcing)

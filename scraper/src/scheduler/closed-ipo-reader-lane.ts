@@ -12,6 +12,10 @@ import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.j
  */
 export const CLOSED_IPO_READER_LANE_CAP = 30;
 
+/** Coordinator condition (OD-245): after this many lane walks, a night above this unreachable share stops the lane. */
+export const READER_LANE_MIN_SAMPLE = 4;
+export const READER_LANE_MAX_UNREACHABLE_RATE = 0.5;
+
 export interface ReaderLanePick {
   id: string;
   closeDate: string | null;

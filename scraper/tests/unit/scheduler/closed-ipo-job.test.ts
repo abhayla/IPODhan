@@ -630,3 +630,23 @@ describe('runClosedIpoJob — F-31 snapshot', () => {
     expect(snapshotFieldSources).not.toHaveBeenCalled();
   });
 });
+
+describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
+  it('stops the lane for the night once more than half its walks were source-unreachable', async () => {
+    const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-01', status: 'LISTED', offeringType: 'IPO' }));
+    const stub = makeStubDb([]);
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane });
+    const walked: string[] = [];
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async (id: string) => {
+        walked.push(id);
+        return { outcome: 'PARTIAL' as const, causeClass: 'SOURCE_UNREACHABLE' as const, fieldsWritten: 0, fieldsLeftEmpty: 1 };
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(walked).toHaveLength(4);
+  });
+});
