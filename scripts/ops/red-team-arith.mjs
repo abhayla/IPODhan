@@ -16,7 +16,9 @@ export function windowRows(rows, now, hours) {
 
 // First integer in the row's `prod` text ("6 blank now, 323 before" -> 6). null when the text has none.
 export function prodCount(r) {
-  const m = /\d[\d,]*/.exec(String(r.prod ?? ''));
+  // Row ids ("A6", "E1683"), "release 2", "PR 1780" and "OD-187" are names, not counts: drop them first.
+  const text = String(r.prod ?? '').replace(/\b[A-Z]{1,3}-?\d+[a-z]?\b/g, ' ').replace(/\b(release|PR|OD|row|step|train|C)\s*#?-?\d+/gi, ' ');
+  const m = /\d[\d,]*/.exec(text);
   return m ? Number(m[0].replace(/,/g, '')) : null;
 }
 
@@ -53,17 +55,21 @@ export function parseGuardLog(text) {
   return out;
 }
 
+// Models are written in many spellings (opus, claude-opus-5-5, "Opus 5.5"): compare the family when both name one.
+const family = (m) => (/(opus|sonnet|haiku|fable)/i.exec(m) || [])[1]?.toLowerCase() ?? null;
+const sameModel = (a, b) => { const fa = family(a); const fb = family(b); return fa && fb ? fa === fb : a === b; };
+
 export function modelRule(reviews, briefs) {
   const noModel = [];
-  const sameModel = [];
+  const sameModelIds = [];
   const fable = [];
   for (const r of reviews.filter((x) => x.seed !== true)) {
     const model = String(r.model ?? '').trim();
     if (!model) noModel.push(r.id);
-    else if (model === String(r.author_model ?? '').trim()) sameModel.push(r.id);
+    else if (sameModel(model, String(r.author_model ?? '').trim())) sameModelIds.push(r.id);
     if (/fable/i.test(model)) fable.push(r.id);
   }
-  return { noModel, sameModel, fable, fableBriefs: briefs.filter((b) => /^model:\s*.*fable/im.test(b.text)).map((b) => b.name) };
+  return { noModel, sameModel: sameModelIds, fable, fableBriefs: briefs.filter((b) => /^model:\s*.*fable/im.test(b.text)).map((b) => b.name) };
 }
 
 const line = (ok, label, detail) => (ok ? `ok: ${label}${detail ? ` ${detail}` : ''}` : `FAIL: ${label} ${detail}`);

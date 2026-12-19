@@ -20,6 +20,8 @@ test('prodCount takes the first number of the prod text', () => {
   assert.equal(prodCount({ prod: '0 left in this class; 9 accepted' }), 0);
   assert.equal(prodCount({ prod: '1,204 rows' }), 1204);
   assert.equal(prodCount({ prod: 'clean' }), null);
+  assert.equal(prodCount({ prod: 'in A6 and E1683, after release 2: 4 left' }), 4);
+  assert.equal(prodCount({ prod: 'PR 1780 and OD-187 only' }), null);
 });
 test('a done row with production count above 0 is falsely done; no number is unparsed, not ok', () => {
   const rows = [{ id: 'x', triage: 'DONE', prod: '3 left' }, { id: 'y', truth: 'DONE', prod: '0 left' }, { id: 'z', status: 'Verified on production', prod: 'fine' }, { id: 'o', prod: '5 left' }];
@@ -32,6 +34,7 @@ test('forecast day prefers the ISO forecast, falls back to the eta text', () => 
   assert.equal(forecastDay({ current_forecast: '2026-12-20', eta: 'Tue 15 Dec' }, NOW), '2026-12-20');
   assert.equal(forecastDay({ current_forecast: 'Done', eta: 'Tue 15 Dec (estimate)' }, NOW), '2026-12-15');
   assert.equal(forecastDay({ eta: 'soon' }, NOW), null);
+  assert.equal(forecastDay({ eta: 'Fri 2 Jan (estimate)' }, NOW), '2027-01-02');
 });
 test('stale working_now, past ETA and missing owner are found on open rows only', () => {
   const rows = [
@@ -63,6 +66,8 @@ test('model rule: empty model, same model as author, Fable briefs; seed records 
     [{ name: 'a.md', text: 'model: opus' }, { name: 'b.md', text: 'name: b\nmodel: fable-5-2' }],
   );
   assert.deepEqual(m.sameModel, ['r2']);
+  const mixed = modelRule([{ id: 'x', model: 'claude-sonnet-5-5', author_model: 'sonnet-5.5' }, { id: 'y', model: 'Opus 5.5', author_model: 'sonnet-5.5' }], []);
+  assert.deepEqual(mixed.sameModel, ['x']);
   assert.deepEqual(m.noModel, ['r3']);
   assert.deepEqual(m.fable, ['r4']);
   assert.deepEqual(m.fableBriefs, ['b.md']);
