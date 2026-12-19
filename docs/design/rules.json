@@ -1,12 +1,12 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-12-18T13:30:44.729Z",
+  "generated_at": "2026-12-19T03:14:07.222Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
-    "live": 224,
+    "live": 225,
     "retired": 70
   },
-  "next_id": 295,
+  "next_id": 296,
   "rules": [
     {
       "id": "R-151",
@@ -1761,6 +1761,15 @@
       "kind": "prose",
       "text": "1. status is LISTED or CLOSED, and close_date is before today. 2. Not already marked done, and not marked failed or partial with the same cause class as last time, unless the source rankings changed since (OD-78). A PARTIAL IPO whose cause is FIELDS_PENDING (OD-80) is picked again only on an event since its last attempt — its stage changed, a new document for it was first seen, or the source rankings changed (OD-81) — never on a timer. Never-walked IPOs come first. 3. Ordered by close_date descending — newest closed first, which is the owner's sequence. 4. At most ten.",
       "first_seen": "2026-09-23",
+      "retired": false
+    },
+    {
+      "id": "R-295",
+      "hash": "0af769f73c32",
+      "section": "6.1 What the job does",
+      "kind": "prose",
+      "text": "Reader-change re-pick (OD-245, amends OD-171 and OD-81): a visible LISTED or CLOSED IPO, closed before today, is picked again when a plan row of it in EXHAUSTED, CHECK_FAILED or NOT_AVAILABLE_YET, for a field listed in FIELD_READER_LOGIC_SINCE, was last attempted before that field's instant and the job's own last attempt on the IPO was also before it. The walk's reader_changed claim leg then asks the row once. No timer; once per reader change. These picks ride their own cap of 30 a night, after the ordinary ten-a-night picks and never taking their slots, most recently closed first, and stopped for the night once more than half of at least four lane walks were source-unreachable (closed-ipo-reader-lane.ts; a closed-IPO backlog of 381 would otherwise take about 38 nights).",
+      "first_seen": "2026-12-19",
       "retired": false
     },
     {

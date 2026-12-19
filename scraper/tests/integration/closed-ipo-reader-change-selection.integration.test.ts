@@ -69,4 +69,21 @@ describe.skipIf(!DATABASE_URL)('OD-245: a reader change makes an IPO with exhaus
     await seed({ jobAgoMs: 3 * DAY, rowAgoMs: 3 * DAY, state: 'SUPPLIED' });
     expect(await picked()).toBeUndefined();
   }, 60000);
+
+  it('reader lane: carries an IPO the capped main query leaves out, and drops it once the row is re-asked', async () => {
+    await seed({ jobAgoMs: 3 * DAY, rowAgoMs: 3 * DAY });
+    const lane = await import('../../src/scheduler/closed-ipo-reader-lane.js');
+    const ids = async () => (await lane.selectReaderChangePicks(db as never, 100000, MAP)).map((c) => c.id);
+    expect(await ids()).toContain(IPO);
+    expect((await job.selectClosedIpoCandidates(db as never, VERSION, 0, false, MAP)).length).toBe(0);
+    await db.execute(sql`UPDATE ipo_field_plan SET last_attempt_at = now() WHERE ipo_id = ${IPO}::uuid`);
+    expect(await ids()).not.toContain(IPO);
+  }, 60000);
+
+  it('reader lane: once per change, the job attempting the IPO after the instant ends the pick even if the row was not re-asked', async () => {
+    await seed({ jobAgoMs: DAY / 2, rowAgoMs: 3 * DAY });
+    const lane = await import('../../src/scheduler/closed-ipo-reader-lane.js');
+    const ids = (await lane.selectReaderChangePicks(db as never, 100000, MAP)).map((c) => c.id);
+    expect(ids).not.toContain(IPO);
+  }, 60000);
 });
