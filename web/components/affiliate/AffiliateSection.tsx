@@ -19,17 +19,26 @@ import { affiliateConfig } from '@/lib/config/affiliate-links';
 interface AffiliateSectionProps {
   ipoId: string;
   companyName?: string; // Optional for future use
+  /** UPCOMING reads "Get ready": a reader cannot apply before bidding opens. */
+  status?: string;
+  openDate?: string | null;
 }
 
-export function AffiliateSection({ ipoId }: AffiliateSectionProps) {
+export function AffiliateSection({ ipoId, status, openDate }: AffiliateSectionProps) {
+  const upcoming = status === 'UPCOMING';
+  const opens = openDate
+    ? new Date(openDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+    : null;
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
       <div className="space-y-4">
         {/* Header */}
         <div>
-          <h2 className="text-xl font-semibold">Apply for this IPO</h2>
+          <h2 className="text-xl font-semibold">{upcoming ? 'Get ready for this IPO' : 'Apply for this IPO'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Apply through your own broker&apos;s app, or open a demat account with Zerodha.
+            {upcoming
+              ? `Bidding ${opens ? `opens on ${opens}` : 'dates are not announced yet'}. Open a demat account with Zerodha before then, or use your own broker's app.`
+              : "Apply through your own broker's app, or open a demat account with Zerodha."}
           </p>
         </div>
 

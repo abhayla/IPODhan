@@ -61,3 +61,16 @@ describe('footer disclosure (owner, 14 Dec: registration details in the footer o
     expect(screen.getByRole('link')).toHaveAttribute('href', expect.stringContaining('signup.zerodha.com'));
   });
 });
+
+describe('AffiliateSection wording by stage', () => {
+  it('does not say Apply before the IPO opens', async () => {
+    const { AffiliateSection } = await import('@/components/affiliate/AffiliateSection');
+    const { render: r } = await import('@testing-library/react');
+    const up = r(<AffiliateSection ipoId="x" status="UPCOMING" openDate="2026-12-24" />);
+    expect(up.container.textContent).toContain('Get ready for this IPO');
+    expect(up.container.textContent).not.toContain('Apply for this IPO');
+    up.unmount();
+    const open = r(<AffiliateSection ipoId="x" status="OPEN" />);
+    expect(open.container.textContent).toContain('Apply for this IPO');
+  });
+});

@@ -666,7 +666,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* Apply CTA surfaced next to the key facts — was buried below every
                 section at the page bottom (2026-07-02 UI review) */}
             {(ipo.status === 'OPEN' || ipo.status === 'UPCOMING') && (
-              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} />
+              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} status={ipo.status} openDate={ipo.openDate} />
             )}
 
             {/* Next step after bidding: allotment status, then the listing result below */}
