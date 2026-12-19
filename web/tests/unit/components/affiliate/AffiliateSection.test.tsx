@@ -17,3 +17,10 @@ describe('AffiliateSection upcoming wording', () => {
   });
   it('no date says not announced', () => expect(html(null, '2026-12-19')).toContain('not announced yet'));
 });
+
+describe('AffiliateSection past open date copy', () => {
+  it('does not say "before then" for a past date', () => {
+    expect(html('2026-12-18', '2026-12-19')).not.toContain('before then');
+    expect(html('2026-12-22', '2026-12-19')).toContain('before then');
+  });
+});

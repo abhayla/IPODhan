@@ -41,7 +41,7 @@ export function AffiliateSection({ ipoId, status, openDate, todayIst }: Affiliat
           <h2 className="text-xl font-semibold">{upcoming ? 'Get ready for this IPO' : 'Apply for this IPO'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {upcoming
-              ? `Bidding ${bidding}. Open a demat account with Zerodha before then, or use your own broker's app.`
+              ? `Bidding ${bidding}. Open a demat account with Zerodha${openPast ? '' : ' before then'}, or use your own broker's app.`
               : "Apply through your own broker's app, or open a demat account with Zerodha."}
           </p>
         </div>
