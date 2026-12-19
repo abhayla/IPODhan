@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: fastapi-db-migrate
 description: >
   Generate and manage database migrations for FastAPI + Alembic projects. Creates

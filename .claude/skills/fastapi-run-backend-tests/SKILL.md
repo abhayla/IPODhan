@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: fastapi-run-backend-tests
 description: >
   Run backend pytest with smart defaults, short-name resolution, and auto-fix on failure.

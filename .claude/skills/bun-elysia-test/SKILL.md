@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: bun-elysia-test
 description: >
   Run and validate tests for Bun + Elysia applications covering endpoints,

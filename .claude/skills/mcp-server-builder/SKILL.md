@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: mcp-server-builder
 description: >
   Build MCP (Model Context Protocol) servers that extend Claude Code's capabilities.

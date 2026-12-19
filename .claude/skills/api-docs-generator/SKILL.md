@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: api-docs-generator
 description: >
   Generate OpenAPI/Swagger documentation from code annotations for FastAPI,

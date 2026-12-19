@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: diataxis-docs
 description: >
   Organize project documentation into the Diataxis framework: tutorials, how-to guides,

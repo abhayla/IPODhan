@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: vue-dev
 description: >
   Build Vue 3.5+ applications using Composition API patterns, TypeScript integration,

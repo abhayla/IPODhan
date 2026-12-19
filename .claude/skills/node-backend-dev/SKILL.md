@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: node-backend-dev
 description: >
   Build Node.js backend services with project setup, routing, middleware, validation,

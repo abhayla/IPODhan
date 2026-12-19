@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: monitoring-setup
 description: >
   Set up comprehensive monitoring and observability for services. Covers Prometheus metrics,

@@ -25,7 +25,8 @@ export const TIER1_PATTERNS = [
   'web/app/api/admin/**', 'web/app/admin/**',
   'scripts/deploy/**', 'scripts/deploy-linux.sh', 'scripts/assert-*', 'scripts/backup-database.sh',
   'scripts/scraper-wake.sh', 'scripts/vps-*.sh', 'scripts/fix-*',
-  '.claude/agents/review-*', '.claude/rules/independent-review.md', '.claude/hooks/**',
+  'scripts/ci/require-detection-change.mjs', 'scripts/ci/check-security-boundary-wired.mjs',
+  'scripts/ci/local-gate-shell-allowlist.mjs', '.claude/agents/review-*', '.claude/rules/independent-review.md', '.claude/hooks/**',
   '.claude/settings.json', 'docs/ops/*.json',
 ];
 // Workflow names (without .yml) the rule lists as deploying or writing data.

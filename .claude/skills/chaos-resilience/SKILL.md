@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: chaos-resilience
 description: >
   Inject controlled failures (service crash, network partition, OOM, disk full) and

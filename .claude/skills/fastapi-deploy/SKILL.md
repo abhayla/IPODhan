@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: fastapi-deploy
 description: >
   Orchestrate backend deployment for FastAPI projects by running migrations, seeding data,

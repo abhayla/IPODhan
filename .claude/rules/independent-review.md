@@ -5,24 +5,23 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18 row E-proc-release-review-intersections; 2.0.0 2026-12-16 B37)
+version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
 
 Why: on 16 Dec about 15 Opus rounds cost 110-135k tokens each, mostly on mechanical items. A reviewer shown only what the
-author chose agrees with a wrong fix, so it collects its own context and writes the verdict on the row.
-Opus is called once per PR GROUP (1-3 related PRs, combined diff; owner 2026-12-19) and once per
-release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
-for it by name; the row or PR then cites his words. Work by any other model waits for Abhay to name the reviewer.
-**Test-only and script-only PRs (every file a test file or a `scripts/` file the gate does not list as secret, GMP, guard, deploy, merge, DB or repair; tier 2) get NO AI review:** they carry
-`Review: SCRIPT @ <head sha>` once `review-mechanical.mjs` reads clean; the gate computes `scriptOnly`. The same-model void does not apply.
-A group review pins each PR head sha.
+author chose agrees with a wrong fix, so it collects its own context.
+Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
+for it by name, cited on the row or PR. Work by any other model waits for Abhay to name the reviewer.
+**Test-only and script-only PRs (every file a test file or a `scripts/` file not listed as secret, GMP, guard, deploy, merge, DB or repair; tier 2) get NO AI review:** they carry
+`Review: SCRIPT @ <head sha>` once `review-mechanical.mjs` reads clean; the gate computes `scriptOnly`; no same-model void.
+Group reviews pin each PR head sha.
 
 ## Stages and tiers (times IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| R review | `review-diff-agent` | Opus | every non-exempt PR GROUP that changes data, reader-visible output or security, once, on the combined diff, before the PRs are marked ready; design AND diff (~10 min). Not for scriptOnly PRs |
+| R review | `review-diff-agent` | Opus | every non-exempt PR GROUP that changes data, reader-visible output or security, once, on the combined diff, before the PRs are marked ready; design AND diff (~10m). Not for scriptOnly PRs |
 | D design check | `review-design-agent` | Opus | only when the coordinator asks for it on a tier 1 row (writes `design_review: requested` on the row); otherwise not run |
-| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10 min) |
+| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
 Older records and text that say S1, S2, D or P mean REL, REL, D and R. The deploy input `final_review=<release row>@<sha12>`
@@ -36,7 +35,8 @@ points at the REL record of that sha.
 `scripts/scraper-wake.sh`, `scripts/vps-*.sh`, `scripts/fix-*`, workflows that deploy or write data
 (`deploy-linux`, `release-preflight`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`,
 `scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`,
-`scripts/ci/tests/require-review-lines.test.mjs`, `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
+`scripts/ci/tests/require-review-lines.test.mjs`, `scripts/ci/require-detection-change.mjs`,
+`scripts/ci/check-security-boundary-wired.mjs`, `scripts/ci/local-gate-shell-allowlist.mjs`, `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
 `.claude/hooks/**`, `.claude/settings.json`, `docs/ops/*.json`, the spec file only when the diff changes a rule in
 sections 2-7 or adds an OD row marked SPEC CHANGE, and anything that changes status or source-priority rules. Test
 files (`*.test.*` and `*.spec.*`) never raise a PR to tier 1, except the gate's own test file named above; a
@@ -72,13 +72,12 @@ less than 2 h after the review start) is fixed by the author and NEVER costs a r
 are clean. A review that returns only mechanical findings is a defect of the dispatch.
 
 ## R4 - The reviewer returns one line; the tracker holds the rest
-The subagent's reply to the dispatcher is only `VERDICT: <PASS|BLOCK|GO|NO-GO> <sha12> record <reviews/...id>`. The full block
-goes on the row, and one log record to collection `reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of
-existing ids with that prefix, from `db_list`): `{id, date (IST), stage, model, author_model, row, pr, sha, findings: [{id,
-severity, real: unknown, note}], verdict, minutes, escaped: unknown}`. The row field `reviews` is an ARRAY of verdict blocks,
-newest last (`db_get`, copy the array, push, `db_write` merge with `ifVersion` plus `updated` and `updated_ts`; retry on
-conflict; never write a shorter array; over 20 KB or a `reviews_index` string field: add ONE line to `reviews_index` before its
-`<<END>>` marker instead). Tracker slug `a9525931-8108-4ab2-adea-d312ef00780f`, recipe `/mnt/project-files/tracker/how-to-update.md`.
+The subagent's reply to the dispatcher is only `VERDICT: <PASS|BLOCK|GO|NO-GO> <sha12> record <reviews/...id>`. The full block goes only in the log record
+`reviews/<YYYYMMDD>-<stage>-<row or PR>-<n>` (`n` = 1 + the count of existing ids with that prefix, from `db_list`), field
+`text`: `{id, date (IST), stage, model, author_model, row, pr, sha, findings: [{id, severity, real: unknown, note}], verdict,
+minutes, escaped: unknown, text}`. The row field `reviews` is an ARRAY of ONE line per review, newest last:
+`<VERDICT> <sha12> record <id>` (`db_get`, copy, push, `db_write` merge with `ifVersion` plus `updated` and `updated_ts`;
+retry on conflict; never write a shorter array). Tracker slug `a9525931-8108-4ab2-adea-d312ef00780f`, recipe `/mnt/project-files/tracker/how-to-update.md`.
 If you cannot write, return both blocks to the coordinator, who pastes them with `written-by: coordinator`. A verdict
 written by the author thread is void. Every header carries the pinned sha and `author-model: <x>`; if it equals the
 reviewer's model the review is void.

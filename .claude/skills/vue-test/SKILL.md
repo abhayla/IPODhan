@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: vue-test
 description: >
   Run and author tests for Vue.js applications covering components, Pinia stores,

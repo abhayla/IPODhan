@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: deploy-strategy
 description: >
   Design deployment strategies including GitOps (ArgoCD/Flux), progressive delivery

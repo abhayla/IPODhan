@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: contribute-practice
 description: >
   Push a pattern from your project to the best practices hub by validating
