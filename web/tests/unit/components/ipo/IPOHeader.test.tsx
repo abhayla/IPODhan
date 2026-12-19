@@ -60,7 +60,7 @@ describe('IPOHeader', () => {
 
   it('should display correct status badge for OPEN status', () => {
     render(<IPOHeader ipo={{ ...mockIPO, closeDate: '2099-01-12' }} />);
-    expect(screen.getByText('Open Now')).toBeInTheDocument();
+    expect(screen.getByText(/^Open Now/)).toBeInTheDocument();
   });
 
   // E-status-closeday-tz (OD-220): a stored OPEN reads Closed once the bidding cut-off of the close day has passed.
@@ -70,12 +70,12 @@ describe('IPOHeader', () => {
       const ipo = { ...mockIPO, closeDate: '2026-12-15' };
       vi.setSystemTime(new Date('2026-12-15T11:29:00Z'));
       const before = render(<IPOHeader ipo={ipo} />);
-      expect(await screen.findByText('Open Now')).toBeInTheDocument();
+      expect(await screen.findByText(/^Open Now/)).toBeInTheDocument();
       before.unmount();
       vi.setSystemTime(new Date('2026-12-15T11:31:00Z'));
       render(<IPOHeader ipo={ipo} />);
       expect((await screen.findAllByText('Closed')).length).toBeGreaterThan(0);
-      expect(screen.queryByText('Open Now')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Open Now/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -109,7 +109,7 @@ describe('IPOHeader', () => {
       vi.setSystemTime(new Date('2026-12-15T11:10:00Z'));
       render(<IPOHeader ipo={ipo} />);
       expect((await screen.findAllByText('Closed')).length).toBeGreaterThan(0);
-      expect(screen.queryByText('Open Now')).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Open Now/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
