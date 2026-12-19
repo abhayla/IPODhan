@@ -22,13 +22,17 @@ interface AffiliateSectionProps {
   /** UPCOMING reads "Get ready": a reader cannot apply before bidding opens. */
   status?: string;
   openDate?: string | null;
+  /** IST calendar day (YYYY-MM-DD) from the server render; an open date behind it is not worded as "opens". */
+  todayIst?: string;
 }
 
-export function AffiliateSection({ ipoId, status, openDate }: AffiliateSectionProps) {
+export function AffiliateSection({ ipoId, status, openDate, todayIst }: AffiliateSectionProps) {
   const upcoming = status === 'UPCOMING';
   const opens = openDate
     ? new Date(openDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
     : null;
+  const openPast = !!openDate && !!todayIst && openDate.slice(0, 10) < todayIst;
+  const bidding = !opens ? 'dates are not announced yet' : openPast ? `date: ${opens}` : `opens on ${opens}`;
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
       <div className="space-y-4">
@@ -37,7 +41,7 @@ export function AffiliateSection({ ipoId, status, openDate }: AffiliateSectionPr
           <h2 className="text-xl font-semibold">{upcoming ? 'Get ready for this IPO' : 'Apply for this IPO'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {upcoming
-              ? `Bidding ${opens ? `opens on ${opens}` : 'dates are not announced yet'}. Open a demat account with Zerodha before then, or use your own broker's app.`
+              ? `Bidding ${bidding}. Open a demat account with Zerodha${openPast ? '' : ' before then'}, or use your own broker's app.`
               : "Apply through your own broker's app, or open a demat account with Zerodha."}
           </p>
         </div>

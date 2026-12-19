@@ -1,6 +1,7 @@
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatIPODate } from '@/lib/utils/date-formatter';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 export interface InShortInput {
   companyName: string;
@@ -18,6 +19,8 @@ export interface InShortInput {
   listingDate: string | null;
   registrar: string | null;
   status: string;
+  /** IST calendar day (YYYY-MM-DD) the wording is judged against; defaults to now. */
+  todayIst?: string;
 }
 
 const TBA = 'To be announced';
@@ -47,16 +50,27 @@ export function buildInShort(i: InShortInput): string {
   const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
   // A withdrawn or delisted offer has no schedule to describe.
   if (i.status === 'WITHDRAWN' || i.status === 'DELISTED') return first;
+  const today = i.todayIst ?? istDayIso(new Date());
   const done = i.status === 'LISTED';
   const closed = done || i.status === 'CLOSED';
-  const bidding =
-    i.openDate && i.closeDate
-      ? `Bidding ${closed ? 'ran' : 'runs'} ${formatIPODate(i.openDate)} to ${formatIPODate(i.closeDate)}`
-      : 'Bidding dates: ' + TBA;
-  const tail = [
-    i.allotmentDate ? `Allotment ${done ? 'was' : 'is expected'} on ${formatIPODate(i.allotmentDate)}` : null,
-    i.listingDate ? `${done ? 'it listed' : 'listing'} on ${formatIPODate(i.listingDate)}` : null,
-  ].filter(Boolean).join(' and ');
+  // A date already behind the IST day for an IPO whose stored status has not caught up reads as a bare label, never a tense.
+  const behind = (d: string) => d.slice(0, 10) < today;
+  let bidding = 'Bidding dates: ' + TBA;
+  if (i.openDate && i.closeDate) {
+    const range = `${formatIPODate(i.openDate)} to ${formatIPODate(i.closeDate)}`;
+    bidding = closed ? `Bidding ran ${range}` : behind(i.closeDate) ? `Bidding dates: ${range}` : `Bidding runs ${range}`;
+  }
+  const allot = i.allotmentDate
+    ? done ? `Allotment was on ${formatIPODate(i.allotmentDate)}`
+      : behind(i.allotmentDate) ? `Allotment date: ${formatIPODate(i.allotmentDate)}`
+      : `Allotment is expected on ${formatIPODate(i.allotmentDate)}`
+    : null;
+  const listing = i.listingDate
+    ? done ? `it listed on ${formatIPODate(i.listingDate)}`
+      : behind(i.listingDate) ? `listing date: ${formatIPODate(i.listingDate)}`
+      : `listing on ${formatIPODate(i.listingDate)}`
+    : null;
+  const tail = [allot, listing].filter(Boolean).join(' and ');
   return [
     first,
     `${bidding}. Price band: ${band}. Lot size: ${lot}.`,
