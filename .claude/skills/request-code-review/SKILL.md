@@ -444,7 +444,7 @@ API contract changes:
 - Always generate specific review questions — "please review" is not a question
 - Always check for breaking changes — undocumented breaking changes cause incidents
 - Always explain WHY for high-risk changes — the diff shows WHAT, you must provide WHY
-- Always check PR size and recommend splits above 500 lines
+- Always check PR size and recommend splitting up front only above about 1,000 lines or across modules
 - Always check for shared code impact — changes to utilities affect many consumers
 - Always include a testing section — reviewers need to know what was and wasn't tested
 - Always include a rollback plan for high-risk changes — things go wrong in production
