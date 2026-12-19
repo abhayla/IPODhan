@@ -88,4 +88,16 @@ describe('buildIpoFaq', () => {
     expect(schema['@type']).toBe('FAQPage');
     expect(schema.mainEntity).toHaveLength(items.length);
   });
+
+  it('adds the minimum retail application when it is more than one lot (SME)', () => {
+    const lot = buildIpoFaq({ ...full, retailMinLots: 2 }).find((i) => i.question.includes('lot size'))!;
+    expect(lot.answer).toContain('minimum retail application is 2 lots');
+  });
+
+  it('adds nothing for one lot or an unknown count', () => {
+    for (const retailMinLots of [1, null]) {
+      const lot = buildIpoFaq({ ...full, retailMinLots }).find((i) => i.question.includes('lot size'))!;
+      expect(lot.answer).not.toContain('minimum retail application');
+    }
+  });
 });

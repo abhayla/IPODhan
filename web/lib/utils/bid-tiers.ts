@@ -40,11 +40,14 @@ function tier(lots: number, lotSize: number, price: number): BidTier {
  *
  * @param lotSize shares per lot (e.g. 46)
  * @param price   the price to value applications at — pass the upper band / cap (e.g. 321)
+ * @param minRetailLots lots in the smallest retail application (1 mainboard; SME per
+ *                      regulatory_limits, e.g. 2) — see retailMinLots in @ipodhan/shared
  * @returns the tier table, or null if inputs are non-positive (can't value a bid)
  */
 export function computeBidTiers(
   lotSize: number,
-  price: number
+  price: number,
+  minRetailLots = 1
 ): BidTiers | null {
   if (!Number.isFinite(lotSize) || !Number.isFinite(price)) return null;
   if (lotSize <= 0 || price <= 0) return null;
@@ -52,8 +55,11 @@ export function computeBidTiers(
   const amountPerLot = lotSize * price;
 
   // Largest lot count whose amount stays within each ceiling. Retail is always
-  // at least 1 lot even if a single lot already exceeds the retail ceiling.
-  const retailMaxLots = Math.max(1, Math.floor(RETAIL_CEILING / amountPerLot));
+  // at least the minimum lots even if a single lot already exceeds the retail ceiling.
+  const retailMaxLots = Math.max(
+    minRetailLots,
+    Math.floor(RETAIL_CEILING / amountPerLot)
+  );
   const sNiiMinLots = retailMaxLots + 1;
   const sNiiMaxLots = Math.max(
     sNiiMinLots,
@@ -64,7 +70,7 @@ export function computeBidTiers(
   return {
     amountPerLot,
     retail: {
-      min: tier(1, lotSize, price),
+      min: tier(minRetailLots, lotSize, price),
       max: tier(retailMaxLots, lotSize, price),
     },
     sNii: {

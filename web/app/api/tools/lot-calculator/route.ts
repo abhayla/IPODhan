@@ -13,6 +13,10 @@ import { db } from '@/lib/db/index';
 import { ipos } from '@/lib/db';
 import { eq, or, ilike, desc, and } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
+import { getRedisClient } from '@/lib/cache/redis-client';
+import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
+import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
 
 // ==================== TYPES ====================
@@ -29,6 +33,8 @@ interface LotCalculatorIPO {
   lotSize: number | null;
   openDate: string | null;
   closeDate: string | null;
+  /** Lots in the smallest retail application; null = not verified. */
+  minRetailLots: number | null;
 }
 
 interface LotCalculatorResponse {
@@ -91,13 +97,24 @@ export async function GET(request: NextRequest) {
       .orderBy(desc(ipos.closeDate))
       .limit(100);
 
+    // Empty on a failed read: SME rows then carry null (not confirmed), never 1 lot.
+    const limitRows = await new RegulatoryLimitsRepository(db, getRedisClient())
+      .listByRule('min_application')
+      .catch(() => []);
+    const today = istDayIso(new Date());
+
     // Filter out IPOs with missing critical data
-    const validIPOs = results.filter(
-      (ipo: LotCalculatorIPO) =>
-        ipo.priceRangeMax !== null &&
-        ipo.lotSize !== null &&
-        ipo.lotSize > 0
-    );
+    const validIPOs: LotCalculatorIPO[] = results
+      .filter(
+        (ipo) =>
+          ipo.priceRangeMax !== null &&
+          ipo.lotSize !== null &&
+          ipo.lotSize > 0
+      )
+      .map((ipo) => ({
+        ...ipo,
+        minRetailLots: retailMinLots(limitRows, ipo.segment, ipo.openDate ?? today),
+      }));
 
     const response: LotCalculatorResponse = {
       ipos: validIPOs,

@@ -189,4 +189,16 @@ describe('MinimumInvestmentDisplay', () => {
       expect(screen.getByText('Not Available')).toBeInTheDocument();
     });
   });
+
+  describe('SME minimum application', () => {
+    it('derives 2 lots x lot size x cap when nothing is stored', () => {
+      render(<MinimumInvestmentDisplay minInvestment={null} lotSize={1200} priceRangeMax={120} minRetailLots={2} />);
+      expect(screen.getByText('₹2,88,000')).toBeInTheDocument();
+    });
+
+    it('shows Not Available, not a one-lot guess, when the lot count is unverified', () => {
+      render(<MinimumInvestmentDisplay minInvestment={null} lotSize={1200} priceRangeMax={120} minRetailLots={null} />);
+      expect(screen.getByText('Not Available')).toBeInTheDocument();
+    });
+  });
 });

@@ -78,6 +78,8 @@ import type { IPOScore } from '@/lib/db/types';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
+import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
+import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
@@ -378,6 +380,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     riskFactorRows,
     financialStatementRows,
     brlmTrackRecordRows,
+    minApplicationRows,
     fieldProvenance,
   ] = await Promise.all([
     adminLookup,
@@ -395,6 +398,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_risk_factors', await new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'brlm_track_record', await new BrlmTrackRecordRepository(db, redis).listBySourceIpo(ipo.id)), []),
+    // Empty on any failure: an SME page then shows its minimum application blank, never 1 lot.
+    safeLoad(() => new RegulatoryLimitsRepository(db, redis).listByRule('min_application'), []),
     // Empty on any failure: a page that cannot say where a number came from
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
@@ -501,8 +506,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     d
       ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
       : 'TBA';
+  // Smallest retail application in lots: 1 mainboard, 2 SME from 2025-03-08 (regulatory_limits row).
+  const minRetailLots = retailMinLots(minApplicationRows, ipo.segment, ipo.openDate ?? istDayIso(new Date()));
   const minInvestment =
-    ipo.lotSize && ipo.priceRangeMax ? ipo.lotSize * Number(ipo.priceRangeMax) : null;
+    ipo.lotSize && ipo.priceRangeMax && minRetailLots !== null
+      ? minRetailLots * ipo.lotSize * Number(ipo.priceRangeMax)
+      : null;
   const ribbonCells = [
     {
       label: 'Price Band',
@@ -679,6 +688,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               faceValue={ipo.faceValue}
               freshIssueSize={ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null}
               offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
+              minRetailLots={minRetailLots}
             />
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
@@ -699,6 +709,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   peerAveragePe={peerAveragePe}
                   lotSize={ipo.lotSize}
                   priceRangeMax={ipo.priceRangeMax}
+                  minRetailLots={minRetailLots}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('issueStructure')} />
               </>
@@ -711,6 +722,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               priceRangeMax={ipo.priceRangeMax}
               faceValue={ipo.faceValue}
               minBidQuantity={null}
+              minRetailLots={minRetailLots}
             />
             <FieldProvenanceLine provenance={provenanceFor('lotDetails')} />
 
@@ -909,6 +921,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   slug: ipo.slug,
                   priceRangeMax: ipo.priceRangeMax,
                   lotSize: ipo.lotSize,
+                  minRetailLots,
                 }}
                 title="Calculate Your Investment"
                 description="Find out how many lots you can buy with your investment amount"
@@ -939,6 +952,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 priceRangeMin: ipo.priceRangeMin,
                 priceRangeMax: ipo.priceRangeMax,
                 lotSize: ipo.lotSize,
+                retailMinLots: minRetailLots,
                 registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
                 upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
               }}

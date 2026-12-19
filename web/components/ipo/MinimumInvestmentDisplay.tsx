@@ -14,6 +14,8 @@ interface MinimumInvestmentDisplayProps {
   lotSize?: number | null;
   /** Cap of the price band — used to derive the minimum when it is not stored. */
   priceRangeMax?: number | null;
+  /** Lots in the smallest retail application; null = not verified (nothing derived). */
+  minRetailLots?: number | null;
   className?: string;
 }
 
@@ -26,7 +28,8 @@ interface MinimumInvestmentDisplayProps {
 function resolveMinInvestment(
   stored: string | number | null | undefined,
   lotSize: number | null | undefined,
-  priceRangeMax: number | null | undefined
+  priceRangeMax: number | null | undefined,
+  minRetailLots: number | null
 ): number | null {
   // Same truthiness gate the component always used, so a stored 0 / negative
   // keeps rendering exactly as before — only the empty case gains a fallback.
@@ -36,7 +39,8 @@ function resolveMinInvestment(
   const cap = typeof priceRangeMax === 'number' ? priceRangeMax : null;
   if (lots === null || cap === null || lots <= 0 || cap <= 0) return null;
 
-  const derived = lots * cap;
+  if (minRetailLots === null) return null;
+  const derived = minRetailLots * lots * cap;
   return Number.isFinite(derived) ? derived : null;
 }
 
@@ -44,9 +48,10 @@ export function MinimumInvestmentDisplay({
   minInvestment,
   lotSize = null,
   priceRangeMax = null,
+  minRetailLots = 1,
   className = '',
 }: MinimumInvestmentDisplayProps) {
-  const investmentAmount = resolveMinInvestment(minInvestment, lotSize, priceRangeMax);
+  const investmentAmount = resolveMinInvestment(minInvestment, lotSize, priceRangeMax, minRetailLots);
 
   if (investmentAmount === null) {
     return (

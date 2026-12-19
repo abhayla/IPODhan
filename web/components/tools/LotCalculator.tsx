@@ -52,6 +52,8 @@ interface IPOOption {
   lotSize: number | null;
   openDate: string | null;
   closeDate: string | null;
+  /** Lots in the smallest retail application; null = not verified. */
+  minRetailLots?: number | null;
 }
 
 interface LotCalculatorProps {
@@ -69,6 +71,7 @@ interface LotCalculatorProps {
     slug: string;
     priceRangeMax: number;
     lotSize: number;
+    minRetailLots?: number | null;
   };
 
   /**
@@ -141,6 +144,8 @@ const calculateLots = (
   };
 };
 
+const lotsLabel = (n: number): string => (n === 1 ? '1 lot' : `${n} lots`);
+
 // ==================== COMPONENT ====================
 
 export function LotCalculator({
@@ -207,12 +212,14 @@ export function LotCalculator({
     pricePerShare: number;
     lotSize: number;
     companyName: string;
+    minRetailLots: number | null;
   } | null => {
     if (mode === 'embedded' && ipoData) {
       return {
         pricePerShare: ipoData.priceRangeMax,
         lotSize: ipoData.lotSize,
         companyName: ipoData.companyName,
+        minRetailLots: ipoData.minRetailLots === undefined ? 1 : ipoData.minRetailLots,
       };
     }
 
@@ -222,6 +229,7 @@ export function LotCalculator({
         pricePerShare: selectedIPO.priceRangeMax,
         lotSize: selectedIPO.lotSize,
         companyName: selectedIPO.companyName,
+        minRetailLots: selectedIPO.minRetailLots === undefined ? 1 : selectedIPO.minRetailLots,
       };
     }
 
@@ -250,11 +258,16 @@ export function LotCalculator({
       return;
     }
 
-    // Check minimum investment (1 lot)
-    const minInvestment = selectedIPO.pricePerShare * selectedIPO.lotSize;
+    // The minimum retail application is not always 1 lot (SME: 2). Unverified: say so, no guess.
+    if (selectedIPO.minRetailLots === null) {
+      setValidationError('The minimum application for this IPO is not confirmed yet');
+      setResult(null);
+      return;
+    }
+    const minInvestment = selectedIPO.minRetailLots * selectedIPO.pricePerShare * selectedIPO.lotSize;
     if (numericAmount < minInvestment) {
       setValidationError(
-        `Minimum investment is ${formatCurrency(minInvestment)} (1 lot)`
+        `Minimum investment is ${formatCurrency(minInvestment)} (${lotsLabel(selectedIPO.minRetailLots)})`
       );
       setResult(null);
       return;
@@ -281,7 +294,7 @@ export function LotCalculator({
     const ipo = getSelectedIPO();
     if (!ipo) return;
     seededDefaultRef.current = true;
-    const seed = ipo.pricePerShare * ipo.lotSize * 3;
+    const seed = ipo.pricePerShare * ipo.lotSize * Math.max(3, ipo.minRetailLots ?? 1);
     const display = new Intl.NumberFormat('en-IN').format(seed);
     setInvestmentAmount(display);
     performCalculation(display);
@@ -545,9 +558,9 @@ export function LotCalculator({
                   Investment amount is too low. Minimum required:{' '}
                   {selectedIPO &&
                     formatCurrency(
-                      selectedIPO.pricePerShare * selectedIPO.lotSize
+                      (selectedIPO.minRetailLots ?? 1) * selectedIPO.pricePerShare * selectedIPO.lotSize
                     )}{' '}
-                  (1 lot)
+                  ({lotsLabel(selectedIPO?.minRetailLots ?? 1)})
                 </AlertDescription>
               </Alert>
             )}

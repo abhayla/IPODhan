@@ -51,6 +51,7 @@ interface IssueStructureSectionProps {
   lotSize?: number | null;
   /** Cap of the price band — lets the minimum investment be derived when unstored. */
   priceRangeMax?: number | null;
+  minRetailLots?: number | null;
   className?: string;
 }
 
@@ -82,6 +83,7 @@ export function IssueStructureSection({
   peerAveragePe = null,
   lotSize = null,
   priceRangeMax = null,
+  minRetailLots = 1,
   className = '',
 }: IssueStructureSectionProps) {
   // If no details available, show empty state
@@ -164,6 +166,7 @@ export function IssueStructureSection({
               minInvestment={minInvestment}
               lotSize={lotSize}
               priceRangeMax={priceRangeMax}
+              minRetailLots={minRetailLots}
             />
           </div>
 

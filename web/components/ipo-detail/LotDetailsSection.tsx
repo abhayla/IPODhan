@@ -24,6 +24,8 @@ interface LotDetailsSectionProps {
   priceRangeMax: number | null;
   faceValue: number | null;
   minBidQuantity?: number | null;
+  /** Lots in the smallest retail application (retailMinLots); null = not verified, table hidden. */
+  minRetailLots?: number | null;
 }
 
 /**
@@ -45,7 +47,8 @@ export function LotDetailsSection({
   priceRangeMin,
   priceRangeMax,
   faceValue,
-  minBidQuantity
+  minBidQuantity,
+  minRetailLots = 1
 }: LotDetailsSectionProps) {
   // Don't render if essential data is missing
   if (!lotSize || !priceRangeMin || !priceRangeMax) {
@@ -57,7 +60,8 @@ export function LotDetailsSection({
   const maxInvestment = lotSize * priceRangeMax;
 
   // Bid-tier application table (Retail / sNII / bNII), valued at the upper band.
-  const tiers = computeBidTiers(lotSize, priceRangeMax);
+  const tiers =
+    minRetailLots === null ? null : computeBidTiers(lotSize, priceRangeMax, minRetailLots);
   const tierRows = tiers
     ? [
         { label: 'Retail (Min)', t: tiers.retail.min },
@@ -112,10 +116,12 @@ export function LotDetailsSection({
           </div>
         )}
 
-        <p className="mt-4 text-xs text-muted-foreground">
-          Retail investors can apply for 1 lot (minimum) up to their investment
-          capacity; the amount stays blocked in your bank account until allotment.
-        </p>
+        {minRetailLots !== null && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            Retail investors can apply for {minRetailLots === 1 ? '1 lot' : `${minRetailLots} lots`} (minimum)
+            up to their investment capacity; the amount stays blocked in your bank account until allotment.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

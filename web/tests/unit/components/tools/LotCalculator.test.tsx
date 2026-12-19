@@ -962,3 +962,21 @@ describe('LotCalculator Component', () => {
     });
   });
 });
+
+describe('LotCalculator SME minimum application', () => {
+  const ipoData = { id: 'x', companyName: 'Harit Industries', slug: 'harit-industries', priceRangeMax: 120, lotSize: 1200 };
+
+  it('embedded SME (2 lots): below Rs 2,88,000 is refused with the 2-lot minimum', async () => {
+    const user = userEvent.setup();
+    render(<LotCalculator mode="embedded" ipoData={{ ...ipoData, minRetailLots: 2 }} />);
+    await user.type(screen.getByRole('textbox'), '150000');
+    expect(await screen.findByText(/Minimum investment is ₹2,88,000 \(2 lots\)/)).toBeInTheDocument();
+  });
+
+  it('embedded SME with unverified lot count: says not confirmed, no 1-lot guess', async () => {
+    const user = userEvent.setup();
+    render(<LotCalculator mode="embedded" ipoData={{ ...ipoData, minRetailLots: null }} />);
+    await user.type(screen.getByRole('textbox'), '150000');
+    expect(await screen.findByText(/not confirmed yet/)).toBeInTheDocument();
+  });
+});

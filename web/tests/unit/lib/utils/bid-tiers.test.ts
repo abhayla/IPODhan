@@ -43,4 +43,17 @@ describe('computeBidTiers', () => {
     expect(computeBidTiers(-1, 321)).toBeNull();
     expect(computeBidTiers(46, Number.NaN)).toBeNull();
   });
+
+  it('SME 2-lot minimum: retail min and max are 2 lots, S-HNI starts at 3 (Harit: lot 1200 x 120)', () => {
+    const t = computeBidTiers(1200, 120, 2)!;
+    expect(t.retail.min).toEqual({ lots: 2, shares: 2400, amount: 288000 });
+    expect(t.retail.max.lots).toBe(2);
+    expect(t.sNii.min.lots).toBe(3);
+    expect(t.sNii.max.lots).toBe(6);
+    expect(t.bNii.min.lots).toBe(7);
+  });
+
+  it('default minimum stays 1 lot', () => {
+    expect(computeBidTiers(46, 321)!.retail.min.lots).toBe(1);
+  });
 });
