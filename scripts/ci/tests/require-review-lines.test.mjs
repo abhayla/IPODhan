@@ -127,6 +127,11 @@ test('classify: scriptOnly only for test files and scripts', async () => {
   const f = (...n) => n.map((filename) => ({ filename, status: 'modified' }));
   assert.equal((await classifyFiles(f('scripts/ops/x.mjs', 'web/tests/unit/a.test.ts'), io)).scriptOnly, true);
   assert.equal((await classifyFiles(f('web/app/page.tsx'), io)).scriptOnly, false);
+  for (const p of ['scripts/ci/review-tiers.mjs', 'scripts/ci/require-review-lines.mjs', 'scripts/ci/review-mechanical.mjs']) {
+    const r = await classifyFiles(f(p), io);
+    assert.equal(r.tier, '1', p);
+    assert.equal(r.scriptOnly, false, p);
+  }
   for (const p of ['scripts/check-staged-secrets.js', 'scripts/lib/no-public-gmp.mjs', 'scripts/ci/require-db-writer-guard.mjs',
     'scripts/ops/merge-if-current.mjs', 'scripts/ops/run-deploy-x.mjs', 'scripts/db/write-lock/a.mjs']) {
     assert.equal((await classifyFiles(f(p), io)).scriptOnly, false, p);
