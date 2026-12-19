@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: tdd-failing-test-generator
 description: >
   Generate test suites from PRD requirements, schema, or API specs. Produces shared

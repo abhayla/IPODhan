@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: skill-evaluator
 description: >
   Evaluate Claude Code skills for trigger reliability, output quality, and

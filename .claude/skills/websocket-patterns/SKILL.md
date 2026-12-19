@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: websocket-patterns
 description: >
   Implement WebSocket patterns for real-time features across frameworks.

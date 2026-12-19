@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: perf-test
 description: >
   Run performance tests using k6 load testing, Lighthouse web performance audits,

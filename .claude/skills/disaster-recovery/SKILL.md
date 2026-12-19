@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: disaster-recovery
 description: >
   Create disaster recovery plans with RTO/RPO targets derived from NFRs. Covers backup

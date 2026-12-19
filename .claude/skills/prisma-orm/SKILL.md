@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: prisma-orm
 description: >
   Design Prisma ORM schemas, run migrations, write queries, and configure client usage

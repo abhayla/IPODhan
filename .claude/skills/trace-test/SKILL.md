@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: trace-test
 description: >
   Validate distributed traces with OpenTelemetry and Tracetest by asserting on spans

@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: d3-viz
 description: >
   Build D3.js data visualizations including bar, line, scatter, pie, heatmap, chord,

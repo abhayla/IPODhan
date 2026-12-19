@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: hono-backend
 description: >
   Build TypeScript backends with Hono web framework on Node.js, Bun, Deno, or Cloudflare Workers.

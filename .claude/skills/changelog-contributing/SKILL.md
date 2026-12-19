@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: changelog-contributing
 description: >
   Generate CHANGELOG.md from conventional commits and create a project-specific

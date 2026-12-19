@@ -52,7 +52,7 @@ A PASS covers only that sha. BLOCK keeps the PR draft. Post a PR comment ending 
 Return to the dispatcher ONLY: `VERDICT: <PASS|BLOCK> <sha12> record reviews/<id>` (rule R4); everything else is on the tracker.
 
 Verdict protocol (rule `independent-review.md` R2, R4, R5, R8): `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
-sha; write the block into the row's `reviews` array AND one record into collection `reviews/` (rule R4, with measured
+sha; write the full block into the `text` field of one record in collection `reviews/` and ONE line `<VERDICT> <sha12> record <id>` into the row's `reviews` array (rule R4, with measured
 `minutes`); a source you cannot read means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin
 pull/<n>/head && git diff $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`. PR body, checks and comments via
 `gh api`; test with `gh api repos/abhayla/IPODhan --jq .full_name` (not `gh auth status`, which fails behind the proxy

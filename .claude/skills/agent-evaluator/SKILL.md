@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: agent-evaluator
 description: >
   Evaluate Claude Code AGENTS (not skills) against scenario files using LLM-as-judge

@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: prd-parser
 description: >
   Parse and normalize existing PRDs from markdown, Notion export,

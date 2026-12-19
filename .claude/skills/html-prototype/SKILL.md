@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: html-prototype
 description: >
   Generate multi-file working HTML prototypes for websites or mobile apps.

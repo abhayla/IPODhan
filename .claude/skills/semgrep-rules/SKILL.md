@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: semgrep-rules
 description: >
   Build, test, and optimize custom Semgrep rules for vulnerability detection

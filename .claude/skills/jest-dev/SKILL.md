@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: jest-dev
 description: >
   Configure and run Jest tests with mocking (jest.mock/jest.fn/jest.spyOn/manual mocks),

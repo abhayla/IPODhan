@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: dast-scan
 description: >
   Run Dynamic Application Security Testing against a running application using

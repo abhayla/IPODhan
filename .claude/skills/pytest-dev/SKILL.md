@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: pytest-dev
 description: >
   Apply pytest patterns for configuration, fixtures, parametrize, markers, async testing,

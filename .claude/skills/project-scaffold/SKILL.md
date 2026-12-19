@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: project-scaffold
 description: >
   Scaffold a fully configured project skeleton with build, lint, test, CI,

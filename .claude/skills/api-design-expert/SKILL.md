@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: api-design-expert
 description: RESTful API design with response standardization, pagination, error handling, versioning, and endpoint conventions
 ---

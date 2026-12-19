@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: mock-server
 description: >
   Configure API mock and stub servers for development and testing.

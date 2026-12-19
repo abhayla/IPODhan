@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: windows-deployment-expert
 description: Windows Server 2022 VPS deployment with PM2 process management, environment configuration, and production maintenance
 ---

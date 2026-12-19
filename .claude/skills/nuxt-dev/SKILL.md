@@ -1,4 +1,5 @@
 ---
+disable-model-invocation: true
 name: nuxt-dev
 description: >
   Build Nuxt 4.3+ full-stack applications with project setup, server routes, SSR/SSG, Nuxt Modules,
