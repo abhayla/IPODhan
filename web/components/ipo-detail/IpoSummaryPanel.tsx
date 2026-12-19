@@ -8,13 +8,9 @@ interface IpoSummaryPanelProps {
   links: { id: string; label: string }[];
 }
 
-const PANEL_LABELS = ['Price Band', 'Min. Investment', 'Lot Size', 'Issue Size'];
-
-/** Desktop-only sticky summary beside the page; the ribbon covers narrower screens. */
+/** Desktop-only sticky summary beside the page, with every ribbon cell; the ribbon covers narrower screens. */
 export function IpoSummaryPanel({ statusLabel, cells, nextDate, links }: IpoSummaryPanelProps) {
-  const shown = PANEL_LABELS.map((l) => cells.find((c) => c.label === l)).filter(
-    (c): c is RibbonCell => c !== undefined && c.value !== 'N/A'
-  );
+  const shown = cells.filter((c) => c.value !== 'N/A');
 
   return (
     <aside
@@ -25,7 +21,7 @@ export function IpoSummaryPanel({ statusLabel, cells, nextDate, links }: IpoSumm
       <span className="inline-block rounded-full bg-muted px-3 py-1 text-xs font-semibold">{statusLabel}</span>
       <dl className="mt-3 grid grid-cols-2 gap-2">
         {shown.map((c) => (
-          <div key={c.label} className={`rounded-md bg-muted/50 px-3 py-2 ${c.label === 'Price Band' ? 'col-span-2' : ''}`}>
+          <div key={c.label} className={`rounded-md bg-muted/50 px-3 py-2 ${c.label === 'Price Band' || c.label === 'Open–Close' ? 'col-span-2' : ''}`}>
             <dt className="text-xs text-muted-foreground">{c.label}</dt>
             <dd className="text-base font-semibold tabular-nums">{c.value}</dd>
           </div>

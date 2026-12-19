@@ -643,8 +643,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <IPOSectionNav items={sectionNavItems} />
 
             {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
-            <div className="lg:hidden"><FactRibbon cells={ribbonCells} /></div>
-            <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+            <div className="space-y-5 lg:hidden">
+              <FactRibbon cells={ribbonCells} />
+              <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+            </div>
 
             <div className="flex flex-wrap gap-2">
               <ShareButton title={`${ipo.companyName} IPO`} />

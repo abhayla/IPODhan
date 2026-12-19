@@ -12,13 +12,13 @@ const cells = [
 ];
 
 describe('IpoSummaryPanel', () => {
-  it('shows ribbon values, next date and jump links', () => {
+  it('shows every ribbon cell, next date and jump links', () => {
     const { container } = render(
       <IpoSummaryPanel statusLabel="Open now" cells={cells} nextDate="Closes 21 Dec" links={[{ id: 'faq', label: 'FAQ' }]} />
     );
     expect(container.textContent).toContain('₹2,88,000');
     expect(container.textContent).toContain('Closes 21 Dec');
-    expect(container.textContent).not.toContain('24 Dec');
+    for (const c of cells) expect(container.textContent).toContain(c.value);
     expect(container.querySelector('a[href="#faq"]')).not.toBeNull();
   });
   it('hides a cell whose value is N/A', () => {
