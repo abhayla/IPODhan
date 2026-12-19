@@ -55,7 +55,7 @@ NEW-IPO ANSWER: yes|no + code path
 BLOCK stops coding until the plan changes and you are re-run on the revised plan.
 
 Verdict protocol (rule `independent-review.md` R2, R4, R5, R8); return to the dispatcher only the verdict line and record id: `ok: <evidence>` or `FAIL: <reason>` on every line; pin the
-sha; write the block into the row's `reviews` array AND one record into collection `reviews/` (rule R4, with measured
+sha; write the full block into the `text` field of one record in collection `reviews/` and ONE line `<VERDICT> <sha12> record <id>` into the row's `reviews` array (rule R4, with measured
 `minutes`); a source you cannot read means `VERDICT: BLOCK: could not read <what>`. Diffs: `git fetch origin
 pull/<n>/head && git diff $(git merge-base origin/main FETCH_HEAD) FETCH_HEAD`. PR body, checks and comments via
 `gh api`; test with `gh api repos/abhayla/IPODhan --jq .full_name` (not `gh auth status`, which fails behind the proxy
