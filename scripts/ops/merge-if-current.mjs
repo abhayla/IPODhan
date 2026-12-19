@@ -50,6 +50,7 @@ import {
   EXIT,
   classifyMergeability,
   classifyChecks,
+  classifyReviewGate,
   evaluateStaleness,
   importSpecifiers,
   loadTypeScript,
@@ -186,6 +187,13 @@ function main(argv) {
   for (const p of c.pending) say(`        PENDING  ${p.name} [${p.status ?? p.state}]  <- never ran / still running`);
   for (const f of c.failures) say(`        FAIL     ${f.name} [${f.conclusion ?? f.state}]`);
   if (!c.ok) return refuse(EXIT.CHECKS_NOT_GREEN, 'not every check on this PR is a genuine pass', c.reason, verdict, opts);
+
+  const rg = classifyReviewGate(pr.statusCheckRollup);
+  verdict.steps.reviewGate = rg;
+  say();
+  say(`STEP 2b review gate (row B24: a skipped or still-running "Review lines" is not a pass)`);
+  say(`        ${rg.ok ? 'PASS' : 'FAIL'}  ${rg.reason}`);
+  if (!rg.ok) return refuse(EXIT.CHECKS_NOT_GREEN, 'the review gate is not a genuine SUCCESS', rg.reason, verdict, opts);
 
   // -- Steps 3 & 4: the freshness clauses ------------------------------------
   const head = opts.head || pr.headRefOid;

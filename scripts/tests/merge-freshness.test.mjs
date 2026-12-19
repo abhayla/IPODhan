@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import {
   classifyMergeability,
   classifyChecks,
+  classifyReviewGate,
   importSpecifiers,
   resolveSpecifier,
   evaluateStaleness,
@@ -147,6 +148,34 @@ test('checks: legacy StatusContext entries are classified too (PENDING is not a 
   assert.equal(pending.ok, false);
   const success = classifyChecks([{ __typename: 'StatusContext', context: 'ci/legacy', state: 'SUCCESS' }]);
   assert.equal(success.ok, true, success.reason);
+});
+
+const gate = (status, conclusion, startedAt) => ({ ...checkRun('Review lines', status, conclusion), startedAt });
+
+test('review gate: only a COMPLETED SUCCESS latest run passes', () => {
+  assert.equal(classifyReviewGate([gate('COMPLETED', 'SUCCESS', '2026-12-18T10:00:00Z')]).ok, true);
+});
+
+test('review gate: SKIPPED (the draft run) is refused, even though a required check would accept it', () => {
+  assert.equal(classifyReviewGate([gate('COMPLETED', 'SKIPPED', '2026-12-18T10:00:00Z')]).ok, false);
+});
+
+test('review gate: the real run still pending after an earlier skipped run is refused (the 8-PR incident)', () => {
+  const v = classifyReviewGate([gate('COMPLETED', 'SKIPPED', '2026-12-18T10:00:00Z'), gate('IN_PROGRESS', null, '2026-12-18T10:05:00Z')]);
+  assert.equal(v.ok, false);
+  assert.match(v.reason, /IN_PROGRESS/);
+});
+
+test('review gate: a later FAILURE wins over an earlier SUCCESS, and a later SUCCESS over an earlier FAILURE', () => {
+  assert.equal(classifyReviewGate([gate('COMPLETED', 'SUCCESS', '2026-12-18T10:00:00Z'), gate('COMPLETED', 'FAILURE', '2026-12-18T10:05:00Z')]).ok, false);
+  assert.equal(classifyReviewGate([gate('COMPLETED', 'FAILURE', '2026-12-18T10:00:00Z'), gate('COMPLETED', 'SUCCESS', '2026-12-18T10:05:00Z')]).ok, true);
+});
+
+test('review gate: absent, CANCELLED and an unrelated passing check are all refused', () => {
+  assert.equal(classifyReviewGate([]).ok, false);
+  assert.equal(classifyReviewGate(null).ok, false);
+  assert.equal(classifyReviewGate([gate('COMPLETED', 'CANCELLED', '2026-12-18T10:00:00Z')]).ok, false);
+  assert.equal(classifyReviewGate([checkRun('pr-gate', 'COMPLETED', 'SUCCESS')]).ok, false);
 });
 
 // ---------------------------------------------------------------------------

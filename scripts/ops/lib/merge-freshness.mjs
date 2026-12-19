@@ -163,6 +163,32 @@ export function classifyChecks(rollup) {
   };
 }
 
+export const REVIEW_GATE_CHECK = 'Review lines';
+
+/**
+ * Row B24 (19 Dec 2026): 8 of 69 PRs merged while the Review gate failed. A draft's SKIPPED run counts as a pass for
+ * a required check, and a thread merged seconds after ready_for_review, before the real run finished. So the
+ * review gate is judged alone: the latest run by start time must be COMPLETED and SUCCESS. Skipped, neutral,
+ * pending, failed, cancelled and absent all refuse.
+ */
+export function classifyReviewGate(rollup) {
+  const runs = (Array.isArray(rollup) ? rollup : []).filter((e) => entryName(e) === REVIEW_GATE_CHECK);
+  if (runs.length === 0) {
+    return { ok: false, reason: `no "${REVIEW_GATE_CHECK}" run on this head: the review gate has not run, so it has not passed` };
+  }
+  const t = (e) => Date.parse(e.startedAt || e.completedAt || '') || 0;
+  const latest = runs.reduce((a, b) => (t(b) >= t(a) ? b : a));
+  const state = latest.status && latest.status !== 'COMPLETED' ? latest.status : (latest.conclusion ?? latest.state);
+  const ok = latest.status === 'COMPLETED' && latest.conclusion === 'SUCCESS';
+  return {
+    ok,
+    latest: { status: latest.status, conclusion: latest.conclusion },
+    reason: ok
+      ? `"${REVIEW_GATE_CHECK}" SUCCESS`
+      : `"${REVIEW_GATE_CHECK}" latest run is ${state ?? 'unknown'}, not SUCCESS (skipped, pending and failed all refuse)`,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Step 3, import half - a REAL TypeScript parse
 // ---------------------------------------------------------------------------
