@@ -27,8 +27,8 @@ All commit messages MUST follow the [Conventional Commits v1.0.0](https://www.co
 
 Each pull request MUST represent one logical change, reviewable end-to-end in ~15 minutes.
 
-- Target diff size: under 400 lines of changed code — industry studies (Cisco, SmartBear) consistently show bug-detection effectiveness drops sharply past this threshold
-- Split large changes vertically (feature per PR) or horizontally (backend + frontend + docs as three PRs with explicit merge order)
+- ONE TASK = ONE PR (Abhay, 2026-12-19): one approved task is built in one PR of about 1,000 changed lines. Anything found while building goes into that PR before its review, never a follow-up PR (a follow-up costs one extra review and one extra CI round). Only items blocked by missing data or a needed disclosure may wait.
+- Split UP FRONT (coordinator tells Abhay at task start, never mid-build) only when the task clearly exceeds about 1,000 lines or touches more than one module
 - PR description MUST include: motivation (why), approach (how), test plan (what you ran and what you verified), risk / rollback plan if non-trivial
 - Draft PRs MAY be large while iterating; ready-for-review PRs MUST meet the size and scope bar
 
@@ -79,7 +79,7 @@ silent). `--no-verify` is still blocked by the global git-hook-bypass-guard.
 ## CRITICAL RULES
 
 - MUST follow Conventional Commits format on every commit
-- MUST keep pull requests small (<400 lines changed) and single-purpose
+- MUST keep one task in one PR (about 1,000 changed lines)
 - MUST integrate to main at least daily when actively working — no long-lived branches
 - MUST pass all required CI checks before merge — no `--no-verify`, no `[skip ci]`
 - MUST have at least one reviewer approval before merge — self-approval forbidden on substantive changes

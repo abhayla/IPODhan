@@ -28,7 +28,7 @@ PR body and row (tier 1: the `Self-check` section, rule R9), `CLAUDE.md`, matchi
 ## Checklist
 1. Tier check: `Review tier:` in the PR body (missing = FAIL); recompute from the file list; exempt claim valid? No separate design PASS is needed (rule v2); tier 1 needs the `Self-check` (R9).
 1b. Design (tier 1 and data fixes): root cause proven at a file:line you opened plus one real row or log line; class covers rows written after the fix; "If this breaks on production next month, which check fails and tells us?" names a check id or script and its consumer; the design agrees with the spec and OD rows; smallest change for the class.
-2. Implements the reviewed design and only that; under 400 lines; one logical change.
+2. Implements the reviewed design and only that; about 1,000 lines; one task, one PR.
 3. Correctness: logic, null/empty/ambiguous source answers, dates, IST vs UTC binding, drizzle Date vs ISO string.
 4. Write path: every scraped value goes through consolidation and `upsertIPO`; no bypass.
 5. "A new IPO opening next week gets the right value with no tool run: yes/no + the code path." `Fix kind:` in the body is true.

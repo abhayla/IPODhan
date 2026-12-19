@@ -12,6 +12,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
+import { ValuationSection } from '@/components/ipo/ValuationSection';
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
@@ -22,6 +23,7 @@ import type { IpoDetails } from '@/lib/repositories/types';
 import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
 import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
+import { ValuationSection } from '@/components/ipo/ValuationSection';
 
 const valuation = {
   pricingEvent: 'PRICE_BAND_AD',
@@ -39,11 +41,10 @@ const valuation = {
   faceValueMultipleCap: '88.50',
 };
 
-describe('IssueStructureSection — valuation at the price band', () => {
+describe('ValuationSection — valuation at the price band', () => {
   it('renders the floor/cap valuation rows from ipo_valuation', () => {
     render(
-      <IssueStructureSection
-        ipoDetails={null}
+      <ValuationSection
         valuation={valuation}
         faceValue={2}
         peerAveragePe={21.4}
@@ -61,7 +62,7 @@ describe('IssueStructureSection — valuation at the price band', () => {
     expect(screen.getByText('45.26%')).toBeInTheDocument(); // weighted RoNW
   });
 
-  it('renders nothing extra when no valuation row exists', () => {
+  it('stays out of Issue Structure when no valuation row exists', () => {
     render(<IssueStructureSection ipoDetails={{ issueType: 'BOOK_BUILDING' } as IpoDetails} />);
     expect(screen.queryByText('Valuation at the price band')).not.toBeInTheDocument();
   });

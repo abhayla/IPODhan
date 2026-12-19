@@ -42,7 +42,7 @@ readings workflows (name the run id).
 8. Agrees with the spec and OD rows; any spec change is labelled and the conflict quoted.
 9. Hard rules: no GMP on any public surface (OD-172), no IPO-specific fix, no override outside BSE/NSE/own document without an OD row, IST/UTC binding rules.
 10. UI touched: Playwright proof at 360x800 and desktop planned. Mobile-proven: yes/no.
-11. Smallest change for the class (under 400 lines per PR); name a simpler live-path alternative or say none exists.
+11. Smallest change for the class (one PR per task, about 1,000 lines); name a simpler live-path alternative or say none exists.
 
 ## Output
 ```
