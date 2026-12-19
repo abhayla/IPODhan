@@ -26,6 +26,7 @@ import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { InfoSection } from '@/components/ipo/InfoSection';
 import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
+import { ValuationSection } from '@/components/ipo/ValuationSection';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
@@ -753,30 +754,18 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <IPODetailsTable
               issueSize={ipo.issueSize ? Number(ipo.issueSize) : null}
               issueType={ipoDetails?.issueType ?? null}
-              openDate={ipo.openDate}
-              closeDate={ipo.closeDate}
-              allotmentDate={ipo.allotmentDate}
-              listingDate={listingDateShown}
-              priceRangeMin={ipo.priceRangeMin}
-              priceRangeMax={ipo.priceRangeMax}
-              lotSize={ipo.lotSize}
-              minBidQuantity={null}
               faceValue={ipo.faceValue}
               freshIssueSize={ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null}
               offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
-              minRetailLots={minRetailLots}
             />
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
 
             {/* 3. Issue Structure Section */}
-            {(hasIssueStructure || valuation) && (
+            {hasIssueStructure && (
               <>
                 <IssueStructureSection
                   ipoDetails={ipoDetails || null}
-                  valuation={valuation}
-                  faceValue={ipo.faceValue ?? null}
-                  peerAveragePe={peerAveragePe}
                   lotSize={ipo.lotSize}
                   priceRangeMax={ipo.priceRangeMax}
                   minRetailLots={minRetailLots}
@@ -864,6 +853,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               statements={financialStatementRows}
               concentrationKpis={concentrationKpis}
             />
+            )}
+
+            {/* 14. Valuation: its own block, after financials and KPIs */}
+            {valuation && (
+              <ValuationSection
+                valuation={valuation}
+                faceValue={ipo.faceValue ?? null}
+                peerAveragePe={peerAveragePe}
+              />
             )}
 
             {/* 13. Promoter Holding Section */}

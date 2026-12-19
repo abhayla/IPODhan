@@ -21,6 +21,7 @@ export { AllotmentCheckerCard } from './AllotmentCheckerCard';
 
 // Issue Structure Components (Story 4.11)
 export { IssueStructureSection } from './IssueStructureSection';
+export { ValuationSection } from './ValuationSection';
 export { IssueTypeBadge } from './IssueTypeBadge';
 export { IssueBreakdownChart } from './IssueBreakdownChart';
 export { MinimumInvestmentDisplay } from './MinimumInvestmentDisplay';

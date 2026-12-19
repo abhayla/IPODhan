@@ -4,23 +4,21 @@ import '@testing-library/jest-dom';
 import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
 
 const base = {
-  issueSize: null, issueType: null, openDate: '2026-12-17', closeDate: '2026-12-21',
-  allotmentDate: null, listingDate: null, priceRangeMin: 114, priceRangeMax: 120,
-  lotSize: 1200, minBidQuantity: null, faceValue: 10, freshIssueSize: null, offerForSaleSize: null,
+  issueSize: 700000000, issueType: 'BOOK_BUILDING', faceValue: 10,
+  freshIssueSize: 700000000, offerForSaleSize: null,
 };
 
-describe('IPODetailsTable minimum investment note', () => {
-  it('SME: 2 lots x 1200 x 120 = Rs 2,88,000', () => {
-    const { container } = render(<IPODetailsTable {...base} minRetailLots={2} />);
-    expect(container.textContent).toContain('Minimum investment: ₹2,88,000 (2 lots)');
-    expect(container.textContent).not.toContain('₹1,44,000');
+describe('IPODetailsTable repeats nothing from the ribbon or timetable', () => {
+  it('shows the issue facts', () => {
+    const { container } = render(<IPODetailsTable {...base} />);
+    expect(container.textContent).toContain('Issue Size');
+    expect(container.textContent).toContain('Fresh Issue');
+    expect(container.textContent).toContain('Face Value');
   });
-  it('mainboard keeps the per-lot wording', () => {
-    const { container } = render(<IPODetailsTable {...base} minRetailLots={1} />);
-    expect(container.textContent).toContain('Minimum investment: ₹1,44,000 per lot');
-  });
-  it('unverified lot count: no minimum-investment sentence', () => {
-    const { container } = render(<IPODetailsTable {...base} minRetailLots={null} />);
-    expect(container.textContent).not.toContain('Minimum investment');
+  it('has no price band, lot, date or minimum-investment rows', () => {
+    const { container } = render(<IPODetailsTable {...base} />);
+    for (const label of ['Price Band', 'Lot Size', 'Open Date', 'Close Date', 'Listing Date', 'Basis of Allotment', 'Minimum investment']) {
+      expect(container.textContent).not.toContain(label);
+    }
   });
 });
