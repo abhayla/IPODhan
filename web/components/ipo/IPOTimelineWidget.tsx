@@ -265,6 +265,10 @@ export function IPOTimelineWidget({
             </div>
           </div>
         )}
+        <p className="mt-4 text-xs text-muted-foreground">
+          All dates are tentative and subject to market conditions and regulatory
+          approvals; refer to the DRHP/RHP for detailed terms.
+        </p>
       </CardContent>
     </Card>
   );
