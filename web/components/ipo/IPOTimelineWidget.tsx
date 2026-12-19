@@ -125,7 +125,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'open',
-      dateAwaited: true,
       label: 'Bidding Open',
       description: 'Subscription starts',
       date: ipo.openDate ? new Date(ipo.openDate) : null,
@@ -134,7 +133,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'close',
-      dateAwaited: true,
       label: 'Bidding Close',
       description: 'Subscription ends',
       date: ipo.closeDate ? new Date(ipo.closeDate) : null,
@@ -143,7 +141,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'basis-allotment',
-      dateAwaited: true,
       label: 'Basis of Allotment',
       description: 'Allotment finalized',
       date: ipoDetails?.basisOfAllotmentDate ? new Date(ipoDetails.basisOfAllotmentDate) : null,
@@ -152,7 +149,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'allotment',
-      dateAwaited: true,
       label: 'Allotment',
       description: 'Shares allotted',
       date: ipo.allotmentDate ? new Date(ipo.allotmentDate) : null,
@@ -161,7 +157,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'refunds',
-      dateAwaited: true,
       label: 'Initiation of Refunds',
       description: 'Refunds processed',
       date: ipoDetails?.initiationOfRefundsDate ? new Date(ipoDetails.initiationOfRefundsDate) : null,
@@ -170,7 +165,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'credit-shares',
-      dateAwaited: true,
       label: 'Credit of Shares',
       description: 'Shares credited',
       date: ipoDetails?.creditOfSharesDate ? new Date(ipoDetails.creditOfSharesDate) : null,
@@ -179,7 +173,6 @@ export function IPOTimelineWidget({
     },
     {
       id: 'listing',
-      dateAwaited: true,
       label: 'Listing',
       description: 'Trading begins',
       date: ipo.listingDate ? new Date(ipo.listingDate) : null,
@@ -187,6 +180,12 @@ export function IPOTimelineWidget({
       icon: <Banknote className="h-3 w-3" />,
     },
   ];
+
+  // "Date awaited" only where a step can still happen: never on a listed, withdrawn or delisted IPO.
+  const datesCanArrive = ['UPCOMING', 'OPEN', 'CLOSED'].includes(String(ipo.status));
+  for (const m of milestones) {
+    if (datesCanArrive && m.id !== 'announced' && m.status !== 'completed') m.dateAwaited = true;
+  }
 
   if (compact) {
     // Compact mode - minimal card

@@ -636,6 +636,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 allotmentDate: ipo.allotmentDate,
                 listingDate: listingDateShown,
                 registrar: ipo.registrarRelation?.shortName || ipo.registrar || null,
+                status: ipo.status,
               }}
             />
 

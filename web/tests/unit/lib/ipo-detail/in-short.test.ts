@@ -5,7 +5,7 @@ const base: InShortInput = {
   companyName: 'Harit Industries Ltd', segment: 'SME', issueSize: 700000000, issueType: 'BOOK_BUILDING',
   freshIssue: 700000000, ofsIssue: null, priceRangeMin: 114, priceRangeMax: 120, lotSize: 1200,
   openDate: '2026-12-17', closeDate: '2026-12-21', allotmentDate: '2026-12-22', listingDate: '2026-12-24',
-  registrar: 'Bigshare Services',
+  registrar: 'Bigshare Services', status: 'OPEN',
 };
 
 describe('buildInShort', () => {
@@ -25,5 +25,17 @@ describe('buildInShort', () => {
   });
   it('never invents an issue size', () => {
     expect(buildInShort({ ...base, issueSize: null })).toContain('with the size to be announced');
+  });
+  it('uses past tense once listed', () => {
+    const s = buildInShort({ ...base, status: 'LISTED' });
+    expect(s).toContain('Bidding ran');
+    expect(s).toContain('Allotment was on');
+    expect(s).toContain('it listed on');
+    expect(s).not.toContain('is expected');
+  });
+  it('says nothing about a schedule for a withdrawn offer', () => {
+    const s = buildInShort({ ...base, status: 'WITHDRAWN' });
+    expect(s).not.toContain('Bidding');
+    expect(s).not.toContain('Allotment');
   });
 });

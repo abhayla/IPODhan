@@ -17,6 +17,7 @@ export interface InShortInput {
   allotmentDate: string | null;
   listingDate: string | null;
   registrar: string | null;
+  status: string;
 }
 
 const TBA = 'To be announced';
@@ -43,16 +44,21 @@ export function buildInShort(i: InShortInput): string {
   const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be announced';
   const band = i.priceRangeMin || i.priceRangeMax ? formatPriceBand(i.priceRangeMin, i.priceRangeMax) : TBA;
   const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : TBA;
+  const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
+  // A withdrawn or delisted offer has no schedule to describe.
+  if (i.status === 'WITHDRAWN' || i.status === 'DELISTED') return first;
+  const done = i.status === 'LISTED';
+  const closed = done || i.status === 'CLOSED';
   const bidding =
     i.openDate && i.closeDate
-      ? `Bidding runs ${formatIPODate(i.openDate)} to ${formatIPODate(i.closeDate)}`
+      ? `Bidding ${closed ? 'ran' : 'runs'} ${formatIPODate(i.openDate)} to ${formatIPODate(i.closeDate)}`
       : 'Bidding dates: ' + TBA;
   const tail = [
-    i.allotmentDate ? `Allotment is expected on ${formatIPODate(i.allotmentDate)}` : null,
-    i.listingDate ? `listing on ${formatIPODate(i.listingDate)}` : null,
+    i.allotmentDate ? `Allotment ${done ? 'was' : 'is expected'} on ${formatIPODate(i.allotmentDate)}` : null,
+    i.listingDate ? `${done ? 'it listed' : 'listing'} on ${formatIPODate(i.listingDate)}` : null,
   ].filter(Boolean).join(' and ');
   return [
-    `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`,
+    first,
     `${bidding}. Price band: ${band}. Lot size: ${lot}.`,
     tail ? `${tail}.` : null,
     i.registrar ? `${i.registrar} is the registrar.` : null,
