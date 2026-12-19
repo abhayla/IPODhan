@@ -31,6 +31,8 @@ interface IPODetailsTableProps {
   faceValue: number | null;
   freshIssueSize: number | null;
   offerForSaleSize: number | null;
+  /** Lots in the smallest retail application; null = not verified, sentence omitted. */
+  minRetailLots?: number | null;
 }
 
 /**
@@ -66,7 +68,8 @@ export function IPODetailsTable({
   minBidQuantity,
   faceValue,
   freshIssueSize,
-  offerForSaleSize
+  offerForSaleSize,
+  minRetailLots = 1
 }: IPODetailsTableProps) {
   // Build details array
   const details = [
@@ -166,10 +169,11 @@ export function IPODetailsTable({
         <p className="mt-4 text-xs text-muted-foreground">
           All dates are tentative and subject to market conditions and regulatory
           approvals; refer to the DRHP/RHP for detailed terms.
-          {lotSize && priceRangeMax && (
+          {lotSize && priceRangeMax && minRetailLots !== null && (
             <>
-              {' '}Minimum investment: ₹{formatNumber(lotSize * priceRangeMax)} per lot
-              ({lotSize} shares × ₹{formatNumber(priceRangeMax)}).
+              {' '}Minimum investment: ₹{formatNumber(minRetailLots * lotSize * priceRangeMax)}
+              {minRetailLots === 1 ? ' per lot' : ` (${minRetailLots} lots)`}
+              {' '}({formatNumber(minRetailLots * lotSize)} shares × ₹{formatNumber(priceRangeMax)}).
             </>
           )}
         </p>

@@ -688,6 +688,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               faceValue={ipo.faceValue}
               freshIssueSize={ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null}
               offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
+              minRetailLots={minRetailLots}
             />
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
