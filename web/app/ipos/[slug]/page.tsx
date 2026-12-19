@@ -921,6 +921,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   slug: ipo.slug,
                   priceRangeMax: ipo.priceRangeMax,
                   lotSize: ipo.lotSize,
+                  minRetailLots,
                 }}
                 title="Calculate Your Investment"
                 description="Find out how many lots you can buy with your investment amount"
