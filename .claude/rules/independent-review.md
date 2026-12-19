@@ -7,14 +7,14 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18 row E-proc-release-review-intersections; 2.0.0 2026-12-16 B37)
 
-Why: on 16 Dec about 15 Opus rounds cost 110-135k tokens each, mostly on mechanical items. A reviewer that sees only what
-the author chose to show agrees with a wrong fix, so it collects its own context and writes the verdict on the tracker row.
-Opus is called once per PR GROUP (1-3 closely related PRs, one review of their combined diff; owner 2026-12-19) and once per
+Why: on 16 Dec about 15 Opus rounds cost 110-135k tokens each, mostly on mechanical items. A reviewer shown only what the
+author chose agrees with a wrong fix, so it collects its own context and writes the verdict on the row.
+Opus is called once per PR GROUP (1-3 related PRs, combined diff; owner 2026-12-19) and once per
 release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
-for it by name; the row or PR then cites his words. Work authored on any other model waits for Abhay to name the reviewer.
-**Test-only and script-only PRs (every file a test file or under `scripts/`, tier 2) get NO AI review:** they carry
-`Review: SCRIPT @ <head sha>` after `review-mechanical.mjs` reads clean; the gate computes `scriptOnly` from the file list.
-The same-model void below does not apply to them.
+for it by name; the row or PR then cites his words. Work by any other model waits for Abhay to name the reviewer.
+**Test-only and script-only PRs (every file a test file or a `scripts/` file the gate does not list as secret, GMP, guard, deploy, merge, DB or repair; tier 2) get NO AI review:** they carry
+`Review: SCRIPT @ <head sha>` once `review-mechanical.mjs` reads clean; the gate computes `scriptOnly`. The same-model void does not apply.
+A group review pins each PR head sha.
 
 ## Stages and tiers (times IST)
 

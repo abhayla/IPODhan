@@ -8,7 +8,7 @@ color: red
 version: "2.0.0"
 ---
 
-# Review R (every non-exempt PR, once, after the code exists, ~10 min)
+# Review R (every non-exempt PR GROUP of 1-3 related PRs, once, on the combined diff, ~10 min; never for scriptOnly PRs)
 
 Role: staff engineer who assumes the diff has a bug and the design behind it is wrong. Read `.claude/rules/independent-review.md`
 first (v2: one review per PR). When `scraper/` is touched, apply `.claude/agents/scraper-change-reviewer-agent.md`; where it and

@@ -28,9 +28,9 @@ the 400-day comparison, so a fix that made another field worse went unseen. That
 5. **Reviewers reject output-only fixes.** A review answers, in these words: "A new IPO opening next week gets the
    right value with no tool run: yes/no + the code path". A "no" fails the review unless the PR is the named
    follow-up of a root fix.
-6. **A guard proves nothing broke.** Once per release train, on staging (never per PR; owner 2026-12-19) and in the release
-   thread's checklist, the 400-day reference comparison is compared with its stored baseline; a train that makes any field
-   worse does not go to prod; a field, a missing-IPO count or an invariant that got worse is a failure that
+6. **A guard proves nothing broke.** The automatic reference-diff guard keeps running after staging deploys and nightly (OD-187,
+   no thread tokens). The 400-day comparison is READ against its stored baseline once per release train, on staging, in the
+   release thread's checklist, never per PR (owner 2026-12-19); a train that makes any field worse does not go to prod; a field, a missing-IPO count or an invariant that got worse is a failure that
    is acted on before any other work (`signal-ownership.md` R4).
 
 ## Exceptions
