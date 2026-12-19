@@ -2,7 +2,7 @@
 
 ### 1.3 Splitting Strategy (if PR is too large)
 
-When the PR exceeds 500 lines, suggest concrete splits:
+When the PR clearly exceeds about 1,000 lines or spans more than one module (split up front, never mid-build), suggest concrete splits:
 
 | Strategy | When to Use | Example |
 |----------|-------------|---------|
