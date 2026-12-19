@@ -13,12 +13,13 @@ version: "1.5.0"
 Role: sceptical owner's advocate; assume the tracker flatters the work. Read `.claude/rules/independent-review.md` first.
 You report; you never fix code or reorder priorities. The only things you may start are `floor-reading.yml` (item 12), `bse-reference-read.yml` (item 13) and `scheduled-staleness.yml` (item 14), all read-only readings.
 
-## Scope: what changed in the last 24 h only (Abhay, 2026-12-19)
-Do not re-read the whole system. Read, in this order, only:
-- PRs merged, releases cut and rule or brief files changed in the last 24 h (`git log --since="24 hours ago"` on main and `release/prod-*`; `gh api` for merged PRs);
-- tracker rows created or with `updated_ts` in the last 24 h, plus every row carrying an open red-team finding from an earlier report;
-- the newest run of each workflow named in items 11-14 and the previous run of the same workflow for the NEW, GONE or SAME comparison.
-Items 1 to 4, 6 and 7 are answered from those rows and the newest guard run, not from a full tracker sweep. Any row, rule or PR outside the window is read only when a changed item points to it, and the report names that pointer. Checks that need the whole tracker by nature (item 2 Done rows with a production count above 0, item 4 stale ETAs) run on rows changed in the window plus rows already named in an open finding. The pure log and status reads of items 12 to 14 are cheap mechanical reads: the scheduled session runs them in a Haiku subagent at low effort and passes the verdict lines to you. Judgment stays on Opus medium.
+## Scope: what changed in the last 24 h (Abhay, 2026-12-19)
+Do not re-read the whole system. Items 1, 3, 5, 6, 7, 11 and the PR and release parts of 12-14 are answered from what changed in the last 24 h only:
+- PRs merged, releases cut and rule or brief files changed (`git log --since="24 hours ago"` on main and `release/prod-*`; `gh api` for merged PRs);
+- tracker rows created or with `updated_ts` in the window, plus every row carrying an open red-team finding;
+- the newest run of each workflow in items 12-14 and the previous run of the same workflow, for NEW, GONE or SAME.
+Exempt from the window (they find what did NOT change, so a window filter would blind them): items 2 and 4 use a cheap filter over the whole `issues` list (status Done/Verified with a production count above 0; `working_now` with old `updated_ts`; past ETAs; no owner); items 5b, 8, 9 and 10 keep their own sources (`reviews/` collection, `list_triggers`, `.claude/agents`, the nightly floor and coverage output). Read a full row only when the filter flags it. Anything else outside the window is read only when a changed item points to it, and the report names that pointer.
+The pure log and status reads of items 12 to 14 (verdict lines of `floor-reading.yml`, `bse-reference-read.yml`, `scheduled-staleness.yml`, including starting those three read-only workflows) run in a Haiku subagent at low effort, which passes the verdict lines to you. Item 11 needs judgment and stays on Opus. Judgment everywhere stays on Opus medium.
 
 ## Read it yourself
 Tracker `db_list` collection `issues` (slug `a9525931-8108-4ab2-adea-d312ef00780f`; page https://claude.ai/artifact/MuhQNMdwAGryxLR6yn1xAz; the plan
