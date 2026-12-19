@@ -1,0 +1,45 @@
+import { sql } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type * as schema from '@ipodhan/shared/db/schema';
+import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
+
+/**
+ * OD-245 follow-up: IPOs that need a walk ONLY because a field's website reader changed. A reader change makes every
+ * closed IPO with an EXHAUSTED / CHECK_FAILED / NOT_AVAILABLE_YET row for that field due at once (prod 2026-12-19: 381 of
+ * 400 closed IPOs for the refund and credit dates). The nightly job's cap of ten is sized for new work, so the backlog
+ * would drain in about 38 nights, newest first. This lane carries those picks on a cap of their own and never takes a slot
+ * from the ordinary picks. A walk of such an IPO asks only the reopened rows, so it costs one page fetch.
+ */
+export const CLOSED_IPO_READER_LANE_CAP = 30;
+
+export interface ReaderLanePick {
+  id: string;
+  closeDate: string | null;
+  status: string;
+  offeringType: string;
+  answersOnly: false;
+}
+
+export async function selectReaderChangePicks(
+  db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+  cap: number,
+  readerChanges: Readonly<Record<string, string>> = FIELD_READER_LOGIC_SINCE
+): Promise<ReaderLanePick[]> {
+  if (cap <= 0 || Object.keys(readerChanges).length === 0) return [];
+  const readerChangesJson = JSON.stringify(readerChanges);
+  const result = await db.execute(sql`
+    SELECT i.id, i.close_date AS "closeDate", i.status::text AS status, i.offering_type::text AS "offeringType", false AS "answersOnly"
+      FROM ipos i
+     WHERE i.hidden_at IS NULL
+       AND upper(i.status::text) IN ('LISTED', 'CLOSED') AND i.close_date < CURRENT_DATE
+       AND EXISTS (
+         SELECT 1 FROM ipo_field_plan p
+           CROSS JOIN LATERAL (SELECT ((${readerChangesJson}::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
+          WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
+            AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at
+       )
+     ORDER BY i.close_date DESC, i.id
+     LIMIT ${cap}
+  `);
+  return (result.rows ?? result) as unknown as ReaderLanePick[];
+}

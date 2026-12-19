@@ -222,7 +222,7 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(order).toEqual(['reconcile', 'select']);
+    expect(order).toEqual(['reconcile', 'select', 'select']); // main picks, then the reader-change lane
   });
 
   it('a throwing reconcile is non-fatal: selection still runs', async () => {
@@ -237,7 +237,24 @@ describe('runClosedIpoJob — plan reconcile before selection (E-j-sector-popula
       resourcedAtVersion: 'v1',
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
-    expect(stub.execute).toHaveBeenCalledTimes(1);
+    expect(stub.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('walks an IPO returned by both the main query and the reader lane once', async () => {
+    const row = { id: 'ipo-both', closeDate: '2026-12-01', status: 'LISTED', offeringType: 'IPO', answersOnly: false };
+    const stub = makeStubDb([row] as never);
+    const walked: string[] = [];
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      resourceIpo: async (id: string) => {
+        walked.push(id);
+        return okResult;
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(walked).toEqual(['ipo-both']);
   });
 });
 
