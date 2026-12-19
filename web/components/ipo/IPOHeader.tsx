@@ -9,6 +9,7 @@ import { RatingDisplay } from './RatingDisplay';
 import { AddToCompareButton } from '@/components/tools/AddToCompareButton';
 import { StockSymbol } from './StockSymbol';
 import { UPIDeadlineTimer } from '@/components/ipo-detail/UPIDeadlineTimer';
+import { nextDateLabel } from '@/lib/utils/ipo-next-date';
 import { MonogramChip } from '@/components/shared/MonogramChip';
 
 interface IPOHeaderProps {
@@ -91,6 +92,15 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
     biddingEnded(String(ipo.closeDate), cutoffNow, ipo.ipoDetails?.upiCutoffTime);
   const statusConfig = listingNotConfirmed ? { color: 'bg-amber-50 text-amber-800', label: 'Listing not confirmed' } : getStatusConfig(biddingOver ? 'CLOSED' : ipo.status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
+  const heroDate = biddingOver
+    ? nextDateLabel({ status: 'CLOSED', openDate: null, closeDate: null, allotmentDate: ipo.allotmentDate ?? null, listingDate: null })
+    : nextDateLabel({
+        status: ipo.status,
+        openDate: ipo.openDate ?? null,
+        closeDate: ipo.closeDate ?? null,
+        allotmentDate: ipo.allotmentDate ?? null,
+        listingDate: ipo.listingDate ?? null,
+      });
 
   return (
     <div className="w-full border-b bg-gradient-to-br from-background via-background to-muted/30 py-8 md:py-12 transition-all duration-300">
@@ -115,6 +125,7 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
                 className={`${statusConfig.color} whitespace-nowrap text-sm font-semibold shadow-sm transition-all duration-300 hover:shadow-md hover:scale-105 animate-in fade-in slide-in-from-right-3 duration-300`}
               >
                 {statusConfig.label}
+                {!listingNotConfirmed && heroDate ? ` · ${heroDate}` : ''}
               </Badge>
             </div>
 

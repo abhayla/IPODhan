@@ -35,6 +35,9 @@ import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
+import { IpoSummaryPanel } from '@/components/ipo-detail/IpoSummaryPanel';
+import { nextDateLabel } from '@/lib/utils/ipo-next-date';
+import { buildIpoFaq } from '@/lib/seo/ipo-faq';
 import { ShareButton } from '@/components/ipo-detail/ShareButton';
 import { LearnTheBasics } from '@/components/ipo-detail/LearnTheBasics';
 import { ReferenceGroup } from '@/components/ipo-detail/ReferenceGroup';
@@ -536,6 +539,24 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     { label: 'Listing', value: fmtShortDate(listingDateShown) },
   ];
 
+  const faqInput = {
+    companyName: ipo.companyName,
+    status: ipo.status,
+    openDate: ipo.openDate,
+    closeDate: ipo.closeDate,
+    allotmentDate: ipo.allotmentDate,
+    listingDate: listingDateShown,
+    priceRangeMin: ipo.priceRangeMin,
+    priceRangeMax: ipo.priceRangeMax,
+    lotSize: ipo.lotSize,
+    retailMinLots: minRetailLots,
+    registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
+    upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
+  };
+  const statusLabelFor = (st: string) =>
+    ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' } as Record<string, string>)[st] ?? st;
+  const hasFaq = buildIpoFaq(faqInput).length > 0;
+
   // Sticky anchor nav (Screener pattern) — only sections that actually render
   const sectionNavItems = [
     { id: 'subscription', label: 'Subscription' },
@@ -545,7 +566,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     hasFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
     { id: 'reference', label: 'Reference' },
-    { id: 'faq', label: 'FAQ' },
+    hasFaq && { id: 'faq', label: 'FAQ' },
   ].filter((i): i is { id: string; label: string } => Boolean(i));
 
   // Generate structured data using SEO utilities
@@ -600,7 +621,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
-          <div className="space-y-5">
+          <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8">
+          <div className="min-w-0 space-y-5">
             {/* #975 / OD-8: a WITHDRAWN or DELISTED row is frozen — the notice
                 stays at the top, above every figure it applies to. */}
             <TerminalIpoNotice status={ipo.status} delistedAt={ipo.delistedAt} />
@@ -621,8 +643,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <IPOSectionNav items={sectionNavItems} />
 
             {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
-            <FactRibbon cells={ribbonCells} />
-            <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+            <div className="space-y-5 lg:hidden">
+              <FactRibbon cells={ribbonCells} />
+              <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+            </div>
 
             <div className="flex flex-wrap gap-2">
               <ShareButton title={`${ipo.companyName} IPO`} />
@@ -993,22 +1017,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             </ReferenceGroup>
 
             {/* Per-IPO FAQ: answers only from fields we hold; blank fields are left out */}
-            <IpoFaq
-              ipo={{
-                companyName: ipo.companyName,
-                status: ipo.status,
-                openDate: ipo.openDate,
-                closeDate: ipo.closeDate,
-                allotmentDate: ipo.allotmentDate,
-                listingDate: listingDateShown,
-                priceRangeMin: ipo.priceRangeMin,
-                priceRangeMax: ipo.priceRangeMax,
-                lotSize: ipo.lotSize,
-                retailMinLots: minRetailLots,
-                registrarName: ipo.registrarRelation?.shortName || ipo.registrar || null,
-                upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
-              }}
-            />
+            <IpoFaq ipo={faqInput} />
 
             <LearnTheBasics isSme={ipo.segment === 'SME'} />
 
@@ -1022,6 +1031,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </Link>
             </div>
 
+          </div>
+          <IpoSummaryPanel
+            statusLabel={statusLabelFor(ipo.status)}
+            cells={ribbonCells}
+            nextDate={nextDateLabel({
+              status: ipo.status,
+              openDate: ipo.openDate,
+              closeDate: ipo.closeDate,
+              allotmentDate: ipo.allotmentDate,
+              listingDate: listingDateShown,
+            })}
+            links={sectionNavItems}
+          />
           </div>
         </div>
       </div>
