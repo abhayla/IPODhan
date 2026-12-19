@@ -195,6 +195,15 @@ test('restToPrView: a REST pull maps to the gh pr view shape the gate reads (clo
   ]);
   assert.equal(reruns.statusCheckRollup.length, 1);
   assert.equal(classifyChecks(reruns.statusCheckRollup).ok, true);
+  const red = restToPrView({ number: 7, state: 'open', draft: false, mergeable: true, mergeable_state: 'clean', head: { sha: 'abc' }, base: {} },
+    [{ name: 'pr-gate', status: 'completed', conclusion: 'success', started_at: '2026-12-19T03:00:00Z' }],
+    [{ context: 'ci/legacy', state: 'failure' }]);
+  assert.equal(classifyChecks(red.statusCheckRollup).ok, false);
+  const tie = restToPrView({ number: 7, state: 'open', draft: false, mergeable: true, mergeable_state: 'clean', head: { sha: 'abc' }, base: {} }, [
+    { id: 1, name: 'g', status: 'completed', conclusion: 'success', started_at: '2026-12-19T03:00:00Z' },
+    { id: 2, name: 'g', status: 'completed', conclusion: 'failure', started_at: '2026-12-19T03:00:00Z' },
+  ]);
+  assert.equal(classifyChecks(tie.statusCheckRollup).ok, false);
 });
 
 // ---------------------------------------------------------------------------
