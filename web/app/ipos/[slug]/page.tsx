@@ -51,7 +51,8 @@ import {
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
-import { PendingDataNotice } from '@/components/ipo-detail/PendingDataNotice';
+import { InShortCard } from '@/components/ipo-detail/InShortCard';
+import { OfferDocNote } from '@/components/ipo-detail/OfferDocNote';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
 import { FieldSourcesRepository } from '@/lib/repositories/field-sources-repository';
@@ -456,9 +457,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     return entries.length > 0 ? Object.fromEntries(entries) : null;
   })();
 
-  // Empty-prone sections render nothing when their data is absent; one compact
-  // PendingDataNotice names what's awaited instead of a stack of dead cards
-  // (2026-07-02 UI review). Presence flags are computed server-side, once.
+  // Always-shown blocks without data show an "from the offer document" note;
+  // hide-if-no-data blocks render nothing
+  // (2026-12-19 layout). Presence flags are computed server-side, once.
   const hasIssueStructure = Boolean(
     ipoDetails && (ipoDetails.freshIssue || ipoDetails.ofsIssue || ipoDetails.issueType)
   );
@@ -488,18 +489,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasCompanyOverview = Boolean(ipo.companyDescription) || riskFactorRows.length > 0;
   const hasDocuments = (documents?.length ?? 0) > 0;
 
-  const hasSubscriptions = (subscriptions?.length ?? 0) > 0;
 
-  const pendingSections = [
-    !hasIssueStructure && 'Issue structure',
-    !hasScore && 'IPODhan score',
-    !hasFinancials && 'Financials & KPIs',
-    !hasSubscriptions && 'Subscription',
-    !hasPromoterHolding && 'Promoter holding',
-    !hasAnchor && 'Anchor investors',
-    !hasPeers && 'Peer comparison',
-    !hasDocuments && 'Documents',
-  ].filter((s): s is string => Boolean(s));
 
   // Fact ribbon cells (spec D2 order)
   const fmtShortDate = (d: string | null) =>
@@ -544,7 +534,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Sticky anchor nav (Screener pattern) — only sections that actually render
   const sectionNavItems = [
     { id: 'details', label: 'Details' },
-    hasCompanyOverview && { id: 'overview', label: 'Overview' },
+    { id: 'overview', label: 'Overview' },
     { id: 'subscription', label: 'Subscription' },
     hasFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
@@ -619,6 +609,75 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 />
               </div>
             )}
+            {/* Sticky section navigation — Screener puts it right under the
+                header, before any section content (reference review round 7:
+                'buried mid-page after ~5 sections'). */}
+            <IPOSectionNav items={sectionNavItems} />
+
+            {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
+            <FactRibbon cells={ribbonCells} />
+            <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
+
+            <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+
+            <InShortCard
+              input={{
+                companyName: ipo.companyName,
+                segment: ipo.segment ?? null,
+                issueSize: ipo.issueSize ? Number(ipo.issueSize) : null,
+                issueType: ipoDetails?.issueType ?? null,
+                freshIssue: ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null,
+                ofsIssue: ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null,
+                priceRangeMin: ipo.priceRangeMin,
+                priceRangeMax: ipo.priceRangeMax,
+                lotSize: ipo.lotSize,
+                openDate: ipo.openDate,
+                closeDate: ipo.closeDate,
+                allotmentDate: ipo.allotmentDate,
+                listingDate: listingDateShown,
+                registrar: ipo.registrarRelation?.shortName || ipo.registrar || null,
+                status: ipo.status,
+              }}
+            />
+
+            {/* 10. Subscription Dashboard */}
+            <section id="subscription" className="scroll-mt-28">
+            <SubscriptionDashboard
+              subscriptions={subscriptions || []}
+              latestSubscription={latestSubscription ?? null}
+              companyName={ipo.companyName}
+              closeDate={ipo.closeDate ? new Date(ipo.closeDate) : null}
+              status={ipo.status}
+            />
+            <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
+            </section>
+
+            <AllotmentChanceCard
+              status={ipo.status}
+              segment={ipo.segment ?? null}
+              upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
+              closeDate={ipo.closeDate ?? null}
+              allotmentDate={ipo.allotmentDate ?? null}
+              listingDate={listingDateShown ?? null}
+              retailSubscription={latestSubscription?.retailSubscription ?? null}
+              snapshotAt={latestSubscription?.timestamp ?? null}
+            />
+
+            {/* Apply CTA surfaced next to the key facts — was buried below every
+                section at the page bottom (2026-07-02 UI review) */}
+            {(ipo.status === 'OPEN' || ipo.status === 'UPCOMING') && (
+              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} status={ipo.status} openDate={ipo.openDate} />
+            )}
+
+            {/* Next step after bidding: allotment status, then the listing result below */}
+            {(ipo.status === 'CLOSED' || ipo.status === 'LISTED') && (
+              <AllotmentCheckerCard
+                status={ipo.status}
+                registrar={ipo.registrarRelation?.shortName || ipo.registrar || 'Registrar'}
+                registrarUrl={ipo.registrarRelation?.allotmentCheckUrl || null}
+                companyName={ipo.companyName}
+              />
+            )}
             {/* 1. IPO Timeline Widget */}
             <IPOTimelineWidget
               ipo={{
@@ -660,16 +719,32 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               }}
             />
 
-            {/* Sticky section navigation — Screener puts it right under the
-                header, before any section content (reference review round 7:
-                'buried mid-page after ~5 sections'). */}
-            <IPOSectionNav items={sectionNavItems} />
+            {/* 4. About the company (risk factors ride inside it and hide when none exist) */}
+            {hasCompanyOverview ? (
+              <section id="overview" className="scroll-mt-28">
+                <CompanyOverview
+                  companyDescription={ipo.companyDescription || ''}
+                  riskFactors={[]}
+                  riskFactorItems={riskFactorRows.map((r) => ({
+                    seq: r.seq,
+                    heading: r.heading,
+                    body: r.body,
+                  }))}
+                />
+              </section>
+            ) : (
+              <OfferDocNote title="About the company" id="overview" />
+            )}
 
-            {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
-            <FactRibbon cells={ribbonCells} />
-            <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
-
-            <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+            {/* 12. IPO Objectives Section */}
+            {hasObjectives ? (
+              <IPOObjectivesSection
+                objectives={ipo.objectives}
+                totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
+              />
+            ) : (
+              <OfferDocNote title="Objects of the issue" />
+            )}
 
             {/* 2a. IPO Details Table */}
             <section id="details" className="scroll-mt-28">
@@ -693,12 +768,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
 
-            {/* Apply CTA surfaced next to the key facts — was buried below every
-                section at the page bottom (2026-07-02 UI review) */}
-            {(ipo.status === 'OPEN' || ipo.status === 'UPCOMING') && (
-              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} />
-            )}
-
             {/* 3. Issue Structure Section */}
             {(hasIssueStructure || valuation) && (
               <>
@@ -715,103 +784,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </>
             )}
 
-            {/* 3a. Lot Details Section */}
-            <LotDetailsSection
-              lotSize={ipo.lotSize}
-              priceRangeMin={ipo.priceRangeMin}
-              priceRangeMax={ipo.priceRangeMax}
-              faceValue={ipo.faceValue}
-              minBidQuantity={null}
-              minRetailLots={minRetailLots}
-            />
-            <FieldProvenanceLine provenance={provenanceFor('lotDetails')} />
-
-            {/* 4. Company Overview (was inside the removed tabs) */}
-            {hasCompanyOverview && (
-              <section id="overview" className="scroll-mt-28">
-                <CompanyOverview
-                  companyDescription={ipo.companyDescription || ''}
-                  riskFactors={[]}
-                  riskFactorItems={riskFactorRows.map((r) => ({
-                    seq: r.seq,
-                    heading: r.heading,
-                    body: r.body,
-                  }))}
-                />
-              </section>
-            )}
-
-            {/* 5. Allotment & Listing details */}
-            <section id="allotment" className="scroll-mt-28">
-              <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
-            </section>
-
-            {/* 6. IPO Score Section */}
-            {hasScore && <IPOScoreSection score={scoreDisplay} />}
-
-            {/* 9. Financial Performance Charts */}
-            {(hasFinancials || financialStatementRows.length > 0) && (
-            <section id="financials" className="scroll-mt-28">
-            {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="financials" label="Edit financials" /></div>}
-            <FinancialPerformanceCharts
-              financialData={financialData}
-              companyName={ipo.companyName}
-              status={ipo.status}
-              statements={financialStatementRows}
-            />
-            </section>
-            )}
-
-            {/* 10. Subscription Dashboard */}
-            <section id="subscription" className="scroll-mt-28">
-            <SubscriptionDashboard
-              subscriptions={subscriptions || []}
-              latestSubscription={latestSubscription ?? null}
-              companyName={ipo.companyName}
-              closeDate={ipo.closeDate ? new Date(ipo.closeDate) : null}
-              status={ipo.status}
-            />
-            <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
-            </section>
-
-            <AllotmentChanceCard
-              status={ipo.status}
-              segment={ipo.segment ?? null}
-              upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
-              closeDate={ipo.closeDate ?? null}
-              allotmentDate={ipo.allotmentDate ?? null}
-              listingDate={listingDateShown ?? null}
-              retailSubscription={latestSubscription?.retailSubscription ?? null}
-              snapshotAt={latestSubscription?.timestamp ?? null}
-            />
-
-            {/* 12. IPO Objectives Section */}
-            {hasObjectives && (
-              <IPOObjectivesSection
-                objectives={ipo.objectives}
-                totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
-              />
-            )}
-
-            {/* 13. Promoter Holding Section */}
-            {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && (
-              <PromoterHoldingSection
-                promoterHoldingPreIssue={financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
-                promoterHoldingPostIssue={financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
-                promoters={promoterRows}
-                acquisitionRanges={acquisitionRangeRows}
-                preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}
-                promoterSharesHeld={ipoDetails?.promoterSharesHeld ?? null}
-                promoterGroupTransactionsSinceDrhp={
-                  (ipoDetails?.promoterGroupTransactionsSinceDrhp as
-                    | { summary: string }[]
-                    | null) ?? null
-                }
-              />
-            )}
-
             {/* 13a. Category Reservation Section */}
-            {hasReservationData && ipoDetails && (
+            {hasReservationData && ipoDetails ? (
               <CategoryReservationSection
                 reservationData={{
                   qibSharesOffered: ipoDetails.qibSharesOffered,
@@ -824,19 +798,51 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 allocationPct={allocationPct}
                 designatedExchange={ipoDetails.designatedExchange ?? null}
               />
+            ) : (
+              <OfferDocNote title="Reservation" />
             )}
 
-            {/* 14. Anchor Investors Section */}
-            {hasAnchor && (
-            <AnchorInvestorsSection
-              bidDate={anchorInvestor?.bidDate || null}
-              totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}
-              totalAmountRaised={anchorInvestor?.totalAmountRaised ? Number(anchorInvestor.totalAmountRaised) : null}
-              anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
-              lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
-              lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
-              investorList={anchorInvestor?.investorList || null}
+            {/* 3a. Lot Details Section */}
+            <LotDetailsSection
+              lotSize={ipo.lotSize}
+              priceRangeMin={ipo.priceRangeMin}
+              priceRangeMax={ipo.priceRangeMax}
+              faceValue={ipo.faceValue}
+              minBidQuantity={null}
+              minRetailLots={minRetailLots}
             />
+            <FieldProvenanceLine provenance={provenanceFor('lotDetails')} />
+
+            {/* 18. Lot Size Calculator */}
+            {ipo.priceRangeMax && ipo.lotSize && (
+              <LotCalculator
+                mode="embedded"
+                ipoData={{
+                  id: ipo.id,
+                  companyName: ipo.companyName,
+                  slug: ipo.slug,
+                  priceRangeMax: ipo.priceRangeMax,
+                  lotSize: ipo.lotSize,
+                  minRetailLots,
+                }}
+                title="Calculate Your Investment"
+                description="Find out how many lots you can buy with your investment amount"
+              />
+            )}
+
+            {/* 9. Financial Performance Charts */}
+            {(hasFinancials || financialStatementRows.length > 0) ? (
+            <section id="financials" className="scroll-mt-28">
+            {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="financials" label="Edit financials" /></div>}
+            <FinancialPerformanceCharts
+              financialData={financialData}
+              companyName={ipo.companyName}
+              status={ipo.status}
+              statements={financialStatementRows}
+            />
+            </section>
+            ) : (
+              <OfferDocNote title="Financials and key performance indicators" id="financials" />
             )}
 
             {/* 15. KPI Highlight Section */}
@@ -859,6 +865,38 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             )}
 
+            {/* 13. Promoter Holding Section */}
+            {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) ? (
+              <PromoterHoldingSection
+                promoterHoldingPreIssue={financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
+                promoterHoldingPostIssue={financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
+                promoters={promoterRows}
+                acquisitionRanges={acquisitionRangeRows}
+                preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}
+                promoterSharesHeld={ipoDetails?.promoterSharesHeld ?? null}
+                promoterGroupTransactionsSinceDrhp={
+                  (ipoDetails?.promoterGroupTransactionsSinceDrhp as
+                    | { summary: string }[]
+                    | null) ?? null
+                }
+              />
+            ) : (
+              <OfferDocNote title="Shareholding" />
+            )}
+
+            {/* 14. Anchor Investors Section */}
+            {hasAnchor && (
+            <AnchorInvestorsSection
+              bidDate={anchorInvestor?.bidDate || null}
+              totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}
+              totalAmountRaised={anchorInvestor?.totalAmountRaised ? Number(anchorInvestor.totalAmountRaised) : null}
+              anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
+              lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
+              lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
+              investorList={anchorInvestor?.investorList || null}
+            />
+            )}
+
             {/* 16. Peer Comparison */}
             {hasPeers && (
               <section id="peers" className="scroll-mt-28">
@@ -869,18 +907,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
-            {/* 16b. Documents (was inside the removed tabs) */}
-            {hasDocuments && (
-              <section id="documents" className="scroll-mt-28">
-                <div className="rounded-lg border bg-card p-6">
-                  <h3 className="mb-4 text-lg font-semibold">Documents</h3>
-                  <DocumentList documents={documents} />
-                </div>
-              </section>
-            )}
+            {/* 5. Allotment & Listing details */}
+            <section id="allotment" className="scroll-mt-28">
+              <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
+            </section>
 
-            {/* One compact notice replaces the removed empty-state cards */}
-            <PendingDataNotice pendingSections={pendingSections} status={ipo.status} />
+            {/* 6. IPO Score Section */}
+            {hasScore && <IPOScoreSection score={scoreDisplay} />}
 
             {/* Post-Listing Performance - Conditional for LISTED IPOs */}
             {ipo.status === 'LISTED' &&
@@ -909,25 +942,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </>
             )}
 
-            {/* Apply CTA lives above the fold now (after IPODetailsTable) */}
-
-            {/* 18. Lot Size Calculator */}
-            {ipo.priceRangeMax && ipo.lotSize && (
-              <LotCalculator
-                mode="embedded"
-                ipoData={{
-                  id: ipo.id,
-                  companyName: ipo.companyName,
-                  slug: ipo.slug,
-                  priceRangeMax: ipo.priceRangeMax,
-                  lotSize: ipo.lotSize,
-                  minRetailLots,
-                }}
-                title="Calculate Your Investment"
-                description="Find out how many lots you can buy with your investment amount"
-              />
-            )}
-
             {/* 18b. Lead Managers & other intermediaries (W-86) — moved to the
                 bottom of the page, immediately above the company contact block:
                 the appointed intermediaries are reference detail, not something
@@ -938,6 +952,32 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 intermediaries={intermediaryRows}
                 brlmTrackRecords={brlmTrackRecordRows}
               />
+            )}
+
+            {/* 19. Company Contact Section */}
+            <CompanyContactSection
+              contactData={{
+                companyAddress: ipoDetails?.companyAddress ?? null,
+                companyPhone: ipoDetails?.companyPhone ?? null,
+                companyEmail: ipoDetails?.companyEmail ?? null,
+                companyCity: ipoDetails?.companyCity ?? null,
+                companyState: ipoDetails?.companyState ?? null,
+                companyPincode: ipoDetails?.companyPincode ?? null,
+                complianceOfficer: ipoDetails?.complianceOfficer ?? null,
+                complianceOfficerPhone: ipoDetails?.complianceOfficerPhone ?? null,
+                complianceOfficerEmail: ipoDetails?.complianceOfficerEmail ?? null,
+                cin: ipo.cin ?? null,
+              }}
+            />
+
+            {/* 16b. Documents (was inside the removed tabs) */}
+            {hasDocuments && (
+              <section id="documents" className="scroll-mt-28">
+                <div className="rounded-lg border bg-card p-6">
+                  <h3 className="mb-4 text-lg font-semibold">Documents</h3>
+                  <DocumentList documents={documents} />
+                </div>
+              </section>
             )}
 
             {/* Per-IPO FAQ: answers only from fields we hold; blank fields are left out */}
@@ -958,31 +998,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               }}
             />
 
-            {/* 19. Company Contact Section */}
-            <CompanyContactSection
-              contactData={{
-                companyAddress: ipoDetails?.companyAddress ?? null,
-                companyPhone: ipoDetails?.companyPhone ?? null,
-                companyEmail: ipoDetails?.companyEmail ?? null,
-                companyCity: ipoDetails?.companyCity ?? null,
-                companyState: ipoDetails?.companyState ?? null,
-                companyPincode: ipoDetails?.companyPincode ?? null,
-                complianceOfficer: ipoDetails?.complianceOfficer ?? null,
-                complianceOfficerPhone: ipoDetails?.complianceOfficerPhone ?? null,
-                complianceOfficerEmail: ipoDetails?.complianceOfficerEmail ?? null,
-                cin: ipo.cin ?? null,
-              }}
-            />
-
-            {/* Allotment Status Checker (Story 4.6) */}
-            {(ipo.status === 'CLOSED' || ipo.status === 'LISTED') && (
-              <AllotmentCheckerCard
-                status={ipo.status}
-                registrar={ipo.registrarRelation?.shortName || ipo.registrar || 'Registrar'}
-                registrarUrl={ipo.registrarRelation?.allotmentCheckUrl || null}
-                companyName={ipo.companyName}
-              />
-            )}
           </div>
         </div>
       </div>

@@ -181,6 +181,12 @@ export function IPOTimelineWidget({
     },
   ];
 
+  // "Date awaited" only where a step can still happen: never on a listed, withdrawn or delisted IPO.
+  const datesCanArrive = ['UPCOMING', 'OPEN', 'CLOSED'].includes(String(ipo.status));
+  for (const m of milestones) {
+    if (datesCanArrive && m.id !== 'announced' && m.status !== 'completed') m.dateAwaited = true;
+  }
+
   if (compact) {
     // Compact mode - minimal card
     return (
