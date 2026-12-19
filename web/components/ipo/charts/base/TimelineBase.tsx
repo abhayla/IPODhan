@@ -21,6 +21,8 @@ export interface TimelineMilestone {
   icon?: React.ReactNode;
   /** Custom color for this milestone (overrides default status colors) */
   color?: string;
+  /** True when the step belongs to this IPO but its date is not published yet: shows "Date awaited" */
+  dateAwaited?: boolean;
 }
 
 /**
@@ -199,9 +201,11 @@ export function TimelineBase({
                   </div>
 
                   {/* Date */}
-                  {formattedDate && (
+                  {formattedDate ? (
                     <div className="text-xs text-muted-foreground mb-1">{formattedDate}</div>
-                  )}
+                  ) : milestone.dateAwaited ? (
+                    <div className="text-xs italic text-muted-foreground mb-1">Date awaited</div>
+                  ) : null}
 
                   {/* Description */}
                   {showDescriptions && milestone.description && (
@@ -276,9 +280,11 @@ export function TimelineBase({
                   </div>
 
                   {/* Date */}
-                  {formattedDate && (
+                  {formattedDate ? (
                     <div className="text-sm text-muted-foreground mb-2">{formattedDate}</div>
-                  )}
+                  ) : milestone.dateAwaited ? (
+                    <div className="text-sm italic text-muted-foreground mb-2">Date awaited</div>
+                  ) : null}
 
                   {/* Description */}
                   {showDescriptions && milestone.description && (
