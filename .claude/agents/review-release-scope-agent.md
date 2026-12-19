@@ -23,7 +23,7 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 ## Scope (rule R11): never re-review a PR's own diff
 Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite its output. Read only:
 - each OVERLAPS file (touched by 2+ PRs): do the PRs' changes conflict or double-apply? Answer per file.
-- each UNREVIEWED PR (no R PASS, not exempt): full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
+- each UNREVIEWED PR: any train PR whose `Review gate` run on its head sha (`gh api repos/abhayla/IPODhan/actions/workflows/review-gate.yml/runs?head_sha=<sha>`) is not success, or whose computed tier is higher than its declared tier; a PR is EXEMPT only when that gate run is success with computed tier exempt; give each the full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
 - everything under Per release and Final proofs.
 Per UNREVIEWED PR: (a) proven on staging for one data cycle, comparison no worse than production (run id, numbers); (b) "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; (c) migrations safe, no destructive DDL; (d) no GMP on a public surface (OD-172), UI mobile-proven.
 For every other PR write `R PASS on row: <sha>` from the row and confirm that sha equals the PR's final head sha (not the squash commit); nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.

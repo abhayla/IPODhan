@@ -6,7 +6,7 @@ name: Review gate
 # checks out the default branch only (under pull_request main is the sole tree checked out) and runs its checker, never the PR's code.
 # The PR body, head sha and file list are read live with gh api. Read-only permissions; no secrets.
 # The PR's own copy of this YAML is what runs, so a PR editing or deleting it is tier 1.
-# A conflicting PR gets no run at all (the morning red-team lists it as ABSENT).
+# A draft fails (never skips). A conflicting PR gets no run at all (the morning red-team lists it as ABSENT).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited]
@@ -22,9 +22,9 @@ concurrency:
 jobs:
   gate:
     name: Review lines
-    # A draft shows skipped, not green; ready_for_review makes the first real run. The checker also
-    # exits neutral on a live draft, so a re-run of an old payload cannot pass or fail a draft.
-    if: github.event.pull_request.draft == false
+    # No job-level `if` on draft (row B24, 19 Dec 2026): a skipped run counts as a pass for a required check, so a
+    # draft's skipped run let a PR merge seconds after ready_for_review, before the real run finished. The checker
+    # now FAILS on a draft, and ready_for_review makes the real run that replaces it.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

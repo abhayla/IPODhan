@@ -202,6 +202,9 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
   assert.match(code, /^on:\s*\n\s+pull_request:/m);
   assert.match(code, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(code, /node scripts\/ci\/require-review-lines\.mjs/);
+  assert.ok(!/^\s+if:.*draft/m.test(code), 'a job-level draft skip counts as a pass for a required check (row B24)');
+  const checker = fs.readFileSync(path.join(root, 'scripts/ci/require-review-lines.mjs'), 'utf8');
+  assert.match(checker, /if \(pr\.draft\) \{[^}]*process\.exit\(1\)/);
   for (const f of fs.readdirSync(path.join(root, '.github/workflows')).filter((n) => /\.ya?ml$/.test(n))) {
     const body = fs.readFileSync(path.join(root, '.github/workflows', f), 'utf8').split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
     assert.ok(!/^\s*pull_request_target\s*:/m.test(body) && !/\[[^\]]*pull_request_target/.test(body), f + ' has a pull_request_target trigger');

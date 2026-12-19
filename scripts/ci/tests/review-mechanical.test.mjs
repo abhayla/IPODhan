@@ -120,3 +120,14 @@ test('ciReading reads only the newest run of each check; a superseded cancelled 
   const newestBad = [runs[1], { ...runs[0], started_at: '2026-12-16T14:20:00Z', id: 3 }];
   assert.deepEqual(ciReading(newestBad).bad, ['Review lines: cancelled']);
 });
+
+test('ciReading: Review lines red on a live draft is expected (row B24); on a ready PR it is still red', () => {
+  const runs = [
+    { name: 'lint', status: 'completed', conclusion: 'success', started_at: '2026-12-19T01:00:00Z', id: 1 },
+    { name: 'Review lines', status: 'completed', conclusion: 'failure', started_at: '2026-12-19T01:00:00Z', id: 2 },
+  ];
+  assert.equal(ciReading(runs, ['lint', 'Review lines'], { draft: true }).ok, true);
+  assert.deepEqual(ciReading(runs, ['lint', 'Review lines']).bad, ['Review lines: failure']);
+  const other = [{ ...runs[0], conclusion: 'failure' }, runs[1]];
+  assert.deepEqual(ciReading(other, [], { draft: true }).bad, ['lint: failure']);
+});

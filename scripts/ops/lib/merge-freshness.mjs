@@ -163,6 +163,62 @@ export function classifyChecks(rollup) {
   };
 }
 
+/**
+ * Cloud threads cannot call GraphQL, so `gh pr view` fails there and the gate never ran (row B24). This maps the
+ * REST pull plus its check runs into the same shape `gh pr view --json ...` returns.
+ */
+export function restToPrView(pull, checkRuns = [], statuses = []) {
+  const upper = (v) => (v == null ? v : String(v).toUpperCase());
+  return {
+    number: pull.number,
+    state: upper(pull.state),
+    isDraft: pull.draft === true,
+    mergeable: pull.mergeable === true ? 'MERGEABLE' : pull.mergeable === false ? 'CONFLICTING' : 'UNKNOWN',
+    mergeStateStatus: upper(pull.mergeable_state),
+    headRefOid: pull.head?.sha,
+    headRefName: pull.head?.ref,
+    baseRefName: pull.base?.ref,
+    url: pull.html_url,
+    title: pull.title,
+    // gh pr view's rollup holds only the newest run per check; REST lists every run, so keep the newest per name.
+    statusCheckRollup: [...checkRuns.reduce((m, c) => {
+      const prev = m.get(c.name);
+      const t = (x) => Date.parse(x.started_at) || 0;
+      if (!prev || t(c) > t(prev) || (t(c) === t(prev) && (c.id ?? 0) > (prev.id ?? 0))) m.set(c.name, c);
+      return m;
+    }, new Map()).values()].map((c) => ({
+      __typename: 'CheckRun', name: c.name, status: upper(c.status), conclusion: upper(c.conclusion),
+      startedAt: c.started_at, completedAt: c.completed_at,
+    })).concat(statuses.map((st) => ({ __typename: 'StatusContext', context: st.context, state: upper(st.state) }))),
+  };
+}
+
+export const REVIEW_GATE_CHECK = 'Review lines';
+
+/**
+ * Row B24 (19 Dec 2026): 8 of 69 PRs merged while the Review gate failed. A draft's SKIPPED run counts as a pass for
+ * a required check, and a thread merged seconds after ready_for_review, before the real run finished. So the
+ * review gate is judged alone: the latest run by start time must be COMPLETED and SUCCESS. Skipped, neutral,
+ * pending, failed, cancelled and absent all refuse.
+ */
+export function classifyReviewGate(rollup) {
+  const runs = (Array.isArray(rollup) ? rollup : []).filter((e) => entryName(e) === REVIEW_GATE_CHECK);
+  if (runs.length === 0) {
+    return { ok: false, reason: `no "${REVIEW_GATE_CHECK}" run on this head: the review gate has not run, so it has not passed` };
+  }
+  const t = (e) => Date.parse(e.startedAt || e.completedAt || '') || 0;
+  const latest = runs.reduce((a, b) => (t(b) >= t(a) ? b : a));
+  const state = latest.status && latest.status !== 'COMPLETED' ? latest.status : (latest.conclusion ?? latest.state);
+  const ok = latest.status === 'COMPLETED' && latest.conclusion === 'SUCCESS';
+  return {
+    ok,
+    latest: { status: latest.status, conclusion: latest.conclusion },
+    reason: ok
+      ? `"${REVIEW_GATE_CHECK}" SUCCESS`
+      : `"${REVIEW_GATE_CHECK}" latest run is ${state ?? 'unknown'}, not SUCCESS (skipped, pending and failed all refuse)`,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Step 3, import half - a REAL TypeScript parse
 // ---------------------------------------------------------------------------

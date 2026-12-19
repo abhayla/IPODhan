@@ -147,7 +147,7 @@ async function main() {
     console.error('::error::REPO and PR_NUMBER are required'); process.exit(1);
   }
   const pr = JSON.parse(await gh([`repos/${repo}/pulls/${n}`]));
-  if (pr.draft) { console.log('Draft PR: the review gate runs when it is marked ready (neutral).'); return; }
+  if (pr.draft) { console.error('::error::Draft PR: not mergeable. The review gate runs for real when it is marked ready (a skipped or neutral run would count as a pass for a required check).'); process.exit(1); }
   const files = [];
   for (let page = 1; page <= 30; page += 1) {
     const batch = JSON.parse(await gh([`repos/${repo}/pulls/${n}/files?per_page=100&page=${page}`]));

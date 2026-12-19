@@ -50,6 +50,8 @@ import {
   EXIT,
   classifyMergeability,
   classifyChecks,
+  classifyReviewGate,
+  restToPrView,
   evaluateStaleness,
   importSpecifiers,
   loadTypeScript,
@@ -93,10 +95,24 @@ function gitLines(repo, args) {
 
 function loadPr(opts) {
   if (opts.prJson) return JSON.parse(readFileSync(opts.prJson, 'utf8'));
-  const raw = execFileSync('gh', ['pr', 'view', opts.pr, '--json', PR_FIELDS], {
-    cwd: opts.repo, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-  });
-  return JSON.parse(raw);
+  const ghOpts = { cwd: opts.repo, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 };
+  try {
+    return JSON.parse(execFileSync('gh', ['pr', 'view', opts.pr, '--json', PR_FIELDS], { ...ghOpts, stdio: ['ignore', 'pipe', 'pipe'] }));
+  } catch (err) {
+    // GraphQL is blocked in cloud threads: read the same facts over REST.
+    console.error(`gh pr view failed (${String(err.stderr || err.message).split('\n')[0]}); reading over REST`);
+    const api = (path) => JSON.parse(execFileSync('gh', ['api', path], ghOpts));
+    const repo = '{owner}/{repo}'; // gh fills these from the git remote
+    const pull = api(`repos/${repo}/pulls/${opts.pr}`);
+    const runs = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const r = api(`repos/${repo}/commits/${pull.head.sha}/check-runs?per_page=100&page=${page}`).check_runs;
+      runs.push(...r);
+      if (r.length < 100) break;
+    }
+    const statuses = api(`repos/${repo}/commits/${pull.head.sha}/status?per_page=100`).statuses ?? [];
+    return restToPrView(pull, runs, statuses);
+  }
 }
 
 const HR = '-'.repeat(78);
@@ -186,6 +202,13 @@ function main(argv) {
   for (const p of c.pending) say(`        PENDING  ${p.name} [${p.status ?? p.state}]  <- never ran / still running`);
   for (const f of c.failures) say(`        FAIL     ${f.name} [${f.conclusion ?? f.state}]`);
   if (!c.ok) return refuse(EXIT.CHECKS_NOT_GREEN, 'not every check on this PR is a genuine pass', c.reason, verdict, opts);
+
+  const rg = classifyReviewGate(pr.statusCheckRollup);
+  verdict.steps.reviewGate = rg;
+  say();
+  say(`STEP 2b review gate (row B24: a skipped or still-running "Review lines" is not a pass)`);
+  say(`        ${rg.ok ? 'PASS' : 'FAIL'}  ${rg.reason}`);
+  if (!rg.ok) return refuse(EXIT.CHECKS_NOT_GREEN, 'the review gate is not a genuine SUCCESS', rg.reason, verdict, opts);
 
   // -- Steps 3 & 4: the freshness clauses ------------------------------------
   const head = opts.head || pr.headRefOid;

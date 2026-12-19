@@ -133,7 +133,7 @@ A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may
 back with the deploy and is never skipped; R runs the same IST day and a BLOCK opens a P1 row.
 
 ## Enforcement
-`.github/workflows/review-gate.yml` runs on every non-draft PR (`pull_request` trigger, row B27): it checks out main only and
+`.github/workflows/review-gate.yml` runs on every PR, a draft fails it (`pull_request`, B27): it checks out main only and
 runs its checker, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check unless the PR
 body carries `Review tier:` (at least as strict as computed) and, for tier 1 or 2, `Tracker row: <ID>` and
 `Review: PASS @ <sha>` (the older `Diff review: PASS @ <sha>` is accepted; the sha is a prefix of the live head sha). A tier 1 PR

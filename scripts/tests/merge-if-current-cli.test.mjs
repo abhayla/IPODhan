@@ -86,6 +86,7 @@ function prJson(repo, overrides = {}) {
     baseRefName: 'main',
     statusCheckRollup: [
       { __typename: 'CheckRun', name: 'pr-gate', status: 'COMPLETED', conclusion: 'SUCCESS' },
+      { __typename: 'CheckRun', name: 'Review lines', status: 'COMPLETED', conclusion: 'SUCCESS' },
     ],
     ...overrides,
   };
@@ -280,4 +281,24 @@ test('when typescript is unresolvable the gate REFUSES to run (exit 5), it does 
     '--no-fetch', '--no-import-scan']);
   assert.equal(opted.code, 0, opted.stdout);
   assert.match(opted.stdout, /IMPORT HALF NOT EVALUATED/);
+});
+
+test('row B24: a skipped or pending "Review lines" run refuses (exit 3) even when every other check is green', (t) => {
+  const { repo, head } = buildRepo(touchDocs, editConsolidator);
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  for (const gateRun of [
+    { status: 'COMPLETED', conclusion: 'SKIPPED' },
+    { status: 'IN_PROGRESS', conclusion: null },
+    { status: 'COMPLETED', conclusion: 'FAILURE' },
+  ]) {
+    const file = prJson(repo, {
+      statusCheckRollup: [
+        { __typename: 'CheckRun', name: 'pr-gate', status: 'COMPLETED', conclusion: 'SUCCESS' },
+        { __typename: 'CheckRun', name: 'Review lines', ...gateRun },
+      ],
+    });
+    const r = run(repo, ['--repo', repo, '--pr-json', file, '--head', head, '--no-fetch']);
+    assert.equal(r.code, 3, r.stdout + r.stderr);
+    assert.match(r.stdout, /Review lines/);
+  }
 });

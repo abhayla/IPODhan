@@ -19,7 +19,10 @@ export function latestPerName(checkRuns) {
 }
 
 // Only the newest run of each check counts: a run cancelled by a newer push or re-run is superseded, not a failure.
-export function ciReading(allRuns, required = []) {
+// A live draft fails Review lines on purpose (row B24: a skip would count as a pass), so on a draft that one
+// check is expected red and never makes a review undispatchable; every other check is read as before.
+export const DRAFT_EXPECTED_RED = 'Review lines';
+export function ciReading(allRuns, required = [], { draft = false } = {}) {
   const checkRuns = latestPerName(allRuns);
   const bad = [];
   // A conflicting PR gets no checks at all (CLAUDE.md CI traps): zero runs is a failure, not a pass.
@@ -27,10 +30,11 @@ export function ciReading(allRuns, required = []) {
   const seen = new Set();
   for (const c of checkRuns) {
     seen.add(c.name);
+    if (draft && c.name === DRAFT_EXPECTED_RED) continue;
     const ok = c.status === 'completed' && ['success', 'skipped', 'neutral'].includes(c.conclusion);
     if (!ok) bad.push(`${c.name}: ${c.status === 'completed' ? c.conclusion : c.status}`);
   }
-  for (const r of required) if (!seen.has(r)) bad.push(`${r}: MISSING`);
+  for (const r of required) if (!seen.has(r) && !(draft && r === DRAFT_EXPECTED_RED)) bad.push(`${r}: MISSING`);
   return { ok: bad.length === 0, bad };
 }
 
@@ -137,7 +141,7 @@ async function main(argv) {
     const files = await readAllPages((pg) => gh(`repos/${repo}/pulls/${n}/files?per_page=100&page=${pg}`), null);
     const gateText = (await gh(`repos/${repo}/contents/.github/workflows/pr-gate.yml?ref=${pr.base.sha}`).then((c) => Buffer.from(c.content, 'base64').toString()));
     const gateApplies = prGateRuns(files.map((f) => f.filename), prGatePatterns(gateText));
-    const r = ciReading(runs, gateApplies ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK));
+    const r = ciReading(runs, gateApplies ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK), { draft: pr.draft === true });
     const st = statusReading(statuses);
     const bad = [...r.bad, ...st.bad];
     console.log(`HEAD ${pr.head.sha}`);
