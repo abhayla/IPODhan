@@ -17,6 +17,7 @@
 
 import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { IPOHeader } from '@/components/ipo/IPOHeader';
 import { IPOTimelineWidget } from '@/components/ipo/IPOTimelineWidget';
@@ -34,6 +35,9 @@ import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
 import { LotCalculator } from '@/components/tools/LotCalculator';
 import { WatchlistButton } from '@/components/watchlist/WatchlistButton';
+import { ShareButton } from '@/components/ipo-detail/ShareButton';
+import { LearnTheBasics } from '@/components/ipo-detail/LearnTheBasics';
+import { ReferenceGroup } from '@/components/ipo-detail/ReferenceGroup';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
@@ -534,13 +538,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
   const sectionNavItems = [
-    { id: 'details', label: 'Details' },
-    { id: 'overview', label: 'Overview' },
     { id: 'subscription', label: 'Subscription' },
+    { id: 'timetable', label: 'Timetable' },
+    { id: 'overview', label: 'Company' },
+    { id: 'details', label: 'Issue details' },
     hasFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
-    { id: 'allotment', label: 'Allotment' },
-    hasDocuments && { id: 'documents', label: 'Documents' },
+    { id: 'reference', label: 'Reference' },
+    { id: 'faq', label: 'FAQ' },
   ].filter((i): i is { id: string; label: string } => Boolean(i));
 
   // Generate structured data using SEO utilities
@@ -619,7 +624,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <FactRibbon cells={ribbonCells} />
             <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
 
-            <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+            <div className="flex flex-wrap gap-2">
+              <ShareButton title={`${ipo.companyName} IPO`} />
+              <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+            </div>
 
             <InShortCard
               input={{
@@ -681,6 +689,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               />
             )}
             {/* 1. IPO Timeline Widget */}
+            <div id="timetable" className="scroll-mt-28">
             <IPOTimelineWidget
               ipo={{
                 openDate: ipo.openDate,
@@ -705,6 +714,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 (ipoDetails?.bidWindows as { activity: string; window: string }[] | null) ?? null
               }
             />
+
+            </div>
 
             <AddToCalendar
               ipo={{
@@ -941,6 +952,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </>
             )}
 
+            <ReferenceGroup>
             {/* 18b. Lead Managers & other intermediaries (W-86) — moved to the
                 bottom of the page, immediately above the company contact block:
                 the appointed intermediaries are reference detail, not something
@@ -978,6 +990,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 </div>
               </section>
             )}
+            </ReferenceGroup>
 
             {/* Per-IPO FAQ: answers only from fields we hold; blank fields are left out */}
             <IpoFaq
@@ -996,6 +1009,18 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
               }}
             />
+
+            <LearnTheBasics isSme={ipo.segment === 'SME'} />
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
+              <span className="text-lg font-semibold">Compare</span>
+              <Link
+                href={`/tools/compare?ipos=${encodeURIComponent(ipo.slug)}`}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted"
+              >
+                Add {ipo.companyName} to Compare
+              </Link>
+            </div>
 
           </div>
         </div>
