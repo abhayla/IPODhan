@@ -57,6 +57,8 @@ const TIER1_RES = [
   ...TIER1_WORKFLOW_NAMES.map((n) => globToRegExp(`.github/workflows/${n}.yaml`)),
 ];
 
+// Scripts that guard secrets, GMP, DB writes, deploys or merges keep the AI review (security/data class).
+const SECURITY_OR_DATA_SCRIPT_RE = /secret|gmp|guard|deploy|merge|write-lock|release|(^|\/)db\/|auth|token|repair|backfill|reconcile/i;
 const TEST_FILE_RE = /\.(test|spec)\.[^/]+$/;
 const ROUTE_RE = /^web\/app\/api\/(?:.*\/)?route\.[cm]?[jt]sx?$/;
 const MUTATING = '(?:POST|PUT|PATCH|DELETE)';
@@ -186,5 +188,9 @@ export async function classifyFiles(files, io, opts = {}) {
     notes.push(`only ${files.length} of ${opts.changedFiles} changed files are listed; tier 1 by default`);
   }
   if (files.length === 0) rank = T1;
-  return { tier: TIER_OF_RANK[rank], rank, reasons, notes };
+  // Token rule (owner 2026-12-19): test-only and script-only PRs get a script check, no Opus review.
+  const scriptOnly = rank === T2 && reasons.every((r) => r.rank === X0
+    || (r.rank === T2 && (TEST_FILE_RE.test(r.path)
+      || (r.path.startsWith('scripts/') && !SECURITY_OR_DATA_SCRIPT_RE.test(r.path)))));
+  return { tier: TIER_OF_RANK[rank], rank, scriptOnly, reasons, notes };
 }

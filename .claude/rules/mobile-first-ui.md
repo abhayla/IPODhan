@@ -27,8 +27,8 @@ demat-affiliate conversion.
 
 ## Proof required in the PR
 
-- Playwright run at a **360x800** viewport AND a desktop viewport (1280x800) for every page or
-  component touched, with screenshots of both attached to the PR.
+- Playwright run at **phone 360x800, tablet 768 and desktop 1280x800** for every page or component touched, with ONE
+  screenshot per viewport per changed page (three per page; no full-page duplicates). A PR that changes no page takes none.
 - The run asserts rule 1 and rule 2 (a script, not an eyeball check). Example:
   ```ts
   test.use({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
@@ -48,6 +48,6 @@ demat-affiliate conversion.
 
 ## CRITICAL RULES
 
-- MUST make every UI change work at 360x800 and on desktop.
-- MUST prove it in Playwright with screenshots in the PR; MUST NOT claim mobile support from code reading.
+- MUST make every UI change work at 360x800, 768 and desktop.
+- MUST prove it in Playwright with one screenshot per viewport per changed page in the PR; MUST NOT claim mobile support from code reading.
 - MUST NOT ship a page that scrolls horizontally, or tap targets under 44px.

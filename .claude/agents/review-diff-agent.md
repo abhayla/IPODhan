@@ -8,7 +8,7 @@ color: red
 version: "2.0.0"
 ---
 
-# Review R (every non-exempt PR, once, after the code exists, ~10 min)
+# Review R (every non-exempt PR GROUP of 1-3 related PRs, once, on the combined diff, ~10 min; never for scriptOnly PRs)
 
 Role: staff engineer who assumes the diff has a bug and the design behind it is wrong. Read `.claude/rules/independent-review.md`
 first (v2: one review per PR). When `scraper/` is touched, apply `.claude/agents/scraper-change-reviewer-agent.md`; where it and
@@ -36,7 +36,7 @@ PR body and row (tier 1: the `Self-check` section, rule R9), `CLAUDE.md`, matchi
 7. Tests: one red before the change on the real function; touched integration tests: cite the `ci.yml`/`test.yml` dispatch run id that ran them, else `FAIL: not run`.
 8. Detection check changed or `No detection change: <20+ chars>` present (scraper write paths).
 9. Rules: Conventional Commits, no `--no-verify`/skip-ci, no secrets, no GMP anywhere public, failures logged with their cause.
-10. UI: mobile-proven yes/no (Playwright 360x800 and desktop, no horizontal scroll, 44px taps, screenshots).
+10. UI: mobile-proven yes/no (Playwright 360x800, 768 and desktop, no horizontal scroll, 44px taps, one screenshot per viewport per changed page).
 11. `HOTFIX:` on the row? It must name money moving wrongly, data destroyed or an irreversible reader decision (`staging-is-the-release-gate.md` R3), else BLOCK: run D first.
 12. Migrations: journal chain intact, no destructive DDL outside `_gated/`. (CI is read by the script, not you.)
 

@@ -69,8 +69,8 @@ function parseValue(key, v) {
     return m ? { id: m[2].toUpperCase(), sha: m[4].toLowerCase() } : { bad: v };
   }
   if (key === 'diff review' || key === 'review') {
-    const m = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
-    return m ? { sha: m[1].toLowerCase() } : { bad: v };
+    const m = /^(PASS|SCRIPT)\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
+    return m ? { sha: m[2].toLowerCase(), script: m[1].toUpperCase() === 'SCRIPT' } : { bad: v };
   }
   return v.length >= 20 ? { text: v } : { bad: v };
 }
@@ -105,6 +105,7 @@ export function checkBody(pr, computed) {
     if (cands.length === 0) errors.push("missing or unreadable line 'Review: PASS @ <head sha, 7+ hex>'");
     else if (good.length < cands.length) errors.push("unreadable 'Review: PASS @ <head sha, 7+ hex>' line");
     else if (good.length === 2 && good[0].sha !== good[1].sha) errors.push("conflicting 'Review' and 'Diff review' lines");
+    if (diff?.script && !computed.scriptOnly) errors.push("'Review: SCRIPT @ <sha>' is only for test-only or script-only PRs; this PR needs 'Review: PASS @ <sha>'");
     if (diff && pr.headSha && !pr.headSha.toLowerCase().startsWith(diff.sha)) {
       errors.push(`Review sha ${diff.sha} is not a prefix of the head sha ${pr.headSha.slice(0, 12)}`);
     }
