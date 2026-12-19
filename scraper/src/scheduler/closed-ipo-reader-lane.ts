@@ -30,6 +30,7 @@ export async function selectReaderChangePicks(
   const result = await db.execute(sql`
     SELECT i.id, i.close_date AS "closeDate", i.status::text AS status, i.offering_type::text AS "offeringType", false AS "answersOnly"
       FROM ipos i
+      LEFT JOIN closed_ipo_resourcing r ON r.ipo_id = i.id
      WHERE i.hidden_at IS NULL
        AND upper(i.status::text) IN ('LISTED', 'CLOSED') AND i.close_date < CURRENT_DATE
        AND EXISTS (
@@ -37,6 +38,7 @@ export async function selectReaderChangePicks(
            CROSS JOIN LATERAL (SELECT ((${readerChangesJson}::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
           WHERE p.ipo_id = i.id AND p.state IN ('EXHAUSTED', 'CHECK_FAILED', 'NOT_AVAILABLE_YET') AND p.last_attempt_at IS NOT NULL
             AND (p.last_attempt_at AT TIME ZONE 'UTC') < rc.at
+            AND (r.ipo_id IS NULL OR r.last_attempt_at < rc.at)
        )
      ORDER BY i.close_date DESC, i.id
      LIMIT ${cap}
