@@ -10,6 +10,21 @@ import { RegistrarLogo } from '@/components/registrars/RegistrarLogo';
 import { formatDistance } from 'date-fns';
 import { useEffect, useState } from 'react';
 
+/** Writers store { codes: string[], original: string } (nse-api-client, nse-detail-fields).
+ * Show the printed codes; an unrecognised shape is hidden, never dumped as JSON. */
+export function formatCategoryDetails(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null;
+  const codes = Array.isArray(value)
+    ? value
+    : value && typeof value === 'object' ? (value as { codes?: unknown }).codes : null;
+  if (Array.isArray(codes)) {
+    const list = codes.filter((c): c is string => typeof c === 'string' && c.trim() !== '').map((c) => c.trim());
+    if (list.length > 0) return list.join(', ');
+  }
+  const original = value && typeof value === 'object' ? (value as { original?: unknown }).original : null;
+  return typeof original === 'string' && original.trim() ? original.trim() : null;
+}
+
 interface InfoSectionProps {
   ipo: IPO & {
     registrarRelation?: {
@@ -65,6 +80,8 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
     }
   };
 
+  const categoryText = formatCategoryDetails(ipoDetails?.categoryDetails);
+
   const InfoRow = ({
     label,
     value,
@@ -90,7 +107,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
             {value || 'N/A'}
           </time>
         ) : (
-          <span className="text-sm font-bold transition-colors duration-200 group-hover:text-primary">{value || 'N/A'}</span>
+          <span className="text-sm font-bold break-words max-w-full sm:text-right transition-colors duration-200 group-hover:text-primary">{value || 'N/A'}</span>
         )}
         {timeDistance ? (
           <span className="text-xs text-muted-foreground italic">
@@ -254,13 +271,8 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
                 value={ipoDetails.ipoMarketTimings}
               />
             ) : null}
-            {ipoDetails?.categoryDetails ? (
-              <InfoRow
-                label="Category Details"
-                value={typeof ipoDetails.categoryDetails === 'object'
-                  ? JSON.stringify(ipoDetails.categoryDetails)
-                  : String(ipoDetails.categoryDetails)}
-              />
+            {categoryText ? (
+              <InfoRow label="Category Details" value={categoryText} />
             ) : null}
           </div>
         </div>

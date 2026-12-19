@@ -70,3 +70,28 @@ describe('InfoSection — Basis of Allotment (P3-15)', () => {
     expect(within(getBasisOfAllotmentValue()).getByText('TBD')).toBeInTheDocument();
   });
 });
+
+describe('InfoSection — Category Details never shows raw JSON', () => {
+  const render1 = (categoryDetails: unknown) =>
+    render(<InfoSection ipo={buildListedIPO()} ipoDetails={{ categoryDetails } as never} />);
+
+  it('renders the stored { codes, original } object as a plain list', () => {
+    const { container } = render1({ codes: ['FI', 'IC', 'MF'], original: 'FI, IC, MF' });
+    expect(screen.getByText('Category Details')).toBeInTheDocument();
+    expect(screen.getByText('FI, IC, MF')).toBeInTheDocument();
+    expect(container.textContent).not.toContain('{');
+    expect(container.textContent).not.toContain('"codes"');
+  });
+
+  it('falls back to original, accepts a plain string, and hides an unknown shape', () => {
+    const a = render1({ original: 'IND and NOH' });
+    expect(screen.getByText('IND and NOH')).toBeInTheDocument();
+    a.unmount();
+    const b = render1('QIB, NII');
+    expect(screen.getByText('QIB, NII')).toBeInTheDocument();
+    b.unmount();
+    const c = render1({ foo: 1 });
+    expect(screen.queryByText('Category Details')).not.toBeInTheDocument();
+    expect(c.container.textContent).not.toContain('foo');
+  });
+});
