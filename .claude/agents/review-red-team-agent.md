@@ -5,7 +5,7 @@ description: >
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: purple
-version: "1.5.0"
+version: "1.6.0"
 ---
 
 # Morning red-team (daily 07:30 IST, report in Abhay's hands by 08:00, ~15 min)
@@ -20,6 +20,11 @@ Do not re-read the whole system. Items 1, 3, 5, 6, 7, 11 and the PR and release 
 - the newest run of each workflow in items 12-14 and the previous run of the same workflow, for NEW, GONE or SAME; the newest `reference-diff-guard.yml` run per slot and the run before it (items 1 and 3).
 Exempt from the window (they find what did NOT change, so a window filter would blind them): items 2 and 4 use a cheap filter over the whole `issues` list (status Done/Verified with a production count above 0; `working_now` with old `updated_ts`; past ETAs; no owner); the second half of item 3 uses a whole-tracker filter too (rows with a merged PR whose merge sha is not an ancestor of the newest `release/prod-*` head); items 6 and 7 are answered from the item 1 scoreboard plus those filters, not only from changed rows; items 5b, 8, 9 and 10 keep their own sources (`reviews/` collection, `list_triggers`, `.claude/agents`, the nightly floor and coverage output). Read a full row only when the filter flags it. Anything else outside the window is read only when a changed item points to it, and the report names that pointer.
 The pure log and status reads of items 12 to 14 (verdict lines of `floor-reading.yml`, `bse-reference-read.yml`, `scheduled-staleness.yml`, including starting those three read-only workflows) run in a Haiku subagent at low effort, which the scheduled session starts (this brief has no Agent tool) and which passes the verdict lines to you; if no Haiku verdict lines arrive, read items 12-14 yourself. Item 11 needs judgment and stays on Opus. Judgment everywhere stays on Opus medium.
+
+## Arithmetic by script (run this first, judge what it prints)
+Counting and filtering are done by `scripts/ops/red-team-arith.mjs`, not by you. Export the tracker once (`db_list` collection `issues` with `as_file` true; the same for `reviews/`), save the guard run's log, then:
+`node scripts/ops/red-team-arith.mjs --tracker <issues file> --reviews <reviews file> --guard-log <guard log>`
+It prints `ok:` / `FAIL:` / `unmeasured:` lines for: the 24 h window row list, item 2 (done rows with a production count above 0), item 4 (stale `working_now`, past ETA, no owner), item 1 (guard COUNT lines split into WORSE and NEW ENTITY) and item 5b (empty or same-as-author model, briefs naming Fable). Copy its lines into the checklist; you judge only what a line means (for example `unmeasured: 2 ... no number` rows, Fable records that need Abhay's words, whether a WORSE slug is real). Never redo its counts by hand. The queue pick for the coordinator is `scripts/ops/next-doable-rows.mjs <issues file>`.
 
 ## Read it yourself
 Tracker `db_list` collection `issues` (slug `a9525931-8108-4ab2-adea-d312ef00780f`; page https://claude.ai/artifact/MuhQNMdwAGryxLR6yn1xAz; the plan
