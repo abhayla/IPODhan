@@ -17,6 +17,8 @@ export interface IpoFaqInput {
   priceRangeMin: number | null;
   priceRangeMax: number | null;
   lotSize: number | null;
+  /** Lots in the smallest retail application; null/1 adds no sentence. */
+  retailMinLots?: number | null;
   registrarName: string | null;
   upiCutoffTime: string | null;
 }
@@ -78,7 +80,11 @@ export function buildIpoFaq(ipo: IpoFaqInput, now: Date = new Date()): IpoFaqIte
     const minInvestment = ipo.priceRangeMax
       ? ` At the upper end of the price band one lot costs ${inr(ipo.lotSize * ipo.priceRangeMax)}.`
       : '';
-    items.push({ question: `What is the lot size of the ${name} IPO?`, answer: base + minInvestment });
+    const minLots =
+      ipo.retailMinLots && ipo.retailMinLots > 1
+        ? ` The minimum retail application is ${ipo.retailMinLots} lots (${(ipo.retailMinLots * ipo.lotSize).toLocaleString('en-IN')} shares).`
+        : '';
+    items.push({ question: `What is the lot size of the ${name} IPO?`, answer: base + minInvestment + minLots });
   }
 
   if (ipo.allotmentDate) {

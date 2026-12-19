@@ -93,7 +93,8 @@ export function QuickStatsGrid({ ipo, className }: QuickStatsGridProps) {
   }
 
   // If we have less than 4 stats, fill with additional info
-  if (stats.length < 4 && ipo.lotSize && ipo.priceRangeMax) {
+  // SME's smallest retail application is more than one lot; this card has no rule data, so it stays blank there.
+  if (stats.length < 4 && ipo.lotSize && ipo.priceRangeMax && ipo.segment !== 'SME') {
     const minInvestment = ipo.lotSize * ipo.priceRangeMax;
     stats.push({
       label: 'Min Investment',
