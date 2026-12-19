@@ -31,4 +31,10 @@ describe('IpoSummaryPanel', () => {
     const { container } = render(<IpoSummaryPanel statusLabel="Upcoming" cells={cells} nextDate={null} links={[]} />);
     expect(container.textContent).not.toContain('Next date');
   });
+  it('shows the Apply button only when applyIpoId is given', () => {
+    const on = render(<IpoSummaryPanel statusLabel="Open now" cells={cells} nextDate={null} links={[]} applyIpoId="ipo-1" />);
+    expect(on.container.querySelector('[data-testid="ipo-summary-apply"] button, [data-testid="ipo-summary-apply"] a')).not.toBeNull();
+    const off = render(<IpoSummaryPanel statusLabel="Listed" cells={cells} nextDate={null} links={[]} />);
+    expect(off.container.querySelector('[data-testid="ipo-summary-apply"]')).toBeNull();
+  });
 });

@@ -1043,6 +1043,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               listingDate: listingDateShown,
             })}
             links={sectionNavItems}
+            applyIpoId={ipo.status === 'OPEN' || ipo.status === 'UPCOMING' ? ipo.id : undefined}
           />
           </div>
         </div>
