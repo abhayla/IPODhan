@@ -1,0 +1,69 @@
+import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { ValuationSection } from '@/components/ipo/ValuationSection';
+
+describe('ValuationSection', () => {
+  // W-88: the offer's three share legs (fresh / OFS / total) each have their
+  // own ipo_valuation column, so the table shows all three and the
+  // "not stored yet" footnote is gone.
+  describe('Valuation table share legs (W-88)', () => {
+    const valuation = {
+      pricingEvent: 'PRICE_BAND_AD',
+      priceFloor: '140',
+      priceCap: '147',
+      sharesAtFloor: '14880952',
+      sharesAtCap: '14124293',
+      freshSharesAtFloor: '14880952',
+      freshSharesAtCap: '14124293',
+      ofsShares: '11848340',
+      totalSharesAtFloor: '26729292',
+      totalSharesAtCap: '25972633',
+      mcapAtFloor: null,
+      mcapAtCap: null,
+      peAtFloor: null,
+      peAtCap: null,
+      peNotAscertainableReason: null,
+      ronwWeighted3y: null,
+      faceValueMultipleFloor: null,
+      faceValueMultipleCap: null,
+    };
+
+    it('shows the fresh, offer-for-sale and total share legs with their values', () => {
+      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+
+      expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
+      expect(screen.getByText('Offer for sale shares')).toBeInTheDocument();
+      expect(screen.getByText('Total offer shares')).toBeInTheDocument();
+      // Substance, not shape: the printed figures themselves.
+      expect(screen.getByText('1,48,80,952')).toBeInTheDocument();
+      expect(screen.getByText('1,41,24,293')).toBeInTheDocument();
+      expect(screen.getAllByText('1,18,48,340')).toHaveLength(2);
+      expect(screen.getByText('2,67,29,292')).toBeInTheDocument();
+      expect(screen.getByText('2,59,72,633')).toBeInTheDocument();
+    });
+
+    it('no longer footnotes that the total offer share count is unstored', () => {
+      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+
+      expect(screen.queryByText(/will be shown once stored/)).not.toBeInTheDocument();
+    });
+
+    it('falls back to shares_at_floor/at_cap for rows written before migration 0048', () => {
+      const legacy = {
+        ...valuation,
+        freshSharesAtFloor: null,
+        freshSharesAtCap: null,
+        ofsShares: null,
+        totalSharesAtFloor: null,
+        totalSharesAtCap: null,
+      };
+      render(<ValuationSection valuation={legacy} faceValue={10} peerAveragePe={null} />);
+
+      expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
+      expect(screen.getByText('1,48,80,952')).toBeInTheDocument();
+      expect(screen.queryByText('Offer for sale shares')).not.toBeInTheDocument();
+      expect(screen.queryByText('Total offer shares')).not.toBeInTheDocument();
+    });
+  });
+});
