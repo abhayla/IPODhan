@@ -39,3 +39,28 @@ describe('buildInShort', () => {
     expect(s).not.toContain('Allotment');
   });
 });
+
+describe('buildInShort tense follows the IST day, not stored status alone', () => {
+  const closedPast = { ...base, status: 'CLOSED', openDate: '2026-12-15', closeDate: '2026-12-17', allotmentDate: '2026-12-18', listingDate: '2026-12-22' };
+  it('past allotment date on a CLOSED IPO is a bare label', () => {
+    const s = buildInShort({ ...closedPast, todayIst: '2026-12-19' });
+    expect(s).toContain('Allotment date: 18 Dec');
+    expect(s).not.toContain('is expected');
+    expect(s).toContain('listing on');
+  });
+  it('allotment today or later is still expected', () => {
+    expect(buildInShort({ ...closedPast, todayIst: '2026-12-18' })).toContain('Allotment is expected on');
+    expect(buildInShort({ ...closedPast, todayIst: '2026-12-17' })).toContain('Allotment is expected on');
+  });
+  it('past listing date on an unlisted IPO is a bare label', () => {
+    expect(buildInShort({ ...closedPast, todayIst: '2026-12-23' })).toContain('listing date: 22 Dec');
+  });
+  it('OPEN IPO whose close date has passed does not say "runs"', () => {
+    const s = buildInShort({ ...base, status: 'OPEN', closeDate: '2026-12-21', todayIst: '2026-12-22' });
+    expect(s).toContain('Bidding dates:');
+    expect(s).not.toContain('Bidding runs');
+  });
+  it('OPEN IPO closing today still runs', () => {
+    expect(buildInShort({ ...base, status: 'OPEN', closeDate: '2026-12-21', todayIst: '2026-12-21' })).toContain('Bidding runs');
+  });
+});
