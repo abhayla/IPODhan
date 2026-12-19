@@ -69,11 +69,10 @@ PR Size Assessment:
 | Size Category | Lines Changed | Verdict |
 |---------------|---------------|---------|
 | **Small** | < 100 | Good. Easy to review. |
-| **Medium** | 100 - 300 | Acceptable. Consider splitting if changes span unrelated concerns. |
-| **Large** | 300 - 500 | Warning. Split if possible. Reviewers lose focus above 300 lines. |
-| **Too Large** | > 500 | MUST split. Recommend splitting strategy (see 1.3). |
+| **Medium** | 100 - 1,000 | Acceptable. One approved task is one PR (rule 2026-12-19); findings go in before review. |
+| **Too Large** | > 1,000 | Split UP FRONT only if the task clearly exceeds the cap or spans more than one module; the coordinator tells Abhay at task start. |
 
-Research shows reviewer effectiveness drops sharply after 200-400 lines. A 2,000-line PR will get rubber-stamped, not reviewed.
+A follow-up PR made after review costs one extra review and one extra CI round.
 
 ## STEP 2: Classify Changes by Risk Level
 
