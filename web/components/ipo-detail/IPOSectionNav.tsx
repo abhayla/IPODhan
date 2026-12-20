@@ -45,9 +45,9 @@ export function IPOSectionNav({ items }: IPOSectionNavProps) {
   return (
     <nav
       aria-label="Page sections"
-      className="sticky top-14 z-30 -mx-4 lg:hidden border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      className="sticky top-14 z-30 -mx-4 lg:hidden border-b bg-card px-4"
     >
-      <div className="flex gap-1 overflow-x-auto py-2">
+      <div className="flex gap-1.5 overflow-x-auto py-2.5">
         {items.map(({ id, label }) => (
           <a
             key={id}
@@ -56,10 +56,10 @@ export function IPOSectionNav({ items }: IPOSectionNavProps) {
               // shrink-0 keeps each tab its full width so the row scrolls
               // horizontally instead of the tabs compressing into overlapping,
               // illegible text on mobile (R31 #1 — a real bug).
-              'inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors',
+              'inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold transition-colors',
               activeId === id
-                ? 'bg-primary/10 text-primary'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                ? 'bg-brand-soft text-primary'
+                : 'bg-muted text-foreground hover:bg-border'
             )}
           >
             {label}

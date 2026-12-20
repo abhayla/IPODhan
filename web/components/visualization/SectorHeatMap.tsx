@@ -199,7 +199,7 @@ export function SectorHeatMap({
         return value > mid ? '#000' : '#fff';
       })
       .style('pointer-events', 'none')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Add metric values
     cells.append('text')
@@ -216,7 +216,7 @@ export function SectorHeatMap({
         return value > mid ? '#000' : '#fff';
       })
       .style('pointer-events', 'none')
-      .style('font-family', 'var(--font-jetbrains-mono)');
+      .style('font-family', 'var(--font-mono)');
 
     // Add IPO count badges
     cells.append('text')
@@ -229,7 +229,7 @@ export function SectorHeatMap({
       .style('font-weight', '600')
       .style('fill', '#fff')
       .style('pointer-events', 'none')
-      .style('font-family', 'var(--font-jetbrains-mono)');
+      .style('font-family', 'var(--font-mono)');
 
     cells.append('circle')
       .attr('cx', cellWidth - 18)
@@ -260,7 +260,7 @@ export function SectorHeatMap({
       .style('font-size', '16px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Add legend
     const legendWidth = 200;
@@ -307,7 +307,7 @@ export function SectorHeatMap({
       .attr('transform', `translate(${legendX}, ${legendY + legendHeight})`)
       .call(legendAxis)
       .style('font-size', '10px')
-      .style('font-family', 'var(--font-jetbrains-mono)');
+      .style('font-family', 'var(--font-mono)');
 
   }, [data, metric, width, height, onSectorClick, metricLabel, formatMetric, getMetricValue]);
 

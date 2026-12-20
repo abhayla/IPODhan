@@ -4,15 +4,55 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
+  /* Design system (docs/design-system.md). The approved IPO-page look is defined here once: Tailwind's
+     built-in palette names are re-pointed at the IPODhan navy/blue family, so every existing and future
+     text-gray-*, bg-blue-* etc. inherits it. Add colours here, never as raw hex in a component. */
+  --color-gray-50: #f6f8fb;
+  --color-gray-100: #eef2f7;
+  --color-gray-200: #dfe5ee;
+  --color-gray-300: #c4cdda;
+  --color-gray-400: #8a96aa;
+  --color-gray-500: #5d6b82;
+  --color-gray-600: #4a5870;
+  --color-gray-700: #33405a;
+  --color-gray-800: #1f2a44;
+  --color-gray-900: #14213d;
+  --color-gray-950: #0c1527;
+  --color-slate-50: #f6f8fb;
+  --color-slate-100: #eef2f7;
+  --color-slate-200: #dfe5ee;
+  --color-slate-300: #c4cdda;
+  --color-slate-400: #8a96aa;
+  --color-slate-500: #5d6b82;
+  --color-slate-600: #4a5870;
+  --color-slate-700: #33405a;
+  --color-slate-800: #1f2a44;
+  --color-slate-900: #14213d;
+  --color-blue-50: #e6eefa;
+  --color-blue-100: #d3e1f5;
+  --color-blue-200: #b3cdee;
+  --color-blue-300: #86aedf;
+  --color-blue-400: #5a8fd0;
+  --color-blue-500: #2f6fc0;
+  --color-blue-600: #1f5fae;
+  --color-blue-700: #194d8f;
+  --color-blue-800: #153e75;
+  --color-blue-900: #112f58;
+  --color-green-50: #e3f5ec;
+  --color-green-100: #c8ecd9;
   /* A40: Tailwind's 600 green/orange/red and 500 cyan fail WCAG AA text contrast on white (3.2, 3.6, 4.1, 2.4).
      Remapped once here so every text-green-600, text-orange-600, text-red-600 and white-on-cyan-500 passes. */
-  --color-green-600: #15803d;
+  --color-green-600: #0f7b4a;
   --color-orange-600: #c2410c;
   --color-red-600: #c10007;
   --color-cyan-500: #0e7490;
 }
 
 @theme inline {
+  --color-page: var(--page);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-brand-soft: var(--brand-soft);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
@@ -54,7 +94,13 @@
 }
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.75rem; /* 12px cards; rounded-md 10px (tiles, buttons), rounded-sm 8px */
+
+  /* Design system surfaces: grey page, white cards. --page is the body; --background stays white. */
+  --page: #f2f5f9;
+  --ok: #0f7b4a;
+  --ok-soft: #e3f5ec;
+  --brand-soft: #e6eefa;
 
   /* ========================================
      IPODhan Gold Standard - Brand Colors
@@ -62,25 +108,25 @@
 
   /* Background & Foreground - Neutral Foundation */
   --background: oklch(1 0 0); /* WHITE — owner call 2026-07-02, matching Screener/Zerodha references */
-  --foreground: oklch(0.27 0.02 264); /* #1f2937 - Dark Gray */
+  --foreground: #14213d; /* navy ink */
   --card: oklch(1 0 0); /* Pure white cards */
-  --card-foreground: oklch(0.27 0.02 264);
+  --card-foreground: #14213d;
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.27 0.02 264);
+  --popover-foreground: #14213d;
 
   /* Primary - Zerodha-family blue #387ED1 (UI-SPEC-REFERENCE-PARITY G1, owner
      reverse-solutioning 2026-07-02). THE one accent: links, buttons, active states. */
-  --primary: oklch(0.55 0.128 254); /* #3673BA, 4.87:1 on white (was #407EC6 at 4.2:1, failed WCAG AA for text) */
+  --primary: #1f5fae; /* 6.4:1 on white */
   --primary-foreground: oklch(1 0 0);
 
   /* Secondary - neutral (spec G5: secondary buttons are white + border) */
-  --secondary: oklch(0.97 0.003 255); /* near-white neutral */
-  --secondary-foreground: oklch(0.27 0.02 264);
+  --secondary: #f2f5f9;
+  --secondary-foreground: #14213d;
 
   /* Success - Vibrant Green (#059669) - Growth, Gains */
   --success: oklch(0.58 0.14 160); /* Vibrant Green */
   --success-foreground: oklch(1 0 0);
-  --success-text: oklch(0.48 0.14 160); /* Darker for text: #047857, 4.8:1 contrast */
+  --success-text: #0f7b4a; /* 5.4:1 on white */
 
   /* Danger - Rich Red (#dc2626) - Risk, Loss */
   --danger: oklch(0.58 0.22 27); /* Rich Red */
@@ -88,24 +134,24 @@
   --danger-text: oklch(0.52 0.22 27); /* Darker for text: #b91c1c, 5.1:1 contrast */
 
   /* Accent - same blue family as primary (G1: ONE accent) */
-  --accent: oklch(0.55 0.128 254); /* #3673BA, same as primary */
+  --accent: #1f5fae; /* same as primary */
   --accent-foreground: oklch(1 0 0);
-  --accent-text: oklch(0.50 0.128 254); /* darker for text contrast */
+  --accent-text: #194d8f;
 
   /* Muted - neutral gray (was teal-tinted) */
-  --muted: oklch(0.965 0.002 255); /* #F6F8FB-class */
-  --muted-foreground: oklch(0.52 0.015 255); /* #6E7681 */
+  --muted: #f2f5f9;
+  --muted-foreground: #5d6b82; /* 5.5:1 on white */
 
   /* Destructive - Alias for danger */
   --destructive: oklch(0.58 0.22 27); /* Same as danger */
 
   /* Border & Input - neutral 1px separation (#E6E8EC-class) */
-  --border: oklch(0.925 0.003 255);
-  --input: oklch(0.925 0.003 255);
-  --ring: oklch(0.585 0.128 254); /* accent focus rings */
+  --border: #dfe5ee;
+  --input: #dfe5ee;
+  --ring: #1f5fae; /* accent focus rings */
 
   /* Chart colors per spec G3 (accent blue leads; series 2/3 per spec) */
-  --chart-1: oklch(0.585 0.128 254); /* #387ED1 blue */
+  --chart-1: #1f5fae; /* brand blue */
   --chart-2: oklch(0.54 0.19 293);   /* #7C3AED violet */
   --chart-3: oklch(0.60 0.10 183);   /* #0E9384 teal-green */
   --chart-4: oklch(0.66 0.14 65);    /* gold (rare 4th series) */
@@ -257,7 +303,11 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    --font-heading: var(--font-sans);
+    @apply bg-page text-foreground;
+    font-size: 14px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Smooth scrolling for the entire page */
@@ -286,6 +336,26 @@
     touch-action: pan-x pan-y;
     -webkit-overflow-scrolling: touch;
   }
+}
+
+/* Shared building blocks of the design system. New pages use these instead of re-styling cards,
+   chips, tiles, tables or buttons by hand (docs/design-system.md). */
+@layer components {
+  .ds-card { @apply rounded-lg border border-border bg-card p-4; padding-block: 14px; min-width: 0; }
+  .ds-card-title { @apply mb-2.5 flex items-baseline gap-2 text-[13px] font-semibold tracking-[0.02em] text-muted-foreground; }
+  .ds-tile { @apply rounded-md bg-muted px-3 py-2.5; }
+  .ds-tile-label { @apply mb-0.5 block text-[11px] text-muted-foreground; }
+  .ds-tile-value { @apply text-xl font-bold leading-[1.15]; }
+  .ds-chip { @apply inline-flex items-center rounded-full border border-border bg-card px-2.5 py-[3px] text-xs text-muted-foreground; }
+  .ds-chip-live { @apply border-transparent bg-ok-soft font-bold text-ok; }
+  .ds-btn { @apply inline-flex min-h-12 items-center justify-center rounded-md bg-primary px-4 text-center font-bold text-primary-foreground no-underline; }
+  .ds-btn-alt { @apply min-h-11 border border-border bg-card font-semibold text-foreground; }
+  .ds-table { @apply w-full border-collapse text-[13px]; }
+  .ds-table th { @apply border-b border-border px-1.5 py-[7px] text-left text-[11px] font-semibold text-muted-foreground; }
+  .ds-table td { @apply border-b border-border px-1.5 py-[7px] text-left; }
+  .ds-table tr:last-child td { @apply border-b-0; }
+  .ds-table .n { @apply text-right; }
+  .ds-pill-nav a { @apply inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-muted px-3.5 text-[13px] font-semibold text-foreground no-underline; }
 }
 
 @layer utilities {

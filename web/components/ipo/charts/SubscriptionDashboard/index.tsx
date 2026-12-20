@@ -53,7 +53,7 @@ export function SubscriptionDashboard({
   status,
   className,
   showAdvanced = false,
-  defaultExpanded = true,
+  defaultExpanded = false,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -101,13 +101,15 @@ export function SubscriptionDashboard({
   return (
     <div className={cn('rounded-lg border bg-card', className)}>
       {/* Header */}
-      <div className="p-6 border-b">
+      <div className="p-4 border-b">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <BarChart className="h-6 w-6 text-primary" />
             <div>
-              <h3 className="text-lg font-semibold">Subscription Dashboard</h3>
-              <p className="text-sm text-muted-foreground">
+              <h3 className="ds-card-title !mb-1.5">Subscription by category</h3>
+              <p className="text-[34px] font-bold leading-none">
+                {stats.total.toFixed(2)}x
+              </p>
+              <p className="mt-1.5 text-xs text-muted-foreground">
                 {isStillBidding ? 'Real-time tracking' : 'Final subscription data'} for {companyName}
               </p>
             </div>
@@ -120,7 +122,7 @@ export function SubscriptionDashboard({
             aria-label={isExpanded ? 'Collapse dashboard' : 'Expand dashboard'}
           >
             <span className="hidden sm:inline">
-              {isExpanded ? 'Collapse' : 'Expand'}
+              {isExpanded ? 'Hide trend' : 'Show trend'}
             </span>
             {isExpanded ? (
               <ChevronUp className="h-4 w-4" />
@@ -136,7 +138,7 @@ export function SubscriptionDashboard({
 
       {/* Content */}
       {isExpanded && (
-        <div className="p-6">
+        <div className="p-4">
           {/* View Selector (only shown in advanced mode) */}
           {showAdvanced && (
             <div className="flex flex-wrap gap-2 mb-6 p-4 bg-muted/30 rounded-lg">

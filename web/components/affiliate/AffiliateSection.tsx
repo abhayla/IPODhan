@@ -34,11 +34,11 @@ export function AffiliateSection({ ipoId, status, openDate, todayIst }: Affiliat
   const openPast = !!openDate && !!todayIst && openDate.slice(0, 10) < todayIst;
   const bidding = !opens ? 'dates are not announced yet' : openPast ? `date: ${opens}` : `opens on ${opens}`;
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-sm">
+    <div className="ds-card">
       <div className="space-y-4">
         {/* Header */}
         <div>
-          <h2 className="text-xl font-semibold">{upcoming ? 'Get ready for this IPO' : 'Apply for this IPO'}</h2>
+          <h2 className="ds-card-title">{upcoming ? 'Get ready for this IPO' : 'Apply for this IPO'}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {upcoming
               ? `Bidding ${bidding}. Open a demat account with Zerodha${openPast ? '' : ' before then'}, or use your own broker's app.`
