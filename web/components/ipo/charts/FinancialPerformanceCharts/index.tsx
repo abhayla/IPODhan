@@ -15,6 +15,7 @@ import {
   hasMinimumFinancialData,
   calculateDataCompleteness,
 } from './utils';
+import { OfferDocNote } from '@/components/ipo-detail/OfferDocNote';
 import { RevenueChart } from './RevenueChart';
 import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
@@ -60,12 +61,9 @@ export default function FinancialPerformanceCharts({
 
   const hasCharts = hasMinimumFinancialData(financialData);
 
-  // No data → render nothing. A full "Financial Performance Data Unavailable"
-  // card is exactly the empty-state noise R17 #1 flagged; the detail page's
-  // one-line "Awaiting data" strip acknowledges it once instead. The restated
-  // statements table can still stand on its own when the chart series is absent.
+  // No chart series and no restated statements: an always-shown block, so it says the figures are in the offer document.
   if (!hasCharts && statements.length === 0) {
-    return null;
+    return <OfferDocNote title="Financials, restated" />;
   }
 
   if (!hasCharts) {

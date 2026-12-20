@@ -107,6 +107,7 @@ export function PromoterHoldingSection({
 }: PromoterHoldingSectionProps) {
   const hasPromoterRows = promoters.length > 0;
   const hasRanges = acquisitionRanges.length > 0;
+  const hasPromoterNumbers = promoters.some((p) => p.sharesHeld != null || p.waca != null);
 
   // Case 1: no percentages AND no named promoters - show "not available"
   if (
@@ -245,6 +246,7 @@ export function PromoterHoldingSection({
                   </p>
                 )}
               </div>
+              {hasPromoterNumbers ? (
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50">
@@ -274,6 +276,11 @@ export function PromoterHoldingSection({
                   ))}
                 </tbody>
               </table>
+              ) : (
+                <p className="text-sm text-muted-foreground" data-testid="promoter-names">
+                  {promoters.map((p) => (p.isPromoterGroup ? `${p.name} (promoter group)` : p.name)).join(', ')}
+                </p>
+              )}
 
               {promoterGroupTransactionsSinceDrhp && (
                 <div className="mt-4 rounded-md border bg-muted/30 p-3">
