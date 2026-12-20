@@ -98,6 +98,9 @@ export function SubscriptionDashboard({
     return activeView === 'all' || activeView === view;
   };
 
+  // Bars share one scale, the largest category, so a 20x and a 5x category stay distinguishable.
+  const barMax = Math.max(1, stats.qib ?? 0, stats.nii ?? 0, stats.retail ?? 0);
+
   return (
     <div className={cn('rounded-lg border bg-card', className)}>
       {/* Header */}
@@ -147,7 +150,7 @@ export function SubscriptionDashboard({
                   <div className="relative h-3 overflow-hidden rounded-md bg-muted">
                     <i
                       className="absolute inset-y-0 left-0 rounded-md bg-primary"
-                      style={{ width: `${Math.min(100, Math.max(0.75, ((v as number) / 20) * 100))}%` }}
+                      style={{ width: `${Math.max(0.75, ((v as number) / barMax) * 100)}%` }}
                     />
                   </div>
                   <b className="text-right">{(v as number).toFixed(2)}x</b>
