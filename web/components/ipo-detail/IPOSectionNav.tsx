@@ -45,7 +45,7 @@ export function IPOSectionNav({ items }: IPOSectionNavProps) {
   return (
     <nav
       aria-label="Page sections"
-      className="sticky top-14 z-30 -mx-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
+      className="sticky top-14 z-30 -mx-4 lg:hidden border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80"
     >
       <div className="flex gap-1 overflow-x-auto py-2">
         {items.map(({ id, label }) => (

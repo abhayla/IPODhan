@@ -65,35 +65,6 @@ function rupees(v: string | number | null | undefined): string {
 }
 
 /**
- * Get color class for dilution percentage
- * Green: < 10% (low dilution)
- * Yellow: 10-20% (moderate dilution)
- * Red: > 20% (high dilution)
- */
-function getDilutionColorClass(dilution: number): string {
-  if (dilution < 10) {
-    return 'text-green-600 dark:text-green-400';
-  } else if (dilution <= 20) {
-    return 'text-yellow-600 dark:text-yellow-400';
-  } else {
-    return 'text-red-600 dark:text-red-400';
-  }
-}
-
-/**
- * Get background color class for dilution percentage
- */
-function getDilutionBgClass(dilution: number): string {
-  if (dilution < 10) {
-    return 'bg-green-50 dark:bg-green-950/20';
-  } else if (dilution <= 20) {
-    return 'bg-yellow-50 dark:bg-yellow-950/20';
-  } else {
-    return 'bg-red-50 dark:bg-red-950/20';
-  }
-}
-
-/**
  * Main Promoter Holding Section Component
  */
 export function PromoterHoldingSection({
@@ -198,33 +169,14 @@ export function PromoterHoldingSection({
                       Equity Dilution
                     </p>
                     <p
-                      className={`text-2xl font-bold ${getDilutionColorClass(dilution)}`}
+                      className="text-2xl font-bold text-foreground"
                     >
                       {dilution.toFixed(2)}%
                     </p>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Equity dilution represents the reduction in promoter shareholding
-                    due to the IPO. Lower dilution indicates stronger promoter
-                    commitment.
-                    {dilution < 10 && (
-                      <span className="font-medium text-green-700 dark:text-green-300">
-                        {' '}
-                        Low dilution suggests high promoter confidence.
-                      </span>
-                    )}
-                    {dilution >= 10 && dilution <= 20 && (
-                      <span className="font-medium text-yellow-700 dark:text-yellow-300">
-                        {' '}
-                        Moderate dilution is common in IPOs.
-                      </span>
-                    )}
-                    {dilution > 20 && (
-                      <span className="font-medium text-red-700 dark:text-red-300">
-                        {' '}
-                        High dilution may indicate significant fundraising needs.
-                      </span>
-                    )}
+                    due to the IPO: the promoter holding before the issue minus the holding after it.
                   </p>
                 </div>
               </div>

@@ -90,9 +90,7 @@ describe('PromoterHoldingSection', () => {
 
       // Dilution = 7%
       expect(screen.getByText('7.00%')).toBeInTheDocument();
-      expect(
-        screen.getByText(/Low dilution suggests high promoter confidence/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Low dilution suggests high promoter confidence/i)).not.toBeInTheDocument();
     });
 
     it('should show moderate dilution indicator (10-20%)', () => {
@@ -105,9 +103,7 @@ describe('PromoterHoldingSection', () => {
 
       // Dilution = 15%
       expect(screen.getByText('15.00%')).toBeInTheDocument();
-      expect(
-        screen.getByText(/Moderate dilution is common in IPOs/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Moderate dilution is common in IPOs/i)).not.toBeInTheDocument();
     });
 
     it('should show high dilution indicator (>20%)', () => {
@@ -120,9 +116,7 @@ describe('PromoterHoldingSection', () => {
 
       // Dilution = 30%
       expect(screen.getByText('30.00%')).toBeInTheDocument();
-      expect(
-        screen.getByText(/High dilution may indicate significant fundraising needs/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/High dilution may indicate significant fundraising needs/i)).not.toBeInTheDocument();
     });
   });
 
@@ -192,9 +186,7 @@ describe('PromoterHoldingSection', () => {
 
       expect(screen.getByText('0.00%')).toBeInTheDocument();
       // 0% is < 10%, so should show low dilution message
-      expect(
-        screen.getByText(/Low dilution suggests high promoter confidence/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Low dilution suggests high promoter confidence/i)).not.toBeInTheDocument();
     });
 
     it('should handle 100% pre-issue holding', () => {
@@ -250,9 +242,7 @@ describe('PromoterHoldingSection', () => {
         />
       );
 
-      expect(
-        screen.getByText(/Moderate dilution is common in IPOs/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Moderate dilution is common in IPOs/i)).not.toBeInTheDocument();
 
       // Exactly 20% - should still show moderate dilution
       rerender(
@@ -262,9 +252,7 @@ describe('PromoterHoldingSection', () => {
         />
       );
 
-      expect(
-        screen.getByText(/Moderate dilution is common in IPOs/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/Moderate dilution is common in IPOs/i)).not.toBeInTheDocument();
 
       // 20.01% - should show high dilution
       rerender(
@@ -274,9 +262,7 @@ describe('PromoterHoldingSection', () => {
         />
       );
 
-      expect(
-        screen.getByText(/High dilution may indicate significant fundraising needs/i)
-      ).toBeInTheDocument();
+      expect(screen.queryByText(/High dilution may indicate significant fundraising needs/i)).not.toBeInTheDocument();
     });
   });
 

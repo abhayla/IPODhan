@@ -175,27 +175,6 @@ export function KPIComparisonCard({
           </p>
         </div>
       </div>
-
-      {/* Change Explanation (optional) */}
-      {changePercent !== null && preValue !== 'N/A' && postValue !== 'N/A' && (
-        <div className={`text-xs px-2 py-1 rounded ${colorClass.replace('text-', 'bg-').replace('600', '50')} border ${colorClass.replace('text-', 'border-').replace('600', '200')}`}>
-          <p className={`${colorClass} font-medium`}>
-            {invertColors ? (
-              <>
-                {changePercent < 0 && 'Positive: P/E decreased due to dilution'}
-                {changePercent > 0 && 'Note: P/E increased, indicating higher valuation'}
-                {changePercent === 0 && 'No change in P/E ratio'}
-              </>
-            ) : (
-              <>
-                {changePercent > 0 && 'EPS increased after IPO'}
-                {changePercent < 0 && 'EPS decreased after IPO'}
-                {changePercent === 0 && 'No change in EPS'}
-              </>
-            )}
-          </p>
-        </div>
-      )}
     </div>
   );
 }
