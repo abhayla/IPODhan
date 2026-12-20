@@ -14,7 +14,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { getChangeColorClass, getChangeTrend } from '@/lib/utils/kpi-calculations';
+import { getChangeTrend } from '@/lib/utils/kpi-calculations';
 import { formatChange } from '@/lib/utils/kpi-formatters';
 
 export interface KPIComparisonCardProps {
@@ -63,10 +63,6 @@ export interface KPIComparisonCardProps {
    */
   iconColor?: string;
 
-  /**
-   * Whether to invert color logic (for P/E, lower is better)
-   */
-  invertColors?: boolean;
 }
 
 /**
@@ -92,20 +88,11 @@ export function KPIComparisonCard({
   changePercent,
   tooltip,
   iconColor = 'text-primary',
-  invertColors = false,
 }: KPIComparisonCardProps) {
   // Get trend and color based on change percentage
   const trend = getChangeTrend(changePercent);
-  let colorClass = getChangeColorClass(changePercent);
-
-  // Invert colors for P/E (lower is better after IPO due to dilution)
-  if (invertColors && changePercent !== null) {
-    if (changePercent > 0) {
-      colorClass = 'text-red-600'; // Increase in P/E is bad
-    } else if (changePercent < 0) {
-      colorClass = 'text-green-600'; // Decrease in P/E is good
-    }
-  }
+  // Neutral: a rise or fall in EPS or P/E is shown, not judged good or bad.
+  const colorClass = 'text-muted-foreground';
 
   const TrendIcon = getTrendIcon(trend);
 
