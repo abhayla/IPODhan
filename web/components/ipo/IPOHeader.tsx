@@ -103,8 +103,6 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
     <div className="w-full border-b bg-gradient-to-br from-background via-background to-muted/30 py-5 md:py-8 transition-all duration-300">
       <div className="container mx-auto px-4">
         <div className="grid grid-cols-1 gap-6">
-          {/* Company monogram (deterministic colored initials — consistent with
-              the table monograms; a real-logo pipeline can replace this later). */}
 
           {/* Company Info */}
           <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">

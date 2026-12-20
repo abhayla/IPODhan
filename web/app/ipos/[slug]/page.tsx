@@ -15,7 +15,6 @@
  * @example /ipos/swiggy-ipo
  */
 
-import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
