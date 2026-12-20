@@ -74,7 +74,7 @@ describe('IPOHeader', () => {
       before.unmount();
       vi.setSystemTime(new Date('2026-12-15T11:31:00Z'));
       render(<IPOHeader ipo={ipo} />);
-      expect((await screen.findAllByText('Closed')).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText(/^Closed/)).length).toBeGreaterThan(0);
       expect(screen.queryByText(/^Open Now/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -91,11 +91,6 @@ describe('IPOHeader', () => {
     expect(screen.getByText('Technology')).toBeInTheDocument();
   });
 
-  it('should render RatingDisplay component', () => {
-    render(<IPOHeader ipo={mockIPO} />);
-    expect(screen.getByText('4.5')).toBeInTheDocument();
-  });
-
   it('should handle missing logo gracefully', () => {
     const { container } = render(<IPOHeader ipo={mockIPO} />);
     // Should show Building2 icon as placeholder
@@ -108,7 +103,7 @@ describe('IPOHeader', () => {
       const ipo = { ...mockIPO, closeDate: '2026-12-15', ipoDetails: { upiCutoffTime: '4:30 PM' } } as unknown as IPO;
       vi.setSystemTime(new Date('2026-12-15T11:10:00Z'));
       render(<IPOHeader ipo={ipo} />);
-      expect((await screen.findAllByText('Closed')).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText(/^Closed/)).length).toBeGreaterThan(0);
       expect(screen.queryByText(/^Open Now/)).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();

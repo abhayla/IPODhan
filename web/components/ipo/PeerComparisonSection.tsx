@@ -61,7 +61,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <Building2 className="h-5 w-5 text-primary" />
-          <h3 className="text-xl font-bold text-foreground">Peer Comparison</h3>
+          <h3 className="text-xl font-bold text-foreground">Listed peers</h3>
         </div>
         <p className="text-sm text-muted-foreground">
           Compare {companyName || 'this IPO'} with industry peers based on financial metrics
