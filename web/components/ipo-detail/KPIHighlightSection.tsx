@@ -245,7 +245,6 @@ export function KPIHighlightSection({
             changePercent={peChange}
             tooltip="Price-to-Earnings ratio comparison before and after IPO. Lower post-IPO P/E (due to dilution) is generally viewed positively as it indicates better valuation for new investors."
 
-            invertColors={true}
           />
         </div>
 

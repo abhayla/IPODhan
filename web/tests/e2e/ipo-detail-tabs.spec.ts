@@ -46,7 +46,8 @@ test.describe('IPO detail — every tab renders without a client-side crash', ()
     // OD-172: no GMP section and no grey market premium. The page has no tabs any more; its
     // sections are anchor links in the "Page sections" nav. A visible first link proves the
     // nav rendered, so the zero counts below are real absences.
-    const sectionNav = page.getByRole('navigation', { name: 'Page sections' });
+    // Below 1024px the sticky "Page sections" nav shows; from 1024px the side panel's "Jump to section" nav takes over.
+    const sectionNav = page.locator('nav[aria-label="Page sections"]:visible, nav[aria-label="Jump to section"]:visible').first();
     await expect(sectionNav.getByRole('link').first()).toBeVisible();
     await expect(sectionNav.locator('a[href="#gmp"]')).toHaveCount(0);
     await expect(sectionNav.getByRole('link', { name: /gmp|grey market/i })).toHaveCount(0);
