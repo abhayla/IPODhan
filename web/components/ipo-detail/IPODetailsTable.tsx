@@ -36,6 +36,8 @@ export function IPODetailsTable({
   freshIssueSize,
   offerForSaleSize,
 }: IPODetailsTableProps) {
+  // "None" only when the numbers prove it: an unknown OFS must not read as no OFS.
+  const isAllFresh = Boolean(freshIssueSize && issueSize && Math.abs(freshIssueSize - issueSize) / issueSize < 0.005);
   // Build details array
   const details = [
     {
@@ -55,7 +57,7 @@ export function IPODetailsTable({
       // Fresh Issue + OFS are stored in RUPEES like issue_size (they sum to it);
       // both render through the same rupees→crore SSOT so the table is unit-consistent (#8 sibling).
       label: 'Offer for Sale (OFS)',
-      value: offerForSaleSize ? formatIssueSizeCrores(offerForSaleSize) : freshIssueSize ? 'None' : '-'
+      value: offerForSaleSize ? formatIssueSizeCrores(offerForSaleSize) : isAllFresh ? 'None' : '-'
     },
     {
       label: 'Face Value',

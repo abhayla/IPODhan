@@ -41,6 +41,7 @@ import { ReferenceGroup } from '@/components/ipo-detail/ReferenceGroup';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
+import { InfoSection } from '@/components/ipo/InfoSection';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
@@ -896,7 +897,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {!valuation && <OfferDocNote title="Valuation" />}
 
             {/* 13. Promoter Holding Section */}
-            {(hasPromoterHolding || acquisitionRangeRows.length > 0) ? (
+            {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) ? (
               <PromoterHoldingSection
                 promoterHoldingPreIssue={financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                 promoterHoldingPostIssue={financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
@@ -949,6 +950,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             )}
 
             <ReferenceGroup>
+            {/* Listing and issue facts (ISIN, exchanges, banks, tick size, market timings, lead managers) live only here; collapsed in Reference */}
+            <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
+
             {/* 18b. Lead Managers & other intermediaries (W-86) — moved to the
                 bottom of the page, immediately above the company contact block:
                 the appointed intermediaries are reference detail, not something

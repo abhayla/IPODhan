@@ -150,6 +150,7 @@ export function PromoterHoldingSection({
       <CardContent>
         <div className="space-y-6">
           {/* Pre-Issue and Post-Issue Holdings */}
+          {(promoterHoldingPreIssue !== null || promoterHoldingPostIssue !== null) && (
           <div className="grid gap-4 md:grid-cols-2">
             {/* Pre-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
@@ -183,6 +184,7 @@ export function PromoterHoldingSection({
               )}
             </div>
           </div>
+          )}
 
           {/* Equity Dilution — a neutral stat panel (matches the two above), not
               a colored alert box; only the number carries semantic color (R18 #15) */}
