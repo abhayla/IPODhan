@@ -894,7 +894,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 peerAveragePe={peerAveragePe}
               />
             )}
-            {!valuation && <OfferDocNote title="Valuation" />}
+            {!valuation && !hasKpis && <OfferDocNote title="Valuation" />}
 
             {/* 13. Promoter Holding Section */}
             {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) ? (

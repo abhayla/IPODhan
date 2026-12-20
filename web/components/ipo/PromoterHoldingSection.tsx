@@ -232,7 +232,12 @@ export function PromoterHoldingSection({
 
           {/* Named promoters and their cost of acquisition - the figures the
               offer document publishes alongside the holding percentages. */}
-          {hasPromoterRows && (
+          {hasPromoterRows && !promoters.some((p) => p.sharesHeld != null || p.waca != null) && (
+            <p className="text-sm text-muted-foreground" data-testid="promoter-names">
+              Promoters: {promoters.map((p) => p.name).join(', ')}
+            </p>
+          )}
+          {hasPromoterRows && promoters.some((p) => p.sharesHeld != null || p.waca != null) && (
             <div className="overflow-x-auto">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-sm font-semibold">Promoters</p>
