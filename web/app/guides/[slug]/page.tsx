@@ -48,7 +48,7 @@ export default async function GuidePage({ params }: PageProps) {
   });
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen">
       {schemas.map((schema, i) => (
         <script
           key={i}

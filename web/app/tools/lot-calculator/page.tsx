@@ -53,7 +53,7 @@ export default function LotCalculatorPage() {
         }}
       />
 
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen">
         {/* Breadcrumbs */}
         <div className="border-b bg-muted/30">
           <div className="container mx-auto px-4 py-3">

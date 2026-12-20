@@ -33,7 +33,7 @@ const TOOLS = [
 
 export default function ToolsIndexPage() {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen">
       <div className="border-b bg-muted/30">
         <div className="container mx-auto px-4 py-3">
           <Breadcrumbs items={[{ label: 'Home', href: '/' }, { label: 'Tools' }]} />

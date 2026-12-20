@@ -4,7 +4,6 @@ import { useCutoffNow } from '@/components/listing/ipo-status';
 import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
 
 import { IPO, IPOStatus, IpoDetails } from '@/lib/db/types';
-import { Badge } from '@/components/ui/badge';
 import { nextDateLabel } from '@/lib/utils/ipo-next-date';
 
 interface IPOHeaderProps {
@@ -110,22 +109,24 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
 
             {/* One chip row: status, exchange and symbol, segment, offering type, sector */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <Badge className={`${statusConfig.color} ds-chip whitespace-nowrap border-transparent font-bold`}>
+              <span className={`ds-chip border-transparent font-bold whitespace-nowrap ${statusConfig.color}`}>
                 {statusConfig.label}
                 {!listingNotConfirmed && heroDate ? ` · ${heroDate}` : ''}
-              </Badge>
-              {ipo.symbol && <span className="ds-chip">NSE · {ipo.symbol}</span>}
-              <Badge variant="outline" className="ds-chip">
-                {ipo.segment || 'N/A'}
-              </Badge>
-              <Badge
-                variant="outline"
+              </span>
+              {ipo.symbol && (
+                <span className="ds-chip">
+                  {ipo.listingExchanges && ipo.listingExchanges.length > 0 ? `${ipo.listingExchanges.join(' + ')} · ` : ''}
+                  {ipo.symbol}
+                </span>
+              )}
+              <span className="ds-chip">{ipo.segment || 'N/A'}</span>
+              <span
                 className={`ds-chip ${offeringTypeConfig.color} ${offeringTypeConfig.showWarning ? 'ring-2 ring-offset-2 ring-current' : ''}`}
                 title={offeringTypeConfig.showWarning ? 'This is not a traditional IPO' : undefined}
               >
                 {offeringTypeConfig.showWarning && <span className="mr-1">⚠️</span>}
                 {offeringTypeConfig.label}
-              </Badge>
+              </span>
               {ipo.sector && <span className="ds-chip">{ipo.sector}</span>}
             </div>
           </div>

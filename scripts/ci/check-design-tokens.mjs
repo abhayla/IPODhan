@@ -20,8 +20,8 @@ export const EXEMPT_FILES = new Set(['web/app/globals.css', 'web/app/layout.tsx'
 const SKIP_DIRS = new Set(['node_modules', '.next', 'tests', '__tests__', '__mocks__']);
 const EXT = /\.(ts|tsx|css)$/;
 const TEST_FILE = /\.(test|spec|stories)\.[a-z]+$/;
-// 6 or 8 digit hex, or a 3 digit hex inside a Tailwind arbitrary value such as text-[#abc].
-const HEX = /(?<![&\w/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6})\b|\[#[0-9a-fA-F]{3}\]/g;
+// 6 or 8 digit hex, a quoted or bracketed 3 digit hex, or an rgb()/hsl()/oklch() colour function.
+const HEX = /(?<![&\w/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6})\b|\[#[0-9a-fA-F]{3}\]|['"`]#[0-9a-fA-F]{3}['"`]|\b(?:rgba?|hsla?|oklch|oklab)\(/g;
 // A font-family that is not one of the two theme variables.
 const FONT = /(?:font-family|fontFamily)['"]?\s*[:,]\s*['"`](?!var\(--font-(?:sans|mono)\))/g;
 

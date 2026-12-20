@@ -9,6 +9,8 @@ test('counts raw hex colours and font-family literals, not tokens or anchors', (
   assert.equal(countViolations('<p className="text-[#abc]">'), 1);
   assert.equal(countViolations(".style('font-family', 'var(--font-sans)')"), 0);
   assert.equal(countViolations("style={{ fontFamily: 'Arial, sans-serif' }}"), 1);
+  assert.equal(countViolations("fill = '#fff';"), 1);
+  assert.equal(countViolations('color: rgba(0,0,0,.5)'), 1);
   assert.equal(countViolations('// colour #1f5fae in a comment'), 0);
 });
 

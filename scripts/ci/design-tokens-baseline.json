@@ -1,15 +1,20 @@
 {
+  "web/app/admin/(protected)/pipeline/page.tsx": 1,
   "web/app/components-test/page.tsx": 5,
   "web/components/history/HistoricalIPOTable.tsx": 1,
   "web/components/ipo-detail/DemandGraphChart.tsx": 5,
   "web/components/ipo/IssueBreakdownChart.tsx": 2,
   "web/components/ipo/IssueBreakdownPie.tsx": 4,
+  "web/components/ipo/ScoreBreakdown.tsx": 3,
   "web/components/ipo/charts/FinancialPerformanceCharts/EBITDAChart.tsx": 1,
   "web/components/ipo/charts/FinancialPerformanceCharts/ProfitabilityChart.tsx": 3,
   "web/components/ipo/charts/FinancialPerformanceCharts/RevenueChart.tsx": 1,
   "web/components/ipo/charts/base/GaugeChartBase.tsx": 6,
   "web/components/ipo/charts/base/PieChartBase.tsx": 8,
+  "web/components/layout/Header.module.css": 4,
   "web/components/shared/DataTable.tsx": 2,
   "web/components/shared/Sparkline.tsx": 2,
-  "web/components/visualization/TimeSeriesPlayback.tsx": 4
+  "web/components/visualization/CorrelationMatrix.tsx": 2,
+  "web/components/visualization/SectorHeatMap.tsx": 7,
+  "web/components/visualization/TimeSeriesPlayback.tsx": 8
 }
