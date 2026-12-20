@@ -38,8 +38,8 @@ describe('PromoterHoldingSection without holdings', () => {
 });
 
 describe('FinancialPerformanceCharts with nothing to chart', () => {
-  it('says the figures are in the offer document instead of rendering nothing', () => {
-    render(<FinancialPerformanceCharts financialData={null as never} companyName="X" status="OPEN" statements={[]} />);
-    expect(screen.getByText('Financials, restated')).toBeInTheDocument();
+  it('hides the block when there is nothing to chart', () => {
+    const { container } = render(<FinancialPerformanceCharts financialData={null as never} companyName="X" status="OPEN" statements={[]} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

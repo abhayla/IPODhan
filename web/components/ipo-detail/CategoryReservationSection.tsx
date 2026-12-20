@@ -151,7 +151,7 @@ export function CategoryReservationSection({
       <CardHeader>
         <div className="flex items-center gap-2">
           <PieChart className="h-5 w-5 text-primary" />
-          <CardTitle>Category-wise Reservation</CardTitle>
+          <CardTitle>Issue reservation</CardTitle>
         </div>
         <p className="text-sm text-muted-foreground">
           Share allocation across different investor categories

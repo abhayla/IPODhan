@@ -63,4 +63,16 @@ describe('buildInShort tense follows the IST day, not stored status alone', () =
   it('OPEN IPO closing today still runs', () => {
     expect(buildInShort({ ...base, status: 'OPEN', closeDate: '2026-12-21', todayIst: '2026-12-21' })).toContain('Bidding runs');
   });
+
+  it('adds the minimum application, the parties and the offer-document line for a live issue', () => {
+    const s = buildInShort({ ...base, minRetailLots: 2, leadManager: 'Indorient Financial Services' });
+    expect(s).toContain('apply for at least 2 lots');
+    expect(s).toContain('Indorient Financial Services is the lead manager and Bigshare Services is the registrar.');
+    expect(s).toContain('Read the offer document before you apply.');
+  });
+  it('drops each sentence when its field is missing and the issue is done', () => {
+    const s = buildInShort({ ...base, status: 'LISTED', minRetailLots: 2 });
+    expect(s).not.toContain('at least');
+    expect(s).not.toContain('Read the offer document');
+  });
 });

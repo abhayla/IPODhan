@@ -34,7 +34,7 @@ describe('CategoryReservationSection', () => {
       render(<CategoryReservationSection reservationData={completeData} />);
 
       // Check header
-      expect(screen.getByText('Category-wise Reservation')).toBeInTheDocument();
+      expect(screen.getByText('Issue reservation')).toBeInTheDocument();
 
       // Check all 5 categories are present (using getAllByText since they appear in table and distribution)
       expect(screen.getAllByText(/Qualified Institutional Buyers/i).length).toBeGreaterThan(0);

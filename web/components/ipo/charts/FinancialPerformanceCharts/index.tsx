@@ -15,7 +15,6 @@ import {
   hasMinimumFinancialData,
   calculateDataCompleteness,
 } from './utils';
-import { OfferDocNote } from '@/components/ipo-detail/OfferDocNote';
 import { RevenueChart } from './RevenueChart';
 import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
@@ -61,9 +60,9 @@ export default function FinancialPerformanceCharts({
 
   const hasCharts = hasMinimumFinancialData(financialData);
 
-  // No chart series and no restated statements: an always-shown block, so it says the figures are in the offer document.
+  // No chart series and no restated statements: the block hides.
   if (!hasCharts && statements.length === 0) {
-    return <OfferDocNote title="Financials, restated" />;
+    return null;
   }
 
   if (!hasCharts) {

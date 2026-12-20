@@ -14,7 +14,7 @@ export function IpoFaq({ ipo }: { ipo: IpoFaqInput }) {
         dangerouslySetInnerHTML={{ __html: toJsonLdScript(generateFaqPageSchema(items)) }}
       />
       <h2 id="faq-heading" className="mb-3 text-lg font-semibold">
-        {ipo.companyName} IPO: frequently asked questions
+        Questions about this IPO
       </h2>
       <div className="divide-y">
         {items.map((item) => (

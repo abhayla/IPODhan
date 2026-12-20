@@ -397,7 +397,7 @@ describe('AnchorInvestorsSection - Edge Cases', () => {
   it('should render component title correctly', () => {
     render(<AnchorInvestorsSection {...mockAnchorData} />);
 
-    expect(screen.getByText('Anchor Investors Details')).toBeInTheDocument();
+    expect(screen.getByText('Anchor investors')).toBeInTheDocument();
   });
 });
 

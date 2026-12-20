@@ -82,7 +82,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
       <CardHeader>
         <div className="flex items-center gap-2">
           <Building className="h-5 w-5 text-primary" />
-          <CardTitle>Company Contact Information</CardTitle>
+          <CardTitle>Company contact</CardTitle>
         </div>
         <p className="text-sm text-muted-foreground">
           Get in touch with the company
