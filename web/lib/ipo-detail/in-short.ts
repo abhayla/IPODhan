@@ -1,6 +1,7 @@
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatIPODate } from '@/lib/utils/date-formatter';
+import { isFixedPriceIssue } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 export interface InShortInput {
@@ -26,7 +27,7 @@ export interface InShortInput {
   todayIst?: string;
 }
 
-const TBA = 'To be announced';
+const TBA = 'To be declared';
 
 function issueKind(type: string | null): string {
   if (!type) return 'issue';
@@ -63,8 +64,9 @@ function parties(i: InShortInput): string | null {
 export function buildInShort(i: InShortInput): string {
   const seg = i.segment === 'SME' ? 'SME ' : '';
   const sizeText = i.issueSize ? formatIssueSizeCrores(i.issueSize) : null;
-  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be announced';
-  const band = i.priceRangeMin || i.priceRangeMax ? formatPriceBand(i.priceRangeMin, i.priceRangeMax) : TBA;
+  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be declared';
+  const fixedPrice = isFixedPriceIssue(i.issueType, i.priceRangeMin, i.priceRangeMax);
+  const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : TBA;
   const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : TBA;
   const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
   // A withdrawn or delisted offer has no schedule to describe.
@@ -92,7 +94,7 @@ export function buildInShort(i: InShortInput): string {
   const tail = [allot, listing].filter(Boolean).join(' and ');
   return [
     first,
-    `${bidding}. Price band: ${band}. Lot size: ${lot}.`,
+    `${bidding}. ${fixedPrice ? 'Issue price' : 'Price band'}: ${band}. Lot size: ${lot}.`,
     tail ? `${tail}.` : null,
     minApplication(i),
     parties(i),

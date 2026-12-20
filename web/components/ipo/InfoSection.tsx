@@ -50,7 +50,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => setNow(new Date()), []);
   const formatCurrency = (amount: number | null) => {
-    if (amount === null) return 'N/A';
+    if (amount === null) return 'To be declared';
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
@@ -104,10 +104,10 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
             aria-label={getAccessibleDate(dateValue)}
             className="text-sm font-bold transition-colors duration-200 group-hover:text-primary"
           >
-            {value || 'N/A'}
+            {value || 'To be declared'}
           </time>
         ) : (
-          <span className="text-sm font-bold break-words max-w-full sm:text-right transition-colors duration-200 group-hover:text-primary">{value || 'N/A'}</span>
+          <span className="text-sm font-bold break-words max-w-full sm:text-right transition-colors duration-200 group-hover:text-primary">{value || 'To be declared'}</span>
         )}
         {timeDistance ? (
           <span className="text-xs text-muted-foreground italic">
@@ -142,7 +142,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               return (
                 <InfoRow
                   label="Basis of Allotment"
-                  value={allotmentDisplayDate ? formatIPODate(allotmentDisplayDate) : 'TBD'}
+                  value={allotmentDisplayDate ? formatIPODate(allotmentDisplayDate) : 'To be declared'}
                   isDate={!!allotmentDisplayDate}
                   dateValue={allotmentDisplayDate}
                   timeDistance={getTimeDistance(allotmentDisplayDate)}
@@ -153,7 +153,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
             {(ipoDetails?.initiationOfRefundsDate || (ipo.status === 'CLOSED' || ipo.status === 'LISTED')) ? (
               <InfoRow
                 label="Refunds Initiated"
-                value={ipoDetails?.initiationOfRefundsDate ? formatIPODate(ipoDetails.initiationOfRefundsDate) : 'TBD'}
+                value={ipoDetails?.initiationOfRefundsDate ? formatIPODate(ipoDetails.initiationOfRefundsDate) : 'To be declared'}
                 isDate={!!ipoDetails?.initiationOfRefundsDate}
                 dateValue={ipoDetails?.initiationOfRefundsDate ?? null}
                 timeDistance={getTimeDistance(ipoDetails?.initiationOfRefundsDate ?? null)}
@@ -163,7 +163,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
             {(ipoDetails?.creditOfSharesDate || (ipo.status === 'CLOSED' || ipo.status === 'LISTED')) ? (
               <InfoRow
                 label="Shares Credited"
-                value={ipoDetails?.creditOfSharesDate ? formatIPODate(ipoDetails.creditOfSharesDate) : 'TBD'}
+                value={ipoDetails?.creditOfSharesDate ? formatIPODate(ipoDetails.creditOfSharesDate) : 'To be declared'}
                 isDate={!!ipoDetails?.creditOfSharesDate}
                 dateValue={ipoDetails?.creditOfSharesDate ?? null}
                 timeDistance={getTimeDistance(ipoDetails?.creditOfSharesDate ?? null)}
@@ -189,7 +189,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               value={
                 ipo.listingExchanges && ipo.listingExchanges.length > 0
                   ? ipo.listingExchanges.join(', ')
-                  : 'N/A'
+                  : 'To be declared'
               }
             />
             {/* Registrar with Logo (Story 5.8) */}
@@ -220,7 +220,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
                   </>
                 ) : (
                   <span className="text-sm font-bold transition-colors duration-200 group-hover:text-primary">
-                    {ipo.registrar || 'N/A'}
+                    {ipo.registrar || 'To be declared'}
                   </span>
                 )}
               </div>
@@ -230,7 +230,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               value={
                 ipo.leadManagers && ipo.leadManagers.length > 0
                   ? ipo.leadManagers.join(', ')
-                  : 'N/A'
+                  : 'To be declared'
               }
             />
 

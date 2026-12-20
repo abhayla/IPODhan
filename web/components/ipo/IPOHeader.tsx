@@ -67,7 +67,7 @@ const getOfferingTypeConfig = (offeringType: string | null) => {
     default:
       return {
         color: 'bg-gray-50 text-gray-700 border-gray-300',
-        label: offeringType || 'N/A',
+        label: offeringType || '',
         showWarning: false
       };
   }
@@ -119,14 +119,16 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
                   {ipo.symbol}
                 </span>
               )}
-              <span className="ds-chip">{ipo.segment || 'N/A'}</span>
-              <span
-                className={`ds-chip ${offeringTypeConfig.color} ${offeringTypeConfig.showWarning ? 'ring-2 ring-offset-2 ring-current' : ''}`}
-                title={offeringTypeConfig.showWarning ? 'This is not a traditional IPO' : undefined}
-              >
-                {offeringTypeConfig.showWarning && <span className="mr-1">⚠️</span>}
-                {offeringTypeConfig.label}
-              </span>
+              {ipo.segment && <span className="ds-chip">{ipo.segment}</span>}
+              {offeringTypeConfig.label && (
+                <span
+                  className={`ds-chip ${offeringTypeConfig.color} ${offeringTypeConfig.showWarning ? 'ring-2 ring-offset-2 ring-current' : ''}`}
+                  title={offeringTypeConfig.showWarning ? 'This is not a traditional IPO' : undefined}
+                >
+                  {offeringTypeConfig.showWarning && <span className="mr-1">⚠️</span>}
+                  {offeringTypeConfig.label}
+                </span>
+              )}
               {ipo.sector && <span className="ds-chip">{ipo.sector}</span>}
             </div>
           </div>

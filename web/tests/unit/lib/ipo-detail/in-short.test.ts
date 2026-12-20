@@ -16,15 +16,15 @@ describe('buildInShort', () => {
     expect(s).toContain('1,200 shares');
     expect(s).toContain('Bigshare Services is the registrar');
   });
-  it('says To be announced for an undeclared price band, lot and dates', () => {
+  it('says To be declared for an undeclared price band, lot and dates', () => {
     const s = buildInShort({ ...base, priceRangeMin: null, priceRangeMax: null, lotSize: null, openDate: null, closeDate: null, allotmentDate: null, listingDate: null, registrar: null });
-    expect(s).toContain('Price band: To be announced');
-    expect(s).toContain('Lot size: To be announced');
-    expect(s).toContain('Bidding dates: To be announced');
+    expect(s).toContain('Price band: To be declared');
+    expect(s).toContain('Lot size: To be declared');
+    expect(s).toContain('Bidding dates: To be declared');
     expect(s).not.toContain('registrar');
   });
   it('never invents an issue size', () => {
-    expect(buildInShort({ ...base, issueSize: null })).toContain('with the size to be announced');
+    expect(buildInShort({ ...base, issueSize: null })).toContain('with the size to be declared');
   });
   it('uses past tense once listed', () => {
     const s = buildInShort({ ...base, status: 'LISTED' });
@@ -74,5 +74,10 @@ describe('buildInShort tense follows the IST day, not stored status alone', () =
     const s = buildInShort({ ...base, status: 'LISTED', minRetailLots: 2 });
     expect(s).not.toContain('at least');
     expect(s).not.toContain('Read the offer document');
+  });
+  it('says "Issue price" with one price for a fixed-price issue, never "Price band"', () => {
+    const s = buildInShort({ ...base, issueType: 'FIXED_PRICE', priceRangeMin: 76, priceRangeMax: 85 });
+    expect(s).toContain('Issue price: ₹85');
+    expect(s).not.toContain('Price band');
   });
 });
