@@ -31,18 +31,20 @@ export function FactRibbon({ cells }: FactRibbonProps) {
   if (cells.length === 0) return null;
 
   return (
-    <div className="rounded-lg border bg-card grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 divide-x divide-y lg:divide-y-0 divide-border overflow-hidden">
+    <section aria-label="Key facts" className="rounded-xl border bg-card p-4">
+      <h2 className="mb-3 text-sm font-semibold text-muted-foreground">Key facts</h2>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-8">
       {cells.map((cell) => (
         <div
           key={cell.label}
-          className={cn('px-4 py-4', cell.mobileHidden && 'hidden lg:block')}
+          className={cn('rounded-lg bg-muted/50 px-3 py-2.5', cell.label === 'Price Band' && 'col-span-2 sm:col-span-1', cell.mobileHidden && 'hidden lg:block')}
         >
           <p className="text-xs font-medium tracking-wide text-muted-foreground">
             {cell.label}
           </p>
           <p
             className={cn(
-              'mt-1 text-lg font-semibold tabular-nums leading-6',
+              'mt-0.5 text-lg font-semibold tabular-nums leading-6',
               cell.tone === 'gain' && 'text-green-700',
               cell.tone === 'loss' && 'text-red-700'
             )}
@@ -51,6 +53,7 @@ export function FactRibbon({ cells }: FactRibbonProps) {
           </p>
         </div>
       ))}
-    </div>
+      </div>
+    </section>
   );
 }

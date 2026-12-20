@@ -24,8 +24,6 @@ import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { FactRibbon } from '@/components/ipo-detail/FactRibbon';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { InfoSection } from '@/components/ipo/InfoSection';
-import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
@@ -466,12 +464,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Always-shown blocks without data show an "from the offer document" note;
   // hide-if-no-data blocks render nothing
   // (2026-12-19 layout). Presence flags are computed server-side, once.
-  const hasIssueStructure = Boolean(
-    ipoDetails && (ipoDetails.freshIssue || ipoDetails.ofsIssue || ipoDetails.issueType)
-  );
   // W-151: an `ipo_details` row now exists for every IPO with a persisted
   // filing, so row-existence no longer means "there is reservation data".
-  // Gate on the VALUES, like hasIssueStructure above.
+  // Gate on the VALUES, not on row existence.
   const hasReservationData = Boolean(
     ipoDetails &&
       (ipoDetails.qibSharesOffered ||
@@ -479,7 +474,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         ipoDetails.retailSharesOffered ||
         ipoDetails.employeeSharesOffered ||
         ipoDetails.anchorSharesOffered ||
-        ipoDetails.designatedExchange ||
         (allocationPct && Object.keys(allocationPct).length > 0))
   );
   const hasFinancials = Boolean(financialData);
@@ -491,7 +485,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
 
-  const hasCompanyOverview = Boolean(ipo.companyDescription) || riskFactorRows.length > 0;
   const hasDocuments = (documents?.length ?? 0) > 0;
 
 
@@ -777,17 +770,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
 
             {/* 4. About the company (risk factors ride inside it and hide when none exist) */}
-            {hasCompanyOverview ? (
+            {ipo.companyDescription ? (
               <section id="overview" className="scroll-mt-28">
-                <CompanyOverview
-                  companyDescription={ipo.companyDescription || ''}
-                  riskFactors={[]}
-                  riskFactorItems={riskFactorRows.map((r) => ({
-                    seq: r.seq,
-                    heading: r.heading,
-                    body: r.body,
-                  }))}
-                />
+                <CompanyOverview companyDescription={ipo.companyDescription} riskFactors={[]} riskFactorItems={[]} />
               </section>
             ) : (
               <OfferDocNote title="About the company" id="overview" />
@@ -815,19 +800,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
-
-            {/* 3. Issue Structure Section */}
-            {hasIssueStructure && (
-              <>
-                <IssueStructureSection
-                  ipoDetails={ipoDetails || null}
-                  lotSize={ipo.lotSize}
-                  priceRangeMax={ipo.priceRangeMax}
-                  minRetailLots={minRetailLots}
-                />
-                <FieldProvenanceLine provenance={provenanceFor('issueStructure')} />
-              </>
-            )}
 
             {/* 13a. Category Reservation Section */}
             {hasReservationData && ipoDetails ? (
@@ -887,7 +859,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             </section>
             ) : (
-              <OfferDocNote title="Financials and key performance indicators" id="financials" />
+              <OfferDocNote title="Financials, restated" id="financials" />
             )}
 
             {/* 15. KPI Highlight Section */}
@@ -909,6 +881,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               concentrationKpis={concentrationKpis}
             />
             )}
+            {!(hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+              <OfferDocNote title="Key performance indicators" />
+            )}
 
             {/* 14. Valuation: its own block, after financials and KPIs */}
             {valuation && (
@@ -918,9 +893,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 peerAveragePe={peerAveragePe}
               />
             )}
+            {!valuation && <OfferDocNote title="Valuation" />}
 
             {/* 13. Promoter Holding Section */}
-            {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) ? (
+            {(hasPromoterHolding || acquisitionRangeRows.length > 0) ? (
               <PromoterHoldingSection
                 promoterHoldingPreIssue={financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                 promoterHoldingPostIssue={financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
@@ -961,10 +937,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
-            {/* 5. Allotment & Listing details */}
-            <section id="allotment" className="scroll-mt-28">
-              <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
-            </section>
+            {/* 20. Risk factors: own block after the peers, as in the approved mockup */}
+            {riskFactorRows.length > 0 && (
+              <section id="risks" className="scroll-mt-28">
+                <CompanyOverview
+                  companyDescription=""
+                  riskFactors={[]}
+                  riskFactorItems={riskFactorRows.map((r) => ({ seq: r.seq, heading: r.heading, body: r.body }))}
+                />
+              </section>
+            )}
 
             <ReferenceGroup>
             {/* 18b. Lead Managers & other intermediaries (W-86) — moved to the

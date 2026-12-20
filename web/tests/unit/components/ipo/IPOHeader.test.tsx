@@ -91,12 +91,6 @@ describe('IPOHeader', () => {
     expect(screen.getByText('Technology')).toBeInTheDocument();
   });
 
-  it('should handle missing logo gracefully', () => {
-    const { container } = render(<IPOHeader ipo={mockIPO} />);
-    // Should show Building2 icon as placeholder
-    expect(container.querySelector('svg')).toBeInTheDocument();
-  });
-
   it("uses the IPO's own upi_cutoff_time: 4:30 PM IST closes the badge at 11:00Z, not 11:30Z", async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

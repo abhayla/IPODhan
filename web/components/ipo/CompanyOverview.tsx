@@ -55,7 +55,7 @@ export function CompanyOverview({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Company Overview</CardTitle>
+        <CardTitle>{companyDescription ? 'About the company' : 'Risk factors'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         {/* Business Summary: no description means nothing to show here (a

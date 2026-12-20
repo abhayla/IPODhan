@@ -5,7 +5,6 @@ import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
 
 import { IPO, IPOStatus, IpoDetails } from '@/lib/db/types';
 import { Badge } from '@/components/ui/badge';
-import { AddToCompareButton } from '@/components/tools/AddToCompareButton';
 import { StockSymbol } from './StockSymbol';
 import { nextDateLabel } from '@/lib/utils/ipo-next-date';
 
@@ -156,15 +155,6 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
               )}
             </div>
 
-            {/* Add to Compare Button */}
-            <div className="pt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-300">
-              <AddToCompareButton
-                slug={ipo.slug}
-                companyName={ipo.companyName}
-                status={ipo.status}
-                size="default"
-              />
-            </div>
           </div>
         </div>
       </div>

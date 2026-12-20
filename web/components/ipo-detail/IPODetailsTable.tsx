@@ -45,7 +45,7 @@ export function IPODetailsTable({
     },
     {
       label: 'Issue Type',
-      value: issueType || '-'
+      value: issueType ? issueType.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : '-'
     },
     {
       label: 'Fresh Issue',
@@ -55,7 +55,7 @@ export function IPODetailsTable({
       // Fresh Issue + OFS are stored in RUPEES like issue_size (they sum to it);
       // both render through the same rupees→crore SSOT so the table is unit-consistent (#8 sibling).
       label: 'Offer for Sale (OFS)',
-      value: offerForSaleSize ? formatIssueSizeCrores(offerForSaleSize) : '-'
+      value: offerForSaleSize ? formatIssueSizeCrores(offerForSaleSize) : freshIssueSize ? 'None' : '-'
     },
     {
       label: 'Face Value',
