@@ -401,6 +401,13 @@ jobs:
           node --test scripts/tests/check-no-public-gmp.test.mjs scripts/tests/no-public-gmp.test.mjs
           node scripts/ci/check-no-public-gmp.mjs
 
+      # Design system: colours and fonts live only in web/app/globals.css and web/app/layout.tsx.
+      # Refuses new raw hex colours or font-family literals in web/app and web/components.
+      - name: Design tokens only (docs/design-system.md)
+        run: |
+          node --test scripts/tests/check-design-tokens.test.mjs
+          node scripts/ci/check-design-tokens.mjs
+
       - name: E2E env shape (#504, #81 — DB env + webServer gating)
         # #504: ci.yml's "Run E2E tests" step must carry DATABASE_URL (mirrors the
         # integration step) or its webServer boots with no DB and both its passes

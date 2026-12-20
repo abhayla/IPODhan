@@ -56,3 +56,35 @@ describe('SubscriptionDashboard — status-aware header (P3-15)', () => {
     expect(screen.queryByText(/Real-time tracking/)).not.toBeInTheDocument();
   });
 });
+
+describe('SubscriptionDashboard — figures stay visible while the trend is collapsed', () => {
+  it('shows the total and QIB/NII/Retail rows with a labelled toggle, trend hidden', () => {
+    const rich = [
+      { ...subscriptions[0], qibSubscription: 50, niiSubscription: 40, retailSubscription: 18 },
+    ] as unknown as SubscriptionDataRaw[];
+    render(
+      <SubscriptionDashboard
+        subscriptions={rich}
+        latestSubscription={rich[0]}
+        companyName="Test Co Ltd"
+        closeDate={new Date('2025-08-14')}
+        status="OPEN"
+      />
+    );
+
+    expect(screen.getByText('108.00x')).toBeInTheDocument();
+    expect(screen.getByText('QIB')).toBeInTheDocument();
+    expect(screen.getByText('50.00x')).toBeInTheDocument();
+    expect(screen.getByText('Retail')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show trend' })).toHaveTextContent('Show trend');
+    expect(screen.queryByTestId('area-chart-stub')).not.toBeInTheDocument();
+  });
+
+  it('prints no "0.00x" headline when the latest snapshot has no total', () => {
+    const noTotal: SubscriptionDataRaw[] = [{ id: 's', timestamp: '2025-08-12', totalSubscription: null as unknown as number }];
+    render(
+      <SubscriptionDashboard subscriptions={noTotal} latestSubscription={noTotal[0]} companyName="Test Co Ltd" closeDate={null} status="OPEN" />
+    );
+    expect(screen.queryByText('0.00x')).not.toBeInTheDocument();
+  });
+});

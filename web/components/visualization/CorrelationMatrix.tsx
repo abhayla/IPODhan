@@ -121,14 +121,14 @@ export function CorrelationMatrix({
       .attr('class', 'x-axis')
       .attr('transform', `translate(0, ${chartHeight})`)
       .call(xAxis)
-      .style('font-family', 'var(--font-jetbrains-mono)')
+      .style('font-family', 'var(--font-mono)')
       .style('font-size', '11px');
 
     // Draw Y axis
     g.append('g')
       .attr('class', 'y-axis')
       .call(yAxis)
-      .style('font-family', 'var(--font-jetbrains-mono)')
+      .style('font-family', 'var(--font-mono)')
       .style('font-size', '11px');
 
     // X axis label
@@ -140,7 +140,7 @@ export function CorrelationMatrix({
       .style('font-size', '12px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Y axis label
     g.append('text')
@@ -152,7 +152,7 @@ export function CorrelationMatrix({
       .style('font-size', '12px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Draw regression line
     const lineX1 = xScale.domain()[0];
@@ -263,7 +263,7 @@ export function CorrelationMatrix({
       .style('font-size', '14px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Zoom behavior
     const zoom = d3.zoom<SVGSVGElement, unknown>()

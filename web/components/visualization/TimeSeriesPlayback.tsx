@@ -153,13 +153,13 @@ export function TimeSeriesPlayback({
       .attr('class', 'x-axis')
       .attr('transform', `translate(0, ${chartHeight})`)
       .call(xAxis)
-      .style('font-family', 'var(--font-inter)')
+      .style('font-family', 'var(--font-sans)')
       .style('font-size', '11px');
 
     g.append('g')
       .attr('class', 'y-axis')
       .call(yAxis)
-      .style('font-family', 'var(--font-jetbrains-mono)')
+      .style('font-family', 'var(--font-mono)')
       .style('font-size', '11px');
 
     // Y axis label
@@ -172,7 +172,7 @@ export function TimeSeriesPlayback({
       .style('font-size', '12px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Grid lines
     g.append('g')
@@ -254,7 +254,7 @@ export function TimeSeriesPlayback({
           .style('font-size', '10px')
           .style('font-weight', '600')
           .style('fill', eventColors[d.event])
-          .style('font-family', 'var(--font-inter)');
+          .style('font-family', 'var(--font-sans)');
       }
     });
 
@@ -296,7 +296,7 @@ export function TimeSeriesPlayback({
         .style('font-size', '12px')
         .style('font-weight', '700')
         .style('fill', 'var(--foreground)')
-        .style('font-family', 'var(--font-jetbrains-mono)');
+        .style('font-family', 'var(--font-mono)');
     }
 
     // Title
@@ -308,7 +308,7 @@ export function TimeSeriesPlayback({
       .style('font-size', '14px')
       .style('font-weight', '600')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
   }, [sortedData, currentFrame, title, yAxisLabel, width, height]);
 

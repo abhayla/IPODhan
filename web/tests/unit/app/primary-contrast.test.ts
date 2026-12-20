@@ -26,13 +26,25 @@ function contrastOnWhite(L: number, C: number, h: number): number {
   return 1.05 / (luminance + 0.05);
 }
 
-describe('brand blue contrast (WCAG AA)', () => {
+function hexContrastOnWhite(hex: string): number {
+  const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
+describe('brand colours contrast (WCAG AA)', () => {
   const css = readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
 
-  it.each(['--primary', '--accent'])('%s is at least 4.5:1 against white', (token) => {
-    const match = css.match(new RegExp(`^\\s*${token}:\\s*oklch\\(([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)\\)`, 'm'));
-    expect(match, `${token} not found`).not.toBeNull();
-    const [L, C, h] = match!.slice(1).map(Number);
-    expect(contrastOnWhite(L, C, h)).toBeGreaterThanOrEqual(4.5);
-  });
+  // The design system (docs/design-system.md) defines these as hex; every text colour on white must pass AA.
+  it.each(['--primary', '--accent', '--muted-foreground', '--success-text', '--ok'])(
+    '%s is at least 4.5:1 against white',
+    (token) => {
+      const hex = css.match(new RegExp(`^\\s*${token}:\\s*(#[0-9a-fA-F]{6})`, 'm'));
+      if (hex) return expect(hexContrastOnWhite(hex[1])).toBeGreaterThanOrEqual(4.5);
+      const match = css.match(new RegExp(`^\\s*${token}:\\s*oklch\\(([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)\\)`, 'm'));
+      expect(match, `${token} not found`).not.toBeNull();
+      const [L, C, h] = match!.slice(1).map(Number);
+      expect(contrastOnWhite(L, C, h)).toBeGreaterThanOrEqual(4.5);
+    }
+  );
 });

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import Script from "next/script";
 import "./globals.css";
 // TEMP: Toaster commented out - testing if it causes webpack error (Session 5)
@@ -9,31 +9,22 @@ import { HeaderNew } from "@/components/layout/HeaderNew";
 import { Footer } from "@/components/layout/Footer";
 import { generateHomepageMetadata } from "@/lib/seo/metadata";
 
-// IPODhan Typography System
-// Instrument Serif - Distinctive, professional headings
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-heading",
-  subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  display: "swap",
-  preload: true,
-});
-
-// Inter - Superior for numbers, body text, and UI
-const inter = Inter({
+// IPODhan Typography System (docs/design-system.md): IBM Plex Sans for text and headings,
+// IBM Plex Mono for tickers and codes. The only place fonts are loaded.
+const plexSans = IBM_Plex_Sans({
   variable: "--font-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
   preload: true,
 });
 
-// JetBrains Mono - Stock codes, ticker symbols, data
-const jetbrainsMono = JetBrains_Mono({
+const plexMono = IBM_Plex_Mono({
   variable: "--font-mono",
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
   display: "swap",
-  preload: true,
+  preload: false,
 });
 
 const homepageMetadata = generateHomepageMetadata();
@@ -85,7 +76,7 @@ export default function RootLayout({
           </Script>
         </>
       )}
-      <body className={`${instrumentSerif.variable} ${inter.variable} ${jetbrainsMono.variable} font-sans antialiased`}>
+      <body className={`${plexSans.variable} ${plexMono.variable} font-sans antialiased`}>
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"

@@ -11,7 +11,7 @@ export default function ComponentsTestPage() {
   if (process.env.NODE_ENV === "production") notFound();
 
   return (
-    <div className="min-h-screen bg-background p-4 md:p-8">
+    <div className="min-h-screen p-4 md:p-8">
       <div className="max-w-6xl mx-auto space-y-8">
         <div>
           <h1 className="text-4xl font-bold text-foreground mb-2">shadcn/ui Components Test</h1>

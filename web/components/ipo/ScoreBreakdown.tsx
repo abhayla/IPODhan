@@ -163,7 +163,7 @@ export function ScoreBreakdown({
       .style('font-size', '12px')
       .style('font-weight', '500')
       .style('fill', 'var(--foreground)')
-      .style('font-family', 'var(--font-inter)');
+      .style('font-family', 'var(--font-sans)');
 
     // Add score values next to labels
     axis.append('text')
@@ -182,7 +182,7 @@ export function ScoreBreakdown({
       .style('font-size', '11px')
       .style('font-weight', '600')
       .style('fill', 'var(--primary)')
-      .style('font-family', 'var(--font-jetbrains-mono)');
+      .style('font-family', 'var(--font-mono)');
 
     // Create radar area path generator
     const radarLine = d3.lineRadial<RadarDataPoint>()

@@ -4,8 +4,6 @@ import { useCutoffNow } from '@/components/listing/ipo-status';
 import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
 
 import { IPO, IPOStatus, IpoDetails } from '@/lib/db/types';
-import { Badge } from '@/components/ui/badge';
-import { StockSymbol } from './StockSymbol';
 import { nextDateLabel } from '@/lib/utils/ipo-next-date';
 
 interface IPOHeaderProps {
@@ -99,62 +97,38 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
       });
 
   return (
-    <div className="w-full border-b bg-gradient-to-br from-background via-background to-muted/30 py-5 md:py-8 transition-all duration-300">
+    <div className="w-full border-b bg-card py-[18px] md:py-6 lg:py-7">
       <div className="container mx-auto px-4">
         <div className="grid grid-cols-1 gap-6">
 
           {/* Company Info */}
-          <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            {/* Company Name and Status */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <h1 className="text-2xl font-bold leading-tight tracking-tight md:text-3xl lg:text-4xl transition-colors duration-200 hover:text-primary">
-                {ipo.companyName}
-              </h1>
-              <Badge
-                className={`${statusConfig.color} whitespace-nowrap text-sm font-semibold shadow-sm transition-all duration-300 hover:shadow-md hover:scale-105 animate-in fade-in slide-in-from-right-3 duration-300`}
-              >
+          <div className="space-y-2">
+            <h1 className="text-[26px] font-bold leading-[1.15] md:text-[32px] lg:text-4xl [text-wrap:balance]">
+              {ipo.companyName}
+            </h1>
+
+            {/* One chip row: status, exchange and symbol, segment, offering type, sector */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`ds-chip border-transparent font-bold whitespace-nowrap ${statusConfig.color}`}>
                 {statusConfig.label}
                 {!listingNotConfirmed && heroDate ? ` · ${heroDate}` : ''}
-              </Badge>
-            </div>
-
-            {/* Stock Symbol (Story 4.9) */}
-            {ipo.symbol && (
-              <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 delay-75">
-                <StockSymbol
-                  symbol={ipo.symbol}
-                  exchange="NSE"
-                  size="md"
-                />
-              </div>
-            )}
-
-            {/* Segment and Sector */}
-            <div className="flex flex-wrap items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-100">
-              <Badge variant="outline" className="text-xs font-medium transition-all duration-200 hover:bg-muted hover:scale-105">
-                {ipo.segment || 'N/A'}
-              </Badge>
-              {/* Enhanced: Display offering type badge with differentiated colors */}
-              <Badge
-                variant="outline"
-                className={`text-xs ${offeringTypeConfig.color} font-semibold transition-all duration-200 hover:scale-105 ${
-                  offeringTypeConfig.showWarning ? 'ring-2 ring-offset-2 ring-current' : ''
-                }`}
+              </span>
+              {ipo.symbol && (
+                <span className="ds-chip">
+                  {ipo.listingExchanges && ipo.listingExchanges.length > 0 ? `${ipo.listingExchanges.join(' + ')} · ` : ''}
+                  {ipo.symbol}
+                </span>
+              )}
+              <span className="ds-chip">{ipo.segment || 'N/A'}</span>
+              <span
+                className={`ds-chip ${offeringTypeConfig.color} ${offeringTypeConfig.showWarning ? 'ring-2 ring-offset-2 ring-current' : ''}`}
                 title={offeringTypeConfig.showWarning ? 'This is not a traditional IPO' : undefined}
               >
                 {offeringTypeConfig.showWarning && <span className="mr-1">⚠️</span>}
                 {offeringTypeConfig.label}
-              </Badge>
-              {ipo.sector && (
-                <span className="text-sm text-muted-foreground">•</span>
-              )}
-              {ipo.sector && (
-                <span className="text-sm text-muted-foreground font-medium">
-                  {ipo.sector}
-                </span>
-              )}
+              </span>
+              {ipo.sector && <span className="ds-chip">{ipo.sector}</span>}
             </div>
-
           </div>
         </div>
       </div>

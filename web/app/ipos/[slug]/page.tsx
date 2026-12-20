@@ -509,7 +509,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
           ? formatPriceBand(ipo.priceRangeMin, ipo.priceRangeMax)
           : 'TBA',
     },
-    { label: 'Lot Size', value: ipo.lotSize ? `${ipo.lotSize}` : 'TBA' },
+    { label: 'Lot Size', value: ipo.lotSize ? `${Number(ipo.lotSize).toLocaleString('en-IN')} shares` : 'TBA' },
     {
       label: 'Min. Investment',
       value: minInvestment ? `₹${minInvestment.toLocaleString('en-IN')}` : 'TBA',
@@ -589,9 +589,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       />
 
       {/* Page Content */}
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen">
         {/* Breadcrumbs Navigation */}
-        <div className="border-b bg-muted/30">
+        <div className="border-b bg-card">
           <div className="container mx-auto px-4 py-3">
             <Breadcrumbs
               items={[
