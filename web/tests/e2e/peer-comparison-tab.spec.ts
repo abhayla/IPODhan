@@ -81,7 +81,7 @@ test.describe('Peer Comparison Tab', () => {
     await expect(tabContent).toBeVisible();
 
     // Verify heading is visible
-    await expect(page.locator('h2:has-text("Peer Comparison")')).toBeVisible();
+    await expect(page.locator('h3:has-text("Listed peers")')).toBeVisible();
   });
 
   test('should display peer comparison table on desktop', async ({ page }) => {

@@ -15,7 +15,6 @@
  * @example /ipos/swiggy-ipo
  */
 
-import { ZerodhaReferralBar } from '@/components/affiliate/ZerodhaReferralBar';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -25,8 +24,6 @@ import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 import { FactRibbon } from '@/components/ipo-detail/FactRibbon';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { InfoSection } from '@/components/ipo/InfoSection';
-import { IssueStructureSection } from '@/components/ipo/IssueStructureSection';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
 import { DocumentList } from '@/components/ipo/DocumentList';
@@ -44,7 +41,7 @@ import { ReferenceGroup } from '@/components/ipo-detail/ReferenceGroup';
 import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
-import { IPOScoreSection } from '@/components/ipo/IPOScoreSection';
+import { InfoSection } from '@/components/ipo/InfoSection';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
@@ -468,12 +465,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // Always-shown blocks without data show an "from the offer document" note;
   // hide-if-no-data blocks render nothing
   // (2026-12-19 layout). Presence flags are computed server-side, once.
-  const hasIssueStructure = Boolean(
-    ipoDetails && (ipoDetails.freshIssue || ipoDetails.ofsIssue || ipoDetails.issueType)
-  );
   // W-151: an `ipo_details` row now exists for every IPO with a persisted
   // filing, so row-existence no longer means "there is reservation data".
-  // Gate on the VALUES, like hasIssueStructure above.
+  // Gate on the VALUES, not on row existence.
   const hasReservationData = Boolean(
     ipoDetails &&
       (ipoDetails.qibSharesOffered ||
@@ -481,10 +475,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         ipoDetails.retailSharesOffered ||
         ipoDetails.employeeSharesOffered ||
         ipoDetails.anchorSharesOffered ||
-        ipoDetails.designatedExchange ||
         (allocationPct && Object.keys(allocationPct).length > 0))
   );
-  const hasScore = Boolean(scoreDisplay);
   const hasFinancials = Boolean(financialData);
   const hasObjectives = (ipo.objectives?.length ?? 0) > 0;
   const hasPromoterHolding = Boolean(
@@ -494,7 +486,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
 
-  const hasCompanyOverview = Boolean(ipo.companyDescription) || riskFactorRows.length > 0;
   const hasDocuments = (documents?.length ?? 0) > 0;
 
 
@@ -526,7 +517,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     {
       label: 'Issue Size',
       value: formatIssueSizeCrores(ipo.issueSize).replace(' Crores', ' Cr'),
-      mobileHidden: true,
     },
     ...(subscriptionValue !== null
       ? [{ label: 'Subscription', value: `${Number(subscriptionValue).toFixed(2)}x` }]
@@ -534,7 +524,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     {
       label: 'Open–Close',
       value: `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
-      mobileHidden: true,
     },
     { label: 'Listing', value: fmtShortDate(listingDateShown) },
   ];
@@ -614,8 +603,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
           </div>
         </div>
 
-        <ZerodhaReferralBar source="ipo_detail" ipoId={ipo.id} />
-
         {/* Tier 1: Above Fold Content (SSR) */}
         <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} listingNotConfirmed={listingNotConfirmed} />
 
@@ -640,17 +627,17 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* Sticky section navigation — Screener puts it right under the
                 header, before any section content (reference review round 7:
                 'buried mid-page after ~5 sections'). */}
+            <div className="flex flex-wrap gap-2">
+              <ShareButton title={`${ipo.companyName} IPO`} />
+              <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
+            </div>
+
             <IPOSectionNav items={sectionNavItems} />
 
             {/* 2. Fact ribbon (spec D2/G4) — replaces the three stat cards */}
             <div className="space-y-5 lg:hidden">
               <FactRibbon cells={ribbonCells} />
               <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <ShareButton title={`${ipo.companyName} IPO`} />
-              <WatchlistButton slug={ipo.slug} companyName={ipo.companyName} />
             </div>
 
             <InShortCard
@@ -712,6 +699,33 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 companyName={ipo.companyName}
               />
             )}
+            {/* Post-Listing Performance - Conditional for LISTED IPOs */}
+            {ipo.status === 'LISTED' &&
+             listingPerformance &&
+             listingPerformance.issuePrice !== null &&
+             listingPerformance.listingPrice !== null &&
+             listingPerformance.listingGainPercent !== null && (
+              /* 16a. Listing Details Section */
+              <>
+              {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="listing" label="Edit listing" /></div>}
+              <ListingDetailsSection
+                listingDate={listingDateShown}
+                symbol={ipo.symbol}
+                issuePrice={listingPerformance.issuePrice}
+                listingPrice={listingPerformance.listingPrice}
+                listingGainPercent={typeof listingPerformance.listingGainPercent === 'string'
+                  ? parseFloat(listingPerformance.listingGainPercent)
+                  : listingPerformance.listingGainPercent}
+                listingOpenPrice={toNum(listingPerformance.listingOpenPrice)}
+                listingHighPrice={toNum(listingPerformance.listingHighPrice)}
+                listingLowPrice={toNum(listingPerformance.listingLowPrice)}
+                listingClosePrice={toNum(listingPerformance.listingClosePrice)}
+                lastTradedPrice={toNum(listingPerformance.lastTradedPrice)}
+              />
+              <FieldProvenanceLine provenance={provenanceFor('listingDetails')} />
+              </>
+            )}
+
             {/* 1. IPO Timeline Widget */}
             <div id="timetable" className="scroll-mt-28">
             <IPOTimelineWidget
@@ -757,17 +771,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
 
             {/* 4. About the company (risk factors ride inside it and hide when none exist) */}
-            {hasCompanyOverview ? (
+            {ipo.companyDescription ? (
               <section id="overview" className="scroll-mt-28">
-                <CompanyOverview
-                  companyDescription={ipo.companyDescription || ''}
-                  riskFactors={[]}
-                  riskFactorItems={riskFactorRows.map((r) => ({
-                    seq: r.seq,
-                    heading: r.heading,
-                    body: r.body,
-                  }))}
-                />
+                <CompanyOverview companyDescription={ipo.companyDescription} riskFactors={[]} riskFactorItems={[]} />
               </section>
             ) : (
               <OfferDocNote title="About the company" id="overview" />
@@ -795,19 +801,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </section>
-
-            {/* 3. Issue Structure Section */}
-            {hasIssueStructure && (
-              <>
-                <IssueStructureSection
-                  ipoDetails={ipoDetails || null}
-                  lotSize={ipo.lotSize}
-                  priceRangeMax={ipo.priceRangeMax}
-                  minRetailLots={minRetailLots}
-                />
-                <FieldProvenanceLine provenance={provenanceFor('issueStructure')} />
-              </>
-            )}
 
             {/* 13a. Category Reservation Section */}
             {hasReservationData && ipoDetails ? (
@@ -867,7 +860,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             />
             </section>
             ) : (
-              <OfferDocNote title="Financials and key performance indicators" id="financials" />
+              <OfferDocNote title="Financials, restated" id="financials" />
             )}
 
             {/* 15. KPI Highlight Section */}
@@ -889,6 +882,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               concentrationKpis={concentrationKpis}
             />
             )}
+            {!(hasKpis || financialStatementRows.length > 0 || concentrationKpis.length > 0) && (
+              <OfferDocNote title="Key performance indicators" />
+            )}
 
             {/* 14. Valuation: its own block, after financials and KPIs */}
             {valuation && (
@@ -898,6 +894,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 peerAveragePe={peerAveragePe}
               />
             )}
+            {!valuation && <OfferDocNote title="Valuation" />}
 
             {/* 13. Promoter Holding Section */}
             {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) ? (
@@ -941,42 +938,21 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
-            {/* 5. Allotment & Listing details */}
-            <section id="allotment" className="scroll-mt-28">
-              <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
-            </section>
-
-            {/* 6. IPO Score Section */}
-            {hasScore && <IPOScoreSection score={scoreDisplay} />}
-
-            {/* Post-Listing Performance - Conditional for LISTED IPOs */}
-            {ipo.status === 'LISTED' &&
-             listingPerformance &&
-             listingPerformance.issuePrice !== null &&
-             listingPerformance.listingPrice !== null &&
-             listingPerformance.listingGainPercent !== null && (
-              /* 16a. Listing Details Section */
-              <>
-              {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="listing" label="Edit listing" /></div>}
-              <ListingDetailsSection
-                listingDate={listingDateShown}
-                symbol={ipo.symbol}
-                issuePrice={listingPerformance.issuePrice}
-                listingPrice={listingPerformance.listingPrice}
-                listingGainPercent={typeof listingPerformance.listingGainPercent === 'string'
-                  ? parseFloat(listingPerformance.listingGainPercent)
-                  : listingPerformance.listingGainPercent}
-                listingOpenPrice={toNum(listingPerformance.listingOpenPrice)}
-                listingHighPrice={toNum(listingPerformance.listingHighPrice)}
-                listingLowPrice={toNum(listingPerformance.listingLowPrice)}
-                listingClosePrice={toNum(listingPerformance.listingClosePrice)}
-                lastTradedPrice={toNum(listingPerformance.lastTradedPrice)}
-              />
-              <FieldProvenanceLine provenance={provenanceFor('listingDetails')} />
-              </>
+            {/* 20. Risk factors: own block after the peers, as in the approved mockup */}
+            {riskFactorRows.length > 0 && (
+              <section id="risks" className="scroll-mt-28">
+                <CompanyOverview
+                  companyDescription=""
+                  riskFactors={[]}
+                  riskFactorItems={riskFactorRows.map((r) => ({ seq: r.seq, heading: r.heading, body: r.body }))}
+                />
+              </section>
             )}
 
             <ReferenceGroup>
+            {/* Listing and issue facts (ISIN, exchanges, banks, tick size, market timings, lead managers) live only here; collapsed in Reference */}
+            <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
+
             {/* 18b. Lead Managers & other intermediaries (W-86) — moved to the
                 bottom of the page, immediately above the company contact block:
                 the appointed intermediaries are reference detail, not something

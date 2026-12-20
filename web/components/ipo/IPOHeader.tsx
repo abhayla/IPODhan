@@ -5,12 +5,8 @@ import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
 
 import { IPO, IPOStatus, IpoDetails } from '@/lib/db/types';
 import { Badge } from '@/components/ui/badge';
-import { RatingDisplay } from './RatingDisplay';
-import { AddToCompareButton } from '@/components/tools/AddToCompareButton';
 import { StockSymbol } from './StockSymbol';
-import { UPIDeadlineTimer } from '@/components/ipo-detail/UPIDeadlineTimer';
 import { nextDateLabel } from '@/lib/utils/ipo-next-date';
-import { MonogramChip } from '@/components/shared/MonogramChip';
 
 interface IPOHeaderProps {
   ipo: IPO & {
@@ -103,16 +99,9 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
       });
 
   return (
-    <div className="w-full border-b bg-gradient-to-br from-background via-background to-muted/30 py-8 md:py-12 transition-all duration-300">
+    <div className="w-full border-b bg-gradient-to-br from-background via-background to-muted/30 py-5 md:py-8 transition-all duration-300">
       <div className="container mx-auto px-4">
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-[auto_1fr] md:gap-8 lg:gap-12">
-          {/* Company monogram (deterministic colored initials — consistent with
-              the table monograms; a real-logo pipeline can replace this later). */}
-          <div className="flex justify-center md:justify-start">
-            <div className="h-20 w-20 overflow-hidden rounded-xl border-2 border-border shadow-md transition-all duration-300 hover:scale-105 hover:shadow-xl md:h-24 md:w-24 lg:h-32 lg:w-32">
-              <MonogramChip name={ipo.companyName} size="lg" />
-            </div>
-          </div>
+        <div className="grid grid-cols-1 gap-6">
 
           {/* Company Info */}
           <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -166,42 +155,6 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
               )}
             </div>
 
-            {/* Rating — hidden until one exists; 'Not Rated' in the hero
-                undermines authority (2026-07-02 blind review) */}
-            {ipo.rating && (
-              <div className="pt-2 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-200">
-                <p className="mb-2 text-sm font-semibold text-muted-foreground uppercase tracking-wide">
-                  IPODhan Rating
-                </p>
-                <RatingDisplay
-                  rating={ipo.rating}
-                  rationale={ipo.ratingRationale}
-                  showRationale={true}
-                  size="lg"
-                />
-              </div>
-            )}
-
-            {/* UPI Deadline Timer - Display for OPEN IPOs */}
-            {ipo.status === 'OPEN' && ipo.closeDate && (
-              <div className="pt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-250">
-                <UPIDeadlineTimer
-                  closeDate={ipo.closeDate}
-                  upiCutoffTime={ipo.ipoDetails?.upiCutoffTime || '5:00 PM'}
-                  status={ipo.status}
-                />
-              </div>
-            )}
-
-            {/* Add to Compare Button */}
-            <div className="pt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-300">
-              <AddToCompareButton
-                slug={ipo.slug}
-                companyName={ipo.companyName}
-                status={ipo.status}
-                size="default"
-              />
-            </div>
           </div>
         </div>
       </div>

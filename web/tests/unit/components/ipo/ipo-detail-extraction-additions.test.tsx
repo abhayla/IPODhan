@@ -301,15 +301,9 @@ describe('IPOTimelineWidget - W-88 bid submission windows', () => {
         ]}
       />
     );
-    expect(screen.getByText('Bid submission windows')).toBeInTheDocument();
-    expect(screen.getByText('Submission and revision in Bids')).toBeInTheDocument();
-    expect(screen.getByText('Only between 10.00 a.m. and 5.00 p.m. IST')).toBeInTheDocument();
-    expect(
-      screen.getByText('Submission of Physical Applications (Bank ASBA)')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Only between 10.00 a.m. and up to 1.00 p.m. IST')
-    ).toBeInTheDocument();
+    // Raw document text is not shown: it can be garbled and the approved mockup has no such table.
+    expect(screen.queryByText('Bid submission windows')).not.toBeInTheDocument();
+    expect(screen.queryByText('Submission and revision in Bids')).not.toBeInTheDocument();
   });
 
   it('renders nothing extra when the advertisement was never parsed', () => {

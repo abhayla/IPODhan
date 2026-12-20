@@ -36,6 +36,7 @@ interface IPOTimelineWidgetProps {
    * prints them (`ipo_details.bid_windows`). Null/empty renders nothing - most
    * IPOs in the table have no advertisement parsed yet.
    */
+  /** Not shown: the stored text is raw document extraction and can be garbled; the approved mockup has no such table. */
   bidWindows?: { activity: string; window: string }[] | null;
   /** Show in compact mode (smaller, horizontal only) */
   compact?: boolean;
@@ -66,7 +67,6 @@ interface IPOTimelineWidgetProps {
 export function IPOTimelineWidget({
   ipo,
   ipoDetails,
-  bidWindows,
   anchorBidDate = null,
   rhpFilingDate = null,
   upiCutoffTime = null,
@@ -222,6 +222,17 @@ export function IPOTimelineWidget({
       <CardContent>
         {/* Spec D4.1: compact timeline — dots + short labels, no descriptions
             (desktop clipped the last steps; mobile showed 2 of 8) */}
+        <div className="sm:hidden">
+        <TimelineBase
+          key={`${trackKey}-v`}
+          milestones={milestones}
+          orientation="vertical"
+          showConnectors
+          dateFormat="dd MMM"
+          dotSize="small"
+        />
+        </div>
+        <div className="hidden sm:block">
         <TimelineBase
           key={trackKey}
           milestones={milestones}
@@ -230,6 +241,7 @@ export function IPOTimelineWidget({
           dateFormat="dd MMM"
           dotSize="small"
         />
+        </div>
 
         {extraDates.length > 0 && (
           <div className="mt-6 grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-3">
@@ -242,29 +254,6 @@ export function IPOTimelineWidget({
           </div>
         )}
 
-        {bidWindows && bidWindows.length > 0 && (
-          <div className="mt-6 border-t pt-4">
-            <p className="text-sm font-semibold mb-3">Bid submission windows</p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b bg-muted/50">
-                    <th className="py-2 px-3 text-left font-semibold">Application</th>
-                    <th className="py-2 px-3 text-left font-semibold">Window</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bidWindows.map((w) => (
-                    <tr key={w.activity} className="border-b last:border-0 align-top">
-                      <td className="py-2 px-3">{w.activity}</td>
-                      <td className="py-2 px-3 whitespace-nowrap">{w.window}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
         <p className="mt-4 text-xs text-muted-foreground">
           All dates are tentative and subject to market conditions and regulatory
           approvals; refer to the DRHP/RHP for detailed terms.
