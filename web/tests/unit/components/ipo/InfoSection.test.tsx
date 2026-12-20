@@ -13,7 +13,7 @@ import { InfoSection } from '@/components/ipo/InfoSection';
 
 /** Scope the assertion to the "Basis of Allotment" row — the page also
  * renders TBD for Refunds Initiated / Shares Credited, so a page-wide
- * getByText('TBD') is ambiguous. */
+ * getByText('To be declared') is ambiguous. */
 function getBasisOfAllotmentValue(): HTMLElement {
   const row = screen.getByText('Basis of Allotment').parentElement as HTMLElement;
   return row;
@@ -44,7 +44,7 @@ describe('InfoSection — Basis of Allotment (P3-15)', () => {
 
     expect(screen.getByText('Basis of Allotment')).toBeInTheDocument();
     // Never the not-yet-known placeholder when a real allotment date exists.
-    expect(within(getBasisOfAllotmentValue()).queryByText('TBD')).not.toBeInTheDocument();
+    expect(within(getBasisOfAllotmentValue()).queryByText('To be declared')).not.toBeInTheDocument();
     expect(within(getBasisOfAllotmentValue()).getByText('17 Oct 2025')).toBeInTheDocument();
   });
 
@@ -58,16 +58,16 @@ describe('InfoSection — Basis of Allotment (P3-15)', () => {
       />
     );
 
-    expect(within(getBasisOfAllotmentValue()).queryByText('TBD')).not.toBeInTheDocument();
+    expect(within(getBasisOfAllotmentValue()).queryByText('To be declared')).not.toBeInTheDocument();
     expect(within(getBasisOfAllotmentValue()).getByText('16 Oct 2025')).toBeInTheDocument();
   });
 
-  it('still shows "TBD" for a CLOSED IPO with no allotment date anywhere yet', () => {
+  it('still shows "To be declared" for a CLOSED IPO with no allotment date anywhere yet', () => {
     const ipo = buildListedIPO({ status: 'CLOSED', allotmentDate: null });
 
     render(<InfoSection ipo={ipo} ipoDetails={null} />);
 
-    expect(within(getBasisOfAllotmentValue()).getByText('TBD')).toBeInTheDocument();
+    expect(within(getBasisOfAllotmentValue()).getByText('To be declared')).toBeInTheDocument();
   });
 });
 
@@ -93,5 +93,14 @@ describe('InfoSection — Category Details never shows raw JSON', () => {
     const c = render1({ foo: 1 });
     expect(screen.queryByText('Category Details')).not.toBeInTheDocument();
     expect(c.container.textContent).not.toContain('foo');
+  });
+});
+
+describe('InfoSection — no placeholder text', () => {
+  it('never renders N/A or TBD for a row with no value', () => {
+    const ipo = buildListedIPO({ status: 'CLOSED', listingExchanges: [], registrar: null, leadManagers: [], allotmentDate: null, isin: null });
+    const { container } = render(<InfoSection ipo={ipo} ipoDetails={null} />);
+    expect(container.textContent).not.toContain('N/A');
+    expect(container.textContent).not.toContain('TBD');
   });
 });

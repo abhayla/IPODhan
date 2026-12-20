@@ -26,6 +26,8 @@ interface LotDetailsSectionProps {
   minBidQuantity?: number | null;
   /** Lots in the smallest retail application (retailMinLots); null = not verified, table hidden. */
   minRetailLots?: number | null;
+  /** Mainboard shows one retail row, "1 to 13 lots", instead of a min and a max row. */
+  mainboard?: boolean;
 }
 
 /**
@@ -48,7 +50,8 @@ export function LotDetailsSection({
   priceRangeMax,
   faceValue,
   minBidQuantity,
-  minRetailLots = 1
+  minRetailLots = 1,
+  mainboard = false,
 }: LotDetailsSectionProps) {
   // Don't render if essential data is missing
   if (!lotSize || !priceRangeMin || !priceRangeMax) {
@@ -62,22 +65,38 @@ export function LotDetailsSection({
   // Bid-tier application table (Retail / sNII / bNII), valued at the upper band.
   const tiers =
     minRetailLots === null ? null : computeBidTiers(lotSize, priceRangeMax, minRetailLots);
+  const retailRows = !tiers
+    ? []
+    : mainboard
+      ? [{
+          label: 'Retail',
+          lots: tiers.retail.max.lots === tiers.retail.min.lots ? `${tiers.retail.min.lots}` : `${tiers.retail.min.lots} to ${tiers.retail.max.lots}`,
+          shares: tiers.retail.max.shares === tiers.retail.min.shares ? formatNumber(tiers.retail.min.shares) : `${formatNumber(tiers.retail.min.shares)} to ${formatNumber(tiers.retail.max.shares)}`,
+          amount: tiers.retail.max.amount === tiers.retail.min.amount ? formatCurrency(tiers.retail.min.amount) : `${formatCurrency(tiers.retail.min.amount)} to ${formatCurrency(tiers.retail.max.amount)}`,
+        }]
+      : [
+          { label: 'Retail (min)', t: tiers.retail.min },
+          { label: 'Retail (max)', t: tiers.retail.max },
+        ].map(({ label, t }) => ({ label, lots: formatNumber(t.lots), shares: formatNumber(t.shares), amount: formatCurrency(t.amount) }));
   const tierRows = tiers
     ? [
-        { label: 'Retail (Min)', t: tiers.retail.min },
-        { label: 'Retail (Max)', t: tiers.retail.max },
-        { label: 'S-HNI (Min)', t: tiers.sNii.min },
-        { label: 'S-HNI (Max)', t: tiers.sNii.max },
-        { label: 'B-HNI (Min)', t: tiers.bNii.min },
+        ...retailRows,
+        ...[
+          { label: 'S-HNI (min)', t: tiers.sNii.min },
+          { label: 'S-HNI (max)', t: tiers.sNii.max },
+          { label: 'B-HNI (min)', t: tiers.bNii.min },
+        ].map(({ label, t }) => ({ label, lots: formatNumber(t.lots), shares: formatNumber(t.shares), amount: formatCurrency(t.amount) })),
       ]
     : [];
+
+  if (tierRows.length === 0) return null;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Calculator className="h-5 w-5" />
-          Lot Details
+          IPO lot size
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -105,9 +124,9 @@ export function LotDetailsSection({
                   {tierRows.map((row) => (
                     <tr key={row.label} className="border-b last:border-0">
                       <td className="py-2 pr-4 font-medium">{row.label}</td>
-                      <td className="py-2 pr-4 text-right">{formatNumber(row.t.lots)}</td>
-                      <td className="py-2 pr-4 text-right">{formatNumber(row.t.shares)}</td>
-                      <td className="py-2 text-right font-semibold">{formatCurrency(row.t.amount)}</td>
+                      <td className="py-2 pr-4 text-right">{row.lots}</td>
+                      <td className="py-2 pr-4 text-right">{row.shares}</td>
+                      <td className="py-2 text-right font-semibold">{row.amount}</td>
                     </tr>
                   ))}
                 </tbody>

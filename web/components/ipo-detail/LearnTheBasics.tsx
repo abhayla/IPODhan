@@ -12,21 +12,18 @@ export function LearnTheBasics({ isSme }: { isSme: boolean }) {
   if (guides.length === 0) return null;
 
   return (
-    <section id="learn" className="rounded-lg border bg-card p-4 sm:p-6" aria-labelledby="learn-heading">
-      <h2 id="learn-heading" className="mb-3 text-lg font-semibold">Learn the basics</h2>
-      <ul className="grid gap-3 sm:grid-cols-3">
-        {guides.map((g) => (
-          <li key={g.slug}>
-            <Link
-              href={`/guides/${g.slug}`}
-              className="flex min-h-[44px] flex-col justify-center rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted"
-            >
-              <span className="text-xs text-muted-foreground">Guide</span>
-              <span className="text-sm font-semibold">{g.title}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ul className="grid gap-3 sm:grid-cols-3">
+      {guides.map((g) => (
+        <li key={g.slug}>
+          <Link
+            href={`/guides/${g.slug}`}
+            className="flex min-h-[44px] flex-col justify-center rounded-lg bg-muted/50 px-3 py-2 hover:bg-muted"
+          >
+            <span className="text-xs text-muted-foreground">Guide</span>
+            <span className="text-sm font-semibold">{g.title}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

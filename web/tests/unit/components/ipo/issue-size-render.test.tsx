@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { IPODetailsTable } from '@/components/ipo-detail/IPODetailsTable';
+import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { EnhancedSubscriptionView } from '@/components/ipo/EnhancedSubscriptionView';
 import { formatIssueSizeCrores, RUPEES_PER_CRORE } from '@/lib/utils';
 
@@ -61,45 +61,39 @@ describe('#8 issue-size renders correctly across 7 IPO types (no scale bug)', ()
   });
 });
 
-describe('#8 IPODetailsTable (overview tab)', () => {
+describe('#8 IssueFactsCards (issue size and structure)', () => {
   const baseProps = {
+    segment: 'MAINBOARD',
     issueType: 'BOOK_BUILDING',
-    openDate: '2026-06-11',
-    closeDate: '2026-06-24',
-    allotmentDate: null,
-    listingDate: null,
-    priceRangeMin: 100,
-    priceRangeMax: 120,
-    lotSize: 132,
-    minBidQuantity: null,
     faceValue: 10,
     freshIssueSize: null,
     offerForSaleSize: null,
+    employeeDiscount: null,
+    exchanges: ['NSE', 'BSE'],
+    isin: null,
   };
 
   it('renders the issue-size row == DB == oracle for an OPEN IPO', () => {
-    render(<IPODetailsTable {...baseProps} issueSize={CSM_RUPEES} />);
-    expect(screen.getByText(CSM_CRORES_LABEL)).toBeInTheDocument();
+    render(<IssueFactsCards {...baseProps} issueSize={CSM_RUPEES} />);
+    expect(screen.getByText(CSM_CRORES_LABEL.replace(' Crores', ' Cr'))).toBeInTheDocument();
   });
 
-  it('renders "-" (not ₹0.00 Crores) for a zero issue size', () => {
-    render(<IPODetailsTable {...baseProps} issueSize={0} />);
-    expect(screen.queryByText(/₹0\.00 Crore/)).not.toBeInTheDocument();
+  it('renders no row (not ₹0.00 Cr) for a zero issue size', () => {
+    render(<IssueFactsCards {...baseProps} issueSize={0} />);
+    expect(screen.queryByText(/₹0\.00 Cr/)).not.toBeInTheDocument();
   });
 
-  it('renders Fresh Issue and OFS in the SAME unit (rupees→crore SSOT)', () => {
-    // Sibling fix: OFS previously used a no-divide formatter while Fresh Issue
-    // divided by 1e7 — same table, two units. Both must use formatIssueSizeCrores.
+  it('renders Fresh Issue and OFS in the SAME unit (rupees to crore SSOT)', () => {
     render(
-      <IPODetailsTable
+      <IssueFactsCards
         {...baseProps}
         issueSize={CSM_RUPEES}
         freshIssueSize={1000000000} // ₹100.00 Cr
         offerForSaleSize={457800000} // ₹45.78 Cr
       />
     );
-    expect(screen.getByText('₹100.00 Crores')).toBeInTheDocument();
-    expect(screen.getByText('₹45.78 Crores')).toBeInTheDocument();
+    expect(screen.getByText('₹100.00 Cr')).toBeInTheDocument();
+    expect(screen.getByText('₹45.78 Cr')).toBeInTheDocument();
   });
 });
 

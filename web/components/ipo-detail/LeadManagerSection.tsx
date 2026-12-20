@@ -1,6 +1,6 @@
 /**
  * Lead Manager Section
- * Displays the Book Running Lead Managers (BRLMs) for an IPO
+ * Displays the Registrar and lead manager for an IPO
  *
  * Features:
  * - Numbered list of lead managers
@@ -86,7 +86,7 @@ export function LeadManagerSection({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Building2 className="h-5 w-5" />
-          Book Running Lead Managers (BRLMs)
+          Registrar and lead manager
         </CardTitle>
         <p className="text-sm text-muted-foreground mt-1">
           Merchant bankers managing the IPO process

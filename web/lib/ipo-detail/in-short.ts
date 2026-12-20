@@ -1,6 +1,7 @@
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatIPODate } from '@/lib/utils/date-formatter';
+import { isFixedPriceIssue } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 export interface InShortInput {
@@ -18,12 +19,15 @@ export interface InShortInput {
   allotmentDate: string | null;
   listingDate: string | null;
   registrar: string | null;
+  /** Lots in the smallest retail application; with a lot size and upper price it adds the minimum-application sentence. */
+  minRetailLots?: number | null;
+  leadManager?: string | null;
   status: string;
   /** IST calendar day (YYYY-MM-DD) the wording is judged against; defaults to now. */
   todayIst?: string;
 }
 
-const TBA = 'To be announced';
+const TBA = 'To be declared';
 
 function issueKind(type: string | null): string {
   if (!type) return 'issue';
@@ -40,12 +44,29 @@ function shareMix(fresh: number | null, ofs: number | null): string {
   return '';
 }
 
+function minApplication(i: InShortInput): string | null {
+  if (!i.lotSize || !i.priceRangeMax || !i.minRetailLots || i.status === 'LISTED' || i.status === 'CLOSED') return null;
+  const lots = i.minRetailLots === 1 ? '1 lot' : `${i.minRetailLots} lots`;
+  const amount = (i.minRetailLots * i.lotSize * i.priceRangeMax).toLocaleString('en-IN');
+  return `One lot is ${i.lotSize.toLocaleString('en-IN')} shares, so retail investors apply for at least ${lots} (₹${amount}).`;
+}
+
+function parties(i: InShortInput): string | null {
+  const out = [
+    i.leadManager ? `${i.leadManager} is the lead manager` : null,
+    i.registrar ? `${i.registrar} is the registrar` : null,
+  ].filter(Boolean);
+  if (out.length === 0) return null;
+  return `${out.length > 1 ? `${out.slice(0, -1).join(', ')} and ${out[out.length - 1]}` : out[0]}.`;
+}
+
 /** One paragraph written from the basic fields every IPO has; an undeclared value reads "To be announced". */
 export function buildInShort(i: InShortInput): string {
   const seg = i.segment === 'SME' ? 'SME ' : '';
   const sizeText = i.issueSize ? formatIssueSizeCrores(i.issueSize) : null;
-  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be announced';
-  const band = i.priceRangeMin || i.priceRangeMax ? formatPriceBand(i.priceRangeMin, i.priceRangeMax) : TBA;
+  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be declared';
+  const fixedPrice = isFixedPriceIssue(i.issueType, i.priceRangeMin, i.priceRangeMax);
+  const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : TBA;
   const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : TBA;
   const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
   // A withdrawn or delisted offer has no schedule to describe.
@@ -73,8 +94,10 @@ export function buildInShort(i: InShortInput): string {
   const tail = [allot, listing].filter(Boolean).join(' and ');
   return [
     first,
-    `${bidding}. Price band: ${band}. Lot size: ${lot}.`,
+    `${bidding}. ${fixedPrice ? 'Issue price' : 'Price band'}: ${band}. Lot size: ${lot}.`,
     tail ? `${tail}.` : null,
-    i.registrar ? `${i.registrar} is the registrar.` : null,
+    minApplication(i),
+    parties(i),
+    closed ? null : 'Read the offer document before you apply.',
   ].filter(Boolean).join(' ');
 }

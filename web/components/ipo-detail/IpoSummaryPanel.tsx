@@ -1,21 +1,27 @@
 import { BrokerButton } from '@/components/affiliate/BrokerButton';
 import { affiliateConfig } from '@/lib/config/affiliate-links';
-import type { RibbonCell } from '@/components/ipo-detail/FactRibbon';
+
+export interface RibbonCell {
+  label: string;
+  value: string;
+}
+
+/** The three facts the side panel repeats from the IPO details block. */
+const PANEL_LABELS = new Set(['Price band', 'Issue price', 'Min. Investment', 'Lot Size']);
 
 interface IpoSummaryPanelProps {
   statusLabel: string;
   /** Same cells as the fact ribbon, so a value has one source. */
   cells: RibbonCell[];
-  nextDate: string | null;
   links: { id: string; label: string }[];
   /** Set only while the reader can still act (OPEN or UPCOMING); same broker button and disclaimer as the Apply section. */
   applyIpoId?: string;
 }
 
 /** Desktop-only sticky summary beside the page, with every ribbon cell; the ribbon covers narrower screens. */
-export function IpoSummaryPanel({ statusLabel, cells, nextDate, links, applyIpoId }: IpoSummaryPanelProps) {
+export function IpoSummaryPanel({ statusLabel, cells, links, applyIpoId }: IpoSummaryPanelProps) {
   const broker = applyIpoId ? affiliateConfig.brokers.find((b) => b.id === 'zerodha') : undefined;
-  const shown = cells.filter((c) => c.value !== 'N/A');
+  const shown = cells.filter((c) => PANEL_LABELS.has(c.label) && c.value !== 'TBA' && c.value !== 'N/A');
 
   return (
     <aside
@@ -26,17 +32,11 @@ export function IpoSummaryPanel({ statusLabel, cells, nextDate, links, applyIpoI
       <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${/^open/i.test(statusLabel) ? 'bg-ok-soft text-ok' : 'bg-brand-soft text-primary'}`}>{statusLabel}</span>
       <dl className="mt-3 grid grid-cols-2 gap-2">
         {shown.map((c) => (
-          <div key={c.label} className={`ds-tile ${c.label === 'Price Band' || c.label === 'Open–Close' ? 'col-span-2' : ''}`}>
+          <div key={c.label} className={`ds-tile ${c.label === 'Price band' || c.label === 'Issue price' ? 'col-span-2' : ''}`}>
             <dt className="ds-tile-label">{c.label}</dt>
             <dd className="text-lg font-bold leading-tight tabular-nums">{c.value}</dd>
           </div>
         ))}
-        {nextDate && (
-          <div className="ds-tile col-span-2">
-            <dt className="ds-tile-label">Next date</dt>
-            <dd className="text-lg font-bold leading-tight">{nextDate}</dd>
-          </div>
-        )}
       </dl>
       {broker && (
         <div className="mt-3" data-testid="ipo-summary-apply">

@@ -19,6 +19,8 @@ export interface RiskFactorItem {
 
 interface CompanyOverviewProps {
   companyDescription: string;
+  /** Names the block "About <company>" when given. */
+  companyName?: string;
   riskFactors?: string[];
   /**
    * Risk factors as extracted from the RHP: the heading is always shown, the
@@ -37,6 +39,7 @@ const RISK_FACTORS_COLLAPSED = 5;
  */
 export function CompanyOverview({
   companyDescription,
+  companyName,
   riskFactors = [],
   riskFactorItems = [],
 }: CompanyOverviewProps) {
@@ -55,7 +58,7 @@ export function CompanyOverview({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{companyDescription ? 'About the company' : 'Risk factors'}</CardTitle>
+        <CardTitle>{companyDescription ? (companyName ? `About ${companyName}` : 'About the company') : 'Risk factors'}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         {/* Business Summary: no description means nothing to show here (a

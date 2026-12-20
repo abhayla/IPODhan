@@ -12,8 +12,8 @@
  * price, which is what the standard "min/max application" table uses.
  */
 
-const RETAIL_CEILING = 200_000; // ₹2,00,000 — RII application ceiling
-const SNII_CEILING = 1_000_000; // ₹10,00,000 — sNII application ceiling
+export const RETAIL_CEILING = 200_000; // ₹2,00,000 — RII application ceiling
+export const SNII_CEILING = 1_000_000; // ₹10,00,000 — sNII application ceiling
 
 export interface BidTier {
   /** Number of lots for this row. */
