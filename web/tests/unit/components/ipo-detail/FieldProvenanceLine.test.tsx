@@ -62,20 +62,31 @@ describe('FieldProvenanceLine', () => {
     expect(screen.getByText('From BSE, read 6 Sep 2026')).toBeInTheDocument();
   });
 
-  it('does not pretend one source spoke when the block mixes several', () => {
-    render(
-      <FieldProvenanceLine
-        provenance={{ ...base, chosenSource: 'MULTIPLE', chosenDocumentType: null }}
-      />
+  it('never names a third-party site: Chittorgarh shows only "Updated <date>"', () => {
+    const { container } = render(
+      <FieldProvenanceLine provenance={{ ...base, chosenSource: 'CHITTORGARH', chosenDocumentType: null }} />
     );
-    expect(
-      screen.getByText('From more than one source, read 6 Sep 2026')
-    ).toBeInTheDocument();
+    expect(container.textContent).toBe('Updated 6 Sep 2026');
+    expect(container.textContent).not.toMatch(/chittorgarh/i);
   });
 
-  it('falls back to the source code rather than inventing a friendly name it does not have', () => {
-    render(<FieldProvenanceLine provenance={{ ...base, chosenSource: 'SOMETHING_NEW', chosenDocumentType: null }} />);
-    expect(screen.getByText(/SOMETHING_NEW/)).toBeInTheDocument();
+  it.each(['MULTIPLE', 'API_FALLBACK', 'MONEYCONTROL', 'SOMETHING_NEW'])(
+    'non-official source %s shows "Updated <date>" and never the code',
+    (code) => {
+      const { container } = render(
+        <FieldProvenanceLine provenance={{ ...base, chosenSource: code, chosenDocumentType: null }} />
+      );
+      expect(container.textContent).toBe('Updated 6 Sep 2026');
+    }
+  );
+
+  it('a third-party source with no recorded date renders nothing', () => {
+    const { container } = render(
+      <FieldProvenanceLine
+        provenance={{ ...base, chosenSource: 'CHITTORGARH', chosenDocumentType: null, confirmedAt: null }}
+      />
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 
 });
