@@ -13,7 +13,7 @@
  */
 
 import type { FieldProvenance } from '@/lib/repositories/ipo-field-plan-repository';
-import { ADMIN_TYPED_SOURCE, MULTIPLE_SOURCES } from '@/lib/repositories/ipo-field-plan-repository';
+import { ADMIN_TYPED_SOURCE } from '@/lib/repositories/ipo-field-plan-repository';
 
 export interface FieldProvenanceLineProps {
   /** null, or a row with no source, renders nothing — see the file header. */
@@ -24,28 +24,27 @@ export interface FieldProvenanceLineProps {
 }
 
 /**
- * Reader-facing words for a source code. A code with no entry here is printed
- * as itself rather than given an invented friendly name: showing "NEW_FEED" is
- * honest and obviously unfinished; showing "the offer document" for it would be
- * a lie nobody could spot.
+ * Reader-facing words for the OFFICIAL sources only (offer documents, exchanges).
+ * Any other code -- Chittorgarh, another site, a mixed block, a code we do not
+ * know -- is deliberately absent: the page never names a third party, because
+ * that sends readers to a competitor and weakens trust in our own data. Those
+ * values show "Updated <date>" instead (see FieldProvenanceLine).
  */
-const SOURCE_WORDS: Readonly<Record<string, string>> = {
+const OFFICIAL_SOURCE_WORDS: Readonly<Record<string, string>> = {
   DOC: 'the offer document',
   DRHP: 'the offer document',
   RHP: 'the offer document',
   NSE: 'NSE',
   BSE: 'BSE',
-  CHITTORGARH: 'Chittorgarh',
-  API_FALLBACK: 'the exchange API',
   PROSPECTUS: 'the offer document',
   CORRIGENDUM: 'the offer document',
   PRICE_BAND_AD: 'the offer document',
-  [MULTIPLE_SOURCES]: 'more than one source',
 };
 
-function sourceWords(source: string | null): string {
-  if (!source) return 'an unnamed source';
-  return SOURCE_WORDS[source] ?? source;
+/** The official name for a source code, or null when it is not an official source. */
+export function officialSourceWords(source: string | null): string | null {
+  if (!source) return null;
+  return OFFICIAL_SOURCE_WORDS[source] ?? null;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -98,7 +97,14 @@ export function FieldProvenanceLine({ provenance }: FieldProvenanceLineProps) {
     return <p className="mt-1 text-xs text-gray-600">{text}</p>;
   }
 
-  const words = sourceWords(provenance.chosenSource);
+  const words = officialSourceWords(provenance.chosenSource);
+  if (!words) {
+    // Third-party or mixed source: say only when it was refreshed. Nothing recorded, nothing shown.
+    if (!provenance.confirmedAt) return null;
+    return (
+      <p className="mt-1 text-xs text-gray-600">Updated {readDateIst(provenance.confirmedAt)}</p>
+    );
+  }
   const text = provenance.confirmedAt
     ? `From ${words}, read ${readDateIst(provenance.confirmedAt)}`
     : `From ${words}`;
