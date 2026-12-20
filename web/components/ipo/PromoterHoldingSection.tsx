@@ -107,6 +107,7 @@ export function PromoterHoldingSection({
 }: PromoterHoldingSectionProps) {
   const hasPromoterRows = promoters.length > 0;
   const hasRanges = acquisitionRanges.length > 0;
+  const hasPromoterNumbers = promoters.some((p) => p.sharesHeld != null || p.waca != null);
 
   // Case 1: no percentages AND no named promoters - show "not available"
   if (
@@ -232,12 +233,7 @@ export function PromoterHoldingSection({
 
           {/* Named promoters and their cost of acquisition - the figures the
               offer document publishes alongside the holding percentages. */}
-          {hasPromoterRows && !promoters.some((p) => p.sharesHeld != null || p.waca != null) && (
-            <p className="text-sm text-muted-foreground" data-testid="promoter-names">
-              Promoters: {promoters.map((p) => p.name).join(', ')}
-            </p>
-          )}
-          {hasPromoterRows && promoters.some((p) => p.sharesHeld != null || p.waca != null) && (
+          {hasPromoterRows && (
             <div className="overflow-x-auto">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-sm font-semibold">Promoters</p>
@@ -250,6 +246,7 @@ export function PromoterHoldingSection({
                   </p>
                 )}
               </div>
+              {hasPromoterNumbers ? (
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50">
@@ -279,6 +276,11 @@ export function PromoterHoldingSection({
                   ))}
                 </tbody>
               </table>
+              ) : (
+                <p className="text-sm text-muted-foreground" data-testid="promoter-names">
+                  {promoters.map((p) => (p.isPromoterGroup ? `${p.name} (promoter group)` : p.name)).join(', ')}
+                </p>
+              )}
 
               {promoterGroupTransactionsSinceDrhp && (
                 <div className="mt-4 rounded-md border bg-muted/30 p-3">
