@@ -26,7 +26,7 @@ function build(scraped: Record<string, unknown>, existing: unknown = null) {
   const created: any[] = [];
   const ipoRepository = {
     create: vi.fn(async (data: any) => { created.push(data); return { id: 'created-1' }; }),
-    update: vi.fn(),
+    updateReportingHolds: vi.fn(async () => ({ dropped: [] as string[], gateDropped: [] as string[] })),
     findByIdUncached: vi.fn(async () => existing),
   };
   const orchestrator: any = new DataConsolidationOrchestrator(
@@ -53,8 +53,8 @@ describe('orchestrator write door by claim (D50)', () => {
   ])('an update from %s names %s', async (source, door) => {
     const { orchestrator, ipoRepository } = build(row);
     await orchestrator.consolidatedUpsertIPO(row, source, 100, stored);
-    expect(ipoRepository.update).toHaveBeenCalled();
-    expect(ipoRepository.update.mock.calls[0][2].door).toBe(door);
+    expect(ipoRepository.updateReportingHolds).toHaveBeenCalled();
+    expect(ipoRepository.updateReportingHolds.mock.calls[0][2].door).toBe(door);
   });
 
   it('a create is counted at the count-only create door', async () => {
@@ -75,7 +75,7 @@ describe('main-merge enforce costs only the refused field', () => {
     const result = await withFetchProvenance(claim, () => orchestrator.consolidatedUpsertIPO(incoming, 'NSE', 100, stored));
     expect(result.refusedGateFields).toEqual(['leadManagers']);
     expect(orchestrator.consolidationService.consolidateIPOData.mock.calls[0][0].incomingData).not.toHaveProperty('leadManagers');
-    expect(ipoRepository.update).toHaveBeenCalled();
+    expect(ipoRepository.updateReportingHolds).toHaveBeenCalled();
   });
 
   it('changes nothing in shadow', async () => {

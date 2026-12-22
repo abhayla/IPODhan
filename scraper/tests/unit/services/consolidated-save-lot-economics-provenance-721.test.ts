@@ -60,7 +60,7 @@ function provenanceRow(fieldName: string, source: string, value: unknown) {
 
 function harness(provenance: any[] = []) {
   const ipoRepository = {
-    update: vi.fn(async () => undefined),
+    updateReportingHolds: vi.fn(async () => ({ dropped: [] as string[], gateDropped: [] as string[] })),
     create: vi.fn(async () => ({ id: IPO_ID })),
   };
   const fieldSourcesRepository = {
@@ -109,7 +109,7 @@ describe('#721 at the orchestrator door: lot refused before consolidation (OD-13
       { companyName: 'Lot Check Limited', lotSize: 100 } as any, 'NSE', 100, storedMainboard(), ['lotSize']
     );
     expect(r.refusedLotFields).toEqual(['lotSize']);
-    for (const c of ipoRepository.update.mock.calls) expect(c[1]).not.toHaveProperty('lotSize');
+    for (const c of ipoRepository.updateReportingHolds.mock.calls) expect(c[1]).not.toHaveProperty('lotSize');
     const tracked = fieldSourcesRepository.trackFieldUpdate.mock.calls.map((c: any[]) => c[0].fieldName);
     expect(tracked).not.toContain('lotSize');
     expect((r.consolidation?.fieldResults ?? []).map((f: any) => f.fieldName)).not.toContain('lotSize');
@@ -121,8 +121,9 @@ describe('#721 at the orchestrator door: lot refused before consolidation (OD-13
     const { recordDiscoverySteps } = await import('../../../src/services/step-ledger-recorders.js');
     (recordDiscoverySteps as any).mockClear();
     const { orchestrator, ipoRepository } = harness();
-    ipoRepository.update.mockImplementation((async (_id: string, _data: unknown, opts: any) => {
+    ipoRepository.updateReportingHolds.mockImplementation((async (_id: string, _data: unknown, opts: any) => {
       opts?.onIdentifierRefused?.([{ fieldName: 'isin' }]);
+      return { dropped: ['isin'], gateDropped: [] };
     }) as any);
     const r = await orchestrator.consolidatedUpsertIPO(
       { companyName: 'Lot Check Limited', lotSize: 100, isin: 'INE000000721' } as any, 'NSE', 100, storedMainboard(), ['lotSize', 'isin']
@@ -178,7 +179,7 @@ describe('#721 at the orchestrator door: lot refused before consolidation (OD-13
       { companyName: 'Lot Check Limited', lotSize: 45 } as any, 'NSE', 100, storedMainboard(), ['lotSize']
     );
     expect(r.refusedLotFields).toBeUndefined();
-    expect((ipoRepository.update.mock.calls[0][1] as any).lotSize).toBe(45);
+    expect((ipoRepository.updateReportingHolds.mock.calls[0][1] as any).lotSize).toBe(45);
     const tracked = fieldSourcesRepository.trackFieldUpdate.mock.calls.map((c: any[]) => c[0].fieldName);
     expect(tracked).toContain('lotSize');
   });
@@ -204,6 +205,6 @@ describe('#721 at the orchestrator door: lot refused before consolidation (OD-13
     await orchestrator.consolidatedUpsertIPO(
       { companyName: 'Lot Check Limited', lotSize: 100 } as any, 'ADMIN' as any, 100, storedMainboard(), ['lotSize']
     );
-    expect((ipoRepository.update.mock.calls[0][1] as any).lotSize).toBe(100);
+    expect((ipoRepository.updateReportingHolds.mock.calls[0][1] as any).lotSize).toBe(100);
   });
 });

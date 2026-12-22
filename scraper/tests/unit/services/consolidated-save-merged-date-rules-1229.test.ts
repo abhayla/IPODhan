@@ -56,7 +56,7 @@ function provenanceRow(fieldName: string, source: string, value: unknown) {
 
 function harness(provenance: any[] = []) {
   const ipoRepository = {
-    update: vi.fn(async () => undefined),
+    updateReportingHolds: vi.fn(async () => ({ dropped: [] as string[], gateDropped: [] as string[] })),
     create: vi.fn(async () => ({ id: IPO_ID })),
   };
   const fieldSourcesRepository = {
@@ -106,8 +106,8 @@ describe('#1229 at the orchestrator door: date rules on the merged record', () =
     const { orchestrator, ipoRepository, fieldSourcesRepository } = harness();
     await orchestrator.consolidatedUpsertIPO(listingOnly('2026-09-16'), 'CHITTORGARH', 60, glassWallStored(), ['listingDate']);
 
-    expect(ipoRepository.update).toHaveBeenCalledTimes(1);
-    const payload = ipoRepository.update.mock.calls[0][1] as Record<string, unknown>;
+    expect(ipoRepository.updateReportingHolds).toHaveBeenCalledTimes(1);
+    const payload = ipoRepository.updateReportingHolds.mock.calls[0][1] as Record<string, unknown>;
     expect(payload.listingDate).toBe('2026-09-16');
     expect(Object.keys(payload).sort()).toEqual(['lastScrapedAt', 'listingDate', 'updatedAt']);
     const tracked = fieldSourcesRepository.trackFieldUpdate.mock.calls.map((c: any[]) => c[0].fieldName);
@@ -120,7 +120,7 @@ describe('#1229 at the orchestrator door: date rules on the merged record', () =
     // The refusal cause reaches the caller (the field walk records it, not "no field result returned").
     expect(r.refusedDateFields).toEqual(['listingDate']);
 
-    const writes = ipoRepository.update.mock.calls.map((c: any[]) => c[1] as Record<string, unknown>);
+    const writes = ipoRepository.updateReportingHolds.mock.calls.map((c: any[]) => c[1] as Record<string, unknown>);
     for (const w of writes) expect(w).not.toHaveProperty('listingDate');
     const tracked = fieldSourcesRepository.trackFieldUpdate.mock.calls.map((c: any[]) => c[0].fieldName);
     expect(tracked).not.toContain('listingDate');
@@ -129,7 +129,7 @@ describe('#1229 at the orchestrator door: date rules on the merged record', () =
   it('an ADMIN write is never dropped by the merged date rule (W-14 exemption)', async () => {
     const { orchestrator, ipoRepository } = harness();
     await orchestrator.consolidatedUpsertIPO(listingOnly('2026-09-03'), 'ADMIN' as any, 100, glassWallStored(), ['listingDate']);
-    const payload = ipoRepository.update.mock.calls[0][1] as Record<string, unknown>;
+    const payload = ipoRepository.updateReportingHolds.mock.calls[0][1] as Record<string, unknown>;
     expect(payload.listingDate).toBe('2026-09-03');
   });
 });
