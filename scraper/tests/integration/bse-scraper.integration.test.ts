@@ -291,10 +291,10 @@ describe('BSE Scraper Integration Tests', () => {
         })
       );
 
-      // Verify the non-destructive fallback did not null the field (it has
-      // no priority concept, so the incoming BSE value passes through)
+      // OD-263: the exchange "issue size" is shares offered x floor price, not the
+      // issue size, so this door never writes it and the stored value stays.
       const updateCall = mockIPORepository.update.mock.calls[0][1];
-      expect(updateCall.issueSize).toBe('600');
+      expect(updateCall.issueSize).toBeUndefined();
     });
 
     it('should update listingExchanges to include both NSE and BSE', async () => {

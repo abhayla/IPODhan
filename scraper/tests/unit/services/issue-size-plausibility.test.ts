@@ -171,7 +171,7 @@ describe('DataConsolidationService.consolidateIPOData — implausible issueSize 
       ipoId: 'new',
       tableName: 'ipos',
       incomingData: { issueSize: 1750617000, segment: 'MAINBOARD', priceRangeMax: 99, noOfSharesOffered: 17683000 },
-      source: 'NSE',
+      source: 'CHITTORGARH',
       existingData: {},
     });
 

@@ -99,17 +99,39 @@ describe("Abhay's source order (D26-D30, D63)", () => {
 
   describe('hold: an exchange value that disagrees with the offer document (separately switchable)', () => {
     const ctx = ctxOf('MAINBOARD', 'BSE');
-    it.each(['priceRangeMin', 'priceRangeMax', 'lotSize', 'faceValue'])('%s is held against an advert or RHP value', (field) => {
-      expect(decide(ctx, field, 'advert', 'BSE', true)?.winner).toBe('HELD');
+    it.each(['priceRangeMin', 'priceRangeMax', 'lotSize', 'faceValue'])('%s is held against an RHP value', (field) => {
+      expect(decide(ctx, field, 'RHP', 'BSE', true)?.winner).toBe('HELD');
       expect(decide(ctx, field, 'RHP', 'NSE', true)?.winner).toBe('HELD');
+    });
+    // W1: whichever arrives first, the filed document's figure is the one shown while the two disagree.
+    it.each(['priceRangeMin', 'lotSize', 'faceValue'])('%s: a filed document that arrives after the exchange takes the field back', (field) => {
+      expect(decide(ctx, field, 'BSE', 'RHP', true)?.winner).toBe('INCOMING');
+      expect(decideByOrder({ snapshot: SEED_RANK_RULES, ctx, field, existing: { source: 'NSE' }, incoming: { source: 'DRHP', docType: 'CORRIGENDUM' }, holdExchangeAgainstDocument: true })?.winner).toBe('INCOMING');
+      expect(decide(ctx, field, 'BSE', 'RHP', false)?.winner).toBe('EXISTING');
+    });
+    // Measured 23 Dec 2026: every exchange-against-advert disagreement was the advert misread (Paptech face 1,
+    // Travelstack band 66 for 166), so the advert holds nothing in either order.
+    it.each(['priceRangeMin', 'faceValue'])('%s: the price band advert holds nothing', (field) => {
+      expect(decide(ctx, field, 'advert', 'BSE', true)?.winner).toBe('INCOMING');
+      expect(decide(ctx, field, 'BSE', 'advert', true)?.winner).toBe('EXISTING');
+    });
+    // W5: a stored document whose type was never recorded is not demoted below a website, and it holds.
+    it('treats a document of unknown type as the offer document', () => {
+      const unknown = { source: 'DRHP', docType: null };
+      const run = (incoming: string) =>
+        decideByOrder({ snapshot: SEED_RANK_RULES, ctx, field: 'priceRangeMin', existing: unknown, incoming: { source: incoming }, holdExchangeAgainstDocument: true });
+      expect(run('BSE')?.winner).toBe('HELD');
+      expect(run('CHITTORGARH')?.winner).toBe('EXISTING');
+      expect(sourceTypeForWrite('DRHP', null)).toBe('RHP');
     });
     it('is off when the hold switch is off', () => {
       expect(decide(ctx, 'priceRangeMin', 'RHP', 'BSE', false)?.winner).toBe('INCOMING');
     });
     it('does not hold dates, a Chittorgarh value or a DRHP value', () => {
-      expect(decide(ctx, 'openDate', 'advert', 'BSE', true)?.winner).toBe('INCOMING');
+      expect(decide(ctx, 'openDate', 'RHP', 'BSE', true)?.winner).toBe('INCOMING');
       expect(decide(ctx, 'lotSize', 'Chittorgarh', 'BSE', true)?.winner).toBe('INCOMING');
       expect(decide(ctx, 'registrar', 'RHP', 'BSE', true)?.winner).toBe('INCOMING');
+      expect(decide(ctx, 'lotSize', 'DRHP', 'BSE', true)?.winner).toBe('INCOMING');
     });
     it("never compares a band with the prospectus, whose price is the final price", () => {
       const run = decideByOrder({ snapshot: SEED_RANK_RULES, ctx, field: 'priceRangeMin', existing: { source: 'DRHP', docType: 'PROSPECTUS' }, incoming: { source: 'BSE' }, holdExchangeAgainstDocument: true });
@@ -120,7 +142,7 @@ describe("Abhay's source order (D26-D30, D63)", () => {
   it('maps a write to its source type by document type', () => {
     expect(sourceTypeForWrite('DRHP', 'PRICE_BAND_AD')).toBe('ADVERT');
     expect(sourceTypeForWrite('DRHP', 'CORRIGENDUM')).toBe('CORRIGENDUM');
-    expect(sourceTypeForWrite('DRHP', null)).toBe('DRHP');
+    expect(sourceTypeForWrite('DRHP', 'DRHP')).toBe('DRHP');
     expect(sourceTypeForWrite('API_FALLBACK', null)).toBeNull();
   });
 });

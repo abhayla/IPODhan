@@ -296,6 +296,16 @@ describe('OD-261: an own pair that contradicts the issue size never stays', () =
     expect(refresh).not.toHaveBeenCalled();
     expect(s.blankedContradictingIds).toEqual(['anj']);
   });
+  // W7 follow-on: an exchange-stored size is shares offered x floor price, so it is only ever too small. A pair
+  // above it proves nothing and stays; a pair below it still contradicts it.
+  it.each(['NSE', 'BSE'])('does not blank a pair for being larger than a %s-stored size', async (source) => {
+    const { blankOwnPair } = await run({ issueSize: '7700000000', issueSizeSource: source, issueSizeWitnesses: [] });
+    expect(blankOwnPair).not.toHaveBeenCalled();
+  });
+  it('still blanks a pair smaller than the exchange figure', async () => {
+    const { blankOwnPair } = await run({ issueSize: '20000000000', issueSizeSource: 'BSE', issueSizeWitnesses: [] });
+    expect(blankOwnPair).toHaveBeenCalled();
+  });
   it('replaces it instead of blanking once the new pair is verified', async () => {
     const { blankOwnPair, refresh } = await run({ openCriticalIssueSizeConflict: false });
     expect(refresh).toHaveBeenCalledWith('anj', { fresh: '9250000000', ofs: '3000000000' }, { freshIssue: '9250000000', ofsIssue: '1750000000' });

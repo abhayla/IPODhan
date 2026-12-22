@@ -32,7 +32,8 @@ const data: ScrapedIPO = {
   openDate: '2026-11-10',
   closeDate: '2026-11-13',
 };
-const SET_COLUMNS = ['companyName', 'segment', 'offeringType', 'status', 'issueSize', 'lotSize', 'priceRangeMin', 'priceRangeMax'];
+// issueSize is absent: OD-263 never stores an exchange's "issue size", so an NSE create does not set it.
+const SET_COLUMNS = ['companyName', 'segment', 'offeringType', 'status', 'lotSize', 'priceRangeMin', 'priceRangeMax'];
 
 let pool: typeof sharedPool | null = null;
 let redis: Redis | null = null;
@@ -133,5 +134,7 @@ describe.skipIf(!DATABASE_URL)('#1196: the create door writes the row and its pr
       expect(byField.get(col), `provenance for ${col}`).toEqual(['NSE']);
     }
     expect(byField.has('slug'), 'bookkeeping slug is not sourced').toBe(false);
+    const stored = await pool!.query('SELECT issue_size FROM ipos WHERE id = $1', [result.ipoId]);
+    expect(stored.rows[0].issue_size, 'OD-263: exchange issue size is not stored').toBeNull();
   }, 20000);
 });

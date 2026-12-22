@@ -230,7 +230,7 @@ describe('DataConsolidationService', () => {
           ipoId: 'test-ipo',
           tableName: 'ipos',
           fieldName: 'issue_size',
-          source: 'NSE',
+          source: 'CHITTORGARH',
           value: '1000000000', // 100 crore
           confidence: 95,
           dataLineage: null,
@@ -265,7 +265,7 @@ describe('DataConsolidationService', () => {
           ipoId: 'test-ipo',
           tableName: 'ipos',
           fieldName: 'issue_size',
-          source: 'NSE',
+          source: 'CHITTORGARH',
           value: '1000000000',
           confidence: 95,
           dataLineage: null,
@@ -878,7 +878,7 @@ describe('DataConsolidationService', () => {
           incomingData: {
             issue_size: 500000000000, // 50,000 crores
           },
-          source: 'NSE',
+          source: 'CHITTORGARH',
           confidence: 95,
         });
 
@@ -905,7 +905,7 @@ describe('DataConsolidationService', () => {
             ipoId: 'test-ipo',
             tableName: 'ipos',
             fieldName: 'issue_size',
-            source: 'NSE',
+            source: 'CHITTORGARH',
             value: '1000000000', // 100 crore
             confidence: 95,
             dataLineage: null,
