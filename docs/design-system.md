@@ -26,3 +26,6 @@ Tailwind 4 has no `tailwind.config`; the theme is the CSS file above.
 2. Mobile first: 360 / 768 / 1280, tap targets at least 44px (`.ds-btn` 48px, `.ds-btn-alt` and `.ds-pill-nav a` 44px), no horizontal page scroll.
 3. Charts that need literal colours are listed in the baseline and may not grow. Remove an entry when you migrate the file.
 4. Mockup review aids (block numbers, "Always shown" pills, stage switchers) are never shipped.
+
+## Size check against the mockup
+`web/tests/e2e/ipo-page-mockup-sizes.spec.ts` reads the mockup's tokens (card title 13px/600, card padding 14/16, radius 12, stepper 13px, table head 11px/600, cell 13px) and asserts them on a live IPO page at 360, 768 and 1280. Run it against staging after a train: `PROD_BASE_URL=https://staging.ipodhan.com IPO_SLUG=<slug> npx playwright test ipo-page-mockup-sizes --project=chromium`. A new section uses `.ds-card`, `.ds-card-title`, `.ds-table` or `.ds-steps` and passes without further work.

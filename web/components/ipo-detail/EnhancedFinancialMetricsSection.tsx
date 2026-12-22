@@ -113,17 +113,17 @@ function FinancialRow({ label, fy2022, fy2023, fy2024 }: FinancialRowProps) {
 
   return (
     <tr className="border-b last:border-0">
-      <td className="py-3 px-4 font-medium">{label}</td>
-      <td className="py-3 px-4 text-right">{formatCurrency(fy2022)}</td>
-      <td className="py-3 px-4 text-right">{formatCurrency(fy2023)}</td>
-      <td className="py-3 px-4 text-right flex items-center justify-end gap-2">
+      <td className="px-1.5 py-[7px] font-medium">{label}</td>
+      <td className="px-1.5 py-[7px] text-right">{formatCurrency(fy2022)}</td>
+      <td className="px-1.5 py-[7px] text-right">{formatCurrency(fy2023)}</td>
+      <td className="px-1.5 py-[7px] text-right flex items-center justify-end gap-2">
         <GrowthIndicator growth={growth2023} />
         <span className={growth2023 !== null && growth2023 > 0 ? 'text-green-600' : growth2023 !== null && growth2023 < 0 ? 'text-red-600' : ''}>
           {formatPercentage(growth2023)}
         </span>
       </td>
-      <td className="py-3 px-4 text-right">{formatCurrency(fy2024)}</td>
-      <td className="py-3 px-4 text-right flex items-center justify-end gap-2">
+      <td className="px-1.5 py-[7px] text-right">{formatCurrency(fy2024)}</td>
+      <td className="px-1.5 py-[7px] text-right flex items-center justify-end gap-2">
         <GrowthIndicator growth={growth2024} />
         <span className={growth2024 !== null && growth2024 > 0 ? 'text-green-600' : growth2024 !== null && growth2024 < 0 ? 'text-red-600' : ''}>
           {formatPercentage(growth2024)}
@@ -178,15 +178,15 @@ export function EnhancedFinancialMetricsSection({ financialData }: EnhancedFinan
           {/* Multi-Year Comparison Table */}
           {hasMultiYearData && (
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="py-3 px-4 text-left font-semibold">Metric</th>
-                    <th className="py-3 px-4 text-right font-semibold">FY2022</th>
-                    <th className="py-3 px-4 text-right font-semibold">FY2023</th>
-                    <th className="py-3 px-4 text-right font-semibold">YoY Growth</th>
-                    <th className="py-3 px-4 text-right font-semibold">FY2024</th>
-                    <th className="py-3 px-4 text-right font-semibold">YoY Growth</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Metric</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">FY2022</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">FY2023</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">YoY Growth</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">FY2024</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">YoY Growth</th>
                   </tr>
                 </thead>
                 <tbody>
