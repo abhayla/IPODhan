@@ -24,7 +24,7 @@ import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
 import { blankUnverifiedPair } from '../src/services/filing-persist-deps.js';
-import { issueSizeReadingsSql } from '../src/services/issue-size-exchange-reading.js';
+import { sharesOfferedReadingsSql } from '../src/services/exchange-shares-offered-reading.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
@@ -51,7 +51,7 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
            i.issue_size::text AS "issueSize", ${scraperWriteBlockSqlColumns()},
            (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
               AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeSource",
-           ${issueSizeReadingsSql()} AS "issueSizeWitnesses",
+           ${sharesOfferedReadingsSql()} AS "issueSizeWitnesses",
            EXISTS (SELECT 1 FROM data_conflicts c WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize'
               AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical"
       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id

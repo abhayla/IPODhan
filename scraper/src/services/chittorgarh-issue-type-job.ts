@@ -15,7 +15,7 @@
  */
 
 import type { OwnPairToBlank, OwnPairBlanker } from './fresh-ofs-issue-size-guard.js';
-import { issueSizeReadingsSql } from './issue-size-exchange-reading.js';
+import { sharesOfferedReadingsSql } from './exchange-shares-offered-reading.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -256,7 +256,7 @@ export function makeIssueTypeJobDeps(
                    i.issue_size::text as "issueSize",
                    (select f.source::text from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeSource",
-                   ${issueSizeReadingsSql()} as "issueSizeWitnesses",
+                   ${sharesOfferedReadingsSql()} as "issueSizeWitnesses",
                    exists (select 1 from ${schema.dataConflicts} c
                      where c.ipo_id = i.id and c.table_name = 'ipos' and c.field_name = 'issueSize'
                        and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict"

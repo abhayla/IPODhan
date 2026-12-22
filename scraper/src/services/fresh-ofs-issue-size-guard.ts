@@ -89,7 +89,9 @@ export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdi
   if (readings.length === 0) return 'ISSUE_SIZE_NOT_VERIFIED';
   if (i.openCriticalIssueSizeConflict) return 'ISSUE_SIZE_CONFLICT';
   if (num(i.fresh) === null || num(i.ofs) === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
-  return readings.some(inBand) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+  // OD-261: a reading (the exchange's shares offered x lower band, possibly net of anchor) can only be too small, so it
+  // never verifies alone: the split must also fit the issue size the page shows.
+  return readings.some(inBand) && inBand(size) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
 }
 
 /** The fill's own stored pair, to be blanked with its provenance (OD-237 repair; OD-261 live fill). */

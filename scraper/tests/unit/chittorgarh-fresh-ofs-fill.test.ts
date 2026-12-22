@@ -306,3 +306,17 @@ describe('OD-261: an own pair that contradicts the issue size never stays', () =
     expect(blankOwnPair).not.toHaveBeenCalled();
   });
 });
+
+// OD-261: the exchange figure is shares offered x the LOWER band, sometimes without the anchor portion (Sagar Defence
+// page Rs 3,409 cr, BSE Rs 1,901 cr). It can only be too SMALL. So a split must also fit the issue size on the page:
+// a split that agrees only with the small figure is not verified.
+describe('OD-261: a reading alone never verifies a split that does not fit the page issue size', () => {
+  const sagar = { issueSize: '34092900000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false,
+    issueSizeWitnesses: [{ source: 'BSE', value: '19014675189' }] };
+  it('a split equal to the net-of-anchor figure is refused', () => {
+    expect(decideSplitAgainstIssueSize({ ...sagar, fresh: '6700000000', ofs: '12314675189' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('the correct split against the net-of-anchor figure stays blank (1.79)', () => {
+    expect(decideSplitAgainstIssueSize({ ...sagar, fresh: '11997900000', ofs: '22095000000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+});
