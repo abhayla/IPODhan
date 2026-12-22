@@ -27,6 +27,9 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'orchestrator-create': 'main-merge',
   'orchestrator-update': 'main-merge',
   'filing-persister.persistFilingExtraction': 'documents',
+  // A document claim that travels a merge code path is judged with the documents group, not the main merge.
+  'data-persister.upsertIPO:document': 'documents',
+  'ipo-repository.update:merge-document': 'documents',
   'backfill-lot-size-from-chittorgarh': 'fill-jobs',
   'lone-leg-repair.clear': 'fill-jobs',
   'ipo-repository.update:merge': 'main-merge',
@@ -37,17 +40,26 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
 /**
  * Doors that exist in code but are not in a group yet. They stay shadow whatever the flags say.
  * `ipo-repository.update` is the default door of a caller that names none of the three below
- * (repair `apply*` tools, rating, document hints); the ratchet test fails if a new door appears in neither list.
+ * (repair `apply*` tools, rating, document hints); `ipo-repository.create` is a count-only door for new rows.
+ * The ratchet test fails if a new door appears in neither list.
  */
-export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update'];
+export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update', 'ipo-repository.create'];
 
 /**
  * The door a caller of `ipo-repository.update` / `updateReportingHolds` names so its write maps to a
- * group: `:merge` = consolidation and opening-day merges, `:status` = status and date passes,
- * `:admin` = a write made on an admin's behalf. Omitted = the ungrouped `ipo-repository.update`.
+ * group: `:merge` = a web/API consolidation write, `:merge-document` = the same write carrying a
+ * document claim, `:status` = status and date passes, `:admin` = a write made on an admin's behalf. Omitted = the ungrouped `ipo-repository.update`.
  */
 export interface RepositoryDoorOption {
-  door?: 'ipo-repository.update:merge' | 'ipo-repository.update:status' | 'ipo-repository.update:admin';
+  door?: 'ipo-repository.update:merge' | 'ipo-repository.update:merge-document' | 'ipo-repository.update:status' | 'ipo-repository.update:admin';
+}
+
+/**
+ * True for a claim read from an offer document. Every filing type is written with source `DRHP`
+ * (`scraperSourceForDocType`), so such a write needs a quote and page and belongs to the documents group.
+ */
+export function isDocumentClaim(source: string | null | undefined): boolean {
+  return source === 'DRHP';
 }
 
 export function doorGroupFor(door: string): DoorGroup | null {

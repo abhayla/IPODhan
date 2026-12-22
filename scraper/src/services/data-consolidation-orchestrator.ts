@@ -24,6 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
+import { isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
@@ -496,6 +497,8 @@ export class DataConsolidationOrchestrator {
         const provenanceFields = FEATURE_FLAGS.ENABLE_SOURCE_TRACKING
           ? createProvenanceFields(consolidatedIPOData as Record<string, unknown>, source)
           : [];
+        // D50: a new row is not gated yet; count what the gate would say so the gap is measured. Never blocks.
+        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown> });
         let newIPO: { id: string };
         try {
           newIPO = await this.ipoRepository.create({
@@ -528,6 +531,7 @@ export class DataConsolidationOrchestrator {
           '[DataConsolidation] Created new IPO with consolidated data'
         );
       } else {
+        const isDocument = isDocumentClaim(source);
         // Update existing IPO. §9.2 item 19: the protection re-check runs INSIDE the write
         // transaction (IPORepository.updateHonouringProtection), so an admin save that lands after
         // the orchestrator's filterProtectedFields read is never overwritten by this cycle.
@@ -537,7 +541,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused, door: 'ipo-repository.update:merge' }
+          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge' }
         );
 
         ipoId = existingIPO.id;

@@ -21,6 +21,10 @@ on:
         description: 'Database name the tool must see (staging: ipodhan_staging, prod: ipodhan)'
         type: string
         default: ipodhan_staging
+      closed_since:
+        description: 'Only IPOs that closed on or after this date (YYYY-MM-DD)'
+        type: string
+        required: true
       limit:
         description: 'Maximum IPOs to read (blank = all old locked IPOs)'
         type: string
@@ -58,6 +62,7 @@ jobs:
           APPLY: ${{ inputs.apply }}
           EXPECT_DB: ${{ inputs.expect_db }}
           LIMIT: ${{ inputs.limit }}
+          CLOSED_SINCE: ${{ inputs.closed_since }}
           ROOT: /var/www/ipodhan
           OUT_DIR: ${{ runner.temp }}/legacy-rows
         run: |
@@ -67,6 +72,8 @@ jobs:
           RELEASE="$(readlink -f "$LINK")"
           TOOL="$RELEASE/scraper/scripts/backfill-legacy-rows-chittorgarh.ts"
           [ -f "$TOOL" ] || { echo "REFUSED: served release has no backfill-legacy-rows-chittorgarh.ts"; exit 1; }
+          # An older tool ignores the unknown flag and would read and fill EVERY old IPO: refuse it, dry run or apply.
+          grep -q "closed-since" "$TOOL" || { echo "REFUSED: the served release carries a tool without the close-date window (deploy a release that has it)"; exit 1; }
           if [ "$APPLY" = "true" ]; then
             grep -q "legacyFillStatement" "$TOOL" || { echo "REFUSED: the served release carries a tool without the D49 fill (deploy a release that has it)"; exit 1; }
           fi
@@ -80,7 +87,7 @@ jobs:
             . "$ENV_FILE" || exit 1
             set +a
             [ -n "${DATABASE_URL:-}" ] || { echo "REFUSED: DATABASE_URL not set in $ENV_FILE"; exit 1; }
-            ARGS=(--expect-db "$EXPECT_DB" --out "$OUT_DIR/legacy-rows-report.json")
+            ARGS=(--expect-db "$EXPECT_DB" --closed-since "$CLOSED_SINCE" --out "$OUT_DIR/legacy-rows-report.json")
             [ -n "$LIMIT" ] && ARGS+=(--limit "$LIMIT")
             if [ "$APPLY" = "true" ]; then ARGS+=(--apply); [ "$SLOT" = "prod" ] && ARGS+=(--allow-prod); fi
             npx tsx scripts/backfill-legacy-rows-chittorgarh.ts "${ARGS[@]}" 2>&1 | tee "$OUT_DIR/run.log"
