@@ -516,6 +516,17 @@ export const subscriptions = pgTable(
     // W-03: BSE_ONLY | NSE_ONLY | CONSOLIDATED. Nullable — rows written before
     // this column existed have no scope label.
     scope: subscriptionScopeEnum('scope'),
+
+    // Write path (spec field 1): per-category bids and application counts of one reading.
+    qibSharesBid: bigint('qib_shares_bid', { mode: 'number' }),
+    niiSharesBid: bigint('nii_shares_bid', { mode: 'number' }),
+    bNiiSharesBid: bigint('b_nii_shares_bid', { mode: 'number' }),
+    sNiiSharesBid: bigint('s_nii_shares_bid', { mode: 'number' }),
+    retailSharesBid: bigint('retail_shares_bid', { mode: 'number' }),
+    employeeSharesBid: bigint('employee_shares_bid', { mode: 'number' }),
+    retailApplications: integer('retail_applications'),
+    bNiiApplications: integer('b_nii_applications'),
+    sNiiApplications: integer('s_nii_applications'),
   },
   (table) => ({
     ipoTimestampIdx: index('idx_subscriptions_ipo_timestamp').on(
@@ -1031,6 +1042,13 @@ export const listingPerformance = pgTable('listing_performance', {
   listingLowPrice: numeric('listing_low_price', { precision: 10, scale: 2 }),
   listingClosePrice: numeric('listing_close_price', { precision: 10, scale: 2 }),
   lastTradedPrice: numeric('last_traded_price', { precision: 10, scale: 2 }),
+  // Write path (spec field 26): exchange end-of-day price block of a listed IPO.
+  previousClosePrice: numeric('previous_close_price', { precision: 10, scale: 2 }),
+  dayLowPrice: numeric('day_low_price', { precision: 10, scale: 2 }),
+  dayHighPrice: numeric('day_high_price', { precision: 10, scale: 2 }),
+  dayVolume: bigint('day_volume', { mode: 'number' }),
+  sinceListingLowPrice: numeric('since_listing_low_price', { precision: 10, scale: 2 }),
+  sinceListingHighPrice: numeric('since_listing_high_price', { precision: 10, scale: 2 }),
   dataSource: dataSourceEnum('data_source').default('MANUAL'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1111,6 +1129,11 @@ export const peerCompanies = pgTable(
     nav: numeric('nav', { precision: 10, scale: 2 }), // net asset value
     pbvRatio: numeric('pbv_ratio', { precision: 10, scale: 2 }), // price-to-book value
     financialStatementType: financialStatementTypeEnum('financial_statement_type'),
+    // Write path (spec field 12): figures as printed at filing.
+    price: numeric('price', { precision: 12, scale: 2 }),
+    faceValue: numeric('face_value', { precision: 10, scale: 2 }),
+    asOfDate: date('as_of_date'),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
 
     // Metadata
     dataSource: varchar('data_source', { length: 100 }),
@@ -1471,6 +1494,15 @@ export const ipoDetails = pgTable(
     // since the DRHP. An EMPTY array means the ad states there were none, which
     // is an answer; null means the ad does not carry the statement.
     promoterGroupTransactionsSinceDrhp: jsonb('promoter_group_transactions_since_drhp'),
+
+    // Write path (spec fields 2, 9, 13, 15).
+    refundDateIsActual: boolean('refund_date_is_actual'),
+    creditDateIsActual: boolean('credit_date_is_actual'),
+    sharesPreIssue: bigint('shares_pre_issue', { mode: 'number' }),
+    sharesPostIssue: bigint('shares_post_issue', { mode: 'number' }),
+    marketMakerName: varchar('market_maker_name', { length: 255 }),
+    marketMakerShares: bigint('market_maker_shares', { mode: 'number' }),
+    competitiveStrengths: jsonb('competitive_strengths').$type<string[]>(),
 
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1892,6 +1924,93 @@ export const writePathRankRules = pgTable(
   },
   (table) => ({
     uniqueRuleSetGroup: unique('unique_write_path_rank_rule').on(table.ruleSet, table.fieldGroup),
+  })
+);
+
+// Write path new page fields (spec rows 3, 8, 11, 23; D57): one child table per repeating shape.
+// Every row carries the source row that won it. Nothing writes them until a reader goes through
+// the registry in write-path/new-field-registry.ts.
+export const ipoReservation = pgTable(
+  'ipo_reservation',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    category: varchar('category', { length: 40 }).notNull(),
+    shares: bigint('shares', { mode: 'number' }),
+    pctNetOffer: numeric('pct_net_offer', { precision: 6, scale: 2 }),
+    pctTotalIssue: numeric('pct_total_issue', { precision: 6, scale: 2 }),
+    maxAllottees: integer('max_allottees'),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueRow: unique('unique_ipo_reservation_category').on(table.ipoId, table.category),
+  })
+);
+
+export const ipoShareholding = pgTable(
+  'ipo_shareholding',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    holderClass: varchar('holder_class', { length: 100 }).notNull(),
+    sharesPre: bigint('shares_pre', { mode: 'number' }),
+    pctPre: numeric('pct_pre', { precision: 6, scale: 2 }),
+    sharesPost: bigint('shares_post', { mode: 'number' }),
+    pctPost: numeric('pct_post', { precision: 6, scale: 2 }),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueRow: unique('unique_ipo_shareholding_holder').on(table.ipoId, table.holderClass),
+  })
+);
+
+export const ipoKpis = pgTable(
+  'ipo_kpis',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 100 }).notNull(),
+    periodLabel: varchar('period_label', { length: 20 }).notNull(),
+    periodEnd: date('period_end'),
+    value: numeric('value', { precision: 18, scale: 4 }).notNull(),
+    unit: varchar('unit', { length: 20 }).notNull(),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueRow: unique('unique_ipo_kpis_name_period').on(table.ipoId, table.name, table.periodLabel),
+  })
+);
+
+export const ipoSellingShareholders = pgTable(
+  'ipo_selling_shareholders',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    name: varchar('name', { length: 255 }).notNull(),
+    normalizedName: varchar('normalized_name', { length: 255 }).notNull(),
+    holderType: varchar('holder_type', { length: 40 }),
+    sharesOffered: bigint('shares_offered', { mode: 'number' }),
+    amountInr: numeric('amount_inr', { precision: 18, scale: 2 }),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    uniqueRow: unique('unique_ipo_selling_shareholders_name').on(table.ipoId, table.normalizedName),
   })
 );
 
@@ -2539,6 +2658,15 @@ export const financialStatements = pgTable(
     opCashFlow: numeric('op_cash_flow', { precision: 18, scale: 2 }),
     dscr: numeric('dscr', { precision: 18, scale: 2 }),
     rentExpense: numeric('rent_expense', { precision: 18, scale: 2 }),
+    // Write path (spec fields 5 and 7): restated balance sheet lines and valuation inputs.
+    // periodEnd is set for a stub period (e.g. 31 Aug 2026).
+    periodEnd: date('period_end'),
+    totalAssets: numeric('total_assets', { precision: 18, scale: 2 }),
+    totalBorrowing: numeric('total_borrowing', { precision: 18, scale: 2 }),
+    reserves: numeric('reserves', { precision: 18, scale: 2 }),
+    nav: numeric('nav', { precision: 18, scale: 2 }),
+    ronw: numeric('ronw', { precision: 8, scale: 2 }),
+    sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
