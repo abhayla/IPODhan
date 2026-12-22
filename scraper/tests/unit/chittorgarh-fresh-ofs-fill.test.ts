@@ -273,3 +273,36 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(s.withheldByIssueSize).toEqual({ [verdict]: 1 });
   });
 });
+
+// OD-261, real capture: Anjali Labtech, production 22 Dec 2026 (stored pair and size: provenance-readings run
+// 51147151295; report-82 cells read the same day). 925 + 300 = 1,225 cr was on a page whose issue size is 1,100 cr.
+describe('OD-261: an own pair that contradicts the issue size never stays', () => {
+  const anjaliRow = { Company: '<a href="/ipo/anjali-labtech-ipo/2786/">Anjali Labtech IPO</a>', 'Issue Amount (Rs.cr.)': '1100.00',
+    'Fresh Capital (Rs.cr.)': '925.00', 'Offer for sale (Rs.cr.)': '175.00', '~Issue_Open_Date': '2026-12-18T00:00:00.000Z' };
+  const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
+  const anjali = (over: Record<string, unknown>) => ({ id: 'anj', slug: 'anjali-labtech', companyName: 'Anjali Labtech', openDate: '2026-12-18',
+    verifierUrl: 'https://www.chittorgarh.com/ipo/anjali-labtech-ipo/2786/', status: 'CLOSED', hasSplit: true, ownFill: true,
+    storedFresh: '9250000000', storedOfs: '3000000000', issueSize: '11000000000', issueSizeSource: 'CHITTORGARH',
+    issueSizeWitnesses: [{ source: 'NSE', value: '10999998976' }], openCriticalIssueSizeConflict: true, ...over });
+  const run = async (over: Record<string, unknown>) => {
+    const blankOwnPair = vi.fn(async () => 'BLANKED' as const);
+    const m = makeDeps({ fetchReport: async () => [anjaliRow, ...pad], loadCandidates: async () => [anjali(over) as never], blankOwnPair } as never);
+    const s = await runFreshOfsFillJob(m.deps);
+    return { ...m, s, blankOwnPair };
+  };
+  it('blanks it while the new pair cannot be verified (open CRITICAL conflict)', async () => {
+    const { s, blankOwnPair, refresh } = await run({});
+    expect(blankOwnPair).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'anj', fresh: '9250000000', ofs: '3000000000' }));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(s.blankedContradictingIds).toEqual(['anj']);
+  });
+  it('replaces it instead of blanking once the new pair is verified', async () => {
+    const { blankOwnPair, refresh } = await run({ openCriticalIssueSizeConflict: false });
+    expect(refresh).toHaveBeenCalledWith('anj', { fresh: '9250000000', ofs: '3000000000' }, { freshIssue: '9250000000', ofsIssue: '1750000000' });
+    expect(blankOwnPair).not.toHaveBeenCalled();
+  });
+  it('leaves a pair that reconciles with the issue size alone', async () => {
+    const { blankOwnPair } = await run({ storedOfs: '1750000000' });
+    expect(blankOwnPair).not.toHaveBeenCalled();
+  });
+});
