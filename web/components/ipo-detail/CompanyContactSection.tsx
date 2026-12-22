@@ -13,7 +13,8 @@
 
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Building, Phone, Mail, MapPin, User } from 'lucide-react';
+import { Building, Phone, Mail, MapPin, User, Globe } from 'lucide-react';
+import { publicCompanyWebsite } from '@/lib/registrars/sebi-registrar-contacts';
 
 interface CompanyContactData {
   companyAddress: string | null;
@@ -27,6 +28,8 @@ interface CompanyContactData {
   complianceOfficerEmail: string | null;
   /** Corporate Identity Number from the company's filings (`ipos.cin`). */
   cin?: string | null;
+  /** The company's own site (`ipos.company_website`). */
+  website?: string | null;
 }
 
 interface CompanyContactSectionProps {
@@ -53,8 +56,11 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
     return null;
   }
 
+  const website = publicCompanyWebsite(contactData.website);
+
   // Check if we have any contact information to display
   const hasContactInfo =
+    website !== null ||
     Boolean(contactData.cin) ||
     contactData.companyAddress !== null ||
     contactData.companyPhone !== null ||
@@ -113,6 +119,23 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">Address</p>
                       <p className="font-medium">{fullAddress}</p>
+                    </div>
+                  </div>
+                )}
+
+                {website && (
+                  <div className="flex items-start gap-3">
+                    <Globe className="h-5 w-5 text-muted-foreground mt-0.5 flex-shrink-0" />
+                    <div>
+                      <p className="text-sm text-muted-foreground mb-1">Website</p>
+                      <a
+                        href={website.href}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="inline-flex min-h-11 items-center font-medium text-primary hover:underline break-all md:min-h-0"
+                      >
+                        {website.label}
+                      </a>
                     </div>
                   </div>
                 )}
