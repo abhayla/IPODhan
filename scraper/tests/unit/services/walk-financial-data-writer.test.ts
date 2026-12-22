@@ -115,6 +115,8 @@ function make() {
   return { orchestrator, fieldSources, conflicts, repo, provenance, write };
 }
 
+// D52: CHITTORGARH is refused for these document-only fields (document-only-fields-d52.test.ts),
+// so the writer mechanics below are driven with a non-document source.
 describe('F-233: walk writes financial_data (one row per IPO) through the consolidated child writer', () => {
   const saved = {
     child: FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION,
@@ -138,30 +140,30 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
     (FEATURE_FLAGS as any).ENABLE_CONFLICT_DETECTION = saved.conflicts;
   });
 
-  it('written: a CHITTORGARH answer for an EMPTY field (no row yet) creates the row by ipo_id and files its provenance', async () => {
+  it('written: an exchange answer for an EMPTY field (no row yet) creates the row by ipo_id and files its provenance', async () => {
     const { repo, provenance, write } = make();
-    const r = await write('marketCap', 4507.61, 'CHITTORGARH');
+    const r = await write('marketCap', 4507.61, 'NSE');
     expect(r.rows[0].skipped).toBe(false);
     expect(r.rows[0].rowWrite).toMatchObject({ written: true, mode: 'INSERT' });
     // Units: the writer stores exactly what the fetcher supplied (crore) -- no conversion here.
     expect(repo.rows).toEqual([{ ipoId: IPO_ID, marketCap: 4507.61 }]);
-    expect(provenance('marketCap')).toMatchObject({ source: 'CHITTORGARH', rowKey: '' });
+    expect(provenance('marketCap')).toMatchObject({ source: 'NSE', rowKey: '' });
   });
 
   it('written: an existing row with the field empty is UPDATED, other columns untouched', async () => {
     const { repo, provenance, write } = make();
     repo.rows.push({ ipoId: IPO_ID, netWorth: '700.00', roe: null });
-    const r = await write('roe', 27.24, 'CHITTORGARH');
+    const r = await write('roe', 27.24, 'NSE');
     expect(r.rows[0].rowWrite).toMatchObject({ written: true, mode: 'UPDATE' });
     expect(repo.rows).toEqual([{ ipoId: IPO_ID, netWorth: '700.00', roe: 27.24 }]);
-    expect(provenance('roe').source).toBe('CHITTORGARH');
+    expect(provenance('roe').source).toBe('NSE');
   });
 
-  it('witness only: a DOC (DRHP) value already stored is NOT replaced by a different CHITTORGARH value', async () => {
+  it('witness only: a DOC (DRHP) value already stored is NOT replaced by a different lower-ranked value', async () => {
     const { repo, provenance, write } = make();
     await write('netWorth', '768.20', 'DRHP');
     expect(provenance('netWorth').source).toBe('DRHP');
-    const r = await write('netWorth', '999.99', 'CHITTORGARH');
+    const r = await write('netWorth', '999.99', 'NSE');
     expect(repo.rows[0].netWorth).toBe('768.20');
     expect(provenance('netWorth').source).toBe('DRHP');
     const fr = r.rows[0].fieldResults?.find((f) => f.fieldName === 'netWorth');
@@ -171,7 +173,7 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
   it('witness only: a value stored with NO provenance row is never silently treated as empty (the stored value travels to the consolidator)', async () => {
     const { repo, write } = make();
     repo.rows.push({ ipoId: IPO_ID, totalAssets: '10254.50' });
-    const r = await write('totalAssets', '10254.50', 'CHITTORGARH');
+    const r = await write('totalAssets', '10254.50', 'NSE');
     const fr = r.rows[0].fieldResults?.find((f) => f.fieldName === 'totalAssets');
     // Identical value: confirmed, not a new value (OD-73 identical-value rule).
     expect(fr?.conflictReason).toBe('CONFIRMED_UNTRACKED');
@@ -181,7 +183,7 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
   it('witness only: a DIFFERENT value from a non-rank-1 source never replaces a stored value with no provenance row (owner unknown), and is listed for the admin (OD-168)', async () => {
     const { orchestrator, repo, fieldSources, conflicts } = make();
     repo.rows.push({ ipoId: IPO_ID, netWorth: '768.20' });
-    const r = await orchestrator.consolidatedUpsertChildRows(IPO_ID, 'financial_data' as never, [{ rowKey: '', data: { netWorth: '999.99' } }], 'CHITTORGARH', undefined, undefined, {
+    const r = await orchestrator.consolidatedUpsertChildRows(IPO_ID, 'financial_data' as never, [{ rowKey: '', data: { netWorth: '999.99' } }], 'NSE', undefined, undefined, {
       writeRow: true,
       keepUntrackedStoredValue: true,
     });
@@ -190,14 +192,14 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
     expect(repo.rows[0].netWorth).toBe('768.20');
     expect([...fieldSources.rows.values()].filter((x) => x.fieldName === 'netWorth')).toEqual([]);
     expect(conflicts.logged).toMatchObject([
-      { tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value1: '768.20', value2: '999.99', source2: 'CHITTORGARH', resolutionReason: 'UNTRACKED_STORED_VALUE_DIFFERS' },
+      { tableName: 'financial_data', rowKey: '', fieldName: 'netWorth', value1: '768.20', value2: '999.99', source2: 'NSE', resolutionReason: 'UNTRACKED_STORED_VALUE_DIFFERS' },
     ]);
   });
 
   it('credited equal: the same value from the source that already holds it is not re-written as a change', async () => {
     const { repo, write } = make();
-    await write('ebitdaFy2024', '201.73', 'CHITTORGARH');
-    const r = await write('ebitdaFy2024', '201.73', 'CHITTORGARH');
+    await write('ebitdaFy2024', '201.73', 'NSE');
+    const r = await write('ebitdaFy2024', '201.73', 'NSE');
     expect(r.rows[0].fieldsUpdated).toBe(0);
     expect(repo.rows[0].ebitdaFy2024).toBe('201.73');
   });
@@ -205,7 +207,7 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
   it('refused: an ADMIN-held field is refused before any provenance is filed', async () => {
     const { repo, fieldSources, write } = make();
     repo.held.add('marketCap');
-    const r = await write('marketCap', 4507.61, 'CHITTORGARH');
+    const r = await write('marketCap', 4507.61, 'NSE');
     expect(r.rows[0]).toMatchObject({ skipped: true, skipReason: 'CHILD_FIELD_HELD' });
     expect(fieldSources.rows.size).toBe(0);
     expect(repo.rows).toEqual([]);
@@ -214,14 +216,14 @@ describe('F-233: walk writes financial_data (one row per IPO) through the consol
   it('refused (fail closed): two financial_data rows for one IPO -> CHILD_ROW_AMBIGUOUS, nothing filed', async () => {
     const { repo, fieldSources, write } = make();
     repo.rows.push({ ipoId: IPO_ID }, { ipoId: IPO_ID });
-    const r = await write('roe', 27.24, 'CHITTORGARH');
+    const r = await write('roe', 27.24, 'NSE');
     expect(r.rows[0]).toMatchObject({ skipped: true, skipReason: 'CHILD_ROW_AMBIGUOUS' });
     expect(fieldSources.rows.size).toBe(0);
   });
 
   it('refused: a non-empty row key on financial_data is malformed (the table has no second key column)', async () => {
     const { orchestrator, fieldSources } = make();
-    const r = await orchestrator.consolidatedUpsertChildRows(IPO_ID, 'financial_data' as never, [{ rowKey: '2024', data: { roe: 1 } }], 'CHITTORGARH', undefined, undefined, {
+    const r = await orchestrator.consolidatedUpsertChildRows(IPO_ID, 'financial_data' as never, [{ rowKey: '2024', data: { roe: 1 } }], 'NSE', undefined, undefined, {
       writeRow: true,
     });
     expect(r.rows[0]).toMatchObject({ skipped: true, skipReason: 'MALFORMED_ROW_KEY' });
