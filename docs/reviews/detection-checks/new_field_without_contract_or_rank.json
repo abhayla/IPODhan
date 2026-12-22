@@ -1,0 +1,11 @@
+{
+  "id": "new_field_without_contract_or_rank",
+  "findingClass": "A new IPO page field, or a column added for one, that has no contract schema, write check or rank row, so a value could be stored without the write-path checks.",
+  "round7Findings": [],
+  "failThreshold": "Any registry entry without existing storage columns, a contract, a write check or a rank source in a rule set; any column of the new-field migration that no entry owns.",
+  "severity": "P2",
+  "unverifiableWhen": "A column is added by a later migration and never registered: the test reads only the new-field migration, so a later field must be added to the registry in the same PR.",
+  "note": "CI test, not a row in scripts/audit-detection-floor.mjs: packages/shared/src/write-path/new-field-registry.test.ts, run by the shared-package step of pr-gate.yml. There is no nightly list because the registry is code and cannot change between deploys.",
+  "owner": "write path (row E-W-new-fields-spec)",
+  "section": "notCoveredByThisManifest"
+}
