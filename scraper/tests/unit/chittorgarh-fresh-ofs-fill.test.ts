@@ -68,6 +68,7 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
     loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
+    blankOwnPair: async () => 'BLANKED',
     fillFreshOfsIfNull: fill,
     refreshFreshOfsFromOwnReport: refresh,
     recordOwnSplitChange: record,
@@ -270,5 +271,73 @@ describe('OD-237: the split is checked against the stored issue size (Kanohar, p
     expect(fill).not.toHaveBeenCalled();
     expect(track).not.toHaveBeenCalled();
     expect(s.withheldByIssueSize).toEqual({ [verdict]: 1 });
+  });
+});
+
+// OD-261, real capture: Anjali Labtech, production 22 Dec 2026 (stored pair and size: provenance-readings run
+// 51147151295; report-82 cells read the same day). 925 + 300 = 1,225 cr was on a page whose issue size is 1,100 cr.
+describe('OD-261: an own pair that contradicts the issue size never stays', () => {
+  const anjaliRow = { Company: '<a href="/ipo/anjali-labtech-ipo/2786/">Anjali Labtech IPO</a>', 'Issue Amount (Rs.cr.)': '1100.00',
+    'Fresh Capital (Rs.cr.)': '925.00', 'Offer for sale (Rs.cr.)': '175.00', '~Issue_Open_Date': '2026-12-18T00:00:00.000Z' };
+  const pad = Array.from({ length: 60 }, (_, i) => ({ Company: `Pad ${i} IPO`, 'Issue Amount (Rs.cr.)': '1' }));
+  const anjali = (over: Record<string, unknown>) => ({ id: 'anj', slug: 'anjali-labtech', companyName: 'Anjali Labtech', openDate: '2026-12-18',
+    verifierUrl: 'https://www.chittorgarh.com/ipo/anjali-labtech-ipo/2786/', status: 'CLOSED', hasSplit: true, ownFill: true,
+    storedFresh: '9250000000', storedOfs: '3000000000', issueSize: '11000000000', issueSizeSource: 'CHITTORGARH',
+    issueSizeWitnesses: [{ source: 'NSE', value: '10999998976' }], openCriticalIssueSizeConflict: true, ...over });
+  const run = async (over: Record<string, unknown>) => {
+    const blankOwnPair = vi.fn(async () => 'BLANKED' as const);
+    const m = makeDeps({ fetchReport: async () => [anjaliRow, ...pad], loadCandidates: async () => [anjali(over) as never], blankOwnPair } as never);
+    const s = await runFreshOfsFillJob(m.deps);
+    return { ...m, s, blankOwnPair };
+  };
+  it('blanks it while the new pair cannot be verified (open CRITICAL conflict)', async () => {
+    const { s, blankOwnPair, refresh } = await run({});
+    expect(blankOwnPair).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'anj', fresh: '9250000000', ofs: '3000000000' }));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(s.blankedContradictingIds).toEqual(['anj']);
+  });
+  it('replaces it instead of blanking once the new pair is verified', async () => {
+    const { blankOwnPair, refresh } = await run({ openCriticalIssueSizeConflict: false });
+    expect(refresh).toHaveBeenCalledWith('anj', { fresh: '9250000000', ofs: '3000000000' }, { freshIssue: '9250000000', ofsIssue: '1750000000' });
+    expect(blankOwnPair).not.toHaveBeenCalled();
+  });
+  it('leaves a pair that reconciles with the issue size alone', async () => {
+    const { blankOwnPair } = await run({ storedOfs: '1750000000' });
+    expect(blankOwnPair).not.toHaveBeenCalled();
+  });
+});
+
+// OD-261: the exchange figure is shares offered x the LOWER band, sometimes without the anchor portion (Sagar Defence
+// page Rs 3,409 cr, BSE Rs 1,901 cr). It can only be too SMALL. So a split must also fit the issue size on the page:
+// a split that agrees only with the small figure is not verified.
+describe('OD-261: a reading alone never verifies a split that does not fit the page issue size', () => {
+  const sagar = { issueSize: '34092900000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false,
+    issueSizeWitnesses: [{ source: 'BSE', value: '19014675189' }] };
+  it('a split equal to the net-of-anchor figure is refused', () => {
+    expect(decideSplitAgainstIssueSize({ ...sagar, fresh: '6700000000', ofs: '12314675189' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('the correct split against the net-of-anchor figure stays blank (1.79)', () => {
+    expect(decideSplitAgainstIssueSize({ ...sagar, fresh: '11997900000', ofs: '22095000000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+});
+
+// OD-261: the reading is shares offered x the LOWER band; a size stated at the CAP is compared at the cap, within 0.5%.
+// Real prod figures, 23 Dec 2026: Transline (band 252-265) and Krishna Buildspace (129-136).
+describe('OD-261: like for like at the cap price', () => {
+  const at = (value: string, floor: number, cap: number) => [{ source: 'BSE', value, floor, cap }];
+  const transline = { issueSize: '4290700000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false,
+    fresh: '0', ofs: '4290700000', issueSizeWitnesses: at('4080258000', 252, 265) };
+  const krishna = { ...transline, issueSize: '1346400000', fresh: '1224000000', ofs: '122400000', issueSizeWitnesses: at('1277100000', 129, 136) };
+  it('Transline and Krishna verify at the cap', () => {
+    expect(decideSplitAgainstIssueSize(transline)).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize(krishna)).toBe('WRITE');
+  });
+  it('refused: off at the cap by 1% and outside the band', () => {
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSize: '1359900000', ofs: '135900000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('refused: no price band, a split that does not fit the page size, or an open CRITICAL conflict', () => {
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSizeWitnesses: [{ source: 'BSE', value: '1277100000' }] })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSize: '1000000000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+    expect(decideSplitAgainstIssueSize({ ...krishna, openCriticalIssueSizeConflict: true })).toBe('ISSUE_SIZE_CONFLICT');
   });
 });
