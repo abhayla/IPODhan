@@ -14,7 +14,7 @@
  * field-protection filter.
  */
 
-import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
   filterProtectedFields,
@@ -31,6 +31,7 @@ import {
   DataConflictsRepository,
   getRedisClient,
 } from '@ipodhan/shared';
+import type { OwnPairToBlank, OwnPairBlanker } from './fresh-ofs-issue-size-guard.js';
 import { createHash } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -50,8 +51,54 @@ import type {
 } from './filing-persister.js';
 
 /** ipo_details has no repository - this is the single write path for it. */
-export function makeIpoDetailsWriter(): IpoDetailsWriter {
+/** OD-237 / OD-261: blanking the fill's own pair. One writer, two callers: the live fill and the repair script. */
+type BlankDb = { execute(q: ReturnType<typeof sql>): Promise<{ rows: unknown[] }> };
+type TxDb = { transaction<T>(fn: (tx: BlankDb) => Promise<T>): Promise<T> };
+
+/**
+ * Blanks ONE own pair atomically, under the same field-hold lock the sibling repair-lone-leg uses: re-reads the facts
+ * under the lock, refuses a held, hidden, locked or ADMIN-owned pair, blanks both legs only if they still equal the
+ * planned values, retires exactly the two own provenance rows (kept in field_sources_retired with the cause) and reopens
+ * their plan rows so the next source is asked.
+ */
+export async function blankUnverifiedPair(
+  database: TxDb, r: OwnPairToBlank
+): Promise<'BLANKED' | 'HELD' | 'CHANGED'> {
+  const cause = `OD-237: stored fresh/OFS pair was written by the Chittorgarh report-82 fill and the stored issue size (${r.issueSize ?? 'null'}, ${r.issueSizeSource ?? 'no provenance'}) cannot verify it (${r.verdict}); blanked, the next source is asked.`;
+  return database.transaction(async (tx) => {
+    const ipoHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], 'ipos')).get(r.ipoId);
+    const detailHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], protectionTableName('ipo_details', ''))).get(r.ipoId);
+    if (!ipoHold || !detailHold) return 'HELD';
+    if (ipoHold.hidden || ipoHold.writeBlocked || detailHold.hidden || detailHold.protectedFields.has('freshIssue') || detailHold.protectedFields.has('ofsIssue')) return 'HELD';
+    const admin = await tx.execute(sql`
+      SELECT 1 FROM field_sources WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+         AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'ADMIN'`);
+    if ((admin.rows as unknown[]).length > 0) return 'HELD';
+    const upd = await (tx as unknown as typeof db)
+      .update(schema.ipoDetails)
+      .set({ freshIssue: null, ofsIssue: null, updatedAt: sql`now()` })
+      .where(and(eq(schema.ipoDetails.ipoId, r.ipoId), sql`fresh_issue::text = ${r.fresh}`, sql`ofs_issue::text = ${r.ofs}`))
+      .returning({ ipoId: schema.ipoDetails.ipoId });
+    if (upd.length === 0) return 'CHANGED';
+    await tx.execute(sql`
+      WITH gone AS (
+        DELETE FROM field_sources
+         WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+           AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'CHITTORGARH'
+        RETURNING *)
+      INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
+      SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
+    await tx.execute(sql`
+      UPDATE ipo_field_plan SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
+       WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
+         AND field_name IN ('fresh_issue', 'ofs_issue') AND state <> 'PENDING'`);
+    return 'BLANKED';
+  });
+}
+
+export function makeIpoDetailsWriter(): IpoDetailsWriter & OwnPairBlanker {
   return {
+    blankOwnFreshOfsPair: (pair) => blankUnverifiedPair(db as never, pair),
     async upsert(ipoId, values, opts) {
       // §9.2 item 19: the conflict-update never replaces an admin-held ipo_details field; the hold
       // is re-read under the ipos row lock inside this transaction (field-hold.ts).
