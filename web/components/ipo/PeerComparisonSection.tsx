@@ -41,12 +41,12 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
   // If no peer companies, show "No Peers Available" state
   if (!peerCompanies || peerCompanies.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-muted-foreground/30 p-8">
+      <div className="ds-card border-dashed border-muted-foreground/30">
         <div className="flex flex-col items-center justify-center gap-3 text-center">
-          <AlertCircle className="h-10 w-10 text-muted-foreground/50" />
+          <AlertCircle className="h-6 w-6 text-muted-foreground/50" />
           <div>
-            <h3 className="text-lg font-semibold text-foreground">No Peer Data Available</h3>
-            <p className="text-sm text-muted-foreground mt-1">
+            <h3 className="ds-card-title !mb-1 justify-center">No Peer Data Available</h3>
+            <p className="text-xs text-muted-foreground">
               Peer comparison data is not yet available for this IPO.
             </p>
           </div>
