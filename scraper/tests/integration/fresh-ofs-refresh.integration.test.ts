@@ -15,7 +15,8 @@ const ids = (n: number) => `00000000-0000-4000-8000-0000001800${String(n).padSta
 const PAGE = (n: number) => 770000 + n;
 const CASES: Record<string, { n: number; status: string; own: boolean; fresh: string; ofs: string }> = {
   upcoming: { n: 1, status: 'UPCOMING', own: true, fresh: '9250000000', ofs: '3000000000' },
-  listed: { n: 2, status: 'LISTED', own: true, fresh: '9250000000', ofs: '3000000000' },
+  // Reconciles with the issue size (900 + 200 = 1,100 cr): a contradicting LISTED pair is blanked instead (OD-261).
+  listed: { n: 2, status: 'LISTED', own: true, fresh: '9000000000', ofs: '2000000000' },
   drhp: { n: 3, status: 'UPCOMING', own: false, fresh: '9250000000', ofs: '3000000000' },
 };
 const rowFor = (n: number) => ({
@@ -85,10 +86,10 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
   it('LISTED: value kept and exactly one OD-75 row after two runs', async () => {
     await q(sql`DELETE FROM data_conflicts WHERE ipo_id = ${ids(2)}::uuid`);
     await runJob(); await runJob();
-    expect(Number((await pair(2)).o)).toBe(3000000000);
+    expect(Number((await pair(2)).o)).toBe(2000000000);
     const rows = await q(sql`SELECT field_name f, resolution_reason r, severity sv FROM data_conflicts WHERE ipo_id = ${ids(2)}::uuid`);
     expect(rows.filter((r) => r.f === 'ofsIssue')).toEqual([{ f: 'ofsIssue', r: 'SOURCE_CHANGED_OWN_VALUE', sv: 'INFO' }]);
-    expect(rows.filter((r) => r.f === 'freshIssue')).toHaveLength(0);
+    expect(rows.filter((r) => r.f === 'freshIssue')).toHaveLength(1);
   });
   it('compare-and-swap: a pair changed between the read and the write is not overwritten', async () => {
     const w = makeIpoDetailsWriter();
