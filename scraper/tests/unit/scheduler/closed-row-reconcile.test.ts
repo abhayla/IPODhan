@@ -22,6 +22,8 @@ const registrarFill = vi.fn();
 vi.mock('../../../src/services/detail-registrar-fill.js', () => ({ runRegistrarFillPass: (...a: unknown[]) => registrarFill(...a) }));
 
 const dateHeal = vi.fn();
+const leadFill = vi.fn(async () => ({ blank: 0, fillable: 0, written: 0, writtenSlugs: [], unfilledSlugs: [], failed: 0, failedSlugs: [] }));
+vi.mock('../../../src/services/lead-manager-report82-fill.js', () => ({ runLeadManagerFillPass: (...a: unknown[]) => leadFill(...a) }));
 vi.mock('../../../src/services/date-sequence-heal.js', () => ({ runDateSequenceHeal: (...a: unknown[]) => dateHeal(...a) }));
 
 let forceEmptyUnsafeSet = false;
@@ -295,7 +297,8 @@ describe('OD-187 closed-row reconcile wiring in the daily cycle', () => {
       const sets = [dates, sized, banded, registrarFill].map((m) => m.mock.calls[m.mock.calls.length - 1][0].skipSlugs as Set<string>);
       for (const set of sets) expect([...set].sort()).toEqual(['a', 'b', 'c']);
       expect(new Set(sets).size).toBe(1);
-      expect(LINK_GUARDED_PASSES).toEqual(['dates', 'issueSize', 'priceBand', 'registrar']);
+      expect(LINK_GUARDED_PASSES).toEqual(['dates', 'issueSize', 'priceBand', 'registrar', 'leadManagers']);
+      expect(leadFill.mock.calls[leadFill.mock.calls.length - 1][0]).toMatchObject({ skipSlugs: sets[0], windowDays: 30 });
     });
 
     it('prints all six verdict counts and the skipped slugs in one log line', async () => {

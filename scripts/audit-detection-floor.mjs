@@ -105,7 +105,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -1000,8 +1000,9 @@ async function checkD_listedButNotOnExchange() {
             fs.source::text AS "listingDateSource",
             (COALESCE(i.listing_price_historical, 0) > 0
              OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
-            EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
-                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate",
+            fs.witnesses AS "witnesses", to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            to_char(i.open_date, 'YYYY-MM-DD') AS "openDate",
+            to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "today",
             ${fresh('NSE')} AS "nseNotListedFresh", ${fresh('BSE')} AS "bseNotListedFresh"
        FROM ipos i
        JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
@@ -1009,7 +1010,7 @@ async function checkD_listedButNotOnExchange() {
   );
   const offenders = [];
   for (const r of rows) {
-    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: r.exchangeWitnessesDate, nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
+    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: exchangeWitnessHoldsListing(r.witnesses, r.listingDate, r.today, { openDate: r.openDate, closeDate: r.closeDate }), nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
     if (v) {
       offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
       notify('d_listed_but_not_on_exchange', 'P3', r.id, `LISTED but not on NSE or BSE: ${r.company_name}`, v);

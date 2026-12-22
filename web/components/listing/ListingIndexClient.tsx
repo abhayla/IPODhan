@@ -339,7 +339,10 @@ export function ListingIndexClient({
     searchable: false,
     align: 'right',
     className: 'tabular-nums',
-    render: (v) => dateCell(v),
+    render: (v, row) =>
+      (row as IPO & { listingNotConfirmed?: boolean }).listingNotConfirmed
+        ? <span className="text-amber-800">Not confirmed</span>
+        : dateCell(v),
   };
 
   // Column ORDER = value-first (R22 #1): the money column the persona came for

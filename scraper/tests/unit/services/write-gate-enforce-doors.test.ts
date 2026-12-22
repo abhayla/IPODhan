@@ -23,7 +23,7 @@ vi.mock('../../../src/services/data-consolidation-service.js', async (importOrig
 const { upsertIPO } = await import('../../../src/services/data-persister.js');
 const { clearIpoDetailsColumn } = await import('../../../src/services/ipo-details-clear.js');
 const { withFetchProvenance } = await import('@ipodhan/shared/write-path');
-const { WriteGateRefusedError, resetShadowCounters, ENFORCE_FLAG_BY_GROUP, DOOR_GROUPS } = await import('@ipodhan/shared/write-path');
+const { WriteGateRefusedError, resetShadowCounters, ENFORCE_FLAG_BY_GROUP, DOOR_GROUPS, getShadowCounters } = await import('@ipodhan/shared/write-path');
 
 function enforceThrough(group: (typeof DOOR_GROUPS)[number]) {
   for (const g of DOOR_GROUPS) {
@@ -66,6 +66,35 @@ describe('upsertIPO (main-merge door)', () => {
     const r = repo();
     await upsertIPO(r, scraped(), 'BSE', null);
     expect(r.create).toHaveBeenCalled();
+  });
+});
+
+describe('a main-merge refusal costs only the bad field', () => {
+  it('creates the row without the refused field', async () => {
+    enforceThrough('main-merge');
+    const r = repo();
+    await withFetchProvenance({ sourceUrl: 'https://api.bseindia.com/x', fetchedAt: new Date('2026-12-18T10:00:00Z') }, () => upsertIPO(r, { ...scraped(), leadManagers: [] } as never, 'BSE', null));
+    expect(r.create).toHaveBeenCalled();
+    expect(r.create.mock.calls[0][0].leadManagers ?? null).toBeNull();
+  });
+});
+
+describe('a document (DRHP) claim is the documents door, not the main merge (D50)', () => {
+  it('main-merge enforce does not refuse a filing write that has no quote yet', async () => {
+    enforceThrough('main-merge');
+    const r = repo();
+    await upsertIPO(r, scraped(), 'DRHP', null);
+    expect(r.create).toHaveBeenCalled();
+    expect(Object.keys(getShadowCounters())).toContain('data-persister.upsertIPO:document|DRHP');
+    expect(Object.keys(getShadowCounters())).not.toContain('data-persister.upsertIPO|DRHP');
+  });
+
+  it('documents enforce still refuses it, and writes nothing', async () => {
+    enforceThrough('documents');
+    const r = repo();
+    await expect(upsertIPO(r, scraped(), 'DRHP', null)).rejects.toBeInstanceOf(WriteGateRefusedError);
+    expect(r.create).not.toHaveBeenCalled();
+    expect(r.update).not.toHaveBeenCalled();
   });
 });
 
