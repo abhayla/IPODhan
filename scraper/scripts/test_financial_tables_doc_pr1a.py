@@ -9,7 +9,7 @@ import os
 import pytest
 
 import extract_filing
-from extract_financials_pdf import extract_from_texts
+from extract_financials_pdf import detect_unit_detail, extract_from_texts
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
 
@@ -155,3 +155,21 @@ def test_an_opening_average_or_component_net_worth_is_refused_kanohar(row):
             "Particulars June 30, March 31, March 31, March 31,\n2026 2026 2025 2024\n"
             "Revenue from operations 1,706.25 4,572.96 2,811.21 3,069.72\n")
     assert series(extract_from_texts([[1, head], [2, row]]), "netWorth") == {}
+
+
+# Review reviews/20261223-R-2043-2.
+def test_a_net_worth_label_that_carries_its_formula_is_still_net_worth_horizon():
+    out = extract_from_texts(pages("horizon"))
+    assert series(out, "netWorth") == {2025: 7312.05, 2024: 2932.36, 2023: 4415.09}
+
+
+def test_a_note_number_is_not_glued_to_the_next_figure_hd_fire():
+    head = ("Restated Statement of Profit and Loss (₹ in lakhs)\n"
+            "Particulars Note March 31, March 31, March 31,\n2026 2025 2024\n"
+            "Revenue from operations 2 1,090.52 4,892.81 3 ,729.53\n")
+    assert series(extract_from_texts([[1, head]]), "revenue") == {2026: 1090.52, 2025: 4892.81, 2024: 3729.53}
+
+
+def test_a_unit_after_a_share_count_exception_is_still_read():
+    assert detect_unit_detail("(except number of shares, ₹ in million)")[0] == "millions"
+    assert detect_unit_detail("Number of shares in lakhs")[0] is None

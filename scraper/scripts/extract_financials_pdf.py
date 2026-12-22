@@ -183,7 +183,11 @@ PNL_METRICS = [
     # line that is just "(1) Basic ..." under a "loss/earnings per equity share"
     # section header (the mainboard layout — Ather). align() filters false
     # positives: a prose "basic" line lacks the trailing money columns.
-    (re.compile(r"basic\s+(eps|earnings\s+per|loss\s+per)|^\s*\(?\s*1?\s*\)?\s*basic\b", re.I), "eps"),
+    # The list marker before "Basic" varies: "(1)", "(A)", "a.", "(i)", "-". Oswal
+    # Cables DRHP p285 prints EPS as "(A) Basic" and the SHARE COUNT as "(1) Basic";
+    # see _share_count_lines for the rows that are never EPS.
+    (re.compile(r"basic\s+(eps|earnings\s+per|loss\s+per)"
+                r"|^\s*(?:[-\u2013\u2022]\s*|\(?\s*(?:[1a]|i)\s*[).]\s*)?basic\b", re.I), "eps"),
 ]
 OTHER_METRICS = [
     (re.compile(r"^\s*EBITDA\b(?!\s*Margin)", re.I), "ebitda"),
@@ -201,7 +205,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\+)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -288,7 +292,7 @@ def _normalize_numbers(line):
     line = re.sub(r"\s+\)", ")", line)            # "(23 )"  -> "(23)"
     line = re.sub(r"(\d)\s+,(\d)", r"\1,\2", line)  # "4 ,089" -> "4,089"
     line = re.sub(r"(\d),\s+(\d)", r"\1,\2", line)  # "4, 089" -> "4,089"
-    return _repair_split_digits(line, 1 if split_cells else 2)
+    return _repair_split_digits(line, split_cells)
 
 
 # W-33 root cause. On some prospectus annexure pages pdfplumber inserts a space
@@ -306,10 +310,18 @@ def _normalize_numbers(line):
 SPLIT_DIGIT = re.compile(r"(?<![\d.,])(\d)\s+(?=[\d,]*\.\d)")
 
 
-def _repair_split_digits(line, needed=2):
-    if len(SPLIT_DIGIT.findall(line)) < needed:
-        return line
-    return SPLIT_DIGIT.sub(r"\1", line)
+# One split cell on a line that shows split cells: join it only when a decimal value stands just
+# before it. A digit after the label is a note number ("Revenue from operations 2 1,090.52", HD Fire).
+SPLIT_DIGIT_AFTER_VALUE = re.compile(r"(\.\d+\)?\s+)(\d)\s+(?=[\d,]*\.\d)")
+
+
+def _repair_split_digits(line, split_cells=False):
+    found = len(SPLIT_DIGIT.findall(line))
+    if found >= 2:
+        return SPLIT_DIGIT.sub(r"\1", line)
+    if found == 1 and split_cells:
+        return SPLIT_DIGIT_AFTER_VALUE.sub(r"\1\2", line)
+    return line
 
 
 def money_values(line):
@@ -345,7 +357,7 @@ def detect_unit_detail(text):
     """
     # A unit stated for a share count ("shares in lakhs") is not the money unit.
     m = next((u for u in UNIT_PHRASE.finditer(text or "")
-              if not re.search(r"\b(?:shares|number)\b[^\n]{0,15}$", text[:u.start()], re.I)), None)
+              if not re.search(r"\b(?:shares|number)\b[^\n,;]{0,15}$", text[:u.start()], re.I)), None)
     if not m:
         return None, None
     stem = m.group(1).lower()
@@ -607,15 +619,49 @@ def _too_small_for_profit(net_worth, profit):
 _SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\b(?!\s+and\b)", re.I)
 
 
+# Anchored at the start of the line (after an optional list marker): an EPS row or
+# heading may itself say "weighted average number of shares" and is still EPS.
+_SHARE_COUNT_HEADING = re.compile(
+    r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:total\s+)?(?:the\s+)?"
+    r"(?:weighted\s+average\s+(?:number|no\.)"
+    r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
+_PER_SHARE_HEADING = re.compile(
+    r"per\s+(?:equity\s+)?share|\bEPS\b|earnings?\s+per", re.I)
+
+# No share earns a lakh of rupees: the Chittorgarh reader and the shared page
+# check use the same ceiling. A bigger figure on an "EPS" row is a share count.
+EPS_ABS_MAX = 100000
+
+
+def _share_count_lines(lines):
+    """Indexes of the lines that sit under a "Number of shares ..." heading. Their
+    "Basic" / "Diluted" rows count shares, they are not earnings per share. The
+    block ends at the next per-share (EPS) heading. A heading that carries its
+    own figures is a data row and opens no block."""
+    inside, out = False, set()
+    for i, ln in enumerate(lines):
+        if _SHARE_COUNT_HEADING.search(ln):
+            out.add(i)
+            if not money_values(ln):
+                inside = True
+            continue
+        if inside and _PER_SHARE_HEADING.search(ln):
+            inside = False
+        if inside:
+            out.add(i)
+    return out
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
     metrics = {}
     quotes = {}
-    for raw_ln in lines:
+    share_count = _share_count_lines(lines)
+    for i, raw_ln in enumerate(lines):
         ln = _rejoin_split_initial(raw_ln)
         for rx, key in PNL_METRICS:
-            if key in metrics:
+            if key in metrics or (key == "eps" and i in share_count):
                 continue
             if rx.search(ln):
                 if key != "eps" and _NOT_THE_METRIC_ROW.search(ln):
@@ -629,6 +675,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                     # (A)" (NSE RHP p87); the segment line is not the PAT.
                     break
                 mapped = align(ln)
+                if mapped and key == "eps" and any(abs(v) >= EPS_ABS_MAX for v in mapped.values()):
+                    break
                 if mapped:
                     metrics[key] = mapped
                     quotes[key] = raw_ln.strip()

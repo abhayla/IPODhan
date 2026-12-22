@@ -80,11 +80,11 @@
       "score": 0
     },
     "DRHP.net_worth_by_fy": {
-      "expected": 2,
-      "correct": 1,
+      "expected": 3,
+      "correct": 2,
       "wrong": 0,
       "missed": 1,
-      "score": 0.5
+      "score": 0.667
     },
     "RHP.cin": {
       "expected": 16,
@@ -487,10 +487,10 @@
     },
     "DRHP.eps_basic_by_fy": {
       "expected": 1,
-      "correct": 0,
-      "wrong": 1,
+      "correct": 1,
+      "wrong": 0,
       "missed": 0,
-      "score": 0
+      "score": 1
     }
   }
 }
