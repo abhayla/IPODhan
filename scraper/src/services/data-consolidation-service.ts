@@ -3032,6 +3032,7 @@ export class DataConsolidationService {
       existingDocType: params.existingDocRef?.docType ?? params.existingDocType,
       incomingSource,
       incomingDocType: params.incomingDocRef?.docType ?? params.incomingDocType,
+      incomingValue,
     });
     if (judged.mode === 'off') return this.resolveConflictByRules(params);
 
