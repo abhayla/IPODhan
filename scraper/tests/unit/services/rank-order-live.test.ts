@@ -1,0 +1,77 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SEED_RANK_RULES } from '@ipodhan/shared/write-path';
+import { columnsTheOwnersOrderKeeps, judgeByOwnersOrder, orderWalkRanks } from '../../../src/services/rank-order-live.js';
+
+// Sagar Defence, a BSE-designated dual-listed mainboard IPO.
+const deps = {
+  loadContext: async () => ({ segment: 'MAINBOARD' as const, listingExchanges: ['BSE', 'NSE'], designatedExchange: 'BSE', bookBuilt: true }),
+  loadRules: async () => SEED_RANK_RULES,
+};
+const input = { ipoId: 'ipo-1', fieldName: 'openDate', existingSource: 'CHITTORGARH', incomingSource: 'BSE' };
+
+describe('judgeByOwnersOrder', () => {
+  it('asks nothing when the switch is off', async () => {
+    const loadRules = vi.fn(deps.loadRules);
+    expect(await judgeByOwnersOrder(input, { ...deps, loadRules }, {})).toEqual({ mode: 'off' });
+    expect(loadRules).not.toHaveBeenCalled();
+  });
+
+  it.each(['report', 'on'])('gives the verdict when the switch is %s', async (mode) => {
+    const out = await judgeByOwnersOrder(input, deps, { ENABLE_RANK_TABLE_ORDER: mode });
+    expect(out).toMatchObject({ mode, verdict: { winner: 'INCOMING', ruleSet: 'BSE_MAINBOARD', designatedMissing: false } });
+  });
+
+  it('keeps the shown value when the rank table cannot load', async () => {
+    const out = await judgeByOwnersOrder(input, { ...deps, loadRules: async () => { throw new Error('two rows'); } }, { ENABLE_RANK_TABLE_ORDER: 'on' });
+    expect(out).toEqual({ mode: 'on', unavailable: 'two rows' });
+  });
+
+  it('holds an exchange band that disagrees with the RHP unless the hold is switched off', async () => {
+    const band = { ...input, fieldName: 'priceRangeMin', existingSource: 'DRHP', existingDocType: 'RHP' };
+    const on = await judgeByOwnersOrder(band, deps, { ENABLE_RANK_TABLE_ORDER: 'on' });
+    expect(on).toMatchObject({ verdict: { winner: 'HELD' } });
+    const off = await judgeByOwnersOrder(band, deps, { ENABLE_RANK_TABLE_ORDER: 'on', ENABLE_RANK_ORDER_DOCUMENT_HOLD: 'false' });
+    expect(off).toMatchObject({ verdict: { winner: 'INCOMING' } });
+  });
+});
+
+describe('orderWalkRanks (the order the field-by-field walk asks sources in)', () => {
+  const ask = (env: Record<string, string>, d = deps) => orderWalkRanks({ ipoId: 'ipo-1', fieldName: 'lot_size', ranks: ['DOC', 'NSE', 'BSE'] }, d, env);
+
+  it('leaves the manifest order alone when off or report', async () => {
+    expect(await ask({})).toEqual(['DOC', 'NSE', 'BSE']);
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'report' })).toEqual(['DOC', 'NSE', 'BSE']);
+  });
+
+  it('asks the designated exchange first when on', async () => {
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' })).toEqual(['BSE', 'NSE', 'DOC']);
+  });
+
+  it('keeps the manifest order when the rank table cannot load', async () => {
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' }, { ...deps, loadRules: async () => { throw new Error('x'); } })).toEqual(['DOC', 'NSE', 'BSE']);
+  });
+});
+
+describe('columnsTheOwnersOrderKeeps (a document may not replace a higher-ranked exchange value)', () => {
+  const priors: Record<string, { source: string } | null> = { lotSize: { source: 'BSE' }, faceValue: { source: 'CHITTORGARH' }, issueSize: { source: 'BSE' }, openDate: null };
+  const ask = (env: Record<string, string>, d = deps) =>
+    columnsTheOwnersOrderKeeps(
+      { ipoId: 'ipo-1', columns: Object.keys(priors), incomingDocType: 'RHP', priorOf: async (c) => priors[c] ?? null },
+      d,
+      env,
+    );
+
+  it('keeps nothing when off or report', async () => {
+    expect(await ask({})).toEqual([]);
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'report' })).toEqual([]);
+  });
+
+  it('keeps only the exchange value that outranks the document when on', async () => {
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' })).toEqual(['lotSize']);
+  });
+
+  it('keeps every stored exchange value when the order cannot be read', async () => {
+    const d = { ...deps, loadRules: async () => { throw new Error('x'); } };
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' }, d)).toEqual(['lotSize', 'issueSize']);
+  });
+});

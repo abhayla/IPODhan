@@ -142,7 +142,7 @@ describe('consolidatedUpsertChildRows — financial_statements', () => {
       IPO_ID,
       'financial_statements',
       [{ rowKey, data: { revenue: '999.00' }, existingData: { revenue: '450.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
 
     expect(second.rows[0].consolidatedData.revenue).toBe('450.00');
@@ -157,7 +157,7 @@ describe('consolidatedUpsertChildRows — financial_statements', () => {
       IPO_ID,
       'financial_statements',
       [{ rowKey, data: { revenue: '999.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
     const second = await orchestrator.consolidatedUpsertChildRows(
       IPO_ID,
@@ -215,7 +215,7 @@ describe('consolidatedUpsertChildRows — financial_statements', () => {
       IPO_ID,
       'financial_statements',
       [{ rowKey: fy24, data: { revenue: '450.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
     expect(result.rows[0].consolidatedData.revenue).toBe('450.00');
   });
@@ -267,7 +267,7 @@ describe('consolidatedUpsertChildRows — financial_statements', () => {
       IPO_ID,
       'financial_statements',
       [{ rowKey, data: { revenue: '999.00' }, existingData: { revenue: '450.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
 
     // The low-ranked source wins, and nothing is provenanced: the percentage

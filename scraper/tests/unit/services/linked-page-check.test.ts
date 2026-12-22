@@ -16,6 +16,9 @@ describe('planLinkedPageChecks', () => {
   it('two rows holding one page are both flagged shared', () => {
     expect(verdicts([row(), row({ id: 'r2', slug: 'alpha-2' })], [page()])).toEqual(['LINK_PAGE_SHARED', 'LINK_PAGE_SHARED']);
   });
+  it('two rows holding one page are shared even when the list no longer holds it', () => {
+    expect(verdicts([row(), row({ id: 'r2', slug: 'alpha-2' })], [])).toEqual(['LINK_PAGE_SHARED', 'LINK_PAGE_SHARED']);
+  });
   it('a differing name with an agreeing window is a routine rename, not a review item', () => {
     expect(verdicts([row({ closeDate: '2026-05-07' })], [page({ name: 'Beta IPO' })])).toEqual(['LINK_RENAMED']);
   });

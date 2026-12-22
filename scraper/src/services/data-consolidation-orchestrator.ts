@@ -43,6 +43,7 @@ import {
 } from '../utils/distributed-lock.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { SINGLETON_ROW_CHILD_TABLES } from './consolidated-writer-capability.js';
+import { isDocumentOnlyField } from './document-only-fields.js';
 import type { ChildRowProbe, ChildRowRefusal, ChildRowWrite, ChildRowTable } from '@ipodhan/shared/repositories/child-row-field-writer';
 import {
   toListingExchangesForSource,
@@ -137,7 +138,7 @@ export interface ChildRowConsolidationResult {
   fieldsUpdated: number;
   conflictsDetected: number;
   skipped: boolean;
-  skipReason?: 'MISSING_ROW_KEY' | 'CHILD_TABLE_CONSOLIDATION_DISABLED' | ChildRowRefusal;
+  skipReason?: 'MISSING_ROW_KEY' | 'CHILD_TABLE_CONSOLIDATION_DISABLED' | 'DOCUMENT_ONLY_FIELD' | ChildRowRefusal;
   /**
    * #1419: present only when the caller asked this writer to land the row (`writeRow`). Says whether
    * the decided values reached the child table, so provenance is never reported without its row.
@@ -1002,6 +1003,33 @@ export class DataConsolidationOrchestrator {
           '[DataConsolidation] child row has no natural key — refusing to file it under the singleton sentinel'
         );
         continue;
+      }
+
+      // D52: a Chittorgarh value never fills a document-only column; the rest of the row still goes through.
+      if (source === 'CHITTORGARH') {
+        const refused = Object.keys(row.data ?? {}).filter((f) => isDocumentOnlyField(tableName, f));
+        if (refused.length > 0) {
+          logger.warn(
+            { ipoId, tableName, rowKey, source, reason: 'DOCUMENT_ONLY_FIELD', fields: refused },
+            '[DataConsolidation] D52: Chittorgarh may only check a document-only field, not fill it'
+          );
+          const data = Object.fromEntries(Object.entries(row.data).filter(([f]) => !refused.includes(f)));
+          if (Object.keys(data).length === 0) {
+            result.rowsSkipped += 1;
+            result.rows.push({
+              rowKey,
+              existingRowId: row.existingRowId,
+              consolidatedData: {},
+              fieldsProcessed: 0,
+              fieldsUpdated: 0,
+              conflictsDetected: 0,
+              skipped: true,
+              skipReason: 'DOCUMENT_ONLY_FIELD',
+            });
+            continue;
+          }
+          row = { ...row, data };
+        }
       }
 
       // #1419: refuse, BEFORE any provenance is filed, a row this writer could not land (unknown
