@@ -89,14 +89,14 @@ export default function FinancialPerformanceCharts({
       aria-describedby="financial-performance-description"
     >
       {/* Section Header */}
-      <div className="bg-card rounded-lg border p-6">
+      <div className="ds-card">
         <div className="flex items-start justify-between">
           <div className="flex-1">
             <div className="flex items-center gap-3">
-              <TrendingUp className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+              <TrendingUp className="h-4 w-4 text-primary" />
               <h2
                 id="financial-performance-title"
-                className="text-xl font-bold text-gray-900 dark:text-gray-100"
+                className="ds-card-title !mb-0"
               >
                 Financial Performance
               </h2>
@@ -339,11 +339,11 @@ function RestatedStatementsTable({
   const bases = Array.from(new Set(years.map((y) => y.basis))).join(' / ');
 
   return (
-    <div className="bg-card rounded-lg border p-6">
-      <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
+    <div className="ds-card">
+      <h3 className="ds-card-title !mb-1">
         Financial statements from the offer document
       </h3>
-      <p className="mt-1 text-sm text-muted-foreground">
+      <p className="mb-2.5 text-xs text-muted-foreground">
         {bases === 'RESTATED'
           ? 'Restated'
           : bases === 'STANDALONE'

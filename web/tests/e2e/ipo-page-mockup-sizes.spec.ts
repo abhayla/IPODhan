@@ -23,6 +23,9 @@ export const MOCKUP = {
 
 /** Card headings that exist on every IPO page that has the block; a block with no data is skipped. */
 const CARD_HEADINGS = [
+  'Valuation at the price band',
+  'Financial Performance',
+  'Financial statements from the offer document',
   'Issue reservation',
   'Objects of the Issue',
   'Company contact',

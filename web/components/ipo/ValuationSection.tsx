@@ -112,11 +112,11 @@ export function ValuationSection({
   if (rows.length === 0 && peerAvg === null && ronw3y === null) return null;
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-4 sm:p-6" data-testid="valuation-section">
-      <h3 className="text-sm font-semibold text-gray-700 mb-1">
+    <div className="ds-card" data-testid="valuation-section">
+      <h3 className="ds-card-title !mb-1">
         Valuation at the price band
       </h3>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="mb-2.5 text-xs text-muted-foreground">
         As published by the issuer
         {valuation.pricingEvent === 'PROSPECTUS'
           ? ' in the prospectus'
