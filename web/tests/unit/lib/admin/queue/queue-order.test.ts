@@ -65,7 +65,7 @@ describe('admin queue order (OD-136)', () => {
     item(upcoming, 'issueSize', 'conflict'),
     item(open, 'lotSize', 'missing'),
     item(open, 'faceValue', 'conflict', { ruleFilter: 'OD-75', reason: 'ruled' }),
-    item(open, 'companyWebsite', 'missing'),
+    item(open, 'createdAt', 'missing'),
     item(closed, 'listingDate', 'missing'),
     item(listedNew, 'symbol', 'missing'),
     item(withdrawn, 'isin', 'missing'),
@@ -81,7 +81,7 @@ describe('admin queue order (OD-136)', () => {
       '1:upc:conflict:issueSize', // disagreement before missing
       '1:upc:missing:companyEmail',
       '1:upc:missing:priceRangeMax',
-      '2:opn:missing:companyWebsite', // ipos.companyWebsite is not rendered by the public page
+      '2:opn:missing:createdAt', // ipos.createdAt is not rendered by the public page
       '3:new',
       '3:old',
       '3:wdn', // no listing date: last
@@ -112,7 +112,7 @@ describe('admin queue order (OD-136)', () => {
 
   it('assigns groups by status and public-page field', () => {
     expect(groupOf(item(upcoming, 'priceRangeMin', 'missing'))).toBe(1);
-    expect(groupOf(item(closed, 'companyWebsite', 'missing'))).toBe(2);
+    expect(groupOf(item(closed, 'createdAt', 'missing'))).toBe(2);
     expect(groupOf(item(listedNew, 'priceRangeMin', 'missing'))).toBe(3);
     expect(groupOf(item(ipo('dl', 'DELISTED'), 'priceRangeMin', 'missing'))).toBe(3);
   });
@@ -128,7 +128,7 @@ describe('admin queue order (OD-136)', () => {
 
   it('view filters narrow the list only', () => {
     expect(applyView(items, {}).length).toBe(items.length);
-    expect(applyView(items, { group: 2 }).map((i) => i.fieldName)).toEqual(['companyWebsite']);
+    expect(applyView(items, { group: 2 }).map((i) => i.fieldName)).toEqual(['createdAt']);
     expect(applyView(items, { kind: 'ruled' }).map((i) => i.fieldName)).toEqual(['faceValue', 'cin']);
     expect(applyView(items, { reason: 'NOT_PUBLISHED_YET' }).map((i) => i.fieldName)).toEqual(['priceRangeMax']);
     expect(applyView(items, { ipo: 'old' }).map((i) => i.fieldName)).toEqual(['issueSize']);
