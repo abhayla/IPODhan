@@ -69,6 +69,16 @@ describe('upsertIPO (main-merge door)', () => {
   });
 });
 
+describe('a main-merge refusal costs only the bad field', () => {
+  it('creates the row without the refused field', async () => {
+    enforceThrough('main-merge');
+    const r = repo();
+    await withFetchProvenance({ sourceUrl: 'https://api.bseindia.com/x', fetchedAt: new Date('2026-12-18T10:00:00Z') }, () => upsertIPO(r, { ...scraped(), leadManagers: [] } as never, 'BSE', null));
+    expect(r.create).toHaveBeenCalled();
+    expect(r.create.mock.calls[0][0].leadManagers ?? null).toBeNull();
+  });
+});
+
 describe('a document (DRHP) claim is the documents door, not the main merge (D50)', () => {
   it('main-merge enforce does not refuse a filing write that has no quote yet', async () => {
     enforceThrough('main-merge');
