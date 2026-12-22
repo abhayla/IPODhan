@@ -1000,6 +1000,7 @@ async function checkD_listedButNotOnExchange() {
             (COALESCE(i.listing_price_historical, 0) > 0
              OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
             fs.witnesses AS "witnesses", to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            to_char(i.open_date, 'YYYY-MM-DD') AS "openDate",
             to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "today",
             ${fresh('NSE')} AS "nseNotListedFresh", ${fresh('BSE')} AS "bseNotListedFresh"
        FROM ipos i
@@ -1008,7 +1009,7 @@ async function checkD_listedButNotOnExchange() {
   );
   const offenders = [];
   for (const r of rows) {
-    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: exchangeWitnessHoldsListing(r.witnesses, r.listingDate, r.today), nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
+    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: exchangeWitnessHoldsListing(r.witnesses, r.listingDate, r.today, { openDate: r.openDate, closeDate: r.closeDate }), nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
     if (v) {
       offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
       notify('d_listed_but_not_on_exchange', 'P3', r.id, `LISTED but not on NSE or BSE: ${r.company_name}`, v);

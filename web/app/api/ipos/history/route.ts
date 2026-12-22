@@ -41,7 +41,6 @@ import { DatabaseError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
 import { historicalIPOQueryParamsSchema } from '@/lib/db/validations';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
-import { loadListingNotConfirmedIds, dropListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== ERROR RESPONSE TYPE ====================
 
@@ -207,7 +206,7 @@ export async function GET(request: NextRequest) {
 
     // Transform repository response to API response format
     const response = {
-      data: dropListingNotConfirmed(enrichedData, await loadListingNotConfirmedIds(db)),
+      data: enrichedData,
       pagination: {
         page: result.meta.page,
         limit: result.meta.limit,

@@ -590,11 +590,13 @@ export function checkListedByAgedRuleOnly(row) {
 
 // Mirrors the witness half of packages/shared hasListingEvidence: an NSE/BSE witness holding the stored listing date,
 // or (OD-259) one saying the exchange's security list holds the issue, which counts only once that day has passed.
-export function exchangeWitnessHoldsListing(witnesses, listingDate, today) {
+export function exchangeWitnessHoldsListing(witnesses, listingDate, today, { openDate = null, closeDate = null } = {}) {
   if (!listingDate || !Array.isArray(witnesses)) return false;
   return witnesses.some((w) => {
     if (!w || (w.source !== 'NSE' && w.source !== 'BSE')) return false;
-    if (w.outcome === 'LISTED_ON_EXCHANGE') return listingDate < today;
+    if (w.outcome === 'LISTED_ON_EXCHANGE') {
+      return listingDate < today && (!closeDate || closeDate <= listingDate) && (!openDate || openDate <= listingDate);
+    }
     return String(w.value ?? '').slice(0, 10) === listingDate;
   });
 }

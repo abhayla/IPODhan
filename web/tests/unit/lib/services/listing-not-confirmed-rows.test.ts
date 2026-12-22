@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dropListingNotConfirmed,
   loadListingNotConfirmedIds,
   markListingNotConfirmed,
 } from '@/lib/services/listing-not-confirmed-rows';
@@ -37,7 +36,6 @@ describe('listing-not-confirmed rows (OD-234: lists and filters)', () => {
       { id: 't', status: 'LISTED', listingDate: null, listingNotConfirmed: true },
       { id: 'o', status: 'LISTED', listingDate: '2026-01-02' },
     ]);
-    expect(dropListingNotConfirmed(rows, new Set(['t']))).toEqual([rows[1]]);
   });
 
   it('the list chip reads "Listing not confirmed", so the Listed count and filter leave it out', () => {

@@ -1,7 +1,8 @@
 /**
  * OD-234: lists, search, calendars and filters must not call an IPO "Listed" when the detail page says
  * "Listing not confirmed". One read gives the affected ids (the same shared predicate as the detail page);
- * callers either mark their rows or, on a page that is only about listed IPOs, drop them.
+ * lists mark their rows, and Listed filters
+ * in the repository leave the ids out of rows and counts.
  */
 import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -74,9 +75,4 @@ export async function loadListingNotConfirmedIds(db: Executor, now: Date = new D
 export function markListingNotConfirmed<T extends { id: string }>(rows: T[], ids: ReadonlySet<string>): T[] {
   if (ids.size === 0) return rows;
   return rows.map((r) => (ids.has(r.id) ? { ...r, listingDate: null, listingNotConfirmed: true } : r));
-}
-
-/** For pages and figures that are only about listed IPOs. */
-export function dropListingNotConfirmed<T extends { id: string }>(rows: T[], ids: ReadonlySet<string>): T[] {
-  return ids.size === 0 ? rows : rows.filter((r) => !ids.has(r.id));
 }

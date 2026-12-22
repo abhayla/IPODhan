@@ -3151,4 +3151,8 @@ test('d_listed_but_not_on_exchange counts the exchange-list witness (OD-259, war
   assert.equal(exchangeWitnessHoldsListing([{ source: 'BSE', value: '2026-12-16T00:00:00Z' }], '2026-12-16', '2026-12-23'), true);
   assert.equal(exchangeWitnessHoldsListing([{ source: 'CHITTORGARH', value: '2026-12-16' }, held[0]], '2026-12-16', '2026-12-23'), false);
   assert.equal(exchangeWitnessHoldsListing(null, '2026-12-16', '2026-12-23'), false);
+  // Same date guards as the page (shared listingDayPassed): a listing date before the open or close date proves nothing.
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-10' }), true);
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-17' }), false);
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-18' }), false);
 });
