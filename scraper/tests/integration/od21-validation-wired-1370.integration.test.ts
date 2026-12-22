@@ -17,7 +17,7 @@ import { IPORepository } from '@ipodhan/shared/repositories';
  *     (`createConsolidationOrchestrator`, consolidation-factory.ts).
  *
  * Spec §5.3 rules asserted on every door, with the flag ENABLE_FIELD_EXTRACTION_VALIDATION on:
- *   1-2. the failing field (faceValue 3 on an equity IPO; rule face_value_equity_enum, which the field
+ *   1-2. the failing field (faceValue 11 on an equity IPO; rule face_value_equity_enum, which the field
  *        matrix bounds alone would accept) is dropped and a field_extraction_failures row records the
  *        rule, the source, the value as extracted and the cause in words;
  *   3.   the other fields on the same write ARE written (lotSize 50);
@@ -27,7 +27,7 @@ import { IPORepository } from '@ipodhan/shared/repositories';
  * is the thing that drops it, so the proof can fail).
  *
  * ipodhan_test held no real out-of-rule value when this was written (measured 2026-10-01: 0 ipos rows
- * with face_value outside {1,2,5,10}), so the value is constructed against a real rule from
+ * with face_value outside 1 to 10), so the value is constructed against a real rule from
  * scraper/config/validation-rules.json; the real-data proof is the staging cycle once the flag is on.
  */
 const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] };
@@ -125,7 +125,7 @@ describe.skipIf(!DATABASE_URL)('#1370: OD-21 validation runs on every production
     const existing = await repo.findByIdUncached(IPO);
     await upsertIPO(
       repo,
-      { companyName: NAME, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', faceValue: 3, lotSize: 50 } as never,
+      { companyName: NAME, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', faceValue: 11, lotSize: 50 } as never,
       'NSE',
       existing as never
     );
@@ -141,7 +141,7 @@ describe.skipIf(!DATABASE_URL)('#1370: OD-21 validation runs on every production
       null
     );
     await orchestrator.consolidatedUpsertIPO(
-      { companyName: NAME, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', faceValue: 3, lotSize: 50 } as never,
+      { companyName: NAME, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING', faceValue: 11, lotSize: 50 } as never,
       'NSE' as never,
       100,
       { id: IPO, companyName: NAME, slug: SLUG, segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING' } as never
@@ -160,10 +160,10 @@ describe.skipIf(!DATABASE_URL)('#1370: OD-21 validation runs on every production
       rowKey: '',
       ruleId: 'face_value_equity_enum',
       rankAttempted: 'NSE',
-      extractedValue: '3',
+      extractedValue: '11',
       resolvedAt: null,
     });
-    expect(rows[0].cause).toContain('face_value 3 is not one of the equity denominations');
+    expect(rows[0].cause).toContain('face_value 11 is not a whole rupee from 1 to 10');
     const rs = await retryState();
     expect(rs.plan.length, 'the seeded plan row for the refused field is still there').toBe(1);
     expect(rs.plan[0], 'plan row untouched: no next_due_at, no attempt, no last_attempt_at (spec §5.3 rule 5, OD-21)').toMatchObject({
@@ -172,7 +172,7 @@ describe.skipIf(!DATABASE_URL)('#1370: OD-21 validation runs on every production
     expect(rs.fetchRows, 'no document_fetch_state row appears').toBe(0);
   }
 
-  it('persister consolidation door: faceValue 3 is dropped with a failure row; lotSize is written', async () => {
+  it('persister consolidation door: faceValue 11 is dropped with a failure row; lotSize is written', async () => {
     await setGate(true);
     await viaPersister('primary');
     await expectDroppedAndRecorded();
@@ -193,7 +193,7 @@ describe.skipIf(!DATABASE_URL)('#1370: OD-21 validation runs on every production
   it('control: with the flag OFF the same value is written and no failure row appears', async () => {
     await setGate(false);
     await viaPersister('primary');
-    expect(Number((await stored()).faceValue)).toBe(3);
+    expect(Number((await stored()).faceValue)).toBe(11);
     expect((await failures()).length).toBe(0);
   });
 });

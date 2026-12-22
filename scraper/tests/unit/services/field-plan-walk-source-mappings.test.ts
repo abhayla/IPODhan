@@ -92,10 +92,10 @@ describe('BSE fetcher -- item 43 mappings on the live 2026-10-02 board + detail 
   });
 
   it.each([
-    ['2.50', { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 2.5 not in {1,2,5,10}' }],
+    ['2.50', { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 2.5 is not a whole rupee from 1 to 10' }],
     ['5.00', { outcome: 'SUPPLIED', value: 5 }],
     ['10.00', { outcome: 'SUPPLIED', value: 10 }],
-  ])('face value %s: refused when not in {1,2,5,10} (never rounded, never stored as a decimal)', async (printed, expected) => {
+  ])('face value %s: refused when not a whole rupee 1-10 (never rounded, never stored as a decimal)', async (printed, expected) => {
     fetchBSEDetailMock.mockImplementation(async () => ({
       ...asArray<any>(readJson('bse/bse-detail-8022-2026-10-02.json'))[0],
       Face_Value: printed,
@@ -167,10 +167,10 @@ describe('CHITTORGARH fetcher -- item 43 mappings on live 2026-10-02 report 82 +
   });
 
   it.each([
-    ['2.50', { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 2.5 not in {1,2,5,10}' }],
+    ['2.50', { outcome: 'CHECK_FAILED', reason: 'FAILED_VALIDATION: face value 2.5 is not a whole rupee from 1 to 10' }],
     ['5.00', { outcome: 'SUPPLIED', value: 5 }],
     ['10.00', { outcome: 'SUPPLIED', value: 10 }],
-  ])('detail page: face value %s is refused when not in {1,2,5,10}, never rounded', async (printed, expected) => {
+  ])('detail page: face value %s is refused when not a whole rupee 1-10, never rounded', async (printed, expected) => {
     const html = `<a href="#">Face Value</a><span>₹ ${printed} per share</span>`;
     expect(await ask('Runwal Enterprises Limited', 'face_value', vi.fn().mockResolvedValue(html))).toEqual(expected);
   });

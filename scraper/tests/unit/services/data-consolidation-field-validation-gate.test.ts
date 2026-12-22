@@ -64,7 +64,7 @@ function makeService() {
 
 /** One document carrying FOUR good fields and ONE that violates its rule. */
 const DOCUMENT = {
-  faceValue: 3, // violates face_value_equity_enum ({1,2,5,10})
+  faceValue: 11, // violates face_value_equity_enum (1 to 10)
   registrar: 'Link Intime India Private Limited',
   symbol: 'ACMECORP',
   companyName: 'Acme Corporation Limited',
@@ -97,8 +97,8 @@ describe('item 4 gate — a failing field is dropped on its own', () => {
     expect(failure.rankAttempted).toBe('NSE');
     expect(failure.cause).toBeTruthy();
     expect(failure.cause).toContain('face_value_equity_enum');
-    expect(failure.cause).toContain('3');
-    expect(failure.extractedValue).toBe('3');
+    expect(failure.cause).toContain('11');
+    expect(failure.extractedValue).toBe('11');
 
     const faceValueResult = result.fieldResults.find((f) => f.fieldName === 'faceValue');
     expect(faceValueResult?.finalValue ?? null).toBeNull();

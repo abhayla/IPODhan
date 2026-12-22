@@ -14,10 +14,11 @@
  *
  * OD-243 (amends OD-236 and OD-184): behind the same flag the page also fills a blank `ipos.face_value` (any row
  * status) and a blank lot size of an UPCOMING or OPEN row, because no DOC, BSE or NSE value exists yet for a live
- * IPO whose price band is out. Same rules: blank only, never replace, the same guards, a face value only from
- * {1, 2, 5, 10}; a later DOC, BSE or NSE value outranks the fill through the normal write door (CHITTORGARH is
+ * IPO whose price band is out. Same rules: blank only, never replace, the same guards, a face value only if it is
+ * a whole rupee from 1 to 10 (OD-260); a later DOC, BSE or NSE value outranks the fill through the normal write door (CHITTORGARH is
  * the last rank for both fields). Registrar stays CLOSED/LISTED only.
  */
+import { isEquityFaceValue } from '../utils/fabricated-face-value.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -126,9 +127,6 @@ export const isLotCandidate = (i: Omit<LotFillInput, 'page' | 'economicsViolated
 
 export type FaceValueVerdict = 'FILL' | 'KEEP_STORED' | 'KEEP_HELD' | 'KEEP_OTHER_SOURCE' | 'KEEP_DOCUMENT' | 'NO_PAGE_ID' | 'DUPLICATE_PAGE_ID' | 'FETCH_FAILED' | 'PAGE_NO_FACE_VALUE' | 'FACE_VALUE_NOT_ALLOWED';
 
-/** Spec §1.2 row 18: a face value is one of these; `ipos.face_value` is an integer column. */
-export const ALLOWED_FACE_VALUES: readonly number[] = [1, 2, 5, 10];
-
 export interface FaceValueFillInput {
   stored: number | null;
   held: boolean;
@@ -152,7 +150,7 @@ export function decideFaceValueFill(i: FaceValueFillInput): FaceValueVerdict {
   if (i.duplicatePageId) return 'DUPLICATE_PAGE_ID';
   if (i.page === 'FETCH_FAILED') return 'FETCH_FAILED';
   if (i.page === undefined || i.page === null) return 'PAGE_NO_FACE_VALUE';
-  if (!ALLOWED_FACE_VALUES.includes(i.page)) return 'FACE_VALUE_NOT_ALLOWED';
+  if (!isEquityFaceValue(i.page)) return 'FACE_VALUE_NOT_ALLOWED';
   return 'FILL';
 }
 

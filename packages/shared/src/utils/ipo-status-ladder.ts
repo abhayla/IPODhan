@@ -183,6 +183,17 @@ export function exchangeNotListed(witnesses: unknown, today: string | null | und
 
 const AGED_RULE_REFUSED_STATUSES: ReadonlySet<string> = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
+/** True when the listing day is behind `today` and the row's dates and status allow a listing on it. */
+function listingDayPassed(f: ListingEvidenceFacts): boolean {
+  const listingDay = ladderDay(f.listingDate);
+  const today = ladderDay(f.today ?? null);
+  if (!listingDay || !today || listingDay >= today) return false;
+  if (f.status && AGED_RULE_REFUSED_STATUSES.has(String(f.status).toUpperCase())) return false;
+  const closeDay = ladderDay(f.closeDate ?? null);
+  const openDay = ladderDay(f.openDate ?? null);
+  return (!closeDay || closeDay <= listingDay) && (!openDay || openDay <= listingDay);
+}
+
 /** A46: the OD-199 rule, with its guards. Needs a close date that is not after the listing date, an open date that
  *  is not after it either, and a status that is not terminal. A missing close date is never proof the issue closed. */
 function agedListingDateCounts(f: ListingEvidenceFacts): boolean {
@@ -205,11 +216,24 @@ export function listingNotConfirmed(f: ListingEvidenceFacts): boolean {
   return String(f.status ?? '').toUpperCase() === 'LISTED' && exchangeNotListed(f.listingDateWitnesses, f.today) && !hasListingEvidence(f);
 }
 
+/**
+ * OD-259: the outcome a witness carries when the exchange's own security list holds the issue. It states no date,
+ * so it counts only once the stored listing date is behind `today` (before that the list may hold a scrip that has
+ * not started trading).
+ */
+export const EXCHANGE_LISTED_OUTCOME = 'LISTED_ON_EXCHANGE';
+
+export const isExchangeListedWitness = (w: unknown): boolean => {
+  const x = w as { source?: unknown; outcome?: unknown } | null;
+  return !!x && typeof x.source === 'string' && EXCHANGE_SOURCES.has(x.source) && x.outcome === EXCHANGE_LISTED_OUTCOME;
+};
+
 export function hasListingEvidence(f: ListingEvidenceFacts): boolean {
   const price = f.listingPrice === null || f.listingPrice === undefined ? NaN : Number(f.listingPrice);
   if (Number.isFinite(price) && price > 0) return true;
   if (!f.listingDate) return false;
   if (f.listingDateSource && EXCHANGE_SOURCES.has(f.listingDateSource)) return true;
+  if (Array.isArray(f.listingDateWitnesses) && f.listingDateWitnesses.some(isExchangeListedWitness) && listingDayPassed(f)) return true;
   // OD-234: the 30-day rule is a guess; two fresh exchange "not listed" answers outweigh it.
   if (agedListingDateCounts(f) && !exchangeNotListed(f.listingDateWitnesses, f.today)) return true;
   if (!Array.isArray(f.listingDateWitnesses)) return false;
