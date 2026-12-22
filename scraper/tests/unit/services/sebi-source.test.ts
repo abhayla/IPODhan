@@ -382,3 +382,46 @@ describe('isSebiNoRecordsPage (#620 B7, live capture 2026-09-29)', () => {
     expect(isSebiNoRecordsPage('<html><body><div class="pagination_inner"><p>No record(s) available.</p></div></body></html>')).toBe(false);
   });
 });
+
+describe('parseSebiListing — SEBI does not type the separator consistently', () => {
+  // Real rows, 2026-12-23: "Oswal Cables Limited- RHP" was filed on SEBI on 21 Dec and never picked
+  // up, because only " - " split the company from the kind. An en dash or a missing space did it too.
+  const rows = parseSebiListing(fixture('sebi-listing-dash-variants.html'));
+
+  it('matches the Oswal Cables RHP, listed as "Oswal Cables Limited- RHP"', () => {
+    const row = matchSebiRow(rows, 'Oswal Cables', 'RHP');
+    expect(row?.detailUrl).toContain('oswal-cables-limited-rhp_106412.html');
+    expect(row?.companyName).toBe('Oswal Cables Limited');
+  });
+
+  it.each([
+    ['Atomberg Technologies', 'RHP'],
+    ['Mehta Hitech Industries', 'RHP'],
+    ['Encube Ethicals', 'PROSPECTUS'],
+    ['Integris Medtech', 'PROSPECTUS'],
+    ['Tonbo Imaging India', 'PROSPECTUS'],
+  ] as const)('matches %s (%s)', (company, docType) => {
+    expect(matchSebiRow(rows, company, docType)).not.toBeNull();
+  });
+
+  it('keeps a corrigendum a corrigendum', () => {
+    const row = rows.find((r) => r.companyName === 'Social Worth Technologies Limited' && /Corrigendum/.test(r.title));
+    expect(row?.docType).toBe('CORRIGENDUM');
+  });
+
+  const one = (title: string) =>
+    parseSebiListing(
+      `<table id="sample_1"><tr><td>Dec 21, 2026</td><td><a href="/x.html" title="${title}">x</a></td></tr></table>`
+    )[0];
+
+  it.each([
+    ['Chartered Speed Limited_Addendum to the DRHP', 'Chartered Speed Limited', 'ADDENDUM'],
+    ['Maharashtra State Electricity Distribution Company Limited- DRHP', 'Maharashtra State Electricity Distribution Company Limited', 'DRHP'],
+    ['Meganet Technologies Global Limited – DRHP', 'Meganet Technologies Global Limited', 'DRHP'],
+    ['T.C. Terrytex - Unit II - RHP', 'T.C. Terrytex - Unit II', 'RHP'],
+    // An updated DRHP stays untyped, as before: typing it DRHP would tie with the original row.
+    ['Sagar Defence Engineering Limited -UDRHP- I', 'Sagar Defence Engineering Limited', null],
+  ])('splits "%s"', (title, company, docType) => {
+    expect(one(title)).toMatchObject({ companyName: company, docType });
+  });
+});
