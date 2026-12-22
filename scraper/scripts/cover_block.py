@@ -98,6 +98,13 @@ DEF_ROW_END_AT_EOT = re.compile(r"(?i:" + _SUFFIX_WORD + r")\.?" + _MARK + r"*\)
 DEF_TAIL_OK = re.compile(r"^[\s*#$†‡.,;)]*$")
 DEF_TERM_TAIL = re.compile(r"^\s*(?:or\s+)?[“\"][^”\"]{1,40}[”\"]\s*")
 
+BARE_SUFFIX_LINE = re.compile(r"^\s*(?:Private\s+)?Limited\s+(?:Tel|E-?mail|Website|Contact)", re.I)
+GENERIC_ONLY_NAME = re.compile(
+    r"^(?:(?:Services|Securities|Advisors|Advisory|Corporate|Capital|Financial|Private|Pvt\.?|India)\s+)*"
+    r"(?:Limited|Ltd\.?|LLP)$", re.I)
+
+DEF_TERM_WRAP_TAIL = re.compile(r"^[^“”]{0,40}”\s*")
+
 CO_PROSE = re.compile(r"Contact\s+person\s*:\s*((?:(?:Mr|Ms|Mrs|Smt|Shri|Dr)\.?\s+)?[A-Z][A-Za-z.'\- ]{2,60}?)\s*[,(]\s*(?:the\s+)?Company\s+Secretary", re.I)
 CO_IS_THE = re.compile(r"((?:(?:Mr|Ms|Mrs|Smt|Shri|Dr)\.?\s+)?[A-Z][A-Za-z.'\-]+(?:\s+[A-Z][A-Za-z.'\-]+){1,4})\s+is\s+(?:the|our)\s+Company\s+Secretary\s+(?:and|&)\s+Compliance\s+Officer")
 CO_HEADING = re.compile(r"^\s*Company\s+Secretary\s+(?:and|&)\s+Compliance\s+Officer\b(.*)$", re.I)
@@ -259,7 +266,9 @@ def _cover_tables(page_texts):
             brlm["unresolved"] = True
             brlm["page"] = idx
             return brlm, reg
-        names, unresolved = [], False
+        names = []
+        # "INDCAP ADVISORS PRIVATE Email: ..." / "LIMITED Tel. No.: ...": a name the columns cut in two.
+        unresolved = any(BARE_SUFFIX_LINE.match(line) for line in lines[b + 1:r])
         for line in lines[b + 1:r]:
             n, two = _firm_line(line)
             unresolved |= two
@@ -270,11 +279,15 @@ def _cover_tables(page_texts):
         # single-firm table is read here, the Definitions row reads the rest.
         brlm.update(names=names or None, page=idx, lines=lines[b + 1:r],
                     unresolved=unresolved or len(names) > 1)
-        rnames, runresolved, fragment = [], False, False
+        rnames, fragment = [], False
+        runresolved = False
         for line in lines[r + 1:end]:
             n, two = _firm_line(line)
             runresolved |= two
-            if n:
+            # "SERVICES LIMITED" alone is the second half of a wrapped name, not a registrar.
+            if n and GENERIC_ONLY_NAME.match(n) and line.count(")") <= line.count("("):
+                runresolved = True
+            elif n:
                 rnames.append(n)
                 # F-243: a name line that closes a bracket it never opened is the tail of a cell
                 # wrapped over several lines (NSE DRHP p.2: "MUFG Intime India Private" /
@@ -310,6 +323,10 @@ def _definition_rows(page_texts):
             # that is not known furniture (a running title) fails closed as an overrun.
             if not closed and k + 14 >= len(lines) and not DEF_ROW_END.search(" ".join(body)):
                 closed = _continue_row(page_texts, idx, body)
+            # A two-column row whose second term wraps ('... or “Book' / 'Running Lead Managers” Limited, ...')
+            # prints the term's tail in front of the names; left in, it split the first firm's name and dropped it.
+            if body[0].count("“") > body[0].count("”") and len(body) > 1:
+                body[1] = DEF_TERM_WRAP_TAIL.sub("", body[1], count=1)
             blob = " ".join(DEF_TERM_TAIL.sub("", b) for b in body)
             blob = DEF_TERM_TAIL.sub("", blob)
             blob = re.sub(r"\s+", " ", blob)
