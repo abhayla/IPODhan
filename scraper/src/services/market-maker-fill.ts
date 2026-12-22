@@ -76,6 +76,7 @@ export async function runMarketMakerFillJob(deps: MarketMakerFillDeps): Promise<
         door: 'market-maker-fill', source: 'NSE',
         cells: { market_maker_shares: { status: 'STATED', value: shares } },
         link: url,
+        // app-clock-ok: validator input only, never stored or compared with a database time
         readAt: new Date().toISOString(),
         context: { segment: 'SME', issueSizeInr: c.issueSize, priceMax: c.priceMax },
         today: istDayIso(),
