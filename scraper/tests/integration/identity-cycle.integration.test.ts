@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runIdentityCycle } from '../../src/services/identity-cycle';
-import { judgeFetchedPage, judgeLinkedChecks } from '../../src/services/page-link-judge';
+import { judgeLinkedChecks } from '../../src/services/page-link-judge';
+import { makePageJudge } from '../../src/services/page-link-gate';
 import { loadPageVerdicts, type IdentityDb } from '../../src/services/identity-db';
 import type { BseScripRow } from '../../src/scrapers/bse-scrip-master';
 
@@ -15,6 +16,8 @@ let db: IdentityDb;
 const rows = <T>(r: unknown) => (r as { rows: T[] }).rows;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const PAGE = 'https://www.chittorgarh.com/ipo/midt-alpha-ipo/939001/';
+// The field walk's judge, over a list read that holds none of these pages.
+const judge = (id: string, url: string, html: string) => makePageJudge(db as never, async () => [])(id, url, html);
 const SCRIP: BseScripRow = { scripCode: '939001', name: 'Midt Alpha Widgets Ltd', isin: 'INE939A01019', group: 'B', status: 'Active' };
 const NAME_ONLY: BseScripRow = { scripCode: '939009', name: 'Midt Gamma Widgets Ltd', isin: 'INE939G01019', group: 'B', status: 'Active' };
 const OTHER: BseScripRow = { scripCode: '939008', name: 'Midt Zeta Solar Infrastructure Technologies Ltd', isin: 'INE939Z01019', group: 'B', status: 'Active' };
@@ -95,9 +98,9 @@ describe('identity cycle on Postgres', () => {
     const html = (name: string) => `<h1 class="title-header">${name} IPO Details</h1>`;
     const id = ids['midt-alpha'];
     // Name alone is below the link score, so the page is not used.
-    expect(await judgeFetchedPage(db, id, PAGE, html('Some Other Company'))).toBe(false);
+    expect(await judge(id, PAGE, html('Some Other Company'))).toBe(false);
     expect((await loadPageVerdicts(db)).get(id)).toMatchObject({ pageId: '939001', pageVerdict: 'FAIL' });
-    expect(await judgeFetchedPage(db, id, PAGE, '<html>error</html>')).toBe(false);
+    expect(await judge(id, PAGE, '<html>error</html>')).toBe(false);
     expect((await loadPageVerdicts(db)).get(id)).toMatchObject({ pageId: '939001', pageVerdict: 'FAIL' });
   });
 
@@ -123,7 +126,7 @@ describe('identity cycle on Postgres', () => {
     const printed = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     const html = `<h1 class="title-header">Midt Alpha Widgets IPO Details</h1>
       <a title="IPO Open Date">x</a></span><span class="text-end">${printed(day(-40))}</span><a title="Close date">x</a></span><span class="text-end">${printed(day(-20))}</span>`;
-    expect(await judgeFetchedPage(db, id, PAGE, html)).toBe(true);
+    expect(await judge(id, PAGE, html)).toBe(true);
   });
 
   it('reads an off-list page again after a verdict, so a wrong FAIL is retried (OD-252)', async () => {

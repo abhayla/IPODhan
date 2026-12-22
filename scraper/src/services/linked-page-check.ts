@@ -44,6 +44,8 @@ export function planLinkedPageChecks(
     const id = pageIdOfLink(row.verifierUrl);
     if (!id || row.inScope === false) continue;
     const page = byId.get(id);
+    // Shared comes first: two rows on one page is wrong whether or not the list still holds it.
+    if ((holders.get(id) ?? 0) > 1) { out.push({ row, verdict: 'LINK_PAGE_SHARED', reason: `${holders.get(id)} rows hold page ${id}`, page }); continue; }
     // E1684: a same-name list page with another id means a relaunch or duplicate page; the stored link may be the old offering's.
     const a = fold(row.companyName);
     const namesakes = (except: string | null): string[] => (a ? (idsByFold.get(a) ?? []).filter((x) => x !== except) : []);
@@ -52,7 +54,6 @@ export function planLinkedPageChecks(
       if (other.length > 0) { out.push({ row, verdict: 'LINK_NAMESAKE_WINDOW', reason: `page ${id} is not in the list but page ${other.join(', ')} carries this name`, namesakePageIds: other }); continue; }
       out.push({ row, verdict: 'PAGE_NOT_IN_LIST', reason: `page ${id} is not in the list read` }); continue;
     }
-    if ((holders.get(id) ?? 0) > 1) { out.push({ row, verdict: 'LINK_PAGE_SHARED', reason: `${holders.get(id)} rows hold page ${id}`, page }); continue; }
     const b = fold(page.name);
     if (!a || !b) { out.push({ row, verdict: 'NAME_UNCHECKABLE', reason: `a name folds to nothing ("${row.companyName}" / "${page.name}")`, page }); continue; }
     if (a !== b) {

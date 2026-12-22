@@ -112,7 +112,15 @@ export async function runListingPageFallback(
       note('page-name-mismatch', ipo.companyName);
       continue;
     }
-    if (!(await deps.pageIsOwn(ipo.id, ipo.verifierUrl, html))) {
+    let own: boolean;
+    try {
+      own = await deps.pageIsOwn(ipo.id, ipo.verifierUrl, html);
+    } catch (error) {
+      note('page-link-unchecked', ipo.companyName);
+      logger.warn({ ipoId: ipo.id, slug: ipo.slug, error: error instanceof Error ? error.message : String(error) }, 'Listing page link could not be checked (nothing written)');
+      continue;
+    }
+    if (!own) {
       note('page-link-unsafe', ipo.companyName);
       continue;
     }

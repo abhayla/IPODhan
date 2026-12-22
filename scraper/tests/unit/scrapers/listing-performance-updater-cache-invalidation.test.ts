@@ -85,7 +85,7 @@ const planRecord = {
   matchMethod: 'isin',
 };
 
-vi.mock('../../../src/services/page-link-judge.js', () => ({ judgeFetchedPage: vi.fn(async () => true) }));
+vi.mock('../../../src/services/page-link-gate.js', () => ({ makePageJudge: () => vi.fn(async () => true) }));
 
 vi.mock('../../../src/scrapers/chittorgarh-listing-scraper.js', () => ({
   fetchChittorgarhListingRows: vi.fn(async () => [{ isin: 'INE000000001' }]),

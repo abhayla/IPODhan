@@ -6,6 +6,7 @@ import { extractIsinFromDetailHtml, extractIssueSizeRupeesFromDetailHtml, parseT
 import { pageIdOfLink, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { openDateUnwitnessedSql } from './open-date-witness.js';
 import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.js';
+import { UNSAFE_LINK_VERDICTS } from './unsafe-link-slugs.js';
 import { hasSecondSourceSql, loadIdentityRules, loadPageVerdicts, savePageVerdict, sqlRows, type IdentityDb } from './identity-db.js';
 import logger from '../utils/logger.js';
 
@@ -136,8 +137,18 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
   return out;
 }
 
-/** The same judgement for one page the field-plan walk has just read, against the stored row. False = write nothing from it. */
-export async function judgeFetchedPage(db: IdentityDb, ipoId: string, url: string, html: string): Promise<boolean> {
+/**
+ * The same judgement for one page just read, against the stored row. `listCheck` gives the row's list-check decision
+ * (shared page, relaunch, name doubt); it is applied exactly as the list pass applies it. False = write nothing.
+ * Call it through makePageJudge.
+ */
+export async function judgeFetchedPage(
+  db: IdentityDb,
+  ipoId: string,
+  url: string,
+  html: string,
+  listCheck: () => Promise<LinkedPageDecision | undefined>
+): Promise<boolean> {
   const pageId = pageIdOfLink(url);
   if (!pageId) return true;
   const row = sqlRows<Record<string, unknown>>(await db.execute(sql`
@@ -153,6 +164,10 @@ export async function judgeFetchedPage(db: IdentityDb, ipoId: string, url: strin
   // The same subject the list pass scores, so the two callers cannot disagree about one row.
   const j = judgeStoredLink(subjectOf(row as unknown as StoredRow), page, prior, row.second === true, rules);
   await savePageVerdict(db, ipoId, pageId, page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null, j.score);
-  if (!j.safe) logger.warn({ ipoId, pageId, verdict: j.verdict, score: j.score }, 'Page link judge: page not used for this IPO (OD-252)');
-  return j.safe;
+  // A hidden or non-IPO row has no list decision: the score alone speaks, as for the other fills.
+  const listed = await listCheck();
+  const verdict = listed ? applyJudgement(listed, j, sharesADate(row as unknown as StoredRow, page)).verdict : null;
+  const safe = j.safe && !(verdict && UNSAFE_LINK_VERDICTS.has(verdict));
+  if (!safe) logger.warn({ ipoId, pageId, verdict: verdict ?? j.verdict, score: j.score }, 'Page link judge: page not used for this IPO (OD-252)');
+  return safe;
 }

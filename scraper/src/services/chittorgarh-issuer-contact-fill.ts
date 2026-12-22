@@ -7,7 +7,8 @@
  * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
  * A document read later replaces a value filled here (filing-persister `dropIssuerOutranked`).
  */
-import { judgeFetchedPage } from './page-link-judge.js';
+import { makePageJudge } from './page-link-gate.js';
+import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -141,6 +142,8 @@ export function makeIssuerContactJobDeps(args: {
   fieldSources: { trackFieldUpdate(input: never): Promise<unknown> };
   redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'EX', ttl: number): Promise<unknown> };
   fetchHtml: (url: string) => Promise<string>;
+  /** The list read the page judge checks links against; the live read when absent. */
+  listPages?: () => Promise<readonly ReportPage[]>;
   logger: IssuerContactFillDeps['logger'];
 }): IssuerContactFillDeps {
   const { db } = args;
@@ -172,7 +175,7 @@ export function makeIssuerContactJobDeps(args: {
     async wasTriedRecently(id) { return (await args.redis.get(triedKey(id))) !== null; },
     async markTried(id, kind) { await args.redis.set(triedKey(id), '1', 'EX', kind === 'failed' ? FAILED_MEMO_SECONDS : 24 * 60 * 60); },
     fetchHtml: args.fetchHtml,
-    pageIsOwn: (ipoId, url, html) => judgeFetchedPage(db as never, ipoId, url, html),
+    pageIsOwn: makePageJudge(db as never, args.listPages),
     async fillIfNull(ipoId, values) {
       // A hidden IPO never gets a details row (A53-R1-W2): read the hold first, create the row only after.
       const hiddenNow = await db.transaction(async (tx) => (await args.filterPatchUnderHold(tx, ipoId, 'ipo_details', {})).hold?.hidden === true);

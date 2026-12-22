@@ -49,7 +49,7 @@ import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { fetchChittorgarhListingRows } from './chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../services/listing-reconciliation.js';
 import { planListingPerformanceUpdates } from './listing-performance-plan.js';
-import { judgeFetchedPage } from '../services/page-link-judge.js';
+import { makePageJudge } from '../services/page-link-gate.js';
 import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
 import logger from '../utils/logger.js';
@@ -193,7 +193,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     const pageCandidates = selectPageCandidates(reportGapIds, gapIpos, storedByIpo);
     const pageFallback = await runListingPageFallback(pageCandidates, storedByIpo, {
       fetchDetailHtml: fetchChittorgarhDetailHtml,
-      pageIsOwn: (ipoId, url, html) => judgeFetchedPage(db as never, ipoId, url, html),
+      pageIsOwn: makePageJudge(db as never),
     });
     plan.records.push(...pageFallback.records);
     const pricedByPage = new Set(pageFallback.records.map((r) => r.ipo.id));

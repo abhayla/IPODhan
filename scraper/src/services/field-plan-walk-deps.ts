@@ -43,7 +43,7 @@
  * `tests/unit/services/document-cycle-pass3-guard.test.ts`.
  */
 
-import { judgeFetchedPage } from './page-link-judge.js';
+import { makePageJudge } from './page-link-gate.js';
 import { db, getRedisClient } from '@ipodhan/shared';
 import {
   IPORepository,
@@ -270,7 +270,7 @@ export function buildFieldPlanWalkFetchers(
 
   const chittorgarhState = new ChittorgarhFieldFetcherState();
   const chittorgarhFetcher = buildChittorgarhFetcher(
-    { ipoRepository, isChittorgarhCapable: isCapable('CHITTORGARH'), judgePage: (ipoId, url, html) => judgeFetchedPage(db as never, ipoId, url, html) },
+    { ipoRepository, isChittorgarhCapable: isCapable('CHITTORGARH'), judgePage: makePageJudge(db as never) },
     chittorgarhState
   );
 
