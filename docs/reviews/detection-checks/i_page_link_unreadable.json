@@ -1,0 +1,13 @@
+{
+  "id": "i_page_link_unreadable",
+  "findingClass": "a stored Chittorgarh page link whose page cannot be read or parsed keeps its last verdict silently (OD-252)",
+  "round7Findings": [],
+  "failThreshold": "any identity_link_verdicts.read_failed_at in the last day",
+  "severity": "P3",
+  "unverifiableWhen": "never",
+  "section": "checks",
+  "spec_ref": [
+    "2.3.3.1"
+  ],
+  "note": "M-ID P2.1; offenders named by slug and page id."
+}

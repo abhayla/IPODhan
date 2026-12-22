@@ -7,6 +7,8 @@
  * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
  * A document read later replaces a value filled here (filing-persister `dropIssuerOutranked`).
  */
+import { makePageJudge } from './page-link-gate.js';
+import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -38,6 +40,8 @@ export interface IssuerContactFillDeps {
   /** `failed` (the page could not be read) is memoised for a shorter period than `read` (page read, nothing to write). */
   markTried(ipoId: string, kind?: 'read' | 'failed'): Promise<void>;
   fetchHtml(url: string): Promise<string>;
+  /** OD-252: the stored-link judgement of the page just read. False = write nothing from it. */
+  pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   /** Writes only columns that are still blank, honouring admin holds; returns the columns it wrote. */
   fillIfNull(ipoId: string, values: Partial<Record<IssuerContactColumn, string>>): Promise<IssuerContactColumn[]>;
   trackFieldUpdate(row: Record<string, unknown>): Promise<void>;
@@ -54,6 +58,8 @@ export interface IssuerContactFillSummary {
   identityMismatch: Array<{ slug: string; pageName: string | null }>;
   refused: Array<{ slug: string; column: string; reason: string }>;
   nothingPrinted: string[];
+  /** Slugs whose stored page link the judge refused (OD-252). */
+  linkRefused: string[];
   failed: Array<{ slug: string; cause: string }>;
   deferredToNextCycle: number;
   /** Most of this cycle's page reads failed (site down, blocked): the step fails. One dead page does not. */
@@ -67,7 +73,7 @@ export async function runIssuerContactFillJob(
   const cap = opts.pagesPerCycle ?? ISSUER_CONTACT_PAGES_PER_CYCLE;
   const s: IssuerContactFillSummary = {
     candidates: 0, read: 0, skippedTriedRecently: 0, filledIds: [], columnsWritten: 0,
-    identityMismatch: [], refused: [], nothingPrinted: [], failed: [], deferredToNextCycle: 0, systemicFailure: false,
+    identityMismatch: [], refused: [], nothingPrinted: [], linkRefused: [], failed: [], deferredToNextCycle: 0, systemicFailure: false,
   };
   const all = await deps.loadCandidates();
   s.candidates = all.length;
@@ -81,6 +87,11 @@ export async function runIssuerContactFillJob(
       const pageName = readChittorgarhIssuerPageName(html);
       if (!pageName || normalizeCompanyNameForMatching(pageName) !== normalizeCompanyNameForMatching(c.companyName)) {
         s.identityMismatch.push({ slug: c.slug, pageName });
+        await deps.markTried(c.id);
+        continue;
+      }
+      if (!(await deps.pageIsOwn(c.id, c.verifierUrl, html))) {
+        s.linkRefused.push(c.slug);
         await deps.markTried(c.id);
         continue;
       }
@@ -131,6 +142,8 @@ export function makeIssuerContactJobDeps(args: {
   fieldSources: { trackFieldUpdate(input: never): Promise<unknown> };
   redis: { get(k: string): Promise<string | null>; set(k: string, v: string, mode: 'EX', ttl: number): Promise<unknown> };
   fetchHtml: (url: string) => Promise<string>;
+  /** The list read the page judge checks links against; the live read when absent. */
+  listPages?: () => Promise<readonly ReportPage[]>;
   logger: IssuerContactFillDeps['logger'];
 }): IssuerContactFillDeps {
   const { db } = args;
@@ -162,6 +175,7 @@ export function makeIssuerContactJobDeps(args: {
     async wasTriedRecently(id) { return (await args.redis.get(triedKey(id))) !== null; },
     async markTried(id, kind) { await args.redis.set(triedKey(id), '1', 'EX', kind === 'failed' ? FAILED_MEMO_SECONDS : 24 * 60 * 60); },
     fetchHtml: args.fetchHtml,
+    pageIsOwn: makePageJudge(db as never, args.listPages),
     async fillIfNull(ipoId, values) {
       // A hidden IPO never gets a details row (A53-R1-W2): read the hold first, create the row only after.
       const hiddenNow = await db.transaction(async (tx) => (await args.filterPatchUnderHold(tx, ipoId, 'ipo_details', {})).hold?.hidden === true);
