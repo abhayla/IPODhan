@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const state = vi.hoisted(() => ({ rows: [] as any[], trustCsv: {} as Record<string, string> }));
+const state = vi.hoisted(() => ({ rows: [] as any[], bseExtra: [] as any[] }));
 
 vi.mock('@ipodhan/shared/db', () => ({ db: { execute: async () => ({ rows: state.rows }) } }));
 vi.mock('@ipodhan/shared', () => ({ FieldSourcesRepository: class {}, getRedisClient: () => null }));
@@ -16,7 +16,7 @@ vi.mock('../../../src/scrapers/nse-equity-master.js', async (orig) => {
   return { ...real, fetchNseEquityMasters: async () => ({ rows: [...board('MAIN'), ...board('SME')] }) };
 });
 vi.mock('../../../src/scrapers/bse-scrip-master.js', () => ({
-  fetchBseScripMaster: async () => ({ rows: Array.from({ length: 1100 }, (_, i) => ({ scripCode: `9${i}`, name: `Filler ${i} Ltd`, isin: '', group: 'X', status: 'Active' })) }),
+  fetchBseScripMaster: async () => ({ rows: Array.from({ length: 1100 }, (_, i) => ({ scripCode: `9${i}`, name: `Filler ${i} Ltd`, isin: '', group: 'X', status: 'Active' })).concat(state.bseExtra) }),
 }));
 
 import { runListingExistenceJob } from '../../../src/scheduler/jobs/listing-existence-job.js';
@@ -47,6 +47,7 @@ async function run(rows: any[]) {
 }
 
 beforeEach(() => {
+  state.bseExtra = [];
   vi.stubGlobal('fetch', async (url: string) => new Response(String(url).includes('REITS_L') ? REITS_CSV : INVITS_CSV));
 });
 
@@ -77,5 +78,23 @@ describe('runListingExistenceJob: issue kinds and missing identifiers', () => {
     const pg = row({ slug: 'pginvit', company_name: 'PowerGrid Infrastructure Investment Trust', symbol: 'PGINVIT', offering_type: 'INVITS', open_date: '2021-04-29', close_date: '2021-05-03' });
     const { result } = await run([embassy, pg]);
     expect(result.tally).toEqual({ FOUND_ON_EXCHANGE: 2 });
+  });
+});
+
+describe('runListingExistenceJob: review warnings on PR 2051', () => {
+  it('a placeholder such as ISIN "NA" or symbol "-" is not an identifier', async () => {
+    const { result } = await run([row({ slug: 'na', company_name: 'Sobo Films Holdings Ltd.', isin: 'NA', symbol: '-', bse_scrip_code: '0', segment: 'SME' })]);
+    expect(result.tally).toEqual({ UNDETERMINED_NO_IDENTIFIER: 1 });
+  });
+
+  it('a BSE name differing only by a plural on the same board is found (Sobo Films, BSE 545064 MT)', async () => {
+    state.bseExtra = [{ scripCode: '545064', name: 'SOBO Films Holding Ltd', isin: 'INE1NXX01015', group: 'MT', status: 'Active' }];
+    const { result } = await run([row({ slug: 'sobo', company_name: 'Sobo Films Holdings Ltd.', symbol: 'SOBO', segment: 'SME' })]);
+    expect(result.tally).toEqual({ FOUND_ON_EXCHANGE: 1 });
+  });
+
+  it('a trust stored as an IPO, with no "REIT" or "Investment Trust" in its name, is still never "not found"', async () => {
+    const { result } = await run([row({ slug: 'nexus', company_name: 'Nexus Select Trust', symbol: 'NXST' })]);
+    expect(result.tally).toEqual({ UNDETERMINED_LISTS_DO_NOT_COVER_TRUSTS: 1 });
   });
 });
