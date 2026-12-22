@@ -19,12 +19,13 @@ export async function readTwinProof(
   try {
     const master = await fetchMaster();
     const sources = (await db
-      .select({ ipoId: fieldSources.ipoId, source: fieldSources.source })
+      .select({ ipoId: fieldSources.ipoId, source: fieldSources.source, lineage: fieldSources.dataLineage })
       .from(fieldSources)
-      .where(and(inArray(fieldSources.ipoId, ids), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.fieldName, 'isin')))) as Array<{ ipoId: string; source: string }>;
+      .where(and(inArray(fieldSources.ipoId, ids), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.fieldName, 'isin')))) as Array<{ ipoId: string; source: string; lineage: { method?: string } | null }>;
     return {
       officialNameByIsin: new Map([...master.byIsin].map(([isin, row]) => [isin, row.name])),
-      isinSource: new Map(sources.map((s) => [s.ipoId, s.source])),
+      // An ISIN our key fill copied from this same scrip master is the one list read twice, not a second reading.
+      isinSource: new Map(sources.filter((s) => s.lineage?.method !== 'BSE_SCRIP_MASTER').map((s) => [s.ipoId, s.source])),
     };
   } catch (error) {
     logger.warn({ error: error instanceof Error ? error.message : String(error) }, '[typo-twins] proof not read, every pair is held');

@@ -4,7 +4,7 @@
  *
  * Truth table, per row whose slug differs from the slug of its name:
  *  BRAND_TEXT      the slug carries "-ipo" text.
- *  TWIN_SUFFIX     the slug is the name's slug plus "-o" or a number.
+ *  TWIN_SUFFIX     the slug is the name's slug plus "-o" or a short number (a 4-digit open year is OD-130, kept).
  *  NAME_CORRECTED  the slug is the previous name's slug, and the name was corrected within 7 days of creation.
  *  none of those:  KEEP, the link stays.
  * A provably wrong slug is still HELD when the row is hidden or locked, was renamed before (it changes once),
@@ -45,7 +45,7 @@ export interface SlugDecision {
 
 function wrongReason(r: SlugRow, target: string): SlugReason {
   if (/-ipo(-|$)/.test(r.slug)) return 'BRAND_TEXT';
-  if (r.slug.startsWith(`${target}-`) && /^(o|\d+)$/.test(r.slug.slice(target.length + 1))) return 'TWIN_SUFFIX';
+  if (r.slug.startsWith(`${target}-`) && /^(o|\d{1,2})$/.test(r.slug.slice(target.length + 1))) return 'TWIN_SUFFIX';
   const p = r.previousName;
   if (p && r.createdAt && generateIPOSlug(p.name) === r.slug) {
     const days = (p.at.getTime() - r.createdAt.getTime()) / 86_400_000;

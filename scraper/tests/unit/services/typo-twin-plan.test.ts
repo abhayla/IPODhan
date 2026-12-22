@@ -88,3 +88,19 @@ describe('planTypoTwins: identifier proof only (OD-254)', () => {
     expect(verdict(proof, [older, newer]).verdict).toBe('HOLD');
   });
 });
+
+describe('planTypoTwins: review R2049 (the proof must be independent of the survivor)', () => {
+  const merge = (name: string, p: TwinProof = proof) =>
+    planTypoTwins([page, exch], kids, { ...p, officialNameByIsin: new Map([['INE1ITY01011', name]]) }).pairs[0];
+
+  it('the list naming the ISIN under the survivor\'s own name is HELD: that is only the name match again', () => {
+    expect(merge('GLOBAL OCEAN LOGISTICS INDA LIMITED').verdict).toBe('HOLD');
+  });
+  it('a name merely close to the other row\'s name is HELD', () => {
+    expect(merge('Global Ocean Logistics Indias Limited').verdict).toBe('HOLD');
+  });
+  it('an ADMIN-typed ISIN is not one of the two official readings', () => {
+    expect(planTypoTwins([page, exch], kids, { ...proof, isinSource: new Map([['b', 'ADMIN']]) }).pairs[0].verdict).toBe('HOLD');
+  });
+});
+

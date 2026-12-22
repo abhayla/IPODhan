@@ -31,6 +31,9 @@ describe('planSlugRenames (OD-253)', () => {
   it('a twin suffix with the base free is renamed', () => {
     expect(of([raysO], 'ro')).toMatchObject({ action: 'RENAME', newSlug: 'rays-of-belief-ltd' });
   });
+  it('the open-year suffix of a same-name offer (OD-130) is not a twin suffix', () => {
+    expect(of([row({ id: 'y', slug: 'acme-industries-ltd-2027', companyName: 'Acme Industries Ltd' })], 'y')).toMatchObject({ action: 'KEEP' });
+  });
   it('a new slug that already redirects to another IPO is HELD', () => {
     expect(of([purple], 'p', [{ oldSlug: 'purple-style-labs-ltd', ipoId: 'x', reason: 'DUPLICATE_MERGE' }])).toMatchObject({ action: 'HOLD' });
   });

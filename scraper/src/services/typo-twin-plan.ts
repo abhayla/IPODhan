@@ -9,14 +9,14 @@
  *  B. exactly one row carries an exchange identity (ISIN, NSE symbol or BSE scrip code): it survives.
  *     Both or neither: HOLD, named, never guessed (OD-233).
  *  C. the dropped row's child data was not read, or it holds some: HOLD (OD-209 e).
- *  D. identifier proof (OD-254(b)): the survivor's ISIN was written by an official source AND BSE's scrip master
- *     lists that ISIN under the OTHER row's name. A name match alone only nominates the pair: otherwise HOLD.
+ *  D. identifier proof (OD-254(b)): the survivor's ISIN was written by an official source (not copied from the
+ *     scrip master) AND BSE's scrip master lists that ISIN under the OTHER row's name, which is not the survivor's
+ *     own name. A name match alone only nominates the pair: otherwise HOLD.
  *  E. the survivor is newer than the dropped row: HOLD, the older page link would be lost (OD-253).
  *  F. otherwise MERGE. The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
  */
 import { createHash } from 'node:crypto';
 import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
-import { nameSimilarity as officialNameSimilarity } from '@ipodhan/shared/write-path';
 import { survivorIsNewer, type TwinPair, type TwinPlan, type TwinRow } from './identity-twin-plan.js';
 
 export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
@@ -28,9 +28,7 @@ const PLACEHOLDER = /^(na|n\/a|nil|null|none|-+|0+)$/i;
 const ENDED = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
 
 /** Sources whose ISIN counts as the second official reading beside BSE's scrip master (OD-254(b)). */
-const OFFICIAL_ISIN_SOURCES = new Set(['NSE', 'BSE', 'DRHP', 'REG', 'ADMIN']);
-/** The official list's name must be the other row's name, not merely close to it (as in key-proof.ts). */
-const PROOF_NAME = 0.97;
+const OFFICIAL_ISIN_SOURCES = new Set(['NSE', 'BSE', 'DRHP']);
 
 export interface TwinProof {
   /** ISIN -> the company name BSE's scrip master lists it under. */
@@ -47,7 +45,11 @@ function proveByOfficialList(keep: TypoTwinRow, drop: TypoTwinRow, proof: TwinPr
   if (!source || !OFFICIAL_ISIN_SOURCES.has(source)) return { held: `the ISIN of ${keep.slug} is recorded from ${source ?? 'no source'}, not an official one` };
   const official = proof.officialNameByIsin.get(isin);
   if (!official) return { held: `BSE's scrip master does not list ${isin}` };
-  if (officialNameSimilarity(drop.companyName ?? '', official) < PROOF_NAME) return { held: `BSE's scrip master lists ${isin} as "${official}", not as ${drop.slug}'s name` };
+  // Exactly the other row's name (suffixes folded) and not the survivor's: a close name would only repeat the name match.
+  const listed = foldTypoName(official);
+  if (listed !== foldTypoName(drop.companyName) || listed === foldTypoName(keep.companyName)) {
+    return { held: `BSE's scrip master lists ${isin} as "${official}", which does not name ${drop.slug} alone` };
+  }
   return { proof: `ISIN ${isin} (recorded from ${source}) is listed by BSE's scrip master as "${official}"`, official };
 }
 
@@ -183,7 +185,7 @@ export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, numbe
       pairs.push({
         keepId: keep.id, keepSlug: keep.slug, dropId: drop.id, dropSlug: drop.slug, key, verdict, reason,
         ...(proven ? { proof: proven.proof } : {}),
-        ...(proven && foldTypoName(keep.companyName) !== foldTypoName(proven.official) ? { correctedName: proven.official } : {}),
+        ...(proven ? { correctedName: proven.official } : {}),
       });
     }
   }

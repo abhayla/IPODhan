@@ -28,7 +28,10 @@ export async function runSlugRenames(db: typeof defaultDb, apply: boolean): Prom
     if (!apply || d.action !== 'RENAME') continue;
     try {
       const out = await new IPORepository(db, getRedisClient()).renameSlugWithRedirect(d.id, d.slug, d.newSlug, SLUG_RENAME_REASON);
-      if (out !== 'written') continue;
+      if (out !== 'written') {
+        logger.warn({ slug: d.slug, newSlug: d.newSlug }, '[slug-rename] slug changed under us, nothing written');
+        continue;
+      }
       applied.push(`${d.slug} -> ${d.newSlug}`);
       notifyOwner('info', `IPO link renamed: /${d.slug} -> /${d.newSlug}`, { body: `${d.reason}. The old link redirects permanently.`, type: 'ipo-slug-rename', dedupeKey: d.slug });
     } catch (error) {
