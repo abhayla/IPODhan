@@ -22,6 +22,7 @@ interface IPOCardEnhancedProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
     ipoScore?: IPOScore | null;
+    listingNotConfirmed?: boolean;
     subscriptions?: Subscription[];
     financialData?: FinancialData | null;
   };
@@ -79,7 +80,9 @@ const getStatusDotConfig = (status: IPOStatus) => {
  * - Layer 2 reveals advanced data on hover
  */
 export function IPOCardEnhanced({ ipo, searchQuery, onClick }: IPOCardEnhancedProps) {
-  const statusConfig = getStatusDotConfig(ipo.status);
+  const statusConfig = ipo.listingNotConfirmed
+    ? { dotColor: 'bg-amber-600', label: 'Listing not confirmed', textColor: 'text-amber-800' }
+    : getStatusDotConfig(ipo.status);
 
   // Magnetic hover effect for premium feel (200ms transition, 8px max movement)
   const { ref: magneticRef, style: magneticStyle } = useMagneticHover<HTMLDivElement>({

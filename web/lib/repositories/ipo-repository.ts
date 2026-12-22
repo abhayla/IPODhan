@@ -8,7 +8,7 @@
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
-import { eq, and, or, gte, lte, sql, desc, asc, inArray, like } from 'drizzle-orm';
+import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import Fuse from 'fuse.js';
@@ -71,6 +71,10 @@ import type {
   HistoricalIPOQueryParams,
 } from './types';
 import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
+import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
+
+/** Cache-key part for the rows a Listed list leaves out, so a new witness answer is not hidden by the cache. */
+const notConfirmedKey = (ids: string[]): string => (ids.length ? `:nc=${ids.join(',')}` : '');
 
 // De-pollution (#6/#8): IPO surfaces show only genuine IPOs. The shared
 // REAL_IPO_OFFERING_TYPES predicate is the SSOT; cast once to the column's enum
@@ -201,7 +205,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       includeHidden = false,
     } = filters;
 
-    const cacheKey = getIPOListKey(filters);
+    // OD-234: the Listed filter holds no row whose listing is not confirmed, in its rows or its counts.
+    const listedFilter = Array.isArray(status) ? status.includes('LISTED') : status === 'LISTED';
+    const unconfirmed = listedFilter ? [...(await loadListingNotConfirmedIds(this.db))].sort() : [];
+    const cacheKey = getIPOListKey(filters) + notConfirmedKey(unconfirmed);
 
     return this.getFromCache(
       cacheKey,
@@ -211,6 +218,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const conditions = [];
           // §9.2 item 23: readers never see a hidden row; only an admin list opts in.
           if (!includeHidden) conditions.push(publicIpoVisible());
+
+          if (unconfirmed.length > 0) conditions.push(notInArray(ipos.id, unconfirmed));
 
           if (status) {
             if (Array.isArray(status)) {
@@ -1055,6 +1064,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const now = new Date();
     const cutoffDay = historyCacheDay(now);
 
+    const unconfirmed = [...(await loadListingNotConfirmedIds(this.db))].sort(); // OD-234
+
     const load = async (): Promise<PaginatedResponse<HistoricalIPO>> => {
         try {
           // Build base conditions: status='LISTED' AND listing_date IS NOT NULL AND listing_date < CURRENT_DATE
@@ -1071,6 +1082,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             inArray(ipos.offeringType, REAL_IPO_TYPE_FILTER),
             publicIpoVisible(),
           ];
+
+          if (unconfirmed.length > 0) conditions.push(notInArray(ipos.id, unconfirmed));
 
           // Add year filter (extract year from listing_date)
           if (year && year !== 'All') {
@@ -1216,7 +1229,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     // The key has no search term, so a searched list is never stored under (or read from) it.
     if (search && search.trim() !== '') return load();
-    return this.getFromCache(getHistoricalIPOsKey(filters, now), load, CacheTTL.HISTORICAL_IPOS);
+    return this.getFromCache(getHistoricalIPOsKey(filters, now) + notConfirmedKey(unconfirmed), load, CacheTTL.HISTORICAL_IPOS);
   }
 
   /**
@@ -1832,7 +1845,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       sortOrder = 'desc',
     } = filters;
 
-    const cacheKey = `ipo:listings:${category || 'ALL'}:${year || 'ALL'}:${page}:${limit}:${sortBy}:${sortOrder}`;
+    const unconfirmed = [...(await loadListingNotConfirmedIds(this.db))].sort(); // OD-234
+    const cacheKey = `ipo:listings:${category || 'ALL'}:${year || 'ALL'}:${page}:${limit}:${sortBy}:${sortOrder}${notConfirmedKey(unconfirmed)}`;
 
     return this.getFromCache(
       cacheKey,
@@ -1866,6 +1880,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           // Only include listed IPOs
           whereConditions.push(eq(ipos.status, 'LISTED'));
+
+          if (unconfirmed.length > 0) whereConditions.push(notInArray(ipos.id, unconfirmed));
 
           // Combine conditions
           const whereClause =

@@ -43,6 +43,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { DatabaseError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
 import { readHeavyRateLimiter } from '@/lib/middleware/rate-limiter';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== VALIDATION SCHEMAS ====================
 
@@ -311,7 +312,7 @@ export async function GET(request: NextRequest) {
     // Transform repository response to API response format
     // Repository returns { data, meta } but API expects { data, pagination }
     const response = {
-      data: result.data,
+      data: markListingNotConfirmed(result.data, await loadListingNotConfirmedIds(db)),
       pagination: {
         page: result.meta.page,
         limit: result.meta.limit,
