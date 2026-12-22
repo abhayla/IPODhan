@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sebiRegistrarContact, publicCompanyWebsite, SEBI_RTA_LIST_URL } from '@/lib/registrars/sebi-registrar-contacts';
+import { sebiRegistrarContact, isRoleMailbox, publicCompanyWebsite, SEBI_RTA_LIST_URL } from '@/lib/registrars/sebi-registrar-contacts';
 
 // Names are the ones the open and upcoming IPOs carry on 23 Dec 2026; contacts are SEBI's list rows.
 describe('sebiRegistrarContact', () => {
@@ -22,6 +22,33 @@ describe('sebiRegistrarContact', () => {
     for (const n of ['Purva Sharegistry (India) Private Limited', 'Integrated Registry Management Services Private Limited', 'Some New RTA', '', null]) {
       expect(sebiRegistrarContact(n)).toBeNull();
     }
+  });
+
+  it('copes with an "M/s" style prefix on the stored name (Transline: "M/s Bigshare Services Private Limited")', () => {
+    for (const n of ['M/s Bigshare Services Private Limited', 'M/S. Bigshare Services Pvt Ltd', 'M/s.Bigshare Services Private Limited', 'Messrs Bigshare Services Private Limited']) {
+      expect(sebiRegistrarContact(n)).toMatchObject({ regNo: 'INR000001385' });
+    }
+  });
+
+  it('a stripped prefix never turns one registrar into another', () => {
+    expect(sebiRegistrarContact('M/s Purva Sharegistry (India) Private Limited')).toBeNull();
+    expect(sebiRegistrarContact('MS Kfin Look-alike Registry')).toBeNull();
+    expect(sebiRegistrarContact('M/s')).toBeNull();
+  });
+
+  it('shows an email only when it is a role mailbox, never a named officer\'s, and keeps the phone', () => {
+    expect(sebiRegistrarContact('MUFG Intime India Private Limited')).toMatchObject({ email: null, phone: '+91 22 4918 6000' });
+    expect(sebiRegistrarContact('Bigshare Services Pvt. Ltd.')).toMatchObject({ email: null, phone: '+91 22 6263 8200' });
+    expect(sebiRegistrarContact('KFin Technologies Limited')).toMatchObject({ email: 'compliance.corp@kfintech.com' });
+    expect(sebiRegistrarContact('Maashitla Securities Private Limited')).toMatchObject({ email: 'compliance@maashitla.com' });
+    expect(sebiRegistrarContact('Niche Technologies Private Limited')).toMatchObject({ email: 'compliance@nichetechpl.com' });
+  });
+
+  it.each([
+    ['ipo@rta.com', true], ['investor@rta.com', true], ['investor.relations@rta.com', true], ['investors_grievance@rta.com', true],
+    ['mohan@rta.com', false], ['bn.ramakrishnan@rta.com', false], ['ipo.mohan@rta.com', false], ['compliance.officer.sharma@rta.com', false], ['', false],
+  ])('isRoleMailbox(%s) = %s', (email, expected) => {
+    expect(isRoleMailbox(email)).toBe(expected);
   });
 
   it('points at the official list', () => {

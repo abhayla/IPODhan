@@ -1,0 +1,11 @@
+{
+  "id": "d_chittorgarh_in_document_only",
+  "findingClass": "A Chittorgarh value is stored in a column that only the offer document may fill (D52 / OD-262): a write door that does not apply scraper/src/services/document-only-fields.ts.",
+  "round7Findings": [],
+  "failThreshold": "FAIL when the number of field_sources rows with source CHITTORGARH on a document-only table/column is above the lowest number any earlier gated run of this database saw.",
+  "severity": "P1",
+  "unverifiableWhen": "field_sources or scraper/config/document-only-columns.json cannot be read.",
+  "note": "Implemented in scripts/audit-detection-floor.mjs (checkD_documentOnlyChittorgarh), pure part in scripts/lib/document-only-chittorgarh-checks.mjs, tests in scripts/tests/document-only-chittorgarh.test.mjs (run by name in pr-gate.yml). The lowest count is kept in the floor's state file. Values with no provenance row are not counted.",
+  "owner": "row E-d52-followups",
+  "section": "checks"
+}

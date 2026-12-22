@@ -31,13 +31,28 @@ export function saleType(
 /** How far fresh + offer for sale may sit from the issue size and still be shown beside it. */
 export const SPLIT_SHOWN_TOLERANCE = 0.005;
 
-/**
- * The page states one issue size. A split that does not add up to it (the stored parts exclude the market maker
- * portion on most SME issues) is not shown, so a reader never sees two sizes.
- */
+/** The page states one issue size, so a split is shown as its parts only when it adds up to that size. */
 export function splitMatchesIssueSize(issueSize: number | null, fresh: number | null, ofs: number | null): boolean {
   if (!issueSize || (!fresh && !ofs)) return false;
   return Math.abs((fresh ?? 0) + (ofs ?? 0) - issueSize) / issueSize <= SPLIT_SHOWN_TOLERANCE;
+}
+
+/**
+ * SME parts often exclude the market maker portion. They are shown (and labelled so) only when that portion is
+ * known and fresh + shares x cap price add up to the issue size. An unknown portion is never inferred from the gap.
+ * An issue with an offer for sale stays hidden: whether an SME page shows that row is undecided (E-sme-ofs-line-hidden).
+ */
+export function splitExcludesMarketMaker(p: {
+  segment: string | null;
+  issueSize: number | null;
+  fresh: number | null;
+  ofs: number | null;
+  marketMakerShares: number | null;
+  capPrice: number | null;
+}): boolean {
+  if (p.segment !== 'SME' || !p.fresh || p.ofs || !p.marketMakerShares || !p.capPrice) return false;
+  if (splitMatchesIssueSize(p.issueSize, p.fresh, null)) return false;
+  return splitMatchesIssueSize(p.issueSize, p.fresh + p.marketMakerShares * p.capPrice, null);
 }
 
 export function issueTypeLabel(issueType: string | null): string | null {
