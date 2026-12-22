@@ -78,6 +78,7 @@ import {
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
 } from './lib/document-state-checks.mjs';
+import { findSourceOrderExceptions } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
@@ -1313,6 +1314,44 @@ async function checkD_loneLegBelowTotal() {
   record('d_lone_leg_below_total', 'no ipo_details row holds exactly one fresh or OFS leg below the whole issue that an unmarked filing write stored',
     rows.length === 0 ? 'PASS' : 'FAIL',
     `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
+}
+
+// d_source_order_exceptions (E-rank-order-build): a shown value, live or listed in the last 30 days, that a stored NSE or
+// BSE reading ranked higher by the owner's order (D26-D30, D63) contradicts. It FAILs only while
+// ENABLE_RANK_TABLE_ORDER=on; before that the old deciders are expected to differ and the count is reported.
+async function checkD_sourceOrderExceptions() {
+  const id = 'd_source_order_exceptions';
+  const title = "shown values follow the owner's source order";
+  const rules = await q('SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers FROM write_path_rank_rules');
+  const fields = await q(
+    `SELECT i.slug, i.segment, i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
+            fs.field_name AS field, fs.source::text AS "shownSource", fs.data_lineage->>'docType' AS "shownDocType",
+            to_jsonb(i)->>lower(regexp_replace(fs.field_name, '([A-Z])', '_\\1', 'g')) AS "shownValue",
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('source', r.src, 'value', r.val))
+                        FROM (SELECT DISTINCT ON (x.src) x.src, x.val
+                                FROM data_conflicts c
+                                CROSS JOIN LATERAL (VALUES (c.source1::text, c.value1), (c.source2::text, c.value2)) AS x(src, val)
+                               WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.row_key = '' AND c.field_name = fs.field_name
+                                 AND x.src IN ('NSE', 'BSE')
+                               ORDER BY x.src, c.detected_at DESC) r), '[]'::jsonb) AS readings
+       FROM field_sources fs
+       JOIN ipos i ON i.id = fs.ipo_id
+       LEFT JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND i.hidden_at IS NULL
+        AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED') OR (i.status = 'LISTED' AND i.listing_date > now() - interval '30 days'))`
+  );
+  const { exceptions, designatedMissing } = findSourceOrderExceptions(rules, fields);
+  const on = process.env.ENABLE_RANK_TABLE_ORDER?.trim().toLowerCase() === 'on';
+  if (on) {
+    for (const e of exceptions) {
+      notify(id, 'P2', `${e.slug}:${e.field}`, `${e.slug} shows ${e.field} from ${e.shownSource}; ${e.winner} ranks higher and differs`,
+        `shown ${e.shownValue} (${e.shownSource}), ${e.winner} states ${e.winnerValue}`);
+    }
+  }
+  const listed = exceptions.slice(0, MAX_OFFENDERS).map((e) => `${e.slug}.${e.field} ${e.shownSource}=${e.shownValue} ${e.winner}=${e.winnerValue}`);
+  record('d_source_order_exceptions', title, on && exceptions.length ? 'FAIL' : 'PASS',
+    `${on ? '' : 'switch not on, report only: '}${exceptions.length} exception(s)` + (listed.length ? `: ${listed.join('; ')}` : '') +
+    `; designated exchange missing: ${designatedMissing.join(', ') || 'none'}`);
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
@@ -5021,6 +5060,7 @@ async function main() {
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
   await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkD_loneLegBelowTotal, ['d_lone_leg_below_total']);
+  await runCheck(checkD_sourceOrderExceptions, ['d_source_order_exceptions']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);
