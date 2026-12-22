@@ -69,8 +69,8 @@ for (const [name, width, height] of [
             fontSize: hs.fontSize,
             fontWeight: hs.fontWeight,
             padTop: parseFloat(cs.paddingTop),
-            // shadcn cards pad their header, not the card box
-            padSide: h.getAttribute('data-slot') === 'card-title' ? null : parseFloat(cs.paddingLeft),
+            // shadcn cards (data-slot=card) pad their header and content, not the card box
+            padSide: h.getAttribute('data-slot') === 'card-title' || card.getAttribute('data-slot') === 'card' ? null : parseFloat(cs.paddingLeft),
             radius: cs.borderRadius,
           });
         }
