@@ -64,7 +64,7 @@ function provenanceRow(fieldName: string, source: string, value: unknown) {
 
 function harness(provenance: any[] = []) {
   const ipoRepository = {
-    update: vi.fn(async () => undefined),
+    updateReportingHolds: vi.fn(async () => ({ dropped: [] as string[], gateDropped: [] as string[] })),
     create: vi.fn(async () => ({ id: IPO_ID })),
   };
   const fieldSourcesRepository = {
@@ -119,8 +119,8 @@ function listPayload(exchange: 'NSE' | 'BSE') {
 
 const FOUR = ['companyName', 'status', 'openDate', 'closeDate'];
 
-function writtenPayload(ipoRepository: { update: any }, call = 0): Record<string, unknown> {
-  return ipoRepository.update.mock.calls[call][1] as Record<string, unknown>;
+function writtenPayload(ipoRepository: { updateReportingHolds: any }, call = 0): Record<string, unknown> {
+  return ipoRepository.updateReportingHolds.mock.calls[call][1] as Record<string, unknown>;
 }
 
 describe('#951: an update writes only the fields its caller claimed', () => {

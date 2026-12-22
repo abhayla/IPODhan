@@ -1698,6 +1698,21 @@ async function attemptOneField(
         },
         'PASS 3: the write was DROPPED — plan row left PENDING with attempts untouched, NOT recorded as SUPPLIED'
       );
+      // A hold found only by the write (IPO-level lock) repeats on every wake: settle it as a held read (OD-99).
+      if (verdict.skipReason.startsWith(HELD_WRITE_SKIP_REASON) && deps.fieldPlanRepository.recordHeldFieldRead) {
+        const claim = { planRowId: plan.id, claimToken: plan.claimToken };
+        let stamped: { released: boolean };
+        try {
+          stamped = await deps.fieldPlanRepository.recordHeldFieldRead(claim);
+        } catch (error) {
+          result.outcomesFailed += 1;
+          await releaseQuietly(deps, claim as RecordOutcomeCallParams, 'held-write stamp threw');
+          throw error;
+        }
+        if (stamped.released) return 'SETTLED';
+        result.outcomesRefused += 1;
+        return 'SUPERSEDED';
+      }
       return recordAndClassify(deps, result, {
         planRowId: plan.id,
         claimToken: plan.claimToken,
@@ -2186,6 +2201,7 @@ export const IDENTIFIER_REFUSED_REASON = IDENTIFIER_HELD_RULE;
  * dropped write (PENDING, attempts untouched, claim released), never a refusal: the claim query no longer
  * offers a hidden row, so it is asked again only after the admin unhides it, and no lower rank is tried.
  */
+export const HELD_WRITE_SKIP_REASON = 'WRITE_HELD';
 export const IPO_HIDDEN_SKIP_REASON = 'IPO_HIDDEN (§9.2 item 23): the scraper writes nothing to a hidden row';
 
 
@@ -2334,6 +2350,10 @@ async function runWriteInner(
       // D50: the gate refused this value; recorded as a refusal so the walk asks the next source.
       if (Array.isArray(r?.refusedGateFields) && r.refusedGateFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${GATE_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
+      }
+      // An admin hold dropped it inside the write: not stored, so never recorded as supplied.
+      if (Array.isArray(r?.heldFields) && r.heldFields.includes(camelFieldName)) {
+        return { happened: false, skipReason: `${HELD_WRITE_SKIP_REASON}: ${camelFieldName}` };
       }
       if (Array.isArray(r?.refusedIdentifierFields) && r.refusedIdentifierFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${IDENTIFIER_REFUSED_REASON}: ${camelFieldName}`, refused: true };
