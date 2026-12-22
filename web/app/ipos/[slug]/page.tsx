@@ -725,6 +725,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 faceValue={ipo.faceValue}
                 freshIssueSize={ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null}
                 offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
+                marketMakerShares={ipoDetails?.marketMakerShares ?? null}
+                capPrice={ipo.priceRangeMax}
                 employeeDiscount={toNum(ipoDetails?.employeeDiscount ?? null)}
                 exchanges={ipo.listingExchanges ?? null}
                 isin={ipo.status === 'LISTED' ? ipoDetails?.isin ?? null : null}

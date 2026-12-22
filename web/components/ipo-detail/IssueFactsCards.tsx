@@ -1,5 +1,5 @@
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { issueTypeLabel, listingAtLabel, saleType, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
+import { issueTypeLabel, listingAtLabel, saleType, splitExcludesMarketMaker, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
 
 interface IssueFactsCardsProps {
   segment: string | null;
@@ -8,6 +8,9 @@ interface IssueFactsCardsProps {
   faceValue: number | null;
   freshIssueSize: number | null;
   offerForSaleSize: number | null;
+  /** SME only: shares reserved for the market maker, and the price the split is valued at. */
+  marketMakerShares?: number | null;
+  capPrice?: number | null;
   /** Mainboard-only rows; null hides the row. */
   employeeDiscount: number | null;
   exchanges: string[] | null;
@@ -56,13 +59,23 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     listAt ? { label: 'Listing at', value: listAt } : null,
     p.isin ? { label: 'ISIN', value: p.isin } : null,
   ].filter((r): r is Row => r !== null);
-  const showSplit = splitMatchesIssueSize(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
+  const exMarketMaker = splitExcludesMarketMaker({
+    segment: p.segment,
+    issueSize: p.issueSize,
+    fresh: p.freshIssueSize,
+    ofs: p.offerForSaleSize,
+    marketMakerShares: p.marketMakerShares ?? null,
+    capPrice: p.capPrice ?? null,
+  });
+  const showSplit = exMarketMaker || splitMatchesIssueSize(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
+  const splitNote = exMarketMaker ? 'Excludes the market maker portion' : undefined;
   const freshText = showSplit ? crore(p.freshIssueSize) : null;
   const ofsText = showSplit ? crore(p.offerForSaleSize) : null;
   const structure: Row[] = [
     { label: 'Issue size', value: crore(p.issueSize) },
-    freshText ? { label: 'Fresh issue', value: freshText } : null,
-    mainboard && ofsText ? { label: 'Offer for sale', value: ofsText } : null,
+    freshText ? { label: 'Fresh issue', value: freshText, note: splitNote } : null,
+    // An SME split that leaves out the market maker portion needs both parts, or the offer for sale looks missing.
+    (mainboard || exMarketMaker) && ofsText ? { label: 'Offer for sale', value: ofsText, note: splitNote } : null,
   ].filter((r): r is Row => r !== null && r.value !== null) as Row[];
   if (issue.length === 0 && structure.length === 0) return null;
   return (
