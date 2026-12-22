@@ -4,6 +4,7 @@ import { judgeStoredLink, type IdentityRules, type LinkJudgement, type ScorePage
 import { sql } from 'drizzle-orm';
 import { extractIsinFromDetailHtml, extractIssueSizeRupeesFromDetailHtml, parseTimelineDate, readTimelineDateTexts } from '../scrapers/chittorgarh-detail-fields.js';
 import { pageIdOfLink, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
+import { openDateUnwitnessedSql } from './open-date-witness.js';
 import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.js';
 import { hasSecondSourceSql, loadIdentityRules, loadPageVerdicts, savePageVerdict, sqlRows, type IdentityDb } from './identity-db.js';
 import logger from '../utils/logger.js';
@@ -39,8 +40,12 @@ export function readDetailPage(html: string): ScorePage | null {
 const FAILED: Record<Exclude<LinkJudgement['verdict'], 'PASS' | 'KEPT_PASS'>, LinkedPageVerdict> = {
   FAIL: 'LINK_SCORE_FAIL', KEPT_FAIL: 'LINK_SCORE_FAIL', NEVER_JUDGED: 'LINK_NEVER_JUDGED', NO_SECOND_SOURCE: 'NO_SECOND_SOURCE',
 };
-/** Detection verdicts a passing page score overrules. A shared page stays unsafe whatever it scores. */
-const OVERRULED: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'NAME_UNCHECKABLE', 'LINK_NAMESAKE_WINDOW']);
+/**
+ * Detection verdicts a passing page score overrules: name-only doubts. A shared page stays unsafe whatever it scores,
+ * and so does a relaunch's namesake window: the earlier offering's page carries the same name and company ISIN, so
+ * it can score far above the threshold.
+ */
+const OVERRULED: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'NAME_UNCHECKABLE']);
 
 /** Pure: the list-check decision with the page score applied to it. */
 export function applyJudgement(d: LinkedPageDecision, j: LinkJudgement): LinkedPageDecision {
@@ -66,7 +71,19 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
   const stored = await loadPageVerdicts(deps.db);
   const second = new Set(sqlRows<{ id: string }>(await deps.db.execute(sql`SELECT i.id::text AS id FROM ipos i WHERE ${hasSecondSourceSql('i')}`)).map((r) => r.id));
   const byId = new Map(deps.pages.map((p) => [p.pageId, p]));
-  let reads = 0;
+  const priorOf = (d: LinkedPageDecision) => {
+    const prior = stored.get(d.row.id);
+    return prior?.pageId === pageIdOfLink(d.row.verifierUrl) ? prior : undefined;
+  };
+  // Pages outside the list are read themselves: the longest-unread first (never read before all), within the per-run
+  // cap, so a verdict is retried and a page that never parses cannot take every read.
+  const toRead = new Set(
+    (deps.fetchDetailHtml ? deps.checks : [])
+      .filter((d) => d.verdict !== 'LINK_PAGE_SHARED' && d.row.verifierUrl && pageIdOfLink(d.row.verifierUrl) && !byId.has(pageIdOfLink(d.row.verifierUrl) as string))
+      .sort((x, y) => (priorOf(x)?.attemptedAt ?? '').localeCompare(priorOf(y)?.attemptedAt ?? ''))
+      .slice(0, rules['link.page_reads_per_run'])
+      .map((d) => d.row.id)
+  );
   const out: LinkedPageDecision[] = [];
   for (const d of deps.checks) {
     const pageId = pageIdOfLink(d.row.verifierUrl);
@@ -74,13 +91,10 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
     const listed = byId.get(pageId);
     let page: ScorePage | null = listed ? scorePageOf(listed) : null;
     let readFailed = false;
-    const prior = stored.get(d.row.id);
-    const priorVerdict = prior?.pageId === pageId ? prior.pageVerdict : null;
-    // A page outside the list is read itself, never-judged rows first in line within the per-run cap.
-    if (!page && deps.fetchDetailHtml && reads < rules['link.page_reads_per_run'] && d.row.verifierUrl && !priorVerdict) {
-      reads++;
+    const priorVerdict = priorOf(d)?.pageVerdict ?? null;
+    if (!page && toRead.has(d.row.id)) {
       try {
-        page = readDetailPage(await deps.fetchDetailHtml(d.row.verifierUrl));
+        page = readDetailPage(await deps.fetchDetailHtml!(d.row.verifierUrl as string));
         readFailed = page === null;
       } catch (error) {
         readFailed = true;
@@ -104,18 +118,17 @@ export async function judgeFetchedPage(db: IdentityDb, ipoId: string, url: strin
   const pageId = pageIdOfLink(url);
   if (!pageId) return true;
   const row = sqlRows<Record<string, unknown>>(await db.execute(sql`
-    SELECT i.company_name AS name, i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.isin,
-           i.segment::text AS segment, i.issue_size::float8 AS "issueSize", ${hasSecondSourceSql('i')} AS second
+    SELECT i.company_name AS "companyName", i.status::text AS status, i.open_date::text AS "openDate", i.close_date::text AS "closeDate",
+           i.listing_date::text AS "listingDate", i.isin, i.segment::text AS segment, i.issue_size::float8 AS "issueSize",
+           ${openDateUnwitnessedSql(sql`i.id`)} AS "openDateUnwitnessed", ${hasSecondSourceSql('i')} AS second
       FROM ipos i WHERE i.id = ${ipoId}`))[0];
   if (!row) return false;
   const rules = await loadIdentityRules(db);
   const stored = (await loadPageVerdicts(db)).get(ipoId);
   const prior = stored?.pageId === pageId ? stored.pageVerdict : null;
   const page = readDetailPage(html);
-  const j = judgeStoredLink(
-    { name: String(row.name), openDate: (row.openDate as string | null) ?? null, closeDate: (row.closeDate as string | null) ?? null, isin: (row.isin as string | null) ?? null, segment: (row.segment as string | null) ?? null, issueSize: (row.issueSize as number | null) ?? null },
-    page, prior, row.second === true, rules
-  );
+  // The same subject the list pass scores, so the two callers cannot disagree about one row.
+  const j = judgeStoredLink(subjectOf(row as unknown as StoredRow), page, prior, row.second === true, rules);
   await savePageVerdict(db, ipoId, pageId, page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null, j.score);
   if (!j.safe) logger.warn({ ipoId, pageId, verdict: j.verdict, score: j.score }, 'Page link judge: page not used for this IPO (OD-252)');
   return j.safe;

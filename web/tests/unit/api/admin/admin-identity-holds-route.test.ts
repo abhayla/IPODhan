@@ -20,7 +20,9 @@ describe('/api/admin/identity-holds', () => {
 
   it('refuses a limit that is not editable or is far from its default', async () => {
     expect(await saveIdentityLimit('link.name_097', 6, 'reason long enough', 'a', 'A')).toMatch(/cannot be edited/);
-    expect(await saveIdentityLimit('hold.expire_days', 0, 'reason long enough', 'a', 'A')).toMatch(/above 0/);
-    expect(await saveIdentityLimit('hold.expire_days', 3000, 'reason long enough', 'a', 'A')).toMatch(/at most 300/);
+    // Each limit has its own range: a typo can neither pass every link nor stop every link.
+    expect(await saveIdentityLimit('hold.expire_days', 3000, 'reason long enough', 'a', 'A')).toMatch(/between 7 and 180/);
+    expect(await saveIdentityLimit('link.min_score', 0.1, 'reason long enough', 'a', 'A')).toMatch(/between 6 and 20/);
+    expect(await saveIdentityLimit('link.name_min', 7, 'reason long enough', 'a', 'A')).toMatch(/between 0.6 and 0.95/);
   });
 });

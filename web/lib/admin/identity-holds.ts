@@ -9,6 +9,14 @@ import { DEFAULT_IDENTITY_RULES, holdAgeDays, identityRulesFrom } from '@ipodhan
 export const DECISION_NOTE_MIN = 10;
 /** The limits an admin edits here; the score points stay in the same table and are not edited on this screen. */
 export const EDITABLE_IDENTITY_RULES = ['hold.listed_escalate_days', 'hold.expire_days', 'link.min_score', 'link.min_margin', 'link.name_min'] as const;
+/** Outside its range a limit is a typo, not a tuning: it would pass every link, stop every link or silence the holds. */
+const RANGES: Record<(typeof EDITABLE_IDENTITY_RULES)[number], [number, number]> = {
+  'hold.listed_escalate_days': [1, 30],
+  'hold.expire_days': [7, 180],
+  'link.min_score': [6, 20],
+  'link.min_margin': [1, 10],
+  'link.name_min': [0.6, 0.95],
+};
 
 export interface IdentityHoldView {
   id: string;
@@ -69,9 +77,10 @@ export async function decideIdentityHold(id: string, note: string, adminId: stri
 
 export async function saveIdentityLimit(key: string, value: number, reason: string, adminId: string, adminName: string): Promise<string | null> {
   if (!(EDITABLE_IDENTITY_RULES as readonly string[]).includes(key)) return 'this limit cannot be edited here';
-  const start = DEFAULT_IDENTITY_RULES[key as keyof typeof DEFAULT_IDENTITY_RULES];
-  // A limit far from the measured default is a typo, not a tuning.
-  if (!Number.isFinite(value) || value <= 0 || value > start * 10) return `value must be above 0 and at most ${start * 10}`;
+  const editable = key as (typeof EDITABLE_IDENTITY_RULES)[number];
+  const [min, max] = RANGES[editable];
+  if (!Number.isFinite(value) || value < min || value > max) return `value must be between ${min} and ${max}`;
+  const start = DEFAULT_IDENTITY_RULES[editable];
   await getDb().transaction(async (tx) => {
     const old = rowsOf<{ value: string }>(await tx.execute(sql`SELECT value FROM identity_rules WHERE rule_key = ${key} FOR UPDATE`))[0]?.value ?? String(start);
     await tx.execute(sql`

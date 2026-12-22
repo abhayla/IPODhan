@@ -90,6 +90,7 @@ import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
+import { ownerNotice } from './services/identity-cycle-types.js';
 import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
   createFieldProtectionService,
@@ -1238,7 +1239,7 @@ async function runDueStepCycle(
   await runCycleStep('identity', () =>
     runIdentityCycle({
       db, redis, now, today: istDayIso(now), logger,
-      notify: async (title, body, dedupeKey) => { notifyOwner('P2', title, { body, type: 'identity-hold', dedupeKey }); return true; },
+      notify: ownerNotice(sendOwnerAlert, (o, m) => logger.warn(o, m)),
       dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
       markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
       fetchReport: () => fetchReport82(),

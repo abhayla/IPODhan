@@ -12,11 +12,11 @@ export async function loadIdentityRules(db: IdentityDb): Promise<IdentityRules> 
   return identityRulesFrom(sqlRows<{ ruleKey: string; value: string }>(await db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`)));
 }
 
-export async function loadPageVerdicts(db: IdentityDb): Promise<Map<string, { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null }>> {
-  const rows = sqlRows<{ ipoId: string; pageId: string; pageVerdict: 'PASS' | 'FAIL' | null }>(
-    await db.execute(sql`SELECT ipo_id::text AS "ipoId", page_id AS "pageId", page_verdict AS "pageVerdict" FROM identity_link_verdicts`)
+export async function loadPageVerdicts(db: IdentityDb): Promise<Map<string, { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; attemptedAt: string }>> {
+  const rows = sqlRows<{ ipoId: string; pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; attemptedAt: string | null }>(
+    await db.execute(sql`SELECT ipo_id::text AS "ipoId", page_id AS "pageId", page_verdict AS "pageVerdict", greatest(judged_at, read_failed_at)::text AS "attemptedAt" FROM identity_link_verdicts`)
   );
-  return new Map(rows.map((r) => [r.ipoId, { pageId: r.pageId, pageVerdict: r.pageVerdict }]));
+  return new Map(rows.map((r) => [r.ipoId, { pageId: r.pageId, pageVerdict: r.pageVerdict, attemptedAt: r.attemptedAt ?? '' }]));
 }
 
 /** `verdict` null = the page could not be read: the last verdict is kept and the failure is stamped. */

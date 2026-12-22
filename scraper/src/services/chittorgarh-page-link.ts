@@ -21,7 +21,7 @@ import type { Redis } from 'ioredis';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared';
 import { recordSourceKeys } from '@ipodhan/shared/repositories';
-import { CREDIBLE_SOURCES } from './timetable-dates-report82-catch-up.js';
+import { openDateUnwitnessedSql } from './open-date-witness.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
@@ -81,13 +81,6 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     inScope: Boolean(r.inScope),
     openDateUnwitnessed: Boolean(r.openDateUnwitnessed),
   }));
-}
-
-/** OD-211: no BSE, NSE or document row or witness for this IPO's open date (the same sources the dates step trusts). */
-function openDateUnwitnessedSql(ipoId: ReturnType<typeof sql>) {
-  const list = sql.join(CREDIBLE_SOURCES.map((c) => sql`${c}`), sql`, `);
-  return sql`NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = ${ipoId} AND f.table_name = 'ipos' AND f.field_name = 'openDate' AND f.row_key = ''
-      AND (f.source::text IN (${list}) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.witnesses::jsonb) = 'array' THEN f.witnesses::jsonb ELSE '[]'::jsonb END) w WHERE w->>'source' IN (${list}))))`;
 }
 
 export async function loadPageLinkKeys(db: Db): Promise<{ bound: Map<string, string>; rowsWithKey: Set<string> }> {

@@ -16,6 +16,7 @@ const rows = <T>(r: unknown) => (r as { rows: T[] }).rows;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const PAGE = 'https://www.chittorgarh.com/ipo/midt-alpha-ipo/939001/';
 const SCRIP: BseScripRow = { scripCode: '939001', name: 'Midt Alpha Widgets Ltd', isin: 'INE939A01019', group: 'B', status: 'Active' };
+const NAME_ONLY: BseScripRow = { scripCode: '939009', name: 'Midt Gamma Widgets Ltd', isin: 'INE939G01019', group: 'B', status: 'Active' };
 const ids: Record<string, string> = {};
 const notices: string[] = [];
 
@@ -31,7 +32,7 @@ const run = () => runIdentityCycle({
   notify: async (title) => { notices.push(title); return true; },
   dailyDue: async () => true, markDailyRan: async () => undefined,
   fetchReport: async () => [{ Company: '<a href="/ipo/midt-beta-ipo/939002/">Midt Beta Gadgets IPO</a>', '~Issue_Open_Date': `${day(6)}T00:00:00`, '~IssueCloseDate': `${day(8)}T00:00:00` }],
-  fetchScripMaster: async () => ({ rows: [SCRIP], byIsin: new Map([[SCRIP.isin, SCRIP]]), byName: new Map(), ambiguousNames: new Map() }),
+  fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY]]), byName: new Map(), ambiguousNames: new Map() }),
 });
 
 beforeAll(async () => {
@@ -43,6 +44,8 @@ beforeAll(async () => {
       VALUES (${slug}, ${name}, ${status}, 'MAINBOARD', 'IPO', ${open}, ${open}, ${listing}, ${url}) RETURNING id::text AS id`))[0].id;
   };
   await add('midt-alpha', 'Midt Alpha Widgets Limited', 'LISTED', day(-20), day(-10), PAGE);
+  await db.execute(sql`UPDATE ipos SET isin = ${SCRIP.isin} WHERE id = ${ids['midt-alpha']}`);
+  await add('midt-gamma', 'Midt Gamma Widgets Limited', 'LISTED', day(-20), day(-10), null);
   await db.execute(sql`INSERT INTO audit_logs (admin_user, action_type, new_value, details, error_message)
     VALUES ('system', 'IDENTITY_HELD_FOR_REVIEW', 'midt-claim', ${JSON.stringify({ incoming: { companyName: 'Midt Claim' }, reason: 'two candidates', candidates: [] })}::jsonb, 'held')`);
 });
@@ -64,10 +67,14 @@ describe('identity cycle on Postgres', () => {
     const alpha = rows<{ isin: string; code: string }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-alpha']}`))[0];
     expect(alpha).toEqual({ isin: 'INE939A01019', code: '939001' });
 
+    const gamma = rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-gamma']}`))[0];
+    expect(gamma).toEqual({ isin: null, code: null });
+    expect(rows(await db.execute(sql`SELECT 1 FROM identity_observations WHERE kind = 'KEY_UNPROVEN' AND claim_key = ${ids['midt-gamma']}`))).toHaveLength(1);
+
     const kinds = rows<{ kind: string; n: number }>(await db.execute(sql`SELECT kind, count(*)::int AS n FROM identity_observations GROUP BY kind`));
     expect(kinds.find((k) => k.kind === 'EARLY_ROW')?.n).toBe(1);
     // One lookup a day per claim, however many wakes.
-    expect(kinds.find((k) => k.kind === 'KEY_PROOF')?.n ?? 0).toBeLessThanOrEqual(1);
+    expect(rows(await db.execute(sql`SELECT 1 FROM identity_observations WHERE kind = 'KEY_PROOF' GROUP BY claim_key HAVING count(*) > 1`))).toHaveLength(0);
     expect(rows(await db.execute(sql`SELECT 1 FROM ipos WHERE slug LIKE 'midt-beta%'`))).toHaveLength(0);
   });
 
@@ -82,9 +89,9 @@ describe('identity cycle on Postgres', () => {
     const id = ids['midt-alpha'];
     // Name alone is below the link score, so the page is not used.
     expect(await judgeFetchedPage(db, id, PAGE, html('Some Other Company'))).toBe(false);
-    expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
+    expect((await loadPageVerdicts(db)).get(id)).toMatchObject({ pageId: '939001', pageVerdict: 'FAIL' });
     expect(await judgeFetchedPage(db, id, PAGE, '<html>error</html>')).toBe(false);
-    expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
+    expect((await loadPageVerdicts(db)).get(id)).toMatchObject({ pageId: '939001', pageVerdict: 'FAIL' });
   });
 
   it('judges a link the list check passed by the linked page itself, and stores that verdict', async () => {
@@ -99,6 +106,26 @@ describe('identity cycle on Postgres', () => {
       fetchDetailHtml: async () => '<h1 class="title-header">Some Other Company IPO Details</h1>',
     });
     expect(out.verdict).toBe('LINK_SCORE_FAIL');
-    expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
+    expect((await loadPageVerdicts(db)).get(id)).toMatchObject({ pageId: '939001', pageVerdict: 'FAIL' });
+  });
+
+  it('the field walk judges a closed row as the reconcile does: an unwitnessed open date is not penalised (OD-211)', async () => {
+    const id = ids['midt-alpha'];
+    await db.execute(sql`DELETE FROM identity_link_verdicts`);
+    await db.execute(sql`DELETE FROM field_sources WHERE ipo_id = ${id} AND field_name = 'openDate'`);
+    const printed = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    const html = `<h1 class="title-header">Midt Alpha Widgets IPO Details</h1>
+      <a title="IPO Open Date">x</a></span><span class="text-end">${printed(day(-40))}</span><a title="Close date">x</a></span><span class="text-end">${printed(day(-20))}</span>`;
+    expect(await judgeFetchedPage(db, id, PAGE, html)).toBe(true);
+  });
+
+  it('reads an off-list page again after a verdict, so a wrong FAIL is retried (OD-252)', async () => {
+    const id = ids['midt-alpha'];
+    await db.execute(sql`DELETE FROM identity_link_verdicts`);
+    await db.execute(sql`INSERT INTO identity_link_verdicts (ipo_id, page_id, page_verdict, score, judged_at) VALUES (${id}, '939001', 'FAIL', 0, now() - interval '2 days')`);
+    const check = { row: { id, slug: 'midt-alpha', companyName: 'Midt Alpha Widgets Limited', verifierUrl: PAGE, status: 'LISTED', openDate: day(-20), closeDate: day(-20) }, verdict: 'LINK_OK', reason: 'r' } as never;
+    const printed = new Date(`${day(-20)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    await judgeLinkedChecks({ db, checks: [check], pages: [], apply: true, fetchDetailHtml: async () => `<h1 class="title-header">Midt Alpha Widgets IPO Details</h1><a title="IPO Open Date">x</a></span><span class="text-end">${printed}</span><a title="Close date">x</a></span><span class="text-end">${printed}</span>` });
+    expect((await loadPageVerdicts(db)).get(id)?.pageVerdict).toBe('PASS');
   });
 });
