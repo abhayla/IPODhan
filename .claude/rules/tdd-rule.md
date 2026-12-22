@@ -1,50 +1,26 @@
 ---
-description: Test-driven development workflow rules for red-green-refactor cycle.
-paths: ["**/test_*", "**/*_test.*", "**/tests/**", "**/*.test.*", "**/*.spec.*"]
+description: "Test-first rule: write the test from the requirement, see it fail, then write the code."
+paths: ["scraper/src/**", "scraper/scripts/**", "packages/shared/src/**", "web/app/**", "web/components/**", "web/lib/**", "scripts/**/*.mjs", "**/test_*", "**/tests/**", "**/*.test.*", "**/*.spec.*"]
 ---
 
-# TDD Rules
+# Test-first (owner, 2026-12-23: every task)
 
-## Red-Green-Refactor Cycle
+For every behaviour change, feature or bug fix:
 
-1. **Red** — Write a failing test BEFORE writing production code. The test MUST fail for the right reason (missing function, wrong return value) — not because of a syntax error.
-2. **Green** — Write the MINIMUM production code to make the failing test pass. Do not optimize, do not generalize, do not handle edge cases yet.
-3. **Refactor** — Improve code structure while keeping all tests green. Run tests after every refactoring step. Commit refactorings separately from feature commits.
+1. **Red.** Before the code, write the test from the requirement (for a fix: reproduce the bug). Run it and see it
+   fail for the right reason, not a syntax or setup error.
+2. **Green.** Write the smallest code that passes it. Then refactor with tests green.
+3. **Real function, real data.** Call the live-path function with a real capture (document page, exchange
+   response) that carries provenance. Never mock the function under test. A reader or check also gets wrong-value
+   cases (wrong unit, neighbouring row or year, blank, unreadable) that must yield no value.
+4. **Show it.** The PR body says which test failed before and why.
 
-## When Test-First is Mandatory
+Already-written code with no test: add the test and show it fails with the change removed.
 
-- New features with clear acceptance criteria
-- Bug fixes (write a test that reproduces the bug FIRST, then fix)
-- API endpoints (write request/response assertions before implementing handlers)
-- Data transformations (write input/output assertions before implementing logic)
+**Exempt:** docs, comments, pure configuration, generated files, throwaway spikes, and pure styling (check it against
+the mockup sizes instead).
 
-## When Test-After is Acceptable
-
-- Spike/prototype work (exploratory code that will be rewritten)
-- Pure UI layout changes with no logic (verified visually or via screenshots)
-- Generated code (migrations, OpenAPI stubs, scaffolding)
-- Configuration changes (environment variables, CI/CD files)
-
-## Refactoring Constraints
-
-- Tests MUST stay green throughout the refactor phase — if a refactoring breaks a test, revert immediately
-- One refactoring per commit — do not mix structural changes with behavioral changes
-- No new features during refactoring — refactoring changes structure, not behavior
-- Use the refactoring catalog in `/code-quality-gate` Step 9 for systematic refactoring
-
-## Test Granularity
-
-| Change Scope | Test Level | Example |
-|-------------|-----------|---------|
-| Single function/method | Unit test | `test_calculate_discount()` |
-| Service/repository interaction | Integration test | `test_create_user_persists_to_db()` |
-| Full request → response | API test | `test_post_users_returns_201()` |
-| Multi-page user flow | E2E test (Stage 8) | `test_login_then_checkout()` |
-
-Write the most specific test that covers the behavior. Prefer unit tests over integration tests when possible.
-
-## Anti-Patterns
-
-- **Test-after-the-fact** — Writing tests after implementation to hit a coverage target misses the design feedback that TDD provides. The test should drive the interface.
-- **Testing implementation details** — Tests should assert behavior (inputs → outputs), not internal structure (method calls, private state). Implementation-coupled tests break on every refactor.
-- **Gold-plating in green phase** — During the green phase, resist the urge to handle edge cases or optimize. That belongs in the next red-green cycle or the refactor phase.
+**Gate** (`pr-gate.yml` job `test-first`; locally `npm run test:first` on a clean tree): the changed unit tests must
+pass with the change and fail with the product files put back to the base. It runs no database or browser tests, so a
+change covered only by those, or an exempt one, needs a PR body line `Test-first exempt: <reason>`. The gate cannot
+tell which was written first; the review checks that the failing test is the right one.
