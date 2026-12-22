@@ -18,15 +18,18 @@ const RUN = Boolean(process.env.DATABASE_URL || process.env.TEST_DB_NAME);
 type Conflict = [source: 'NSE' | 'BSE' | 'CHITTORGARH' | 'DRHP', value: string, severity: 'INFO' | 'WARNING' | 'CRITICAL', open?: boolean, at?: string, field?: string];
 const PRE = '2026-12-21 08:30:00';
 const OPEN_DAY = '2026-12-22 08:30:00';
-interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string] }
+interface Case { n: number; status: string; size: string; report: [amount: string, fresh: string, ofs: string]; conflicts: Conflict[]; stored?: [string, string]; band?: [number, number] }
 const CASES: Record<string, Case> = {
   supreet: { n: 1, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['BSE', '3999999964', 'INFO'], ['BSE', '2800000082', 'CRITICAL', false, OPEN_DAY]] },
   sagar: { n: 2, status: 'OPEN', size: '34092900000', report: ['3409.29', '1199.79', '2209.50'], conflicts: [['BSE', '34097409516', 'INFO'], ['BSE', '19014675189', 'CRITICAL', false, OPEN_DAY]] },
   conceptia: { n: 3, status: 'UPCOMING', size: '210700000', report: ['20.01', '20.01', ''], conflicts: [['NSE', '200323200', 'INFO']] },
   anjali: { n: 4, status: 'CLOSED', size: '11000000000', report: ['1100.00', '925.00', '175.00'], stored: ['9250000000', '3000000000'],
     conflicts: [['NSE', '10999998976', 'INFO'], ['BSE', '7699999744', 'CRITICAL', false, OPEN_DAY]] },
-  // Stays blank: the only readings are 0.66 (net of anchor) and 127.71 cr, and 134.64 / 127.71 = 1.054 is above the band.
-  krishna: { n: 5, status: 'OPEN', size: '1346400000', report: ['134.64', '122.40', '12.24'], conflicts: [['BSE', '1277100000', 'WARNING'], ['BSE', '893970000', 'CRITICAL', false, OPEN_DAY]] },
+  // 134.64 / 127.71 = 1.054 is above the band, but 127.71 x 136/129 = 134.64 exactly: verified at the cap.
+  krishna: { n: 5, band: [129, 136], status: 'OPEN', size: '1346400000', report: ['134.64', '122.40', '12.24'], conflicts: [['BSE', '1277100000', 'WARNING'], ['BSE', '893970000', 'CRITICAL', false, OPEN_DAY]] },
+  transline: { n: 11, band: [252, 265], status: 'UPCOMING', size: '4290700000', report: ['429.07', '', '429.07'], conflicts: [['NSE', '4080258000', 'INFO']] },
+  // Stays blank: at the cap the same reading gives 134.64, the report says 135.99 (1% off).
+  offcap: { n: 12, band: [129, 136], status: 'OPEN', size: '1359900000', report: ['135.99', '122.40', '13.59'], conflicts: [['BSE', '1277100000', 'WARNING']] },
   // Stays blank: no exchange reading at all.
   maharaja: { n: 6, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [] }, // another IPO's reading must not count
   // Stays blank: an exchange reading in the band, but a CRITICAL conflict is still open.
@@ -75,9 +78,9 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
     await cleanup();
     for (const [k, c] of Object.entries(CASES)) {
       const id = ids(c.n);
-      await q(sql`INSERT INTO ipos (id, company_name, slug, status, offering_type, open_date, verifier_url, issue_size)
+      await q(sql`INSERT INTO ipos (id, company_name, slug, status, offering_type, open_date, verifier_url, issue_size, price_range_min, price_range_max)
         VALUES (${id}::uuid, ${`Od261 ${k}`}, ${`od261-${k}`}, ${c.status}, 'IPO', '2026-12-22',
-                ${`https://www.chittorgarh.com/ipo/od261-${k}-ipo/${PAGE(c.n)}/`}, ${c.size})`);
+                ${`https://www.chittorgarh.com/ipo/od261-${k}-ipo/${PAGE(c.n)}/`}, ${c.size}, ${c.band?.[0] ?? null}, ${c.band?.[1] ?? null})`);
       await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by, witnesses)
         VALUES (${id}::uuid, 'ipos', '', 'issueSize', 'CHITTORGARH', 100, 'seed',
                 ${JSON.stringify([{ source: 'DOC', value: null, outcome: 'CHECK_FAILED' }, { source: 'CHITTORGARH', value: Number(c.size), outcome: 'SUPPLIED' }])}::jsonb)`);
@@ -100,6 +103,8 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
     expect(await pair('supreet')).toEqual([4000000000, 0]);
     expect(await pair('sagar')).toEqual([11997900000, 22095000000]);
     expect(await pair('conceptia')).toEqual([200100000, 0]);
+    expect(await pair('krishna')).toEqual([1224000000, 122400000]);
+    expect(await pair('transline')).toEqual([0, 4290700000]);
   });
   it('replaces its own stale pair (Anjali Labtech OFS 300 cr -> 175 cr)', async () => {
     await runJob();
@@ -107,7 +112,7 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
   });
   it('leaves blank what nothing independent confirms', async () => {
     const s = await runJob();
-    for (const k of ['krishna', 'maharaja', 'stillopen', 'selfonly', 'stale', 'otherfield']) expect(await pair(k)).toBeNull();
+    for (const k of ['offcap', 'maharaja', 'stillopen', 'selfonly', 'stale', 'otherfield']) expect(await pair(k)).toBeNull();
     expect(s.withheldByIssueSize).toEqual({ SPLIT_OUTSIDE_ISSUE_SIZE_BAND: 2, ISSUE_SIZE_NOT_VERIFIED: 3, ISSUE_SIZE_CONFLICT: 1 });
   });
 

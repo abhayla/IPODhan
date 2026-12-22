@@ -320,3 +320,24 @@ describe('OD-261: a reading alone never verifies a split that does not fit the p
     expect(decideSplitAgainstIssueSize({ ...sagar, fresh: '11997900000', ofs: '22095000000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
   });
 });
+
+// OD-261: the reading is shares offered x the LOWER band; a size stated at the CAP is compared at the cap, within 0.5%.
+// Real prod figures, 23 Dec 2026: Transline (band 252-265) and Krishna Buildspace (129-136).
+describe('OD-261: like for like at the cap price', () => {
+  const at = (value: string, floor: number, cap: number) => [{ source: 'BSE', value, floor, cap }];
+  const transline = { issueSize: '4290700000', issueSizeSource: 'CHITTORGARH', openCriticalIssueSizeConflict: false,
+    fresh: '0', ofs: '4290700000', issueSizeWitnesses: at('4080258000', 252, 265) };
+  const krishna = { ...transline, issueSize: '1346400000', fresh: '1224000000', ofs: '122400000', issueSizeWitnesses: at('1277100000', 129, 136) };
+  it('Transline and Krishna verify at the cap', () => {
+    expect(decideSplitAgainstIssueSize(transline)).toBe('WRITE');
+    expect(decideSplitAgainstIssueSize(krishna)).toBe('WRITE');
+  });
+  it('refused: off at the cap by 1% and outside the band', () => {
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSize: '1359900000', ofs: '135900000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+  });
+  it('refused: no price band, a split that does not fit the page size, or an open CRITICAL conflict', () => {
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSizeWitnesses: [{ source: 'BSE', value: '1277100000' }] })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+    expect(decideSplitAgainstIssueSize({ ...krishna, issueSize: '1000000000' })).toBe('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
+    expect(decideSplitAgainstIssueSize({ ...krishna, openCriticalIssueSizeConflict: true })).toBe('ISSUE_SIZE_CONFLICT');
+  });
+});

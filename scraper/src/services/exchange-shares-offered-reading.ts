@@ -14,6 +14,8 @@
  * IF THE EXCHANGE READERS STOP CLAIMING issueSize FROM THIS FIGURE, this check loses its reading and every new IPO's
  * split goes blank again: keep recording shares offered x lower band somewhere and read it here.
  *
+ * The reading carries the IPO's price band: a figure valued at the cap that equals the split total (0.5%) verifies it.
+ *
  * One fragment, both callers (live fill and repair): the stored witness list of `ipos.issueSize` plus that one
  * reading. Expects the outer query to alias `ipos` as `i`.
  */
@@ -23,7 +25,8 @@ import { sql } from 'drizzle-orm';
 export const sharesOfferedReadingsSql = () => sql`
   (COALESCE((SELECT f.witnesses FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
        AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1), '[]'::jsonb)
-   || COALESCE((SELECT jsonb_build_array(jsonb_build_object('source', r.src, 'value', r.val))
+   || COALESCE((SELECT jsonb_build_array(jsonb_build_object('source', r.src, 'value', r.val,
+           'floor', i.price_range_min, 'cap', i.price_range_max))
        FROM data_conflicts c
        CROSS JOIN LATERAL (VALUES (c.source1::text, c.value1), (c.source2::text, c.value2)) AS r(src, val)
       WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize' AND c.row_key = ''
