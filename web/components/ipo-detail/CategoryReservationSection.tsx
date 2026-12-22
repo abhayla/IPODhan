@@ -164,20 +164,20 @@ export function CategoryReservationSection({
           {allocationEntries.length > 0 && (
             <div className="overflow-x-auto">
               <p className="text-sm font-semibold mb-3">Allocation as offered</p>
-              <table className="w-full">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="py-3 px-4 text-left font-semibold">Category</th>
-                    <th className="py-3 px-4 text-right font-semibold">Allocation %</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Allocation %</th>
                   </tr>
                 </thead>
                 <tbody>
                   {allocationEntries.map(([key, value]) => (
                     <tr key={key} className="border-b last:border-0">
-                      <td className="py-3 px-4 font-medium">
+                      <td className="px-1.5 py-[7px] font-medium">
                         {ALLOCATION_LABELS[key.toLowerCase()] ?? key.toUpperCase()}
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold text-primary">
+                      <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
                         {Number(value).toFixed(2)}%
                       </td>
                     </tr>
@@ -210,31 +210,31 @@ export function CategoryReservationSection({
           {/* Category-wise Table */}
           {categories.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full text-[13px]">
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="py-3 px-4 text-left font-semibold">Category</th>
-                  <th className="py-3 px-4 text-right font-semibold">Reservation %</th>
-                  <th className="py-3 px-4 text-right font-semibold">Shares Offered</th>
-                  <th className="py-3 px-4 text-right font-semibold">Max Allottees</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Category</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Reservation %</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Shares Offered</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Max Allottees</th>
                 </tr>
               </thead>
               <tbody>
                 {categories.map((category, index) => (
                   <tr key={index} className="border-b last:border-0">
-                    <td className="py-3 px-4">
+                    <td className="px-1.5 py-[7px]">
                       <div>
                         <p className="font-medium">{category.name}</p>
                         <p className="text-xs text-muted-foreground mt-1">{category.description}</p>
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-primary">
+                    <td className="px-1.5 py-[7px] text-right font-semibold text-primary">
                       {calculatePercentage(category.sharesOffered, totalSharesOffered)}
                     </td>
-                    <td className="py-3 px-4 text-right font-medium">
+                    <td className="px-1.5 py-[7px] text-right font-medium">
                       {formatNumber(category.sharesOffered)}
                     </td>
-                    <td className="py-3 px-4 text-right text-muted-foreground">
+                    <td className="px-1.5 py-[7px] text-right text-muted-foreground">
                       {category.maxAllottees ? formatNumber(category.maxAllottees) : 'N/A'}
                     </td>
                   </tr>
@@ -242,10 +242,10 @@ export function CategoryReservationSection({
 
                 {/* Total Row */}
                 <tr className="border-t-2 bg-muted/30 font-bold">
-                  <td className="py-3 px-4">Total</td>
-                  <td className="py-3 px-4 text-right text-primary">100.00%</td>
-                  <td className="py-3 px-4 text-right">{formatNumber(totalSharesOffered)}</td>
-                  <td className="py-3 px-4"></td>
+                  <td className="px-1.5 py-[7px]">Total</td>
+                  <td className="px-1.5 py-[7px] text-right text-primary">100.00%</td>
+                  <td className="px-1.5 py-[7px] text-right">{formatNumber(totalSharesOffered)}</td>
+                  <td className="px-1.5 py-[7px]"></td>
                 </tr>
               </tbody>
             </table>

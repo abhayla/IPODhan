@@ -92,20 +92,20 @@ export function IPOObjectivesSection({ objectives, totalIssueSize }: IPOObjectiv
         <div className="space-y-4">
           {/* Objectives Table */}
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full text-[13px]">
               <thead>
                 <tr className="border-b bg-muted/50">
-                  <th className="py-3 px-4 text-left font-semibold w-20">S.No</th>
-                  <th className="py-3 px-4 text-left font-semibold">Description</th>
-                  <th className="py-3 px-4 text-right font-semibold w-40">Amount</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left w-20">S.No</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Description</th>
+                  <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right w-40">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {sortedObjectives.map((objective) => (
                   <tr key={objective.sno} className="border-b last:border-0">
-                    <td className="py-3 px-4 text-center font-medium">{objective.sno}</td>
-                    <td className="py-3 px-4">{objective.description}</td>
-                    <td className="py-3 px-4 text-right font-semibold">
+                    <td className="px-1.5 py-[7px] text-center font-medium">{objective.sno}</td>
+                    <td className="px-1.5 py-[7px]">{objective.description}</td>
+                    <td className="px-1.5 py-[7px] text-right font-semibold">
                       {formatAmount(objective.amount)}
                     </td>
                   </tr>
@@ -113,9 +113,9 @@ export function IPOObjectivesSection({ objectives, totalIssueSize }: IPOObjectiv
 
                 {/* Total Row */}
                 <tr className="border-t-2 bg-muted/30 font-bold">
-                  <td className="py-3 px-4"></td>
-                  <td className="py-3 px-4">Total Allocated</td>
-                  <td className="py-3 px-4 text-right text-primary">
+                  <td className="px-1.5 py-[7px]"></td>
+                  <td className="px-1.5 py-[7px]">Total Allocated</td>
+                  <td className="px-1.5 py-[7px] text-right text-primary">
                     {formatCurrency(totalAllocated)}
                   </td>
                 </tr>
