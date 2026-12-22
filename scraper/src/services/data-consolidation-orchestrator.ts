@@ -386,11 +386,23 @@ export class DataConsolidationOrchestrator {
       let refusedGateFields: string[] = [];
       if (existingIPO && !isDocumentClaim(source) && doorMode('ipo-repository.update:merge') === 'enforce') {
         const verdict = evaluateWrite({ door: 'ipo-repository.update:merge', source, fields: incomingData as Record<string, unknown> });
-        const bad = verdict.wouldRefuse ? fieldsToDrop(incomingData as Record<string, unknown>, verdict.issues) : null;
-        if (bad) {
-          for (const key of bad) delete (incomingData as Record<string, unknown>)[key];
-          refusedGateFields = bad;
-          logger.warn({ slug, source, ipoId: existingIPO.id, issues: verdict.issues }, '[write-gate enforce] field refused, stored value kept');
+        if (verdict.wouldRefuse) {
+          const bad = fieldsToDrop(incomingData as Record<string, unknown>, verdict.issues);
+          refusedGateFields = bad ?? Object.keys(incomingData).filter((k) => (incomingData as Record<string, unknown>)[k] !== undefined);
+          for (const key of refusedGateFields) delete (incomingData as Record<string, unknown>)[key];
+          logger.warn({ slug, source, ipoId: existingIPO.id, fields: refusedGateFields, issues: verdict.issues }, '[write-gate enforce] field refused, stored value kept');
+          // Nothing of the claim is left (the walk claims exactly one field): no consolidation, no provenance, no write.
+          if (!bad) {
+            return {
+              ipoId: existingIPO.id, isNew: false, locked: true, skipped: false, refusedGateFields,
+              consolidation: {
+                ipoId: existingIPO.id, fieldsProcessed: 0, fieldsUpdated: 0, conflictsDetected: 0,
+                conflictsBySeverity: { INFO: 0, WARNING: 0, CRITICAL: 0 }, fieldResults: [], errors: [], performanceMs: 0,
+              },
+              ...(refusedDateFields.length > 0 ? { refusedDateFields } : {}),
+              ...(lotRefusals.length > 0 ? { refusedLotFields: lotRefusals.map((r) => r.field) } : {}),
+            };
+          }
         }
       }
 
