@@ -176,7 +176,7 @@ def _year_header_years(header):
 # amount even if it happened to precede the real row.
 PNL_METRICS = [
     (re.compile(r"revenue\s+from\s+operations", re.I), "revenue"),
-    (re.compile(r"total\s+income", re.I), "totalIncome"),
+    (re.compile(r"total\s+income(?!\s*[-–]?\s*tax)", re.I), "totalIncome"),
     (re.compile(r"\bPAT\b(?!\s*Margin)|(profit|loss)[\s/()]*(for\s+the\s+(period|year)|after\s+tax)", re.I),
      "profit"),
     # EPS: either the explicit "Basic EPS / Basic earnings per share" label, OR a
@@ -201,7 +201,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\+)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -281,11 +281,14 @@ def _normalize_numbers(line):
     single token. Intra-digit splits without a comma ("2 09" for 209) are NOT
     repaired (ambiguous); they only affect non-target rows.
     """
+    # "4 ,089" on a line shows its cells were split, so a lone "7 59.66" beside it is one too
+    # (Augmont p82, profit after tax).
+    split_cells = bool(re.search(r"\d\s+,\d", line))
     line = re.sub(r"\(\s+", "(", line)            # "( 23)"  -> "(23)"
     line = re.sub(r"\s+\)", ")", line)            # "(23 )"  -> "(23)"
     line = re.sub(r"(\d)\s+,(\d)", r"\1,\2", line)  # "4 ,089" -> "4,089"
     line = re.sub(r"(\d),\s+(\d)", r"\1,\2", line)  # "4, 089" -> "4,089"
-    return _repair_split_digits(line)
+    return _repair_split_digits(line, 1 if split_cells else 2)
 
 
 # W-33 root cause. On some prospectus annexure pages pdfplumber inserts a space
@@ -303,8 +306,8 @@ def _normalize_numbers(line):
 SPLIT_DIGIT = re.compile(r"(?<![\d.,])(\d)\s+(?=[\d,]*\.\d)")
 
 
-def _repair_split_digits(line):
-    if len(SPLIT_DIGIT.findall(line)) < 2:
+def _repair_split_digits(line, needed=2):
+    if len(SPLIT_DIGIT.findall(line)) < needed:
         return line
     return SPLIT_DIGIT.sub(r"\1", line)
 
@@ -340,7 +343,9 @@ def detect_unit_detail(text):
     Returns the matched phrase so the caller can report WHICH statement it used
     (W-35) instead of an unattributable unit.
     """
-    m = UNIT_PHRASE.search(text or "")
+    # A unit stated for a share count ("shares in lakhs") is not the money unit.
+    m = next((u for u in UNIT_PHRASE.finditer(text or "")
+              if not re.search(r"\b(?:shares|number)\b[^\n]{0,15}$", text[:u.start()], re.I)), None)
     if not m:
         return None, None
     stem = m.group(1).lower()
@@ -598,7 +603,8 @@ def _too_small_for_profit(net_worth, profit):
     return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
 
 
-_SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\s+operations", re.I)
+# The label often wraps before "Operations" (GSP Crop p98). "Continuing and discontinued" is the total.
+_SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\b(?!\s+and\b)", re.I)
 
 
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
@@ -614,7 +620,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
             if rx.search(ln):
                 if key != "eps" and _NOT_THE_METRIC_ROW.search(ln):
                     break
-                if key == "profit" and re.search(r"\bbefore\s+(?:exceptional|tax)", ln, re.I):
+                if key == "profit" and re.search(r"\bbefore\b", ln, re.I):
                     break
                 if key == "profit" and _SEGMENT_PROFIT.search(ln):
                     # Item 46 round 2: a statement with discontinued operations

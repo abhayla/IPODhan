@@ -127,3 +127,31 @@ def test_a_net_worth_far_below_the_profit_is_another_tables_figure_lcc():
     text = [[71, pages("lcc")[1][1]], [221, "Particulars\n2. Net worth 11.53 3.11 (2.42)"]]
     out = extract_from_texts(text)
     assert series(out, "netWorth") == {}
+
+
+# Review reviews/20261223-R-2043-1: four rows that carry the label but are another figure.
+def test_the_discontinued_part_of_profit_is_not_the_profit_gsp():
+    out = extract_from_texts(pages("gsp"))
+    assert series(out, "profit") == {2025: 821.37, 2024: 612.88, 2023: 215.54}
+
+
+def test_profit_before_share_of_associate_is_not_the_profit_augmont():
+    out = extract_from_texts(pages("augmont-pnl"))
+    assert series(out, "profit") == {2026: 3483.0, 2025: 2271.88, 2024: 759.66}
+
+
+def test_total_income_tax_expense_is_not_total_income_jio():
+    out = extract_from_texts(pages("jio"))
+    assert series(out, "totalIncome") == {}
+
+
+@pytest.mark.parametrize("row", [
+    "Opening capital employed (net worth + 1,897.21 1,905.20 1,439.44 1,004.86",
+    "Net Worth – Opening (B) 2,431.32 1,781.20 1,605.12 1,435.68",
+    "Average Net Worth (D = (B+C)/2) 2,585.05 2,106.26 1,693.16 1,520.40",
+])
+def test_an_opening_average_or_component_net_worth_is_refused_kanohar(row):
+    head = ("Restated Statement of Profit and Loss (₹ in million)\n"
+            "Particulars June 30, March 31, March 31, March 31,\n2026 2026 2025 2024\n"
+            "Revenue from operations 1,706.25 4,572.96 2,811.21 3,069.72\n")
+    assert series(extract_from_texts([[1, head], [2, row]]), "netWorth") == {}

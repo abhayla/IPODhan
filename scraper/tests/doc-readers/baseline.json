@@ -79,6 +79,13 @@
       "missed": 6,
       "score": 0
     },
+    "DRHP.net_worth_by_fy": {
+      "expected": 2,
+      "correct": 1,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.5
+    },
     "RHP.cin": {
       "expected": 16,
       "correct": 16,
@@ -352,6 +359,13 @@
       "missed": 13,
       "score": 0.133
     },
+    "PROSPECTUS.pat_by_fy": {
+      "expected": 7,
+      "correct": 6,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.857
+    },
     "PROSPECTUS.revenue_by_fy": {
       "expected": 9,
       "correct": 8,
@@ -368,10 +382,10 @@
     },
     "PROSPECTUS.ebitda_by_fy": {
       "expected": 9,
-      "correct": 6,
+      "correct": 7,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.667
+      "missed": 2,
+      "score": 0.778
     },
     "PROSPECTUS.net_worth_by_fy": {
       "expected": 9,
@@ -386,13 +400,6 @@
       "wrong": 0,
       "missed": 1,
       "score": 0.875
-    },
-    "PROSPECTUS.pat_by_fy": {
-      "expected": 5,
-      "correct": 4,
-      "wrong": 0,
-      "missed": 1,
-      "score": 0.8
     },
     "PROSPECTUS.lot_size": {
       "expected": 2,
@@ -472,13 +479,6 @@
       "score": 1
     },
     "DRHP.pat_by_fy": {
-      "expected": 1,
-      "correct": 1,
-      "wrong": 0,
-      "missed": 0,
-      "score": 1
-    },
-    "DRHP.net_worth_by_fy": {
       "expected": 1,
       "correct": 1,
       "wrong": 0,
