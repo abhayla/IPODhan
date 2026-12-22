@@ -14,6 +14,7 @@ const FX: Record<string, Fx> = {
   'rfu-kanohar': [10557400000, 'CHITTORGARH', true, true, 3000000000, 7557400000, false],   // Kanohar as stored on prod
   'rfu-cg-size': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false],     // Chittorgarh-owned size
   'rfu-cg-witnessed': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false], // Chittorgarh size + an NSE witness in the band: verified, kept
+  'rfu-cg-exchange-conflict-reading': [9670000000, 'CHITTORGARH', false, true, 6800000000, 2870000000, false], // OD-261: the exchange size sits in a resolved conflict: verified, kept
   'rfu-conflict': [9670000000, 'NSE', true, true, 6800000000, 2870000000, false],             // exchange size, open CRITICAL
   'rfu-nosize': [null, null, false, true, 6800000000, 2870000000, false],
   'rfu-band': [20000000000, 'BSE', false, true, 6800000000, 2870000000, false],               // ratio 0.48
@@ -41,6 +42,10 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-237 repair planner on real Postgr
           VALUES (${id}, 'ipo_details', '', ${f}, ${own ? 'CHITTORGARH' : 'DRHP'}::scraper_source, 60,
                   ${JSON.stringify(own ? { method: 'CHITTORGARH_REPORT_82' } : { method: 'FILING_EXTRACTION' })}::jsonb, 'seed')`);
       }
+      if (slug === 'rfu-cg-exchange-conflict-reading') {
+        await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity, resolved_at)
+          VALUES (${id}, 'ipos', '', 'issueSize', 'CHITTORGARH', ${String(size)}, 'BSE', '9669999964', 'INFO', now())`);
+      }
       if (crit) {
         await q(sql`INSERT INTO data_conflicts (ipo_id, table_name, row_key, field_name, source1, value1, source2, value2, severity)
           VALUES (${id}, 'ipos', '', 'issueSize', 'CHITTORGARH', ${String(size)}, 'NSE', '7027688926', 'CRITICAL')`);
@@ -53,7 +58,8 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-237 repair planner on real Postgr
     const { refused } = await findUnverifiedOwnSplits(db as never);
     const mine = Object.fromEntries(refused.filter((r) => r.slug.startsWith('rfu-')).map((r) => [r.slug, r.verdict]));
     expect(mine).toEqual({
-      'rfu-kanohar': 'ISSUE_SIZE_NOT_VERIFIED',
+      // OD-261: its NSE 7,027,688,926 sits in the conflict row, so there IS a reading now; the open CRITICAL still refuses.
+      'rfu-kanohar': 'ISSUE_SIZE_CONFLICT',
       'rfu-cg-size': 'ISSUE_SIZE_NOT_VERIFIED',
       'rfu-conflict': 'ISSUE_SIZE_CONFLICT',
       'rfu-nosize': 'NO_ISSUE_SIZE',
