@@ -28,6 +28,7 @@
  * guessing at an unmapped shape.
  */
 
+import { isEquityFaceValue, FACE_VALUE_RULE_TEXT } from '../utils/fabricated-face-value.js';
 import type { FieldFetcher, FieldFetcherAnswer } from './field-plan-walk.js';
 import type { IPORepository } from '@ipodhan/shared';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -229,9 +230,8 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
       // The shared mapper rounds (Rs 2.50 -> 3); keep the printed decimal value.
       const printed = parseFloat(String(detail.Face_Value || ''));
       value = Number.isFinite(printed) && printed > 0 ? printed : undefined;
-      if (typeof value === 'number' && ![1, 2, 5, 10].includes(value)) {
-        // ipos.face_value is an integer column and spec row 18 allows {1,2,5,10}: refuse, never round (OD-62).
-        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: face value ${value} not in {1,2,5,10}` };
+      if (typeof value === 'number' && !isEquityFaceValue(value)) {
+        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: face value ${value} is not ${FACE_VALUE_RULE_TEXT}` };
       }
     } else value = (mapBSEToScrapedIPO(row, detail) as unknown as Record<string, unknown>)[camelFieldName];
     if (

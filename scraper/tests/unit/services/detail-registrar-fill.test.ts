@@ -215,3 +215,10 @@ describe('OD-243 face value fill decision', () => {
     expect(lotEconomicsViolation({ lotSize: 153, priceRangeMax: 98, segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], offeringType: 'IPO' })).toBeNull();
   });
 });
+
+describe('face value rule: any whole rupee from 1 to 10', () => {
+  const fv = { stored: null, held: false, faceSource: null, documentReceipt: false, hasPageId: true, duplicatePageId: false } as const;
+  it('fills the Rs 4 Tempsens prints', () => {
+    expect(decideFaceValueFill({ ...fv, page: 4 })).toBe('FILL');
+  });
+});
