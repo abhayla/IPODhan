@@ -39,6 +39,11 @@ export function isDocumentOnlyField(tableName: string, fieldName: string): boole
   return WHOLE_TABLES.includes(tableName) || COLUMNS.has(`${tableName}.${fold(fieldName)}`);
 }
 
+/** A hand-run tool's `ipos` payload from Chittorgarh, without the fields Chittorgarh may only check. */
+export function withoutDocumentOnlyIpoFields<T extends object>(payload: T): T {
+  return Object.fromEntries(Object.entries(payload).filter(([field]) => !isDocumentOnlyField('ipos', field))) as T;
+}
+
 /**
  * What a Chittorgarh detail page may still fill: the hand-run financials backfill shares the write
  * doors' rule, so a document-only figure never reaches storage from it either.

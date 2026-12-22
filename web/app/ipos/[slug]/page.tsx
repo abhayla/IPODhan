@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -319,7 +320,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     },
   };
 
-  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData, anchorInvestor, documents } = data;
+  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
@@ -411,6 +412,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
   ]);
+
+  // A stored figure that fails the shared check is never printed.
+  const financialData = sanitizeFinancialRatios(storedFinancialData, {
+    priceCap: ipo.priceRangeMax,
+    statements: financialStatementRows,
+  });
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -890,6 +897,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   companyName={ipo.companyName}
                   status={ipo.status}
                   statements={financialStatementRows}
+                  priceCap={ipo.priceRangeMax}
                 />
                 </section>
               )}

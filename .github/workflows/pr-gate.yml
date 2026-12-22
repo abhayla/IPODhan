@@ -1961,8 +1961,10 @@ jobs:
   test-first:
     name: Changed tests fail without the change
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once
-    # with the PR's product files put back to the base. The second run must fail.
+    # with the PR's product files put back to the base (HEAD^1 of the merge commit). The second run must
+    # fail, and the log names each test file that stayed green.
     permissions:
       contents: read
       pull-requests: read
@@ -2000,7 +2002,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          node scripts/ci/check-tests-fail-on-base.mjs --base "$BASE_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/check-tests-fail-on-base.mjs --merge-commit --body-file "$RUNNER_TEMP/pr-body.md"
