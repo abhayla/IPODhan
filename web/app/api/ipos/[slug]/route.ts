@@ -8,6 +8,7 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { statementsOf } from '@/lib/services/financial-statements-read';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -173,7 +174,10 @@ export async function GET(
         ...ipoData,
         registrarRelation,
       },
-      financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, { priceCap: ipoWithRelations.priceRangeMax }),
+      financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+        priceCap: ipoWithRelations.priceRangeMax,
+        statements: await statementsOf(ipoWithRelations.id),
+      }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],

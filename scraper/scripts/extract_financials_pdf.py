@@ -538,9 +538,12 @@ def _stacked_header_columns(window):
 _SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\s+operations", re.I)
 
 
+# Anchored at the start of the line (after an optional list marker): an EPS row or
+# heading may itself say "weighted average number of shares" and is still EPS.
 _SHARE_COUNT_HEADING = re.compile(
-    r"(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares"
-    r"|weighted\s+average\s+(?:number|no\.)", re.I)
+    r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:total\s+)?(?:the\s+)?"
+    r"(?:weighted\s+average\s+(?:number|no\.)"
+    r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
 _PER_SHARE_HEADING = re.compile(
     r"per\s+(?:equity\s+)?share|\bEPS\b|earnings?\s+per", re.I)
 

@@ -320,8 +320,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   };
 
   const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
-  // An impossible stored EPS or return is never printed (shared check with the writer).
-  const financialData = sanitizeFinancialRatios(storedFinancialData, { priceCap: ipo.priceRangeMax });
 
   // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
@@ -413,6 +411,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
   ]);
+
+  // A stored figure that fails the shared check is never printed.
+  const financialData = sanitizeFinancialRatios(storedFinancialData, {
+    priceCap: ipo.priceRangeMax,
+    statements: financialStatementRows,
+  });
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing

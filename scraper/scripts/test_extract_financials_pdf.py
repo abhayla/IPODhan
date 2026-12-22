@@ -587,3 +587,13 @@ def test_oswal_eps_is_the_earnings_row_not_the_share_count():
 def test_share_count_rows_are_never_eps_when_the_earnings_row_is_unreadable():
     pages = [(i, t.replace("(A) Basic 1.58 1.41 0.59", "")) for i, t in oswal_pages()]
     assert "eps" not in efp.extract_from_texts(pages)["metrics"]
+
+
+def test_an_eps_row_that_mentions_the_share_count_is_still_eps():
+    swaps = {
+        "(A) Basic 1.58 1.41 0.59": "Basic EPS (on weighted average number of shares) 1.58 1.41 0.59",
+        "Earning Per Equity Share: (in Rs.) 33": "Earnings per equity share (weighted average number of shares)",
+    }
+    for old, new in swaps.items():
+        pages = [(i, t.replace(old, new)) for i, t in oswal_pages()]
+        assert efp.extract_from_texts(pages)["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}

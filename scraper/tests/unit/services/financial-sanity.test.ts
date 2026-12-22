@@ -73,6 +73,18 @@ describe('sanitizeFinancialRatios', () => {
     });
   });
 
+  it('blanks a net worth the profit or income contradicts (anjali-labtech, rays-of-belief)', () => {
+    expect(sanitizeFinancialRatios({ netWorth: '21.60', profitFy2024: '90.06', totalIncomeFy2024: '227.86' }, {})!.netWorth).toBeNull();
+    expect(sanitizeFinancialRatios({ netWorth: '12102.08', totalIncomeFy2024: '30.76' }, {})!.netWorth).toBeNull();
+    expect(sanitizeFinancialRatios({ netWorth: '270.18', profitFy2024: '36.26', totalIncomeFy2024: '1021.53' }, {})!.netWorth).toBe('270.18');
+  });
+
+  it('blanks the net worth that the statement check refused (ardee: 29.25 Cr against a 84.68 Cr profit)', () => {
+    const statements = [{ fiscalYear: 2026, unit: 'MILLION', totalIncome: '11688.8', pat: '846.8', netWorth: '292.5' }];
+    expect(sanitizeFinancialRatios({ netWorth: '29.25', profitFy2024: '8.95' }, { statements })!.netWorth).toBeNull();
+    expect(sanitizeFinancialRatios({ netWorth: '147.38' }, { statements })!.netWorth).toBe('147.38');
+  });
+
   it('passes null through', () => {
     expect(sanitizeFinancialRatios(null, {})).toBeNull();
   });

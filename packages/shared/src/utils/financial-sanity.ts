@@ -113,10 +113,45 @@ export interface RatioFigures {
   postIpoEps?: Figure;
   ronw?: Figure;
   roe?: Figure;
+  netWorth?: Figure;
+  profitFy2022?: Figure;
+  profitFy2023?: Figure;
+  profitFy2024?: Figure;
+  revenueFy2022?: Figure;
+  revenueFy2023?: Figure;
+  revenueFy2024?: Figure;
+  totalIncomeFy2022?: Figure;
+  totalIncomeFy2023?: Figure;
+  totalIncomeFy2024?: Figure;
 }
 
-/** The single-value ratios of `financial_data`. */
-export function sanitizeFinancialRatios<T extends RatioFigures>(data: T | null, ctx: SanityContext): T | null {
+export interface RatioContext extends SanityContext {
+  /** The IPO's stored statement rows: a net worth they refuse is refused here too. */
+  statements?: readonly StatementFigures[];
+}
+
+/** `financial_data.netWorth` is in crores. */
+function netWorthFails(data: RatioFigures, netWorth: number, statements: readonly StatementFigures[]): boolean {
+  const largest = (values: Figure[]) => Math.max(0, ...values.map((v) => num(v) ?? 0));
+  const income = largest([
+    data.totalIncomeFy2022, data.totalIncomeFy2023, data.totalIncomeFy2024,
+    data.revenueFy2022, data.revenueFy2023, data.revenueFy2024,
+  ]);
+  if (income > 0 && netWorth > income * NET_WORTH_TO_INCOME_MAX) return true;
+  const profit = largest([data.profitFy2022, data.profitFy2023, data.profitFy2024]);
+  if (netWorth > 0 && profit > (netWorth * RETURN_PCT_MAX) / 100) return true;
+
+  return sanitizeStatementRows(statements, {}).dropped.some((d) => {
+    if (d.field !== 'netWorth') return false;
+    const row = statements.find((r) => (r.fiscalYear ?? null) === d.fiscalYear);
+    const perRupee = RUPEES_PER_UNIT[(row?.unit ?? '').toUpperCase()];
+    const refused = num(row?.netWorth);
+    return refused !== null && !!perRupee && Math.abs((refused * perRupee) / 1e7 - netWorth) <= 0.01;
+  });
+}
+
+/** The single-value figures of `financial_data`. */
+export function sanitizeFinancialRatios<T extends RatioFigures>(data: T | null, ctx: RatioContext): T | null {
   if (!data) return data;
   const clean = { ...data } as Record<string, unknown>;
   for (const field of ['eps', 'preIpoEps', 'postIpoEps'] as const) {
@@ -127,5 +162,7 @@ export function sanitizeFinancialRatios<T extends RatioFigures>(data: T | null, 
     const v = num(data[field]);
     if (v !== null && Math.abs(v) > RETURN_PCT_MAX) clean[field] = null;
   }
+  const netWorth = num(data.netWorth);
+  if (netWorth !== null && netWorthFails(data, netWorth, ctx.statements ?? [])) clean.netWorth = null;
   return clean as T;
 }
