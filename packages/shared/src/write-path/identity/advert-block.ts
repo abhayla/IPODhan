@@ -17,8 +17,16 @@ export function advertCinMatches(a: string | null, b: string | null): boolean {
 
 const CIN_GLOBAL = /\b[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}\b/g;
 const COMPANY_LINE = /([A-Z][A-Z0-9&().,'\- ]{3,80}\b(?:LIMITED|LTD\.?))\b/g;
-const BAND = /price\s*band[^₹`0-9]{0,80}(?:₹|`|rs\.?)?\s*([0-9,]+(?:\.\d+)?)\s*(?:\/-)?\s*(?:per[^0-9]{0,60})?(?:to|-|–)\s*(?:₹|`|rs\.?)?\s*([0-9,]+(?:\.\d+)?)/i;
+// The rupee sign survives text layers and OCR as many different characters (a CJK glyph, "#", "R", "`"), so any
+// short run of non-digits may stand before each price.
+const BAND = /price\s*band[^0-9]{0,30}?([0-9][0-9,]*(?:\.\d+)?)\s*(?:\/-)?\s*(?:per[^0-9]{0,60}?)?(?:\bto\b|-|–)[^0-9]{0,8}?([0-9][0-9,]*(?:\.\d+)?)/i;
 const num = (s: string) => Number(s.replace(/,/g, ''));
+
+/** The first price band printed in the text; null when none is read. */
+export function readPriceBand(text: string): { priceMin: number; priceMax: number } | null {
+  const band = BAND.exec(text);
+  return band ? { priceMin: num(band[1]), priceMax: num(band[2]) } : null;
+}
 
 /** One block per printed CIN: the text from the midpoint before it to the midpoint after it. */
 export function cutAdvertBlocks(text: string): AdvertBlock[] {
@@ -28,12 +36,12 @@ export function cutAdvertBlocks(text: string): AdvertBlock[] {
     const next = i === hits.length - 1 ? text.length : Math.floor((m.index! + hits[i + 1].index!) / 2);
     const block = text.slice(prev, next);
     const lines = [...text.slice(prev, m.index!).matchAll(COMPANY_LINE)];
-    const band = BAND.exec(block);
+    const band = readPriceBand(block);
     return {
       cin: m[0],
       name: lines.length ? lines[lines.length - 1][1].trim() : null,
-      priceMin: band ? num(band[1]) : null,
-      priceMax: band ? num(band[2]) : null,
+      priceMin: band?.priceMin ?? null,
+      priceMax: band?.priceMax ?? null,
     };
   });
 }
