@@ -136,9 +136,9 @@ describe.skipIf(!DATABASE_URL)(`#1379 refused rank 1 -> rank 2 in the same pass,
     await db.execute(sql`UPDATE ipo_field_plan SET last_attempt_at = now() - interval '2 days' WHERE id = ${planId}::uuid`);
   }
 
-  it('state 1: NSE face_value 3 is refused (face_value_equity_enum), BSE 10 is written in the SAME pass; row SUPPLIED from rank 2', async () => {
+  it('state 1: NSE face_value 11 is refused (face_value_equity_enum), BSE 10 is written in the SAME pass; row SUPPLIED from rank 2', async () => {
     const id = await seedPlan(['NSE', 'BSE']);
-    const d = deps(['NSE', 'BSE'], { NSE: 3, BSE: 10 });
+    const d = deps(['NSE', 'BSE'], { NSE: 11, BSE: 10 });
     const result = await walk(IPO, d as never, budget());
     const { plan, faceValue, failures } = await readAll(id);
     expect(result.fieldsSupplied).toBe(1);
@@ -147,12 +147,12 @@ describe.skipIf(!DATABASE_URL)(`#1379 refused rank 1 -> rank 2 in the same pass,
     expect(plan.chosenRank).toBe(2);
     expect(Number(faceValue)).toBe(10);
     expect(failures).toHaveLength(1);
-    expect(failures[0]).toMatchObject({ ruleId: 'face_value_equity_enum', rankAttempted: 'NSE', extractedValue: '3' });
+    expect(failures[0]).toMatchObject({ ruleId: 'face_value_equity_enum', rankAttempted: 'NSE', extractedValue: '11' });
   });
 
   it('state 5: the only rank is refused -> CHECK_FAILED / FAILED_VALIDATION, NOT re-asked next slot (no second failure row), re-asked once on a stage change', async () => {
     const id = await seedPlan(['NSE']);
-    const d1 = deps(['NSE'], { NSE: 3 });
+    const d1 = deps(['NSE'], { NSE: 11 });
     await walk(IPO, d1 as never, budget());
     let s = await readAll(id);
     expect(s.plan.state).toBe('CHECK_FAILED');
@@ -164,7 +164,7 @@ describe.skipIf(!DATABASE_URL)(`#1379 refused rank 1 -> rank 2 in the same pass,
 
     // Next data slot, nothing new: the row is not claimed, rank 1 is not asked, no second failure row.
     await ageLastAttempt(id);
-    const d2 = deps(['NSE'], { NSE: 3 });
+    const d2 = deps(['NSE'], { NSE: 11 });
     await walk(IPO, d2 as never, budget());
     expect(d2.fetchers.NSE).not.toHaveBeenCalled();
     s = await readAll(id);
@@ -172,7 +172,7 @@ describe.skipIf(!DATABASE_URL)(`#1379 refused rank 1 -> rank 2 in the same pass,
 
     // Stage change (OD-56): the key changes, the row is offered once, the value is validated again.
     await db.update(schema.ipos).set({ status: 'OPEN' } as never).where(eq(schema.ipos.id, IPO));
-    const d3 = deps(['NSE'], { NSE: 3 });
+    const d3 = deps(['NSE'], { NSE: 11 });
     await walk(IPO, d3 as never, budget());
     expect(d3.fetchers.NSE).toHaveBeenCalledTimes(1);
     s = await readAll(id);
@@ -182,9 +182,9 @@ describe.skipIf(!DATABASE_URL)(`#1379 refused rank 1 -> rank 2 in the same pass,
 
   it('state 3a: rank 2 does not print it -> same parking; a later slot asks neither rank', async () => {
     const id = await seedPlan(['NSE', 'BSE']);
-    await walk(IPO, deps(['NSE', 'BSE'], { NSE: 3, BSE: 'NOT_PRINTED' }) as never, budget());
+    await walk(IPO, deps(['NSE', 'BSE'], { NSE: 11, BSE: 'NOT_PRINTED' }) as never, budget());
     await ageLastAttempt(id);
-    const d2 = deps(['NSE', 'BSE'], { NSE: 3, BSE: 'NOT_PRINTED' });
+    const d2 = deps(['NSE', 'BSE'], { NSE: 11, BSE: 'NOT_PRINTED' });
     await walk(IPO, d2 as never, budget());
     expect(d2.fetchers.NSE).not.toHaveBeenCalled();
     expect(d2.fetchers.BSE).not.toHaveBeenCalled();

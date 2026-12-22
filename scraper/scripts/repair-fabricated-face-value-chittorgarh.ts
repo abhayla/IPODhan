@@ -6,8 +6,8 @@
  * `decideFabricatedFaceValue` (src/utils), the same function a live reader would call.
  *
  * Class: every `ipos` row, any status, offering type IPO, with face_value = 10 and a stored verifier_url. Per row the tool
- * reads the face value from that stored page (never a name match), and replaces the 10 only with a printed 1, 2 or 5.
- * A printed value outside {1,2,5,10} clears the 10 to NULL (never written or rounded) and is listed by identity; an value set by an ADMIN or a filing, and a row with no page
+ * reads the face value from that stored page (never a name match), and replaces the 10 only with another accepted printed value.
+ * A printed value that is not a whole rupee from 1 to 10 (OD-260) clears the 10 to NULL (never written or rounded) and is listed by identity; an value set by an ADMIN or a filing, and a row with no page
  * link, are kept and listed; a write the repository drops (an admin hold) is rolled back and listed. Writes go through IPORepository.applyFaceValue plus a field_sources row (CHITTORGARH) and an
  * ADMIN claim, one transaction per row, and print before/after counts.
  *

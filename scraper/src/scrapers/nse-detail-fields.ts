@@ -12,6 +12,7 @@
  *                (a single price is not a band: T-308, same as `parsePriceRange` on the board path)
  *   { error }    the row is duplicated, or present and unparseable -> the caller answers CHECK_FAILED
  */
+import { isEquityFaceValue, FACE_VALUE_RULE_TEXT } from '../utils/fabricated-face-value.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { parseNSEDate, parsePriceRange } from './nse-api-client.js';
 import { parseNseLeadManagers } from '../services/nse-party-parser.js';
@@ -315,15 +316,14 @@ function leadManagers(rows: DataRow[]): NseDetailFieldAnswer {
   return names.length > 0 ? { value: names } : { error: `ipo-detail "Book Running Lead Managers" unparseable: "${row.value}"` };
 }
 
-/** "Re. 2 per Equity Share" / "Rs.10 per Equity Share" -> 2 / 10. ipos.face_value is an integer of {1,2,5,10}. */
+/** "Re. 2 per Equity Share" / "Rs.10 per Equity Share" -> 2 / 10. Rule: isEquityFaceValue. */
 function faceValue(rows: DataRow[]): NseDetailFieldAnswer {
   const row = printed(rows, 'Face Value');
   if (!('value' in row)) return row;
   const m = /^R[se]\.?\s*([\d,]+(?:\.\d+)?)\s*(?:\/-)?\s*(?:per\s+equity\s+share)?\.?$/i.exec(row.value);
   const n = m ? plainNumber(m[1]) : null;
   if (n === null) return { error: `ipo-detail "Face Value" unparseable: "${row.value}"` };
-  // Same rule as the BSE fetcher (spec row 18): refuse, never round (OD-62).
-  if (![1, 2, 5, 10].includes(n)) return { error: `FAILED_VALIDATION: ipo-detail face value ${n} not in {1,2,5,10}` };
+  if (!isEquityFaceValue(n)) return { error: `FAILED_VALIDATION: ipo-detail face value ${n} is not ${FACE_VALUE_RULE_TEXT}` };
   return { value: n };
 }
 

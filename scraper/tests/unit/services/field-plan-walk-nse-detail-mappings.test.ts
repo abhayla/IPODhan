@@ -309,7 +309,7 @@ describe('NSE ipo-detail readers on real SME rows and per-guard cases', () => {
   });
 
   it('guards: each refuses rather than guesses', () => {
-    expect(readWith('RUNWALENTR', 'Face Value', 'Rs. 7 per Equity Share').faceValue).toMatchObject({ error: expect.stringMatching(/FAILED_VALIDATION/) });
+    expect(readWith('RUNWALENTR', 'Face Value', 'Rs. 100 per Equity Share').faceValue).toMatchObject({ error: expect.stringMatching(/FAILED_VALIDATION/) });
     expect(readWith('RUNWALENTR', 'Face Value', 'Rs. 2.50 per Equity Share').faceValue).toMatchObject({ error: expect.any(String) });
     expect(readWith('RUNWALENTR', 'Face Value', 'Two rupees').faceValue).toMatchObject({ error: expect.any(String) });
     expect(readWith('RUNWALENTR', 'Issue Type', 'Book Built Issue').issueType).toEqual({ error: expect.stringMatching(/not a known issue type/) });
