@@ -44,6 +44,14 @@ export function getIPODetailKey(slug: string): string {
 }
 
 /**
+ * Cache key for a retired-slug redirect lookup (web `findRedirectSlug`). It stores the target slug, so every
+ * write that changes an IPO's slug or redirects must delete it for all of that IPO's old slugs (OD-253).
+ */
+export function getSlugRedirectKey(oldSlug: string): string {
+  return `ipo:slug-redirect:${oldSlug}`;
+}
+
+/**
  * Generate cache key for IPO by ID
  */
 export function getIPOByIdKey(id: string): string {

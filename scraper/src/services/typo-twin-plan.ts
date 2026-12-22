@@ -9,11 +9,15 @@
  *  B. exactly one row carries an exchange identity (ISIN, NSE symbol or BSE scrip code): it survives.
  *     Both or neither: HOLD, named, never guessed (OD-233).
  *  C. the dropped row's child data was not read, or it holds some: HOLD (OD-209 e).
- *  D. otherwise MERGE. The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
+ *  D. identifier proof (OD-254(b)): the survivor's ISIN was written by an official source AND BSE's scrip master
+ *     lists that ISIN under the OTHER row's name. A name match alone only nominates the pair: otherwise HOLD.
+ *  E. the survivor is newer than the dropped row: HOLD, the older page link would be lost (OD-253).
+ *  F. otherwise MERGE. The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
  */
 import { createHash } from 'node:crypto';
 import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
-import type { TwinPair, TwinPlan, TwinRow } from './identity-twin-plan.js';
+import { nameSimilarity as officialNameSimilarity } from '@ipodhan/shared/write-path';
+import { survivorIsNewer, type TwinPair, type TwinPlan, type TwinRow } from './identity-twin-plan.js';
 
 export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
 /** Same insertion guard as packages/shared company-name-similarity.ts (MAX_TYPO_EDIT_DISTANCE): a typo is a short absolute distance. */
@@ -22,6 +26,30 @@ const CIN_SHAPE = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
 const ISIN_SHAPE = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
 const PLACEHOLDER = /^(na|n\/a|nil|null|none|-+|0+)$/i;
 const ENDED = new Set(['WITHDRAWN', 'POSTPONED', 'DELISTED']);
+
+/** Sources whose ISIN counts as the second official reading beside BSE's scrip master (OD-254(b)). */
+const OFFICIAL_ISIN_SOURCES = new Set(['NSE', 'BSE', 'DRHP', 'REG', 'ADMIN']);
+/** The official list's name must be the other row's name, not merely close to it (as in key-proof.ts). */
+const PROOF_NAME = 0.97;
+
+export interface TwinProof {
+  /** ISIN -> the company name BSE's scrip master lists it under. */
+  officialNameByIsin: Map<string, string>;
+  /** Row id -> the source field_sources records for that row's ISIN. */
+  isinSource: Map<string, string>;
+}
+
+function proveByOfficialList(keep: TypoTwinRow, drop: TypoTwinRow, proof: TwinProof | null): { proof: string; official: string } | { held: string } {
+  if (!proof) return { held: 'the official list was not read' };
+  const isin = keep.isin?.trim().toUpperCase() ?? '';
+  if (!ISIN_SHAPE.test(isin)) return { held: `${keep.slug} has no ISIN to prove` };
+  const source = proof.isinSource.get(keep.id);
+  if (!source || !OFFICIAL_ISIN_SOURCES.has(source)) return { held: `the ISIN of ${keep.slug} is recorded from ${source ?? 'no source'}, not an official one` };
+  const official = proof.officialNameByIsin.get(isin);
+  if (!official) return { held: `BSE's scrip master does not list ${isin}` };
+  if (officialNameSimilarity(drop.companyName ?? '', official) < PROOF_NAME) return { held: `BSE's scrip master lists ${isin} as "${official}", not as ${drop.slug}'s name` };
+  return { proof: `ISIN ${isin} (recorded from ${source}) is listed by BSE's scrip master as "${official}"`, official };
+}
 
 export interface TypoTwinRow extends TwinRow {
   symbol?: string | null;
@@ -103,7 +131,7 @@ function problem(r: TypoTwinRow): string | null {
   return null;
 }
 
-export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, number> | null = null): TwinPlan {
+export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, number> | null = null, proof: TwinProof | null = null): TwinPlan {
   const pairs: TwinPair[] = [];
   const used = new Set<string>();
   const sorted = [...rows].sort((x, y) => x.id.localeCompare(y.id));
@@ -119,7 +147,8 @@ export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, numbe
       let keep = a;
       let drop = b;
       let verdict: TwinPair['verdict'] = 'MERGE';
-      let reason = 'typo twin: one exchange identity, close within a day, same listing date; exchange dates win (OD-233)';
+      let reason = 'typo twin: identifier proof, close within a day, same listing date; exchange dates win (OD-233, OD-254)';
+      let proven: { proof: string; official: string } | null = null;
       if (bad) {
         verdict = 'NOT_TWINS';
         reason = bad;
@@ -136,11 +165,26 @@ export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, numbe
         } else if ((childValue.get(drop.id) ?? 0) > 0) {
           verdict = 'HOLD';
           reason = `${drop.slug} holds ${childValue.get(drop.id)} child row(s) (subscriptions); a merge would take them off the page (OD-209)`;
+        } else {
+          const got = proveByOfficialList(keep, drop, proof);
+          if ('held' in got) {
+            verdict = 'HOLD';
+            reason = `name match only, no identifier proof: ${got.held} (OD-254)`;
+          } else if (survivorIsNewer(keep, drop)) {
+            verdict = 'HOLD';
+            reason = `${keep.slug} is newer than ${drop.slug}, so the merge would drop the older page link (OD-253)`;
+          } else {
+            proven = got;
+          }
         }
       }
       used.add(a.id);
       used.add(b.id);
-      pairs.push({ keepId: keep.id, keepSlug: keep.slug, dropId: drop.id, dropSlug: drop.slug, key, verdict, reason });
+      pairs.push({
+        keepId: keep.id, keepSlug: keep.slug, dropId: drop.id, dropSlug: drop.slug, key, verdict, reason,
+        ...(proven ? { proof: proven.proof } : {}),
+        ...(proven && foldTypoName(keep.companyName) !== foldTypoName(proven.official) ? { correctedName: proven.official } : {}),
+      });
     }
   }
   pairs.sort((x, y) => x.dropId.localeCompare(y.dropId));

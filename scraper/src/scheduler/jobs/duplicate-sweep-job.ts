@@ -29,6 +29,10 @@ import { loadPlanManifest } from '../../config/field-manifest-loader.js';
 import { planIdentityTwins, type TwinRow } from '../../services/identity-twin-plan.js';
 import { planTypoTwins, type TypoTwinRow } from '../../services/typo-twin-plan.js';
 import { applyTwinPairs, type TwinApplyOutcome, type TwinMergeRepo } from '../../services/identity-twin-apply.js';
+import type { SlugDecision } from '../../services/slug-rename-plan.js';
+import { runSlugRenames } from '../../services/slug-rename.js';
+import { readTwinProof } from '../../services/twin-proof.js';
+import { fetchBseScripMaster } from '../../scrapers/bse-scrip-master.js';
 import {
   buildDuplicateKeyGroups,
   completeness,
@@ -57,6 +61,9 @@ export interface DuplicateSweepResult {
   typoTwinPairs: { keep: string; drop: string; verdict: string; reason: string }[];
   typoTwinOutcomes: TwinApplyOutcome[];
   typoTwinDigest: string;
+  /** OD-253: every slug that differs from its name's slug, with the action. Named, never counted only. */
+  slugRenames: SlugDecision[];
+  slugRenamesApplied: string[];
 }
 
 async function realChildValue(ipoId: string): Promise<number> {
@@ -105,7 +112,15 @@ async function readChildCounts(ids: string[]): Promise<Map<string, number> | nul
  * this job's plan should route through) — never a raw `DELETE FROM ipos`.
  */
 export async function runDuplicateSweepJob(
-  opts: { dryRun?: boolean; applyTwins?: boolean; applyTypoTwins?: boolean; twinRepo?: TwinMergeRepo } = {}
+  opts: {
+    dryRun?: boolean;
+    applyTwins?: boolean;
+    applyTypoTwins?: boolean;
+    applySlugRenames?: boolean;
+    twinRepo?: TwinMergeRepo;
+    /** BSE's scrip master (OD-254(b)); a failed read holds every typo pair. */
+    fetchScripMaster?: typeof fetchBseScripMaster;
+  } = {}
 ): Promise<DuplicateSweepResult> {
   if (opts.dryRun === false) {
     throw new Error(
@@ -212,7 +227,8 @@ export async function runDuplicateSweepJob(
   // is on, and only pairs the identity-twin step did not already merge this cycle (their rows are gone).
   const merged = new Set(twinOutcomes.filter((o) => o.result === 'MERGED').flatMap((o) => [o.keepSlug, o.dropSlug]));
   const typoRows = (twinRows as unknown as TypoTwinRow[]).filter((r) => !merged.has(r.slug));
-  const typoPlan = planTypoTwins(typoRows, twinChildren);
+  const proof = await readTwinProof(db, typoRows, opts.fetchScripMaster ?? fetchBseScripMaster);
+  const typoPlan = planTypoTwins(typoRows, twinChildren, proof);
   for (const p of typoPlan.pairs) {
     logger.info({ keep: p.keepSlug, drop: p.dropSlug, key: p.key, verdict: p.verdict, reason: p.reason }, '[typo-twins] plan');
   }
@@ -249,6 +265,13 @@ export async function runDuplicateSweepJob(
     }
   }
 
+  // OD-253, after the merges (MERGE FIRST): re-read, so a slug a merge just freed or a name it corrected is seen.
+  // A failed rename pass is logged with its cause and never loses the merge results above.
+  const slugs = await runSlugRenames(db, opts.applySlugRenames === true).catch((error) => {
+    logger.error({ error: error instanceof Error ? error.message : String(error) }, '[slug-rename] pass failed');
+    return { plan: [], applied: [] };
+  });
+
   const result: DuplicateSweepResult = {
     totalIpos: all.length,
     clusters: clusters.size,
@@ -260,6 +283,8 @@ export async function runDuplicateSweepJob(
     typoTwinPairs: typoPlan.pairs.map((p) => ({ keep: p.keepSlug, drop: p.dropSlug, verdict: p.verdict, reason: p.reason })),
     typoTwinOutcomes,
     typoTwinDigest: typoPlan.digest,
+    slugRenames: slugs.plan,
+    slugRenamesApplied: slugs.applied,
   };
   logger.info(
     { totalIpos: result.totalIpos, dupClusterCount: dupClusters.length, dryRun: true },
