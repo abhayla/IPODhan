@@ -57,6 +57,8 @@ export function storedRowsWithoutPrice(
 
 export interface PageFallbackDeps {
   fetchDetailHtml: (url: string) => Promise<string>;
+  /** OD-252: the stored-link judgement of the page just read. False = write nothing from it. */
+  pageIsOwn: (ipoId: string, url: string, html: string) => Promise<boolean>;
   pageGapMs?: number;
   sleep?: (ms: number) => Promise<void>;
 }
@@ -108,6 +110,10 @@ export async function runListingPageFallback(
     }
     if (!pageNameMatchesIpo(page.pageCompany, ipo.companyName)) {
       note('page-name-mismatch', ipo.companyName);
+      continue;
+    }
+    if (!(await deps.pageIsOwn(ipo.id, ipo.verifierUrl, html))) {
+      note('page-link-unsafe', ipo.companyName);
       continue;
     }
     if (!page.listedOn || !ipo.listingDate) {

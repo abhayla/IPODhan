@@ -17,7 +17,11 @@ import path from 'node:path';
  *   npx vitest run -c vitest.integration.config.ts tests/integration/issuer-contact-fill-od241.integration.test.ts
  */
 const RUN = randomUUID().slice(0, 8);
-const PAGE = readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/issuer-contact-infrax-renewable-3163.txt'), 'utf8');
+// The captured contact block, under the heading and timetable a real detail page carries (the link judge reads them, OD-252).
+const HEAD = '<h1 class="title-header">Infrax Renewable IPO</h1>'
+  + '<a title="IPO Open Date">o</a></span><span class="text-end">Thu, Sep 10, 2026</span>'
+  + '<a title="Close date">c</a></span><span class="text-end">Mon, Sep 14, 2026</span>';
+const PAGE = HEAD + readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/issuer-contact-infrax-renewable-3163.txt'), 'utf8');
 const ids: string[] = [];
 const redis = getRedisClient();
 
@@ -26,7 +30,7 @@ async function insertIpo(name: string, extra: Record<string, unknown> = {}) {
   ids.push(id);
   await db.insert(schema.ipos).values({
     id, companyName: name, slug: `contact-it-${RUN}-${id.slice(0, 4)}`, status: 'LISTED', offeringType: 'IPO', segment: 'MAINBOARD',
-    openDate: '2026-09-10', closeDate: '2026-09-14', priceRangeMax: '100',
+    openDate: '2026-09-10', closeDate: '2026-09-14', priceRangeMax: '100', bseScripCode: String(500000 + Math.floor(Math.random() * 400000)),
     verifierUrl: `https://www.chittorgarh.com/ipo/contact-it-${RUN}/${ids.length}/`, ...extra,
   } as never);
   return id;
@@ -53,6 +57,9 @@ describe('issuer contact fill, real SQL (OD-241)', () => {
     const withDoc = await insertIpo('Infrax Renewable Limited');
     await db.insert(schema.ipoDetails).values({ ipoId: withDoc, dataSource: 'DRHP', companyAddress: 'From the RHP, Mumbai' } as never);
 
+    // No exchange identifier: nothing second stands behind the link, so the page writes nothing (OD-252).
+    const noSecond = await insertIpo('Infrax Renewable', { bseScripCode: null });
+
     const d = deps();
     const all = await d.loadCandidates();
     const myIds = new Set(ids);
@@ -69,6 +76,9 @@ describe('issuer contact fill, real SQL (OD-241)', () => {
     const prov = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, fresh));
     expect(prov.filter((p) => p.fieldName.startsWith('company')).every((p) => p.source === 'CHITTORGARH')).toBe(true);
     expect(s.filledIds).toContain(fresh);
+    expect(s.filledIds).not.toContain(noSecond);
+    expect(s.linkRefused).toHaveLength(1);
+    expect(await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, noSecond))).toEqual([]);
 
     // a second run finds nothing blank for the filled row and writes nothing more for it
     const again = (await d.loadCandidates()).filter((c) => c.id === fresh);

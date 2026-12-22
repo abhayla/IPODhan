@@ -1,5 +1,6 @@
 // implements: OD-180 (until listing, Chittorgarh may replace ITS OWN earlier fresh/OFS pair). Real Postgres (ipodhan_test).
 // Shape of the prod row read 16 Dec 2026: Anjali Labtech UPCOMING, fresh 925 + OFS 300 written by the fill, report now 925 + 175.
+import { judgedLinks, testIsin } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from '../test-utils/db';
@@ -48,6 +49,7 @@ describe.skipIf(!RUN)('OD-180 fresh/OFS refresh on real Postgres', () => {
       }
     }
     await q(sql`UPDATE ipo_details SET ofs_issue = ofs_issue WHERE false`);
+    await judgedLinks((raw) => q(sql.raw(raw)), 'ofs-refresh-');
   }
   async function runJob(protect?: (id: string) => boolean) {
     const writer = makeIpoDetailsWriter();

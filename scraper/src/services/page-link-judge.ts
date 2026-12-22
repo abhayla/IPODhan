@@ -24,9 +24,14 @@ export const scorePageOf = (p: ReportPage): ScorePage => ({
   name: p.name, altName: p.altName, openDate: p.openDate, closeDate: p.closeDate, listingDate: p.listingDate, isin: p.isin, issueSize: p.issueSize,
 });
 
+// Since 17 Dec 2026 the open and close entries print the day as three spans; the shared timeline reader accepts only
+// plain text, so they are joined back into "Wed, 15 Jan 2020" and it still checks them against the machine date.
+const SPLIT_DAY = /<span class="ipo-tl__day">([^<]*)<\/span><span class="ipo-tl__mon">([^<]*)<\/span><span class="ipo-tl__wd">([^<]*)<\/span>/g;
+const joinSplitDays = (html: string) => html.replace(SPLIT_DAY, (_m, day, month, weekday) => `${weekday.trim()}, ${day.trim()} ${month.replace(/\s+/g, ' ').trim()}`);
+
 /** The facts a detail page prints about its own issue. Null = the page could not be read as an IPO page. */
 export function readDetailPage(html: string): ScorePage | null {
-  const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  const clean = joinSplitDays(html.replace(/<!--[\s\S]*?-->/g, ''));
   const h1 = /<h1[^>]*class="title-header"[^>]*>([\s\S]*?)<\/h1>/i.exec(clean)?.[1] ?? '';
   const name = h1.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/\bIPO\b[\s\S]*$/i, '').trim();
   if (!name) return null;

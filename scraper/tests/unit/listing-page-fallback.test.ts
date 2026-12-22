@@ -100,7 +100,7 @@ describe('selectPageCandidates', () => {
 });
 
 describe('runListingPageFallback', () => {
-  const noSleep = { sleep: async () => {}, pageGapMs: 0 };
+  const noSleep = { pageIsOwn: async () => true, sleep: async () => {}, pageGapMs: 0 };
   it('prices an IPO report 25 does not carry from its own page', async () => {
     const fetchDetailHtml = vi.fn(async () => pine);
     const r = await runListingPageFallback([ipo({})], new Map(), { fetchDetailHtml, ...noSleep });
@@ -115,6 +115,13 @@ describe('runListingPageFallback', () => {
     expect(r.skipped['page-no-listing-date']).toBeUndefined();
     expect(r.records).toHaveLength(1);
     expect(r.records[0].record.listingPrice).toBe(251.3);
+  });
+  it('a page the stored-link judge refuses writes no listing price (OD-252)', async () => {
+    const pageIsOwn = vi.fn(async () => false);
+    const r = await runListingPageFallback([ipo({})], new Map(), { ...noSleep, fetchDetailHtml: async () => pine, pageIsOwn });
+    expect(pageIsOwn).toHaveBeenCalledWith('id-1', ipo({}).verifierUrl, pine);
+    expect(r.records).toHaveLength(0);
+    expect(r.skipped['page-link-unsafe']).toEqual(['Pine Labs (Pine Labs One)']);
   });
   it('refuses a page of another company', async () => {
     const r = await runListingPageFallback([ipo({ companyName: 'Seshaasai Technologies Ltd.' })], new Map(), { fetchDetailHtml: async () => pine, ...noSleep });

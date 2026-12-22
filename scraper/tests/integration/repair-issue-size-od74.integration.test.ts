@@ -1,3 +1,4 @@
+import { judgedLinks, testIsin } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
 import { spawnSync } from 'node:child_process';
@@ -103,6 +104,7 @@ beforeAll(async () => {
      SELECT id, 'ipos', 'issueSize', 'BSE', 90, $2::timestamp, 'seed' FROM ipos WHERE id = ANY($1::uuid[])`,
     [[ID.write, ID.identical, ID.rounding], STAMP]
   );
+  await judgedLinks((q) => pool!.query(q), 'od74-t-');
   tmpStore = fs.mkdtempSync(path.join(os.tmpdir(), 'od74-store-'));
   fs.cpSync(STORE, tmpStore, { recursive: true });
 });
