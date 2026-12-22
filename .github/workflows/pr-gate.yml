@@ -79,6 +79,9 @@ jobs:
         # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
+      - name: "Test-first gate self-test (rule tdd-rule.md)"
+        run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
+
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs
 
@@ -1949,3 +1952,50 @@ jobs:
       - name: Per-route JavaScript budget (A41)
         if: steps.filter.outputs.run == 'true'
         run: node scripts/ci/check-js-budget.mjs web/.next
+
+  test-first:
+    name: Changed tests fail without the change
+    runs-on: ubuntu-latest
+    # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once
+    # with the PR's product files put back to the base. The second run must fail.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            scraper/scripts/requirements-test.txt
+            scraper/scripts/requirements-constraints.txt
+
+      - name: Install python test dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          python -m pip install -r scraper/scripts/requirements-test.txt -c scraper/scripts/requirements-constraints.txt
+
+      - name: Changed tests pass with the change and fail without it
+        # The body is read live, so an exemption line added after the push counts on a re-run.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/check-tests-fail-on-base.mjs --base "$BASE_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
