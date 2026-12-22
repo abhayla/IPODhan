@@ -33,7 +33,7 @@ function planRow(over: Record<string, unknown> = {}) {
   };
 }
 
-function setup(row: unknown, refused: string[] | undefined, fieldResults: unknown[] = []) {
+function setup(row: unknown, refused: string[] | undefined, fieldResults: unknown[] = [], held?: string[]) {
   const recorded: any[] = [];
   const restored: any[] = [];
   const logAdminConflict = vi.fn(async () => undefined);
@@ -43,6 +43,7 @@ function setup(row: unknown, refused: string[] | undefined, fieldResults: unknow
         ipoId: IPO_ID,
         fieldResults: fieldResults as never,
         ...(refused ? { refusedGateFields: refused } : {}),
+        ...(held ? { heldFields: held } : {}),
       })
     ),
     consolidatedUpsertChildRows: vi.fn(),
@@ -93,5 +94,20 @@ describe('a value the write gate refused on the main merge', () => {
     await walkFieldPlanForIPO(IPO_ID, d, budget());
     expect(JSON.stringify(recorded)).toContain(`${GATE_REFUSED_REASON}: lotSize`);
     expect(bse).toHaveBeenCalled();
+  });
+});
+
+describe('a value an admin hold dropped inside the write', () => {
+  // An IPO-level lock is not a field protection row, so the walk learns of it only from the write. The row
+  // is settled like any held read (§2.4): no plan state, not offered again until the IPO's key changes.
+  it('stamps a held read: never SUPPLIED, and not left due for the next wake (OD-99)', async () => {
+    const agreed = [{ fieldName: 'lotSize', finalValue: 100, chosenSource: 'CHITTORGARH', hadConflict: false }];
+    const { d, recorded } = setup(planRow({}), undefined, agreed, ['lotSize']);
+    const recordHeldFieldRead = vi.fn(async () => ({ released: true }));
+    (d.fieldPlanRepository as any).recordHeldFieldRead = recordHeldFieldRead;
+    const result = await walkFieldPlanForIPO(IPO_ID, d, budget());
+    expect(recordHeldFieldRead).toHaveBeenCalledWith({ planRowId: planRow({}).id, claimToken: planRow({}).claimToken });
+    expect(recorded).toEqual([]);
+    expect(result.droppedWrites.map((w) => w.skipReason)).toEqual(['WRITE_HELD: lotSize']);
   });
 });
