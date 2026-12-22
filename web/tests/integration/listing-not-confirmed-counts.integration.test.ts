@@ -5,7 +5,9 @@
  *   DATABASE_URL=... npx vitest run -c vitest.integration.config.ts tests/integration/listing-not-confirmed-counts.integration.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+// @ts-expect-error plain .mjs helper without types
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { inArray } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -27,7 +29,7 @@ describe.skipIf(!DATABASE_URL)('OD-234: Listed filter rows and counts', () => {
   };
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL });
     db = drizzle(pool, { schema });
     repo = new IPORepository(db as never, noRedis);
     await clean();
