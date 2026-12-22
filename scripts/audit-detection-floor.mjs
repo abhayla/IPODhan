@@ -2993,7 +2993,7 @@ async function checkIdentity() {
   // OD-252: a linked page that could not be read keeps its last verdict; a page that stays unreadable must be seen.
   const unreadable = await q(
     `SELECT i.slug, v.page_id AS "pageId" FROM identity_link_verdicts v JOIN ipos i ON i.id = v.ipo_id
-      WHERE v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
+      WHERE i.hidden_at IS NULL AND v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
   );
   for (const u of unreadable) {
     notify('i_page_link_unreadable', 'P3', u.slug, 'Linked Chittorgarh page could not be read', `${u.slug}: page ${u.pageId} could not be read or parsed; its last verdict stands (none = no value is written)`);
