@@ -1,3 +1,4 @@
+import { newField } from '../new-field-registry';
 import type { SourceType } from '../source-row';
 import type { FieldGroup, RankRulesSnapshot, RuleSetKey } from './rank-rule-types';
 import { RULE_SET_KEYS } from './rank-rule-types';
@@ -28,7 +29,7 @@ export function fieldGroupOf(field: string): FieldGroup | null {
   for (const group of ['date', 'price', 'size', 'other'] as const) {
     if (RANKABLE_FIELDS[group].includes(field)) return group;
   }
-  return null;
+  return newField(field)?.group ?? null;
 }
 
 export function isRankableField(field: string): boolean {
@@ -68,9 +69,13 @@ export function rankTiers(
 ): readonly (readonly SourceType[])[] {
   const group = fieldGroupOf(field);
   if (!group) return [];
-  const tiers = snapshot.ruleSets[key].groups[group];
-  if (group === 'size' && opts.bookBuilt) return [['PROSPECTUS'], ...tiers];
-  return tiers;
+  const stored = snapshot.ruleSets[key].groups[group];
+  const tiers = group === 'size' && opts.bookBuilt ? [['PROSPECTUS'] as const, ...stored] : stored;
+  // D52: a new page field ranks by its group's row, narrowed to the sources that may claim it.
+  // LEGACY stays: it is the kept copy of a stored value (D23).
+  const allowed = newField(field)?.sources;
+  if (!allowed) return tiers;
+  return tiers.map((tier) => tier.filter((s) => s === 'LEGACY' || allowed.includes(s))).filter((tier) => tier.length > 0);
 }
 
 // 0 is best. null means this source cannot set the field under this rule set (for example BSE

@@ -3,6 +3,10 @@ import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
+import type { FieldRuleIssue } from './field-rules';
+import { checkNewFieldValue } from './new-field-contract';
+import type { NewFieldContext } from './new-field-checks';
+import { newFieldForDoorKey } from './new-field-registry';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
 
 // W7 (designlog D24, lock 1): the single gate every IPO write will pass through. In this
@@ -53,6 +57,29 @@ export interface CandidateWrite {
 export interface GateVerdict {
   wouldRefuse: boolean;
   issues: GateIssue[];
+  /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
+  contractIssues?: FieldRuleIssue[];
+}
+
+// Context a write check may use, read from the same write only (never guessed, never fetched here).
+function newFieldContext(candidate: CandidateWrite): NewFieldContext {
+  const f = candidate.fields;
+  const num = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  return {
+    sourceType: (candidate.winnerSource ?? candidate.source ?? null) as NewFieldContext['sourceType'],
+    segment: f.segment === 'MAINBOARD' || f.segment === 'SME' ? f.segment : (candidate.winnerCompare?.segment ?? null),
+    priceMin: num(f.priceRangeMin),
+    priceMax: num(f.priceRangeMax),
+    lotSize: num(f.lotSize),
+    issueSizeInr: num(f.issueSize),
+    freshIssueInr: num(f.freshIssue),
+    sharesPreIssue: num(f.sharesPreIssue),
+    closeDate: day(f.closeDate),
+    allotmentDate: day(f.allotmentDate),
+    refundDate: day(f.initiationOfRefundsDate),
+    listingDate: day(f.listingDate),
+  };
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
@@ -77,6 +104,8 @@ function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
 export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   const issues: GateIssue[] = [];
+  const contractIssues: FieldRuleIssue[] = [];
+  const context = newFieldContext(candidate);
   if (!candidate.source || !String(candidate.source).trim()) {
     issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
   }
@@ -87,6 +116,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
+    const spec = value === null ? null : newFieldForDoorKey(field);
+    if (spec) contractIssues.push(...checkNewFieldValue(spec, value, context));
     const evidence = candidate.evidence?.[field];
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
     const issue = webApi && value !== null
@@ -94,13 +125,15 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
       : checkFieldCell(field, cellFor(value, evidence));
     if (issue) issues.push(issue);
   }
-  return { wouldRefuse: issues.length > 0, issues };
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}) };
 }
 
 export interface ShadowCounter {
   writes: number;
   wouldRefuse: number;
   byCode: Record<string, number>;
+  /** New-field contract findings by code, kept apart so door enforce readiness is unchanged. */
+  contractByCode?: Record<string, number>;
 }
 
 const SUMMARY_EVERY = 100;
@@ -149,6 +182,10 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     if (verdict.wouldRefuse) {
       counter.wouldRefuse += 1;
       for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
+    }
+    for (const issue of verdict.contractIssues ?? []) {
+      counter.contractByCode ??= {};
+      counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
     }
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
@@ -202,7 +239,7 @@ export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env)
 
 export function getShadowCounters(): Record<string, ShadowCounter> {
   return Object.fromEntries(
-    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode } }])
+    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode }, ...(c.contractByCode ? { contractByCode: { ...c.contractByCode } } : {}) }])
   );
 }
 
