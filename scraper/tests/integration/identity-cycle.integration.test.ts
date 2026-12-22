@@ -17,6 +17,7 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 const PAGE = 'https://www.chittorgarh.com/ipo/midt-alpha-ipo/939001/';
 const SCRIP: BseScripRow = { scripCode: '939001', name: 'Midt Alpha Widgets Ltd', isin: 'INE939A01019', group: 'B', status: 'Active' };
 const NAME_ONLY: BseScripRow = { scripCode: '939009', name: 'Midt Gamma Widgets Ltd', isin: 'INE939G01019', group: 'B', status: 'Active' };
+const OTHER: BseScripRow = { scripCode: '939008', name: 'Midt Zeta Solar Infrastructure Technologies Ltd', isin: 'INE939Z01019', group: 'B', status: 'Active' };
 const ids: Record<string, string> = {};
 const notices: string[] = [];
 
@@ -31,8 +32,10 @@ const run = () => runIdentityCycle({
   db, redis: null, now: new Date(), today: day(0), logger: { info: () => undefined },
   notify: async (title) => { notices.push(title); return true; },
   dailyDue: async () => true, markDailyRan: async () => undefined,
-  fetchReport: async () => [{ Company: '<a href="/ipo/midt-beta-ipo/939002/">Midt Beta Gadgets IPO</a>', '~Issue_Open_Date': `${day(6)}T00:00:00`, '~IssueCloseDate': `${day(8)}T00:00:00` }],
-  fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY]]), byName: new Map(), ambiguousNames: new Map() }),
+  fetchReport: async () => [{ Company: '<a href="/ipo/midt-beta-ipo/939002/">Midt Beta Gadgets IPO</a>', '~Issue_Open_Date': `${day(6)}T00:00:00`, '~IssueCloseDate': `${day(8)}T00:00:00` },
+    // Another company's page, linked by mistake to midt-zeta: its ISIN must write nothing.
+    { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }],
+  fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER]]), byName: new Map(), ambiguousNames: new Map() }),
 });
 
 beforeAll(async () => {
@@ -45,6 +48,7 @@ beforeAll(async () => {
   };
   await add('midt-alpha', 'Midt Alpha Widgets Limited', 'LISTED', day(-20), day(-10), PAGE);
   await db.execute(sql`UPDATE ipos SET isin = ${SCRIP.isin} WHERE id = ${ids['midt-alpha']}`);
+  await add('midt-zeta', 'Midt Zeta Infrastructure Solutions Limited', 'LISTED', day(-20), day(-10), 'https://www.chittorgarh.com/ipo/midt-zeta-ipo/939007/');
   await add('midt-gamma', 'Midt Gamma Widgets Limited', 'LISTED', day(-20), day(-10), null);
   await db.execute(sql`INSERT INTO audit_logs (admin_user, action_type, new_value, details, error_message)
     VALUES ('system', 'IDENTITY_HELD_FOR_REVIEW', 'midt-claim', ${JSON.stringify({ incoming: { companyName: 'Midt Claim' }, reason: 'two candidates', candidates: [] })}::jsonb, 'held')`);
@@ -70,6 +74,9 @@ describe('identity cycle on Postgres', () => {
     const gamma = rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-gamma']}`))[0];
     expect(gamma).toEqual({ isin: null, code: null });
     expect(rows(await db.execute(sql`SELECT 1 FROM identity_observations WHERE kind = 'KEY_UNPROVEN' AND claim_key = ${ids['midt-gamma']}`))).toHaveLength(1);
+
+    const zeta = rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-zeta']}`))[0];
+    expect(zeta).toEqual({ isin: null, code: null });
 
     const kinds = rows<{ kind: string; n: number }>(await db.execute(sql`SELECT kind, count(*)::int AS n FROM identity_observations GROUP BY kind`));
     expect(kinds.find((k) => k.kind === 'EARLY_ROW')?.n).toBe(1);

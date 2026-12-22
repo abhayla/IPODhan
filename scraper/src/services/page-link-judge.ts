@@ -1,6 +1,6 @@
 // OD-252 (live path): a stored Chittorgarh page link is judged by scoring the linked page itself, not by whether
 // the page appears in the list read. The verdicts feed the unsafe-link set every page-keyed write already skips.
-import { judgeStoredLink, type IdentityRules, type LinkJudgement, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
+import { daysBetweenIso, judgeStoredLink, scoreLink, type IdentityRules, type LinkJudgement, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
 import { sql } from 'drizzle-orm';
 import { extractIsinFromDetailHtml, extractIssueSizeRupeesFromDetailHtml, parseTimelineDate, readTimelineDateTexts } from '../scrapers/chittorgarh-detail-fields.js';
 import { pageIdOfLink, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
@@ -47,12 +47,30 @@ const FAILED: Record<Exclude<LinkJudgement['verdict'], 'PASS' | 'KEPT_PASS'>, Li
  */
 const OVERRULED: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'NAME_UNCHECKABLE']);
 
-/** Pure: the list-check decision with the page score applied to it. */
-export function applyJudgement(d: LinkedPageDecision, j: LinkJudgement): LinkedPageDecision {
+/** The page's open or close date is the row's own. */
+export const sharesADate = (row: Pick<StoredRow, 'openDate' | 'closeDate'>, page: ScorePage | null): boolean =>
+  !!page && (daysBetweenIso(row.openDate, page.openDate) === 0 || daysBetweenIso(row.closeDate, page.closeDate) === 0);
+
+/**
+ * The linked list page's ISIN, only when that page is this row's own: it scores as this IPO, shares a date, and the
+ * link is neither shared nor a relaunch window. Anything else would carry another company's keys onto the row.
+ */
+export function ownListIsin(row: StoredRow, page: ReportPage, listVerdict: LinkedPageVerdict | undefined, rules: IdentityRules): string | null {
+  if (!page.isin || listVerdict === 'LINK_PAGE_SHARED' || listVerdict === 'LINK_NAMESAKE_WINDOW') return null;
+  const printed = scorePageOf(page);
+  const { score, name } = scoreLink(subjectOf(row), printed, rules);
+  return name >= rules['link.name_min'] && score >= rules['link.min_score'] && sharesADate(row, printed) ? page.isin : null;
+}
+
+/**
+ * Pure: the list-check decision with the page score applied to it. A name doubt is cleared only when the page also
+ * shares a date: a relaunch's earlier page with a misspelt name scores high on name and ISIN alone.
+ */
+export function applyJudgement(d: LinkedPageDecision, j: LinkJudgement, datesAgree = false): LinkedPageDecision {
   if (d.verdict === 'LINK_PAGE_SHARED') return d;
   const score = j.score === null ? 'not read' : String(j.score);
   if (!j.safe) return { ...d, verdict: FAILED[j.verdict as keyof typeof FAILED], reason: `${j.verdict} (page score ${score}); list check: ${d.reason}` };
-  return OVERRULED.has(d.verdict) ? { ...d, verdict: 'LINK_OK', reason: `page score ${score} passes; list check: ${d.reason}` } : d;
+  return datesAgree && OVERRULED.has(d.verdict) ? { ...d, verdict: 'LINK_OK', reason: `page score ${score} passes; list check: ${d.reason}` } : d;
 }
 
 export interface JudgeDeps {
@@ -108,7 +126,7 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
       const pageVerdict = page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null;
       await savePageVerdict(deps.db, d.row.id, pageId, pageVerdict, j.score);
     }
-    out.push(applyJudgement(d, j));
+    out.push(applyJudgement(d, j, sharesADate(d.row, page)));
   }
   return out;
 }

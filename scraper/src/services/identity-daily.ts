@@ -8,6 +8,10 @@ import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, typ
 import type { BseScripMaster, BseScripRow } from '../scrapers/bse-scrip-master.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
+import { loadPageLinkRows } from './chittorgarh-page-link.js';
+import { planLinkedPageChecks } from './linked-page-check.js';
+import { foldListIdentity } from './list-name-fold.js';
+import { ownListIsin } from './page-link-judge.js';
 import { saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
 import { webClaim } from './write-source-claims.js';
 
@@ -64,19 +68,34 @@ async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = 
   }));
 }
 
+/** Row id to the ISIN its linked list page prints, only for links that are the row's own (OD-252). */
+async function ownListIsins(db: IdentityDb, rules: IdentityRules, pages: readonly ReportPage[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const byId = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p]));
+  if (byId.size === 0) return out;
+  const rows = await loadPageLinkRows(db);
+  const verdicts = new Map(planLinkedPageChecks(rows, pages, foldListIdentity).map((c) => [c.row.id, c.verdict]));
+  for (const row of rows) {
+    const pageId = pageIdOfLink(row.verifierUrl);
+    const page = pageId ? byId.get(pageId) : undefined;
+    const isin = page ? ownListIsin(row, page, verdicts.get(row.id), rules) : null;
+    if (isin) out.set(row.id, isin);
+  }
+  return out;
+}
+
 export interface KeyFillResult { candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[]; unproven: string[] }
 
 /** P2.5: BSE scrip code and ISIN of recent listed IPOs from BSE's scrip master. Fills blanks only; admin holds win. */
 export async function runBseKeyFill(db: IdentityDb, redis: Redis | null, rules: IdentityRules, master: BseScripMaster, pages: readonly ReportPage[], today: string): Promise<KeyFillResult> {
-  const listIsinByPage = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p.isin as string]));
+  const listIsins = await ownListIsins(db, rules, pages);
   const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`)).filter((r) => !r.blocked);
   const out: KeyFillResult = { candidates: rows.length, filled: [], failed: [], refused: [], unproven: [] };
   const recorded = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'KEY_UNPROVEN'`)).map((r) => r.key));
   // app-clock-ok: read time of the scrip master for the gate's provenance, never ordered against a database time
   const readAt = new Date();
   for (const row of rows) {
-    const pageId = pageIdOfLink(row.verifierUrl);
-    const listIsin = pageId ? listIsinByPage.get(pageId) ?? null : null;
+    const listIsin = listIsins.get(row.id) ?? null;
     const scrip = scripFor(row, master, listIsin);
     const patch = planKeyFill(row, scrip, listIsin);
     if (Object.keys(patch).length === 0) {
@@ -141,7 +160,7 @@ export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, t
   const cap = rules['lookup.daily_cap_per_claim'];
   const done = new Map(sqlRows<{ key: string; n: number }>(await db.execute(sql`
     SELECT claim_key AS key, count(*)::int AS n FROM identity_observations WHERE kind = 'KEY_PROOF' AND observed_on = ${today} GROUP BY 1`)).map((r) => [r.key, r.n]));
-  const listIsinByPage = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p.isin as string]));
+  const listIsins = await ownListIsins(db, rules, pages);
   const rows = (await recentKeyRows(db, rules)).filter((r) => (done.get(r.id) ?? 0) < cap).slice(0, rules['lookup.claims_per_run']);
   const out: LookupResult = { looked: 0, verdicts: {} };
   for (const row of rows) {
@@ -159,8 +178,7 @@ export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, t
       // A source that could not be read is "not found", never a guess; its cause is kept.
       errors.push(error instanceof Error ? error.message : String(error));
     }
-    const pageId = pageIdOfLink(row.verifierUrl);
-    const listIsin = pageId ? listIsinByPage.get(pageId) ?? null : null;
+    const listIsin = listIsins.get(row.id) ?? null;
     const proof = proveKeys(row.name, exchange, cover, listIsin ? { isin: listIsin } : null);
     const label = proof.verdict === 'BIND' ? (proof.odd ? `BIND_ODD_${proof.odd.toUpperCase()}` : 'BIND') : proof.reason;
     out.verdicts[label] = (out.verdicts[label] ?? 0) + 1;

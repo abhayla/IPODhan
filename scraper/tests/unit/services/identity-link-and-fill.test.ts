@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { judgeStoredLink, identityRulesFrom } from '@ipodhan/shared/write-path';
-import { applyJudgement, readDetailPage } from '../../../src/services/page-link-judge';
+import { applyJudgement, ownListIsin, readDetailPage } from '../../../src/services/page-link-judge';
 import { ownerNotice } from '../../../src/services/identity-cycle-types';
 import { planKeyFill, scripFor, type KeyRowLite } from '../../../src/services/identity-daily';
+import type { StoredRow } from '../../../src/services/chittorgarh-page-link-plan';
 import type { LinkedPageDecision } from '../../../src/services/linked-page-check';
 import type { BseScripMaster, BseScripRow } from '../../../src/scrapers/bse-scrip-master';
 
@@ -43,8 +44,28 @@ describe('applyJudgement', () => {
     expect(await ownerNotice(async () => ({ sent: true }), () => undefined)('t', 'b', 'k')).toBe(true);
   });
   it('a passing score clears a name mismatch but never a shared page', () => {
-    expect(applyJudgement(d('LINK_NAME_MISMATCH'), { safe: true, verdict: 'PASS', score: 14 }).verdict).toBe('LINK_OK');
-    expect(applyJudgement(d('LINK_PAGE_SHARED'), { safe: true, verdict: 'PASS', score: 14 }).verdict).toBe('LINK_PAGE_SHARED');
+    expect(applyJudgement(d('LINK_NAME_MISMATCH'), { safe: true, verdict: 'PASS', score: 14 }, true).verdict).toBe('LINK_OK');
+    expect(applyJudgement(d('LINK_PAGE_SHARED'), { safe: true, verdict: 'PASS', score: 14 }, true).verdict).toBe('LINK_PAGE_SHARED');
+  });
+  it('a name doubt is not cleared by a page that shares no date (a relaunch with a misspelt old name)', () => {
+    expect(applyJudgement(d('LINK_NAME_MISMATCH'), { safe: true, verdict: 'PASS', score: 10 }, false).verdict).toBe('LINK_NAME_MISMATCH');
+    expect(applyJudgement(d('NAME_UNCHECKABLE'), { safe: true, verdict: 'PASS', score: 10 }, false).verdict).toBe('NAME_UNCHECKABLE');
+  });
+});
+
+describe('a list page ISIN counts only from a page that is this IPO\'s own (OD-252)', () => {
+  const row = { id: '1', slug: 'h', companyName: 'Zzrv Himalaya Infrastructure Solutions Limited', status: 'LISTED', openDate: '2026-03-02', closeDate: '2026-03-05' } as StoredRow;
+  const page = { pageId: '9', url: 'u', name: 'Zzrv Himalaya Infrastructure Solutions', openDate: '2026-03-02', closeDate: '2026-03-05', isin: 'INE000A01001' };
+  it('takes it from a page that scores as this row and shares a date', () => {
+    expect(ownListIsin(row, page, 'LINK_OK', rules)).toBe('INE000A01001');
+    expect(ownListIsin(row, page, 'NO_SECOND_SOURCE', rules)).toBe('INE000A01001');
+  });
+  it('never from a failed, shared or relaunch link', () => {
+    const other = { ...page, name: 'Zzrv Himalaya Solar Infrastructure Technologies Ltd.', openDate: '2025-05-26', closeDate: '2025-05-29' };
+    expect(ownListIsin(row, other, 'LINK_NAME_MISMATCH', rules)).toBeNull();
+    expect(ownListIsin(row, page, 'LINK_PAGE_SHARED', rules)).toBeNull();
+    expect(ownListIsin(row, page, 'LINK_NAMESAKE_WINDOW', rules)).toBeNull();
+    expect(ownListIsin(row, { ...page, openDate: '2025-03-02', closeDate: '2025-03-05' }, 'LINK_OK', rules)).toBeNull();
   });
 });
 
