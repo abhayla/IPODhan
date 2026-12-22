@@ -453,3 +453,22 @@ test('count delta: a fall or no change prints nothing; a baseline that compared 
   const empty = report([]);
   assert.deepEqual(fieldCountDelta(earlier, empty), [{ field: 'freshIssueCr', kind: 'blank', before: 0, after: 1, worse: ['alpha-ipo'], newEntities: [] }]);
 });
+
+test('count delta: a worsened IPO is printed even when a fixed one keeps the count level or lower (E-redteam-count-offset)', () => {
+  const earlier = report([
+    row('alpha-ipo', 'Alpha IPO', [blank('freshIssueCr', 10)]),
+    row('beta-ipo', 'Beta IPO'),
+    row('gamma-ipo', 'Gamma IPO', [blank('ofsIssueCr', 1)]),
+    row('delta-ipo', 'Delta IPO', [blank('ofsIssueCr', 2)]),
+  ]);
+  const now = report([
+    row('alpha-ipo', 'Alpha IPO'),
+    row('beta-ipo', 'Beta IPO', [blank('freshIssueCr', 10), blank('ofsIssueCr', 3)]),
+    row('gamma-ipo', 'Gamma IPO'),
+    row('delta-ipo', 'Delta IPO'),
+  ]);
+  assert.deepEqual(fieldCountDelta(now, earlier), [
+    { field: 'freshIssueCr', kind: 'blank', before: 1, after: 1, worse: ['beta-ipo'], newEntities: [] },
+    { field: 'ofsIssueCr', kind: 'blank', before: 2, after: 1, worse: ['beta-ipo'], newEntities: [] },
+  ]);
+});

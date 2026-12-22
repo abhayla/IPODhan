@@ -1,5 +1,5 @@
 {
-  "id": "919cbabb-e1e0-484b-b1fa-822d14a4f4eb",
+  "id": "57791ffc-74f2-44a7-9e03-2c8763fdbb01",
   "prevId": "ce223f97-f13c-44e8-a7bd-a819f30d5d99",
   "version": "7",
   "dialect": "postgresql",
@@ -3568,6 +3568,48 @@
           "primaryKey": false,
           "notNull": false
         },
+        "period_end": {
+          "name": "period_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_assets": {
+          "name": "total_assets",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "total_borrowing": {
+          "name": "total_borrowing",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserves": {
+          "name": "reserves",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nav": {
+          "name": "nav",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ronw": {
+          "name": "ronw",
+          "type": "numeric(8, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -3612,6 +3654,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "financial_statements_source_row_id_ipo_source_rows_id_fk": {
+          "name": "financial_statements_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "financial_statements",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -3732,445 +3787,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.identity_holds": {
-      "name": "identity_holds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim_key": {
-          "name": "claim_key",
-          "type": "varchar(320)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ipo_id": {
-          "name": "ipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "incoming_slug": {
-          "name": "incoming_slug",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claim": {
-          "name": "claim",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "candidates": {
-          "name": "candidates",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_seen_at": {
-          "name": "first_seen_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_checked_at": {
-          "name": "last_checked_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "escalated_at": {
-          "name": "escalated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "state": {
-          "name": "state",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'OPEN'"
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decision_note": {
-          "name": "decision_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "unique_identity_hold_open_claim": {
-          "name": "unique_identity_hold_open_claim",
-          "columns": [
-            {
-              "expression": "claim_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"identity_holds\".\"state\" = 'OPEN'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_identity_holds_state": {
-          "name": "idx_identity_holds_state",
-          "columns": [
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "first_seen_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "identity_holds_user_id_admin_users_id_fk": {
-          "name": "identity_holds_user_id_admin_users_id_fk",
-          "tableFrom": "identity_holds",
-          "tableTo": "admin_users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "identity_holds_ipo_id_ipos_id_fk": {
-          "name": "identity_holds_ipo_id_ipos_id_fk",
-          "tableFrom": "identity_holds",
-          "tableTo": "ipos",
-          "columnsFrom": [
-            "ipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "identity_holds_state_check": {
-          "name": "identity_holds_state_check",
-          "value": "\"identity_holds\".\"state\" IN ('OPEN','RESOLVED','DECIDED','EXPIRED')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.identity_link_verdicts": {
-      "name": "identity_link_verdicts",
-      "schema": "",
-      "columns": {
-        "ipo_id": {
-          "name": "ipo_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "page_id": {
-          "name": "page_id",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page_verdict": {
-          "name": "page_verdict",
-          "type": "varchar(4)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "score": {
-          "name": "score",
-          "type": "numeric(6, 2)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "judged_at": {
-          "name": "judged_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "read_failed_at": {
-          "name": "read_failed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "identity_link_verdicts_ipo_id_ipos_id_fk": {
-          "name": "identity_link_verdicts_ipo_id_ipos_id_fk",
-          "tableFrom": "identity_link_verdicts",
-          "tableTo": "ipos",
-          "columnsFrom": [
-            "ipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "identity_link_verdicts_user_id_admin_users_id_fk": {
-          "name": "identity_link_verdicts_user_id_admin_users_id_fk",
-          "tableFrom": "identity_link_verdicts",
-          "tableTo": "admin_users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "identity_link_verdicts_verdict_check": {
-          "name": "identity_link_verdicts_verdict_check",
-          "value": "\"identity_link_verdicts\".\"page_verdict\" IN ('PASS','FAIL')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.identity_observations": {
-      "name": "identity_observations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claim_key": {
-          "name": "claim_key",
-          "type": "varchar(320)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ipo_id": {
-          "name": "ipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "observed_on": {
-          "name": "observed_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_identity_observations_claim": {
-          "name": "idx_identity_observations_claim",
-          "columns": [
-            {
-              "expression": "kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "claim_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "observed_on",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "identity_observations_user_id_admin_users_id_fk": {
-          "name": "identity_observations_user_id_admin_users_id_fk",
-          "tableFrom": "identity_observations",
-          "tableTo": "admin_users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "identity_observations_ipo_id_ipos_id_fk": {
-          "name": "identity_observations_ipo_id_ipos_id_fk",
-          "tableFrom": "identity_observations",
-          "tableTo": "ipos",
-          "columnsFrom": [
-            "ipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.identity_rules": {
-      "name": "identity_rules",
-      "schema": "",
-      "columns": {
-        "rule_key": {
-          "name": "rule_key",
-          "type": "varchar(60)",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "numeric(12, 4)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "varchar(100)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'seed'"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "identity_rules_user_id_admin_users_id_fk": {
-          "name": "identity_rules_user_id_admin_users_id_fk",
-          "tableFrom": "identity_rules",
-          "tableTo": "admin_users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -4646,6 +4262,48 @@
         },
         "promoter_group_transactions_since_drhp": {
           "name": "promoter_group_transactions_since_drhp",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refund_date_is_actual": {
+          "name": "refund_date_is_actual",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credit_date_is_actual": {
+          "name": "credit_date_is_actual",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shares_pre_issue": {
+          "name": "shares_pre_issue",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shares_post_issue": {
+          "name": "shares_post_issue",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "market_maker_name": {
+          "name": "market_maker_name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "market_maker_shares": {
+          "name": "market_maker_shares",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "competitive_strengths": {
+          "name": "competitive_strengths",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -5802,6 +5460,119 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.ipo_kpis": {
+      "name": "ipo_kpis",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "ipo_id": {
+          "name": "ipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_label": {
+          "name": "period_label",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_end": {
+          "name": "period_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "value": {
+          "name": "value",
+          "type": "numeric(18, 4)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit": {
+          "name": "unit",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ipo_kpis_ipo_id_ipos_id_fk": {
+          "name": "ipo_kpis_ipo_id_ipos_id_fk",
+          "tableFrom": "ipo_kpis",
+          "tableTo": "ipos",
+          "columnsFrom": [
+            "ipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ipo_kpis_source_row_id_ipo_source_rows_id_fk": {
+          "name": "ipo_kpis_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "ipo_kpis",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "unique_ipo_kpis_name_period": {
+          "name": "unique_ipo_kpis_name_period",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ipo_id",
+            "name",
+            "period_label"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.ipo_merge_log": {
       "name": "ipo_merge_log",
       "schema": "",
@@ -6109,6 +5880,118 @@
           "columns": [
             "ipo_id",
             "step_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ipo_reservation": {
+      "name": "ipo_reservation",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "ipo_id": {
+          "name": "ipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "category": {
+          "name": "category",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shares": {
+          "name": "shares",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pct_net_offer": {
+          "name": "pct_net_offer",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pct_total_issue": {
+          "name": "pct_total_issue",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "max_allottees": {
+          "name": "max_allottees",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ipo_reservation_ipo_id_ipos_id_fk": {
+          "name": "ipo_reservation_ipo_id_ipos_id_fk",
+          "tableFrom": "ipo_reservation",
+          "tableTo": "ipos",
+          "columnsFrom": [
+            "ipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ipo_reservation_source_row_id_ipo_source_rows_id_fk": {
+          "name": "ipo_reservation_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "ipo_reservation",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "unique_ipo_reservation_category": {
+          "name": "unique_ipo_reservation_category",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ipo_id",
+            "category"
           ]
         }
       },
@@ -6561,6 +6444,230 @@
           "nullsNotDistinct": false,
           "columns": [
             "ipo_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ipo_selling_shareholders": {
+      "name": "ipo_selling_shareholders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "ipo_id": {
+          "name": "ipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "normalized_name": {
+          "name": "normalized_name",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "holder_type": {
+          "name": "holder_type",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shares_offered": {
+          "name": "shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_inr": {
+          "name": "amount_inr",
+          "type": "numeric(18, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ipo_selling_shareholders_ipo_id_ipos_id_fk": {
+          "name": "ipo_selling_shareholders_ipo_id_ipos_id_fk",
+          "tableFrom": "ipo_selling_shareholders",
+          "tableTo": "ipos",
+          "columnsFrom": [
+            "ipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ipo_selling_shareholders_source_row_id_ipo_source_rows_id_fk": {
+          "name": "ipo_selling_shareholders_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "ipo_selling_shareholders",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "unique_ipo_selling_shareholders_name": {
+          "name": "unique_ipo_selling_shareholders_name",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ipo_id",
+            "normalized_name"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ipo_shareholding": {
+      "name": "ipo_shareholding",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "ipo_id": {
+          "name": "ipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "holder_class": {
+          "name": "holder_class",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shares_pre": {
+          "name": "shares_pre",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pct_pre": {
+          "name": "pct_pre",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shares_post": {
+          "name": "shares_post",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pct_post": {
+          "name": "pct_post",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "ipo_shareholding_ipo_id_ipos_id_fk": {
+          "name": "ipo_shareholding_ipo_id_ipos_id_fk",
+          "tableFrom": "ipo_shareholding",
+          "tableTo": "ipos",
+          "columnsFrom": [
+            "ipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ipo_shareholding_source_row_id_ipo_source_rows_id_fk": {
+          "name": "ipo_shareholding_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "ipo_shareholding",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "unique_ipo_shareholding_holder": {
+          "name": "unique_ipo_shareholding_holder",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ipo_id",
+            "holder_class"
           ]
         }
       },
@@ -7843,6 +7950,42 @@
           "primaryKey": false,
           "notNull": false
         },
+        "previous_close_price": {
+          "name": "previous_close_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "day_low_price": {
+          "name": "day_low_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "day_high_price": {
+          "name": "day_high_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "day_volume": {
+          "name": "day_volume",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since_listing_low_price": {
+          "name": "since_listing_low_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "since_listing_high_price": {
+          "name": "since_listing_high_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "data_source": {
           "name": "data_source",
           "type": "data_source",
@@ -8085,6 +8228,30 @@
           "primaryKey": false,
           "notNull": false
         },
+        "price": {
+          "name": "price",
+          "type": "numeric(12, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "face_value": {
+          "name": "face_value",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "as_of_date": {
+          "name": "as_of_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_row_id": {
+          "name": "source_row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "data_source": {
           "name": "data_source",
           "type": "varchar(100)",
@@ -8146,6 +8313,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "peer_companies_source_row_id_ipo_source_rows_id_fk": {
+          "name": "peer_companies_source_row_id_ipo_source_rows_id_fk",
+          "tableFrom": "peer_companies",
+          "tableTo": "ipo_source_rows",
+          "columnsFrom": [
+            "source_row_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -9057,6 +9237,60 @@
           "name": "scope",
           "type": "subscription_scope",
           "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "qib_shares_bid": {
+          "name": "qib_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nii_shares_bid": {
+          "name": "nii_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "b_nii_shares_bid": {
+          "name": "b_nii_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "s_nii_shares_bid": {
+          "name": "s_nii_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retail_shares_bid": {
+          "name": "retail_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "employee_shares_bid": {
+          "name": "employee_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retail_applications": {
+          "name": "retail_applications",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "b_nii_applications": {
+          "name": "b_nii_applications",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "s_nii_applications": {
+          "name": "s_nii_applications",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }

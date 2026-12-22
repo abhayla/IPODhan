@@ -1,4 +1,5 @@
 import type { FieldCell } from '../field-cell';
+import { ANY_SOURCE, newField } from '../new-field-registry';
 import { validateFieldRules, type FieldRuleContext, type IpoFieldInput } from '../field-rules';
 import type { RuleSet } from '../identity/venue';
 import { fieldGroupOf, rankOf } from '../rank-rules/rank-rule-lookup';
@@ -93,6 +94,11 @@ export function tableOf(field: string): string {
 const BAND: readonly string[] = ['price_min', 'price_max'];
 const LINKED: readonly FieldGroup[] = ['date', 'price', 'size']; // D16
 const GROUP_ORDER: readonly FieldGroup[] = ['date', 'price', 'size', 'other', 'anchor'];
+// A new page field narrowed to some sources cannot lead or follow a linked group (D16): it is decided alone.
+const standsAlone = (field: string) => {
+  const spec = newField(field);
+  return !!spec && spec.sources !== ANY_SOURCE;
+};
 const ISSUE_TYPES = ['BOOK_BUILDING', 'FIXED_PRICE', 'HYBRID'];
 const STATUSES = ['UPCOMING', 'OPEN', 'CLOSED', 'LISTED', 'WITHDRAWN', 'POSTPONED', 'DELISTED'];
 
@@ -148,12 +154,14 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
   for (const row of input.rows) {
     const values = new Map<string, unknown>();
     for (const [name, cell] of Object.entries(row.fields)) {
-      if (cell.status !== 'STATED' || cell.value === null || cell.value === undefined) continue;
+      // D55/D18: a list answers with `items`; the whole list from one source is the value.
+      const stated = cell.value ?? cell.items;
+      if (cell.status !== 'STATED' || stated === null || stated === undefined) continue;
       if (fieldGroupOf(name) === null) {
         issues.push({ code: 'UNKNOWN_FIELD', field: name, sourceRowId: row.id, message: `${name} is not a rankable field` });
         continue;
       }
-      values.set(canonical(name), cell.value);
+      values.set(canonical(name), stated);
     }
     // D17: a one-end band is never a claim; it can neither win nor overwrite a full band.
     if (values.has('price_min') !== values.has('price_max')) {
@@ -309,8 +317,11 @@ export function resolveWinners(input: ResolveInput): ResolveResult {
   for (const group of GROUP_ORDER) {
     const fields = fieldsOfGroup(group);
     if (fields.length === 0) continue;
-    if (LINKED.includes(group)) decide(fields, true);
-    else for (const f of fields) decide([f], false); // lists (D18) and other fields: one source, whole value
+    if (LINKED.includes(group)) {
+      const together = fields.filter((f) => !standsAlone(f));
+      if (together.length) decide(together, true);
+      for (const f of fields.filter(standsAlone)) decide([f], false);
+    } else for (const f of fields) decide([f], false); // lists (D18) and other fields: one source, whole value
   }
 
   // D13: an ADMIN claim wins over every source, unless a newer exchange value replaces it (dates, listing price, status).

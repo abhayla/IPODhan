@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { quoteSupportsBoolean } from './boolean-quote';
 import { quoteContainsDate } from './date-parse';
 import type { WritePathIssue } from './error-codes';
+import { newField } from './new-field-registry';
 
 // D25: every source answer is exactly one of these. Only STATED may set or change a shown value.
 export const FIELD_STATUSES = ['STATED', 'NOT_PRINTED', 'NOT_FOUND', 'FAILED'] as const;
@@ -19,6 +20,8 @@ export const fieldCellShape = z.object({
   // ADMIN rows (D13) carry the tool's reason instead of a quote.
   reason: z.string().nullable().optional(),
   tool: z.string().nullable().optional(),
+  // D55: a list or table answers with items, each carrying its own quote and page.
+  items: z.array(z.record(z.string(), z.unknown())).nullable().optional(),
 });
 export type FieldCell = z.infer<typeof fieldCellShape>;
 
@@ -63,18 +66,43 @@ export function quoteContainsValue(value: unknown, quote: string, field?: string
   const needle = normalise(text);
   if (!needle) return false;
   const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
-  return whole.test(normalise(quote));
+  if (whole.test(normalise(quote))) return true;
+  // Filings print a loss as (12.50). Brackets stand for a minus sign, never the other way round.
+  return needle.startsWith('-') && new RegExp(`\\(\\s*${escapeRegExp(needle.slice(1))}\\s*\\)`).test(normalise(quote));
+}
+
+// A new page field whose one value has named parts (issue size in shares): each stated part is quoted.
+function partsInQuote(value: Record<string, unknown>, quote: string): boolean {
+  const parts = Object.values(value).filter((v) => v !== null && v !== undefined);
+  return parts.length > 0 && parts.every((v) => quoteContainsValue(v, quote));
 }
 
 function hasValue(value: unknown): boolean {
   return value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
 }
 
+// D55, D36 r2-r3 for a list field: every item is quoted and located, and its quoted keys are in the quote.
+function checkListCell(field: string, cell: FieldCell, quotedKeys: readonly string[]): WritePathIssue | null {
+  const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
+  if (!cell.items?.length) return issue('STATED_VALUE_MISSING', `${field}: STATED needs items`);
+  for (const [i, item] of cell.items.entries()) {
+    const { quote, page, pageLink } = item as { quote?: unknown; page?: unknown; pageLink?: unknown };
+    if (typeof quote !== 'string' || !quote.trim()) return issue('STATED_QUOTE_MISSING', `${field}[${i}]: needs a quote`);
+    if (!page && !pageLink) return issue('STATED_LOCATION_MISSING', `${field}[${i}]: needs a page number or page link`);
+    for (const key of quotedKeys) {
+      const value = item[key];
+      if (value === null || value === undefined) continue;
+      if (!quoteContainsValue(value, quote)) return issue('VALUE_NOT_IN_QUOTE', `${field}[${i}].${key}: value is not in its quote`);
+    }
+  }
+  return null;
+}
+
 // D36 rules 2, 3, 5: reject, never auto-correct. Returns the issue, or null when the cell is clean.
 export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue | null {
   const issue = (code: WritePathIssue['code'], message: string): WritePathIssue => ({ code, field, message });
   if (cell.status !== 'STATED') {
-    if (hasValue(cell.value)) {
+    if (hasValue(cell.value) || hasValue(cell.items)) {
       return issue('NON_STATED_HAS_VALUE', `${field}: status ${cell.status} must have an empty value`);
     }
     if (cell.status === 'FAILED' && !cell.errorCode) {
@@ -82,12 +110,15 @@ export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue |
     }
     return null;
   }
+  const spec = newField(field);
+  if (spec?.shape === 'list' && cell.items !== undefined) return checkListCell(field, cell, spec.quotedKeys ?? []);
   if (!hasValue(cell.value)) return issue('STATED_VALUE_MISSING', `${field}: STATED needs a value`);
   if (!cell.quote?.trim()) return issue('STATED_QUOTE_MISSING', `${field}: STATED needs a quote`);
   if (!cell.page && !cell.pageLink) {
     return issue('STATED_LOCATION_MISSING', `${field}: STATED needs a page number or page link`);
   }
-  if (!quoteContainsValue(cell.value, cell.quote, field)) {
+  const parts = spec && typeof cell.value === 'object' && !Array.isArray(cell.value) ? (cell.value as Record<string, unknown>) : null;
+  if (!(parts ? partsInQuote(parts, cell.quote) : quoteContainsValue(cell.value, cell.quote, field))) {
     return issue('VALUE_NOT_IN_QUOTE', `${field}: value is not in its quote`);
   }
   return null;
