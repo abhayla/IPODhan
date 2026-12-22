@@ -4,6 +4,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
 import { buildIpoEvents, renderIcs } from '@/lib/calendar/ipo-ics';
+import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com';
 
@@ -22,6 +23,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
     }
     if (!isRealIPO(ipo.offeringType)) return new NextResponse('Not found', { status: 404 });
 
+    const unconfirmed = (await loadListingNotConfirmedIds(db)).has(ipo.id);
     const events = buildIpoEvents({
       slug: ipo.slug,
       companyName: ipo.companyName,
@@ -31,7 +33,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ slu
       allotmentDate: ipo.allotmentDate,
       refundDate: ipo.ipoDetails?.initiationOfRefundsDate,
       creditOfSharesDate: ipo.ipoDetails?.creditOfSharesDate,
-      listingDate: ipo.listingDate,
+      listingDate: unconfirmed ? null : ipo.listingDate,
       upiCutoffTime: ipo.ipoDetails?.upiCutoffTime ?? null,
     });
     // Every existing IPO answers 200, because a subscribed calendar keeps its last copy when a fetch fails:

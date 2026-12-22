@@ -5,6 +5,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
 import { searchRateLimiter } from '@/lib/middleware/rate-limiter';
 import { parseWatchlist, WATCHLIST_MAX } from '@/lib/watchlist/watchlist-storage';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 /**
  * GET /api/ipos/watchlist?slugs=a,b: the slim card data for a reader's saved IPOs, including ones that
@@ -22,8 +23,8 @@ export async function GET(request: NextRequest) {
   try {
     const repository = new IPORepository(db, getRedisClient());
     const rows = await Promise.all(slugs.map((slug) => repository.findBySlug(slug)));
-    const data = rows
-      .filter((ipo): ipo is NonNullable<typeof ipo> => Boolean(ipo) && isRealIPO(ipo!.offeringType))
+    const found = rows.filter((ipo): ipo is NonNullable<typeof ipo> => Boolean(ipo) && isRealIPO(ipo!.offeringType));
+    const data = markListingNotConfirmed(found, await loadListingNotConfirmedIds(db))
       .map((ipo) => ({
         slug: ipo.slug,
         companyName: ipo.companyName,
@@ -31,6 +32,7 @@ export async function GET(request: NextRequest) {
         openDate: ipo.openDate,
         closeDate: ipo.closeDate,
         listingDate: ipo.listingDate,
+        ...('listingNotConfirmed' in ipo && { listingNotConfirmed: true }),
         totalSubscription: ipo.subscriptions?.[0]?.totalSubscription != null ? Number(ipo.subscriptions[0].totalSubscription) : null,
       }));
     return NextResponse.json(
