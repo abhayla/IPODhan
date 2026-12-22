@@ -23,8 +23,11 @@ describe('decideFabricatedFaceValue', () => {
   it('keeps when the page prints nothing', () => {
     expect(decideFabricatedFaceValue({ ...base, printed: null }).action).toBe('keep');
   });
-  it('clears the 10, never writes or rounds, when the page prints a value outside {1,2,5,10} (Tempsens prints 4)', () => {
-    expect(decideFabricatedFaceValue({ ...base, printed: 4 }).action).toBe('clear');
+  it('replaces the 10 with the Rs 4 Tempsens prints', () => {
+    expect(decideFabricatedFaceValue({ ...base, printed: 4 })).toEqual({ action: 'replace', to: 4 });
+  });
+  it('clears the 10, never writes or rounds, when the page prints a value that is not a whole rupee from 1 to 10', () => {
+    expect(decideFabricatedFaceValue({ ...base, printed: 100 }).action).toBe('clear');
     expect(decideFabricatedFaceValue({ ...base, printed: 2.5 }).action).toBe('clear');
   });
 });

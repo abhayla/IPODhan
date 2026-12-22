@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeExistenceWitnesses } from '../../../src/services/listing-existence-witness.js';
+import { mergeExistenceWitnesses, carryNotListedWitnesses } from '../../../src/services/listing-existence-witness.js';
 import { hasListingEvidence } from '@ipodhan/shared/utils/ipo-status-ladder';
 
 const NOW = '2026-12-16T15:00:00.000Z';
@@ -52,5 +52,12 @@ describe('review B2/B3 of PR 1858', () => {
   it('a truncated BSE list is not up', () => {
     expect(bseListIsUp(new Array(MIN_BSE_ROWS - 1).fill({}) as never)).toBe(false);
     expect(bseListIsUp(new Array(MIN_BSE_ROWS).fill({}) as never)).toBe(true);
+  });
+});
+
+describe('a walk snapshot keeps the exchange answers (OD-259)', () => {
+  it('carries the LISTED_ON_EXCHANGE witness over', () => {
+    const listed = { source: 'BSE', value: null, outcome: 'LISTED_ON_EXCHANGE', at: '2026-12-22T00:00:00Z' };
+    expect(carryNotListedWitnesses([chitt, listed], [chitt])).toEqual([chitt, listed]);
   });
 });

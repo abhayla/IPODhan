@@ -7,7 +7,7 @@
  * ones; FOUND_ON_EXCHANGE = every NOT_LISTED witness is removed (the label goes at the next read); FOUND_CONFLICT,
  * UNDETERMINED_* = nothing changes (an older NOT_LISTED witness is not renewed and ages out after 7 days).
  */
-import { EXCHANGE_NOT_LISTED_OUTCOME } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { EXCHANGE_NOT_LISTED_OUTCOME, isExchangeListedWitness } from '@ipodhan/shared/utils/ipo-status-ladder';
 import type { ListingExistenceVerdict } from './listing-existence-verdict.js';
 
 const isNotListed = (w: unknown): boolean => {
@@ -32,8 +32,11 @@ export function mergeExistenceWitnesses(existing: unknown, verdict: ListingExist
  * (a source the walk itself answered for is not overridden). The ladder ages them out after 7 days, the daily job renews
  * or removes them.
  */
+/** An answer only the existence reads produce; a walk snapshot must not drop it (OD-234, OD-259). */
+const isExistenceAnswer = (w: unknown): boolean => isNotListed(w) || isExchangeListedWitness(w);
+
 export function carryNotListedWitnesses(existing: unknown, incoming: unknown[]): unknown[] {
-  const kept = (Array.isArray(existing) ? existing : []).filter(isNotListed);
+  const kept = (Array.isArray(existing) ? existing : []).filter(isExistenceAnswer);
   if (kept.length === 0) return incoming;
-  return [...incoming.filter((w) => !isNotListed(w)), ...kept];
+  return [...incoming.filter((w) => !isExistenceAnswer(w)), ...kept];
 }

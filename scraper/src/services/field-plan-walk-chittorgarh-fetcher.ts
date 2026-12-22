@@ -13,6 +13,7 @@
  * re-askable), never NOT_PRINTED.
  */
 
+import { isEquityFaceValue, FACE_VALUE_RULE_TEXT } from '../utils/fabricated-face-value.js';
 import type { FieldFetcher, FieldFetcherAnswer } from './field-plan-walk.js';
 import type { IPORepository } from '@ipodhan/shared';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -152,8 +153,6 @@ function listingExchangesFromRow(row: ChittorgarhIPO): ('NSE' | 'BSE')[] | null 
   if (row.listingExchange === 'BSE') return ['BSE'];
   return null;
 }
-
-const ALLOWED_FACE_VALUES: readonly number[] = [1, 2, 5, 10];
 
 export interface ChittorgarhFetcherDeps {
   ipoRepository: IPORepository;
@@ -321,9 +320,8 @@ export function buildChittorgarhFetcher(
       }
       const value = detailExtractor(html);
       if (value === null || value === '') return { outcome: 'NOT_AVAILABLE_YET' };
-      if (key === 'ipos.faceValue' && !ALLOWED_FACE_VALUES.includes(value as number)) {
-        // ipos.face_value is an integer column and spec row 18 allows {1,2,5,10}: refuse, never round (OD-62).
-        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: face value ${value} not in {1,2,5,10}` };
+      if (key === 'ipos.faceValue' && !isEquityFaceValue(value)) {
+        return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: face value ${value} is not ${FACE_VALUE_RULE_TEXT}` };
       }
       return { outcome: 'SUPPLIED', value };
     }

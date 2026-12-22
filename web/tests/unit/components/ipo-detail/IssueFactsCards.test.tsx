@@ -29,6 +29,27 @@ describe('IssueFactsCards', () => {
   });
 });
 
+describe('IssueFactsCards: one issue size on the page', () => {
+  // Meta Tech Ventures, prod 22 Dec 2026: size 16.18 cr, fresh 12.14 cr and OFS 3.23 cr exclude the market maker portion.
+  const meta = { ...base, segment: 'SME', issueSize: 161800000, freshIssueSize: 121400000, offerForSaleSize: 32300000 };
+  it('shows only the issue size when fresh plus OFS does not add up to it', () => {
+    const text = render(<IssueFactsCards {...meta} />).container.textContent;
+    expect(text).toContain('Issue size₹16.18 Cr');
+    expect(text).not.toContain('Fresh issue');
+    expect(text).not.toContain('12.14');
+  });
+  it('hides both parts on a mainboard issue too', () => {
+    const text = render(<IssueFactsCards {...meta} segment="MAINBOARD" />).container.textContent;
+    expect(text).not.toContain('3.23');
+    expect(text).not.toContain('12.14');
+  });
+  it('shows the split when it is within 0.5% of the issue size', () => {
+    const text = render(<IssueFactsCards {...meta} segment="MAINBOARD" freshIssueSize={129500000} />).container.textContent;
+    expect(text).toContain('Fresh issue₹12.95 Cr');
+    expect(text).toContain('Offer for sale₹3.23 Cr');
+  });
+});
+
 describe('IpoDetailsTiles', () => {
   const t = { priceMin: 114, priceMax: 120, issueType: 'BOOK_BUILDING', lotSize: 1200, minRetailLots: 2, issueSize: 700000000, marketCap: null };
   it('labels a band "Price band" and a fixed price "Issue price"', () => {

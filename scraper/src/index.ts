@@ -63,6 +63,7 @@ import { raceWithTimeout, DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS } from './utils
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-cap.js';
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
+import { runClosedListedWitnessJob } from './scheduler/jobs/closed-listed-witness-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import {
   isDiscoveryDue,
@@ -2070,6 +2071,12 @@ async function triggerStatusUpdate(): Promise<StepResult> {
     // Kept as a defensive skip (not a throw) for direct-call/test paths.
     logger.warn('ADMIN_API_TOKEN not set — skipping IPO status update');
     return { status: 'skipped', reason: 'ADMIN_API_TOKEN not set' };
+  }
+  // OD-259: exchange evidence first, so the same pass can move a listed IPO to LISTED.
+  try {
+    await runClosedListedWitnessJob();
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Closed-listed exchange read failed (non-fatal)');
   }
   try {
     const res = await fetch(`${baseUrl}/api/admin/status/update`, {
