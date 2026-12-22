@@ -508,9 +508,10 @@ def check_fy_series(series, fiscal_years):
     return True, "%s years %s" % (len(series), years)
 
 
-# An operating cash flow several times the company's own income is a misread row or unit.
-OCF_TO_INCOME_MAX = 3.0
-OCF_TO_PROFIT_MAX = 50.0
+# A lender's operating cash flow can be several times its income (loans disbursed), so only a
+# figure that is out of all proportion (Transline was about 700 times revenue) is refused.
+OCF_TO_INCOME_MAX = 20.0
+OCF_TO_PROFIT_MAX = 500.0
 
 
 def check_cash_flow_scale(ocf, revenue, pat):

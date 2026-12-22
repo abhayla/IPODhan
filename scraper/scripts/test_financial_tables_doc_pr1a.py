@@ -97,3 +97,16 @@ def test_an_ordinary_negative_cash_flow_passes():
     passed, _detail = extract_filing.check_cash_flow_scale(
         {"2025": -810.74, "2024": -375.92, "2023": -7.76}, {"2025": 3710.78}, {})
     assert passed is True
+
+
+def test_profit_row_is_the_statements_not_a_ratio_table_veritas():
+    # Staging showed profit Rs 0.6 / 0.4 / 0.4 cr (a ratio row) where the statement has 754.04 /
+    # 1,764.04 / 2,450.52 million.
+    out = extract_from_texts(pages("veritas"))
+    assert series(out, "profit") == {2024: 2450.52, 2023: 1764.04, 2022: 754.04}
+
+
+def test_a_lenders_cash_flow_of_a_few_times_revenue_passes():
+    passed, _detail = extract_filing.check_cash_flow_scale(
+        {"2025": -35000.0, "2024": -28000.0}, {"2025": 12727.0}, {})
+    assert passed is True

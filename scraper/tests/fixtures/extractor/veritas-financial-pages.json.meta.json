@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/jan-2025/1737459004758_655.pdf",
+  "sourceUrlFrom": "staging /api/ipos/veritas-finance-ltd/documents (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "cf4a79ebe63c680fff9e3db0a087a4b097c3a180673ef1dbee948b898fdad837",
+  "company": "Veritas Finance Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [78]."
+}
