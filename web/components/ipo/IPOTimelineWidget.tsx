@@ -1,17 +1,8 @@
 'use client';
 
-import { TimelineBase, TimelineMilestone } from '@/components/ipo/charts';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Megaphone,
-  Calendar,
-  CheckCircle,
-  Users,
-  Banknote,
-  FileCheck,
-  DollarSign,
-  Download
-} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { formatInIst } from '@/lib/utils/date-formatter';
+import type { TimelineMilestone } from '@/components/ipo/charts';
 import type { IPO } from '@/lib/db/types';
 import { useCutoffNow } from '@/components/listing/ipo-status';
 import { getCurrentMilestone } from '@/components/ipo/timeline-milestone';
@@ -38,8 +29,6 @@ interface IPOTimelineWidgetProps {
    */
   /** Not shown: the stored text is raw document extraction and can be garbled; the approved mockup has no such table. */
   bidWindows?: { activity: string; window: string }[] | null;
-  /** Show in compact mode (smaller, horizontal only) */
-  compact?: boolean;
   /** Custom class name */
   className?: string;
 }
@@ -70,7 +59,6 @@ export function IPOTimelineWidget({
   anchorBidDate = null,
   rhpFilingDate = null,
   upiCutoffTime = null,
-  compact = false,
   className,
 }: IPOTimelineWidgetProps) {
   // Dates that sit outside the eight-milestone track but still belong to the
@@ -121,7 +109,6 @@ export function IPOTimelineWidget({
       description: 'IPO announced',
       date: null, // Usually we don't have announcement date
       status: currentMilestone >= 1 ? 'completed' : 'upcoming',
-      icon: <Megaphone className="h-3 w-3" />,
     },
     {
       id: 'open',
@@ -129,7 +116,6 @@ export function IPOTimelineWidget({
       description: 'Subscription starts',
       date: ipo.openDate ? new Date(ipo.openDate) : null,
       status: currentMilestone >= 2 ? (currentMilestone === 2 ? 'current' : 'completed') : 'upcoming',
-      icon: <Calendar className="h-3 w-3" />,
     },
     {
       id: 'close',
@@ -137,7 +123,6 @@ export function IPOTimelineWidget({
       description: 'Subscription ends',
       date: ipo.closeDate ? new Date(ipo.closeDate) : null,
       status: currentMilestone >= 3 ? (currentMilestone === 3 ? 'current' : 'completed') : 'upcoming',
-      icon: <CheckCircle className="h-3 w-3" />,
     },
     {
       id: 'basis-allotment',
@@ -145,7 +130,6 @@ export function IPOTimelineWidget({
       description: 'Allotment finalized',
       date: ipoDetails?.basisOfAllotmentDate ? new Date(ipoDetails.basisOfAllotmentDate) : null,
       status: currentMilestone >= 4 ? (currentMilestone === 4 ? 'current' : 'completed') : 'upcoming',
-      icon: <FileCheck className="h-3 w-3" />,
     },
     {
       id: 'allotment',
@@ -153,7 +137,6 @@ export function IPOTimelineWidget({
       description: 'Shares allotted',
       date: ipo.allotmentDate ? new Date(ipo.allotmentDate) : null,
       status: currentMilestone >= 5 ? (currentMilestone === 5 ? 'current' : 'completed') : 'upcoming',
-      icon: <Users className="h-3 w-3" />,
     },
     {
       id: 'refunds',
@@ -161,7 +144,6 @@ export function IPOTimelineWidget({
       description: 'Refunds processed',
       date: ipoDetails?.initiationOfRefundsDate ? new Date(ipoDetails.initiationOfRefundsDate) : null,
       status: currentMilestone >= 6 ? (currentMilestone === 6 ? 'current' : 'completed') : 'upcoming',
-      icon: <DollarSign className="h-3 w-3" />,
     },
     {
       id: 'credit-shares',
@@ -169,7 +151,6 @@ export function IPOTimelineWidget({
       description: 'Shares credited',
       date: ipoDetails?.creditOfSharesDate ? new Date(ipoDetails.creditOfSharesDate) : null,
       status: currentMilestone >= 7 ? (currentMilestone === 7 ? 'current' : 'completed') : 'upcoming',
-      icon: <Download className="h-3 w-3" />,
     },
     {
       id: 'listing',
@@ -177,7 +158,6 @@ export function IPOTimelineWidget({
       description: 'Trading begins',
       date: ipo.listingDate ? new Date(ipo.listingDate) : null,
       status: currentMilestone >= 8 ? 'completed' : (currentMilestone === 7 ? 'upcoming' : 'upcoming'),
-      icon: <Banknote className="h-3 w-3" />,
     },
   ];
 
@@ -187,78 +167,65 @@ export function IPOTimelineWidget({
     if (datesCanArrive && m.id !== 'announced' && m.status !== 'completed') m.dateAwaited = true;
   }
 
-  if (compact) {
-    // Compact mode - minimal card
-    return (
-      <Card className={className}>
-        <CardContent className="pt-6">
-          <TimelineBase
-            key={trackKey}
-            milestones={milestones}
-            orientation="horizontal"
-            showConnectors
-            dateFormat="dd MMM"
-            showDescriptions={false}
-            dotSize="small"
-            spacing="1rem"
-          />
-        </CardContent>
-      </Card>
-    );
-  }
+  // The approved mockup shows six steps; the announcement has no date and the basis of allotment is the allotment day.
+  const shown = milestones.filter((m) => !['announced', 'basis-allotment'].includes(m.id));
+  const stepName: Record<string, string> = {
+    open: 'Opens',
+    close: 'Closes',
+    allotment: 'Allotment',
+    refunds: 'Refunds',
+    'credit-shares': 'Shares credited',
+    listing: 'Listing',
+  };
+  const dayLabel = (m: TimelineMilestone): string | null => {
+    if (!m.date) return null;
+    const label = formatInIst(m.date, 'EEE d MMM');
+    return m.id === 'close' && upiCutoffTime ? `${label}, ${upiCutoffTime}` : label;
+  };
+  const closeLabel = ipo.closeDate ? formatInIst(new Date(ipo.closeDate), 'EEE d MMM yyyy') : null;
+  const openLabel = ipo.openDate ? formatInIst(new Date(ipo.openDate), 'EEE d MMM yyyy') : null;
+  const summary =
+    ipo.status === 'OPEN' && closeLabel
+      ? `Bidding is open. Closes on ${closeLabel}.`
+      : ipo.status === 'UPCOMING' && openLabel
+        ? `Bidding opens on ${openLabel}.`
+        : null;
 
-  // Full mode - with header
   return (
-    <Card className={className}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Calendar className="h-5 w-5 text-blue-600" />
-          IPO Timeline
-        </CardTitle>
-        <p className="text-sm text-muted-foreground mt-1">
-          Track the IPO lifecycle from announcement to listing
-        </p>
-      </CardHeader>
-      <CardContent>
-        {/* Spec D4.1: compact timeline — dots + short labels, no descriptions
-            (desktop clipped the last steps; mobile showed 2 of 8) */}
-        <div className="sm:hidden">
-        <TimelineBase
-          key={`${trackKey}-v`}
-          milestones={milestones}
-          orientation="vertical"
-          showConnectors
-          dateFormat="dd MMM"
-          dotSize="small"
-        />
-        </div>
-        <div className="hidden sm:block">
-        <TimelineBase
-          key={trackKey}
-          milestones={milestones}
-          orientation="horizontal"
-          showConnectors
-          dateFormat="dd MMM"
-          dotSize="small"
-        />
-        </div>
+    <section className={cn('ds-card @container', className)} aria-labelledby="timetable-heading">
+      <h2 id="timetable-heading" className="ds-card-title">IPO timetable</h2>
+      {summary && <p className="-mt-1 mb-2.5 text-xs text-muted-foreground">{summary}</p>}
+      <ol className="ds-steps" key={trackKey}>
+        {shown.map((m) => {
+          const label = dayLabel(m);
+          return (
+            <li key={m.id} data-status={m.status} data-step={m.id} className={`ds-step ds-step-${m.status}`}>
+              <b>{stepName[m.id] ?? m.label}</b>
+              {label ? (
+                <span>{label}</span>
+              ) : m.dateAwaited ? (
+                <span className="italic">Date awaited</span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
 
-        {extraDates.length > 0 && (
-          <div className="mt-6 grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-3">
-            {extraDates.map((d) => (
-              <div key={d.label}>
-                <p className="text-xs text-muted-foreground">{d.label}</p>
-                <p className="text-sm font-medium">{d.value}</p>
-              </div>
-            ))}
-          </div>
-        )}
+      {extraDates.length > 0 && (
+        <dl className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 @[600px]:grid-cols-3">
+          {extraDates.map((d) => (
+            <div key={d.label}>
+              <dt className="text-[11px] text-muted-foreground">{d.label}</dt>
+              <dd className="text-[13px] font-semibold">{d.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
 
-        <p className="mt-4 text-xs text-muted-foreground">
-          All dates are tentative and subject to market conditions and regulatory
-          approvals; refer to the DRHP/RHP for detailed terms.
-        </p>
-      </CardContent>
-    </Card>
+      <p className="mt-2 text-[11px] leading-[1.4] text-muted-foreground">
+        All dates are tentative and subject to market conditions and regulatory approvals; refer to the DRHP/RHP for
+        detailed terms.
+      </p>
+    </section>
   );
 }

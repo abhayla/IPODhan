@@ -356,6 +356,23 @@
   .ds-table tr:last-child td { @apply border-b-0; }
   .ds-table .n { @apply text-right; }
   .ds-pill-nav a { @apply inline-flex min-h-11 items-center whitespace-nowrap rounded-full bg-muted px-3.5 text-[13px] font-semibold text-foreground no-underline; }
+  /* IPO timetable stepper: vertical on narrow cards, one row once the card is 600px wide (mockup v2). */
+  .ds-steps { @apply m-0 grid list-none p-0; }
+  .ds-step { @apply relative pb-4 pl-[26px] text-[13px]; }
+  .ds-step:last-child { @apply pb-0; }
+  .ds-step b { @apply block font-semibold; }
+  .ds-step span { @apply text-muted-foreground; }
+  .ds-step::before { content: ""; @apply absolute left-[5px] top-[5px] size-3 rounded-full border-2 bg-card; border-color: #b9c3d3; }
+  .ds-step::after { content: ""; @apply absolute bottom-[-5px] left-[10px] top-[19px] w-0.5; background: #d3dae6; }
+  .ds-step:last-child::after { display: none; }
+  .ds-step-completed::before { @apply border-ok bg-ok; }
+  .ds-step-current::before { @apply border-primary bg-primary; box-shadow: 0 0 0 4px var(--brand-soft); }
+  @container (min-width: 600px) {
+    .ds-steps { grid-auto-flow: column; grid-auto-columns: 1fr; }
+    .ds-step { padding: 26px 4px 0 0; }
+    .ds-step::before { left: 0; top: 0; }
+    .ds-step::after { left: 14px; right: -2px; top: 5px; bottom: auto; width: auto; height: 2px; }
+  }
 }
 
 @layer utilities {

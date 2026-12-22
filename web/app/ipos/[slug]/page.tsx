@@ -1001,8 +1001,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
-                      <div className="rounded-lg border bg-card p-6">
-                        <h3 className="mb-4 text-lg font-semibold">Documents</h3>
+                      <div className="ds-card">
+                        <h3 className="ds-card-title">Documents</h3>
                         <DocumentList documents={documents} />
                       </div>
                     </section>
