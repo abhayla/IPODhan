@@ -107,6 +107,7 @@ vi.mock('../../src/utils/distributed-lock.js', () => ({
     extendLock: lockExtendMock,
   })),
 }));
+vi.mock('../../src/services/identity-cycle.js', () => ({ runIdentityCycle: vi.fn().mockResolvedValue({ success: true, errors: [] }) }));
 vi.mock('../../src/services/freshness-monitor.js', () => ({ evaluateFreshness: vi.fn().mockResolvedValue([]) }));
 vi.mock('../../src/services/deploy-drift-monitor.js', () => ({
   checkDeployDrift: vi.fn().mockResolvedValue([]),

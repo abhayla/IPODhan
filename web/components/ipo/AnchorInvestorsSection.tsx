@@ -223,7 +223,7 @@ export function AnchorInvestorsSection({
           {/* Investor List Table */}
           {hasInvestorList && (
             <div>
-              <h3 className="text-sm font-semibold text-foreground mb-3">
+              <h3 className="ds-card-title">
                 Individual Investor Allocations
               </h3>
               <div className="border rounded-lg overflow-hidden">

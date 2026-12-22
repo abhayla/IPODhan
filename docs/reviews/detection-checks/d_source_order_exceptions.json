@@ -1,0 +1,11 @@
+{
+  "id": "d_source_order_exceptions",
+  "findingClass": "a shown value comes from a lower-ranked source while a higher-ranked exchange states a different one (the owner's four source orders are not what decides production)",
+  "round7Findings": [],
+  "failThreshold": "with ENABLE_RANK_TABLE_ORDER=on: any ipos field of a live or last-30-day IPO where a stored NSE or BSE reading ranked above the shown source differs from the shown value; with the switch not on the count is reported and the check passes",
+  "severity": "P2",
+  "unverifiableWhen": "write_path_rank_rules, field_sources or data_conflicts cannot be read",
+  "section": "checks",
+  "spec_ref": ["OD-64"],
+  "note": "E-rank-order-build. Also names mainboard IPOs with no designated exchange. Sees only readings kept in data_conflicts, so a reading that equalled the shown value and later moved without a conflict row is not seen."
+}

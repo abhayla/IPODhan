@@ -5,6 +5,7 @@ import { db, FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeIpoDetailsWriter } from '../../src/services/filing-persist-deps.js';
+import { makePageJudge } from '../../src/services/page-link-gate.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from '../../src/services/chittorgarh-issuer-contact-fill.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -17,8 +18,17 @@ import path from 'node:path';
  *   npx vitest run -c vitest.integration.config.ts tests/integration/issuer-contact-fill-od241.integration.test.ts
  */
 const RUN = randomUUID().slice(0, 8);
-const PAGE = readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/issuer-contact-infrax-renewable-3163.txt'), 'utf8');
+// The captured contact block, under the heading and timetable a real detail page carries (the link judge reads them, OD-252).
+const HEAD = '<h1 class="title-header">Infrax Renewable IPO</h1>'
+  + '<a title="IPO Open Date">o</a></span><span class="text-end">Thu, Sep 10, 2026</span>'
+  + '<a title="Close date">c</a></span><span class="text-end">Mon, Sep 14, 2026</span>'
+  + '<p><a title="Issue Size">issue</a></span> of \u20b973.26 Cr</p>';
+const PAGE = HEAD + readFileSync(path.resolve(__dirname, '../fixtures/chittorgarh/issuer-contact-infrax-renewable-3163.txt'), 'utf8');
 const ids: string[] = [];
+const PAGE_BASE = 9_000_000 + Math.floor(Math.random() * 900_000);
+const pageUrl = (n: number) => `https://www.chittorgarh.com/ipo/contact-it-${RUN}/${PAGE_BASE + n}/`;
+/** The list read the judge checks the link against; a test adds the pages its case needs. */
+let listPages: Array<Record<string, unknown>> = [];
 const redis = getRedisClient();
 
 async function insertIpo(name: string, extra: Record<string, unknown> = {}) {
@@ -26,8 +36,8 @@ async function insertIpo(name: string, extra: Record<string, unknown> = {}) {
   ids.push(id);
   await db.insert(schema.ipos).values({
     id, companyName: name, slug: `contact-it-${RUN}-${id.slice(0, 4)}`, status: 'LISTED', offeringType: 'IPO', segment: 'MAINBOARD',
-    openDate: '2026-09-10', closeDate: '2026-09-14', priceRangeMax: '100',
-    verifierUrl: `https://www.chittorgarh.com/ipo/contact-it-${RUN}/${ids.length}/`, ...extra,
+    openDate: '2026-09-10', closeDate: '2026-09-14', priceRangeMax: '100', bseScripCode: String(500000 + Math.floor(Math.random() * 400000)),
+    verifierUrl: pageUrl(ids.length), ...extra,
   } as never);
   return id;
 }
@@ -37,6 +47,7 @@ const deps = () =>
     db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
     insertDetailsRowIfMissing: (id) => makeIpoDetailsWriter().insertIfMissing!(id, { dataSource: 'CHITTORGARH' }),
     fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: async () => PAGE,
+    listPages: async () => listPages as never,
     logger: { info: () => undefined, warn: () => undefined },
   });
 
@@ -52,6 +63,9 @@ describe('issuer contact fill, real SQL (OD-241)', () => {
     const fresh = await insertIpo('Infrax Renewable Ltd');
     const withDoc = await insertIpo('Infrax Renewable Limited');
     await db.insert(schema.ipoDetails).values({ ipoId: withDoc, dataSource: 'DRHP', companyAddress: 'From the RHP, Mumbai' } as never);
+
+    // No exchange identifier: nothing second stands behind the link, so the page writes nothing (OD-252).
+    const noSecond = await insertIpo('Infrax Renewable', { bseScripCode: null });
 
     const d = deps();
     const all = await d.loadCandidates();
@@ -69,9 +83,55 @@ describe('issuer contact fill, real SQL (OD-241)', () => {
     const prov = await db.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, fresh));
     expect(prov.filter((p) => p.fieldName.startsWith('company')).every((p) => p.source === 'CHITTORGARH')).toBe(true);
     expect(s.filledIds).toContain(fresh);
+    expect(s.filledIds).not.toContain(noSecond);
+    expect(s.linkRefused).toHaveLength(1);
+    expect(await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, noSecond))).toEqual([]);
 
     // a second run finds nothing blank for the filled row and writes nothing more for it
     const again = (await d.loadCandidates()).filter((c) => c.id === fresh);
     expect(again).toEqual([]);
+  });
+
+  // Review round 3, B3: the page passes its own score in both cases below, but the list check refuses the link.
+  async function fillOnly(mine: string[]) {
+    const d = deps();
+    const candidates = (await d.loadCandidates()).filter((c) => mine.includes(c.id));
+    const s = await runIssuerContactFillJob({ ...d, loadCandidates: async () => candidates });
+    const written = [];
+    for (const id of mine) written.push(...(await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id))));
+    return { s, written };
+  }
+
+  it('writes nothing when two rows hold the same page, listed or not', async () => {
+    listPages = [];
+    const url = pageUrl(500);
+    const one = await insertIpo('Infrax Renewable Ltd', { verifierUrl: url });
+    const two = await insertIpo('Infrax Renewable Limited', { verifierUrl: url });
+    const { s, written } = await fillOnly([one, two]);
+    expect(written).toEqual([]);
+    expect(s.linkRefused).toHaveLength(2);
+  });
+
+  it('writes nothing for an undated relaunch linked to the earlier offering page', async () => {
+    const url = pageUrl(600);
+    const relaunch = await insertIpo('Infrax Renewable Ltd', { verifierUrl: url, status: 'UPCOMING', openDate: null, closeDate: null, issueSize: '732600000' });
+    listPages = [
+      { pageId: String(PAGE_BASE + 600), url, name: 'Infrax Renewable', openDate: '2025-03-10', closeDate: '2025-03-12' },
+      { pageId: String(PAGE_BASE + 601), url: pageUrl(601), name: 'Infrax Renewable', openDate: null, closeDate: null },
+    ];
+    const { s, written } = await fillOnly([relaunch]);
+    expect(written).toEqual([]);
+    expect(s.linkRefused).toHaveLength(1);
+  });
+
+  it('the listing-price path uses the same judge and refuses a shared page', async () => {
+    listPages = [];
+    const url = pageUrl(700);
+    const one = await insertIpo('Infrax Renewable Ltd', { verifierUrl: url });
+    await insertIpo('Infrax Renewable Limited', { verifierUrl: url });
+    const judge = makePageJudge(db as never, async () => listPages as never);
+    expect(await judge(one, url, PAGE)).toBe(false);
+    const alone = await insertIpo('Infrax Renewable Ltd', { verifierUrl: pageUrl(701) });
+    expect(await judge(alone, pageUrl(701), PAGE)).toBe(true);
   });
 });

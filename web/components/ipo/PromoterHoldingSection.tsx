@@ -199,18 +199,18 @@ export function PromoterHoldingSection({
                 )}
               </div>
               {hasPromoterNumbers ? (
-              <table className="w-full text-sm">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="py-3 px-4 text-left font-semibold">Name</th>
-                    <th className="py-3 px-4 text-right font-semibold">Shares held</th>
-                    <th className="py-3 px-4 text-right font-semibold">Cost per share</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Name</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Shares held</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Cost per share</th>
                   </tr>
                 </thead>
                 <tbody>
                   {promoters.map((p) => (
                     <tr key={p.name} className="border-b last:border-0">
-                      <td className="py-3 px-4 font-medium">
+                      <td className="px-1.5 py-[7px] font-medium">
                         {p.name}
                         {p.isPromoterGroup && (
                           <span className="ml-2 text-xs text-muted-foreground">
@@ -218,12 +218,12 @@ export function PromoterHoldingSection({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="px-1.5 py-[7px] text-right">
                         {p.sharesHeld !== null && p.sharesHeld !== undefined
                           ? p.sharesHeld.toLocaleString('en-IN')
                           : '—'}
                       </td>
-                      <td className="py-3 px-4 text-right">{rupees(p.waca)}</td>
+                      <td className="px-1.5 py-[7px] text-right">{rupees(p.waca)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -264,14 +264,14 @@ export function PromoterHoldingSection({
               <p className="text-sm font-semibold mb-3">
                 Promoter acquisitions before the offer
               </p>
-              <table className="w-full text-sm">
+              <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b bg-muted/50">
-                    <th className="py-3 px-4 text-left font-semibold">Period</th>
-                    <th className="py-3 px-4 text-right font-semibold">
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Period</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                       Weighted average cost
                     </th>
-                    <th className="py-3 px-4 text-right font-semibold">
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                       Cap price as a multiple
                     </th>
                   </tr>
@@ -279,11 +279,11 @@ export function PromoterHoldingSection({
                 <tbody>
                   {acquisitionRanges.map((r) => (
                     <tr key={r.period} className="border-b last:border-0">
-                      <td className="py-3 px-4 font-medium">
+                      <td className="px-1.5 py-[7px] font-medium">
                         {PERIOD_LABELS[r.period] ?? r.period}
                       </td>
-                      <td className="py-3 px-4 text-right">{rupees(r.waca)}</td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="px-1.5 py-[7px] text-right">{rupees(r.waca)}</td>
+                      <td className="px-1.5 py-[7px] text-right">
                         {parseNum(r.capMultiple) !== null
                           ? `${parseNum(r.capMultiple)!.toFixed(2)}x`
                           : '—'}

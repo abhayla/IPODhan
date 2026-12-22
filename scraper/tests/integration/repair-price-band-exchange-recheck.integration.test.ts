@@ -1,3 +1,4 @@
+import { judgedLinks, testIsin } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
@@ -24,7 +25,7 @@ const FX: Record<string, { pageId: string; owner: 'NSE' | 'BSE' }> = {
 };
 const EXCHANGE = { 'od218t-nse': { NSE: { min: 227, max: 239 } }, 'od218t-bse-confirms': { BSE: { min: 227, max: 235 } }, 'od218t-nokey': { NSE: { noKey: true } } };
 const REPORT = [
-  ...Object.entries(FX).map(([slug, f]) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">${slug}</a>`, 'Issue Price (Rs.)': '239.00' })),
+  ...Object.entries(FX).map(([slug, f]) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">${slug}</a>`, '~isin': testIsin(slug), 'Issue Price (Rs.)': '239.00' })),
   ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${991000 + i}/">od218t filler ${i}</a>`, 'Issue Price (Rs.)': '10.00' })),
 ];
 let db: Awaited<ReturnType<typeof getTestDb>>;
@@ -55,6 +56,7 @@ describe.skipIf(!process.env.DATABASE_URL)('repair tool, OD-218 exchange re-chec
       fs.copyFileSync(PAGE, path.join(tmp, 'pages', `${f.pageId}.html`));
       ids.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od218t-');
     fs.writeFileSync(path.join(tmp, 'report.json'), JSON.stringify(REPORT));
     fs.writeFileSync(path.join(tmp, 'exchange.json'), JSON.stringify(EXCHANGE));
   });

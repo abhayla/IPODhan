@@ -19,7 +19,7 @@ export function IpoFaq({ ipo }: { ipo: IpoFaqInput }) {
       <div className="divide-y">
         {items.map((item) => (
           <details key={item.question} className="group">
-            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2 text-[13px] font-medium [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
               {item.question}
               <span aria-hidden="true" className="text-lg text-muted-foreground group-open:hidden">+</span>
               <span aria-hidden="true" className="hidden text-lg text-muted-foreground group-open:inline">–</span>

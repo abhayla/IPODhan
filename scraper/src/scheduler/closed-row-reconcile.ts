@@ -154,6 +154,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     records,
     apply: true,
     boundBy: CLOSED_ROW_RECONCILE_JOB,
+    fetchDetailHtml: deps.fetchDetailHtml,
     onDecision: (d) => {
       if (d.verdict === 'LINK' && d.via === 'OD-211') review.push(`${d.row.slug}:pageLink:LINK_OD211`);
       if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
@@ -172,6 +173,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
+  if (link.scoreShadow) deps.logger.info({ scoreShadow: link.scoreShadow }, 'Closed-row reconcile: link score in shadow (OD-250)');
   // List pages with no stored row: named by page id and name, and a closed one is a review item until rows are created.
   const missingClosed = link.missing.filter((m) => m.verdict === 'MISSING_CLOSED');
   const missingIds = missingClosed.map((m) => `page-${m.page.pageId}`);

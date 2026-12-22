@@ -7,6 +7,7 @@ const checks = [
 ];
 vi.mock('../../../src/services/chittorgarh-page-link.js', () => ({ loadPageLinkRows: async () => [], reportPagesOf: () => [] }));
 vi.mock('../../../src/services/linked-page-check.js', () => ({ planLinkedPageChecks: () => checks }));
+vi.mock('../../../src/services/page-link-judge.js', () => ({ judgeLinkedChecks: async (d: { checks: unknown }) => d.checks }));
 const built = vi.hoisted(() => ({ value: new Set<string>() }));
 vi.mock('../../../src/services/unsafe-link-slugs.js', async (orig) => ({ ...(await orig() as object), unsafeLinkSlugs: () => built.value }));
 

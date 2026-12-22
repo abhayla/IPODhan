@@ -14,6 +14,11 @@
 import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Building2, Users } from 'lucide-react';
+import {
+  SEBI_RTA_LIST_AS_ON,
+  SEBI_RTA_LIST_URL,
+  type RegistrarContact,
+} from '@/lib/registrars/sebi-registrar-contacts';
 
 /** One appointed intermediary (`ipo_intermediaries`). */
 export interface IntermediaryView {
@@ -35,7 +40,12 @@ interface LeadManagerSectionProps {
   intermediaries?: IntermediaryView[];
   /** Track record rows, matched to a BRLM by name. */
   brlmTrackRecords?: BrlmTrackRecordView[];
+  /** SEBI's published telephone and e-mail for this IPO's registrar. */
+  registrarContact?: RegistrarContact | null;
+  registrarName?: string | null;
 }
+
+const LINK_CLASS = 'inline-flex min-h-11 items-center font-medium text-primary hover:underline break-all md:min-h-0';
 
 const ROLE_LABELS: Record<string, string> = {
   REGISTRAR: 'Registrar to the issue',
@@ -60,6 +70,8 @@ export function LeadManagerSection({
   leadManagers,
   intermediaries = [],
   brlmTrackRecords = [],
+  registrarContact = null,
+  registrarName = null,
 }: LeadManagerSectionProps) {
   const brlms = intermediaries.filter((i) => i.role === 'BRLM');
 
@@ -77,7 +89,7 @@ export function LeadManagerSection({
   })).filter((g) => g.members.length > 0);
 
   // Don't render if there is nothing at all to show
-  if (brlmNames.length === 0 && otherRoles.length === 0) {
+  if (brlmNames.length === 0 && otherRoles.length === 0 && !registrarContact) {
     return null;
   }
 
@@ -141,6 +153,37 @@ export function LeadManagerSection({
           </div>
         )}
 
+        {registrarContact && (
+          <div className="mt-6">
+            <h4 className="text-sm font-semibold mb-3">Registrar contact</h4>
+            <div className="text-sm border rounded-lg p-3 space-y-1">
+              {registrarName && <p className="font-medium">{registrarName}</p>}
+              {registrarContact.phone && (
+                <p>
+                  Phone:{' '}
+                  <a href={`tel:${registrarContact.phone.replace(/\s/g, '')}`} className={LINK_CLASS}>
+                    {registrarContact.phone}
+                  </a>
+                </p>
+              )}
+              {registrarContact.email && (
+                <p>
+                  Email:{' '}
+                  <a href={`mailto:${registrarContact.email}`} className={LINK_CLASS}>
+                    {registrarContact.email}
+                  </a>
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                As on {SEBI_RTA_LIST_AS_ON}, from the{' '}
+                <a href={SEBI_RTA_LIST_URL} target="_blank" rel="noopener noreferrer" className={LINK_CLASS}>
+                  SEBI list of registrars
+                </a>
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* The rest of the appointed intermediaries, grouped by their role.
             Each group renders only when the issue actually named someone. */}
         {otherRoles.map((group) => (
@@ -165,13 +208,15 @@ export function LeadManagerSection({
         ))}
 
         {/* Info Note */}
-        <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
-          <p className="text-xs text-blue-900 dark:text-blue-100">
-            <strong>Role of BRLMs:</strong> Book Running Lead Managers are investment banks responsible for
-            managing the IPO process, including pricing, marketing, regulatory filings, and coordinating with
-            exchanges and registrars.
-          </p>
-        </div>
+        {brlmNames.length > 0 && (
+          <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
+            <p className="text-xs text-blue-900 dark:text-blue-100">
+              <strong>Role of BRLMs:</strong> Book Running Lead Managers are investment banks responsible for
+              managing the IPO process, including pricing, marketing, regulatory filings, and coordinating with
+              exchanges and registrars.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

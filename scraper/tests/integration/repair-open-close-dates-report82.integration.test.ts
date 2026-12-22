@@ -1,3 +1,4 @@
+import { judgedLinks, testIsin } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
@@ -31,6 +32,7 @@ const FIXTURES: Record<string, [string, string, string, string]> = {
 // E1674: the list names each page after the stored row, so the stored link passes the name check.
 const REPORT = Object.entries(FIXTURES).map(([slug, [id]]) => ({
   Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${id}/">${slug}</a>`,
+  '~isin': testIsin(slug),
   '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`,
   '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`,
 }));
@@ -80,6 +82,7 @@ describe.skipIf(!DATABASE_URL)('repair-open-close-dates-from-report82 (OD-183) o
       if (slug === 'od183-locked') await q(sql`UPDATE ipos SET scraper_locked = true WHERE id = ${rows[0].id}`);
       ids.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od183-');
     reportFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od183-')), 'report.json');
     fs.writeFileSync(reportFile, JSON.stringify(REPORT));
   });
@@ -176,6 +179,7 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, listing date (OD-188) on r
       if (slug === 'od188-held') await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'listingDate', ${rows[0].id}, true)`);
       own.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od188-');
   });
   afterAll(async () => { await drop(); });
 
@@ -243,6 +247,7 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, daily recorrect (OD-189) o
         VALUES (${rows[0].id}, 'ipos', 'closeDate', 'CHITTORGARH'::scraper_source, 100, ${JSON.stringify({ tool })}::jsonb)`);
       own.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od189-');
   });
   afterAll(async () => { await drop(); await cleanupTestDb(); });
 
@@ -288,6 +293,7 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
   };
   const records = Object.entries(ROWS).map(([slug, [id]]) => ({
     Company: `<a href="https://www.chittorgarh.com/ipo/w-ipo/${id}/">${slug}</a>`,
+    '~isin': testIsin(slug),
     '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null,
   }));
   const own: string[] = [];
@@ -322,6 +328,7 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
       }
       own.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od198-');
   });
   afterAll(async () => { await drop(); });
 
@@ -369,7 +376,8 @@ describe.skipIf(!DATABASE_URL)('timetable dates pass, stale and unsourced dates 
     const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, verifier_url)
       VALUES ('od198-tool', 'od198-tool', 'CLOSED', 'IPO', '2026-08-18'::date, '2026-08-20'::date, '2026-08-26'::date, 'https://www.chittorgarh.com/ipo/w-ipo/948608/') RETURNING id`);
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'od198-')), 'report.json');
-    fs.writeFileSync(file, JSON.stringify([{ Company: '<a href="https://www.chittorgarh.com/ipo/w-ipo/948608/">od198-tool</a>', '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null }]));
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od198-tool');
+    fs.writeFileSync(file, JSON.stringify([{ Company: '<a href="https://www.chittorgarh.com/ipo/w-ipo/948608/">od198-tool</a>', '~isin': testIsin('od198-tool'), '~Issue_Open_Date': `${LIST.open}T00:00:00.000Z`, '~IssueCloseDate': `${LIST.close}T00:00:00.000Z`, '~ListingDate': null }]));
     const r = spawnSync('npx', ['tsx', 'scripts/repair-open-close-dates-from-report82.ts', '--report-file', file, '--ipo', rows[0].id, '--apply', '--expect-db', 'ipodhan_test', '--replace-stale-or-unsourced'], {
       cwd: SCRAPER, env: { ...process.env, REDIS_URL: '' }, encoding: 'utf8', shell: process.platform === 'win32', timeout: 120_000,
     });
@@ -419,6 +427,7 @@ describe.skipIf(!DATABASE_URL)('OD-203: the daily pass fills a blank open and cl
       }
       own.push(rows[0].id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od203-');
   });
   afterAll(async () => { await drop(); });
 

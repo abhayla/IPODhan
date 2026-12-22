@@ -38,6 +38,7 @@ const EXPECTED_ADMIN_ROUTES = [
   'accounts/[id]/password/route.ts',
   'accounts/[id]/route.ts',
   'accounts/route.ts',
+  'identity-holds/route.ts',
   'anchor-investors/route.ts',
   'audit/export/route.ts',
   'audit/route.ts',
