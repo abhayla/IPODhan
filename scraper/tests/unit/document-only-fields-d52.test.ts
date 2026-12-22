@@ -94,3 +94,29 @@ describe('D52: the child-table writer never lets Chittorgarh fill a document-onl
     expect(STRUCTURAL_WRITE_SKIP_REASONS.has('DOCUMENT_ONLY_FIELD')).toBe(true);
   });
 });
+
+describe('D52: the plain-data mirror the detection floor reads', () => {
+  it('config/document-only-columns.json equals the rule (regenerate it from documentOnlyRuleAsData())', async () => {
+    const { documentOnlyRuleAsData } = await import('../../src/services/document-only-fields.js');
+    const { readFileSync } = await import('node:fs');
+    const mirror = JSON.parse(readFileSync(new URL('../../config/document-only-columns.json', import.meta.url), 'utf8'));
+    expect(mirror).toEqual(documentOnlyRuleAsData());
+  });
+});
+
+describe('D52: what the hand-run Chittorgarh financials backfill may still write', () => {
+  it('nothing: financials, peers and objectives are all document-only, and each refusal is named', async () => {
+    const { chittorgarhAllowedPayloads } = await import('../../src/services/document-only-fields.js');
+    const out = chittorgarhAllowedPayloads({
+      fin: { netWorth: 120.5, roe: 14.2 },
+      peers: [{ companyName: 'Time Technoplast' }],
+      objectives: [{ sno: 1, description: 'Working capital', amount: null }],
+    });
+    expect(out).toEqual({ fin: null, peers: [], objectives: [], refused: ['financial_data', 'peer_companies', 'ipos.objectives'] });
+  });
+
+  it('reports no refusal when the page gave nothing', async () => {
+    const { chittorgarhAllowedPayloads } = await import('../../src/services/document-only-fields.js');
+    expect(chittorgarhAllowedPayloads({ fin: null, peers: [], objectives: [] }).refused).toEqual([]);
+  });
+});

@@ -48,6 +48,7 @@
  * calls a writer when it HAS a value).
  */
 
+import { isDocumentOnlyField } from './document-only-fields.js';
 import { createHash } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { isHiddenIpo } from '@ipodhan/shared/services/scraper-write-block';
@@ -2292,6 +2293,10 @@ async function runWriteInner(
     // this slice's own real-data proof, docs/design/s3b2-verdict-writer-plan.md).
     const writerSource = mapManifestSourceToScraperSource(source);
     if (SINGLETON_IPO_TABLES.has(plan.tableName)) {
+      // D52 / OD-262: the same document-only refusal the child-table door applies.
+      if (writerSource === 'CHITTORGARH' && isDocumentOnlyField('ipos', camelFieldName)) {
+        return { happened: true, accepted: false, reason: `DOCUMENT_ONLY_FIELD: ${camelFieldName}`, refused: true };
+      }
       // Review round 2, RCA1: never write `{ id, [field]: value }` alone —
       // computeIpoIdentitySlug needs companyName even with a pre-resolved
       // row, and resolveIpoRow (skipped here) is what a missing
