@@ -176,12 +176,27 @@ export const checkIssueSizeShares: NewFieldCheck = (v: { total?: number; fresh?:
 export const checkKpis: NewFieldCheck = (rows: any[]) => duplicates('kpis', rows.map((r) => `${r.name}|${r.periodLabel}`));
 export const checkPeers: NewFieldCheck = (rows: any[]) => duplicates('peers', rows.map((r) => r.companyName));
 
+/**
+ * A market maker's portion as a share of the issue. Read from real SME issues: 5.0% (EVENTIONS NSE reply,
+ * 1,62,000 of 32,30,400) and 5.04% (Conceptia, 1,31,200 of 26,01,600). The bounds leave room for rounding and a
+ * larger reservation; anything outside is a wrong read.
+ */
+const MARKET_MAKER_SHARE = { min: 0.045, max: 0.1 };
+
 export const checkMarketMakerName: NewFieldCheck = (_v, ctx) =>
   ctx.segment === 'MAINBOARD' ? [reject('market_maker_name', 'MAINBOARD_HAS_NO_MARKET_MAKER', 'a mainboard issue has no market maker')] : [];
 export const checkMarketMakerShares: NewFieldCheck = (v: number, ctx) => {
   const f = 'market_maker_shares';
   if (ctx.segment === 'MAINBOARD') return [reject(f, 'MAINBOARD_HAS_NO_MARKET_MAKER', 'a mainboard issue has no market maker')];
-  return ctx.offerShares != null && v > ctx.offerShares ? [reject(f, 'ABOVE_OFFER_SHARES', `${v} is above the offer ${ctx.offerShares}`)] : [];
+  if (!(v > 0)) return [reject(f, 'NOT_POSITIVE', `${v} is not a share count`)];
+  if (ctx.offerShares != null && v > ctx.offerShares) return [reject(f, 'ABOVE_OFFER_SHARES', `${v} is above the offer ${ctx.offerShares}`)];
+  if (ctx.issueSizeInr && ctx.priceMax) {
+    const share = (v * ctx.priceMax) / ctx.issueSizeInr;
+    if (share < MARKET_MAKER_SHARE.min || share > MARKET_MAKER_SHARE.max) {
+      return [reject(f, 'IMPLAUSIBLE_SHARE_OF_ISSUE', `${v} shares are ${(share * 100).toFixed(1)}% of the issue`)];
+    }
+  }
+  return [];
 };
 
 const NOT_A_COMPANY_HOST = /(^|\.)(nseindia\.com|bseindia\.com|bsesme\.com|sebi\.gov\.in|chittorgarh\.com|linkintime\.co\.in|mufg\.com|kfintech\.com|bigshareonline\.com)$/i;
