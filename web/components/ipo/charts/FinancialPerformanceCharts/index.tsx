@@ -15,6 +15,7 @@ import {
   hasMinimumFinancialData,
   calculateDataCompleteness,
 } from './utils';
+import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { RevenueChart } from './RevenueChart';
 import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
@@ -52,6 +53,7 @@ export default function FinancialPerformanceCharts({
   industryBenchmarks,
   peerData,
   statements = [],
+  priceCap,
   defaultExpanded = false,
   showAdvanced = false,
 }: FinancialPerformanceChartsProps): React.ReactElement | null {
@@ -68,7 +70,7 @@ export default function FinancialPerformanceCharts({
   if (!hasCharts) {
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
-        <RestatedStatementsTable statements={statements} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} />
       </section>
     );
   }
@@ -266,7 +268,7 @@ export default function FinancialPerformanceCharts({
           </div>
         </div>
       )}
-      <RestatedStatementsTable statements={statements} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} />
     </section>
   );
 }
@@ -283,11 +285,15 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
  * every cell is empty are dropped rather than rendered as a wall of dashes.
  */
 function RestatedStatementsTable({
-  statements,
+  statements: stored,
+  priceCap,
 }: {
   statements: FinancialStatementView[];
+  priceCap?: number | null;
 }): React.ReactElement | null {
-  if (!statements || statements.length === 0) return null;
+  if (!stored || stored.length === 0) return null;
+  // A stored figure that is impossible or contradicts its neighbours is never printed.
+  const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
 
   const years = [...statements].sort((a, b) => a.fiscalYear - b.fiscalYear);
 
@@ -308,7 +314,7 @@ function RestatedStatementsTable({
   };
 
   const fmt = (n: number | null, suffix = ''): string =>
-    n === null ? '—' : `${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${suffix}`;
+    n === null ? 'Not available' : `${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${suffix}`;
 
   const rows: Array<{ label: string; values: Array<number | null>; suffix?: string }> = [
     { label: 'Revenue from operations (₹ Cr)', values: years.map((y) => toCrore(y.revenue, y.unit)) },
@@ -327,7 +333,7 @@ function RestatedStatementsTable({
       values: years.map((y) => {
         const pat = toNumber(y.pat);
         const nw = toNumber(y.netWorth);
-        return pat === null || nw === null || nw === 0 ? null : (pat / nw) * 100;
+        return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;
       }),
     },
     { label: 'DSCR', values: years.map((y) => toNumber(y.dscr)) },

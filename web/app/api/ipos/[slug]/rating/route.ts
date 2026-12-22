@@ -8,6 +8,7 @@
  * @returns {RatingResponse} Rating with breakdown and rationale
  */
 
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db/index';
@@ -140,7 +141,7 @@ export async function GET(
     // Calculate rating using all available data
     const ratingResult = calculateIPORating(
       ipo,
-      ipo.financialData || null,
+      sanitizeFinancialRatios(ipo.financialData ?? null, { priceCap: ipo.priceRangeMax }),
       ipo.subscriptions || null
     );
 

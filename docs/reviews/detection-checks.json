@@ -170,6 +170,16 @@
       "unverifiableWhen": "never — always runs against the ipos and field_sources tables"
     },
     {
+      "id": "d_chittorgarh_in_document_only",
+      "findingClass": "A Chittorgarh value is stored in a column that only the offer document may fill (D52 / OD-262): a write door that does not apply scraper/src/services/document-only-fields.ts.",
+      "round7Findings": [],
+      "failThreshold": "FAIL when the number of field_sources rows with source CHITTORGARH on a document-only table/column is above the lowest number any earlier gated run of this database saw.",
+      "severity": "P1",
+      "unverifiableWhen": "field_sources or scraper/config/document-only-columns.json cannot be read.",
+      "note": "Implemented in scripts/audit-detection-floor.mjs (checkD_documentOnlyChittorgarh), pure part in scripts/lib/document-only-chittorgarh-checks.mjs, tests in scripts/tests/document-only-chittorgarh.test.mjs (run by name in pr-gate.yml). The lowest count is kept in the floor's state file. Values with no provenance row are not counted.",
+      "owner": "row E-d52-followups"
+    },
+    {
       "id": "d_cin_refusals",
       "findingClass": "A document refused because its cover printed a CIN that is not the IPO's stored ipos.cin (attempt outcome identity_cin_mismatch on document_fetch_state.last_attempt). Since E1680b the verifier rung settles it as a miss (no BLOCKED_ALL, no P2 page), so this listing is where the refusal stays visible; a wrong stored CIN or a third-party CIN on the cover refuses a real document the same way.",
       "round7Findings": [],

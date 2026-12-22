@@ -38,3 +38,42 @@ const COLUMNS = new Set<string>(
 export function isDocumentOnlyField(tableName: string, fieldName: string): boolean {
   return WHOLE_TABLES.includes(tableName) || COLUMNS.has(`${tableName}.${fold(fieldName)}`);
 }
+
+/** A hand-run tool's `ipos` payload from Chittorgarh, without the fields Chittorgarh may only check. */
+export function withoutDocumentOnlyIpoFields<T extends object>(payload: T): T {
+  return Object.fromEntries(Object.entries(payload).filter(([field]) => !isDocumentOnlyField('ipos', field))) as T;
+}
+
+/**
+ * What a Chittorgarh detail page may still fill: the hand-run financials backfill shares the write
+ * doors' rule, so a document-only figure never reaches storage from it either.
+ */
+export function chittorgarhAllowedPayloads<F extends object, P>(payloads: {
+  fin: F | null;
+  peers: P[];
+  objectives: unknown[];
+}): { fin: Partial<F> | null; peers: P[]; objectives: unknown[]; refused: string[] } {
+  const refused: string[] = [];
+  let fin: Partial<F> | null = null;
+  if (payloads.fin) {
+    const entries = Object.entries(payloads.fin);
+    const allowed = entries.filter(([field]) => !isDocumentOnlyField('financial_data', field));
+    if (allowed.length < entries.length) refused.push('financial_data');
+    fin = allowed.length > 0 ? (Object.fromEntries(allowed) as Partial<F>) : null;
+  }
+  const peersRefused = payloads.peers.length > 0 && isDocumentOnlyField('peer_companies', 'company_name');
+  if (peersRefused) refused.push('peer_companies');
+  const objectivesRefused = payloads.objectives.length > 0 && isDocumentOnlyField('ipos', 'objectives');
+  if (objectivesRefused) refused.push('ipos.objectives');
+  return {
+    fin,
+    peers: peersRefused ? [] : payloads.peers,
+    objectives: objectivesRefused ? [] : payloads.objectives,
+    refused,
+  };
+}
+
+/** The same rule as data, for the plain-Node detection floor (mirrored in config/document-only-columns.json). */
+export function documentOnlyRuleAsData(): { wholeTables: string[]; columns: string[] } {
+  return { wholeTables: [...WHOLE_TABLES].sort(), columns: [...COLUMNS].sort() };
+}

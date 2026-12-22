@@ -1,5 +1,6 @@
 /**
- * Registrar telephone and e-mail exactly as SEBI publishes them in its list of registrars, plus the
+ * Registrar telephone and e-mail as SEBI publishes them in its list of registrars (a named officer's
+ * address is not shown, only a role mailbox), plus the
  * company-website rule for the IPO page. The `registrars` table's seeded contacts have no source, so
  * the IPO page does not use them: a registrar not listed here shows nothing (never a guess).
  *
@@ -26,10 +27,25 @@ const CONTACTS: Array<RegistrarContact & { names: string[] }> = [
   { names: ['beetalfinancial'], regNo: 'INR000000262', phone: '011 2996 1281', email: null },
 ];
 
+const ROLE_WORDS = new Set([
+  'ipo', 'ipos', 'investor', 'investors', 'relation', 'relations', 'grievance', 'grievances', 'compliance', 'corp',
+  'rta', 'registrar', 'registry', 'ir', 'info', 'contact', 'support', 'helpdesk', 'care', 'service', 'services',
+]);
+
+/** A role mailbox (ipo@, investor@): every word of the local part names a desk, so no word can be a person's name. */
+export function isRoleMailbox(email: string): boolean {
+  const words = email.split('@')[0].toLowerCase().split(/[._-]+/);
+  return words.every((word) => ROLE_WORDS.has(word));
+}
+
+/** "M/s", "M/s." and "Messrs" are forms of address, not part of a registrar's name. */
+const HONORIFIC = /^\s*(?:m\s*\/\s*s\b\.?|messrs\b\.?)/i;
+
 export function sebiRegistrarContact(name: string | null | undefined): RegistrarContact | null {
-  const key = (name ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  const key = (name ?? '').replace(HONORIFIC, '').toLowerCase().replace(/[^a-z]/g, '');
   const hit = key ? CONTACTS.find((c) => c.names.some((n) => key.startsWith(n))) : undefined;
-  return hit ? { regNo: hit.regNo, phone: hit.phone, email: hit.email } : null;
+  if (!hit) return null;
+  return { regNo: hit.regNo, phone: hit.phone, email: hit.email && isRoleMailbox(hit.email) ? hit.email : null };
 }
 
 /** Sites that are never the company's own, whatever a source stored in `ipos.company_website`. */

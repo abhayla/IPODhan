@@ -660,6 +660,7 @@ jobs:
             scripts/tests/json-ld-in-html.test.mjs \
             scripts/tests/check-js-budget.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
+            scripts/tests/document-only-chittorgarh.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
             scripts/tests/document-of-another-ipo-invariant.test.mjs \
@@ -1512,6 +1513,7 @@ jobs:
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
+          tests/integration/document-only-clear-d52.integration.test.ts
           tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
@@ -1958,8 +1960,10 @@ jobs:
   test-first:
     name: Changed tests fail without the change
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once
-    # with the PR's product files put back to the base. The second run must fail.
+    # with the PR's product files put back to the base (HEAD^1 of the merge commit). The second run must
+    # fail, and the log names each test file that stayed green.
     permissions:
       contents: read
       pull-requests: read
@@ -1997,7 +2001,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          node scripts/ci/check-tests-fail-on-base.mjs --base "$BASE_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/check-tests-fail-on-base.mjs --merge-commit --body-file "$RUNNER_TEMP/pr-body.md"
