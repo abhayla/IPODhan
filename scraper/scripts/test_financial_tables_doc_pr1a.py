@@ -1,0 +1,99 @@
+"""E-DOC-pr1a: a document's financial table is read right or not at all.
+
+Every page below is the real pdfplumber text of a public filing (fixtures carry the source URL), and every
+expected figure was read from that page by two readers (scraper/tests/doc-readers/answers).
+"""
+import json
+import os
+
+import pytest
+
+import extract_filing
+from extract_financials_pdf import extract_from_texts
+
+FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "extractor")
+
+
+def pages(name):
+    with open(os.path.join(FIXTURES, "%s-financial-pages.json" % name), encoding="utf-8") as fh:
+        return [tuple(p) for p in json.load(fh)]
+
+
+def series(result, key):
+    return {int(y): v for y, v in (result["metrics"].get(key) or {}).items()}
+
+
+def test_issuer_summary_wins_over_a_subsidiary_annexure_augmont():
+    # "31st March 2026" headed the issuer's own table; the reader only knew "31 March" and fell back to an
+    # annexure page of an acquired subsidiary (revenue 5,669.82 where the company's is 9,41,862.12).
+    out = extract_from_texts(pages("augmont"))
+    assert series(out, "revenue") == {2026: 941862.12, 2025: 662307.79, 2024: 349214.93}
+    assert out["unit"] == "millions"
+
+
+def test_a_customer_concentration_line_is_not_revenue_kratikal():
+    # "revenue from operations of top 1 / 3 / 5 / 10 customers" was read as revenue 5 and 10.
+    out = extract_from_texts(pages("kratikal"), segment="SME")
+    assert series(out, "revenue") == {2026: 3671.59, 2025: 2085.09, 2024: 1301.58}
+    assert series(out, "netWorth") in ({}, {2026: 2401.98, 2025: 1112.61, 2024: 656.04})
+
+
+def test_a_january_stub_is_never_a_fiscal_year_oneindig():
+    out = extract_from_texts(pages("oneindig"), segment="SME")
+    assert series(out, "revenue") == {2025: 4601.42, 2024: 4364.12, 2023: 1931.99}
+    assert series(out, "eps") == {2025: 5.22, 2024: 9.16, 2023: 0.84}
+
+
+def test_a_part_year_net_worth_is_never_a_full_year_gujarat_victory():
+    out = extract_from_texts(pages("gujarat-victory"))
+    for key in out["metrics"]:
+        assert 1489.53 not in series(out, key).values(), key
+    assert series(out, "revenue") == {2026: 8169.85, 2025: 6076.50, 2024: 5111.51}
+
+
+def test_a_table_in_thousands_is_never_read_as_lakhs_technocrats():
+    out = extract_from_texts(pages("technocrats"), segment="SME")
+    assert out["unit"] == "lakhs"
+    assert series(out, "revenue") == {2026: 13130.90, 2025: 4935.68, 2024: 606.23}
+
+
+def filing_fields(name, segment="MAINBOARD", doc_type="RHP"):
+    return extract_filing.run(pages(name), doc_type, doc_type, segment=segment)["fields"]
+
+
+def test_every_financial_series_carries_its_table_page_and_row():
+    f = filing_fields("augmont", doc_type="PROSPECTUS")["revenue_by_fy"]
+    assert f["page"] == 82
+    assert "revenue from operations" in f["quote"].lower()
+
+
+def test_series_are_in_the_document_unit_the_persister_multiplies_by():
+    # Another "in lakhs" line earlier in the document must not relabel a million table.
+    texts = [[0, "Amount of issue expenses (in lakhs)"]] + pages("augmont")
+    f = extract_filing.run(texts, "PROSPECTUS", "PROSPECTUS", segment="MAINBOARD")["fields"]
+    assert f["unit"]["value"] == "lakhs"
+    assert f["revenue_by_fy"]["value"]["2026"] == pytest.approx(9418621.2)
+
+
+# Transline Technologies, 22 Dec 2026: the page showed operating cash flow (Rs cr) FY2024 0.1,
+# FY2025 2,65,870, FY2026 0.5. Which line of the advert was misread is NOT PROVEN (its hosts refused the
+# download); the figures are the live ones and the company's revenue is Rs 3,710.78 million (DRHP).
+TRANSLINE_OCF = {"2024": 1.0, "2025": 2658700.0, "2026": 5.0}
+
+
+def test_cash_flow_far_beyond_the_companys_own_size_is_refused():
+    passed, _detail = extract_filing.check_cash_flow_scale(
+        TRANSLINE_OCF, {"2025": 3710.78}, {})
+    assert passed is False
+
+
+def test_cash_flow_with_nothing_to_size_it_against_is_refused():
+    passed, _detail = extract_filing.check_cash_flow_scale(TRANSLINE_OCF, {}, {})
+    assert passed is False
+
+
+def test_an_ordinary_negative_cash_flow_passes():
+    # DRHP, Rs million: (810.74) (375.92) (7.76) against revenue 3,710.78.
+    passed, _detail = extract_filing.check_cash_flow_scale(
+        {"2025": -810.74, "2024": -375.92, "2023": -7.76}, {"2025": 3710.78}, {})
+    assert passed is True
