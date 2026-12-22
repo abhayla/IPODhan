@@ -7,6 +7,7 @@ import { db } from '@ipodhan/shared';
 import {
   createDbRankRulesLoader,
   decideByOrder,
+  orderPlanSources,
   rankOrderHoldEnabled,
   rankOrderMode,
   type OrderContext,
@@ -76,4 +77,62 @@ export async function judgeByOwnersOrder(
     logger.error({ ipoId: input.ipoId, field: input.fieldName, cause: unavailable }, '[rank-order] cannot decide; keeping the shown value');
     return { mode, unavailable };
   }
+}
+
+/**
+ * The order the field-by-field walk asks a field's sources in (D63). Changed only when the switch is on; report
+ * logs what would change. Done at walk time, so switching off needs no plan rewrite.
+ */
+export async function orderWalkRanks<T extends string>(
+  input: { ipoId: string; fieldName: string; ranks: readonly T[] },
+  deps: RankOrderDeps = liveRankOrderDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<T[]> {
+  const mode = rankOrderMode(env);
+  const asIs = [...input.ranks];
+  if (mode === 'off') return asIs;
+  try {
+    const [snapshot, ctx] = [await deps.loadRules(), await deps.loadContext(input.ipoId)];
+    const ordered = orderPlanSources(snapshot, ctx, input.fieldName, asIs) as T[];
+    if (mode === 'on') return ordered;
+    if (ordered.join() !== asIs.join()) {
+      logger.info({ ipoId: input.ipoId, field: input.fieldName, asked: asIs.join(), ownersOrder: ordered.join() }, '[rank-order report] the walk would ask in another order');
+    }
+  } catch (error) {
+    logger.error({ ipoId: input.ipoId, field: input.fieldName, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot order the walk; keeping the manifest order');
+  }
+  return asIs;
+}
+
+/**
+ * For a writer that stores a document's columns without the merge step (ipo_details): the columns whose stored
+ * exchange value outranks this document under the owner's order. Empty unless the switch is on.
+ */
+export async function columnsTheOwnersOrderKeeps(
+  input: {
+    ipoId: string;
+    columns: readonly string[];
+    incomingDocType: string;
+    priorOf: (column: string) => Promise<{ source?: unknown } | null | undefined>;
+  },
+  deps: RankOrderDeps = liveRankOrderDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<string[]> {
+  const mode = rankOrderMode(env);
+  if (mode === 'off') return [];
+  const kept: string[] = [];
+  for (const column of input.columns) {
+    const source = String((await input.priorOf(column))?.source ?? '');
+    if (source !== 'NSE' && source !== 'BSE') continue;
+    const judged = await judgeByOwnersOrder(
+      { ipoId: input.ipoId, fieldName: column, existingSource: source, incomingSource: 'DRHP', incomingDocType: input.incomingDocType },
+      deps,
+      env,
+    );
+    const keeps = 'unavailable' in judged || ('verdict' in judged && judged.verdict?.winner === 'EXISTING');
+    if (!keeps) continue;
+    if (mode === 'on') kept.push(column);
+    else logger.info({ ipoId: input.ipoId, field: column, stored: source, document: input.incomingDocType }, '[rank-order report] a document would not replace this exchange value');
+  }
+  return kept;
 }
