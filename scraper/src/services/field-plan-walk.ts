@@ -2323,6 +2323,10 @@ async function runWriteInner(
       if (Array.isArray(r?.refusedGateFields) && r.refusedGateFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${GATE_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
       }
+      // An admin hold dropped it inside the write: not stored, so never recorded as supplied.
+      if (Array.isArray(r?.heldFields) && r.heldFields.includes(camelFieldName)) {
+        return { happened: false, skipReason: `WRITE_HELD: ${camelFieldName}` };
+      }
       if (Array.isArray(r?.refusedIdentifierFields) && r.refusedIdentifierFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${IDENTIFIER_REFUSED_REASON}: ${camelFieldName}`, refused: true };
       }

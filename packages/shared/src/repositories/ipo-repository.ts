@@ -1768,13 +1768,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * A sibling rather than a new `update()` return shape: `update()` has dozens of callers that read the
    * returned IPO, and only the writers that record provenance or count repairs need the dropped list.
    * Such a caller MUST NOT write a `field_sources` row (or count a repair) for a dropped field — the
-   * ADMIN row stays the field's source.
+   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate refused
+   * (D50); the rest is an admin hold or an identifier another row holds.
    */
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
     options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean } & RepositoryDoorOption & { claim?: WriteClaim }
-  ): Promise<{ ipo: IPO; dropped: string[] }> {
+  ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
 
@@ -1796,7 +1797,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
     doorOption?: RepositoryDoorOption & { claim?: WriteClaim }
-  ): Promise<{ ipo: IPO; dropped: string[] }> {
+  ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
     // that door (`skipWinnerCompare`), so no read and no second count happen here. The read is log-only; a
@@ -1926,7 +1927,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
-    return { ipo, dropped };
+    return { ipo, dropped, gateDropped: gateDropped ?? [] };
   }
 
   /**

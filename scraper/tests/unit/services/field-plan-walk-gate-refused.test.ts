@@ -33,7 +33,7 @@ function planRow(over: Record<string, unknown> = {}) {
   };
 }
 
-function setup(row: unknown, refused: string[] | undefined, fieldResults: unknown[] = []) {
+function setup(row: unknown, refused: string[] | undefined, fieldResults: unknown[] = [], held?: string[]) {
   const recorded: any[] = [];
   const restored: any[] = [];
   const logAdminConflict = vi.fn(async () => undefined);
@@ -43,6 +43,7 @@ function setup(row: unknown, refused: string[] | undefined, fieldResults: unknow
         ipoId: IPO_ID,
         fieldResults: fieldResults as never,
         ...(refused ? { refusedGateFields: refused } : {}),
+        ...(held ? { heldFields: held } : {}),
       })
     ),
     consolidatedUpsertChildRows: vi.fn(),
@@ -93,5 +94,14 @@ describe('a value the write gate refused on the main merge', () => {
     await walkFieldPlanForIPO(IPO_ID, d, budget());
     expect(JSON.stringify(recorded)).toContain(`${GATE_REFUSED_REASON}: lotSize`);
     expect(bse).toHaveBeenCalled();
+  });
+});
+
+describe('a value an admin hold dropped inside the write', () => {
+  it('is never recorded as supplied by that source', async () => {
+    const agreed = [{ fieldName: 'lotSize', finalValue: 100, chosenSource: 'CHITTORGARH', hadConflict: false }];
+    const { d, recorded } = setup(planRow({}), undefined, agreed, ['lotSize']);
+    await walkFieldPlanForIPO(IPO_ID, d, budget());
+    expect(recorded.filter((r) => JSON.stringify(r).includes('SUPPLIED'))).toEqual([]);
   });
 });
