@@ -105,8 +105,8 @@ function runSuites(tests, cwd) {
       : ['npx', ['vitest', 'run', ...paths]];
     const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', EXTRACTOR_MEMORY_CEILING: 'off' };
     delete env.NODE_TEST_CONTEXT;
-    // install-order-ok: runs only in the test-first job, after npm ci; the pre-install self-test never calls runSuites
-    const r = spawnSync(cmd, args, { // install-order-ok: see the line above cwd: join(cwd, root), env, encoding: 'utf8', maxBuffer: 1 << 26, shell: process.platform === 'win32' });
+    // Runs only after npm ci: the pre-install self-test never calls runSuites.
+    const r = spawnSync(cmd, args, { cwd: join(cwd, root), env, encoding: 'utf8', maxBuffer: 1 << 26, shell: process.platform === 'win32' }); // install-order-ok: after npm ci only
     const tail = `${r.stdout || ''}${r.stderr || ''}${r.error?.message || ''}`.trim().split('\n').slice(-25).join('\n');
     console.log(`--- ${suite}: exit ${r.status}\n${tail}`);
     if (r.status !== 0) passed = false;
