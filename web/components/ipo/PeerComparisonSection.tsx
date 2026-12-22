@@ -56,30 +56,30 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
   }
 
   return (
-    <div className="space-y-6 rounded-lg border bg-card p-6">
+    <div className="ds-card space-y-3">
       {/* Header */}
       <div className="space-y-1">
         <div className="flex items-center gap-2">
-          <Building2 className="h-5 w-5 text-primary" />
-          <h3 className="text-xl font-bold text-foreground">Listed peers</h3>
+          <Building2 className="h-4 w-4 text-primary" />
+          <h3 className="ds-card-title !mb-0">Listed peers</h3>
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           Compare {companyName || 'this IPO'} with industry peers based on financial metrics
         </p>
       </div>
 
       {/* Desktop Table View */}
       <div className="hidden lg:block overflow-x-auto">
-        <table className="w-full">
+        <table className="w-full text-[13px]">
           <thead>
             <tr className="border-b">
-              <th className="text-left py-3 px-4 text-sm font-semibold text-foreground">Company</th>
-              <th className="text-right py-3 px-4 text-sm font-semibold text-foreground">PE Ratio</th>
-              <th className="text-right py-3 px-4 text-sm font-semibold text-foreground">EPS (₹)</th>
-              <th className="text-right py-3 px-4 text-sm font-semibold text-foreground">RONW (%)</th>
-              <th className="text-right py-3 px-4 text-sm font-semibold text-foreground">NAV (₹)</th>
-              <th className="text-right py-3 px-4 text-sm font-semibold text-foreground">PBV Ratio</th>
-              <th className="text-center py-3 px-4 text-sm font-semibold text-foreground">Listed</th>
+              <th className="text-left px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">Company</th>
+              <th className="text-right px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">PE Ratio</th>
+              <th className="text-right px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">EPS (₹)</th>
+              <th className="text-right px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">RONW (%)</th>
+              <th className="text-right px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">NAV (₹)</th>
+              <th className="text-right px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">PBV Ratio</th>
+              <th className="text-center px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground">Listed</th>
             </tr>
           </thead>
           <tbody>
@@ -90,7 +90,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
                   index % 2 === 0 ? 'bg-muted/10' : ''
                 }`}
               >
-                <td className="py-3 px-4">
+                <td className="px-1.5 py-[7px]">
                   <div className="flex flex-col">
                     <span className="font-medium text-foreground">{peer.companyName}</span>
                     {peer.sector && (
@@ -98,22 +98,22 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
                     )}
                   </div>
                 </td>
-                <td className="text-right py-3 px-4 text-sm text-muted-foreground">
+                <td className="text-right px-1.5 py-[7px] text-[13px] text-muted-foreground">
                   {formatNumber(peer.peRatio)}
                 </td>
-                <td className="text-right py-3 px-4 text-sm text-muted-foreground">
+                <td className="text-right px-1.5 py-[7px] text-[13px] text-muted-foreground">
                   ₹{formatNumber(peer.eps)}
                 </td>
-                <td className="text-right py-3 px-4 text-sm text-muted-foreground">
+                <td className="text-right px-1.5 py-[7px] text-[13px] text-muted-foreground">
                   {formatPercent(peer.ronw)}
                 </td>
-                <td className="text-right py-3 px-4 text-sm text-muted-foreground">
+                <td className="text-right px-1.5 py-[7px] text-[13px] text-muted-foreground">
                   ₹{formatNumber(peer.nav)}
                 </td>
-                <td className="text-right py-3 px-4 text-sm text-muted-foreground">
+                <td className="text-right px-1.5 py-[7px] text-[13px] text-muted-foreground">
                   {formatNumber(peer.pbvRatio)}
                 </td>
-                <td className="text-center py-3 px-4">
+                <td className="text-center px-1.5 py-[7px]">
                   {peer.isListed ? (
                     <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
                       Yes
@@ -148,7 +148,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="grid grid-cols-2 gap-3 text-[13px]">
               <div>
                 <span className="text-muted-foreground">PE Ratio</span>
                 <p className="font-medium text-foreground mt-0.5">{formatNumber(peer.peRatio)}</p>

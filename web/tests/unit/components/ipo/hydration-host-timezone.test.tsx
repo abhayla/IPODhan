@@ -76,8 +76,8 @@ describe('#1347 the IPO page renders the same text on a UTC server and a non-UTC
         } as never}
       />
     ));
-    expect(html).toContain('06 Oct');
-    expect(html).toContain('08 Oct');
+    expect(html).toContain('Tue 6 Oct');
+    expect(html).toContain('Thu 8 Oct');
   });
 
   it('DocumentList: upload date is the IST calendar day on every host', () => {

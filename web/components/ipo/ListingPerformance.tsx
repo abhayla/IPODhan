@@ -104,7 +104,7 @@ export function ListingPerformance({
   return (
     <Card className="shadow-md">
       <CardHeader>
-        <CardTitle className="text-xl font-bold">Listing Day Performance</CardTitle>
+        <CardTitle>Listing Day Performance</CardTitle>
         <p className="text-sm text-muted-foreground">
           Listing Date: <span className="font-medium">{formattedDate}</span>
         </p>
