@@ -110,3 +110,23 @@ describe('OD-234 part 3 listingNotConfirmed', () => {
     expect(listingNotConfirmed({ ...f, status: 'CLOSED' })).toBe(false);
   });
 });
+
+describe('OD-259 the exchange scrip list holding the issue is evidence once the listing date has passed', () => {
+  // Real row, prod 22 Dec 2026: Sobo Films Holdings, CLOSED, BSE scrip 545064, only a Chittorgarh listing date.
+  const sobo = {
+    listingDate: '2026-12-16', listingDateSource: 'CHITTORGARH', listingPrice: null, today: '2026-12-22',
+    openDate: '2026-12-09', closeDate: '2026-12-11', status: 'CLOSED',
+    listingDateWitnesses: [{ source: 'BSE', value: null, outcome: 'LISTED_ON_EXCHANGE', at: '2026-12-22T18:00:00Z' }],
+  };
+  it('counts after the listing day', () => {
+    expect(hasListingEvidence(sobo)).toBe(true);
+  });
+  it('does not count on or before the listing day, without a today, or for a terminal row', () => {
+    expect(hasListingEvidence({ ...sobo, today: '2026-12-16' })).toBe(false);
+    expect(hasListingEvidence({ ...sobo, today: null })).toBe(false);
+    expect(hasListingEvidence({ ...sobo, status: 'WITHDRAWN' })).toBe(false);
+  });
+  it('a non-exchange source with that outcome does not count', () => {
+    expect(hasListingEvidence({ ...sobo, listingDateWitnesses: [{ source: 'CHITTORGARH', value: null, outcome: 'LISTED_ON_EXCHANGE' }] })).toBe(false);
+  });
+});

@@ -63,7 +63,7 @@ function makeService() {
 }
 
 describe('E-A36b: a gate refusal for an IPO with no row yet is held, not lost', () => {
-  const doc = { faceValue: 3, registrar: 'Link Intime India Private Limited', companyName: 'Acme Corporation Limited' };
+  const doc = { faceValue: 11, registrar: 'Link Intime India Private Limited', companyName: 'Acme Corporation Limited' };
 
   it("ipoId 'new': the field is refused, nothing is recorded yet, and the record is returned with every field", async () => {
     vi.clearAllMocks();
@@ -76,7 +76,7 @@ describe('E-A36b: a gate refusal for an IPO with no row yet is held, not lost', 
     expect(result.deferredFailures).toHaveLength(1);
     expect(result.deferredFailures![0]).toMatchObject({
       tableName: 'ipos', fieldName: 'faceValue', rowKey: '', documentId: 'doc-9', documentSha256: 'b'.repeat(64),
-      ruleId: 'face_value_equity_enum', rankAttempted: 'NSE', extractedValue: '3',
+      ruleId: 'face_value_equity_enum', rankAttempted: 'NSE', extractedValue: '11',
     });
     expect(result.deferredFailures![0]!.cause.length).toBeGreaterThan(0);
   });
