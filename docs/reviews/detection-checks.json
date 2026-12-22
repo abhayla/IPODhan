@@ -438,6 +438,18 @@
       "note": "Closes the detection gap left after scripts/repair-segment-provenance.ts repaired the existing 41-62 rows: that tool clears segment ONLY for non-IPO offering types (segment is meaningless there) and REPORTS-only for unsourced IPO rows (clearing a probably-correct label would destroy real information the missing provenance row already expresses). This check is what stops the gap from reopening on the next write path that skips field_sources — measured missing on 2026-09-10: no existing check asserts provenance PRESENCE (checkSegmentPopulatedForIpo measures SHARE; g_provenance_lineage in audit-ipo-coverage.mjs measures a declining-ceiling ratchet on lineage generally, not this specific field/table pair)."
     },
     {
+      "id": "d_source_order_exceptions",
+      "findingClass": "a shown value comes from a lower-ranked source while a higher-ranked exchange states a different one (the owner's four source orders are not what decides production)",
+      "round7Findings": [],
+      "failThreshold": "with ENABLE_RANK_TABLE_ORDER=on: any ipos field of a live or last-30-day IPO where a stored NSE or BSE reading ranked above the shown source differs from the shown value; with the switch not on the count is reported and the check passes",
+      "severity": "P2",
+      "unverifiableWhen": "write_path_rank_rules, field_sources or data_conflicts cannot be read",
+      "spec_ref": [
+        "OD-64"
+      ],
+      "note": "E-rank-order-build. Also names mainboard IPOs with no designated exchange. Sees only readings kept in data_conflicts, so a reading that equalled the shown value and later moved without a conflict row is not seen."
+    },
+    {
       "id": "d_status_closed_before_close_date",
       "findingClass": "status is CLOSED while close_date is today or later (IST) — a real extension the walk missed leaves the row stuck",
       "round7Findings": [],
@@ -694,13 +706,13 @@
       "id": "i_identity_held",
       "findingClass": "an incoming IPO record held for review by the OD-68 create-time hold (a same-name, same-segment live row with a differing KNOWN open date or price band) that no human has decided — invisible anywhere else, so the offering it describes never gets a row or a correction",
       "round7Findings": [],
-      "failThreshold": "any audit_logs IDENTITY_HELD_FOR_REVIEW row in the last 2 days whose incoming slug has no later IDENTITY_HOLD_OVERRIDDEN row, EXCLUDING a hold whose details.origin is admin-create (the admin create form refused that admin on the spot, #1299; tagged on every hold path via withHoldOrigin)",
+      "failThreshold": "any OPEN identity_holds row (no age limit, OD-256), or a 30-day audit_logs IDENTITY_HELD_FOR_REVIEW row the holds job never copied and nobody overrode (admin-create holds excluded, #1299)",
       "severity": "P2",
       "unverifiableWhen": "never — always runs against the audit_logs table",
       "spec_ref": [
         "2.3.3.2"
       ],
-      "note": "PR #910 review round 1, MAJOR-2: a warn log alone is not detection (signal-ownership.md R3). IPORepository.create writes one audit_logs row per held record per candidate per day; this check lists every undecided one by name. A human decides by correcting the existing row, or by creating the record through /admin (the web admin route is not held) or IPORepository.create(..., { identityHoldOverride })."
+      "note": "PR #910 review round 1, MAJOR-2: a warn log alone is not detection (signal-ownership.md R3). IPORepository.create writes one audit_logs row per held record per candidate per day; this check lists every undecided one by name. A human decides by correcting the existing row, or by creating the record through /admin (the web admin route is not held) or IPORepository.create(..., { identityHoldOverride }). OD-256 (M-ID): identity_holds is the durable record; the 2-day expiry is gone."
     },
     {
       "id": "i_ipo_title_in_name",
@@ -725,6 +737,18 @@
         "2.3.3.2"
       ],
       "note": "Implements OD-34: 'the nightly audit reports the name-bound rows by name — never as a count.' A name-bound row may not be auto-merged with another name-bound row. E-fl-namebound (14 Dec 2026): carlsberg-india, meta-tech-ventures and hotel-polo-towers read name-bound on staging and prod; not a regression of the identity code - a row announced days ahead has no exchange record or document yet and the plan rows read NOT_PUBLISHED_YET. The check now raises P2 by name when such a row opens within 3 days with zero documents, because the RHP is normally filed by then."
+    },
+    {
+      "id": "i_page_link_unreadable",
+      "findingClass": "a stored Chittorgarh page link whose page cannot be read or parsed keeps its last verdict silently (OD-252)",
+      "round7Findings": [],
+      "failThreshold": "any identity_link_verdicts.read_failed_at in the last day",
+      "severity": "P3",
+      "unverifiableWhen": "never",
+      "spec_ref": [
+        "2.3.3.1"
+      ],
+      "note": "M-ID P2.1; offenders named by slug and page id."
     },
     {
       "id": "i_same_ipo_two_rows",

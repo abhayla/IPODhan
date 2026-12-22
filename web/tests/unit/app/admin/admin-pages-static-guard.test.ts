@@ -58,6 +58,7 @@ const EXPECTED_CANDIDATE_FILES = [
   '(protected)/dynamic/[table]/page.tsx',
   '(protected)/dynamic/ipos/[id]/objectives/page.tsx',
   '(protected)/edit/[slug]/page.tsx',
+  '(protected)/identity-holds/page.tsx',
   '(protected)/ipos/[slug]/edit/page.tsx',
   '(protected)/ipos/new/page.tsx',
   'layout.tsx',

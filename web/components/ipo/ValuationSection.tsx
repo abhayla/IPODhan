@@ -112,11 +112,11 @@ export function ValuationSection({
   if (rows.length === 0 && peerAvg === null && ronw3y === null) return null;
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-4 sm:p-6" data-testid="valuation-section">
-      <h3 className="text-sm font-semibold text-gray-700 mb-1">
+    <div className="ds-card" data-testid="valuation-section">
+      <h3 className="ds-card-title !mb-1">
         Valuation at the price band
       </h3>
-      <p className="text-xs text-gray-500 mb-4">
+      <p className="mb-2.5 text-xs text-muted-foreground">
         As published by the issuer
         {valuation.pricingEvent === 'PROSPECTUS'
           ? ' in the prospectus'
@@ -126,14 +126,14 @@ export function ValuationSection({
 
       {rows.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-[13px]">
             <thead>
               <tr className="border-b bg-gray-50">
-                <th className="py-2 px-3 text-left font-semibold text-gray-700"></th>
-                <th className="py-2 px-3 text-right font-semibold text-gray-700">
+                <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left"></th>
+                <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                   At floor{floor !== null ? ` (₹${floor})` : ''}
                 </th>
-                <th className="py-2 px-3 text-right font-semibold text-gray-700">
+                <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                   At cap{cap !== null ? ` (₹${cap})` : ''}
                 </th>
               </tr>
@@ -141,11 +141,11 @@ export function ValuationSection({
             <tbody>
               {rows.map((row) => (
                 <tr key={row.label} className="border-b last:border-0">
-                  <td className="py-2 px-3 text-gray-700">{row.label}</td>
-                  <td className="py-2 px-3 text-right font-medium text-gray-900">
+                  <td className="px-1.5 py-[7px] text-gray-700">{row.label}</td>
+                  <td className="px-1.5 py-[7px] text-right font-medium text-gray-900">
                     {row.floor ?? '—'}
                   </td>
-                  <td className="py-2 px-3 text-right font-medium text-gray-900">
+                  <td className="px-1.5 py-[7px] text-right font-medium text-gray-900">
                     {row.cap ?? '—'}
                   </td>
                 </tr>

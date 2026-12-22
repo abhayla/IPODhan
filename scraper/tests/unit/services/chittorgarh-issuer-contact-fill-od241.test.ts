@@ -20,7 +20,7 @@ const cand = (o: Partial<IssuerContactCandidate> = {}): IssuerContactCandidate =
   verifierUrl: 'https://www.chittorgarh.com/ipo/infrax-renewable-ipo/3163/', blank: ISSUER_CONTACT_COLUMNS, ...o,
 });
 
-function deps(cands: IssuerContactCandidate[], o: { html?: string; written?: string[]; tried?: Set<string> } = {}) {
+function deps(cands: IssuerContactCandidate[], o: { html?: string; written?: string[]; tried?: Set<string>; own?: boolean } = {}) {
   const tried = o.tried ?? new Set<string>();
   const fill = vi.fn(async (_id: string, values: Record<string, string>) => (o.written ?? Object.keys(values)) as never);
   const track = vi.fn(async () => undefined);
@@ -29,6 +29,7 @@ function deps(cands: IssuerContactCandidate[], o: { html?: string; written?: str
     wasTriedRecently: async (id) => tried.has(id),
     markTried: async (id) => void tried.add(id),
     fetchHtml: vi.fn(async () => o.html ?? PAGE),
+    pageIsOwn: vi.fn(async () => o.own ?? true),
     fillIfNull: fill as never,
     trackFieldUpdate: track,
     logger: { info: vi.fn(), warn: vi.fn() },
@@ -62,6 +63,16 @@ describe('issuer contact fill (OD-241)', () => {
     const s = await runIssuerContactFillJob(h.d);
     expect(h.fill).not.toHaveBeenCalled();
     expect(s.identityMismatch).toEqual([{ slug: 'infrax-renewable', pageName: 'Infrax Renewable Ltd.' }]);
+    expect(h.tried.has('ipo-1')).toBe(true);
+  });
+
+  it('a page the stored-link judge refuses writes nothing, even when its name matches (OD-252)', async () => {
+    const h = deps([cand()], { own: false });
+    const s = await runIssuerContactFillJob(h.d);
+    expect(h.d.pageIsOwn).toHaveBeenCalledWith('ipo-1', cand().verifierUrl, PAGE);
+    expect(h.fill).not.toHaveBeenCalled();
+    expect(h.track).not.toHaveBeenCalled();
+    expect(s.linkRefused).toEqual(['infrax-renewable']);
     expect(h.tried.has('ipo-1')).toBe(true);
   });
 

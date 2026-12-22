@@ -67,11 +67,11 @@ export function CompanyOverview({
             renders, see W-103) */}
         {companyDescription && (
           <div>
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
+            <h3 className="ds-card-title">
               Business Model
             </h3>
             <div className="space-y-3">
-              <p className="text-sm leading-relaxed sm:text-base">
+              <p className="text-sm leading-[1.45]">
                 {displayText}
               </p>
               {shouldTruncate && (
@@ -93,7 +93,7 @@ export function CompanyOverview({
             the heading itself rather than a numbered placeholder. */}
         {riskFactorItems.length > 0 && (
           <div>
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
+            <h3 className="ds-card-title">
               Risk Factors ({riskFactorItems.length})
             </h3>
             <Accordion type="single" collapsible className="w-full">
@@ -129,7 +129,7 @@ export function CompanyOverview({
         {/* Risk Factors */}
         {riskFactors.length > 0 && (
           <div>
-            <h3 className="mb-3 text-sm font-semibold text-muted-foreground">
+            <h3 className="ds-card-title">
               Risk Factors
             </h3>
             <Accordion type="single" collapsible className="w-full">

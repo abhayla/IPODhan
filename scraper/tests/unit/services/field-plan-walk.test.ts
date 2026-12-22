@@ -12,6 +12,7 @@ import {
   mergeHeldWitnesses,
   heldReadAnsweredAny,
 } from '../../../src/services/field-plan-walk.js';
+import { SEED_RANK_RULES } from '@ipodhan/shared/write-path';
 import { logger } from '../../../src/utils/logger.js';
 import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 import {
@@ -240,6 +241,30 @@ function openBudget() {
 
 beforeEach(() => {
   rowSeq = 0;
+});
+
+describe('field-plan walk -- the owner\'s source order (D26-D30, D63)', () => {
+  afterEach(() => {
+    delete process.env.ENABLE_RANK_TABLE_ORDER;
+  });
+  const bseListed = {
+    loadContext: async () => ({ segment: 'MAINBOARD' as const, listingExchanges: ['BSE', 'NSE'], designatedExchange: 'BSE', bookBuilt: true }),
+    loadRules: async () => SEED_RANK_RULES,
+  };
+  const run = async () => {
+    const repo = makeRepo([planRow({ fieldName: 'lot_size', rank1Source: 'NSE', rank2Source: 'BSE' })]);
+    await walkFieldPlanForIPO(IPO_ID, deps({ fieldPlanRepository: repo as any, rankOrderDeps: bseListed }), openBudget());
+    return repo.recorded[0].chosen.source;
+  };
+
+  it('writes from the designated exchange first when the switch is on', async () => {
+    process.env.ENABLE_RANK_TABLE_ORDER = 'on';
+    expect(await run()).toBe('BSE');
+  });
+
+  it('keeps the manifest order when the switch is off', async () => {
+    expect(await run()).toBe('NSE');
+  });
 });
 
 describe('field-plan walk -- the SUPPLIED path', () => {

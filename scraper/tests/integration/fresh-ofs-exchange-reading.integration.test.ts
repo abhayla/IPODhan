@@ -2,6 +2,7 @@
 // Rows as read on PRODUCTION 23 Dec 2026 (provenance-readings run 51147151295; fill log run 51147126185): a
 // Chittorgarh-owned issue size, no exchange witness on field_sources, the exchange's own size only in data_conflicts.
 // The fill withheld every one of these ("ISSUE_SIZE_NOT_VERIFIED"). Report cells: report 82, read the same day.
+import { judgedLinks } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from '../test-utils/db';
@@ -42,6 +43,8 @@ const CASES: Record<string, Case> = {
   // Stays blank: the reading is for another field, or not from an exchange.
   otherfield: { n: 10, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''],
     conflicts: [['BSE', '3999999964', 'INFO', false, PRE, 'lotSize'], ['DRHP', '4000000000', 'INFO']] },
+  // Stays blank: the same reading as supreet, on a row with no second identifier (OD-252).
+  noid: { n: 13, status: 'OPEN', size: '4000000000', report: ['400.00', '400.00', ''], conflicts: [['BSE', '3999999964', 'INFO']] },
 };
 const ids = (n: number) => `00000000-0000-4000-8000-0000002610${String(n).padStart(2, '0')}`;
 const PAGE = (n: number) => 780000 + n;
@@ -96,6 +99,14 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
         }
       }
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od261-');
+    await q(sql`UPDATE ipos SET isin = NULL WHERE slug = 'od261-noid'`);
+  });
+
+  it('writes no split on a row with no second identifier, though the exchange reading agrees (OD-252)', async () => {
+    const result = await runJob();
+    expect(await pair('noid')).toBeNull();
+    expect(result.skippedUnsafeLink).toBe(1);
   });
 
   it('fills the new IPOs an exchange reading verifies', async () => {

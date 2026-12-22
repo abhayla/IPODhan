@@ -64,8 +64,27 @@ export function parseNseLeadManagers(
   const raw = nseDataListValue(issueInfo, LEAD_MANAGER_TITLES);
   if (!raw) return [];
 
-  return raw
-    .split(JOINER_AFTER_COMPLETE_FIRM)
+  return joinInitials(raw.split(new RegExp(`(${JOINER_AFTER_COMPLETE_FIRM.source})`, 'i')))
     .map((part) => part.replace(/\s+/g, ' ').trim())
     .filter((part) => part.length > 2);
+}
+
+/**
+ * Takes the split parts with their joiners (odd positions). A part of one or two letters before "and" or "&" is an
+ * initial of the next firm ("D and A Financial Service"), not a firm: dropping it renamed the firm on the live page.
+ */
+function joinInitials(pieces: string[]): string[] {
+  const parts: string[] = [];
+  let carried = '';
+  for (let i = 0; i < pieces.length; i += 2) {
+    const part = carried + pieces[i];
+    const joiner = pieces[i + 1] ?? '';
+    const initial = /^\s*[A-Za-z]{1,2}\.?\s*$/.test(part) && joiner !== '' && !joiner.includes(',');
+    if (initial) carried = part + joiner;
+    else {
+      parts.push(part);
+      carried = '';
+    }
+  }
+  return parts;
 }
