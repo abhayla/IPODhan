@@ -18,6 +18,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { CacheTTL } from '@/lib/cache/cache-keys';
 import { logger } from '@/lib/logger';
 import { SEARCH_CONFIG } from '@/lib/config/search';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 /**
  * Query Parameters Schema
@@ -162,7 +163,7 @@ export async function GET(request: NextRequest) {
     const allIPOs = await ipoRepository.findAll();
 
     // Configure Fuse.js for fuzzy matching
-    const fuse = new Fuse(allIPOs.data, {
+    const fuse = new Fuse(markListingNotConfirmed(allIPOs.data, await loadListingNotConfirmedIds(db)), {
       keys: [
         { name: 'companyName', weight: 0.7 },
         { name: 'symbol', weight: 0.3 },

@@ -16,6 +16,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
 import type { PerformanceData } from '@/components/performance/MainboardPerformanceTrackerClient';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { loadListingNotConfirmedIds, dropListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -53,7 +54,7 @@ async function getSegmentPerformanceData(
       limit: 100,
     });
 
-    const segmentRows = result.data.filter(
+    const segmentRows = dropListingNotConfirmed(result.data, await loadListingNotConfirmedIds(db)).filter(
       (ipo) => ipo.segment === segment && ipo.listingGainPercent !== null && ipo.listingGainPercent !== undefined
     );
 

@@ -13,6 +13,7 @@ import { db } from '@/lib/db';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { keepForHubYear } from '@/lib/services/ipo-live-status';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { loadListingNotConfirmedIds, dropListingNotConfirmed, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== TYPES ====================
 
@@ -231,7 +232,7 @@ export async function getSMERecentlyListedIPOs(): Promise<IPO[]> {
       });
 
       // Sort by listingDate descending (newest first)
-      return response.data.sort((a, b) => {
+      return dropListingNotConfirmed(response.data, await loadListingNotConfirmedIds(db)).sort((a, b) => {
         if (!a.listingDate) return 1;
         if (!b.listingDate) return -1;
         return new Date(b.listingDate).getTime() - new Date(a.listingDate).getTime();
@@ -291,7 +292,7 @@ export async function getSMEDetailedList(
         sortOrder: 'desc'
       });
 
-      let filteredData = response.data;
+      let filteredData = markListingNotConfirmed(response.data, await loadListingNotConfirmedIds(db));
 
       // Filter by year (based on openDate)
       if (filters?.year) {

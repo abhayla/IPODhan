@@ -19,6 +19,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
 import type { HistoricalIPO, HistoricalIPOQueryParams, PaginatedResponse } from '@/lib/repositories/types';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
+import { loadListingNotConfirmedIds, dropListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -65,7 +66,7 @@ export async function getHistoricalIPOsData(
       };
     });
 
-    return { ...result, data: enrichedData };
+    return { ...result, data: dropListingNotConfirmed(enrichedData, await loadListingNotConfirmedIds(db)) };
   } catch (error) {
     console.error('Error fetching server-rendered /history data:', error);
     return undefined;

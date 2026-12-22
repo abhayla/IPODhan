@@ -11,6 +11,7 @@
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { loadListingNotConfirmedIds, dropListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 export interface IPOListingData {
   id: string;
@@ -91,7 +92,7 @@ export async function fetchIPOListings(
       sortOrder: filters.sortOrder,
     });
 
-    return result;
+    return { ...result, data: dropListingNotConfirmed(result.data, await loadListingNotConfirmedIds(db)) };
   } catch (error) {
     console.error('Error fetching IPO listings:', error);
     // Return empty data on error

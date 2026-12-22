@@ -19,7 +19,8 @@ export type DisplayStatus =
   | 'listed'
   | 'withdrawn'
   | 'postponed'
-  | 'delisted';
+  | 'delisted'
+  | 'unconfirmed';
 
 /** Minimal shape needed to derive a status — satisfied by both IPO rows and the
  * lighter HomeIPOTableData. */
@@ -29,6 +30,8 @@ export interface StatusInput {
   status: string;
   /** ipo_details.upi_cutoff_time when the payload carries it; the 17:00 IST default otherwise. */
   upiCutoffTime?: string | null;
+  /** OD-234: NSE and BSE both answered "not listed" for this stored LISTED row. */
+  listingNotConfirmed?: boolean;
 }
 
 // E-status-closeday-tz (OD-220): the label turns Closed at the bidding cut-off of the close day. The clock is read
@@ -92,6 +95,7 @@ export function getDisplayStatus(ipo: StatusInput, nowMs?: number | null): Statu
   if (stored === 'POSTPONED') return { status: 'postponed', label: 'Postponed' };
   // #983 / OD-132: a delisted company is no longer traded; never show it as 'Closed' or 'Listed'.
   if (stored === 'DELISTED') return { status: 'delisted', label: 'Delisted' };
+  if (ipo.listingNotConfirmed) return { status: 'unconfirmed', label: 'Listing not confirmed' };
 
   if (ipo.openDate && ipo.closeDate) {
     const openDay = String(ipo.openDate).slice(0, 10);
@@ -126,6 +130,7 @@ const TONE: Record<DisplayStatus, { chip: string; dot: string }> = {
   withdrawn: { chip: 'bg-red-50 text-red-700', dot: 'bg-red-500' },
   postponed: { chip: 'bg-amber-50 text-amber-800', dot: 'bg-amber-600' },
   delisted: { chip: 'bg-red-50 text-red-700', dot: 'bg-red-500' },
+  unconfirmed: { chip: 'bg-amber-50 text-amber-800', dot: 'bg-amber-600' },
 };
 
 /** Just the colored status dot — used inside the pinned Company cell on mobile so
