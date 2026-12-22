@@ -3,7 +3,7 @@
 // looked at again. Pure and detection-only: a wrong link is named for a person, never silently rewritten.
 import { pageIdOfLink, windowAgreement, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
 
-export type LinkedPageVerdict = 'LINK_OK' | 'LINK_NAME_MISMATCH' | 'LINK_RENAMED' | 'LINK_PAGE_SHARED' | 'PAGE_NOT_IN_LIST' | 'NAME_UNCHECKABLE' | 'LINK_NAMESAKE_WINDOW';
+export type LinkedPageVerdict = 'LINK_OK' | 'LINK_NAME_MISMATCH' | 'LINK_RENAMED' | 'LINK_PAGE_SHARED' | 'PAGE_NOT_IN_LIST' | 'NAME_UNCHECKABLE' | 'LINK_NAMESAKE_WINDOW' | 'LINK_SCORE_FAIL' | 'LINK_NEVER_JUDGED' | 'NO_SECOND_SOURCE';
 
 export interface LinkedPageDecision {
   row: StoredRow;

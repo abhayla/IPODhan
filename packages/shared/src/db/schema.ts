@@ -3222,3 +3222,76 @@ export const adminSessions = pgTable(
 
 export type AdminSession = typeof adminSessions.$inferSelect;
 export type NewAdminSession = typeof adminSessions.$inferInsert;
+
+// ==================== IDENTITY (M-ID, OD-248 to OD-256) ====================
+// Thresholds, held claims, link verdicts and shadow observations. user_id names the admin who owns or decided a
+// record; nothing here changes an ipos column.
+export const identityRules = pgTable('identity_rules', {
+  ruleKey: varchar('rule_key', { length: 60 }).primaryKey(),
+  value: numeric('value', { precision: 12, scale: 4 }).notNull(),
+  userId: uuid('user_id').references(() => adminUsers.id, { onDelete: 'set null' }),
+  updatedBy: varchar('updated_by', { length: 100 }).notNull().default('seed'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const identityHolds = pgTable(
+  'identity_holds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').references(() => adminUsers.id, { onDelete: 'set null' }),
+    /** `<incoming slug>|<first candidate ipo id>`: one open claim per pair. */
+    claimKey: varchar('claim_key', { length: 320 }).notNull(),
+    ipoId: uuid('ipo_id').references(() => ipos.id, { onDelete: 'set null' }),
+    incomingSlug: varchar('incoming_slug', { length: 255 }).notNull(),
+    claim: jsonb('claim').notNull(),
+    reason: text('reason').notNull(),
+    candidates: jsonb('candidates').notNull(),
+    firstSeenAt: timestamp('first_seen_at').notNull(),
+    lastSeenAt: timestamp('last_seen_at').notNull(),
+    lastCheckedAt: timestamp('last_checked_at'),
+    escalatedAt: timestamp('escalated_at'),
+    state: varchar('state', { length: 10 }).notNull().default('OPEN'),
+    closedAt: timestamp('closed_at'),
+    decisionNote: text('decision_note'),
+  },
+  (table) => ({
+    openClaim: uniqueIndex('unique_identity_hold_open_claim').on(table.claimKey).where(sql`${table.state} = 'OPEN'`),
+    stateIdx: index('idx_identity_holds_state').on(table.state, table.firstSeenAt),
+    stateCheck: check('identity_holds_state_check', sql`${table.state} IN ('OPEN','RESOLVED','DECIDED','EXPIRED')`),
+  })
+);
+
+export const identityLinkVerdicts = pgTable(
+  'identity_link_verdicts',
+  {
+    ipoId: uuid('ipo_id').primaryKey().references(() => ipos.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').references(() => adminUsers.id, { onDelete: 'set null' }),
+    pageId: varchar('page_id', { length: 20 }).notNull(),
+    /** The last verdict read from the page itself: PASS or FAIL (kept when a later read fails). */
+    pageVerdict: varchar('page_verdict', { length: 4 }),
+    score: numeric('score', { precision: 6, scale: 2 }),
+    judgedAt: timestamp('judged_at'),
+    readFailedAt: timestamp('read_failed_at'),
+  },
+  (table) => ({
+    verdictCheck: check('identity_link_verdicts_verdict_check', sql`${table.pageVerdict} IN ('PASS','FAIL')`),
+  })
+);
+
+/** Shadow records (key lookups, early-row recorder). Never read by a write path. */
+export const identityObservations = pgTable(
+  'identity_observations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').references(() => adminUsers.id, { onDelete: 'set null' }),
+    kind: varchar('kind', { length: 20 }).notNull(),
+    claimKey: varchar('claim_key', { length: 320 }).notNull(),
+    ipoId: uuid('ipo_id').references(() => ipos.id, { onDelete: 'cascade' }),
+    observedOn: date('observed_on').notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    claimIdx: index('idx_identity_observations_claim').on(table.kind, table.claimKey, table.observedOn),
+  })
+);

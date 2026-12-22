@@ -1,0 +1,85 @@
+/**
+ * Held identity claims (OD-256): the admin reads every open one with its age, decides it, and edits the limits.
+ * A decision closes the claim only; it changes no IPO value.
+ */
+import { sql } from 'drizzle-orm';
+import { getDb } from '@/lib/db';
+import { DEFAULT_IDENTITY_RULES, holdAgeDays, identityRulesFrom } from '@ipodhan/shared/write-path';
+
+export const DECISION_NOTE_MIN = 10;
+/** The limits an admin edits here; the score points stay in the same table and are not edited on this screen. */
+export const EDITABLE_IDENTITY_RULES = ['hold.listed_escalate_days', 'hold.expire_days', 'link.min_score', 'link.min_margin', 'link.name_min'] as const;
+
+export interface IdentityHoldView {
+  id: string;
+  incomingSlug: string;
+  company: string;
+  reason: string;
+  candidates: string[];
+  status: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  ageDays: number;
+  escalated: boolean;
+  state: string;
+  note: string | null;
+}
+
+const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
+// Stored times are naive UTC: read as text and marked UTC, never through the server's local zone.
+const utc = (v: unknown): Date => new Date(`${String(v).replace(' ', 'T')}Z`);
+
+export async function listIdentityHolds(now = new Date()): Promise<{ open: IdentityHoldView[]; closed: IdentityHoldView[] }> {
+  const read = async (where: ReturnType<typeof sql>) =>
+    rowsOf<Record<string, unknown>>(await getDb().execute(sql`
+      SELECT h.id::text AS id, h.incoming_slug AS "incomingSlug", h.claim->>'companyName' AS company, h.reason, h.candidates,
+             i.status::text AS status, h.first_seen_at::text AS "firstSeenAt", h.last_seen_at::text AS "lastSeenAt",
+             h.escalated_at IS NOT NULL AS escalated, h.state, h.decision_note AS note
+        FROM identity_holds h LEFT JOIN ipos i ON i.id = h.ipo_id
+       WHERE ${where}`)).map((r): IdentityHoldView => ({
+      id: String(r.id),
+      incomingSlug: String(r.incomingSlug),
+      company: String(r.company ?? r.incomingSlug),
+      reason: String(r.reason),
+      candidates: (Array.isArray(r.candidates) ? r.candidates : []).map((c) => String((c as { slug?: unknown }).slug ?? '')).filter(Boolean),
+      status: (r.status as string | null) ?? null,
+      firstSeenAt: utc(r.firstSeenAt).toISOString(),
+      lastSeenAt: utc(r.lastSeenAt).toISOString(),
+      ageDays: holdAgeDays(utc(r.firstSeenAt), now),
+      escalated: r.escalated === true,
+      state: String(r.state),
+      note: (r.note as string | null) ?? null,
+    }));
+  return {
+    open: await read(sql`h.state = 'OPEN' ORDER BY h.first_seen_at`),
+    closed: await read(sql`h.state <> 'OPEN' ORDER BY h.closed_at DESC LIMIT 20`),
+  };
+}
+
+export async function listIdentityLimits(): Promise<Array<{ key: string; value: number }>> {
+  const rules = identityRulesFrom(rowsOf<{ ruleKey: string; value: string }>(await getDb().execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`)));
+  return EDITABLE_IDENTITY_RULES.map((key) => ({ key, value: rules[key] }));
+}
+
+export async function decideIdentityHold(id: string, note: string, adminId: string): Promise<boolean> {
+  return rowsOf(await getDb().execute(sql`
+    UPDATE identity_holds SET state = 'DECIDED', closed_at = now(), decision_note = ${note}, user_id = ${adminId}
+     WHERE id::text = ${id} AND state = 'OPEN' RETURNING id`)).length === 1;
+}
+
+export async function saveIdentityLimit(key: string, value: number, reason: string, adminId: string, adminName: string): Promise<string | null> {
+  if (!(EDITABLE_IDENTITY_RULES as readonly string[]).includes(key)) return 'this limit cannot be edited here';
+  const start = DEFAULT_IDENTITY_RULES[key as keyof typeof DEFAULT_IDENTITY_RULES];
+  // A limit far from the measured default is a typo, not a tuning.
+  if (!Number.isFinite(value) || value <= 0 || value > start * 10) return `value must be above 0 and at most ${start * 10}`;
+  await getDb().transaction(async (tx) => {
+    const old = rowsOf<{ value: string }>(await tx.execute(sql`SELECT value FROM identity_rules WHERE rule_key = ${key} FOR UPDATE`))[0]?.value ?? String(start);
+    await tx.execute(sql`
+      INSERT INTO identity_rules (rule_key, value, user_id, updated_by, updated_at) VALUES (${key}, ${value}, ${adminId}, ${adminName.slice(0, 100)}, now())
+      ON CONFLICT (rule_key) DO UPDATE SET value = excluded.value, user_id = excluded.user_id, updated_by = excluded.updated_by, updated_at = now()`);
+    await tx.execute(sql`
+      INSERT INTO audit_logs (admin_user, action_type, table_name, field_name, old_value, new_value, details, success)
+      VALUES (${adminName.slice(0, 100)}, 'IDENTITY_LIMIT_CHANGED', 'identity_rules', ${key}, ${old}, ${String(value)}, ${JSON.stringify({ reason })}::jsonb, true)`);
+  });
+  return null;
+}

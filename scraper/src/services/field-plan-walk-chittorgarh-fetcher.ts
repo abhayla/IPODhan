@@ -160,6 +160,8 @@ export interface ChittorgarhFetcherDeps {
   isChittorgarhCapable: (tableName: string, fieldName: string) => boolean;
   /** Injected in tests; defaults to one live GET of the CG detail page. */
   fetchDetailHtml?: (url: string) => Promise<string>;
+  /** OD-252: is this page the IPO's own? Absent = not judged (tests). False = nothing is taken from the page. */
+  judgePage?: (ipoId: string, url: string, html: string) => Promise<boolean>;
 }
 
 /** Per-cycle memo — one instance per document-cycle wake, shared across every IPO's walk. */
@@ -309,6 +311,7 @@ export function buildChittorgarhFetcher(
       let html: string;
       try {
         html = await state.getDetailHtml(row.verifierUrl, deps.fetchDetailHtml ?? fetchChittorgarhDetailHtml);
+        if (deps.judgePage && !(await deps.judgePage(ipoId, row.verifierUrl, html))) return { outcome: 'NOT_AVAILABLE_YET' };
       } catch (error) {
         return {
           outcome: 'CHECK_FAILED',
@@ -331,6 +334,7 @@ export function buildChittorgarhFetcher(
       let html: string;
       try {
         html = await state.getDetailHtml(row.verifierUrl, deps.fetchDetailHtml ?? fetchChittorgarhDetailHtml);
+        if (deps.judgePage && !(await deps.judgePage(ipoId, row.verifierUrl, html))) return { outcome: 'NOT_AVAILABLE_YET' };
       } catch (error) {
         return {
           outcome: 'CHECK_FAILED',
@@ -350,6 +354,7 @@ export function buildChittorgarhFetcher(
       let html: string;
       try {
         html = await state.getDetailHtml(row.verifierUrl, deps.fetchDetailHtml ?? fetchChittorgarhDetailHtml);
+        if (deps.judgePage && !(await deps.judgePage(ipoId, row.verifierUrl, html))) return { outcome: 'NOT_AVAILABLE_YET' };
       } catch (error) {
         return {
           outcome: 'CHECK_FAILED',

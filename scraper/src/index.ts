@@ -88,6 +88,8 @@ import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorde
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
+import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
+import { runIdentityCycle } from './services/identity-cycle.js';
 import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
   createFieldProtectionService,
@@ -390,6 +392,7 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  * with zero UPCOMING/OPEN IPOs and stamped only when the Chittorgarh scrape succeeds.
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
+const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -1229,6 +1232,20 @@ async function runDueStepCycle(
       }
     }
   }
+
+  // (c3) M-ID identity step: held claims every wake (OD-256); once a day the BSE number/ISIN fill, the key lookup
+  // in shadow (OD-248) and the early-row recorder (OD-255, records only). After (c2): it reads the judged page links.
+  await runCycleStep('identity', () =>
+    runIdentityCycle({
+      db, redis, now, today: istDayIso(now), logger,
+      notify: async (title, body, dedupeKey) => { notifyOwner('P2', title, { body, type: 'identity-hold', dedupeKey }); return true; },
+      dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
+      markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
+      fetchReport: () => fetchReport82(),
+      fetchScripMaster: () => fetchBseScripMaster(),
+      readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
+    })
+  );
 
   // (d) Chittorgarh list scrape (UPCOMING/OPEN) at every data-job slot (spec 2.1, OD-19; E-aggregator-cadence).
   // This is the step that CREATES a brand-new UPCOMING/OPEN row Chittorgarh lists before NSE/BSE do, so a daily

@@ -1541,6 +1541,7 @@ jobs:
           tests/integration/repair-issue-size-od74.integration.test.ts
           tests/integration/repair-issue-size-report82.integration.test.ts
           tests/integration/link-chittorgarh-page-report82.integration.test.ts
+          tests/integration/identity-cycle.integration.test.ts
           tests/integration/fill-issue-type-fresh-ofs-report82-years.integration.test.ts
           tests/integration/repair-open-close-dates-report82.integration.test.ts
           tests/integration/issue-size-report82-pass.integration.test.ts

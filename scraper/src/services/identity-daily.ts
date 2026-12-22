@@ -1,0 +1,202 @@
+// The once-a-day identity work: the BSE number and ISIN fill (writes blanks only), the key lookup in shadow
+// (OD-248, OD-249) and the early-row recorder (OD-255). Only the fill writes an ipos column.
+import { sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
+import { decideEarlyBind, nameSimilarity, proveKeys, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
+import type { BseScripMaster, BseScripRow } from '../scrapers/bse-scrip-master.js';
+import type { ReportPage } from './chittorgarh-page-link-plan.js';
+import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
+import { saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
+import { webClaim } from './write-source-claims.js';
+
+export const BSE_FILL_TOOL = 'identity-bse-key-fill';
+/** An exchange or cover name proves a key only when it is the same name. */
+const SAME_NAME = 0.97;
+const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as never;
+
+export interface KeyRowLite {
+  id: string; slug: string; name: string; status: string; isin: string | null; bseScripCode: string | null; cin: string | null;
+  bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean;
+}
+
+/** The one active scrip that is this IPO's company: by the row's ISIN, else one near-exact name. */
+export function scripFor(row: Pick<KeyRowLite, 'name' | 'isin'>, master: BseScripMaster): BseScripRow | null {
+  if (row.isin) return master.byIsin.get(row.isin.toUpperCase()) ?? null;
+  const first = row.name.trim().slice(0, 2).toLowerCase();
+  const hits = master.rows.filter((s) => s.name.trim().toLowerCase().startsWith(first) && nameSimilarity(row.name, s.name) >= SAME_NAME);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** Pure: the blanks this scrip may fill. A list page printing another ISIN refuses the scrip. */
+export function planKeyFill(row: KeyRowLite, scrip: BseScripRow | null, listIsin: string | null): { bseScripCode?: string; isin?: string } {
+  if (!scrip || !scrip.scripCode) return {};
+  if (listIsin && scrip.isin && listIsin.toUpperCase() !== scrip.isin) return {};
+  if (row.isin && scrip.isin && row.isin.toUpperCase() !== scrip.isin) return {};
+  return {
+    ...(row.bseScripCode ? {} : { bseScripCode: scrip.scripCode }),
+    ...(row.isin || !scrip.isin ? {} : { isin: scrip.isin }),
+  };
+}
+
+async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`): Promise<KeyRowLite[]> {
+  const days = Math.ceil(rules['fill.recent_days']);
+  return sqlRows<Record<string, unknown>>(await db.execute(sql`
+    SELECT i.id::text AS id, i.slug, i.company_name AS name, i.status::text AS status, i.isin, i.bse_scrip_code AS "bseScripCode",
+           i.cin, i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", ${scraperWriteBlockSqlColumns()}
+      FROM ipos i
+     WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL
+       AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '' OR COALESCE(i.cin, '') = '')
+       AND COALESCE(i.listing_date, i.open_date) >= current_date - ${days}::int
+       AND ${extraWhere}
+     ORDER BY COALESCE(i.listing_date, i.open_date) DESC`)).map((r) => ({
+    id: String(r.id), slug: String(r.slug), name: String(r.name), status: String(r.status), isin: (r.isin as string) || null,
+    bseScripCode: (r.bseScripCode as string) || null, cin: (r.cin as string) || null,
+    bseIpoNo: r.bseIpoNo == null ? null : Number(r.bseIpoNo), verifierUrl: (r.verifierUrl as string) ?? null,
+    blocked: scraperWriteBlockedRaw(r as never).blocked,
+  }));
+}
+
+export interface KeyFillResult { candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[] }
+
+/** P2.5: BSE scrip code and ISIN of recent listed IPOs from BSE's scrip master. Fills blanks only; admin holds win. */
+export async function runBseKeyFill(db: IdentityDb, redis: Redis | null, rules: IdentityRules, master: BseScripMaster, pages: readonly ReportPage[]): Promise<KeyFillResult> {
+  const listIsinByPage = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p.isin as string]));
+  const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`)).filter((r) => !r.blocked);
+  const out: KeyFillResult = { candidates: rows.length, filled: [], failed: [], refused: [] };
+  // app-clock-ok: read time of the scrip master for the gate's provenance, never ordered against a database time
+  const readAt = new Date();
+  for (const row of rows) {
+    const scrip = scripFor(row, master);
+    const pageId = pageIdOfLink(row.verifierUrl);
+    const patch = planKeyFill(row, scrip, pageId ? listIsinByPage.get(pageId) ?? null : null);
+    if (Object.keys(patch).length === 0) continue;
+    try {
+      const written = await db.transaction(async (tx) => {
+        // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
+        const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
+          SELECT isin, bse_scrip_code AS code,
+                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type = 'IPO' AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode})) AS taken
+            FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
+        if (!cur) return [];
+        if (cur.taken) { out.refused.push(row.slug); return []; }
+        const blank: Record<string, string> = {};
+        if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
+        if (patch.isin && !cur.isin) blank.isin = patch.isin;
+        if (Object.keys(blank).length === 0) return [];
+        const { dropped } = await new IPORepository(tx as never, NO_CACHE).updateReportingHolds(row.id, blank as never, {
+          honourProtection: { source: BSE_FILL_TOOL }, claim: webClaim('BSE', 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
+        });
+        const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
+        for (const fieldName of stored) {
+          const stamped = await new FieldSourcesRepository(tx as never, NO_CACHE).trackFieldUpdate({
+            ipoId: row.id, tableName: 'ipos', fieldName, source: 'BSE', confidence: 95, previousValue: null, incomingValue: blank[fieldName],
+            dataLineage: { tool: BSE_FILL_TOOL, method: 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: 'OD-248' }, updatedBy: BSE_FILL_TOOL,
+          });
+          if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
+        }
+        return stored;
+      });
+      if (written.length === 0) continue;
+      out.filled.push({ slug: row.slug, fields: written });
+      if (redis) {
+        await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
+        await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
+      }
+    } catch (error) {
+      out.failed.push(`${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return out;
+}
+
+export interface LookupReaders {
+  master: BseScripMaster;
+  /** The issue name on BSE's own issue page, for a row not yet listed. */
+  readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
+  /** The name and CIN the stored offer document's cover prints; null when there is none or it is unreadable. */
+  readCover: (ipoId: string, companyName: string) => Promise<ProofReading | null>;
+}
+
+export interface LookupResult { looked: number; verdicts: Record<string, number> }
+
+/** OD-248 / OD-249 in shadow: what the proof lookup would answer for each recent row with a missing key. */
+export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, today: string, readers: LookupReaders, pages: readonly ReportPage[]): Promise<LookupResult> {
+  const cap = rules['lookup.daily_cap_per_claim'];
+  const done = new Map(sqlRows<{ key: string; n: number }>(await db.execute(sql`
+    SELECT claim_key AS key, count(*)::int AS n FROM identity_observations WHERE kind = 'KEY_PROOF' AND observed_on = ${today} GROUP BY 1`)).map((r) => [r.key, r.n]));
+  const listIsinByPage = new Map(pages.filter((p) => p.isin).map((p) => [p.pageId, p.isin as string]));
+  const rows = (await recentKeyRows(db, rules)).filter((r) => (done.get(r.id) ?? 0) < cap).slice(0, rules['lookup.claims_per_run']);
+  const out: LookupResult = { looked: 0, verdicts: {} };
+  for (const row of rows) {
+    const scrip = scripFor(row, readers.master);
+    let exchange: ProofReading | null = scrip ? { name: scrip.name, isin: scrip.isin || null, scripCode: scrip.scripCode } : null;
+    let cover: ProofReading | null = null;
+    const errors: string[] = [];
+    try {
+      if (!exchange && row.bseIpoNo && readers.readBseIssueName) {
+        const name = await readers.readBseIssueName(row.bseIpoNo);
+        exchange = name ? { name } : null;
+      }
+      cover = await readers.readCover(row.id, row.name);
+    } catch (error) {
+      // A source that could not be read is "not found", never a guess; its cause is kept.
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+    const pageId = pageIdOfLink(row.verifierUrl);
+    const listIsin = pageId ? listIsinByPage.get(pageId) ?? null : null;
+    const proof = proveKeys(row.name, exchange, cover, listIsin ? { isin: listIsin } : null);
+    const label = proof.verdict === 'BIND' ? (proof.odd ? `BIND_ODD_${proof.odd.toUpperCase()}` : 'BIND') : proof.reason;
+    out.verdicts[label] = (out.verdicts[label] ?? 0) + 1;
+    out.looked++;
+    await saveObservation(db, { kind: 'KEY_PROOF', claimKey: row.id, ipoId: row.id, observedOn: today, payload: { slug: row.slug, exchange, cover, third: listIsin, proof, errors } });
+  }
+  return out;
+}
+
+export interface EarlyRecorderResult { recorded: string[]; binds: Array<{ pageId: string; slug: string; verdict: string; correct: boolean; twins: number }> }
+
+/**
+ * P2.9 recorder (OD-255 is not approved to run): the next N new list pages, and what the early-row bind would do
+ * when the exchange record of each arrives. Writes observations only.
+ */
+export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, today: string, pages: readonly ReportPage[]): Promise<EarlyRecorderResult> {
+  const seen = sqlRows<{ key: string; payload: Record<string, unknown> }>(await db.execute(sql`SELECT claim_key AS key, payload FROM identity_observations WHERE kind = 'EARLY_ROW'`));
+  const out: EarlyRecorderResult = { recorded: [], binds: [] };
+  const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
+    SELECT i.id::text AS id, i.slug, i.company_name AS name, i.segment::text AS segment, i.open_date::text AS "openDate",
+           i.price_range_min::float8 AS "priceMin", i.price_range_max::float8 AS "priceMax", i.issue_size::float8 AS "issueSize",
+           i.verifier_url AS "verifierUrl", (COALESCE(i.symbol, '') <> '' OR i.bse_ipo_no IS NOT NULL) AS "fromExchange"
+      FROM ipos i WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND (i.open_date IS NULL OR i.open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`));
+  const known = new Set(seen.map((s) => s.key));
+  const pageNamesOfRows = new Set(rows.map((r) => pageIdOfLink(r.verifierUrl as string | null)).filter(Boolean));
+  for (const p of pages) {
+    if (known.size >= rules['early.sample_size']) break;
+    if (known.has(p.pageId) || !p.openDate || !p.closeDate || p.openDate < today) continue;
+    const payload = { name: p.name, openDate: p.openDate, closeDate: p.closeDate, issueSize: p.issueSize ?? null, rowExisted: pageNamesOfRows.has(p.pageId) || rows.some((r) => nameSimilarity(String(r.name), p.name) >= SAME_NAME) };
+    await saveObservation(db, { kind: 'EARLY_ROW', claimKey: p.pageId, ipoId: null, observedOn: today, payload });
+    seen.push({ key: p.pageId, payload });
+    known.add(p.pageId);
+    out.recorded.push(`${p.pageId}:${p.name}:${p.openDate}`);
+  }
+  const bound = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => r.key));
+  const early: EarlyRow[] = seen.map((s) => ({ id: s.key, name: String(s.payload.name), openDate: s.payload.openDate as string, issueSize: (s.payload.issueSize as number | null) ?? null }));
+  for (const e of early) {
+    if (bound.has(e.id)) continue;
+    // The exchange record of this issue: an exchange-identified row of the same name (or the row holding the page).
+    const record = rows.find((r) => r.fromExchange === true && (pageIdOfLink(r.verifierUrl as string | null) === e.id || nameSimilarity(String(r.name), e.name) >= rules['early.name_min']));
+    if (!record) continue;
+    const others: EarlyRow[] = rows.filter((r) => r.id !== record.id && pageIdOfLink(r.verifierUrl as string | null) !== e.id)
+      .map((r) => ({ id: `row:${String(r.id)}`, name: String(r.name), segment: r.segment as string | null, openDate: r.openDate as string | null }));
+    const bind = decideEarlyBind(
+      { name: String(record.name), segment: record.segment as string | null, openDate: record.openDate as string | null, priceMin: record.priceMin as number | null, priceMax: record.priceMax as number | null, issueSize: record.issueSize as number | null },
+      [...early, ...others], rules
+    );
+    const twins = rows.filter((r) => r.id !== record.id && nameSimilarity(String(r.name), String(record.name)) >= SAME_NAME).length;
+    const result = { pageId: e.id, slug: String(record.slug), verdict: bind.verdict === 'BIND' ? `BIND ${bind.id}` : `HOLD ${bind.reason}`, correct: bind.verdict === 'BIND' && bind.id === e.id, twins };
+    await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name } });
+    out.binds.push(result);
+  }
+  return out;
+}

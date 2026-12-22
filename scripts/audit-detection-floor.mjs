@@ -2965,18 +2965,42 @@ async function checkIdentity() {
   );
   // origin is read here and excluded inside findUndecidedIdentityHolds (#1299), so one tested function owns the exclusion
   const toIso = (r) => ({ ...r, at: `${String(r.at).replace(' ', 'T').slice(0, 19)}Z` });
-  const undecided = findUndecidedIdentityHolds(
+  // OD-256: identity_holds keeps every claim until it is decided or closes, so no open hold ages out of this check.
+  const tracked = await q(
+    `SELECT incoming_slug AS slug, claim->>'companyName' AS "companyName", reason, state,
+            (SELECT string_agg(c->>'slug', ',') FROM jsonb_array_elements(candidates) c) AS candidates,
+            floor(extract(epoch FROM (now() AT TIME ZONE 'utc') - first_seen_at) / 86400)::int AS age
+       FROM identity_holds`
+  );
+  const open = tracked.filter((h) => h.state === 'OPEN').map((h) => ({ ...h, companyName: h.companyName || h.slug }));
+  const known = new Set(tracked.map((h) => h.slug));
+  // A hold the holds job has not copied yet (or cannot, if it is broken) is still listed, from the last 30 days.
+  const uncopied = findUndecidedIdentityHolds(
     heldRows.filter((r) => r.actionType === 'IDENTITY_HELD_FOR_REVIEW').map(toIso),
     heldRows.filter((r) => r.actionType === 'IDENTITY_HOLD_OVERRIDDEN').map(toIso),
-  );
+    new Date(), 30,
+  ).filter((h) => !known.has(h.slug));
+  const undecided = [...open, ...uncopied];
   for (const h of undecided) {
     notify('i_identity_held', 'P2', h.slug, 'Incoming IPO record held for review (OD-68)', `"${h.companyName}" [${h.slug}] vs ${h.candidates} - ${h.reason || 'a same-name live row has a differing known open date or price band'}; decide: fix the row, or create via /admin (override)`);
   }
-  record('i_identity_held', 'no incoming IPO record has been held for review (OD-68) in the last 2 days without a human decision',
+  record('i_identity_held', 'no held identity claim is open without a human decision (OD-68, OD-256)',
     undecided.length === 0 ? 'PASS' : 'FAIL',
     undecided.length
-      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}`).join('; ')
-      : `0 undecided holds (${heldRows.length} hold/override row(s) in 30 days)`);
+      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}${h.age == null ? '' : ` (${h.age}d)`}`).join('; ')
+      : `0 open holds (${heldRows.length} hold/override row(s) in 30 days)`);
+
+  // OD-252: a linked page that could not be read keeps its last verdict; a page that stays unreadable must be seen.
+  const unreadable = await q(
+    `SELECT i.slug, v.page_id AS "pageId" FROM identity_link_verdicts v JOIN ipos i ON i.id = v.ipo_id
+      WHERE v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
+  );
+  for (const u of unreadable) {
+    notify('i_page_link_unreadable', 'P3', u.slug, 'Linked Chittorgarh page could not be read', `${u.slug}: page ${u.pageId} could not be read or parsed; its last verdict stands (none = no value is written)`);
+  }
+  record('i_page_link_unreadable', 'every linked Chittorgarh page read in the last day could be parsed (OD-252)',
+    unreadable.length === 0 ? 'PASS' : 'FAIL',
+    unreadable.length ? unreadable.slice(0, MAX_OFFENDERS).map((u) => `${u.slug}#${u.pageId}`).join(', ') : '0 unreadable linked pages');
 }
 
 // Mirrors assert-migrations-applied.sh's exact decision (which is drizzle-kit migrate()'s own
@@ -4968,7 +4992,7 @@ async function main() {
   await runCheck(checkH, ['h_pm2_env_tz', 'h_pm2_log_size']);
   await runCheck(checkScraperWake, ['m_scraper_wake_crontab', 'm_scraper_wake_freshness', 'm_scraper_wake_skipped_run', 'm_provenance_marker_write_failed', 'm_price_job_zero_priced_streak', 'issuer_page_vs_document_mismatch']);
   await runCheck(checkI, ['i_wire_or_retire']);
-  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held']);
+  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held', 'i_page_link_unreadable']);
   await runCheck(checkSourceKeyConflicts, ['i_source_key_conflict']);
   await runCheck(checkSettledFieldRewrites, ['s_settled_field_rewritten']);
   await runCheck(checkClosedIpoDoneWithoutWalk, ['closed_ipo_done_without_walk']);
