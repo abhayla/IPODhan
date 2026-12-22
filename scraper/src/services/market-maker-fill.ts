@@ -4,6 +4,7 @@
  * stored issue size and cap, and written fill-only under the admin hold with an NSE source row.
  * BSE's detail API prints no market maker figure, so a BSE-only SME issue is not a candidate here.
  */
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { canonicalNseSeries } from '../utils/nse-series.js';
@@ -77,7 +78,7 @@ export async function runMarketMakerFillJob(deps: MarketMakerFillDeps): Promise<
         link: url,
         readAt: new Date().toISOString(),
         context: { segment: 'SME', issueSizeInr: c.issueSize, priceMax: c.priceMax },
-        today: new Date().toISOString().slice(0, 10),
+        today: istDayIso(),
       }).market_maker_shares;
       // The gate only reports; this door refuses.
       if (!verdict.ok) { s.refused.push({ slug: c.slug, reason: verdict.issues.map((i) => i.message).join('; ') }); continue; }
