@@ -110,7 +110,8 @@ async function documentThatGave(
        WHERE ipo_id = ${ipoId}::uuid AND table_name = ${tableName} AND row_key = '' AND field_name IN ${names}`)
   )[0];
   const witnesses = Array.isArray(provenance?.witnesses) ? (provenance.witnesses as { source?: unknown; value?: unknown }[]) : [];
-  if (witnesses.some((w) => w.source === 'DRHP' && same(w.value))) return 'DRHP witness';
+  // The walk files a document's answer as DOC (the manifest code); older writers as DRHP.
+  if (witnesses.some((w) => (w.source === 'DOC' || w.source === 'DRHP') && same(w.value))) return 'document witness';
   if (provenance?.previous_source === 'DRHP' && same(provenance.previous_value)) return 'previous DRHP value';
 
   const conflicts = rowsOf(

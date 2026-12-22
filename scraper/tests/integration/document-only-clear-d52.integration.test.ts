@@ -83,6 +83,10 @@ describe.skipIf(!RUN)('D52 clearing repair (ipodhan_test)', () => {
         VALUES (${DOC}::uuid, ${table}, '', ${field}, ${value}, 'TEXT')`);
     }
   }
+  async function wipeDocuments() {
+    await db.execute(sql`DELETE FROM document_fetch_state WHERE ipo_id = ${A}::uuid`);
+    await db.execute(sql`DELETE FROM documents WHERE ipo_id = ${A}::uuid`);
+  }
   const planRow = (table: string, column: string) =>
     db.execute(sql`INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, manifest_version) VALUES (${A}::uuid, ${table}, '', ${column}, 1)`);
   const outcome = (r: Awaited<ReturnType<typeof clearChittorgarhDocumentOnly>>, field: string) =>
@@ -111,7 +115,15 @@ describe.skipIf(!RUN)('D52 clearing repair (ipodhan_test)', () => {
       UPDATE field_sources SET witnesses = ${JSON.stringify([{ source: 'DRHP', value: 14.2, at: '2026-12-01' }])}::jsonb
        WHERE ipo_id = ${A}::uuid AND field_name = 'roe'`);
     const r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
-    expect(r.kept).toEqual(['zzq052-testco:financial_data.roe (DRHP witness)']);
+    expect(r.kept).toEqual(['zzq052-testco:financial_data.roe (document witness)']);
+  });
+
+  it('keeps a value recorded as a document witness in the walk\'s own shape (source DOC)', async () => {
+    await db.execute(sql`
+      UPDATE field_sources SET witnesses = ${JSON.stringify([{ source: 'DOC', value: '14.20', at: '2026-12-01' }])}::jsonb
+       WHERE ipo_id = ${A}::uuid AND field_name = 'roe'`);
+    const r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
+    expect(r.kept).toEqual(['zzq052-testco:financial_data.roe (document witness)']);
   });
 
   it('says which cleared values a document refills and which go blank, with the reason', async () => {
@@ -124,7 +136,15 @@ describe.skipIf(!RUN)('D52 clearing repair (ipodhan_test)', () => {
 
   it('a value with no document receipt goes blank; so does one with no plan row', async () => {
     let r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
+    expect(outcome(r, 'ipos.companyDescription')).toMatchObject({ refill: false, detail: 'no document has been read' });
+    await rhp([]);
+    r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
+    expect(outcome(r, 'ipos.companyDescription')).toMatchObject({ refill: false, detail: 'unknown: the documents were read before their values were recorded' });
+    await wipeDocuments();
+    await rhp([['ipos', 'cin', 'U1']]);
+    r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
     expect(outcome(r, 'ipos.companyDescription')).toMatchObject({ refill: false, detail: 'no document printed it' });
+    await wipeDocuments();
     await rhp([['ipos', 'companyDescription', 'The company makes pumps.']]);
     r = await clearChittorgarhDocumentOnly(db, { apply: false, ipoIds: [A] });
     expect(outcome(r, 'ipos.companyDescription')).toMatchObject({ refill: false, detail: 'no plan row, so nothing asks the document again' });

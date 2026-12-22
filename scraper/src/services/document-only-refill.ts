@@ -40,7 +40,18 @@ export async function predictRefill(executor: RereadExecutor, target: ClearedCol
        WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active IS NOT FALSE AND r.table_name = ${tableName}
          AND r.row_key = '' AND r.field_name IN ${names} AND r.value IS NOT NULL LIMIT 1`)
   );
-  if (printed.length === 0) return blank('no document printed it');
+  if (printed.length === 0) {
+    const [read] = rowsOf(
+      await executor.execute(sql`
+        SELECT count(*)::int AS documents,
+               count(*) FILTER (WHERE EXISTS (SELECT 1 FROM document_field_receipts r WHERE r.document_id = d.id))::int AS recorded
+          FROM documents d
+         WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active IS NOT FALSE AND d.extraction_status = 'COMPLETED'`)
+    );
+    if (Number(read.documents) === 0) return blank('no document has been read');
+    if (Number(read.recorded) === 0) return blank('unknown: the documents were read before their values were recorded');
+    return blank('no document printed it');
+  }
   if (!DOC_READABLE_TABLES.includes(tableName)) {
     return blank(`a document prints another value, but only a new read of a document writes ${tableName}`);
   }
