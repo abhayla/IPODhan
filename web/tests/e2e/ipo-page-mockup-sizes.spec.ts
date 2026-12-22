@@ -16,6 +16,7 @@ export const MOCKUP = {
   cardPadding: { top: 14, side: 16 },
   cardRadius: '12px',
   step: { fontSize: '13px', labelWeight: '600', rowGap: 16 },
+  todayPill: { fontSize: '10px', fontWeight: '700' },
   tableHead: { fontSize: '11px', fontWeight: '600' },
   tableCell: { fontSize: '13px' },
 } as const;
@@ -91,7 +92,7 @@ for (const [name, width, height] of [
       const steps = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('#timetable [data-step]')).map((li) => {
           const b = li.querySelector('b');
-          const span = li.querySelector('span');
+          const span = li.querySelector(':scope > span');
           return {
             label: b ? getComputedStyle(b).fontSize : 'no <b> label',
             labelWeight: b ? getComputedStyle(b).fontWeight : 'no <b> label',
@@ -110,6 +111,17 @@ for (const [name, width, height] of [
       }
       const hasHScroll = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
       expect(hasHScroll, 'no horizontal page scroll').toBe(false);
+    });
+
+    test('the Today step, when shown, uses the mockup pill sizes', async ({ page }) => {
+      await open(page);
+      const today = await page.evaluate(() => {
+        const pill = document.querySelector<HTMLElement>('#timetable [data-step="today"] .ds-today');
+        return pill ? { size: getComputedStyle(pill).fontSize, weight: getComputedStyle(pill).fontWeight } : null;
+      });
+      test.skip(!today, 'today is not between two dated steps for this IPO');
+      expect(today!.size).toBe(MOCKUP.todayPill.fontSize);
+      expect(today!.weight).toBe(MOCKUP.todayPill.fontWeight);
     });
 
     test('every visible data table uses the mockup table sizes', async ({ page }) => {

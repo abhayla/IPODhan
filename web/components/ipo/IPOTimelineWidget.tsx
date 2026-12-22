@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { formatInIst } from '@/lib/utils/date-formatter';
 import type { TimelineMilestone } from '@/components/ipo/charts';
 import type { IPO } from '@/lib/db/types';
@@ -198,23 +199,53 @@ export function IPOTimelineWidget({
           ? 'Bidding is closed. Allotment is next.'
           : null;
 
+  // "Today" row (mockup v2): only on the client clock, and only when today's IST day lies strictly between two
+  // consecutive steps that both have a date. A neighbour whose date is awaited never gets one.
+  const dayOf = (m: TimelineMilestone): string | null => (m.date ? formatInIst(m.date, 'yyyy-MM-dd') : null);
+  const todayIso = cutoffNow === null ? null : istDayIso(new Date(cutoffNow));
+  let todayAfter = -1;
+  if (todayIso) {
+    for (let i = 0; i < shown.length - 1; i++) {
+      const a = dayOf(shown[i]);
+      const b = dayOf(shown[i + 1]);
+      if (a && b && a < todayIso && todayIso < b) {
+        todayAfter = i;
+        break;
+      }
+    }
+  }
+  const todayNote: Record<string, string> = { open: 'Bidding open', close: 'Bidding closed' };
+
   return (
     <section className={cn('ds-card @container', className)} aria-labelledby="timetable-heading">
       <h2 id="timetable-heading" className="ds-card-title">IPO timetable</h2>
       {summary && <p className="-mt-1 mb-2.5 text-xs text-muted-foreground">{summary}</p>}
       <ol className="ds-steps" key={trackKey}>
-        {shown.map((m) => {
+        {shown.flatMap((m, i) => {
           const label = dayLabel(m);
-          return (
-            <li key={m.id} data-status={m.status} data-step={m.id} className={`ds-step ds-step-${m.status}`}>
+          const status = i === todayAfter && m.status === 'current' ? 'completed' : m.status;
+          const rows = [
+            <li key={m.id} data-status={status} data-step={m.id} className={`ds-step ds-step-${status}`}>
               <b>{stepName[m.id] ?? m.label}</b>
               {label ? (
                 <span>{label}</span>
               ) : m.dateAwaited ? (
                 <span className="italic">Date awaited</span>
               ) : null}
-            </li>
-          );
+            </li>,
+          ];
+          if (i === todayAfter && todayIso) {
+            rows.push(
+              <li key="today" data-status="current" data-step="today" className="ds-step ds-step-current">
+                <b>
+                  Today
+                  <span className="ds-today">{formatInIst(new Date(cutoffNow as number), 'd MMM')}</span>
+                </b>
+                <span>{todayNote[m.id] ?? 'Waiting for the next step'}</span>
+              </li>
+            );
+          }
+          return rows;
         })}
       </ol>
 

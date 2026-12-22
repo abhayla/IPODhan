@@ -365,6 +365,7 @@
   .ds-step::before { content: ""; @apply absolute left-[5px] top-[5px] size-3 rounded-full border-2 bg-card; border-color: #b9c3d3; }
   .ds-step::after { content: ""; @apply absolute bottom-[-5px] left-[10px] top-[19px] w-0.5; background: #d3dae6; }
   .ds-step:last-child::after { display: none; }
+  .ds-step b .ds-today { @apply ml-1.5 inline-block rounded-full bg-primary px-[7px] py-px align-[1px] text-[10px] font-bold text-primary-foreground; }
   .ds-step-completed::before { @apply border-ok bg-ok; }
   .ds-step-current::before { @apply border-primary bg-primary; box-shadow: 0 0 0 4px var(--brand-soft); }
   @container (min-width: 600px) {

@@ -61,6 +61,7 @@ describe('IPOTimelineWidget', () => {
     const { container } = render(<IPOTimelineWidget ipo={base as never} />);
     expect(container.querySelector('[data-step="close"]')?.getAttribute('data-status')).toBe('upcoming');
     expect(container.querySelector('[data-step="open"]')?.getAttribute('data-status')).toBe('current');
+    expect(container.querySelector('[data-step="today"]')).toBeNull();
   });
 
   it('server render never applies the cut-off (hydration-safe first paint)', () => {
@@ -98,5 +99,42 @@ describe('IPOTimelineWidget summary line follows the same step as the track', ()
       />
     );
     expect(container.querySelector('[data-step="allotment"]')?.textContent).toContain('18 Dec');
+  });
+});
+
+describe('IPOTimelineWidget Today row', () => {
+  afterEach(() => vi.useRealTimers());
+  const at = (iso: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(iso));
+  };
+  const stepsOf = (c: HTMLElement) => Array.from(c.querySelectorAll('[data-step]')).map((e) => e.getAttribute('data-step'));
+
+  it('sits between Opens and Closes while bidding runs, with the IST date', () => {
+    at('2026-12-13T05:00:00Z');
+    const { container } = render(<IPOTimelineWidget ipo={base as never} />);
+    expect(stepsOf(container).slice(0, 3)).toEqual(['open', 'today', 'close']);
+    expect(container.querySelector('[data-step="today"]')?.textContent).toContain('13 Dec');
+    expect(container.querySelector('[data-step="today"]')?.textContent).toContain('Bidding open');
+    expect(container.querySelector('[data-step="open"]')?.getAttribute('data-status')).toBe('completed');
+  });
+
+  it('is absent on the day of a step, and on the server render', () => {
+    at('2026-12-15T04:00:00Z');
+    expect(stepsOf(render(<IPOTimelineWidget ipo={base as never} />).container)).not.toContain('today');
+    at('2026-12-13T05:00:00Z');
+    expect(renderToString(<IPOTimelineWidget ipo={base as never} />)).not.toContain('data-step="today"');
+  });
+
+  it('is absent when the next step has no date yet', () => {
+    at('2026-12-19T05:00:00Z');
+    const noDates = { ...base, status: 'CLOSED', listingDate: null };
+    const { container } = render(
+      <IPOTimelineWidget
+        ipo={noDates as never}
+        ipoDetails={{ basisOfAllotmentDate: null, initiationOfRefundsDate: null, creditOfSharesDate: null }}
+      />
+    );
+    expect(stepsOf(container)).not.toContain('today');
   });
 });
