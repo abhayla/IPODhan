@@ -78,6 +78,7 @@ import {
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
 } from './lib/document-state-checks.mjs';
+import { findSourceOrderExceptions } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
@@ -104,7 +105,7 @@ import {
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
 } from './lib/detection-floor-checks.mjs';
@@ -999,8 +1000,9 @@ async function checkD_listedButNotOnExchange() {
             fs.source::text AS "listingDateSource",
             (COALESCE(i.listing_price_historical, 0) > 0
              OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
-            EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
-                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate",
+            fs.witnesses AS "witnesses", to_char(i.listing_date, 'YYYY-MM-DD') AS "listingDate",
+            to_char(i.open_date, 'YYYY-MM-DD') AS "openDate",
+            to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "today",
             ${fresh('NSE')} AS "nseNotListedFresh", ${fresh('BSE')} AS "bseNotListedFresh"
        FROM ipos i
        JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
@@ -1008,7 +1010,7 @@ async function checkD_listedButNotOnExchange() {
   );
   const offenders = [];
   for (const r of rows) {
-    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: r.exchangeWitnessesDate, nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
+    const v = checkListedButNotOnExchange({ status: r.status, hasListingPrice: r.hasListingPrice, listingDateSource: r.listingDateSource, exchangeWitnessesDate: exchangeWitnessHoldsListing(r.witnesses, r.listingDate, r.today, { openDate: r.openDate, closeDate: r.closeDate }), nseNotListedFresh: r.nseNotListedFresh, bseNotListedFresh: r.bseNotListedFresh, closeDate: r.closeDate });
     if (v) {
       offenders.push(`"${r.company_name}" (${r.slug}) — ${v}`);
       notify('d_listed_but_not_on_exchange', 'P3', r.id, `LISTED but not on NSE or BSE: ${r.company_name}`, v);
@@ -1313,6 +1315,44 @@ async function checkD_loneLegBelowTotal() {
   record('d_lone_leg_below_total', 'no ipo_details row holds exactly one fresh or OFS leg below the whole issue that an unmarked filing write stored',
     rows.length === 0 ? 'PASS' : 'FAIL',
     `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
+}
+
+// d_source_order_exceptions (E-rank-order-build): a shown value, live or listed in the last 30 days, that a stored NSE or
+// BSE reading ranked higher by the owner's order (D26-D30, D63) contradicts. It FAILs only while
+// ENABLE_RANK_TABLE_ORDER=on; before that the old deciders are expected to differ and the count is reported.
+async function checkD_sourceOrderExceptions() {
+  const id = 'd_source_order_exceptions';
+  const title = "shown values follow the owner's source order";
+  const rules = await q('SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers FROM write_path_rank_rules');
+  const fields = await q(
+    `SELECT i.slug, i.segment, i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
+            fs.field_name AS field, fs.source::text AS "shownSource", fs.data_lineage->>'docType' AS "shownDocType",
+            to_jsonb(i)->>lower(regexp_replace(fs.field_name, '([A-Z])', '_\\1', 'g')) AS "shownValue",
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('source', r.src, 'value', r.val))
+                        FROM (SELECT DISTINCT ON (x.src) x.src, x.val
+                                FROM data_conflicts c
+                                CROSS JOIN LATERAL (VALUES (c.source1::text, c.value1), (c.source2::text, c.value2)) AS x(src, val)
+                               WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.row_key = '' AND c.field_name = fs.field_name
+                                 AND x.src IN ('NSE', 'BSE')
+                               ORDER BY x.src, c.detected_at DESC) r), '[]'::jsonb) AS readings
+       FROM field_sources fs
+       JOIN ipos i ON i.id = fs.ipo_id
+       LEFT JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND i.hidden_at IS NULL
+        AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED') OR (i.status = 'LISTED' AND i.listing_date > now() - interval '30 days'))`
+  );
+  const { exceptions, designatedMissing } = findSourceOrderExceptions(rules, fields);
+  const on = process.env.ENABLE_RANK_TABLE_ORDER?.trim().toLowerCase() === 'on';
+  if (on) {
+    for (const e of exceptions) {
+      notify(id, 'P2', `${e.slug}:${e.field}`, `${e.slug} shows ${e.field} from ${e.shownSource}; ${e.winner} ranks higher and differs`,
+        `shown ${e.shownValue} (${e.shownSource}), ${e.winner} states ${e.winnerValue}`);
+    }
+  }
+  const listed = exceptions.slice(0, MAX_OFFENDERS).map((e) => `${e.slug}.${e.field} ${e.shownSource}=${e.shownValue} ${e.winner}=${e.winnerValue}`);
+  record('d_source_order_exceptions', title, on && exceptions.length ? 'FAIL' : 'PASS',
+    `${on ? '' : 'switch not on, report only: '}${exceptions.length} exception(s)` + (listed.length ? `: ${listed.join('; ')}` : '') +
+    `; designated exchange missing: ${designatedMissing.join(', ') || 'none'}`);
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
@@ -2966,18 +3006,42 @@ async function checkIdentity() {
   );
   // origin is read here and excluded inside findUndecidedIdentityHolds (#1299), so one tested function owns the exclusion
   const toIso = (r) => ({ ...r, at: `${String(r.at).replace(' ', 'T').slice(0, 19)}Z` });
-  const undecided = findUndecidedIdentityHolds(
+  // OD-256: identity_holds keeps every claim until it is decided or closes, so no open hold ages out of this check.
+  const tracked = await q(
+    `SELECT incoming_slug AS slug, claim->>'companyName' AS "companyName", reason, state,
+            (SELECT string_agg(c->>'slug', ',') FROM jsonb_array_elements(candidates) c) AS candidates,
+            floor(extract(epoch FROM (now() AT TIME ZONE 'utc') - first_seen_at) / 86400)::int AS age
+       FROM identity_holds`
+  );
+  const open = tracked.filter((h) => h.state === 'OPEN').map((h) => ({ ...h, companyName: h.companyName || h.slug }));
+  const known = new Set(tracked.map((h) => h.slug));
+  // A hold the holds job has not copied yet (or cannot, if it is broken) is still listed, from the last 30 days.
+  const uncopied = findUndecidedIdentityHolds(
     heldRows.filter((r) => r.actionType === 'IDENTITY_HELD_FOR_REVIEW').map(toIso),
     heldRows.filter((r) => r.actionType === 'IDENTITY_HOLD_OVERRIDDEN').map(toIso),
-  );
+    new Date(), 30,
+  ).filter((h) => !known.has(h.slug));
+  const undecided = [...open, ...uncopied];
   for (const h of undecided) {
     notify('i_identity_held', 'P2', h.slug, 'Incoming IPO record held for review (OD-68)', `"${h.companyName}" [${h.slug}] vs ${h.candidates} - ${h.reason || 'a same-name live row has a differing known open date or price band'}; decide: fix the row, or create via /admin (override)`);
   }
-  record('i_identity_held', 'no incoming IPO record has been held for review (OD-68) in the last 2 days without a human decision',
+  record('i_identity_held', 'no held identity claim is open without a human decision (OD-68, OD-256)',
     undecided.length === 0 ? 'PASS' : 'FAIL',
     undecided.length
-      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}`).join('; ')
-      : `0 undecided holds (${heldRows.length} hold/override row(s) in 30 days)`);
+      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}${h.age == null ? '' : ` (${h.age}d)`}`).join('; ')
+      : `0 open holds (${heldRows.length} hold/override row(s) in 30 days)`);
+
+  // OD-252: a linked page that could not be read keeps its last verdict; a page that stays unreadable must be seen.
+  const unreadable = await q(
+    `SELECT i.slug, v.page_id AS "pageId" FROM identity_link_verdicts v JOIN ipos i ON i.id = v.ipo_id
+      WHERE i.hidden_at IS NULL AND v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
+  );
+  for (const u of unreadable) {
+    notify('i_page_link_unreadable', 'P3', u.slug, 'Linked Chittorgarh page could not be read', `${u.slug}: page ${u.pageId} could not be read or parsed; its last verdict stands (none = no value is written)`);
+  }
+  record('i_page_link_unreadable', 'every linked Chittorgarh page read in the last day could be parsed (OD-252)',
+    unreadable.length === 0 ? 'PASS' : 'FAIL',
+    unreadable.length ? unreadable.slice(0, MAX_OFFENDERS).map((u) => `${u.slug}#${u.pageId}`).join(', ') : '0 unreadable linked pages');
 }
 
 // Mirrors assert-migrations-applied.sh's exact decision (which is drizzle-kit migrate()'s own
@@ -4969,7 +5033,7 @@ async function main() {
   await runCheck(checkH, ['h_pm2_env_tz', 'h_pm2_log_size']);
   await runCheck(checkScraperWake, ['m_scraper_wake_crontab', 'm_scraper_wake_freshness', 'm_scraper_wake_skipped_run', 'm_provenance_marker_write_failed', 'm_price_job_zero_priced_streak', 'issuer_page_vs_document_mismatch']);
   await runCheck(checkI, ['i_wire_or_retire']);
-  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held']);
+  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held', 'i_page_link_unreadable']);
   await runCheck(checkSourceKeyConflicts, ['i_source_key_conflict']);
   await runCheck(checkSettledFieldRewrites, ['s_settled_field_rewritten']);
   await runCheck(checkClosedIpoDoneWithoutWalk, ['closed_ipo_done_without_walk']);
@@ -5021,6 +5085,7 @@ async function main() {
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
   await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkD_loneLegBelowTotal, ['d_lone_leg_below_total']);
+  await runCheck(checkD_sourceOrderExceptions, ['d_source_order_exceptions']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

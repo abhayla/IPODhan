@@ -578,6 +578,11 @@ export const FEATURE_FLAGS = {
    */
   ENABLE_FIELD_EXTRACTION_VALIDATION: process.env.ENABLE_FIELD_EXTRACTION_VALIDATION === 'true',
 
+  // The owner's source order (D26-D30, D63) is switched by two variables read at call time in
+  // packages/shared/src/write-path/rank-rules/source-order.ts, not copied here:
+  //   ENABLE_RANK_TABLE_ORDER = off (default, both slots) | report | on
+  //   ENABLE_RANK_ORDER_DOCUMENT_HOLD = false turns off the exchange-against-offer-document hold
+
   // ==================== ROLLOUT CONTROLS ====================
   // T-297 D9 / #193: this file is the SSOT for which flags gate live logic
   // in prod. `// LIVE-GATE` on a *_PERCENTAGE field and `// PROD-REQUIRED-TRUE`

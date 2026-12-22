@@ -21,6 +21,7 @@ import { logger } from '@/lib/logger';
 import type { IPODetailResponse } from '@/lib/db/types';
 import { readHeavyRateLimiter } from '@/lib/middleware/rate-limiter';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== HELPER FUNCTIONS ====================
 
@@ -169,9 +170,10 @@ export async function GET(
     // Extract IPO data without relations for the ipo field
     const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
+    const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const response: IPODetailResponse = {
       ipo: {
-        ...ipoData,
+        ...shownIpo,
         registrarRelation,
       },
       financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {

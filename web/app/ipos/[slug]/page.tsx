@@ -69,6 +69,7 @@ import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
+import { sebiRegistrarContact } from '@/lib/registrars/sebi-registrar-contacts';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
 import { cache } from 'react';
 import { db } from '@/lib/db/index';
@@ -491,6 +492,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasAnchor = Boolean(anchorInvestor);
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
+  const registrarName = ipo.registrar || ipo.registrarRelation?.name || null;
+  const registrarContact = sebiRegistrarContact(registrarName);
 
   const hasDocuments = (documents?.length ?? 0) > 0;
 
@@ -968,8 +971,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 16 and 17. Registrar and lead manager beside the company contact */}
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-              {(ipoDetails?.leadManagers || intermediaryRows.length > 0) && (
+              {(ipoDetails?.leadManagers || intermediaryRows.length > 0 || registrarContact) && (
                 <LeadManagerSection
+                  registrarContact={registrarContact}
+                  registrarName={registrarName}
                   leadManagers={ipoDetails?.leadManagers ?? null}
                   intermediaries={intermediaryRows}
                   brlmTrackRecords={brlmTrackRecordRows}
@@ -987,6 +992,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   complianceOfficerPhone: ipoDetails?.complianceOfficerPhone ?? null,
                   complianceOfficerEmail: ipoDetails?.complianceOfficerEmail ?? null,
                   cin: ipo.cin ?? null,
+                  website: ipo.companyWebsite ?? null,
                 }}
               />
             </div>

@@ -63,6 +63,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -262,6 +263,8 @@ const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
 };
 
 export interface FilingPersisterDeps {
+  /** Test seam for the source-order switch; production reads the rank table and the IPO row. */
+  rankOrderDeps?: RankOrderDeps;
   /** OD-166: the admin-queue listing for a kept value the admin should look at. */
   adminListing: AdminListingWriter;
   /**
@@ -2547,6 +2550,15 @@ export async function persistFilingExtraction(
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // The owner's source order (D63): this table is written without the merge step, so an exchange value that
+  // outranks the document is kept here. Nothing changes while the switch is off.
+  for (const col of await columnsTheOwnersOrderKeeps(
+    { ipoId, columns: Object.keys(details), incomingDocType: options.docType, priorOf: (c) => deps.fieldSources.findByField(ipoId, 'ipo_details', c) },
+    deps.rankOrderDeps
+  )) {
+    delete details[col];
+    skippedLowerPriority.push(`ipo_details.${col} (an exchange value outranks this document; kept it, D63)`);
+  }
 
   // Per-field protection: an admin who hand-corrected one ipo_details column
   // must not have it overwritten by the next filing run. The raw Drizzle

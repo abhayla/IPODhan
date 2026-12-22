@@ -35,6 +35,9 @@ export interface IssueSizeWitness {
   value?: unknown;
   outcome?: string | null;
   credited?: string | null;
+  /** OD-261: set on the pre-open shares-offered reading, so it can be compared at the cap price. */
+  floor?: number | null;
+  cap?: number | null;
 }
 
 export type SplitGuardVerdict = 'WRITE' | 'NO_ISSUE_SIZE' | 'ISSUE_SIZE_NOT_VERIFIED' | 'ISSUE_SIZE_CONFLICT' | 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
@@ -73,16 +76,50 @@ function independentSizes(i: SplitGuardInput): number[] {
   return out;
 }
 
+/** Does fresh + OFS sit in the accepted band of this issue size? False also for a missing or non-numeric leg. */
+export function splitInBand(fresh: string | null | undefined, ofs: string | null | undefined, issueSize: number): boolean {
+  const f = num(fresh), o = num(ofs);
+  return f !== null && o !== null && (f + o) / issueSize >= SPLIT_TO_SIZE_MIN && (f + o) / issueSize <= SPLIT_TO_SIZE_MAX;
+}
+
+/** OD-261: how close the reading valued at the cap must be to the split total. */
+export const CAP_MATCH_TOLERANCE = 0.005;
+
+/** The reading is shares x floor; at the cap it is value x cap / floor. True when that equals the split total. */
+function matchesAtCap(i: SplitGuardInput): boolean {
+  const f = num(i.fresh), o = num(i.ofs);
+  if (f === null || o === null || !(f + o > 0)) return false;
+  return (i.issueSizeWitnesses ?? []).some((w) => {
+    if (!w?.source || (w.source !== 'NSE' && w.source !== 'BSE') || !(Number(w.floor) > 0) || !(Number(w.cap) >= Number(w.floor))) return false;
+    const atCap = (Number(w.value) * Number(w.cap)) / Number(w.floor);
+    return Math.abs(atCap - (f + o)) <= CAP_MATCH_TOLERANCE * (f + o);
+  });
+}
+
 export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdict {
   const size = num(i.issueSize);
   if (size === null || !(size > 0)) return 'NO_ISSUE_SIZE';
   if (!i.issueSizeSource) return 'ISSUE_SIZE_NOT_VERIFIED';
-  const f = num(i.fresh), o = num(i.ofs);
-  const inBand = (base: number) => f !== null && o !== null && (f + o) / base >= SPLIT_TO_SIZE_MIN && (f + o) / base <= SPLIT_TO_SIZE_MAX;
+  const inBand = (base: number) => splitInBand(i.fresh, i.ofs, base);
   const ownerVerified = VERIFIED_ISSUE_SIZE_SOURCES.has(i.issueSizeSource);
   const readings = ownerVerified ? [size] : independentSizes(i);
   if (readings.length === 0) return 'ISSUE_SIZE_NOT_VERIFIED';
   if (i.openCriticalIssueSizeConflict) return 'ISSUE_SIZE_CONFLICT';
-  if (f === null || o === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
-  return readings.some(inBand) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+  if (num(i.fresh) === null || num(i.ofs) === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+  // OD-261: a reading (the exchange's shares offered x lower band, possibly net of anchor) can only be too small, so it
+  // never verifies alone: the split must also fit the issue size the page shows.
+  return (matchesAtCap(i) || readings.some(inBand)) && inBand(size) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+}
+
+/** The fill's own stored pair, to be blanked with its provenance (OD-237 repair; OD-261 live fill). */
+export interface OwnPairToBlank {
+  ipoId: string;
+  fresh: string;
+  ofs: string;
+  issueSize: string | null;
+  issueSizeSource: string | null;
+  verdict: Exclude<SplitGuardVerdict, 'WRITE'>;
+}
+export interface OwnPairBlanker {
+  blankOwnFreshOfsPair?(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
 }

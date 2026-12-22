@@ -41,7 +41,8 @@ describe('PUBLIC_PAGE_FIELDS', () => {
 
   it('answers per table and handles a row-table hold key', () => {
     expect(isPublicPageField('ipos', 'priceRangeMax')).toBe(true);
-    expect(isPublicPageField('ipos', 'companyWebsite')).toBe(false);
+    expect(isPublicPageField('ipos', 'companyWebsite')).toBe(true);
+    expect(isPublicPageField('ipos', 'createdAt')).toBe(false);
     expect(isPublicPageField('peer_companies:abc', 'peRatio')).toBe(true);
     expect(isPublicPageField('no_such_table', 'x')).toBe(false);
   });

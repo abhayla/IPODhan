@@ -116,6 +116,27 @@ export function isSebiNoRecordsPage(html: string): boolean {
     .some((el) => $(el).text().replace(/\s+/g, ' ').trim() === 'No record(s) available.');
 }
 
+/** A separator (any dash or '_', spaced or not) followed by the words SEBI starts a filing kind with. */
+const SEBI_KIND_SEPARATOR =
+  /\s*[-\u2013\u2014_]+\s*(?=(?:drhp|rhp|draft|red[\s-]+herring|(?:final\s+)?prospectus|addendum|corrigendum)\b)/i;
+
+/**
+ * "<Company> - <Kind>", as SEBI actually types it: "Oswal Cables Limited- RHP",
+ * "Encube Ethicals Limited– Prospectus", "..._Addendum to the DRHP". Cuts at the
+ * FIRST separator that starts a filing kind, so "Corrigendum-RHP" stays one kind
+ * and a hyphen in the company's own name stays. Any other title, an updated DRHP
+ * ("UDRHP-I") included, keeps the old last-' - ' split.
+ */
+function splitSebiTitle(prefix: string): { companyName: string; kind: string } {
+  const first = SEBI_KIND_SEPARATOR.exec(prefix);
+  const sep = first ? first.index : prefix.lastIndexOf(' - ');
+  if (sep <= 0) return { companyName: prefix, kind: '' };
+  return {
+    companyName: prefix.slice(0, sep).trim(),
+    kind: prefix.slice(sep + (first ? first[0].length : 3)).trim(),
+  };
+}
+
 export function parseSebiListing(html: string): SebiListingRow[] {
   if (!html || typeof html !== 'string') return [];
   const $ = cheerio.load(html);
@@ -138,11 +159,7 @@ export function parseSebiListing(html: string): SebiListingRow[] {
     const prefix = rawTitle.split(/<br\s*\/?>/i)[0].split('<a')[0].trim();
     if (prefix === '') return;
 
-    // "<Company> - <Kind>". Split on the LAST ' - ' so a company whose own name
-    // contains a hyphen-space (e.g. "T.C. Terrytex - Unit II") keeps it.
-    const sep = prefix.lastIndexOf(' - ');
-    const companyName = sep > 0 ? prefix.slice(0, sep).trim() : prefix;
-    const kind = sep > 0 ? prefix.slice(sep + 3).trim() : '';
+    const { companyName, kind } = splitSebiTitle(prefix);
 
     const dateCell = $(tr)
       .find('td')

@@ -46,6 +46,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     { name: 'Dynamic Admin', href: '/admin/dynamic/ipos/list', icon: '⚡' },
     { name: 'Overrides', href: '/admin/overrides', icon: '🔒' },
     { name: 'Rank rules', href: '/admin/rank-rules', icon: '📊' },
+    { name: 'Held claims', href: '/admin/identity-holds', icon: '⏳' },
     { name: 'Notifications', href: '/admin/notifications', icon: '🔔' },
     { name: 'Settings', href: '/admin/settings', icon: '⚙️' },
     { name: 'Audit Log', href: '/admin/audit', icon: '📜' },
@@ -68,12 +69,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                 </span>
               </Link>
 
-              <div className="hidden md:flex space-x-4">
+              {/* Scrolls inside its own box: the links are wider than a tablet. */}
+              <div className="hidden md:flex space-x-1 min-w-0 overflow-x-auto whitespace-nowrap">
                 {navigation.map((item) => (
                   <Link
                     key={item.name}
                     href={item.href}
-                    className={`flex items-center space-x-2 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                    className={`flex shrink-0 items-center space-x-2 px-3 py-2 min-h-11 rounded-md text-sm font-medium transition-colors ${
                       pathname === item.href
                         ? 'bg-gray-700 text-white'
                         : 'text-gray-300 hover:bg-gray-700 hover:text-white'
@@ -87,7 +89,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </div>
 
             {/* User Actions (desktop) */}
-            <div className="hidden md:flex items-center space-x-4">
+            <div className="hidden md:flex items-center space-x-4 shrink-0 whitespace-nowrap pl-4">
               {admin && (
                 <span className="text-gray-300 text-sm" data-testid="admin-signed-in-as">
                   {admin.adminName}

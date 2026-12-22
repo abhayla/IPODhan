@@ -1,3 +1,4 @@
+import { judgedLinks, testIsin } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
@@ -42,6 +43,7 @@ const FIXTURES: Record<string, Fx> = {
 const REPORT = [
   ...Object.entries(FIXTURES).map(([slug, f]) => ({
     Company: `<a href="https://www.chittorgarh.com/ipo/x-ipo/${f.pageId}/">${slug}</a>`,
+    '~isin': testIsin(slug),
     'Issue Price (Rs.)': f.list,
   })),
   ...Array.from({ length: 60 }, (_, i) => ({ Company: `<a href="https://www.chittorgarh.com/ipo/pad-${i}-ipo/${990000 + i}/">od184 filler ${i}</a>`, 'Issue Price (Rs.)': '10.00' })),
@@ -103,6 +105,7 @@ describe.skipIf(!DATABASE_URL)('repair-price-band-from-chittorgarh-detail (OD-18
       if (f.page) fs.copyFileSync(path.join(PAGES, `${f.page}.html`), path.join(pagesDir, `${f.pageId}.html`));
       ids.push(id);
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od184-');
     reportFile = path.join(tmp, 'report.json');
     fs.writeFileSync(reportFile, JSON.stringify(REPORT));
   });

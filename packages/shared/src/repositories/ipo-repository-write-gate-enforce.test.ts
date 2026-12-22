@@ -7,6 +7,16 @@ import { IPORepository } from './ipo-repository';
 import { WriteGateRefusedError, resetShadowCounters, getShadowCounters } from '../write-path/write-gate';
 import { ENFORCE_FLAG_BY_GROUP, DOOR_GROUPS } from '../write-path/door-enforcement';
 
+// No hold on the row: the patch reaches the UPDATE as the gate left it.
+vi.mock('../services/field-hold', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/field-hold')>()),
+  filterPatchUnderHold: vi.fn(async (_tx: unknown, _id: string, _table: string, patch: Record<string, unknown>) => ({
+    patch: { ...patch },
+    dropped: [],
+    hold: { protectedFields: new Set(), hidden: false },
+  })),
+}));
+
 function makeRepo() {
   const db = {
     select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'ipo-1' }]) }) }) }),
@@ -65,5 +75,24 @@ describe('ipo-repository.update enforcement per door (D50)', () => {
     const { repo } = makeRepo();
     await expect(repo.updateReportingHolds('ipo-1', { lotSize: 50 } as never)).rejects.toThrow('Failed to update IPO');
     expect(getShadowCounters()['ipo-repository.update|update()']).toMatchObject({ wouldRefuse: 1 });
+  });
+});
+
+describe('main-merge refusal is per field', () => {
+  beforeEach(() => resetShadowCounters());
+  afterEach(() => { for (const g of DOOR_GROUPS) delete process.env[ENFORCE_FLAG_BY_GROUP[g]]; });
+
+  it('writes the good fields of a merge write and reports the refused one as dropped', async () => {
+    enforceThrough('main-merge');
+    const { repo, db } = makeRepo();
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'ipo-1', slug: 'acme' }]) }) });
+    db.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({ update: vi.fn().mockReturnValue({ set }) }));
+    const claim = { source: 'NSE', provenance: { sourceUrl: 'https://www.nseindia.com/x', fetchedAt: new Date('2026-12-22T10:00:00Z') } };
+    const patch = { lotSize: 50, listingExchanges: [] };
+    const result = await repo.updateReportingHolds('ipo-1', patch as never, { door: 'ipo-repository.update:merge', claim: claim as never });
+    expect(set.mock.calls[0][0]).toEqual({ lotSize: 50, updatedAt: expect.any(Date) });
+    expect(result.dropped).toEqual(['listingExchanges']);
+    expect(result.gateDropped).toEqual(['listingExchanges']);
+    expect(patch).toEqual({ lotSize: 50, listingExchanges: [] });
   });
 });

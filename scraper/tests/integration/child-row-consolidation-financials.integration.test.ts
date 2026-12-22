@@ -181,12 +181,12 @@ describe.skipIf(!DATABASE_URL)(`consolidatedUpsertChildRows on financial_stateme
   it('the higher-ranked source wins the VALUE regardless of arrival order', async () => {
     const rowKey = financialStatementsRowKey(2024, 'RESTATED')!;
 
-    // Low-ranked source first...
+    // Low-ranked source first... (not CHITTORGARH: D52 refuses it for these fields)
     await orchestrator!.consolidatedUpsertChildRows(
       IPO_ID,
       'financial_statements',
       [{ rowKey, data: { revenue: '999.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
     // ...then the higher-ranked one: it must take the field.
     const drhpLast = await orchestrator!.consolidatedUpsertChildRows(
@@ -203,7 +203,7 @@ describe.skipIf(!DATABASE_URL)(`consolidatedUpsertChildRows on financial_stateme
       IPO_ID,
       'financial_statements',
       [{ rowKey, data: { revenue: '999.00' }, existingData: { revenue: '450.00' } }],
-      'CHITTORGARH'
+      'BSE'
     );
     expect(chitLast.rows[0].consolidatedData.revenue).toBe('450.00');
     expect((await financialProvenance(rowKey, 'revenue'))!.source).toBe('DRHP');

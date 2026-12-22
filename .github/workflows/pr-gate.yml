@@ -1513,6 +1513,7 @@ jobs:
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
           tests/integration/fresh-ofs-refresh.integration.test.ts
+          tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
@@ -1544,10 +1545,12 @@ jobs:
           tests/integration/repair-issue-size-od74.integration.test.ts
           tests/integration/repair-issue-size-report82.integration.test.ts
           tests/integration/link-chittorgarh-page-report82.integration.test.ts
+          tests/integration/identity-cycle.integration.test.ts
           tests/integration/fill-issue-type-fresh-ofs-report82-years.integration.test.ts
           tests/integration/repair-open-close-dates-report82.integration.test.ts
           tests/integration/issue-size-report82-pass.integration.test.ts
           tests/integration/price-band-pass.integration.test.ts
+          tests/integration/lead-manager-report82-fill.integration.test.ts
           tests/integration/price-band-exchange-recheck.integration.test.ts
           tests/integration/detail-registrar-fill.integration.test.ts
           tests/integration/date-sequence-heal.integration.test.ts

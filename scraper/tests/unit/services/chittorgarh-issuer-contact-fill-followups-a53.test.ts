@@ -22,6 +22,7 @@ function failingDeps(cands: IssuerContactCandidate[]) {
     wasTriedRecently: async (id) => tried.has(id),
     markTried: async (id, kind) => void tried.set(id, kind ?? 'read'),
     fetchHtml: vi.fn(async () => { throw new Error('HTTP 404'); }),
+    pageIsOwn: async () => true,
     fillIfNull: vi.fn() as never,
     trackFieldUpdate: vi.fn(async () => undefined),
     logger: { info: vi.fn(), warn: vi.fn() },
@@ -59,6 +60,7 @@ describe('W2: a hidden IPO never gets a details row', () => {
       fieldSources: { trackFieldUpdate: vi.fn() } as never,
       redis: { get: async () => null, set: async () => undefined },
       fetchHtml: async () => '',
+      pageIsOwn: async () => true,
       logger: { info: vi.fn(), warn: vi.fn() },
     });
     expect(await d.fillIfNull('ipo-h', { companyAddress: 'x' })).toEqual([]);

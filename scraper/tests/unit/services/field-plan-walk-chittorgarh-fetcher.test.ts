@@ -286,4 +286,15 @@ describe('CHITTORGARH fetcher — ipos.sector from the detail page', () => {
     const answer = await sectorFetcher(fetchDetailHtml)(IPO_ID, 'ipos', '', 'sector');
     expect(answer).toEqual({ outcome: 'CHECK_FAILED', reason: `Chittorgarh detail ${URL_} HTTP 503`, transient: true });
   });
+
+  it('a page the link judge refuses supplies nothing (OD-252)', async () => {
+    scrapeChittorgarhIPOsMock.mockResolvedValue({ ipos: [{ companyName: 'Paramount Syntex Ltd.', verifierUrl: URL_ }], errors: [] });
+    const judgePage = vi.fn().mockResolvedValue(false);
+    const fetcher = buildChittorgarhFetcher(
+      { ipoRepository: makeIpoRepository('Paramount Syntex Ltd.'), isChittorgarhCapable: () => true, fetchDetailHtml: vi.fn().mockResolvedValue(PARAMOUNT_HTML), judgePage },
+      new ChittorgarhFieldFetcherState()
+    );
+    expect(await fetcher(IPO_ID, 'ipos', '', 'sector')).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+    expect(judgePage).toHaveBeenCalledWith(IPO_ID, URL_, PARAMOUNT_HTML);
+  });
 });

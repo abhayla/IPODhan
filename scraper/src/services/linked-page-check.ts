@@ -3,7 +3,7 @@
 // looked at again. Pure and detection-only: a wrong link is named for a person, never silently rewritten.
 import { pageIdOfLink, windowAgreement, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
 
-export type LinkedPageVerdict = 'LINK_OK' | 'LINK_NAME_MISMATCH' | 'LINK_RENAMED' | 'LINK_PAGE_SHARED' | 'PAGE_NOT_IN_LIST' | 'NAME_UNCHECKABLE' | 'LINK_NAMESAKE_WINDOW';
+export type LinkedPageVerdict = 'LINK_OK' | 'LINK_NAME_MISMATCH' | 'LINK_RENAMED' | 'LINK_PAGE_SHARED' | 'PAGE_NOT_IN_LIST' | 'NAME_UNCHECKABLE' | 'LINK_NAMESAKE_WINDOW' | 'LINK_SCORE_FAIL' | 'LINK_NEVER_JUDGED' | 'NO_SECOND_SOURCE';
 
 export interface LinkedPageDecision {
   row: StoredRow;
@@ -44,6 +44,8 @@ export function planLinkedPageChecks(
     const id = pageIdOfLink(row.verifierUrl);
     if (!id || row.inScope === false) continue;
     const page = byId.get(id);
+    // Shared comes first: two rows on one page is wrong whether or not the list still holds it.
+    if ((holders.get(id) ?? 0) > 1) { out.push({ row, verdict: 'LINK_PAGE_SHARED', reason: `${holders.get(id)} rows hold page ${id}`, page }); continue; }
     // E1684: a same-name list page with another id means a relaunch or duplicate page; the stored link may be the old offering's.
     const a = fold(row.companyName);
     const namesakes = (except: string | null): string[] => (a ? (idsByFold.get(a) ?? []).filter((x) => x !== except) : []);
@@ -52,7 +54,6 @@ export function planLinkedPageChecks(
       if (other.length > 0) { out.push({ row, verdict: 'LINK_NAMESAKE_WINDOW', reason: `page ${id} is not in the list but page ${other.join(', ')} carries this name`, namesakePageIds: other }); continue; }
       out.push({ row, verdict: 'PAGE_NOT_IN_LIST', reason: `page ${id} is not in the list read` }); continue;
     }
-    if ((holders.get(id) ?? 0) > 1) { out.push({ row, verdict: 'LINK_PAGE_SHARED', reason: `${holders.get(id)} rows hold page ${id}`, page }); continue; }
     const b = fold(page.name);
     if (!a || !b) { out.push({ row, verdict: 'NAME_UNCHECKABLE', reason: `a name folds to nothing ("${row.companyName}" / "${page.name}")`, page }); continue; }
     if (a !== b) {

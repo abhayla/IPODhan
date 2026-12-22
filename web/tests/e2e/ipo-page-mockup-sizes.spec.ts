@@ -23,6 +23,9 @@ export const MOCKUP = {
 
 /** Card headings that exist on every IPO page that has the block; a block with no data is skipped. */
 const CARD_HEADINGS = [
+  'Valuation at the price band',
+  'Financial Performance',
+  'Financial statements from the offer document',
   'Issue reservation',
   'Objects of the Issue',
   'Company contact',
@@ -69,8 +72,8 @@ for (const [name, width, height] of [
             fontSize: hs.fontSize,
             fontWeight: hs.fontWeight,
             padTop: parseFloat(cs.paddingTop),
-            // shadcn cards pad their header, not the card box
-            padSide: h.getAttribute('data-slot') === 'card-title' ? null : parseFloat(cs.paddingLeft),
+            // shadcn cards (data-slot=card) pad their header and content, not the card box
+            padSide: h.getAttribute('data-slot') === 'card-title' || card.getAttribute('data-slot') === 'card' ? null : parseFloat(cs.paddingLeft),
             radius: cs.borderRadius,
           });
         }

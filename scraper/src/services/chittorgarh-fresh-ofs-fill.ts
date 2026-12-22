@@ -12,7 +12,7 @@
  */
 
 import { shouldRefreshOwnSplit, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
-import { decideSplitAgainstIssueSize } from './fresh-ofs-issue-size-guard.js';
+import { decideSplitAgainstIssueSize, splitInBand, type OwnPairToBlank } from './fresh-ofs-issue-size-guard.js';
 import { openDateIdentity } from './open-date-identity.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
@@ -30,6 +30,8 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   /** OD-180: replace the fill's own earlier pair (compare-and-swap, silent hold check). */
   refreshFreshOfsFromOwnReport(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string })
     : Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
+  /** OD-261: blank the fill's own pair (and its provenance) because it contradicts the stored issue size. */
+  blankOwnPair(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
   /** OD-75: a LISTED/other-status own-source difference is kept and recorded (INFO, upsert per field). */
   recordOwnSplitChange(ipoId: string, fieldName: 'freshIssue' | 'ofsIssue', stored: string, report: string): Promise<void>;
 }
@@ -53,6 +55,8 @@ export interface FreshOfsFillSummary {
   keptListedIds: string[];
   /** OD-180: refresh decided but not written, with the reason (held / pair_changed / status / provenance / no_pair). */
   refreshNotWritten: Array<{ id: string; reason: string }>;
+  /** OD-261: own pairs blanked because they contradict the stored issue size and could not be replaced. */
+  blankedContradictingIds: string[];
   blockedByAdmin: number;
   dateMismatch: number;
   /** Name match refused because an open date is blank on one side (B10). A page-id match is identity already. */
@@ -72,7 +76,7 @@ export interface FreshOfsFillSummary {
 export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
   const s: FreshOfsFillSummary = {
     reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
-    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
+    filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blankedContradictingIds: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
   const records = await deps.fetchReport();
@@ -178,6 +182,24 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
         stored: { fresh: c.storedFresh ?? null, ofs: c.storedOfs ?? null },
         report: { fresh: values.freshIssue, ofs: values.ofsIssue }, status: c.status, ownFill: c.ownFill === true,
       }) : 'KEEP';
+      // OD-261: an own pair outside the band of the page's issue size cannot stay (Anjali Labtech, 1,225 cr on a
+      // 1,100 cr issue). Replaced below when the new pair is verified, otherwise blanked, whatever the status.
+      const size = Number(c?.issueSize);
+      if (c?.ownFill === true && size > 0 && !splitInBand(c.storedFresh, c.storedOfs, size)
+        && !(verdict === 'REFRESH' && !withheldByIssueSize())) {
+        try {
+          const out = await deps.blankOwnPair({
+            ipoId, fresh: String(c.storedFresh), ofs: String(c.storedOfs), issueSize: c.issueSize ?? null,
+            issueSizeSource: c.issueSizeSource ?? null, verdict: 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND',
+          });
+          if (out === 'BLANKED') s.blankedContradictingIds.push(ipoId);
+          else { s.refreshNotWritten.push({ id: ipoId, reason: out === 'HELD' ? 'held' : 'pair_changed' }); s.alreadySet++; }
+        } catch (err) {
+          s.failed++;
+          deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: blanking a contradicting pair failed');
+        }
+        continue;
+      }
       if (verdict === 'KEEP' || !c) { s.alreadySet++; continue; }
       try {
         if (verdict === 'KEEP_LISTED') {
@@ -188,7 +210,8 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
           s.alreadySet++;
           continue;
         }
-        if (withheldByIssueSize()) continue;
+        // A contradicting pair reaches here only after the guard already passed above.
+        if (!(c.ownFill === true && size > 0 && !splitInBand(c.storedFresh, c.storedOfs, size)) && withheldByIssueSize()) continue;
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
         if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);
@@ -240,7 +263,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   }
   s.unsafeLinkWrites = s.writtenIds.filter((id) => unsafe.has(id));
   deps.logger.info({ ...s, writtenIds: s.writtenIds.length }, 'fresh/OFS fill complete');
-  deps.logger.info({ refreshedIds: s.refreshedIds, keptListedIds: s.keptListedIds, refreshNotWritten: s.refreshNotWritten }, 'fresh/OFS refresh (OD-180): ids this run');
+  deps.logger.info({ refreshedIds: s.refreshedIds, keptListedIds: s.keptListedIds, refreshNotWritten: s.refreshNotWritten, blankedContradictingIds: s.blankedContradictingIds }, 'fresh/OFS refresh (OD-180): ids this run');
   return s;
 }
 
@@ -272,6 +295,9 @@ export function makeFreshOfsJobDeps(
     async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next) {
       if (!writer.refreshFreshOfsFromOwnReport) throw new Error('ipoDetailsWriter.refreshFreshOfsFromOwnReport is not implemented - fresh/OFS refresh cannot write');
       return writer.refreshFreshOfsFromOwnReport(ipoId, expectedOld, next);
+    },
+    async blankOwnPair(pair) {
+      return base.blankOwnPair(pair);
     },
     async recordOwnSplitChange(ipoId, fieldName, stored, report) {
       await conflicts.upsertConflict({

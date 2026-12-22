@@ -46,7 +46,7 @@ import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
 import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
-import type { RepositoryDoorOption } from '../write-path/door-enforcement';
+import { fieldsToDrop, type RepositoryDoorOption } from '../write-path/door-enforcement';
 import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
@@ -1768,13 +1768,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * A sibling rather than a new `update()` return shape: `update()` has dozens of callers that read the
    * returned IPO, and only the writers that record provenance or count repairs need the dropped list.
    * Such a caller MUST NOT write a `field_sources` row (or count a repair) for a dropped field — the
-   * ADMIN row stays the field's source.
+   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate refused
+   * (D50); the rest is an admin hold or an identifier another row holds.
    */
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
     options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean } & RepositoryDoorOption & { claim?: WriteClaim }
-  ): Promise<{ ipo: IPO; dropped: string[] }> {
+  ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
 
@@ -1796,7 +1797,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
     doorOption?: RepositoryDoorOption & { claim?: WriteClaim }
-  ): Promise<{ ipo: IPO; dropped: string[] }> {
+  ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
     // that door (`skipWinnerCompare`), so no read and no second count happen here. The read is log-only; a
@@ -1819,7 +1820,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
     // D50: a door in `enforce` refuses here, before the transaction, so the stored row is untouched.
     const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerSource: doorOption?.claim?.winnerSource, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
-    if (gate.refused) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
+    // D50: on the main merge door a refusal leaves out the bad fields and writes the rest.
+    const gateDropped = gate.refused && doorOption?.door === 'ipo-repository.update:merge' ? fieldsToDrop(data as Record<string, unknown>, gate.issues) : null;
+    if (gate.refused && !gateDropped) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
+    if (gateDropped) data = Object.fromEntries(Object.entries(data).filter(([k]) => !gateDropped.includes(k))) as Partial<IPOInsert>;
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
@@ -1829,7 +1833,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const { updatedAt: _ignored, ...incoming } = data as Record<string, unknown>;
         const filtered = await filterPatchUnderHold(tx, id, 'ipos', incoming, { honourScraperLock: true });
         if (!filtered.hold) throw new EntityNotFoundError('IPO', id);
-        dropped = filtered.dropped;
+        dropped = [...filtered.dropped, ...(gateDropped ?? [])];
         // #1233 round 2: the type slice as it stood under this write's row lock, for `inTx`.
         const [typeBefore] = inTx
           ? await tx
@@ -1923,7 +1927,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
-    return { ipo, dropped };
+    return { ipo, dropped, gateDropped: gateDropped ?? [] };
   }
 
   /**

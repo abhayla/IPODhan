@@ -36,7 +36,7 @@ import {
   checkFreshnessPerType,
   checkStatusClosedBeforeCloseDate,
   checkClosedWithoutListingDate,
-  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
+  checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   checkPm2EnvHasTz,
   checkPm2LogSize,
   pm2ProcessInTzScope,
@@ -3139,4 +3139,20 @@ test('j_dead_source_retire_by: a PARTIAL cycle that did work is alive; FAILURE o
   assert.equal(isSourceDead(run('PARTIAL', null)), true);
   assert.equal(isSourceDead([...run('FAILURE', 0, 6), ...run('SUCCESS', 2, 1)]), false);
   assert.equal(isSourceDead(run('FAILURE', 0, 6)), false);
+});
+
+test('d_listed_but_not_on_exchange counts the exchange-list witness (OD-259, warning W4 of PR 2030) once the listing day has passed', () => {
+  const held = [
+    { source: 'NSE', value: null, outcome: 'NOT_LISTED', at: '2026-12-23T01:00:00Z' },
+    { source: 'BSE', value: null, outcome: 'LISTED_ON_EXCHANGE', at: '2026-12-23T01:00:00Z' },
+  ];
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23'), true);
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-23', '2026-12-23'), false);
+  assert.equal(exchangeWitnessHoldsListing([{ source: 'BSE', value: '2026-12-16T00:00:00Z' }], '2026-12-16', '2026-12-23'), true);
+  assert.equal(exchangeWitnessHoldsListing([{ source: 'CHITTORGARH', value: '2026-12-16' }, held[0]], '2026-12-16', '2026-12-23'), false);
+  assert.equal(exchangeWitnessHoldsListing(null, '2026-12-16', '2026-12-23'), false);
+  // Same date guards as the page (shared listingDayPassed): a listing date before the open or close date proves nothing.
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-10' }), true);
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-08', closeDate: '2026-12-17' }), false);
+  assert.equal(exchangeWitnessHoldsListing(held, '2026-12-16', '2026-12-23', { openDate: '2026-12-18' }), false);
 });

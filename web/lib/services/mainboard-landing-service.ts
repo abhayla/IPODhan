@@ -13,6 +13,7 @@ import { db } from '@/lib/db';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { keepForHubYear } from '@/lib/services/ipo-live-status';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== TYPES ====================
 
@@ -287,7 +288,7 @@ export async function getMainboardDetailedList(
         sortOrder: 'desc'
       });
 
-      let filteredData = response.data;
+      let filteredData = markListingNotConfirmed(response.data, await loadListingNotConfirmedIds(db));
 
       // Filter by year (based on openDate)
       if (filters?.year) {
