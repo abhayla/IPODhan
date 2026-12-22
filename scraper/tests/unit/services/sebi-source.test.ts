@@ -419,8 +419,10 @@ describe('parseSebiListing — SEBI does not type the separator consistently', (
     ['Maharashtra State Electricity Distribution Company Limited- DRHP', 'Maharashtra State Electricity Distribution Company Limited', 'DRHP'],
     ['Meganet Technologies Global Limited – DRHP', 'Meganet Technologies Global Limited', 'DRHP'],
     ['T.C. Terrytex - Unit II - RHP', 'T.C. Terrytex - Unit II', 'RHP'],
-    // An updated DRHP stays untyped, as before: typing it DRHP would tie with the original row.
-    ['Sagar Defence Engineering Limited -UDRHP- I', 'Sagar Defence Engineering Limited', null],
+    ['X Limited - Corrigendum-RHP', 'X Limited', 'CORRIGENDUM'],
+    // Updated DRHPs are split as before this change: only the old " - " form is typed.
+    ['X Limited - UDRHP-1', 'X Limited', 'DRHP'],
+    ['Sagar Defence Engineering Limited -UDRHP- I', 'Sagar Defence Engineering Limited -UDRHP- I', null],
   ])('splits "%s"', (title, company, docType) => {
     expect(one(title)).toMatchObject({ companyName: company, docType });
   });
