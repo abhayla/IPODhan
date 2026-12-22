@@ -81,8 +81,8 @@ export function evaluate({ files, body, runTests }) {
   const report = { stayedGreen, files: base.map((t) => ({ path: t.path, withoutChange: t.result })) };
   if (!red.length) return { ...report, ok: false, reason: `the changed tests pass without the change, so they do not test it: ${named(base)}` };
 
-  const newGreen = base.filter((t) => t.status === 'A' && t.result === 'pass');
-  if (newGreen.length) return { ...report, ok: false, reason: `new test files pass without the change: ${named(newGreen)}` };
+  const newNotRed = base.filter((t) => t.status === 'A' && t.result !== 'fail');
+  if (newNotRed.length) return { ...report, ok: false, reason: `new test files do not fail without the change: ${named(newNotRed)}` };
 
   // A test of a new module is red without it (missing module) whatever it asserts. That proves the new
   // file only, so a PR that also edits existing code needs a test that is red with the new files kept.

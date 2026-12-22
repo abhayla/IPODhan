@@ -106,7 +106,7 @@ test('per file: every file that stayed green is reported, and a new one fails th
   assert.deepEqual(edited.stayedGreen, [t2]);
   const added = evaluate({ files: [M('scraper/src/a.ts'), M(t1), A(t2)], body: '', runTests: byPhase(base) });
   assert.equal(added.ok, false);
-  assert.match(added.reason, /new test files pass without the change: scraper\/tests\/unit\/two/);
+  assert.match(added.reason, /new test files do not fail without the change: scraper\/tests\/unit\/two/);
 });
 
 test('missing module: proof for a PR of new files only, not for edits to existing code', () => {
@@ -141,4 +141,12 @@ test('the CI job takes its base from the merge commit and has a time limit', () 
   assert.match(job, /timeout-minutes: \d+/);
   assert.match(job, /check-tests-fail-on-base\.mjs --merge-commit/);
   assert.doesNotMatch(job, /base\.sha/);
+});
+
+test('a new test file that only times out or errors without the change fails the gate', () => {
+  for (const status of ['timeout', 'error']) {
+    const r = evaluate({ files: [M('scraper/src/a.ts'), M(t1), A(t2)], body: '', runTests: byPhase({ base: { [t1]: 'fail', [t2]: status } }) });
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /new test files do not fail without the change: scraper\/tests\/unit\/two/);
+  }
 });
