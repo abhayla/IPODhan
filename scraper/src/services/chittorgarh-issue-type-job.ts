@@ -14,6 +14,8 @@
  * contracts behind one error path.
  */
 
+import type { OwnPairToBlank, OwnPairBlanker } from './fresh-ofs-issue-size-guard.js';
+import { issueSizeReadingsSql } from './issue-size-exchange-reading.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -42,6 +44,8 @@ export interface IssueTypeJobDeps {
     issueSize?: string | null; issueSizeSource?: string | null; issueSizeWitnesses?: unknown; openCriticalIssueSizeConflict?: boolean }>>;
   /** E1675 (OD-204): the stored-link check over ALL stored rows and the report just read. REQUIRED: the fills fail closed without it. */
   loadUnsafeLinks(records: ReadonlyArray<Record<string, unknown>>): Promise<UnsafeLinkVerdicts>;
+  /** OD-261: blank the fresh/OFS fill's own pair (fresh/OFS fill only). */
+  blankOwnPair(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
   /** ADMIN protection: false when the IPO is locked or the field is protected. */
   isWriteAllowed(ipoId: string, issueType: string): Promise<boolean>;
   ensureDetailsRow(ipoId: string, source: string): Promise<boolean>;
@@ -200,7 +204,7 @@ export async function runIssueTypeFillJob(deps: IssueTypeJobDeps): Promise<Issue
 /** Live wiring. Kept apart from the job so the job stays testable. */
 export function makeIssueTypeJobDeps(
   db: { execute: (q: unknown) => Promise<{ rows: Array<Record<string, unknown>> }> },
-  writer: {
+  writer: OwnPairBlanker & {
     insertIfMissing?(ipoId: string, values: Record<string, unknown>): Promise<boolean>;
     fillIssueTypeIfNull?(ipoId: string, issueType: string): Promise<boolean>;
   },
@@ -229,6 +233,10 @@ export function makeIssueTypeJobDeps(
       const res = await protectionFilter(ipoId, 'ipo_details', { issueType }, 'CHITTORGARH');
       return Object.keys(res?.filtered ?? {}).length > 0;
     },
+    async blankOwnPair(pair: OwnPairToBlank) {
+      if (!writer.blankOwnFreshOfsPair) throw new Error('ipoDetailsWriter.blankOwnFreshOfsPair is not implemented - fresh/OFS fill cannot blank');
+      return writer.blankOwnFreshOfsPair(pair);
+    },
     async loadCandidates() {
       // Only IPOs whose issue_type is not already set have anything to gain, but
       // the index must hold ALL of them: a name that folds onto an
@@ -248,8 +256,7 @@ export function makeIssueTypeJobDeps(
                    i.issue_size::text as "issueSize",
                    (select f.source::text from ${schema.fieldSources} f
                      where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeSource",
-                   (select f.witnesses from ${schema.fieldSources} f
-                     where f.ipo_id = i.id and f.table_name = 'ipos' and f.field_name = 'issueSize' and f.row_key = '' limit 1) as "issueSizeWitnesses",
+                   ${issueSizeReadingsSql()} as "issueSizeWitnesses",
                    exists (select 1 from ${schema.dataConflicts} c
                      where c.ipo_id = i.id and c.table_name = 'ipos' and c.field_name = 'issueSize'
                        and c.severity = 'CRITICAL' and c.resolved_at is null) as "openCriticalIssueSizeConflict"

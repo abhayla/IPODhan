@@ -68,6 +68,7 @@ function makeDeps(over: Partial<FreshOfsJobDeps> = {}) {
     loadUnsafeLinks: async () => ({ slugs: new Set<string>(), counts: { LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0 }, sizeMismatch: false }),
     ensureDetailsRow: async () => false,
     isWriteAllowed: async () => true,
+    blankOwnPair: async () => 'BLANKED',
     fillFreshOfsIfNull: fill,
     refreshFreshOfsFromOwnReport: refresh,
     recordOwnSplitChange: record,

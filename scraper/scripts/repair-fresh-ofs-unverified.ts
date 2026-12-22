@@ -23,7 +23,8 @@ import { db } from '@ipodhan/shared';
 import { getRedisClient } from '@ipodhan/shared/cache/redis-client';
 import { sql } from 'drizzle-orm';
 import { decideSplitAgainstIssueSize, type SplitGuardVerdict } from '../src/services/fresh-ofs-issue-size-guard.js';
-import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
+import { blankUnverifiedPair } from '../src/services/filing-persist-deps.js';
+import { issueSizeReadingsSql } from '../src/services/issue-size-exchange-reading.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb } from './lib/repair-tool.js';
@@ -39,6 +40,8 @@ export interface UnverifiedSplit {
   verdict: Exclude<SplitGuardVerdict, 'WRITE'>;
 }
 
+export { blankUnverifiedPair };
+
 type Db = { execute(q: ReturnType<typeof sql>): Promise<{ rows: unknown[] }> };
 
 /** Every own pair (both legs CHITTORGARH + CHITTORGARH_REPORT_82) the guard would refuse today. */
@@ -48,8 +51,7 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
            i.issue_size::text AS "issueSize", ${scraperWriteBlockSqlColumns()},
            (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
               AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeSource",
-           (SELECT f.witnesses FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
-              AND f.field_name = 'issueSize' AND f.row_key = '' LIMIT 1) AS "issueSizeWitnesses",
+           ${issueSizeReadingsSql()} AS "issueSizeWitnesses",
            EXISTS (SELECT 1 FROM data_conflicts c WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.field_name = 'issueSize'
               AND c.severity = 'CRITICAL' AND c.resolved_at IS NULL) AS "openCritical"
       FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
@@ -76,48 +78,6 @@ export async function findUnverifiedOwnSplits(conn: Db): Promise<{ checked: numb
     });
   }
   return { checked: rows.length, refused };
-}
-
-type TxDb = { transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> };
-
-/**
- * Blanks ONE own pair atomically, under the same field-hold lock the sibling repair-lone-leg uses: re-reads the facts
- * under the lock, refuses a held, hidden, locked or ADMIN-owned pair, blanks both legs only if they still equal the
- * planned values, retires exactly the two own provenance rows (kept in field_sources_retired with the cause) and reopens
- * their plan rows so the next source is asked.
- */
-export async function blankUnverifiedPair(
-  database: TxDb, r: UnverifiedSplit
-): Promise<'BLANKED' | 'HELD' | 'CHANGED'> {
-  const cause = `OD-237: stored fresh/OFS pair was written by the Chittorgarh report-82 fill and the stored issue size (${r.issueSize ?? 'null'}, ${r.issueSizeSource ?? 'no provenance'}) cannot verify it (${r.verdict}); blanked, the next source is asked.`;
-  return database.transaction(async (tx) => {
-    const ipoHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], 'ipos')).get(r.ipoId);
-    const detailHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], protectionTableName('ipo_details', ''))).get(r.ipoId);
-    if (!ipoHold || !detailHold) return 'HELD';
-    if (ipoHold.hidden || ipoHold.writeBlocked || detailHold.hidden || detailHold.protectedFields.has('freshIssue') || detailHold.protectedFields.has('ofsIssue')) return 'HELD';
-    const admin = await tx.execute(sql`
-      SELECT 1 FROM field_sources WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
-         AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'ADMIN'`);
-    if ((admin.rows as unknown[]).length > 0) return 'HELD';
-    const upd = await tx.execute(sql`
-      UPDATE ipo_details SET fresh_issue = NULL, ofs_issue = NULL, updated_at = now()
-       WHERE ipo_id = ${r.ipoId}::uuid AND fresh_issue::text = ${r.fresh} AND ofs_issue::text = ${r.ofs}
-       RETURNING ipo_id`);
-    if ((upd.rows as unknown[]).length === 0) return 'CHANGED';
-    await tx.execute(sql`
-      WITH gone AS (
-        DELETE FROM field_sources
-         WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
-           AND field_name IN ('freshIssue', 'ofsIssue') AND source = 'CHITTORGARH'
-        RETURNING *)
-      INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
-      SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
-    await tx.execute(sql`
-      UPDATE ipo_field_plan SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
-       WHERE ipo_id = ${r.ipoId}::uuid AND table_name = 'ipo_details' AND row_key = ''
-         AND field_name IN ('fresh_issue', 'ofs_issue') AND state <> 'PENDING'`);
-    return 'BLANKED';
-  });
 }
 
 /** READ ONLY: a Chittorgarh-owned issue size with an unresolved CRITICAL conflict (reader-visible class, own row). */

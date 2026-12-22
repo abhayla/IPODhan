@@ -73,16 +73,34 @@ function independentSizes(i: SplitGuardInput): number[] {
   return out;
 }
 
+/** Does fresh + OFS sit in the accepted band of this issue size? False also for a missing or non-numeric leg. */
+export function splitInBand(fresh: string | null | undefined, ofs: string | null | undefined, issueSize: number): boolean {
+  const f = num(fresh), o = num(ofs);
+  return f !== null && o !== null && (f + o) / issueSize >= SPLIT_TO_SIZE_MIN && (f + o) / issueSize <= SPLIT_TO_SIZE_MAX;
+}
+
 export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdict {
   const size = num(i.issueSize);
   if (size === null || !(size > 0)) return 'NO_ISSUE_SIZE';
   if (!i.issueSizeSource) return 'ISSUE_SIZE_NOT_VERIFIED';
-  const f = num(i.fresh), o = num(i.ofs);
-  const inBand = (base: number) => f !== null && o !== null && (f + o) / base >= SPLIT_TO_SIZE_MIN && (f + o) / base <= SPLIT_TO_SIZE_MAX;
+  const inBand = (base: number) => splitInBand(i.fresh, i.ofs, base);
   const ownerVerified = VERIFIED_ISSUE_SIZE_SOURCES.has(i.issueSizeSource);
   const readings = ownerVerified ? [size] : independentSizes(i);
   if (readings.length === 0) return 'ISSUE_SIZE_NOT_VERIFIED';
   if (i.openCriticalIssueSizeConflict) return 'ISSUE_SIZE_CONFLICT';
-  if (f === null || o === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+  if (num(i.fresh) === null || num(i.ofs) === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
   return readings.some(inBand) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
+}
+
+/** The fill's own stored pair, to be blanked with its provenance (OD-237 repair; OD-261 live fill). */
+export interface OwnPairToBlank {
+  ipoId: string;
+  fresh: string;
+  ofs: string;
+  issueSize: string | null;
+  issueSizeSource: string | null;
+  verdict: Exclude<SplitGuardVerdict, 'WRITE'>;
+}
+export interface OwnPairBlanker {
+  blankOwnFreshOfsPair?(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
 }
