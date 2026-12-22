@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
@@ -2711,6 +2712,26 @@ export async function persistFilingExtraction(
   const dscr = byFy(extraction, 'dscr_by_fy');
   const rent = byFy(extraction, 'rent_by_fy');
 
+  // E-doc-eps-share-count: a figure that is impossible or contradicts its neighbours is neither
+  // written nor compared, and a stored one is blanked by this write (the admin's stored value is not).
+  const sanity = { priceCap: numOrNullNum((existing as unknown as Record<string, unknown>).priceRangeMax) };
+  const incomingByColumn: Record<string, Record<string, number>> = {
+    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted,
+  };
+  const incomingYears = new Set(Object.values(incomingByColumn).flatMap((m) => Object.keys(m)));
+  const incomingCheck = sanitizeStatementRows(
+    [...incomingYears].map((fy) => ({
+      fiscalYear: Number(fy),
+      unit: unitEnum,
+      ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
+    })),
+    sanity
+  );
+  for (const d of incomingCheck.dropped) {
+    delete incomingByColumn[d.field][String(d.fiscalYear)];
+    skippedFailedCheck.push(`financial_statements FY${d.fiscalYear}.${d.field} (${d.reason})`);
+  }
+
   // ------------------------------------------------------ MOD-6 (W-45, single doc)
   // The paired invocation runs the cross-document check before either document
   // is persisted. A SINGLE-document run had no such gate, so persisting the RHP
@@ -2718,7 +2739,10 @@ export async function persistFilingExtraction(
   // from a DIFFERENT filing already exist, this extraction is checked against
   // them — converted into a common unit first — and every disagreeing metric is
   // withheld, exactly as in paired mode.
-  const priorRowsForAgreement = await deps.financialStatements.listByIpo(ipoId);
+  const priorRowsForAgreement = sanitizeStatementRows(
+    await deps.financialStatements.listByIpo(ipoId),
+    sanity
+  ).rows;
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2833,7 +2857,8 @@ export async function persistFilingExtraction(
     // different computation from the real one: with no priors the dry run saw
     // no unit mismatch and no carried-forward columns, so it could report rows
     // the apply would refuse. A dry run must exercise the same decisions.
-    const existingStatements = await deps.financialStatements.listByIpo(ipoId);
+    const storedStatements = await deps.financialStatements.listByIpo(ipoId);
+    const existingStatements = sanitizeStatementRows(storedStatements, sanity).rows;
 
     // financial_statements is admin-editable like the other tables, and until
     // now it was the ONE table this module wrote with no protection gate at all
@@ -2892,6 +2917,8 @@ export async function persistFilingExtraction(
         continue;
       }
       const rowUnit: StatementUnit = priorUnit ?? unitEnum;
+      // An admin-protected column keeps exactly what is stored.
+      const storedPrior = storedStatements.find((r) => r.fiscalYear === fiscalYear && r.basis === basis);
       // MINOR-2: protection only applies when there is a STORED value to
       // protect — `prior` is this exact (fiscal_year, basis) row. With no
       // prior row, "protected" has nothing to preserve, so the filing's
@@ -2911,7 +2938,7 @@ export async function persistFilingExtraction(
       ): string | null => {
         if (m[fy] !== undefined) printed[col] = m[fy].toString();
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
-          return kept;
+          return ((storedPrior as unknown as Record<string, unknown>)[col] as string | null) ?? null;
         }
         if (m[fy] === undefined) return kept;
         carried[col] = m[fy].toString();
@@ -2923,7 +2950,7 @@ export async function persistFilingExtraction(
             rowUnit === unitEnum ? m[fy].toString() : round2(convertUnit(m[fy], unitEnum, rowUnit)).toString();
         }
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
-          return (prior[col] as string | null) ?? null;
+          return (storedPrior![col] as string | null) ?? null;
         }
         if (m[fy] !== undefined) {
           const raw = m[fy];
@@ -3928,7 +3955,7 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
     const ronw = byFy(extraction, 'ronw_by_fy');
-    if (ronw[lk] !== undefined) {
+    if (ronw[lk] !== undefined && sanitizeFinancialRatios({ ronw: ronw[lk] }, sanity)!.ronw !== null) {
       fd.ronw = round2(ronw[lk]).toString();
       fdFields += 1;
     }

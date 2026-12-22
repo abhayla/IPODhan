@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -318,7 +319,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     },
   };
 
-  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData, anchorInvestor, documents } = data;
+  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
+  // An impossible stored EPS or return is never printed (shared check with the writer).
+  const financialData = sanitizeFinancialRatios(storedFinancialData, { priceCap: ipo.priceRangeMax });
 
   // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
@@ -885,6 +888,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   companyName={ipo.companyName}
                   status={ipo.status}
                   statements={financialStatementRows}
+                  priceCap={ipo.priceRangeMax}
                 />
                 </section>
               )}
