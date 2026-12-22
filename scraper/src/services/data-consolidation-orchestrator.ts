@@ -24,7 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
-import { isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
@@ -70,6 +70,8 @@ export interface ConsolidatedUpsertResult {
   refusedDateFields?: string[];
   /** #721: lot fields this write carried that the spec §1.2 row 4 lot rule refused (never written, no provenance). */
   refusedLotFields?: string[];
+  /** D50: fields the write gate refused on the enforced main merge door: not consolidated, not written. */
+  refusedGateFields?: string[];
   /** #1376 (OD-62/OD-99): CIN / ISIN / symbol this write carried that another row of the same offering holds (never written). */
   refusedIdentifierFields?: string[];
 }
@@ -379,6 +381,19 @@ export class DataConsolidationOrchestrator {
         }
       }
 
+      // D50: with the main merge door in enforce, a refused web claim never reaches consolidation, so it
+      // gets no write and no provenance; the stored value stays and another source can supply it.
+      let refusedGateFields: string[] = [];
+      if (existingIPO && !isDocumentClaim(source) && doorMode('ipo-repository.update:merge') === 'enforce') {
+        const verdict = evaluateWrite({ door: 'ipo-repository.update:merge', source, fields: incomingData as Record<string, unknown> });
+        const bad = verdict.wouldRefuse ? fieldsToDrop(incomingData as Record<string, unknown>, verdict.issues) : null;
+        if (bad) {
+          for (const key of bad) delete (incomingData as Record<string, unknown>)[key];
+          refusedGateFields = bad;
+          logger.warn({ slug, source, ipoId: existingIPO.id, issues: verdict.issues }, '[write-gate enforce] field refused, stored value kept');
+        }
+      }
+
       // Consolidate IPO main table data
       const consolidationResult =
         await this.consolidationService.consolidateIPOData({
@@ -615,6 +630,7 @@ export class DataConsolidationOrchestrator {
         skipped: false,
         ...(refusedDateFields.length > 0 ? { refusedDateFields } : {}),
         ...(lotRefusals.length > 0 ? { refusedLotFields: lotRefusals.map((r) => r.field) } : {}),
+        ...(refusedGateFields.length > 0 ? { refusedGateFields } : {}),
         ...(identifierRefusals.length > 0 ? { refusedIdentifierFields: identifierRefusals.map((r) => r.field) } : {}),
       };
 

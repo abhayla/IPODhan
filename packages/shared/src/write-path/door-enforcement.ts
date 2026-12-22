@@ -62,6 +62,24 @@ export function isDocumentClaim(source: string | null | undefined): boolean {
   return source === 'DRHP';
 }
 
+const BOOKKEEPING: ReadonlySet<string> = new Set(['id', 'createdAt', 'updatedAt']);
+
+/**
+ * A main-merge refusal costs the bad field, not the record: the fields to leave out of the write, so
+ * the stored value stays and another source can supply it. Null = refuse the whole write (an issue that
+ * names no field, a bad `required` field, or nothing left to write).
+ */
+export function fieldsToDrop(
+  fields: Record<string, unknown>,
+  issues: readonly { field?: string }[],
+  required: readonly string[] = []
+): string[] | null {
+  if (issues.some((i) => !i.field || required.includes(i.field))) return null;
+  const bad = new Set(issues.map((i) => i.field as string));
+  const left = Object.keys(fields).filter((k) => fields[k] !== undefined && !BOOKKEEPING.has(k) && !bad.has(k));
+  return left.length > 0 ? [...bad] : null;
+}
+
 export function doorGroupFor(door: string): DoorGroup | null {
   return DOOR_GROUP_BY_DOOR[door] ?? null;
 }

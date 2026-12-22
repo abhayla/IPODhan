@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  DOOR_GROUPS, DOOR_GROUP_BY_DOOR, ENFORCE_FLAG_BY_GROUP, UNGROUPED_DOORS, doorGroupFor, doorMode, enforcedGroups, isDocumentClaim, skippedEnforceFlags,
+  DOOR_GROUPS, DOOR_GROUP_BY_DOOR, ENFORCE_FLAG_BY_GROUP, UNGROUPED_DOORS, doorGroupFor, doorMode, enforcedGroups, fieldsToDrop, isDocumentClaim, skippedEnforceFlags,
 } from './door-enforcement';
 
 const flag = (g: (typeof DOOR_GROUPS)[number]) => ENFORCE_FLAG_BY_GROUP[g];
@@ -114,5 +114,20 @@ describe('door ratchet', () => {
     expect(unreadable).toEqual([]);
     expect([...found].filter((d) => !known.has(d))).toEqual([]);
     expect([...known].filter((d) => !found.has(d))).toEqual([]);
+  });
+});
+
+describe('fieldsToDrop: a refusal costs the bad field, not the record', () => {
+  const fields = { companyName: 'Acme', listingExchanges: [], lotSize: 10, updatedAt: new Date() };
+  const bad = (field?: string) => [{ field }];
+
+  it('names the refused fields when something else is still writable', () => {
+    expect(fieldsToDrop(fields, bad('listingExchanges'))).toEqual(['listingExchanges']);
+  });
+
+  it('refuses the whole write when an issue names no field, a required field is bad, or nothing would be left', () => {
+    expect(fieldsToDrop(fields, bad(undefined))).toBeNull();
+    expect(fieldsToDrop(fields, bad('companyName'), ['companyName'])).toBeNull();
+    expect(fieldsToDrop({ lotSize: 10, updatedAt: new Date(), isin: undefined }, bad('lotSize'))).toBeNull();
   });
 });

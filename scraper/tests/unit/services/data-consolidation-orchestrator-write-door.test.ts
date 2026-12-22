@@ -2,7 +2,7 @@
  * D50: the orchestrator names the door its write belongs to (web claim = main merge, document claim = documents),
  * and counts a new-IPO create at a count-only door. Real consolidatedUpsertIPO, mocked repository.
  */
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 vi.mock('../../../src/services/step-ledger-recorders.js', () => ({
   recordDiscoverySteps: vi.fn().mockResolvedValue(undefined),
@@ -19,7 +19,7 @@ vi.mock('../../../src/config/feature-flags.js', () => ({
   validateFeatureFlags: vi.fn(),
 }));
 
-import { getShadowCounters, resetShadowCounters } from '@ipodhan/shared/write-path';
+import { ENFORCE_FLAG_BY_GROUP, getShadowCounters, resetShadowCounters, withFetchProvenance } from '@ipodhan/shared/write-path';
 import { DataConsolidationOrchestrator } from '../../../src/services/data-consolidation-orchestrator.js';
 
 function build(scraped: Record<string, unknown>, existing: unknown = null) {
@@ -61,5 +61,27 @@ describe('orchestrator write door by claim (D50)', () => {
     const { orchestrator } = build(row);
     await orchestrator.consolidatedUpsertIPO(row, 'NSE', 100, null);
     expect(getShadowCounters()['ipo-repository.create|NSE']).toMatchObject({ writes: 1 });
+  });
+});
+
+describe('main-merge enforce costs only the refused field', () => {
+  const claim = { sourceUrl: 'https://www.nseindia.com/x', fetchedAt: new Date('2026-12-22T10:00:00Z') };
+  afterEach(() => { delete process.env[ENFORCE_FLAG_BY_GROUP['main-merge']]; });
+
+  it('keeps the refused field out of consolidation (no write, no provenance) and reports it', async () => {
+    process.env[ENFORCE_FLAG_BY_GROUP['main-merge']] = 'enforce';
+    const { orchestrator, ipoRepository } = build(row);
+    const incoming = { ...row, leadManagers: [] as string[] };
+    const result = await withFetchProvenance(claim, () => orchestrator.consolidatedUpsertIPO(incoming, 'NSE', 100, stored));
+    expect(result.refusedGateFields).toEqual(['leadManagers']);
+    expect(orchestrator.consolidationService.consolidateIPOData.mock.calls[0][0].incomingData).not.toHaveProperty('leadManagers');
+    expect(ipoRepository.update).toHaveBeenCalled();
+  });
+
+  it('changes nothing in shadow', async () => {
+    const { orchestrator } = build(row);
+    const incoming = { ...row, leadManagers: [] as string[] };
+    const result = await withFetchProvenance(claim, () => orchestrator.consolidatedUpsertIPO(incoming, 'NSE', 100, stored));
+    expect(result.refusedGateFields).toBeUndefined();
   });
 });

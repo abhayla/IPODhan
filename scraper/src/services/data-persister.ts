@@ -1,6 +1,6 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { gateWrite, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { gateWrite, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -1772,7 +1772,10 @@ export async function upsertIPO(
   const gateDoor = { door: isDocument ? 'data-persister.upsertIPO:document' : 'data-persister.upsertIPO' };
   const mergeGate = gateWrite({ ...gateDoor, source, fields: scrapedIPO as Record<string, unknown>, skipFields: contextFields, evidence: options?.evidence,
     winnerCompare: winnerCompareFromRow(preResolvedIPO as unknown as Record<string, unknown> | null | undefined, preResolvedIPO === null ? 'NEW_IPO' : undefined, db as never), skipWinnerCompare: options?.skipWinnerCompare });
-  if (mergeGate.refused) throw new WriteGateRefusedError(gateDoor.door, source, mergeGate.issues);
+  // On the main merge a refusal leaves out the bad fields only; a document claim is refused whole.
+  const bad = mergeGate.refused && !isDocument ? fieldsToDrop(scrapedIPO as Record<string, unknown>, mergeGate.issues, ['companyName']) : null;
+  if (mergeGate.refused && !bad) throw new WriteGateRefusedError(gateDoor.door, source, mergeGate.issues);
+  if (bad) scrapedIPO = Object.fromEntries(Object.entries(scrapedIPO).filter(([k]) => !bad.includes(k))) as ScrapedIPO;
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));
