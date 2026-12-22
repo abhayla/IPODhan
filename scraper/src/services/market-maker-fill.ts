@@ -145,7 +145,7 @@ export function makeMarketMakerFillDeps(db: any, redis: any, logger: MarketMaker
     fetchDetail: fetchNSEIPODetailPayload,
     write: async (ipoId, shares, url) => {
       const result = await ipoRepository.writeChildRowFields('ipo_details', ipoId, '', { marketMakerShares: shares }, 'NSE');
-      if (!result.written) return { written: false, reason: result.reason };
+      if (result.written === false) return { written: false, reason: result.reason };
       await fieldSources.trackFieldUpdate({
         ipoId, tableName: 'ipo_details', fieldName: 'marketMakerShares', source: 'NSE', confidence: 100,
         dataLineage: { method: 'NSE_IPO_DETAIL_ISSUE_SIZE', url }, updatedBy: 'NSE_MARKET_MAKER_FILL',
