@@ -42,6 +42,7 @@ import type {
   CalendarDateEvents,
   MonthCalendarData,
 } from './mainboard-calendar-types';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // Re-export types from separate file to avoid bundling server dependencies in client components
 export {
@@ -448,12 +449,13 @@ export async function getMainboardIPOEvents(
     // Story 4.12: Use findAllWithDetails to get extended timeline dates
     // (basisOfAllotmentDate, initiationOfRefundsDate, creditOfSharesDate)
     // Performance optimization: Filter by date range at database level
-    const ipos = await ipoRepository.findAllWithDetails({
+    const rows = await ipoRepository.findAllWithDetails({
       category: ['MAINBOARD'],
       year: undefined, // Get all years
       dateFrom: monthStart, // Only fetch IPOs with events in this month
       dateTo: monthEnd,
     });
+    const ipos = markListingNotConfirmed(rows, await loadListingNotConfirmedIds(db));
 
     // Extract all events from IPOs
     // Story 15.1: Pass monthStart/monthEnd for continuous event generation

@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgarh-page-link.js';
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { UNTRACKED_REASON_PREFIX } from '../services/issue-size-report82-catch-up.js';
+import { runLeadManagerFillPass, type LeadManagerFillResult } from '../services/lead-manager-report82-fill.js';
 import { runPriceBandPass, type PriceBandPassDeps, type PriceBandPassResult } from '../services/price-band-pass.js';
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
@@ -49,8 +50,10 @@ const MAX_REVIEW_IN_ALERT = 25;
  * E1674: the steps that read a value from a row's stored Chittorgarh page. Each gets the one unsafe-link set, and the
  * invariant below loops over this list: a step added later must be added here or it is neither skipped nor checked.
  */
-export const LINK_GUARDED_PASSES = ['dates', 'issueSize', 'priceBand', 'registrar'] as const;
+export const LINK_GUARDED_PASSES = ['dates', 'issueSize', 'priceBand', 'registrar', 'leadManagers'] as const;
 type LinkGuardedPass = (typeof LINK_GUARDED_PASSES)[number];
+/** Owner, 2026-12-22: the blank lead manager fill touches only IPOs that closed in the last month. */
+export const LEAD_MANAGER_FILL_WINDOW_DAYS = 30;
 
 export interface ClosedRowReconcileDeps {
   /** Flag `ENABLE_CREATE_MISSING_ROWS`: when set, list pages with no stored row are created (new rows only, as CLOSED). */
@@ -90,6 +93,7 @@ export interface ClosedRowReconcileResult {
   issueSize?: Omit<IssueSizePassResult, 'rows'>;
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
   registrar?: Omit<RegistrarFillResult, 'rows'>;
+  leadManagers?: LeadManagerFillResult;
   dateHeal?: DateHealResult;
   bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
@@ -359,6 +363,27 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   if (registrarFill.failed > 0) errors.push(`closed-row reconcile: registrar write failed for ${registrarFill.failedSlugs.join(', ')}`);
   if (registrarFill.fetchAborted) errors.push(`closed-row reconcile: registrar pass stopped after ${registrarFill.fetchFailed} failed page reads (${registrarFill.fetchFailedSlugs.join(', ')}); ${registrarFill.unreadCandidates} candidates unread`);
   if (registrarFill.readCapReached) deps.logger.warn({ unreadCandidates: registrarFill.unreadCandidates }, 'Closed-row reconcile: registrar read cap reached; the rest are read on the next runs');
+  // Blank SME lead managers of issues closed inside the window, from the same report read (the list scrape that
+  // carries this column runs for UPCOMING and OPEN only).
+  const leadManagers = await runLeadManagerFillPass({
+    db: deps.db,
+    redis: deps.redis,
+    records,
+    apply: true,
+    today,
+    windowDays: LEAD_MANAGER_FILL_WINDOW_DAYS,
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    skipSlugs: unsafeSlugSet,
+    onError: (row, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug: row.slug, ipoId: row.id, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: lead manager write failed'
+      );
+    },
+  });
+  deps.logger.info({ ...leadManagers }, 'Closed-row reconcile: lead manager fill complete');
+  if (leadManagers.failed > 0) errors.push(`closed-row reconcile: lead manager write failed for ${leadManagers.failedSlugs.join(', ')}`);
   // Step 6 (A12, OD-238): stored CLOSED and LISTED rows whose date sequence broke after the write (an exchange moved the
   // close date onto a retired writer's allotment date). The same rule as the write boundary; only the allotment date is
   // blanked, anything else is named. After the dates pass on purpose, so a close date moved tonight is judged tonight.
@@ -381,7 +406,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   // E1674 invariant: a step must never have written a row whose link failed the check. Sent on its own alert (the shared
   // review list shows only its first 25 items), and kept in errors as the second signal.
   const writtenBy: Record<LinkGuardedPass, readonly string[]> = {
-    dates: dated.writtenSlugs, issueSize: sized.writtenSlugs, priceBand: banded.writtenSlugs, registrar: registrarFill.writtenSlugs,
+    dates: dated.writtenSlugs, issueSize: sized.writtenSlugs, priceBand: banded.writtenSlugs, registrar: registrarFill.writtenSlugs, leadManagers: leadManagers.writtenSlugs,
   };
   for (const pass of LINK_GUARDED_PASSES) {
     for (const slug of writtenBy[pass].filter((w) => unsafeSlugSet.has(w))) {
@@ -432,5 +457,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, dateHeal, review, missingPages: missingIds, createdMissing: created };
+  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, leadManagers, dateHeal, review, missingPages: missingIds, createdMissing: created };
 }

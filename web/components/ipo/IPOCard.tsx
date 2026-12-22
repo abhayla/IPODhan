@@ -18,6 +18,7 @@ interface IPOCardProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
     ipoScore?: IPOScore | null;
+    listingNotConfirmed?: boolean;
   };
   searchQuery?: string;
   onClick?: () => void;
@@ -105,7 +106,9 @@ const RatingHiStars = ({ rating }: { rating: number | null }) => {
 };
 
 export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
-  const statusConfig = getStatusConfig(ipo.status);
+  const statusConfig = ipo.listingNotConfirmed
+    ? { color: 'bg-amber-50 text-amber-800', label: 'Listing not confirmed' }
+    : getStatusConfig(ipo.status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
 
   const handleClick = () => {

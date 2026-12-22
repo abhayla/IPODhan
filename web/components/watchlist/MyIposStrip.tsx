@@ -18,6 +18,7 @@ export interface WatchlistCandidate {
   closeDate: string | null;
   listingDate: string | null;
   totalSubscription: number | null;
+  listingNotConfirmed?: boolean;
 }
 
 const STATUS_LABEL: Record<string, string> = { UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' };
@@ -30,6 +31,7 @@ function short(d: string | null): string | null {
 
 /** The line a card shows under the name: only stored values, nothing when a date is blank. */
 export function cardDetail(c: WatchlistCandidate): string | null {
+  if (c.listingNotConfirmed) return null;
   if (c.status === 'LISTED') {
     const l = short(c.listingDate);
     return l ? `Listed ${l}` : null;
@@ -87,7 +89,7 @@ export function MyIposStrip({ candidates }: { candidates: WatchlistCandidate[] }
                 <li key={c.slug} className="flex min-w-[220px] max-w-[260px] shrink-0 items-start rounded-lg border bg-card">
                   <Link href={`/ipos/${c.slug}`} className="min-h-[44px] flex-1 p-3">
                     <span className="block text-sm font-medium">{c.companyName}</span>
-                    <span className="block text-xs text-muted-foreground">{STATUS_LABEL[c.status] ?? c.status}</span>
+                    <span className="block text-xs text-muted-foreground">{c.listingNotConfirmed ? 'Listing not confirmed' : (STATUS_LABEL[c.status] ?? c.status)}</span>
                     {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
                   </Link>
                   <button

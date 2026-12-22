@@ -6,6 +6,7 @@ import { generateIPOListingMetadata } from '@/lib/seo/metadata';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // SEO Metadata - Using centralized SEO utilities
 const listingMetadata = generateIPOListingMetadata();
@@ -64,7 +65,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
 
     // Transform repository response to API format
     const response = {
-      data: result.data as IPO[],
+      data: markListingNotConfirmed(result.data, await loadListingNotConfirmedIds(db)) as IPO[],
       pagination: {
         page: result.meta.page,
         limit: result.meta.limit,

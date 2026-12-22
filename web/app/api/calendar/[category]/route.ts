@@ -32,6 +32,7 @@ import * as Sentry from '@sentry/nextjs';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 import { DatabaseError } from '@/lib/errors/repository-errors';
 import { logger } from '@/lib/logger';
 import { readHeavyRateLimiter } from '@/lib/middleware/rate-limiter';
@@ -237,6 +238,9 @@ export async function GET(
         return openDate >= startDate && openDate <= endDate;
       });
     }
+
+    // OD-234: no listing date for a row whose listing is not confirmed.
+    filteredIPOs = markListingNotConfirmed(filteredIPOs, await loadListingNotConfirmedIds(db));
 
     // Transform to calendar response format
     const response = {

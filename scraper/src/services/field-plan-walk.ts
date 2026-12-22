@@ -2169,6 +2169,7 @@ const NO_FIELD_RESULT_REASON = 'no field result returned';
 /** #1229: the write door's merged-record date rule refused the value (stored row + this write incoherent). */
 export const DATE_REFUSED_REASON = 'date refused on the merged record (#1229)';
 export const LOT_REFUSED_REASON = 'lot refused by the spec §1.2 row 4 lot-economics rule (#721)';
+export const GATE_REFUSED_REASON = 'refused by the write gate on the main merge door (D50)';
 /** #1376 (OD-62/OD-99): another row of the same offering already holds this CIN / ISIN / symbol. */
 export const IDENTIFIER_REFUSED_REASON = IDENTIFIER_HELD_RULE;
 
@@ -2317,6 +2318,10 @@ async function runWriteInner(
       // provenance). A refusal, recorded as such, the same as the #1229 date refusal above.
       if (Array.isArray(r?.refusedLotFields) && r.refusedLotFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${LOT_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
+      }
+      // D50: the gate refused this value; recorded as a refusal so the walk asks the next source.
+      if (Array.isArray(r?.refusedGateFields) && r.refusedGateFields.includes(camelFieldName)) {
+        return { happened: true, accepted: false, reason: `${GATE_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
       }
       if (Array.isArray(r?.refusedIdentifierFields) && r.refusedIdentifierFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${IDENTIFIER_REFUSED_REASON}: ${camelFieldName}`, refused: true };
