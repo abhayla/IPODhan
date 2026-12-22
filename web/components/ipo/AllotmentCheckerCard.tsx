@@ -103,7 +103,7 @@ export function AllotmentCheckerCard({
       <CardHeader className="bg-gradient-to-r from-background to-muted/20">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <CardTitle className="text-xl font-bold tracking-tight">Check Allotment Status</CardTitle>
+            <CardTitle>Check Allotment Status</CardTitle>
             <p className="text-sm text-muted-foreground font-medium">
               Check your IPO allotment status on {registrar} website
             </p>

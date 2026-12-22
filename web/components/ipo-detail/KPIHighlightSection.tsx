@@ -178,7 +178,7 @@ export function KPIHighlightSection({
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <CardTitle className="text-xl">Key Performance Indicators</CardTitle>
+          <CardTitle>Key Performance Indicators</CardTitle>
         </div>
         <p className="text-sm text-muted-foreground mt-1">
           Critical financial metrics to evaluate the company&apos;s health and IPO valuation

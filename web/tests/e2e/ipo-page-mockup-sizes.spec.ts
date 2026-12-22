@@ -22,6 +22,11 @@ export const MOCKUP = {
 
 /** Card headings that exist on every IPO page that has the block; a block with no data is skipped. */
 const CARD_HEADINGS = [
+  'Issue reservation',
+  'Objects of the Issue',
+  'Company contact',
+  'Anchor investors',
+  'Promoter Holding Pattern',
   'Summary',
   'IPO details',
   'IPO timetable',
@@ -47,8 +52,8 @@ for (const [name, width, height] of [
     test('every card heading and card box uses the mockup tokens', async ({ page }) => {
       await open(page);
       const rows = await page.evaluate((titles) => {
-        const out: { title: string; fontSize: string; fontWeight: string; padTop: number; padSide: number; radius: string }[] = [];
-        for (const h of Array.from(document.querySelectorAll<HTMLElement>('main h2, main h3'))) {
+        const out: { title: string; fontSize: string; fontWeight: string; padTop: number; padSide: number | null; radius: string }[] = [];
+        for (const h of Array.from(document.querySelectorAll<HTMLElement>('main h2, main h3, main [data-slot="card-title"]'))) {
           const title = (h.textContent || '').trim();
           if (!titles.includes(title)) continue;
           const hs = getComputedStyle(h);
@@ -63,7 +68,8 @@ for (const [name, width, height] of [
             fontSize: hs.fontSize,
             fontWeight: hs.fontWeight,
             padTop: parseFloat(cs.paddingTop),
-            padSide: parseFloat(cs.paddingLeft),
+            // shadcn cards pad their header, not the card box
+            padSide: h.getAttribute('data-slot') === 'card-title' ? null : parseFloat(cs.paddingLeft),
             radius: cs.borderRadius,
           });
         }
@@ -75,7 +81,7 @@ for (const [name, width, height] of [
         expect(r.fontSize, `${r.title} heading size`).toBe(MOCKUP.cardTitle.fontSize);
         expect(r.fontWeight, `${r.title} heading weight`).toBe(MOCKUP.cardTitle.fontWeight);
         expect(r.padTop, `${r.title} card top padding`).toBe(MOCKUP.cardPadding.top);
-        expect(r.padSide, `${r.title} card side padding`).toBe(MOCKUP.cardPadding.side);
+        if (r.padSide !== null) expect(r.padSide, `${r.title} card side padding`).toBe(MOCKUP.cardPadding.side);
         expect(r.radius, `${r.title} card radius`).toBe(MOCKUP.cardRadius);
       }
     });

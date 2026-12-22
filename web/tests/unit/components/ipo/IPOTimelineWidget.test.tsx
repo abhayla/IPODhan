@@ -70,3 +70,33 @@ describe('IPOTimelineWidget', () => {
     expect(html).toMatch(/data-status="upcoming"[^>]*data-step="close"/);
   });
 });
+
+describe('IPOTimelineWidget summary line follows the same step as the track', () => {
+  afterEach(() => vi.useRealTimers());
+  const open = { ...base, status: 'OPEN' };
+
+  it('says bidding is open at 16:59 IST on the close day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T11:29:00Z'));
+    const { container } = render(<IPOTimelineWidget ipo={open as never} />);
+    expect(container.textContent).toContain('Bidding is open. Closes on');
+  });
+
+  it('says bidding is closed at 17:01 IST on the close day even though stored status is still OPEN', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T11:31:00Z'));
+    const { container } = render(<IPOTimelineWidget ipo={open as never} />);
+    expect(container.textContent).toContain('Bidding is closed');
+    expect(container.textContent).not.toContain('Bidding is open');
+  });
+
+  it('shows the basis-of-allotment date on the Allotment step when no allotment date is stored', () => {
+    const { container } = render(
+      <IPOTimelineWidget
+        ipo={{ ...open, allotmentDate: null } as never}
+        ipoDetails={{ basisOfAllotmentDate: '2026-12-18', initiationOfRefundsDate: null, creditOfSharesDate: null }}
+      />
+    );
+    expect(container.querySelector('[data-step="allotment"]')?.textContent).toContain('18 Dec');
+  });
+});

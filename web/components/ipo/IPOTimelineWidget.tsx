@@ -135,7 +135,11 @@ export function IPOTimelineWidget({
       id: 'allotment',
       label: 'Allotment',
       description: 'Shares allotted',
-      date: ipo.allotmentDate ? new Date(ipo.allotmentDate) : null,
+      date: ipo.allotmentDate
+        ? new Date(ipo.allotmentDate)
+        : ipoDetails?.basisOfAllotmentDate
+          ? new Date(ipoDetails.basisOfAllotmentDate)
+          : null,
       status: currentMilestone >= 5 ? (currentMilestone === 5 ? 'current' : 'completed') : 'upcoming',
     },
     {
@@ -184,12 +188,15 @@ export function IPOTimelineWidget({
   };
   const closeLabel = ipo.closeDate ? formatInIst(new Date(ipo.closeDate), 'EEE d MMM yyyy') : null;
   const openLabel = ipo.openDate ? formatInIst(new Date(ipo.openDate), 'EEE d MMM yyyy') : null;
+  // Stored status stays OPEN until the IST day ends (OD-220), so the line follows the same step the track shows.
   const summary =
-    ipo.status === 'OPEN' && closeLabel
-      ? `Bidding is open. Closes on ${closeLabel}.`
-      : ipo.status === 'UPCOMING' && openLabel
-        ? `Bidding opens on ${openLabel}.`
-        : null;
+    currentMilestone === 1 && openLabel
+      ? `Bidding opens on ${openLabel}.`
+      : currentMilestone === 2 && closeLabel
+        ? `Bidding is open. Closes on ${closeLabel}.`
+        : currentMilestone === 3
+          ? 'Bidding is closed. Allotment is next.'
+          : null;
 
   return (
     <section className={cn('ds-card @container', className)} aria-labelledby="timetable-heading">
