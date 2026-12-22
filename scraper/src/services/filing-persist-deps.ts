@@ -39,6 +39,7 @@ import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories'
 import { PeerCompanyRepository } from '../repositories/peer-company-repository.js';
 import { createConsolidationOrchestrator, createTradingCalendar } from './consolidation-factory.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { liveRankOrderDeps } from './rank-order-live.js';
 import { LISTING_SENTENCE_ORDER } from '../../config/listing-sentence-precedence.mjs';
 import { rebuildIpoPlanInTx, type PlanManifest } from '@ipodhan/shared/services/plan-invalidating-rebuild';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
@@ -256,6 +257,7 @@ export function buildFilingPersistDeps(
     riskFactors: new IpoRiskFactorsRepository(db, redis),
     documentFilingDateWriter: makeDocumentFilingDateWriter(new DocumentRepository(db, redis)),
     childRowConsolidator,
+    rankOrderDeps: liveRankOrderDeps,
     ocrPrecedence: makeOcrPrecedenceReader(),
     listingPrecedence: makeListingPrecedenceReader(),
     documentFilingDates: makeDocumentFilingDatesReader(),

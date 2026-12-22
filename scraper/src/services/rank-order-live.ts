@@ -122,7 +122,15 @@ export async function columnsTheOwnersOrderKeeps(
   if (mode === 'off') return [];
   const kept: string[] = [];
   for (const column of input.columns) {
-    const source = String((await input.priorOf(column))?.source ?? '');
+    let source: string;
+    try {
+      source = String((await input.priorOf(column))?.source ?? '');
+    } catch (error) {
+      // Who wrote the stored value cannot be read: it is kept, never guessed over.
+      logger.error({ ipoId: input.ipoId, field: column, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot read the stored source; keeping the shown value');
+      if (mode === 'on') kept.push(column);
+      continue;
+    }
     if (source !== 'NSE' && source !== 'BSE') continue;
     const judged = await judgeByOwnersOrder(
       { ipoId: input.ipoId, fieldName: column, existingSource: source, incomingSource: 'DRHP', incomingDocType: input.incomingDocType },
