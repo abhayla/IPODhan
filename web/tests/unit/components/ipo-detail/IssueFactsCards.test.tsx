@@ -61,11 +61,11 @@ describe('IssueFactsCards: SME split that excludes the market maker portion', ()
     expect(text).toContain('Issue size₹21.07 Cr');
     expect(text).not.toContain('Offer for sale');
   });
-  it('shows both parts when an SME issue also has an offer for sale', () => {
+  it('keeps the split hidden on an SME issue with an offer for sale (row E-sme-ofs-line-hidden is undecided)', () => {
     // Fixture arithmetic: 12.14 + 3.23 + 1,05,600 x 77 (0.813 cr) = 16.18 cr.
     const text = render(<IssueFactsCards {...conceptia} issueSize={161800000} freshIssueSize={121400000} offerForSaleSize={32300000} marketMakerShares={105600} capPrice={77} />).container.textContent;
-    expect(text).toContain(`Fresh issue₹12.14 Cr${note}`);
-    expect(text).toContain(`Offer for sale₹3.23 Cr${note}`);
+    expect(text).not.toContain('Fresh issue');
+    expect(text).not.toContain('Offer for sale');
   });
   it('keeps the split hidden when the market maker shares or the cap price are not known', () => {
     for (const unknown of [{ marketMakerShares: null }, { capPrice: null }, { marketMakerShares: 0 }]) {

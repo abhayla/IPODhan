@@ -74,8 +74,7 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
   const structure: Row[] = [
     { label: 'Issue size', value: crore(p.issueSize) },
     freshText ? { label: 'Fresh issue', value: freshText, note: splitNote } : null,
-    // An SME split that leaves out the market maker portion needs both parts, or the offer for sale looks missing.
-    (mainboard || exMarketMaker) && ofsText ? { label: 'Offer for sale', value: ofsText, note: splitNote } : null,
+    mainboard && ofsText ? { label: 'Offer for sale', value: ofsText } : null,
   ].filter((r): r is Row => r !== null && r.value !== null) as Row[];
   if (issue.length === 0 && structure.length === 0) return null;
   return (

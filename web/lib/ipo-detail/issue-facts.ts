@@ -39,7 +39,8 @@ export function splitMatchesIssueSize(issueSize: number | null, fresh: number | 
 
 /**
  * SME parts often exclude the market maker portion. They are shown (and labelled so) only when that portion is
- * known and parts + shares x cap price add up to the issue size. An unknown portion is never inferred from the gap.
+ * known and fresh + shares x cap price add up to the issue size. An unknown portion is never inferred from the gap.
+ * An issue with an offer for sale stays hidden: whether an SME page shows that row is undecided (E-sme-ofs-line-hidden).
  */
 export function splitExcludesMarketMaker(p: {
   segment: string | null;
@@ -49,9 +50,9 @@ export function splitExcludesMarketMaker(p: {
   marketMakerShares: number | null;
   capPrice: number | null;
 }): boolean {
-  if (p.segment !== 'SME' || (!p.fresh && !p.ofs) || !p.marketMakerShares || !p.capPrice) return false;
-  if (splitMatchesIssueSize(p.issueSize, p.fresh, p.ofs)) return false;
-  return splitMatchesIssueSize(p.issueSize, (p.fresh ?? 0) + p.marketMakerShares * p.capPrice, p.ofs);
+  if (p.segment !== 'SME' || !p.fresh || p.ofs || !p.marketMakerShares || !p.capPrice) return false;
+  if (splitMatchesIssueSize(p.issueSize, p.fresh, null)) return false;
+  return splitMatchesIssueSize(p.issueSize, p.fresh + p.marketMakerShares * p.capPrice, null);
 }
 
 export function issueTypeLabel(issueType: string | null): string | null {
