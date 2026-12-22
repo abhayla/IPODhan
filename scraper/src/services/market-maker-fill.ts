@@ -4,15 +4,13 @@
  * stored issue size and cap, and written fill-only under the admin hold with an NSE source row.
  * BSE's detail API prints no market maker figure, so a BSE-only SME issue is not a candidate here.
  */
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { canonicalNseSeries } from '../utils/nse-series.js';
 import { gateNewFields } from '@ipodhan/shared/write-path';
 import { parseNseDetailFields } from '../scrapers/nse-detail-fields.js';
 import { fetchNSEIPODetailPayload } from '../scrapers/nse-api-client.js';
-import { FieldSourcesRepository } from '@ipodhan/shared';
-import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
-import { makeIpoDetailsWriter } from './filing-persist-deps.js';
+import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
 
 export const MARKET_MAKER_READS_PER_CYCLE = 5;
 
@@ -132,12 +130,13 @@ export async function loadMarketMakerCandidates(db: any): Promise<MarketMakerCan
 }
 
 /**
- * Fill-only write of the one column, under the admin hold, with its source row. Not the consolidated child-row
- * door: ENABLE_CHILD_TABLE_CONSOLIDATION is off on production, so that door would write nothing there.
+ * The shared child-row writer (holds, hidden rows, insert when there is no details row yet) plus an NSE source
+ * row. Not the consolidator in front of it: ENABLE_CHILD_TABLE_CONSOLIDATION is off on production, so that door
+ * would write nothing there. Fill-only comes from the candidate query (column empty).
  */
 export function makeMarketMakerFillDeps(db: any, redis: any, logger: MarketMakerFillDeps['logger']): MarketMakerFillDeps {
   const fieldSources = new FieldSourcesRepository(db, redis);
-  const details = makeIpoDetailsWriter();
+  const ipoRepository = new IPORepository(db, redis);
   const tried = (id: string) => `market-maker-fill:tried:${id}`;
   return {
     loadCandidates: () => loadMarketMakerCandidates(db),
@@ -145,19 +144,8 @@ export function makeMarketMakerFillDeps(db: any, redis: any, logger: MarketMaker
     markTried: async (id) => { await redis.set(tried(id), '1', 'EX', 86_400); },
     fetchDetail: fetchNSEIPODetailPayload,
     write: async (ipoId, shares, url) => {
-      const hidden = await db.transaction(async (tx: any) => (await filterPatchUnderHold(tx, ipoId, 'ipo_details', {})).hold?.hidden === true);
-      if (hidden) return { written: false, reason: 'IPO hidden' };
-      await details.insertIfMissing!(ipoId, { dataSource: 'NSE' });
-      const reason = await db.transaction(async (tx: any) => {
-        const { patch, hold } = await filterPatchUnderHold(tx, ipoId, 'ipo_details', { marketMakerShares: shares });
-        if (hold?.hidden || !('marketMakerShares' in patch)) return 'held by an admin';
-        const set = await tx.update(schema.ipoDetails)
-          .set({ marketMakerShares: shares, updatedAt: sql`now()` })
-          .where(and(eq(schema.ipoDetails.ipoId, ipoId), isNull(schema.ipoDetails.marketMakerShares)))
-          .returning({ id: schema.ipoDetails.id });
-        return set.length > 0 ? null : 'already filled';
-      });
-      if (reason) return { written: false, reason };
+      const result = await ipoRepository.writeChildRowFields('ipo_details', ipoId, '', { marketMakerShares: shares }, 'NSE');
+      if (!result.written) return { written: false, reason: result.reason };
       await fieldSources.trackFieldUpdate({
         ipoId, tableName: 'ipo_details', fieldName: 'marketMakerShares', source: 'NSE', confidence: 100,
         dataLineage: { method: 'NSE_IPO_DETAIL_ISSUE_SIZE', url }, updatedBy: 'NSE_MARKET_MAKER_FILL',
