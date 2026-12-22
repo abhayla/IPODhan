@@ -8,8 +8,8 @@
       "segments": ["ALL"],
       "validFrom": null,
       "validTo": null,
-      "assertion": "ENUM(value, [1, 2, 5, 10])",
-      "causeTemplate": "face_value {value} is not one of the equity denominations {1,2,5,10}"
+      "assertion": "ENUM(value, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])",
+      "causeTemplate": "face_value {value} is not a whole rupee from 1 to 10"
     },
     {
       "id": "face_value_debt_positive",
