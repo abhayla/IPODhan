@@ -582,6 +582,22 @@ def _repair_wrapped_header(window):
     return out
 
 
+_COMPANY_SUFFIX = re.compile(r"\b(?:Limited|Ltd\.?)(?![a-z])", re.I)
+
+
+def _in_peer_table(lines, i):
+    """A row under a heading that names two or more companies has one column per COMPANY, not
+    per year (LCC Projects: "Net Worth 8,884.11 6,299.50 12,327.07" is three companies)."""
+    return any(len(_COMPANY_SUFFIX.findall(ln)) >= 2 and len(ln.split()) < 20
+               for ln in lines[max(0, i - 40):i])
+
+
+def _too_small_for_profit(net_worth, profit):
+    """A net worth under half of a year's profit is another entity's or another table's figure
+    (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""
+    return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
+
+
 _SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\s+operations", re.I)
 
 
@@ -597,6 +613,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                 continue
             if rx.search(ln):
                 if key != "eps" and _NOT_THE_METRIC_ROW.search(ln):
+                    break
+                if key == "profit" and re.search(r"\bbefore\s+(?:exceptional|tax)", ln, re.I):
                     break
                 if key == "profit" and _SEGMENT_PROFIT.search(ln):
                     # Item 46 round 2: a statement with discontinued operations
@@ -1155,9 +1173,10 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     # 2. EBITDA + Net Worth searched doc-wide, aligned to the chosen page's columns.
     for _i, t in page_texts:
         page_unit = detect_unit_detail(t)[0]
-        for ln in t.split("\n"):
+        page_lines = t.split("\n")
+        for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
-                if key in result["metrics"]:
+                if key in result["metrics"] or _in_peer_table(page_lines, n):
                     continue
                 m = rx.search(ln)
                 if m and _is_clean_data_row(ln, m.end()):
@@ -1165,6 +1184,9 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                     if mapped:
                         if page_unit and best["unitStated"]:
                             mapped = _in_unit(key, mapped, page_unit, best["unit"])
+                        if key == "netWorth" and _too_small_for_profit(
+                                mapped, result["metrics"].get("profit")):
+                            continue
                         result["metrics"][key] = mapped
                         result["metricPages"][key] = _i
                         result["metricQuotes"][key] = ln.strip()

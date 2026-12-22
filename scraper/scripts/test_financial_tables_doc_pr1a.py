@@ -110,3 +110,20 @@ def test_a_lenders_cash_flow_of_a_few_times_revenue_passes():
     passed, _detail = extract_filing.check_cash_flow_scale(
         {"2025": -35000.0, "2024": -28000.0}, {"2025": 12727.0}, {})
     assert passed is True
+
+
+def test_a_peer_comparison_row_is_not_a_year_series_lcc():
+    # Three COMPANIES' net worth was read as three years (LCC Projects, p40).
+    out = extract_from_texts(pages("lcc"))
+    assert series(out, "netWorth") in ({}, {2026: 8884.11, 2025: 6049.89, 2024: 3828.25})
+
+
+def test_profit_before_tax_is_not_the_profit_lumino():
+    out = extract_from_texts(pages("lumino"))
+    assert series(out, "profit") != {2026: 2048.03, 2025: 1687.68, 2024: 1159.28}
+
+
+def test_a_net_worth_far_below_the_profit_is_another_tables_figure_lcc():
+    text = [[71, pages("lcc")[1][1]], [221, "Particulars\n2. Net worth 11.53 3.11 (2.42)"]]
+    out = extract_from_texts(text)
+    assert series(out, "netWorth") == {}
