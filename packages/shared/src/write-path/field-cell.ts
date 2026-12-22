@@ -66,7 +66,15 @@ export function quoteContainsValue(value: unknown, quote: string, field?: string
   const needle = normalise(text);
   if (!needle) return false;
   const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
-  return whole.test(normalise(quote));
+  if (whole.test(normalise(quote))) return true;
+  // Filings print a loss as (12.50). Brackets stand for a minus sign, never the other way round.
+  return needle.startsWith('-') && new RegExp(`\\(\\s*${escapeRegExp(needle.slice(1))}\\s*\\)`).test(normalise(quote));
+}
+
+// A new page field whose one value has named parts (issue size in shares): each stated part is quoted.
+function partsInQuote(value: Record<string, unknown>, quote: string): boolean {
+  const parts = Object.values(value).filter((v) => v !== null && v !== undefined);
+  return parts.length > 0 && parts.every((v) => quoteContainsValue(v, quote));
 }
 
 function hasValue(value: unknown): boolean {
@@ -109,7 +117,8 @@ export function checkFieldCell(field: string, cell: FieldCell): WritePathIssue |
   if (!cell.page && !cell.pageLink) {
     return issue('STATED_LOCATION_MISSING', `${field}: STATED needs a page number or page link`);
   }
-  if (!quoteContainsValue(cell.value, cell.quote, field)) {
+  const parts = spec && typeof cell.value === 'object' && !Array.isArray(cell.value) ? (cell.value as Record<string, unknown>) : null;
+  if (!(parts ? partsInQuote(parts, cell.quote) : quoteContainsValue(cell.value, cell.quote, field))) {
     return issue('VALUE_NOT_IN_QUOTE', `${field}: value is not in its quote`);
   }
   return null;

@@ -20,3 +20,4 @@ export * from './door-enforcement';
 export * from './new-field-checks';
 export * from './new-field-registry';
 export * from './new-field-contract';
+export * from './new-field-gate';

@@ -29,6 +29,34 @@ export interface NewFieldContext {
   previousTimes?: Readonly<Record<string, number>>;
 }
 
+// The context a check may use, taken only from values stated beside the claim (one gate write or one
+// source row). Names may be columns, camelCase properties or field-rules names. Nothing is fetched,
+// so exchangeReadingExists and previousTimes (D59, anti-flicker) need a caller that holds the stored reading.
+export function newFieldContext(values: Readonly<Record<string, unknown>>): NewFieldContext {
+  const byName = new Map(Object.entries(values).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
+  const first = (...names: string[]) => names.map((n) => byName.get(n)).find((v) => v !== null && v !== undefined && v !== '');
+  const num = (v: unknown) => (v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const segment = first('segment');
+  const shares = (first('issue_size_shares') ?? {}) as { total?: unknown; fresh?: unknown; ofs?: unknown };
+  return {
+    segment: segment === 'MAINBOARD' || segment === 'SME' ? segment : null,
+    priceMin: num(first('price_min', 'price_range_min')),
+    priceMax: num(first('price_max', 'price_range_max')),
+    lotSize: num(first('lot_size')),
+    issueSizeInr: num(first('issue_size')),
+    freshIssueInr: num(first('fresh_issue')),
+    offerShares: num(shares.total),
+    freshShares: num(shares.fresh),
+    ofsShares: num(shares.ofs),
+    sharesPreIssue: num(first('shares_pre_issue')),
+    closeDate: day(first('close_date')),
+    allotmentDate: day(first('allotment_date')),
+    refundDate: day(first('refund_date', 'initiation_of_refunds_date')),
+    listingDate: day(first('listing_date')),
+  };
+}
+
 export type NewFieldCheck = (value: any, ctx: NewFieldContext) => FieldRuleIssue[];
 
 const issue = (field: string, code: string, severity: RuleSeverity, message: string): FieldRuleIssue => ({ code, field, severity, message });

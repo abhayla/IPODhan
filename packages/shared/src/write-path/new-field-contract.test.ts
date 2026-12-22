@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkFieldCell } from './field-cell';
 import { checkNewFieldValue } from './new-field-contract';
+import { gateNewFields } from './new-field-gate';
 import { newField } from './new-field-registry';
 import type { NewFieldContext } from './new-field-checks';
 import { rankTiers } from './rank-rules/rank-rule-lookup';
@@ -80,6 +81,39 @@ describe('list cells (D55)', () => {
   });
 });
 
+describe('source rows use their own values (review R-2028-1)', () => {
+  const base = { ipoId: '00000000-0000-4000-8000-000000000001', sourceType: 'RHP', link: 'https://x.example/rhp.pdf', publishedDate: '2026-12-10', fingerprint: 'abc', readAt: '2026-12-10T10:00:00Z' };
+  const cell = (value: unknown, quote: string) => ({ status: 'STATED', value, quote, page: 1 });
+  const codesOf = (fields: Record<string, unknown>) => {
+    const out = checkSourceRow({ ...base, fields });
+    return 'issues' in out ? out.issues.map((i) => i.code) : [];
+  };
+  it('accepts issue size in shares when every stated part is quoted', () => {
+    const quote = 'Issue of 58,33,200 shares: fresh 58,33,200';
+    expect(codesOf({ issue_size_shares: cell({ total: 5833200, fresh: 5833200 }, quote) })).toEqual([]);
+    expect(codesOf({ issue_size_shares: cell({ total: 5833200, fresh: 5000000 }, quote) })).toEqual(['VALUE_NOT_IN_QUOTE']);
+  });
+  it('reads a bracketed figure as a loss, and never a plain figure as one', () => {
+    const fin = (pat: number, quote: string) => checkFieldCell('financials', { status: 'STATED', items: [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', pat, quote, page: 9 }] });
+    expect(fin(-12.5, 'Profit after tax (12.50)')).toBeNull();
+    expect(fin(-12.5, 'Profit after tax -12.50')).toBeNull();
+    expect(fin(-12.5, 'Profit after tax 12.50')?.code).toBe('VALUE_NOT_IN_QUOTE');
+  });
+  it('checks date order against the dates of the same row', () => {
+    const fields = { allotment_date: cell('2026-12-22', 'Allotment 22 December 2026'), credit_of_shares_date: cell('2026-12-23', 'Credit 23 December 2026') };
+    expect(codesOf({ ...fields, credit_date: cell('2026-12-21', 'Credit 21 December 2026') })).toEqual(['WRITE_CHECK']);
+    expect(codesOf({ ...fields, credit_date: fields.credit_of_shares_date })).toEqual([]);
+  });
+  it('returns FLAG findings with an accepted row', () => {
+    const items = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', netWorth: 200, totalAssets: 100, quote: 'assets 100 net worth 200', page: 9 }];
+    const out = checkSourceRow({ ...base, fields: { financials: { status: 'STATED', items } } });
+    expect('flags' in out && out.flags?.map((f) => f.code)).toEqual(['WRITE_CHECK']);
+  });
+  it('the company website ranks the documents above the exchange pages (spec row 14)', () => {
+    expect(rankTiers(SEED_RANK_RULES, 'NSE_MAINBOARD', 'company_website').map((t) => t.join('+'))).toEqual(['CORRIGENDUM+ADDENDUM', 'RHP', 'DRHP', 'NSE', 'BSE', 'CHITTORGARH', 'LEGACY']);
+  });
+});
+
 describe('rank rows (D52, D59)', () => {
   const tiers = (field: string) => rankTiers(SEED_RANK_RULES, 'BSE_MAINBOARD', field);
   it('document-only fields never rank an exchange or Chittorgarh', () => {
@@ -112,5 +146,36 @@ describe('the gate, shadow only (spec 1a, 1e)', () => {
     expect(gateWrite(write, { WRITE_GATE_ENFORCE_MAIN_MERGE: 'enforce' }).refused).toBe(false);
     expect(getShadowCounters()['data-persister.upsertIPO|CHITTORGARH']).toMatchObject({ wouldRefuse: 0, contractByCode: { NOT_HTTPS_URL: 1 } });
     resetShadowCounters();
+  });
+});
+
+describe('gateNewFields: one verdict per field, child tables included, shadow only', () => {
+  const cell = (value: unknown, quote: string) => ({ status: 'STATED' as const, value, quote, page: 1 });
+  const items = (list: Record<string, unknown>[]) => ({ status: 'STATED' as const, items: list });
+  const run = (cells: Parameters<typeof gateNewFields>[0]['cells'], context = {}) =>
+    gateNewFields({ door: 'filing-persister.newFields', source: 'RHP', cells, context, today: '2026-12-22' });
+
+  it('a bad field does not refuse the others, and types are checked', () => {
+    resetShadowCounters();
+    const out = run({
+      kpis: items([{ name: 'ROE', periodLabel: 'Mar 2026', value: 27.42, unit: 'PERCENT', quote: 'ROE 27.42', page: 5 }]),
+      sharesPreIssue: cell('many', 'many shares'),
+      reservation: items([{ category: 'QIB', shares: 54000, quote: 'QIB 54,000', page: 6 }]),
+      nonsense: cell(1, '1'),
+    });
+    expect(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.issues.map((i) => i.code)]))).toEqual({
+      kpis: [], sharesPreIssue: ['CONTRACT_SHAPE'], reservation: [], nonsense: ['UNKNOWN_FIELD'],
+    });
+    expect(getShadowCounters()['filing-persister.newFields|RHP']).toMatchObject({ writes: 1, wouldRefuse: 0, contractByCode: { CONTRACT_SHAPE: 1, UNKNOWN_FIELD: 1 } });
+    resetShadowCounters();
+  });
+  it('applies the field rules with the values the caller holds', () => {
+    const out = run({ refund_date: cell('2026-12-21', 'Refunds 21 December 2026') }, { allotmentDate: '2026-12-22' });
+    expect(out.refund_date.ok).toBe(false);
+    resetShadowCounters();
+  });
+  it('the column gate accepts a list quoted item by item', () => {
+    const verdict = evaluateWrite({ door: 'x', source: 'RHP', fields: { competitiveStrengths: [{ text: 'Integrated manufacturing', quote: 'Integrated manufacturing', page: 2 }] } });
+    expect(verdict.wouldRefuse).toBe(false);
   });
 });

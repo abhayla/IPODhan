@@ -73,9 +73,14 @@ export function rankTiers(
   const tiers = group === 'size' && opts.bookBuilt ? [['PROSPECTUS'] as const, ...stored] : stored;
   // D52: a new page field ranks by its group's row, narrowed to the sources that may claim it.
   // LEGACY stays: it is the kept copy of a stored value (D23).
-  const allowed = newField(field)?.sources;
-  if (!allowed) return tiers;
-  return tiers.map((tier) => tier.filter((s) => s === 'LEGACY' || allowed.includes(s))).filter((tier) => tier.length > 0);
+  const spec = newField(field);
+  if (!spec) return tiers;
+  const narrowed = tiers.map((tier) => tier.filter((s) => s === 'LEGACY' || spec.sources.includes(s))).filter((tier) => tier.length > 0);
+  if (!spec.exchangesAfterDocuments) return narrowed;
+  const exchange = (tier: readonly SourceType[]) => tier.includes('NSE') || tier.includes('BSE');
+  const rest = narrowed.filter((t) => !exchange(t));
+  const at = rest.findIndex((t) => t.includes('CHITTORGARH') || t.includes('LEGACY'));
+  return [...rest.slice(0, at), ...narrowed.filter(exchange), ...rest.slice(at)];
 }
 
 // 0 is best. null means this source cannot set the field under this rule set (for example BSE

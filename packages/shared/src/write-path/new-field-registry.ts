@@ -38,6 +38,8 @@ export interface NewFieldSpec {
   quotedKeys?: readonly string[];
   group: FieldGroup;
   sources: readonly SourceType[];
+  /** Spec row 14: the documents outrank the exchange pages for this field. */
+  exchangesAfterDocuments?: boolean;
   check: NewFieldCheck;
 }
 
@@ -132,7 +134,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     storage: { ipo_details: ['market_maker_shares'] }, doorKeys: ['marketMakerShares'], schema: count, check: check.checkMarketMakerShares,
   }),
   entry({
-    key: 'company_website', specRows: [14], shape: 'scalar', group: 'other', sources: ANY_SOURCE,
+    key: 'company_website', specRows: [14], shape: 'scalar', group: 'other', sources: [...EXCHANGE_THEN_DOCS, 'CHITTORGARH'], exchangesAfterDocuments: true,
     storage: { ipos: ['company_website'] }, doorKeys: ['companyWebsite'], schema: z.string().max(255), check: check.checkWebsite,
   }),
   entry({
