@@ -924,6 +924,15 @@ export function checkCronScriptExecutable(scriptPath, mode) {
   return null;
 }
 
+/**
+ * A source is dead when its newest DEAD_SOURCE_MAX_DEGRADED_CYCLES cycles all did no work. A PARTIAL cycle that
+ * processed records is alive: DOCUMENTS logs PARTIAL whenever any one document is blocked, while still finding others.
+ */
+export function isSourceDead(recentCycles) {
+  return recentCycles.length >= DEAD_SOURCE_MAX_DEGRADED_CYCLES
+    && recentCycles.every((r) => r.status === 'FAILURE' || !(r.recordsProcessed > 0));
+}
+
 export function checkDeadSourceHasRetireBy(sourceName, consecutiveDegradedCycles, retireByDocumented) {
   if (consecutiveDegradedCycles < DEAD_SOURCE_MAX_DEGRADED_CYCLES) return null;
   if (retireByDocumented) return null;

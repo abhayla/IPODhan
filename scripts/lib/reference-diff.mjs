@@ -461,7 +461,8 @@ export function diffAgainstBaseline(current, baseline) {
 
 /**
  * Per-field failing count, earlier reading against current, resolved to IPO identities (signal-ownership R1:
- * a count is not a reading). Only fields whose count ROSE are returned. `worse` = IPOs compared in both readings
+ * a count is not a reading). A field is returned when an IPO got worse, even if fixes elsewhere keep its count level or
+ * lower (E-redteam-count-offset), or when its count rose. `worse` = IPOs compared in both readings
  * that fail now and did not before; `newEntities` = IPOs the earlier reading never compared (created after it),
  * whose blanks are the population growing, not a stored value lost. A baseline that compared nothing has no
  * NEW ENTITY: every item stays `worse`. Missing, unread and invariant items are not fields and are not listed.
@@ -486,7 +487,7 @@ export function fieldCountDelta(current, earlier) {
     if (before.has(k)) continue;
     (knownIds.size > 0 && !knownIds.has(ipoOf(k)) ? g.newEntities : g.worse).push(ipoOf(k));
   }
-  return [...groups.values()].filter((g) => g.after > g.before).sort((a, b) => `${a.field} ${a.kind}`.localeCompare(`${b.field} ${b.kind}`))
+  return [...groups.values()].filter((g) => g.worse.length > 0 || g.after > g.before).sort((a, b) => `${a.field} ${a.kind}`.localeCompare(`${b.field} ${b.kind}`))
     .map((g) => ({ ...g, worse: g.worse.sort(), newEntities: g.newEntities.sort() }));
 }
 
