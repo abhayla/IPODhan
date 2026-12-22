@@ -36,6 +36,7 @@ import {
   getIPOListKey,
   getIPOSearchKey,
   getHistoricalIPOsKey,
+  getSlugRedirectKey,
   IPO_LIST_CACHE_PATTERNS,
 } from '../cache/cache-keys';
 import { EntityNotFoundError, DatabaseError, ProdWriteRefusedError, IdentityHeldForReviewError } from '../errors/repository-errors';
@@ -2025,6 +2026,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     return { ipo, dropped };
   }
 
+  /** OD-253: the cached redirect targets of every old slug of an IPO, so no rename leaves a two-hop chain. */
+  private async slugRedirectCacheKeys(ipoId: string, alsoSlugs: string[]): Promise<string[]> {
+    const rows = await this.db.select({ oldSlug: ipoSlugRedirects.oldSlug }).from(ipoSlugRedirects).where(eq(ipoSlugRedirects.ipoId, ipoId));
+    return [...new Set([...rows.map((r) => r.oldSlug), ...alsoSlugs])].map(getSlugRedirectKey);
+  }
+
   /**
    * Repair-tool entry point (item 12, OD-68 — decorated-slug cleanup): rename
    * `ipos.slug` and write its `ipo_slug_redirects` row (old -> new) in ONE
@@ -2097,7 +2104,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     });
     if (result.outcome === 'written') {
       await this.invalidateCache(
-        [getIPOByIdKey(id), getIPOBySlugKey(oldSlug), getIPOBySlugKey(newSlug)],
+        [getIPOByIdKey(id), getIPOBySlugKey(oldSlug), getIPOBySlugKey(newSlug), ...(await this.slugRedirectCacheKeys(id, [oldSlug, newSlug]))],
         [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${oldSlug}`, `ipo:detail:${newSlug}`]
       );
     }
@@ -2214,6 +2221,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       skipUnsourcedCarry?: boolean;
       /** OD-233: the pair is a typo twin; see EligibilityInput.typoTwin. Set only by the typo-twin sweep. */
       typoTwin?: boolean;
+      /** OD-254(3): what proved the two rows are one IPO; kept in the merge log. */
+      proof?: string;
+      /** OD-254: the official name to put on the survivor, whose stored name is wrong. Never over an ADMIN value. */
+      correctedName?: string;
       /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
        * fills segment, offering_type or listing_exchanges. Missing on such a merge -> the merge is
@@ -2389,6 +2400,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       patch.push(...typoRule.patch);
     }
 
+    if (opts.correctedName && opts.correctedName !== keep.companyName) {
+      const [admin] = await this.db
+        .select({ source: fieldSources.source })
+        .from(fieldSources)
+        .where(and(eq(fieldSources.ipoId, keepId), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.fieldName, 'companyName'), eq(fieldSources.source, 'ADMIN')));
+      if (!admin) {
+        patch.push({ column: 'company_name', value: opts.correctedName, source: 'BSE', confidence: 95, note: opts.proof ?? 'official list name (OD-254)', mode: 'override' });
+      }
+    }
+
     // #1294 item 4 (§9.2 items 8 and 28(b), clarified 2026-10-01): the merge deletes the dropped row's
     // child lists and may carry lead managers onto the survivor. An admin-owned list is never deleted
     // or replaced silently: the merge (dry run included) is refused, naming the IPO and the list.
@@ -2476,6 +2497,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         if (p.mode) {
           // an override or blank replaces a value the plan read; it is stale when that value moved since (OD-233)
           const planned = (keep as unknown as Record<string, unknown>)[columnToCamelCase(p.column)];
+          if (p.column === 'company_name') return now !== planned;
           return Number(now ?? NaN) !== Number(planned ?? NaN) && !(now == null && planned == null);
         }
         return p.source !== 'ADMIN' && now !== null && now !== undefined;
@@ -2632,7 +2654,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // and a timestamp's text survive exactly.
       const rawArray = (texts: string[]) => `[${texts.join(',')}]`;
       const survivorPatchJson =
-        `{"format":2,"patch":${JSON.stringify(patch)},"keepRowBefore":${keepRowText},` +
+        `{"format":2,"patch":${JSON.stringify(patch)},"proof":${JSON.stringify(opts.proof ?? null)},"keepRowBefore":${keepRowText},` +
         `"fieldSourcesBefore":{"keep":${rawArray(keepFieldSources)},"drop":${rawArray(dropFieldSources)}}}`;
       const repointedJson = rawArray(
         childOutcome
@@ -2920,7 +2942,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     });
 
     await this.invalidateCache(
-      [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug)],
+      [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug), ...(await this.slugRedirectCacheKeys(keepId, [drop.slug]))],
       [...IPO_LIST_CACHE_PATTERNS]
     );
 
@@ -3436,7 +3458,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     if (result.applied) {
       await this.invalidateCache(
-        [getIPOByIdKey(result.keepId), getIPOBySlugKey(result.keepSlug), getIPOByIdKey(result.dropId), getIPOBySlugKey(result.dropSlug)],
+        [getIPOByIdKey(result.keepId), getIPOBySlugKey(result.keepSlug), getIPOByIdKey(result.dropId), getIPOBySlugKey(result.dropSlug),
+          ...(await this.slugRedirectCacheKeys(result.keepId, [result.dropSlug]))],
         [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${result.keepSlug}`, `ipo:detail:${result.dropSlug}`]
       );
     }

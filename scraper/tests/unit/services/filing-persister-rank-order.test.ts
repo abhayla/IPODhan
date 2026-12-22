@@ -55,14 +55,22 @@ async function faceValueWritten(): Promise<unknown> {
 describe('filing-persister: ipo_details under the source order', () => {
   afterEach(() => {
     delete process.env.ENABLE_RANK_TABLE_ORDER;
+    delete process.env.ENABLE_RANK_ORDER_DOCUMENT_HOLD;
   });
 
   it('writes the document value while the switch is off', async () => {
     expect(await faceValueWritten()).toBe('1');
   });
 
-  it('keeps the exchange value that outranks the document when on', async () => {
+  // Integris: BSE states face value 10, the RHP says 1. The hold shows the RHP's figure, whichever came first (OD-263).
+  it('lets the RHP take a held field back from the exchange when on', async () => {
     process.env.ENABLE_RANK_TABLE_ORDER = 'on';
+    expect(await faceValueWritten()).toBe('1');
+  });
+
+  it('keeps the exchange value that outranks the document when on and the hold is off', async () => {
+    process.env.ENABLE_RANK_TABLE_ORDER = 'on';
+    process.env.ENABLE_RANK_ORDER_DOCUMENT_HOLD = 'false';
     expect(await faceValueWritten()).toBeUndefined();
   });
 });

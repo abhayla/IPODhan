@@ -234,7 +234,7 @@ describe('#1253 item 2: a failed deferred provenance commit is not reported as f
     });
     const repo = makeIpoRepository();
     repo.update.mockRejectedValueOnce(new Error('consolidation-door ipos update failed'));
-    await upsertIPO(repo, scrape({ issueSize: 150000000 }), 'BSE', existingRow({ issueSize: 50000000 }));
+    await upsertIPO(repo, scrape({ issueSize: 150000000 }), 'CHITTORGARH', existingRow({ issueSize: 50000000 }));
     return recordDiscoveryStepsMock.mock.calls.at(-1)?.[1] as { fieldSourcesWritten: boolean; consolidated: boolean };
   };
 

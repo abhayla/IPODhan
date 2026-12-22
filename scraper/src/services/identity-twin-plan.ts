@@ -50,6 +50,10 @@ export interface TwinPair {
   key: string;
   verdict: TwinVerdict;
   reason: string;
+  /** OD-254(b): the identifier proof of a typo-twin merge, recorded in the merge log. */
+  proof?: string;
+  /** OD-254: the official list's name, when the surviving row's stored name is wrong. */
+  correctedName?: string;
 }
 
 export interface TwinPlan {
@@ -81,6 +85,11 @@ export function pickTwinSurvivor<T extends TwinRow>(rows: T[], childValue: Map<s
       (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0) ||
       a.id.localeCompare(b.id)
   )[0];
+}
+
+/** OD-253: the survivor of a merge keeps the older row's link. */
+export function survivorIsNewer(keep: TwinRow, drop: TwinRow): boolean {
+  return !!keep.createdAt && !!drop.createdAt && keep.createdAt.getTime() > drop.createdAt.getTime();
 }
 
 function rowProblem(r: TwinRow): string | null {
@@ -119,6 +128,9 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
   const dropChildren = childValue.get(drop.id) ?? 0;
   if (dropChildren > 0) {
     return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-209)` };
+  }
+  if (survivorIsNewer(keep, drop)) {
+    return { verdict: 'HOLD', reason: `${keep.slug} is newer than ${drop.slug}, so the merge would drop the older page link (OD-253)` };
   }
   return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, dropped row has no child data' };
 }

@@ -12,7 +12,7 @@
  */
 
 import { shouldRefreshOwnSplit, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
-import { decideSplitAgainstIssueSize, splitInBand, type OwnPairToBlank } from './fresh-ofs-issue-size-guard.js';
+import { decideSplitAgainstIssueSize, pairContradictsIssueSize, type OwnPairToBlank } from './fresh-ofs-issue-size-guard.js';
 import { openDateIdentity } from './open-date-identity.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
@@ -185,8 +185,8 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       // OD-261: an own pair outside the band of the page's issue size cannot stay (Anjali Labtech, 1,225 cr on a
       // 1,100 cr issue). Replaced below when the new pair is verified, otherwise blanked, whatever the status.
       const size = Number(c?.issueSize);
-      if (c?.ownFill === true && size > 0 && !splitInBand(c.storedFresh, c.storedOfs, size)
-        && !(verdict === 'REFRESH' && !withheldByIssueSize())) {
+      const contradicts = c?.ownFill === true && pairContradictsIssueSize(c.storedFresh, c.storedOfs, size, c.issueSizeSource);
+      if (c && contradicts && !(verdict === 'REFRESH' && !withheldByIssueSize())) {
         try {
           const out = await deps.blankOwnPair({
             ipoId, fresh: String(c.storedFresh), ofs: String(c.storedOfs), issueSize: c.issueSize ?? null,
@@ -211,7 +211,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
           continue;
         }
         // A contradicting pair reaches here only after the guard already passed above.
-        if (!(c.ownFill === true && size > 0 && !splitInBand(c.storedFresh, c.storedOfs, size)) && withheldByIssueSize()) continue;
+        if (!contradicts && withheldByIssueSize()) continue;
         const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
         if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
         s.refreshedIds.push(ipoId);

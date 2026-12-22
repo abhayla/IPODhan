@@ -267,8 +267,8 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
         source: 'NSE',
         confidence: 80,
       });
-      // Legacy rule: NSE ranks below the worst-listed source -> outranks the untracked value.
-      expect(flagOffResult.fieldResults.find((f) => f.fieldName === 'issueSize')?.finalValue).toBe(1500000000);
+      // The legacy matrix still lists NSE, but the exchange figure is not an issue size and replaces nothing (OD-263).
+      expect(flagOffResult.fieldResults.find((f) => f.fieldName === 'issueSize')?.finalValue).toBe(1400000000);
     } finally {
       (featureFlags.FEATURE_FLAGS as any).ENABLE_POLICY_WRITER = true;
     }
@@ -448,8 +448,7 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'revenue');
     expect(fieldResult?.conflictReason).not.toBe('REJECTED_INCAPABLE_SOURCE');
 
-    // And with the FLAG OFF, even the flipped field falls back to today behaviour: BSE fills the
-    // empty issue_size slot exactly as it does on origin/main.
+    // With the FLAG OFF the capability refusal is not used; the exchange figure still fills nothing (OD-263).
     const featureFlags = await import('../../../src/config/feature-flags.js');
     (featureFlags.FEATURE_FLAGS as any).ENABLE_POLICY_WRITER = false;
     try {
@@ -464,7 +463,7 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
       });
       const flagOffField = flagOff.fieldResults.find((f) => f.fieldName === 'issueSize');
       expect(flagOffField?.conflictReason).not.toBe('REJECTED_INCAPABLE_SOURCE');
-      expect(Number(flagOffField?.finalValue)).toBe(7000000084);
+      expect(flagOffField?.finalValue ?? null).toBeNull();
     } finally {
       (featureFlags.FEATURE_FLAGS as any).ENABLE_POLICY_WRITER = true;
     }
