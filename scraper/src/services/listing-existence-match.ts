@@ -18,7 +18,7 @@ export interface ExistenceCandidate {
   offering_type: string; segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
 }
 
-/** The kinds the daily read covers (OD-263). Also the SQL filter of the job and of the read-only reading. */
+/** The kinds the daily read covers (OD-264). Also the SQL filter of the job and of the read-only reading. */
 export const LISTING_CHECK_OFFERING_TYPES_SQL = "('IPO', 'REITS', 'INVITS')";
 
 /** SM REITs are stored as offering_type IPO on some slots, so the trust's own legal name counts too. */

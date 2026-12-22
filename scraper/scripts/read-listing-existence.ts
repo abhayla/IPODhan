@@ -26,7 +26,7 @@ function describeError(e: unknown): string {
 }
 
 /**
- * aged (default): the rows the daily job reads, as far as they are LISTED (the job's predicate, OD-263 kinds).
+ * aged (default): the rows the daily job reads, as far as they are LISTED (the job's predicate, OD-264 kinds).
  * all: every LISTED IPO, REIT and InvIT, for a found / not found / undetermined count over the whole set.
  */
 const candidatesSql = (all: boolean) => `

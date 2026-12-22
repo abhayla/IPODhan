@@ -8,7 +8,7 @@
  * the evidence that a company was already listed), so a hit whose name key differs, or whose NSE listing
  * date falls before the issue opened or long after it closed, is FOUND_CONFLICT, never FOUND.
  *
- * OD-263: no hit is evidence of absence only when there was an identifier to look up and the lists carry that
+ * OD-264: no hit is evidence of absence only when there was an identifier to look up and the lists carry that
  * kind of issue. Otherwise the answer is UNDETERMINED, never NOT_FOUND.
  */
 import { normalizeCompanyName } from '../scrapers/exchange-segment-oracle.js';

@@ -184,6 +184,8 @@ export interface FinancialPerformanceChartsProps {
    * table beneath the charts; the charts keep using `financialData`.
    */
   statements?: FinancialStatementView[];
+  /** Upper end of the price band: a per-share figure above it is not printed. */
+  priceCap?: number | null;
   /** Financial data from database (primary source) */
   financialData: FinancialDataFromDB | null;
 

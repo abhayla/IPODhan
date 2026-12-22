@@ -564,3 +564,36 @@ def test_strip_nul_bytes_is_wired_at_both_emission_points():
     strip_nul_bytes."""
     src = open(os.path.join(HERE, "extract_financials_pdf.py"), encoding="utf-8").read()
     assert src.count("print(json.dumps(strip_nul_bytes(") >= 2
+
+
+# ------------------------------------------------------------------------- #
+# Oswal Cables DRHP page 285 (verbatim). The page prints EPS as "(A) Basic" and,
+# under "Number of shares used in computing earnings per share", the share count
+# as "(1) Basic". Production showed Basic EPS 18,90,00,000.
+# ------------------------------------------------------------------------- #
+OSWAL = os.path.join(HERE, "..", "tests", "fixtures", "oswal-cables-drhp-pnl-page.json")
+
+
+def oswal_pages():
+    with open(OSWAL, encoding="utf-8") as f:
+        return [(int(idx), text) for idx, text in json.load(f)]
+
+
+def test_oswal_eps_is_the_earnings_row_not_the_share_count():
+    m = efp.extract_from_texts(oswal_pages())["metrics"]
+    assert m["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
+
+
+def test_share_count_rows_are_never_eps_when_the_earnings_row_is_unreadable():
+    pages = [(i, t.replace("(A) Basic 1.58 1.41 0.59", "")) for i, t in oswal_pages()]
+    assert "eps" not in efp.extract_from_texts(pages)["metrics"]
+
+
+def test_an_eps_row_that_mentions_the_share_count_is_still_eps():
+    swaps = {
+        "(A) Basic 1.58 1.41 0.59": "Basic EPS (on weighted average number of shares) 1.58 1.41 0.59",
+        "Earning Per Equity Share: (in Rs.) 33": "Earnings per equity share (weighted average number of shares)",
+    }
+    for old, new in swaps.items():
+        pages = [(i, t.replace(old, new)) for i, t in oswal_pages()]
+        assert efp.extract_from_texts(pages)["metrics"]["eps"] == {2025: 1.58, 2024: 1.41, 2023: 0.59}
