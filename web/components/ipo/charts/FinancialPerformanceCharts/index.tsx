@@ -353,12 +353,12 @@ function RestatedStatementsTable({
       </p>
 
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-[13px]">
           <thead>
             <tr className="border-b bg-muted/50">
-              <th className="py-3 px-4 text-left font-semibold">Metric</th>
+              <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Metric</th>
               {years.map((y) => (
-                <th key={y.fiscalYear} className="py-3 px-4 text-right font-semibold">
+                <th key={y.fiscalYear} className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                   FY{y.fiscalYear}
                 </th>
               ))}
@@ -367,11 +367,11 @@ function RestatedStatementsTable({
           <tbody>
             {rows.map((row) => (
               <tr key={row.label} className="border-b last:border-0">
-                <td className="py-3 px-4 text-gray-700 dark:text-gray-300">{row.label}</td>
+                <td className="px-1.5 py-[7px] text-gray-700 dark:text-gray-300">{row.label}</td>
                 {row.values.map((v, i) => (
                   <td
                     key={`${row.label}-${years[i].fiscalYear}`}
-                    className="py-3 px-4 text-right font-medium"
+                    className="px-1.5 py-[7px] text-right font-medium"
                   >
                     {fmt(v, row.suffix ?? '')}
                   </td>
