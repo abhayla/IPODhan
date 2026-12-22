@@ -71,6 +71,7 @@ import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-overri
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { orderWalkRanks, type RankOrderDeps } from './rank-order-live.js';
 import { STRUCTURAL_WRITE_SKIP_REASONS, consolidatedWriterCapability } from './consolidated-writer-capability.js';
 import {
   fieldPlanGapCodeOf,
@@ -531,6 +532,8 @@ export interface FieldPlanWalkIPORepository {
 }
 
 export interface FieldPlanWalkDeps {
+  /** Test seam for the source-order switch; production reads the rank table and the IPO row. */
+  rankOrderDeps?: RankOrderDeps;
   fieldPlanRepository: FieldPlanWalkRepository;
   orchestrator: FieldPlanWalkOrchestrator;
   /** One fetcher per rank-eligible source name, keyed as the manifest names it. */
@@ -1297,6 +1300,10 @@ async function attemptOneField(
   }
   let policy = policyResolution.policy;
   const policyOrigin = policyOriginString(policy.origin);
+  // The owner's source order (D63), when its switch is on. An admin's override of the order wins over it.
+  if (policy.origin.kind === 'registry') {
+    policy = { ...policy, ranks: await orderWalkRanks({ ipoId, fieldName: plan.fieldName, ranks: policy.ranks }, deps.rankOrderDeps) };
+  }
   // The full effective order, before any #968 narrowing: what a restore records as tried.
   const fullRanks: ReadonlyArray<string | null> = [...policy.ranks];
 
