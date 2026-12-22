@@ -660,6 +660,7 @@ jobs:
             scripts/tests/json-ld-in-html.test.mjs \
             scripts/tests/check-js-budget.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
+            scripts/tests/document-only-chittorgarh.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
             scripts/tests/document-of-another-ipo-invariant.test.mjs \

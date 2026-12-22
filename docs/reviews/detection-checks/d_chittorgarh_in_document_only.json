@@ -5,7 +5,7 @@
   "failThreshold": "FAIL when the number of field_sources rows with source CHITTORGARH on a document-only table/column is above the lowest number any earlier gated run of this database saw.",
   "severity": "P1",
   "unverifiableWhen": "field_sources or scraper/config/document-only-columns.json cannot be read.",
-  "note": "Implemented in scripts/audit-detection-floor.mjs (checkD_documentOnlyChittorgarh), pure part in scripts/lib/document-only-chittorgarh-checks.mjs, tests in scripts/tests/document-only-chittorgarh.test.mjs (imported by scripts/tests/audit-detection-floor.test.mjs). The lowest count is kept in the floor's state file. Values with no provenance row are not counted.",
+  "note": "Implemented in scripts/audit-detection-floor.mjs (checkD_documentOnlyChittorgarh), pure part in scripts/lib/document-only-chittorgarh-checks.mjs, tests in scripts/tests/document-only-chittorgarh.test.mjs (run by name in pr-gate.yml). The lowest count is kept in the floor's state file. Values with no provenance row are not counted.",
   "owner": "row E-d52-followups",
   "section": "checks"
 }
