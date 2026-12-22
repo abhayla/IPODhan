@@ -22,6 +22,7 @@ import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
+import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -1378,6 +1379,17 @@ async function runDueStepCycle(
     logger.warn({ ...result, split }, 'Due-step cycle: issue-type fill did not fully succeed');
     return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
   });
+
+  // SME market maker portion from the IPO's own NSE ipo-detail reply, fill-only. Capped per cycle; its own step.
+  if (fillDue) {
+    await runCycleStep('aggregator:NSE_MARKET_MAKER', async () => {
+      const summary = await runMarketMakerFillJob(makeMarketMakerFillDeps(db, redis, logger));
+      if (summary.failed.length > 0 && summary.failed.length === summary.read) {
+        return { success: false, errors: summary.failed.map((f) => `market maker fill: ${f.slug}: ${f.cause}`) };
+      }
+      return { success: true };
+    });
+  }
 
   // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
   // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in

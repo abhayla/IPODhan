@@ -32,6 +32,7 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'ipo-repository.update:merge-document': 'documents',
   'backfill-lot-size-from-chittorgarh': 'fill-jobs',
   'lone-leg-repair.clear': 'fill-jobs',
+  'market-maker-fill': 'fill-jobs',
   'ipo-repository.update:merge': 'main-merge',
   'ipo-repository.update:status': 'status',
   'ipo-repository.update:admin': 'admin',
