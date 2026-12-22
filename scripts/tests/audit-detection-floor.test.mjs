@@ -44,6 +44,7 @@ import {
   checkSectorPopulatedPct,
   checkCronScriptExecutable,
   checkDeadSourceHasRetireBy,
+  isSourceDead,
   checkSegmentPopulatedForIpo,
   normalizeIdentityCompanyName,
   stripIdentitySlugSuffix,
@@ -3126,4 +3127,16 @@ test('checkFaceValueContradictsPage: a stored face value the IPO page states dif
   assert.equal(checkFaceValueContradictsPage({ faceValue: 10, pageFaceValue: null }), null);
   assert.equal(checkFaceValueContradictsPage({ faceValue: null, pageFaceValue: '1' }), null);
   assert.equal(checkFaceValueContradictsPage(null), null);
+});
+
+test('j_dead_source_retire_by: a PARTIAL cycle that did work is alive; FAILURE or zero processed is degraded (E-floor-dead-source-documents)', () => {
+  const run = (status, recordsProcessed, n = 7) => Array.from({ length: n }, () => ({ status, recordsProcessed }));
+  // DOCUMENTS on prod, 21-22 Dec 2026: every cycle PARTIAL (some documents blocked), 1-6 documents found.
+  assert.equal(isSourceDead(run('PARTIAL', 1)), false);
+  assert.equal(isSourceDead(run('PARTIAL', 0)), true);
+  assert.equal(isSourceDead(run('SUCCESS', 0)), true);
+  assert.equal(isSourceDead(run('FAILURE', 3)), true);
+  assert.equal(isSourceDead(run('PARTIAL', null)), true);
+  assert.equal(isSourceDead([...run('FAILURE', 0, 6), ...run('SUCCESS', 2, 1)]), false);
+  assert.equal(isSourceDead(run('FAILURE', 0, 6)), false);
 });

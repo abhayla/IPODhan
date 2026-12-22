@@ -51,7 +51,7 @@ export function AllotmentChanceCard(
     <section id="allotment-chance" className="scroll-mt-28" data-testid="allotment-chance">
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Retail allotment arithmetic</CardTitle>
+          <CardTitle>Retail allotment arithmetic</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm text-gray-700">
           {chance.kind === 'oversubscribed' ? (
