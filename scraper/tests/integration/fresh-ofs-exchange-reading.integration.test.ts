@@ -2,6 +2,7 @@
 // Rows as read on PRODUCTION 23 Dec 2026 (provenance-readings run 51147151295; fill log run 51147126185): a
 // Chittorgarh-owned issue size, no exchange witness on field_sources, the exchange's own size only in data_conflicts.
 // The fill withheld every one of these ("ISSUE_SIZE_NOT_VERIFIED"). Report cells: report 82, read the same day.
+import { judgedLinks } from './helpers/judged-link.js';
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb } from '../test-utils/db';
@@ -96,6 +97,7 @@ describe.skipIf(!RUN)('OD-261: an exchange issue size recorded in data_conflicts
         }
       }
     }
+    await judgedLinks((raw) => q(sql.raw(raw)), 'od261-');
   });
 
   it('fills the new IPOs an exchange reading verifies', async () => {
