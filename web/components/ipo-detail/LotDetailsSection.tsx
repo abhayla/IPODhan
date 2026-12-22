@@ -111,22 +111,22 @@ export function LotDetailsSection({
               Application by Investor Category (at upper band)
             </p>
             <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
+              <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
-                    <th className="py-2 pr-4 font-medium">Application</th>
-                    <th className="py-2 pr-4 font-medium text-right">Lots</th>
-                    <th className="py-2 pr-4 font-medium text-right">Shares</th>
-                    <th className="py-2 font-medium text-right">Amount</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground ">Application</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Lots</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Shares</th>
+                    <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">Amount</th>
                   </tr>
                 </thead>
                 <tbody>
                   {tierRows.map((row) => (
                     <tr key={row.label} className="border-b last:border-0">
-                      <td className="py-2 pr-4 font-medium">{row.label}</td>
-                      <td className="py-2 pr-4 text-right">{row.lots}</td>
-                      <td className="py-2 pr-4 text-right">{row.shares}</td>
-                      <td className="py-2 text-right font-semibold">{row.amount}</td>
+                      <td className="px-1.5 py-[7px] font-medium">{row.label}</td>
+                      <td className="px-1.5 py-[7px] text-right">{row.lots}</td>
+                      <td className="px-1.5 py-[7px] text-right">{row.shares}</td>
+                      <td className="px-1.5 py-[7px] text-right font-semibold">{row.amount}</td>
                     </tr>
                   ))}
                 </tbody>

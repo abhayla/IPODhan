@@ -1,0 +1,222 @@
+import type { FieldRuleIssue, RuleSeverity } from './field-rules';
+import type { SourceType } from './source-row';
+
+// Spec section 1 and 6 write checks of the new page fields (D53, D62). Pure; REJECT = the claim
+// saves nothing, FLAG = kept and listed for review. Nothing is corrected (D36 r5). A check that
+// needs a context value the caller does not have is skipped, never guessed.
+
+export interface NewFieldContext {
+  segment?: 'MAINBOARD' | 'SME' | null;
+  sourceType?: SourceType | null;
+  priceMin?: number | null;
+  priceMax?: number | null;
+  issueSizeInr?: number | null;
+  freshIssueInr?: number | null;
+  /** Shares offered to the public, including fresh and OFS. */
+  offerShares?: number | null;
+  freshShares?: number | null;
+  ofsShares?: number | null;
+  sharesPreIssue?: number | null;
+  sharesPostIssue?: number | null;
+  lotSize?: number | null;
+  closeDate?: string | null;
+  allotmentDate?: string | null;
+  refundDate?: string | null;
+  listingDate?: string | null;
+  /** D59: an NSE or BSE subscription reading is already stored for this IPO. */
+  exchangeReadingExists?: boolean;
+  /** The category times of the previous reading while bidding is open. */
+  previousTimes?: Readonly<Record<string, number>>;
+}
+
+// The context a check may use, taken only from values stated beside the claim (one gate write or one
+// source row). Names may be columns, camelCase properties or field-rules names. Nothing is fetched,
+// so exchangeReadingExists and previousTimes (D59, anti-flicker) need a caller that holds the stored reading.
+export function newFieldContext(values: Readonly<Record<string, unknown>>): NewFieldContext {
+  const byName = new Map(Object.entries(values).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
+  const first = (...names: string[]) => names.map((n) => byName.get(n)).find((v) => v !== null && v !== undefined && v !== '');
+  const num = (v: unknown) => (v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const segment = first('segment');
+  const shares = (first('issue_size_shares') ?? {}) as { total?: unknown; fresh?: unknown; ofs?: unknown };
+  return {
+    segment: segment === 'MAINBOARD' || segment === 'SME' ? segment : null,
+    priceMin: num(first('price_min', 'price_range_min')),
+    priceMax: num(first('price_max', 'price_range_max')),
+    lotSize: num(first('lot_size')),
+    issueSizeInr: num(first('issue_size')),
+    freshIssueInr: num(first('fresh_issue')),
+    offerShares: num(shares.total),
+    freshShares: num(shares.fresh),
+    ofsShares: num(shares.ofs),
+    sharesPreIssue: num(first('shares_pre_issue')),
+    closeDate: day(first('close_date')),
+    allotmentDate: day(first('allotment_date')),
+    refundDate: day(first('refund_date', 'initiation_of_refunds_date')),
+    listingDate: day(first('listing_date')),
+  };
+}
+
+export type NewFieldCheck = (value: any, ctx: NewFieldContext) => FieldRuleIssue[];
+
+const issue = (field: string, code: string, severity: RuleSeverity, message: string): FieldRuleIssue => ({ code, field, severity, message });
+const reject = (field: string, code: string, message: string) => issue(field, code, 'REJECT', message);
+const flag = (field: string, code: string, message: string) => issue(field, code, 'FLAG', message);
+const sum = (xs: (number | null | undefined)[]) => xs.reduce<number>((a, x) => a + (x ?? 0), 0);
+const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
+
+function duplicates(field: string, keys: string[]): FieldRuleIssue[] {
+  const seen = new Set<string>();
+  const out: FieldRuleIssue[] = [];
+  for (const k of keys.map((key) => key.trim().toLowerCase())) {
+    if (seen.has(k)) out.push(reject(field, 'DUPLICATE_ROW', `${field}: "${k}" appears twice`));
+    seen.add(k);
+  }
+  return out;
+}
+
+export const noCrossCheck: NewFieldCheck = () => [];
+
+export const checkSubscription: NewFieldCheck = (rows: any[], ctx) => {
+  const f = 'subscription';
+  const out = duplicates(f, rows.map((r) => r.category));
+  if (ctx.sourceType === 'CHITTORGARH' && ctx.exchangeReadingExists) out.push(reject(f, 'AGGREGATOR_AFTER_EXCHANGE', 'an exchange reading exists, so Chittorgarh is not used (D59)'));
+  for (const r of rows) {
+    if (r.sharesBid != null && r.sharesOffered) {
+      const times = r.sharesBid / r.sharesOffered;
+      if (!near(r.times, times, Math.max(0.01, times * 0.005))) out.push(reject(f, 'TIMES_NOT_BIDS_OVER_OFFERED', `${r.category}: ${r.times}x but bids / offered = ${times.toFixed(2)}x`));
+    }
+    const before = ctx.previousTimes?.[r.category];
+    if (before != null && r.times < before) out.push(reject(f, 'FIGURE_WENT_DOWN', `${r.category}: ${r.times}x is below the previous ${before}x`));
+    if (ctx.segment === 'SME' && r.category === 'EMPLOYEE') out.push(flag(f, 'SME_CATEGORY_UNUSUAL', 'employee row on an SME issue'));
+  }
+  return out;
+};
+
+// D16, D60: close < allotment <= refund <= credit < listing. Never derived.
+function dateOrder(field: 'refund_date' | 'credit_date', value: string, ctx: NewFieldContext): FieldRuleIssue[] {
+  const out: FieldRuleIssue[] = [];
+  const bad = (msg: string) => out.push(reject(field, 'DATE_ORDER', `${field} ${value} ${msg}`));
+  if (ctx.closeDate && value <= ctx.closeDate) bad(`is not after close ${ctx.closeDate}`);
+  if (ctx.allotmentDate && value < ctx.allotmentDate) bad(`is before allotment ${ctx.allotmentDate}`);
+  if (ctx.listingDate && value >= ctx.listingDate) bad(`is not before listing ${ctx.listingDate}`);
+  if (field === 'credit_date' && ctx.refundDate && value < ctx.refundDate) bad(`is before refund ${ctx.refundDate}`);
+  return out;
+}
+export const checkRefundDate: NewFieldCheck = (v: string, ctx) => dateOrder('refund_date', v, ctx);
+export const checkCreditDate: NewFieldCheck = (v: string, ctx) => dateOrder('credit_date', v, ctx);
+
+export const checkReservation: NewFieldCheck = (rows: any[], ctx) => {
+  const f = 'reservation';
+  const out = duplicates(f, rows.map((r) => r.category));
+  // Sub-rows (anchor, ex-anchor QIB, bNII, sNII) sit inside QIB or NII and are not added again.
+  const top = rows.filter((r) => ['QIB', 'NII', 'RETAIL', 'EMPLOYEE', 'SHAREHOLDER', 'MARKET_MAKER'].includes(r.category));
+  if (ctx.offerShares && top.length && top.every((r) => r.shares != null)) {
+    const total = sum(top.map((r) => r.shares));
+    if (!near(total, ctx.offerShares, ctx.lotSize ?? 1)) out.push(reject(f, 'RESERVATION_NOT_SUM', `categories sum to ${total}, offer is ${ctx.offerShares}`));
+  }
+  if (ctx.offerShares) {
+    for (const r of rows) {
+      if (r.shares != null && r.pctTotalIssue != null && !near(r.pctTotalIssue, (r.shares / ctx.offerShares) * 100, 0.05)) {
+        out.push(reject(f, 'PCT_NOT_SHARES', `${r.category}: ${r.pctTotalIssue}% does not match ${r.shares} of ${ctx.offerShares}`));
+      }
+    }
+  }
+  return out;
+};
+
+export const checkFinancials: NewFieldCheck = (rows: any[]) => {
+  const f = 'financials';
+  const out = duplicates(f, rows.map((r) => `${r.fiscalYear}|${r.basis}`));
+  if (new Set(rows.map((r) => r.unit)).size > 1) out.push(reject(f, 'MIXED_UNITS', 'one table, more than one unit'));
+  for (const r of rows) {
+    // The balance identity of D62 needs total liabilities, which are not stored; this is the part we can test.
+    if (r.totalAssets != null && r.netWorth != null && r.netWorth > r.totalAssets) out.push(flag(f, 'NET_WORTH_ABOVE_ASSETS', `FY${r.fiscalYear}: net worth ${r.netWorth} above assets ${r.totalAssets}`));
+    // D62: EPS = PAT / weighted shares within 5%, when the filing states the share count.
+    if (r.epsBasic != null && r.pat != null && r.weightedShares) {
+      const unit = ({ ABSOLUTE: 1, THOUSAND: 1e3, LAKH: 1e5, MILLION: 1e6, CRORE: 1e7 } as Record<string, number>)[r.unit];
+      const eps = unit ? (r.pat * unit) / r.weightedShares : null;
+      if (eps != null && !near(r.epsBasic, eps, Math.abs(eps) * 0.05)) out.push(flag(f, 'EPS_NOT_PAT_OVER_SHARES', `FY${r.fiscalYear}: EPS ${r.epsBasic}, PAT / shares ${eps.toFixed(2)}`));
+    }
+  }
+  return out;
+};
+
+export const checkObjectives: NewFieldCheck = (rows: any[], ctx) => {
+  if (ctx.freshIssueInr == null) return [];
+  const rupees = sum(rows.map((r) => r.amount)) * 1e7; // amounts are stored in crores
+  return rupees > ctx.freshIssueInr * 1.005 ? [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${ctx.freshIssueInr}`)] : [];
+};
+
+export const checkShareholding: NewFieldCheck = (rows: any[]) => {
+  const f = 'shareholding';
+  const out = duplicates(f, rows.map((r) => r.holderClass));
+  for (const key of ['pctPre', 'pctPost'] as const) {
+    if (rows.every((r) => r[key] != null) && !near(sum(rows.map((r) => r[key])), 100, 0.05)) out.push(reject(f, 'PCT_NOT_100', `${key} does not sum to 100`));
+  }
+  return out;
+};
+
+export const checkSharesPostIssue: NewFieldCheck = (post: number, ctx) =>
+  ctx.sharesPreIssue != null && ctx.freshShares != null && post !== ctx.sharesPreIssue + ctx.freshShares
+    ? [reject('shares_post_issue', 'POST_NOT_PRE_PLUS_FRESH', `post ${post} is not pre ${ctx.sharesPreIssue} + fresh ${ctx.freshShares}`)]
+    : [];
+
+// D56: shares x upper band within one lot of the rupee issue size.
+export const checkIssueSizeShares: NewFieldCheck = (v: { total?: number; fresh?: number; ofs?: number }, ctx) => {
+  const f = 'issue_size_shares';
+  const out: FieldRuleIssue[] = [];
+  if (v.total != null && v.fresh != null && v.ofs != null && v.fresh + v.ofs !== v.total) out.push(reject(f, 'SIZE_PARTS_NOT_SUM', `fresh ${v.fresh} + OFS ${v.ofs} is not ${v.total}`));
+  if (v.total != null && ctx.priceMax && ctx.issueSizeInr && ctx.lotSize && !near(v.total * ctx.priceMax, ctx.issueSizeInr, ctx.lotSize * ctx.priceMax)) {
+    out.push(reject(f, 'SHARES_X_BAND_NOT_SIZE', `${v.total} x ${ctx.priceMax} is more than one lot from ${ctx.issueSizeInr}`));
+  }
+  return out;
+};
+
+export const checkKpis: NewFieldCheck = (rows: any[]) => duplicates('kpis', rows.map((r) => `${r.name}|${r.periodLabel}`));
+export const checkPeers: NewFieldCheck = (rows: any[]) => duplicates('peers', rows.map((r) => r.companyName));
+
+export const checkMarketMakerName: NewFieldCheck = (_v, ctx) =>
+  ctx.segment === 'MAINBOARD' ? [reject('market_maker_name', 'MAINBOARD_HAS_NO_MARKET_MAKER', 'a mainboard issue has no market maker')] : [];
+export const checkMarketMakerShares: NewFieldCheck = (v: number, ctx) => {
+  const f = 'market_maker_shares';
+  if (ctx.segment === 'MAINBOARD') return [reject(f, 'MAINBOARD_HAS_NO_MARKET_MAKER', 'a mainboard issue has no market maker')];
+  return ctx.offerShares != null && v > ctx.offerShares ? [reject(f, 'ABOVE_OFFER_SHARES', `${v} is above the offer ${ctx.offerShares}`)] : [];
+};
+
+const NOT_A_COMPANY_HOST = /(^|\.)(nseindia\.com|bseindia\.com|bsesme\.com|sebi\.gov\.in|chittorgarh\.com|linkintime\.co\.in|mufg\.com|kfintech\.com|bigshareonline\.com)$/i;
+export const checkWebsite: NewFieldCheck = (url: string) => {
+  const host = /^https:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(\/|$)/i.exec(url)?.[1];
+  if (!host) return [reject('company_website', 'NOT_HTTPS_URL', `${url} is not an https address`)];
+  return NOT_A_COMPANY_HOST.test(host) ? [reject('company_website', 'NOT_THE_COMPANY_SITE', `${host} is an exchange, regulator, registrar or aggregator`)] : [];
+};
+
+export const checkEmployeeDiscount: NewFieldCheck = (v: number, ctx) =>
+  ctx.priceMin != null && v >= ctx.priceMin ? [reject('employee_discount', 'DISCOUNT_NOT_BELOW_PRICE', `discount ${v} is not below the price ${ctx.priceMin}`)] : [];
+
+export const checkAnchor: NewFieldCheck = (rows: any[]) => {
+  const pct = sum(rows.map((r) => r.percentOfIssue));
+  return pct > 100.05 ? [reject('anchor_investors', 'ANCHOR_PCT_ABOVE_100', `percentages sum to ${pct}`)] : [];
+};
+
+export const checkSellingShareholders: NewFieldCheck = (rows: any[], ctx) => {
+  const f = 'selling_shareholders';
+  const out = duplicates(f, rows.map((r) => r.name));
+  const total = sum(rows.map((r) => r.sharesOffered));
+  if (ctx.ofsShares != null && total > ctx.ofsShares) out.push(reject(f, 'SELLERS_ABOVE_OFS', `sellers offer ${total}, above the OFS ${ctx.ofsShares}`));
+  return out;
+};
+
+export const checkPriceBlock: NewFieldCheck = (v: Record<string, number | null | undefined>) => {
+  const out: FieldRuleIssue[] = [];
+  const order = (low: string, high: string) => {
+    const a = v[low];
+    const b = v[high];
+    if (a != null && b != null && a > b) out.push(reject('price_block', 'LOW_ABOVE_HIGH', `${low} ${a} is above ${high} ${b}`));
+  };
+  order('dayLowPrice', 'dayHighPrice');
+  order('sinceListingLowPrice', 'sinceListingHighPrice');
+  order('sinceListingLowPrice', 'dayLowPrice');
+  order('dayHighPrice', 'sinceListingHighPrice');
+  return out;
+};

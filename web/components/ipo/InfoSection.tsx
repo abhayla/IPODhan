@@ -121,7 +121,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
   return (
     <Card className="transition-all duration-300 hover:shadow-lg border-t-4 border-t-primary/20">
       <CardHeader className="bg-gradient-to-r from-background to-muted/20">
-        <CardTitle className="text-xl font-bold tracking-tight">Allotment & Listing Details</CardTitle>
+        <CardTitle>Allotment & Listing Details</CardTitle>
       </CardHeader>
       <CardContent className="pt-6">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">

@@ -93,7 +93,7 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
           {/* Registered Office Address */}
           {hasContactInfo && (
             <div>
-              <h3 className="text-lg font-semibold mb-4">Registered Office</h3>
+              <h3 className="ds-card-title">Registered Office</h3>
               <div className="space-y-3">
                 {contactData.cin && (
                   <div className="flex items-start gap-3">
@@ -153,8 +153,8 @@ export function CompanyContactSection({ contactData }: CompanyContactSectionProp
           {/* Compliance Officer */}
           {hasComplianceInfo && (
             <div className="border-t pt-6">
-              <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                <User className="h-5 w-5" />
+              <h3 className="ds-card-title">
+                <User className="h-4 w-4" />
                 Compliance Officer
               </h3>
               <div className="space-y-3">

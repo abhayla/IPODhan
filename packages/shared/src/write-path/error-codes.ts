@@ -22,6 +22,9 @@ export const WRITE_PATH_ERROR_CODES = [
   'SOURCE_SHAPE_INVALID',
   // field names outside the rankable vocabulary (isRankableField)
   'UNKNOWN_FIELD',
+  // new page fields: contract shape (D55) and write check (D53)
+  'CONTRACT_SHAPE',
+  'WRITE_CHECK',
 ] as const;
 
 export type WritePathErrorCode = (typeof WRITE_PATH_ERROR_CODES)[number];

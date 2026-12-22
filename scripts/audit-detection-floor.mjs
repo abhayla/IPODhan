@@ -88,7 +88,7 @@ import {
   checkLotBandSebiWindow, checkCorporateActionShape,
   classifyRouteResponse, classifyVerdictLeak, classifyConflictNoiseRatio, checkFreshnessPerType,
   checkPm2EnvHasTz, checkPm2LogSize, pm2ProcessInTzScope, findUnreferencedDefinitions,
-  checkSectorPopulatedPct, checkCronScriptExecutable, checkDeadSourceHasRetireBy,
+  checkSectorPopulatedPct, checkCronScriptExecutable, checkDeadSourceHasRetireBy, isSourceDead,
   checkSegmentPopulatedForIpo, checkSegmentHasProvenance, checkSegmentMatchesDocumentBoard, pickDecidingBoardReceipt, DEAD_SOURCE_MAX_DEGRADED_CYCLES,
   findLiveCrossSourceDisagreements, ORACLE_COMPARABLE_FIELDS, normalizeCompanyKey,
   findLotDisagreements, findMinApplicationDisagreements,
@@ -3085,7 +3085,7 @@ async function checkJ() {
     const deadOffenders = [];
     for (const { source } of sources) {
       const recent = await q(`SELECT status, records_processed AS "recordsProcessed" FROM scraper_logs WHERE source = $1 ORDER BY created_at DESC LIMIT ${DEAD_SOURCE_MAX_DEGRADED_CYCLES}`, [source]);
-      const allDegraded = recent.length >= DEAD_SOURCE_MAX_DEGRADED_CYCLES && recent.every((r) => r.status !== 'SUCCESS' || r.recordsProcessed === 0);
+      const allDegraded = isSourceDead(recent);
       const v = checkDeadSourceHasRetireBy(source, allDegraded ? DEAD_SOURCE_MAX_DEGRADED_CYCLES : 0, !!retirementDoc[source]);
       if (v) { deadOffenders.push(v); notify('j_dead_source_retire_by', 'P2', source, `Source dead with no retire-by decision`, v); }
     }

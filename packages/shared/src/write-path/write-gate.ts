@@ -3,6 +3,10 @@ import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
+import type { FieldRuleIssue } from './field-rules';
+import { checkNewFieldValue } from './new-field-contract';
+import { newFieldContext, type NewFieldContext } from './new-field-checks';
+import { newFieldForDoorKey } from './new-field-registry';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
 
 // W7 (designlog D24, lock 1): the single gate every IPO write will pass through. In this
@@ -53,6 +57,8 @@ export interface CandidateWrite {
 export interface GateVerdict {
   wouldRefuse: boolean;
   issues: GateIssue[];
+  /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
+  contractIssues?: FieldRuleIssue[];
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
@@ -63,8 +69,12 @@ const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'cre
 const RATING_SOURCE = 'updateRating';
 const RATING_FIELDS: ReadonlySet<string> = new Set(['rating', 'ratingRationale']);
 
-function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell {
+function cellFor(field: string, value: unknown, evidence: FieldEvidence | undefined): FieldCell {
   if (value === null) return { status: 'NOT_FOUND' };
+  // D55: a new list field is quoted item by item.
+  if (newFieldForDoorKey(field)?.shape === 'list' && Array.isArray(value) && value.some((i) => (i as { quote?: unknown } | null)?.quote)) {
+    return { status: 'STATED', items: value as Record<string, unknown>[] };
+  }
   return {
     status: 'STATED',
     value,
@@ -77,6 +87,10 @@ function cellFor(value: unknown, evidence: FieldEvidence | undefined): FieldCell
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
 export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   const issues: GateIssue[] = [];
+  const contractIssues: FieldRuleIssue[] = [];
+  const context: NewFieldContext = newFieldContext(candidate.fields);
+  context.sourceType = (candidate.winnerSource ?? candidate.source ?? null) as NewFieldContext['sourceType'];
+  context.segment ??= candidate.winnerCompare?.segment ?? null;
   if (!candidate.source || !String(candidate.source).trim()) {
     issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
   }
@@ -87,20 +101,24 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
+    const spec = value === null ? null : newFieldForDoorKey(field);
+    if (spec) contractIssues.push(...checkNewFieldValue(spec, value, context));
     const evidence = candidate.evidence?.[field];
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
     const issue = webApi && value !== null
       ? checkWebCell(field, value, evidence?.quote, { sourceUrl: evidence?.sourceUrl ?? provenance?.sourceUrl, fetchedAt: evidence?.fetchedAt ?? provenance?.fetchedAt })
-      : checkFieldCell(field, cellFor(value, evidence));
+      : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
-  return { wouldRefuse: issues.length > 0, issues };
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}) };
 }
 
 export interface ShadowCounter {
   writes: number;
   wouldRefuse: number;
   byCode: Record<string, number>;
+  /** New-field contract findings by code, kept apart so door enforce readiness is unchanged. */
+  contractByCode?: Record<string, number>;
 }
 
 const SUMMARY_EVERY = 100;
@@ -149,6 +167,10 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     if (verdict.wouldRefuse) {
       counter.wouldRefuse += 1;
       for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
+    }
+    for (const issue of verdict.contractIssues ?? []) {
+      counter.contractByCode ??= {};
+      counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
     }
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
@@ -200,9 +222,22 @@ export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env)
   return { refused: true, issues: verdict.issues };
 }
 
+/** New page fields checked outside a column write (new-field-gate.ts): counted only, per door and source. */
+export function countContractCheck(door: string, source: string | null | undefined, codes: readonly string[]): void {
+  const key = counterKey(door, source);
+  const counter = counters.get(key) ?? { writes: 0, wouldRefuse: 0, byCode: {} };
+  counter.writes += 1;
+  for (const code of codes) {
+    counter.contractByCode ??= {};
+    counter.contractByCode[code] = (counter.contractByCode[code] ?? 0) + 1;
+  }
+  counters.set(key, counter);
+  if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
+}
+
 export function getShadowCounters(): Record<string, ShadowCounter> {
   return Object.fromEntries(
-    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode } }])
+    [...counters.entries()].map(([key, c]) => [key, { writes: c.writes, wouldRefuse: c.wouldRefuse, byCode: { ...c.byCode }, ...(c.contractByCode ? { contractByCode: { ...c.contractByCode } } : {}) }])
   );
 }
 
