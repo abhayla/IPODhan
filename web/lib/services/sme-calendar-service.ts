@@ -16,6 +16,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { MarketHolidayRepository } from '@/lib/repositories/market-holiday-repository';
 import type { IPO, MarketHoliday } from '@/lib/db/types';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 // ==================== TYPES ====================
 
@@ -166,7 +167,7 @@ export async function getSMEIPOEvents(
       page: 1,
     });
 
-    const smeIPOs = ipoResult.data;
+    const smeIPOs = markListingNotConfirmed(ipoResult.data, await loadListingNotConfirmedIds(db));
 
     // Fetch market holidays for the calendar year
     const holidays = await holidayRepository.findByYear(year);

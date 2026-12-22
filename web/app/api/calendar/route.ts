@@ -16,6 +16,7 @@ import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { logger } from '@/lib/logger';
+import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 /**
  * Query Parameters Schema
@@ -87,6 +88,7 @@ function transformToCalendarEvents(ipos: any[]): any[] {
         date: ipo.openDate,
         dateLabel: 'Open Date',
         status: ipo.status,
+        ...(ipo.listingNotConfirmed && { listingNotConfirmed: true }),
       });
     }
 
@@ -102,6 +104,7 @@ function transformToCalendarEvents(ipos: any[]): any[] {
         date: ipo.closeDate,
         dateLabel: 'Close Date',
         status: ipo.status,
+        ...(ipo.listingNotConfirmed && { listingNotConfirmed: true }),
       });
     }
 
@@ -117,6 +120,7 @@ function transformToCalendarEvents(ipos: any[]): any[] {
         date: ipo.listingDate,
         dateLabel: 'Listing Date',
         status: ipo.status,
+        ...(ipo.listingNotConfirmed && { listingNotConfirmed: true }),
       });
     }
   }
@@ -211,8 +215,8 @@ export async function GET(request: NextRequest) {
       ipos = await ipoRepository.findAllWithDetails(filters);
     }
 
-    // Transform to calendar events
-    const events = transformToCalendarEvents(ipos);
+    // Transform to calendar events (OD-234: no listing event while the listing is not confirmed)
+    const events = transformToCalendarEvents(markListingNotConfirmed(ipos, await loadListingNotConfirmedIds(db)));
 
     const duration = Date.now() - startTime;
     requestLogger.info(

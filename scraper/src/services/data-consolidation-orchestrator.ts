@@ -24,6 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
@@ -69,6 +70,8 @@ export interface ConsolidatedUpsertResult {
   refusedDateFields?: string[];
   /** #721: lot fields this write carried that the spec §1.2 row 4 lot rule refused (never written, no provenance). */
   refusedLotFields?: string[];
+  /** D50: fields the write gate refused on the enforced main merge door: not consolidated, not written. */
+  refusedGateFields?: string[];
   /** #1376 (OD-62/OD-99): CIN / ISIN / symbol this write carried that another row of the same offering holds (never written). */
   refusedIdentifierFields?: string[];
 }
@@ -378,6 +381,31 @@ export class DataConsolidationOrchestrator {
         }
       }
 
+      // D50: with the main merge door in enforce, a refused web claim never reaches consolidation, so it
+      // gets no write and no provenance; the stored value stays and another source can supply it.
+      let refusedGateFields: string[] = [];
+      if (existingIPO && !isDocumentClaim(source) && doorMode('ipo-repository.update:merge') === 'enforce') {
+        const verdict = evaluateWrite({ door: 'ipo-repository.update:merge', source, fields: incomingData as Record<string, unknown> });
+        if (verdict.wouldRefuse) {
+          const bad = fieldsToDrop(incomingData as Record<string, unknown>, verdict.issues);
+          refusedGateFields = bad ?? Object.keys(incomingData).filter((k) => (incomingData as Record<string, unknown>)[k] !== undefined);
+          for (const key of refusedGateFields) delete (incomingData as Record<string, unknown>)[key];
+          logger.warn({ slug, source, ipoId: existingIPO.id, fields: refusedGateFields, issues: verdict.issues }, '[write-gate enforce] field refused, stored value kept');
+          // Nothing of the claim is left (the walk claims exactly one field): no consolidation, no provenance, no write.
+          if (!bad) {
+            return {
+              ipoId: existingIPO.id, isNew: false, locked: true, skipped: false, refusedGateFields,
+              consolidation: {
+                ipoId: existingIPO.id, fieldsProcessed: 0, fieldsUpdated: 0, conflictsDetected: 0,
+                conflictsBySeverity: { INFO: 0, WARNING: 0, CRITICAL: 0 }, fieldResults: [], errors: [], performanceMs: 0,
+              },
+              ...(refusedDateFields.length > 0 ? { refusedDateFields } : {}),
+              ...(lotRefusals.length > 0 ? { refusedLotFields: lotRefusals.map((r) => r.field) } : {}),
+            };
+          }
+        }
+      }
+
       // Consolidate IPO main table data
       const consolidationResult =
         await this.consolidationService.consolidateIPOData({
@@ -496,6 +524,8 @@ export class DataConsolidationOrchestrator {
         const provenanceFields = FEATURE_FLAGS.ENABLE_SOURCE_TRACKING
           ? createProvenanceFields(consolidatedIPOData as Record<string, unknown>, source)
           : [];
+        // D50: a new row is not gated yet; count what the gate would say so the gap is measured. Never blocks.
+        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown> });
         let newIPO: { id: string };
         try {
           newIPO = await this.ipoRepository.create({
@@ -528,6 +558,7 @@ export class DataConsolidationOrchestrator {
           '[DataConsolidation] Created new IPO with consolidated data'
         );
       } else {
+        const isDocument = isDocumentClaim(source);
         // Update existing IPO. §9.2 item 19: the protection re-check runs INSIDE the write
         // transaction (IPORepository.updateHonouringProtection), so an admin save that lands after
         // the orchestrator's filterProtectedFields read is never overwritten by this cycle.
@@ -537,7 +568,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused, door: 'ipo-repository.update:merge' }
+          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge' }
         );
 
         ipoId = existingIPO.id;
@@ -611,6 +642,7 @@ export class DataConsolidationOrchestrator {
         skipped: false,
         ...(refusedDateFields.length > 0 ? { refusedDateFields } : {}),
         ...(lotRefusals.length > 0 ? { refusedLotFields: lotRefusals.map((r) => r.field) } : {}),
+        ...(refusedGateFields.length > 0 ? { refusedGateFields } : {}),
         ...(identifierRefusals.length > 0 ? { refusedIdentifierFields: identifierRefusals.map((r) => r.field) } : {}),
       };
 

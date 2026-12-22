@@ -6,13 +6,14 @@
  * (passing the 7-day lock for blanks only: a non-blank value is never changed, a locked or hidden row is skipped).
  *
  * Old IPO = LISTED more than 7 days ago (D20 lock). New IPOs use every source through the live path (W6).
- * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts --expect-db <name> [--apply] [--limit N] [--out report.json]
+ * Usage (from scraper/): tsx scripts/backfill-legacy-rows-chittorgarh.ts --expect-db <name> --closed-since YYYY-MM-DD [--apply] [--limit N] [--out report.json]
+ * Only IPOs that closed on or after --closed-since are read or filled (owner, 22 Dec 2026: older IPOs wait).
  */
 import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import { db } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
-import { and, eq, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { assertFillReplacedBlank, LEGACY_FIELDS, LEGACY_FILL_COLUMNS, legacyCleanupAuditRow, legacyFillStatement, planLegacyFills, planLegacyRows, saveSourceRow, type LegacyOutcome } from '@ipodhan/shared/write-path';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -67,6 +68,21 @@ export function resolveExpectDb(argv: readonly string[]): string | null {
   return readExpectDbFlag(argv) || null;
 }
 
+/** The `--closed-since` date; null (missing, empty, malformed or impossible) means the run is refused. */
+export function resolveClosedSince(argv: readonly string[]): string | null {
+  const i = argv.findIndex((a) => a === '--closed-since' || a.startsWith('--closed-since='));
+  if (i < 0) return null;
+  const value = argv[i] === '--closed-since' ? argv[i + 1] : argv[i].slice('--closed-since='.length);
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value) ? value : null;
+}
+
+/** Old locked IPOs (D20) inside the owner's window: LISTED over 7 days ago AND closed on or after `closedSince`. */
+export function legacyRowsWhere(now: Date, closedSince: string) {
+  return and(eq(schema.ipos.status, 'LISTED'), lte(schema.ipos.listingDate, istDateMinusDays(now, 7)), gte(schema.ipos.closeDate, closedSince));
+}
+
 async function main() {
   const APPLY = process.argv.includes('--apply');
   const li = process.argv.indexOf('--limit');
@@ -79,6 +95,11 @@ async function main() {
     console.error(`${TOOL}: --expect-db <name> is required on every run (dry or applied); refusing to guess the target database.`);
     process.exit(1);
   }
+  const closedSince = resolveClosedSince(process.argv.slice(2));
+  if (!closedSince) {
+    console.error(`${TOOL}: --closed-since YYYY-MM-DD is required on every run (dry or applied); refusing to touch every old IPO.`);
+    process.exit(1);
+  }
   // openRepairDb compares current_database() with expectDb before any read or write and exits on a mismatch.
   const opened = await openRepairDb(db, { apply: APPLY, allowProd: process.argv.includes('--allow-prod'), toolName: TOOL, expectDb });
 
@@ -88,8 +109,8 @@ async function main() {
   const now = new Date();
   const { map: pages, failedYears } = await discover();
   const old = await db.select().from(schema.ipos)
-    .where(and(eq(schema.ipos.status, 'LISTED'), lte(schema.ipos.listingDate, istDateMinusDays(now, 7))));
-  console.log(`old locked IPOs: ${old.length}; Chittorgarh pages discovered: ${pages.size}; report-118 years that failed: ${failedYears.join(',') || 'none'}`);
+    .where(legacyRowsWhere(now, closedSince));
+  console.log(`old locked IPOs closed since ${closedSince}: ${old.length}; Chittorgarh pages discovered: ${pages.size}; report-118 years that failed: ${failedYears.join(',') || 'none'}`);
 
   const counts: Record<string, Record<LegacyOutcome, number>> = Object.fromEntries(LEGACY_FIELDS.map((f) => [f, { CONFIRMED: 0, FILLED: 0, REVIEW: 0, NO_SOURCE: 0, BOTH_BLANK: 0, SOURCE_FAILED: 0 }]));
   const review: Array<Record<string, unknown>> = [];
@@ -157,7 +178,7 @@ async function main() {
       }
     }
   }
-  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, fillsFailed, counts, plannedFills, review }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ at: now.toISOString(), apply: APPLY, closedSince, failedYears, ipos: done, noPage, rejected, fillsPlanned, fillsWritten, fillsFailed, counts, plannedFills, review }, null, 2));
   console.log(JSON.stringify({ ipos: done, noPage, rejected, filedRows: filed, fillsPlanned, fillsWritten, fillsFailed, counts }, null, 2));
   // The artifact host is not reachable from every reader, so the review list is also in the run log, one line per item.
   for (const r of review) console.log(`REVIEW ${JSON.stringify({ company: r.company, field: r.field, stored: r.stored, chittorgarh: r.chittorgarh, page: r.page })}`);

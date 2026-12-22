@@ -18,11 +18,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/index';
 import { ipos, listingPerformance, subscriptions } from '@/lib/db';
-import { eq, and, gte, lte, desc, asc, sql, inArray } from 'drizzle-orm';
+import { eq, and, gte, lte, desc, asc, sql, inArray, notInArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { servedGainSql } from '@/lib/repositories/served-gain-sql';
+import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
 // Validation schemas
 // Note: Category accepts both segments (MAINBOARD, SME) and offering types (FPO, RIGHTS, NCD)
@@ -112,6 +113,10 @@ export async function GET(request: NextRequest) {
     whereConditions.push(eq(ipos.status, 'LISTED'));
     // §9.2 item 23: a hidden row is in no reader list.
     whereConditions.push(publicIpoVisible());
+
+    // OD-234: a list of listed IPOs does not hold one whose listing is not confirmed (rows and count alike).
+    const unconfirmed = await loadListingNotConfirmedIds(db);
+    if (unconfirmed.size > 0) whereConditions.push(notInArray(ipos.id, [...unconfirmed]));
 
     // Combine conditions
     const whereClause = whereConditions.length > 0
