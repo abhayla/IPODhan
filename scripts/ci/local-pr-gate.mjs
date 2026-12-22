@@ -128,6 +128,7 @@ export const LINUX_ONLY = {
 };
 // Whole jobs that cannot run here.
 export const JOB_TABLE = {
+  'test-first': { mode: 'ci-only', reason: 'needs the PR body; run `npm run test:first` on a clean tree' },
   'scraper-document-integration': { mode: 'ci-only', reason: 'needs the postgres service container (DB-backed integration tests)' },
   'deploy-script-tests': { tree: 'deploy' },
 };
