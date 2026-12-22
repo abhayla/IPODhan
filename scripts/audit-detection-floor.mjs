@@ -48,7 +48,7 @@ import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
-import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh } from './lib/document-only-chittorgarh-checks.mjs';
+import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
 import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
@@ -3995,8 +3995,10 @@ async function checkD_documentOnlyChittorgarh() {
   if (typeof previous === 'number') extraState[id] = previous;
   try {
     const rule = readJsonConfig('scraper', 'config', 'document-only-columns.json');
-    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous);
-    extraState[id] = verdict.lowest;
+    const refusalServed = isAncestorLocal(REFUSAL_COMMIT, await fetchServedSha(BASE_URL));
+    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous, { refusalServed });
+    if (verdict.lowest === undefined) delete extraState[id];
+    else extraState[id] = verdict.lowest;
     if (verdict.status === 'FAIL') notify(id, 'P1', 'aggregate', 'Chittorgarh values in document-only columns grew', verdict.detail);
     record('d_chittorgarh_in_document_only', title, verdict.status, verdict.detail);
   } catch (e) {
