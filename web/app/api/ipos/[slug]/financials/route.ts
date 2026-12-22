@@ -8,6 +8,8 @@
  * @returns {FinancialDataResponse} Financial data including revenue, profit, ratios
  */
 
+import { statementsOf } from '@/lib/services/financial-statements-read';
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -132,7 +134,10 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: financialData,
+        data: sanitizeFinancialRatios(financialData, {
+          priceCap: ipo.priceRangeMax,
+          statements: await statementsOf(ipo.id),
+        }),
         metadata: {
           ipoId: ipo.id,
           companyName: ipo.companyName,

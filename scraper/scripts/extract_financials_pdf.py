@@ -165,7 +165,11 @@ PNL_METRICS = [
     # line that is just "(1) Basic ..." under a "loss/earnings per equity share"
     # section header (the mainboard layout — Ather). align() filters false
     # positives: a prose "basic" line lacks the trailing money columns.
-    (re.compile(r"basic\s+(eps|earnings\s+per|loss\s+per)|^\s*\(?\s*1?\s*\)?\s*basic\b", re.I), "eps"),
+    # The list marker before "Basic" varies: "(1)", "(A)", "a.", "(i)", "-". Oswal
+    # Cables DRHP p285 prints EPS as "(A) Basic" and the SHARE COUNT as "(1) Basic";
+    # see _share_count_lines for the rows that are never EPS.
+    (re.compile(r"basic\s+(eps|earnings\s+per|loss\s+per)"
+                r"|^\s*(?:[-\u2013\u2022]\s*|\(?\s*(?:[1a]|i)\s*[).]\s*)?basic\b", re.I), "eps"),
 ]
 OTHER_METRICS = [
     (re.compile(r"^\s*EBITDA\b(?!\s*Margin)", re.I), "ebitda"),
@@ -534,14 +538,48 @@ def _stacked_header_columns(window):
 _SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\s+operations", re.I)
 
 
+# Anchored at the start of the line (after an optional list marker): an EPS row or
+# heading may itself say "weighted average number of shares" and is still EPS.
+_SHARE_COUNT_HEADING = re.compile(
+    r"^\W*(?:\(?\w{1,3}[).]\s*)?(?:total\s+)?(?:the\s+)?"
+    r"(?:weighted\s+average\s+(?:number|no\.)"
+    r"|(?:number|no\.)\s+of\s+(?:weighted\s+average\s+)?(?:equity\s+)?shares)", re.I)
+_PER_SHARE_HEADING = re.compile(
+    r"per\s+(?:equity\s+)?share|\bEPS\b|earnings?\s+per", re.I)
+
+# No share earns a lakh of rupees: the Chittorgarh reader and the shared page
+# check use the same ceiling. A bigger figure on an "EPS" row is a share count.
+EPS_ABS_MAX = 100000
+
+
+def _share_count_lines(lines):
+    """Indexes of the lines that sit under a "Number of shares ..." heading. Their
+    "Basic" / "Diluted" rows count shares, they are not earnings per share. The
+    block ends at the next per-share (EPS) heading. A heading that carries its
+    own figures is a data row and opens no block."""
+    inside, out = False, set()
+    for i, ln in enumerate(lines):
+        if _SHARE_COUNT_HEADING.search(ln):
+            out.add(i)
+            if not money_values(ln):
+                inside = True
+            continue
+        if inside and _PER_SHARE_HEADING.search(ln):
+            inside = False
+        if inside:
+            out.add(i)
+    return out
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
     metrics = {}
-    for raw_ln in lines:
+    share_count = _share_count_lines(lines)
+    for i, raw_ln in enumerate(lines):
         ln = _rejoin_split_initial(raw_ln)
         for rx, key in PNL_METRICS:
-            if key in metrics:
+            if key in metrics or (key == "eps" and i in share_count):
                 continue
             if rx.search(ln):
                 if key == "profit" and _SEGMENT_PROFIT.search(ln):
@@ -551,6 +589,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                     # (A)" (NSE RHP p87); the segment line is not the PAT.
                     break
                 mapped = align(ln)
+                if mapped and key == "eps" and any(abs(v) >= EPS_ABS_MAX for v in mapped.values()):
+                    break
                 if mapped:
                     metrics[key] = mapped
                 break
