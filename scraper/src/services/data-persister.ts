@@ -41,6 +41,7 @@ import type { TradingCalendar } from './trading-calendar.js';
 import { db, getRedisClient } from '@ipodhan/shared';
 import { readDocumentFilingDates } from './document-filing-dates.js';
 import { createProvenanceFields } from './create-provenance.js';
+import { exchangeHasNoValue } from '@ipodhan/shared/write-path';
 import { ipoDemandGraph, ipoDetails, ipos as iposTable, fieldSources as fieldSourcesTable } from '@ipodhan/shared/db/schema';
 import { eq as eqOp, and as andOp, or as orOp, isNull as isNullOp } from 'drizzle-orm';
 import { resolveRegistrarId } from '@ipodhan/shared/utils/registrar-matcher';
@@ -1728,6 +1729,17 @@ export async function writeDelistingState(params: {
 }
 
 /**
+ * The doors that store an exchange payload without the merge step (create, fallback update) leave out what the
+ * exchange does not print: its "issue size" is shares offered x the floor price. The consolidation update still
+ * receives it, and records it as a reading.
+ */
+function withoutValuesTheSourceDoesNotPrint<T extends Record<string, any>>(data: T, source: ScraperSource): T {
+  if (!exchangeHasNoValue('issueSize', source)) return data;
+  const { issueSize: _notPrinted, ...rest } = data;
+  return rest as T;
+}
+
+/**
  * Upsert IPO data to database with retry logic
  * Handles merge logic for dual-listed IPOs (both NSE and BSE)
  * Enhanced Phase 11 Step 2: Fuzzy company name matching to prevent duplicates
@@ -2418,7 +2430,7 @@ async function upsertIPOInScope(
           : await getStoredListingExchangesSource((existingIPO as any).id);
         if (storedExchangesProvenance.lookupFailed) provenanceLookupFailed.add('listingExchanges');
         const fallbackData: any = {
-          ...buildNonDestructiveUpdate(existingIPO as any, ipoData),
+          ...buildNonDestructiveUpdate(existingIPO as any, withoutValuesTheSourceDoesNotPrint(ipoData, source)),
           listingExchanges: mergeListingExchangesForSource(
             (existingIPO as any).listingExchanges,
             source,
@@ -2580,7 +2592,7 @@ async function upsertIPOInScope(
         logger.debug({ slug, source }, `Creating new ${source} IPO`);
         // #721: the create door has no stored row, so the merged-record pass never runs here; the
         // same Rule 9 gate drops an impossible lot before the row exists.
-        const { payload: lotGuardedIpoData, violation: createLotViolation } = guardLotEconomics(ipoData as Record<string, any>, null, {
+        const { payload: lotGuardedIpoData, violation: createLotViolation } = guardLotEconomics(withoutValuesTheSourceDoesNotPrint(ipoData as Record<string, any>, source), null, {
           source,
           door: 'persister-create',
           companyName: scrapedIPO.companyName,

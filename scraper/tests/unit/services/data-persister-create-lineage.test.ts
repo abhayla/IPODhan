@@ -409,3 +409,25 @@ describe('upsertIPO create path, hard dates (OD-202)', () => {
     expect(created.listingDate).toBeUndefined();
   });
 });
+
+// W7: the exchanges print no issue size; their readers hold shares offered x the floor price (Sagar Defence,
+// production 23 Dec 2026: BSE Rs 1,901 cr on a Rs 3,409 cr issue). No switch decides this.
+describe('a new IPO never stores the exchange figure as its issue size', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const createdWith = async (source: 'NSE' | 'BSE' | 'CHITTORGARH') => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'sagar-defence-engineering' });
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Sagar Defence Engineering Ltd.', issueSize: 19014700000, priceRangeMin: 93, priceRangeMax: 98, segment: 'MAINBOARD', listingExchange: source === 'NSE' ? 'NSE' : 'BSE' }), source);
+    return { data: ipoRepository.create.mock.calls[0][0], tracked: bulkTrackFieldUpdatesMock.mock.calls[0][2].map((f: any) => f.fieldName) };
+  };
+
+  it.each(['NSE', 'BSE'] as const)('%s: left blank, with no provenance row', async (source) => {
+    const { data, tracked } = await createdWith(source);
+    expect(data.issueSize).toBeUndefined();
+    expect(tracked).not.toContain('issueSize');
+  });
+
+  it('CHITTORGARH: stored', async () => {
+    expect((await createdWith('CHITTORGARH')).data.issueSize).toBe('19014700000');
+  });
+});

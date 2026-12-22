@@ -78,7 +78,7 @@ import {
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
 } from './lib/document-state-checks.mjs';
-import { findSourceOrderExceptions } from './lib/source-order-check.mjs';
+import { findSourceOrderExceptions, rankOrderSwitches } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
@@ -1341,8 +1341,10 @@ async function checkD_sourceOrderExceptions() {
       WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND i.hidden_at IS NULL
         AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED') OR (i.status = 'LISTED' AND i.listing_date > now() - interval '30 days'))`
   );
-  const { exceptions, designatedMissing } = findSourceOrderExceptions(rules, fields);
-  const on = process.env.ENABLE_RANK_TABLE_ORDER?.trim().toLowerCase() === 'on';
+  const scraperEnv = [process.env.DATA_AUDIT_SCRAPER_ENV, '/var/www/ipodhan/shared/env/prod/scraper.env', join(REPO_ROOT, 'scraper', '.env')]
+    .find((p) => p && existsSync(p));
+  const { on, hold, readable } = rankOrderSwitches(process.env, scraperEnv ? readFileSync(scraperEnv, 'utf8') : null);
+  const { exceptions, held, designatedMissing } = findSourceOrderExceptions(rules, fields, { hold });
   if (on) {
     for (const e of exceptions) {
       notify(id, 'P2', `${e.slug}:${e.field}`, `${e.slug} shows ${e.field} from ${e.shownSource}; ${e.winner} ranks higher and differs`,
@@ -1352,7 +1354,8 @@ async function checkD_sourceOrderExceptions() {
   const listed = exceptions.slice(0, MAX_OFFENDERS).map((e) => `${e.slug}.${e.field} ${e.shownSource}=${e.shownValue} ${e.winner}=${e.winnerValue}`);
   record('d_source_order_exceptions', title, on && exceptions.length ? 'FAIL' : 'PASS',
     `${on ? '' : 'switch not on, report only: '}${exceptions.length} exception(s)` + (listed.length ? `: ${listed.join('; ')}` : '') +
-    `; designated exchange missing: ${designatedMissing.join(', ') || 'none'}`);
+    `; held for the offer document: ${held.join(', ') || 'none'}; designated exchange missing: ${designatedMissing.join(', ') || 'none'}` +
+    (readable ? '' : '; scraper.env not found, switch read from this process'));
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`

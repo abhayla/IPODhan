@@ -34,12 +34,14 @@ const NOT_ORDERED = new Set(['status', 'listing_exchanges', 'segment', 'offering
 // The exchanges print no issue size. What their readers hold is shares offered x the floor price.
 const EXCHANGE_HAS_NO_VALUE = new Set(['issue_size', 'issue_size_shares']);
 
-// Coordinator proposal: an exchange must not overwrite the band, lot or face value while it disagrees with the offer
-// document (BSE states face value 10 for Integris, whose RHP says 1).
+// While an exchange and the filed offer document disagree on the band, lot or face value, the document's figure is
+// shown, whichever arrived first (BSE states face value 10 for Integris, whose RHP says 1).
 // The issue size needs no hold: an exchange never wins it (above).
 const HELD_FIELDS = new Set(['price_range_min', 'price_range_max', 'price_min', 'price_max', 'lot_size', 'face_value']);
-// The prospectus states the final price, not the band, so it holds nothing.
-const HOLDING_DOCUMENTS = new Set<SourceType>(['RHP', 'ADVERT', 'CORRIGENDUM', 'ADDENDUM']);
+// The prospectus states the final price, not the band, so it holds nothing. Nor does the price band advert: it is
+// read by OCR, and every exchange-against-advert disagreement measured on 23 Dec 2026 was the advert misread
+// (Paptech face value 1 for 10, Travelstack band 66 for 166).
+const HOLDING_DOCUMENTS = new Set<SourceType>(['RHP', 'CORRIGENDUM', 'ADDENDUM']);
 
 /** True for a value the source does not print at all: it may not win, or fill a blank. */
 export function exchangeHasNoValue(field: string, source: string): boolean {
@@ -61,8 +63,9 @@ const DOC_TYPES: Record<string, SourceType> = {
 /** null = a source no order ranks (retired fetchers, registrar, fallback). */
 export function sourceTypeForWrite(source: string, docType?: string | null): SourceType | null {
   if (source === 'NSE' || source === 'BSE' || source === 'CHITTORGARH' || source === 'ADMIN') return source;
-  // A document whose type is unknown ranks as the draft, the lowest document.
-  if (source === 'DRHP') return (docType && DOC_TYPES[docType]) || 'DRHP';
+  // A document whose type was never recorded ranks and holds as the offer document: it is never demoted below a
+  // website on a guess.
+  if (source === 'DRHP') return (docType && DOC_TYPES[docType]) || 'RHP';
   return null;
 }
 
@@ -135,17 +138,17 @@ export function decideByOrder(input: {
   const after = rankUnderOrder(snapshot, ctx, set.key, field, incoming);
   if (before === after) return null;
   const verdict = (winner: OrderWinner): OrderVerdict => ({ winner, ruleSet: set.key, designatedMissing: set.designatedMissing });
-  if (after === null || (before !== null && before < after)) return verdict('EXISTING');
 
-  const name = toSnake(field);
-  const document = sourceTypeForWrite(existing.source, existing.docType);
-  const held =
-    input.holdExchangeAgainstDocument &&
-    (incoming.source === 'NSE' || incoming.source === 'BSE') &&
-    HELD_FIELDS.has(name) &&
-    document !== null &&
-    HOLDING_DOCUMENTS.has(document);
-  return verdict(held ? 'HELD' : 'INCOMING');
+  const holds = input.holdExchangeAgainstDocument && HELD_FIELDS.has(toSnake(field));
+  const isExchange = (c: OrderClaim) => c.source === 'NSE' || c.source === 'BSE';
+  const isHoldingDocument = (c: OrderClaim) => {
+    const type = sourceTypeForWrite(c.source, c.docType);
+    return type !== null && HOLDING_DOCUMENTS.has(type);
+  };
+  // The document arrived after the exchange: it takes the field back. Its type must be recorded to overwrite.
+  if (holds && isExchange(existing) && incoming.docType && isHoldingDocument(incoming) && after !== null) return verdict('INCOMING');
+  if (after === null || (before !== null && before < after)) return verdict('EXISTING');
+  return verdict(holds && isExchange(incoming) && isHoldingDocument(existing) ? 'HELD' : 'INCOMING');
 }
 
 export type RankOrderMode = 'off' | 'report' | 'on';

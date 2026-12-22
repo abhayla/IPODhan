@@ -82,6 +82,16 @@ export function splitInBand(fresh: string | null | undefined, ofs: string | null
   return f !== null && o !== null && (f + o) / issueSize >= SPLIT_TO_SIZE_MIN && (f + o) / issueSize <= SPLIT_TO_SIZE_MAX;
 }
 
+/**
+ * OD-261 blanking: does the fill's own pair contradict the stored size? An exchange-stored size is shares offered x
+ * floor price, so it is only ever too small: a larger pair proves nothing against it.
+ */
+export function pairContradictsIssueSize(fresh: string | null | undefined, ofs: string | null | undefined, size: number, source: string | null | undefined): boolean {
+  if (!(size > 0) || splitInBand(fresh, ofs, size)) return false;
+  const exchange = source === 'NSE' || source === 'BSE';
+  return !(exchange && (num(fresh) ?? 0) + (num(ofs) ?? 0) > size);
+}
+
 /** OD-261: how close the reading valued at the cap must be to the split total. */
 export const CAP_MATCH_TOLERANCE = 0.005;
 

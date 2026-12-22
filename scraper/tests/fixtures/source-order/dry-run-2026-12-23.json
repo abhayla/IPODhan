@@ -1,0 +1,801 @@
+{
+ "_source": "Dry run of the source order on the production database, 23 Dec 2026 about 01:23 IST (project file write-path/source-order-dryrun-2026-12-23.md). Rupee figures are the printed crore figures x 1e7. \"right\" is the dry run's own reading against the offer document.",
+ "rows": [
+  {
+   "ipo": "conceptia-technologies",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "210700000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "200300000"
+   },
+   "right": "210700000"
+  },
+  {
+   "ipo": "transline-technologies",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "4290700000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "4080300000"
+   },
+   "right": "4290700000"
+  },
+  {
+   "ipo": "sagar-defence-engineering",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "34092900000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "19014700000"
+   },
+   "right": "34092900000"
+  },
+  {
+   "ipo": "krishna-buildspace",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "1346400000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "894000000"
+   },
+   "right": "1346400000"
+  },
+  {
+   "ipo": "supreet-chemicals",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "4000000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "4000000000"
+   },
+   "right": "4000000000"
+  },
+  {
+   "ipo": "ecofuel-systems-india",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "648300000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "612200000"
+   },
+   "right": "648300000"
+  },
+  {
+   "ipo": "neptune-holidays",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "331800000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "313300000"
+   },
+   "right": "331800000"
+  },
+  {
+   "ipo": "harit-industries",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "700000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "699900000"
+   },
+   "right": "700000000"
+  },
+  {
+   "ipo": "apar-advertisers",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "188000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "127600000"
+   },
+   "right": "188000000"
+  },
+  {
+   "ipo": "svatantra-microfin",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "21150000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "14854200000"
+   },
+   "right": "21150000000"
+  },
+  {
+   "ipo": "sillverton-industries",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "4250000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "2881000000"
+   },
+   "right": "4250000000"
+  },
+  {
+   "ipo": "carlsberg-india",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "36728000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "34913200000"
+   },
+   "right": "36728000000"
+  },
+  {
+   "ipo": "ujin-pharma",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "2930200000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "1943900000"
+   },
+   "right": "2930200000"
+  },
+  {
+   "ipo": "hotel-polo-towers",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "4180000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "2844500000"
+   },
+   "right": "4180000000"
+  },
+  {
+   "ipo": "appl-containers",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "3067200000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "2029000000"
+   },
+   "right": "3067200000"
+  },
+  {
+   "ipo": "anjali-labtech",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "11000000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "11000000000"
+   },
+   "right": "11000000000"
+  },
+  {
+   "ipo": "paptech-corp-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "399600000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "379600000"
+   },
+   "right": "399600000"
+  },
+  {
+   "ipo": "alps-digital-devices-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "567500000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "385900000"
+   },
+   "right": "567500000"
+  },
+  {
+   "ipo": "dasra-healthcare-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "727500000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "690000000"
+   },
+   "right": "727500000"
+  },
+  {
+   "ipo": "govindah-nutrition-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "720800000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "684400000"
+   },
+   "right": "720800000"
+  },
+  {
+   "ipo": "atomberg-technologies-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "13293600000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "6928400000"
+   },
+   "right": "13293600000"
+  },
+  {
+   "ipo": "lalbaba-engineering-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "9670000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "6769000000"
+   },
+   "right": "9670000000"
+  },
+  {
+   "ipo": "oravel-stays-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "33500000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "18430400000"
+   },
+   "right": "33500000000"
+  },
+  {
+   "ipo": "social-worth-technologies-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "DRHP",
+    "value": "14183900000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "9609100000"
+   },
+   "right": "14183900000"
+  },
+  {
+   "ipo": "aditya-creative-ornaments-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "550800000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "465000000"
+   },
+   "right": "550800000"
+  },
+  {
+   "ipo": "mother-agri-food-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "265700000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "181800000"
+   },
+   "right": "265700000"
+  },
+  {
+   "ipo": "milestone-gears-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "9750000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "6825000000"
+   },
+   "right": "9750000000"
+  },
+  {
+   "ipo": "mehta-hitech-industries-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "1532400000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "1015500000"
+   },
+   "right": "1532400000"
+  },
+  {
+   "ipo": "yogiraj-powertech-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "527300000"
+   },
+   "proposed": {
+    "source": "PROSPECTUS",
+    "value": "527300000"
+   },
+   "right": "527300000"
+  },
+  {
+   "ipo": "cloud-interiors-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "430300000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "417300000"
+   },
+   "right": "430300000"
+  },
+  {
+   "ipo": "shreyas-fabtech-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "404000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "272800000"
+   },
+   "right": "404000000"
+  },
+  {
+   "ipo": "gujarat-victory-forgings-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "2812000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "2627000000"
+   },
+   "right": "2812000000"
+  },
+  {
+   "ipo": "integris-medtech-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "DRHP",
+    "value": "11126000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "5870100000"
+   },
+   "right": "11126000000"
+  },
+  {
+   "ipo": "tmc-transformers-india-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "5500000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "3036200000"
+   },
+   "right": "5500000000"
+  },
+  {
+   "ipo": "travelstack-tech-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "6463700000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "3457100000"
+   },
+   "right": "6463700000"
+  },
+  {
+   "ipo": "encube-ethicals-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "28300000000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "19842300000"
+   },
+   "right": "28300000000"
+  },
+  {
+   "ipo": "vishwas-refoils-and-consumer-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "257800000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "175600000"
+   },
+   "right": "257800000"
+  },
+  {
+   "ipo": "swara-baby-products-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "6317100000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "5605100000"
+   },
+   "right": "6317100000"
+  },
+  {
+   "ipo": "matangi-rubber-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "1251600000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "830300000"
+   },
+   "right": "1251600000"
+  },
+  {
+   "ipo": "monomark-engineering-india-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "1755000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "1620000000"
+   },
+   "right": "1755000000"
+  },
+  {
+   "ipo": "a-j-packaging-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "540000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "378000000"
+   },
+   "right": "540000000"
+  },
+  {
+   "ipo": "foodlink-f-and-b-holdings-india-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "3607600000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "3519200000"
+   },
+   "right": "3607600000"
+  },
+  {
+   "ipo": "shree-siddhivinayak-greentech-industries-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "936600000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "857500000"
+   },
+   "right": "936600000"
+  },
+  {
+   "ipo": "mahanadi-coalfields-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "89975200000"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "63605800000"
+   },
+   "right": "89975200000"
+  },
+  {
+   "ipo": "watrana-rentals-ltd",
+   "field": "issueSize",
+   "shown": {
+    "source": "CHITTORGARH",
+    "value": "1201000000"
+   },
+   "proposed": {
+    "source": "NSE",
+    "value": "815700000"
+   },
+   "right": "1201000000"
+  },
+  {
+   "ipo": "paptech-corp-ltd",
+   "field": "faceValue",
+   "shown": {
+    "source": "DRHP",
+    "value": "1"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "10"
+   },
+   "right": "10"
+  },
+  {
+   "ipo": "integris-medtech-ltd",
+   "field": "faceValue",
+   "shown": {
+    "source": "DRHP",
+    "value": "1"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "10"
+   },
+   "right": "1"
+  },
+  {
+   "ipo": "monomark-engineering-india-ltd",
+   "field": "faceValue",
+   "shown": {
+    "source": "DRHP",
+    "value": "10"
+   },
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "710"
+   },
+   "right": "10"
+  },
+  {
+   "ipo": "travelstack-tech-ltd",
+   "field": "leadManagers",
+   "shown": {
+    "source": "DRHP",
+    "value": "IIFL Capital Services Limited, Nuvama Wealth Management Limited"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "[Motilal Oswal Investment Advisors Limited,IIFL Capital Services Limite,Nuvama Wealth Management Limited]"
+   },
+   "right": "[Motilal Oswal Investment Advisors Limited,IIFL Capital Services Limite,Nuvama Wealth Management Limited]"
+  },
+  {
+   "ipo": "transline-technologies",
+   "field": "registrar",
+   "shown": {
+    "source": "DRHP",
+    "value": "M/s Bigshare Services Private Limited"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "Bigshare Services Private Limited"
+   },
+   "right": "Bigshare Services Private Limited"
+  },
+  {
+   "ipo": "supreet-chemicals",
+   "field": "registrar",
+   "shown": {
+    "source": "DRHP",
+    "value": "MUFG Intime India Private Limited"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "MUFG Intime India Private Limited (Formerly Link Intime India Private Limited)"
+   },
+   "right": "MUFG Intime India Private Limited (Formerly Link Intime India Private Limited)"
+  },
+  {
+   "ipo": "anjali-labtech",
+   "field": "registrar",
+   "shown": {
+    "source": "DRHP",
+    "value": "MUFG Intime India Private Limited"
+   },
+   "proposed": {
+    "source": "BSE",
+    "value": "MUFG Intime India Private Limited (Formerly Link Intime India Private Limited)"
+   },
+   "right": "MUFG Intime India Private Limited (Formerly Link Intime India Private Limited)"
+  },
+  {
+   "ipo": "svatantra-microfin",
+   "field": "initiationOfRefundsDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-22"
+   },
+   "right": "2026-12-22"
+  },
+  {
+   "ipo": "carlsberg-india",
+   "field": "initiationOfRefundsDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-23"
+   },
+   "right": "2026-12-23"
+  },
+  {
+   "ipo": "anjali-labtech",
+   "field": "initiationOfRefundsDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-24"
+   },
+   "right": "2026-12-24"
+  },
+  {
+   "ipo": "tmc-transformers-india-ltd",
+   "field": "initiationOfRefundsDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-10"
+   },
+   "right": "2026-12-10"
+  },
+  {
+   "ipo": "mahanadi-coalfields-ltd",
+   "field": "initiationOfRefundsDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-11-26"
+   },
+   "right": "2026-11-26"
+  },
+  {
+   "ipo": "svatantra-microfin",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-22"
+   },
+   "right": "2026-12-22"
+  },
+  {
+   "ipo": "carlsberg-india",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-23"
+   },
+   "right": "2026-12-23"
+  },
+  {
+   "ipo": "ujin-pharma",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-23"
+   },
+   "right": "2026-12-23"
+  },
+  {
+   "ipo": "hotel-polo-towers",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-23"
+   },
+   "right": "2026-12-23"
+  },
+  {
+   "ipo": "appl-containers",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-23"
+   },
+   "right": "2026-12-23"
+  },
+  {
+   "ipo": "anjali-labtech",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-12-24"
+   },
+   "right": "2026-12-24"
+  },
+  {
+   "ipo": "mahanadi-coalfields-ltd",
+   "field": "creditOfSharesDate",
+   "shown": null,
+   "proposed": {
+    "source": "PRICE_BAND_AD",
+    "value": "2026-11-26"
+   },
+   "right": "2026-11-26"
+  }
+ ]
+}

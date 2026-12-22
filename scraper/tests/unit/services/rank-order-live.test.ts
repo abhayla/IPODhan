@@ -53,7 +53,7 @@ describe('orderWalkRanks (the order the field-by-field walk asks sources in)', (
 });
 
 describe('columnsTheOwnersOrderKeeps (a document may not replace a higher-ranked exchange value)', () => {
-  const priors: Record<string, { source: string } | null> = { lotSize: { source: 'BSE' }, faceValue: { source: 'CHITTORGARH' }, issueSize: { source: 'BSE' }, openDate: null };
+  const priors: Record<string, { source: string } | null> = { registrar: { source: 'BSE' }, faceValue: { source: 'CHITTORGARH' }, issueSize: { source: 'BSE' }, lotSize: { source: 'BSE' }, openDate: null };
   const ask = (env: Record<string, string>, d = deps) =>
     columnsTheOwnersOrderKeeps(
       { ipoId: 'ipo-1', columns: Object.keys(priors), incomingDocType: 'RHP', priorOf: async (c) => priors[c] ?? null },
@@ -67,11 +67,12 @@ describe('columnsTheOwnersOrderKeeps (a document may not replace a higher-ranked
   });
 
   it('keeps only the exchange value that outranks the document when on', async () => {
-    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' })).toEqual(['lotSize']);
+    // lotSize is a held field, so the RHP takes it back from the exchange (OD-263).
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' })).toEqual(['registrar']);
   });
 
   it('keeps every stored exchange value when the order cannot be read', async () => {
     const d = { ...deps, loadRules: async () => { throw new Error('x'); } };
-    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' }, d)).toEqual(['lotSize', 'issueSize']);
+    expect(await ask({ ENABLE_RANK_TABLE_ORDER: 'on' }, d)).toEqual(['registrar', 'issueSize', 'lotSize']);
   });
 });
