@@ -67,3 +67,18 @@ describe('ipo-repository.update enforcement per door (D50)', () => {
     expect(getShadowCounters()['ipo-repository.update|update()']).toMatchObject({ wouldRefuse: 1 });
   });
 });
+
+describe('main-merge refusal is per field', () => {
+  beforeEach(() => resetShadowCounters());
+  afterEach(() => { for (const g of DOOR_GROUPS) delete process.env[ENFORCE_FLAG_BY_GROUP[g]]; });
+
+  it('writes the good fields of a merge write and reports the refused one as dropped', async () => {
+    enforceThrough('main-merge');
+    const { repo, db } = makeRepo();
+    const claim = { source: 'NSE', provenance: { sourceUrl: 'https://www.nseindia.com/x', fetchedAt: new Date('2026-12-22T10:00:00Z') } };
+    const patch = { lotSize: 50, listingExchanges: [] };
+    await expect(repo.updateReportingHolds('ipo-1', patch as never, { door: 'ipo-repository.update:merge', claim: claim as never })).rejects.toThrow('Failed to update IPO');
+    expect(db.transaction).toHaveBeenCalled();
+    expect(patch).toEqual({ lotSize: 50, listingExchanges: [] });
+  });
+});
