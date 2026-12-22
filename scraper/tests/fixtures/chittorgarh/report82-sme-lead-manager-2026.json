@@ -1,0 +1,25 @@
+{
+  "provenance": {
+    "url": "https://webnodejs.chittorgarh.com/cloud/report/data-read/82/1/10/2026/2026-27/0/all/0?search=&v=15-11",
+    "fetched_at": "2026-12-22T19:00:16.953Z",
+    "note": "rows copied verbatim; only the columns the lead manager fill reads"
+  },
+  "reportTableData": [
+    {
+      "Company": "<a href=\"https://www.chittorgarh.com/ipo/sobo-films-holdings-ipo/2717/\" title=\"Sobo Films Holdings IPO Details\">Sobo Films Holdings IPO</a> ",
+      "Left Lead Manager": "<a href=\"https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/73/\" title=\"Comfort Securities Ltd. Lead Manager Review\">Comfort Securities</a>"
+    },
+    {
+      "Company": "<a href=\"https://www.chittorgarh.com/ipo/sham-foam-ipo/2869/\" title=\"Sham Foam IPO Details\">Sham Foam IPO</a> ",
+      "Left Lead Manager": "<a href=\"https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/440/\" title=\"Corporate Makers Capital Ltd. Lead Manager Review\">Corporate Makers</a>"
+    },
+    {
+      "Company": "<a href=\"https://www.chittorgarh.com/ipo/dhanwel-hybrid-seeds-ipo/2846/\" title=\"Dhanwel Hybrid Seeds IPO Details\">Dhanwel Hybrid Seeds IPO</a> ",
+      "Left Lead Manager": "<a href=\"https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/434/\" title=\"Wealth Mine Networks Ltd. Lead Manager Review\">Wealth Mine Networks</a>"
+    },
+    {
+      "Company": "<a href=\"https://www.chittorgarh.com/ipo/ajwa-projects-ipo/2761/\" title=\"Ajwa Projects IPO Details\">Ajwa Projects IPO</a> ",
+      "Left Lead Manager": "<a href=\"https://www.chittorgarh.com/report/ipo-lead-manager-review/99/all/434/\" title=\"Wealth Mine Networks Ltd. Lead Manager Review\">Wealth Mine Networks</a>"
+    }
+  ]
+}

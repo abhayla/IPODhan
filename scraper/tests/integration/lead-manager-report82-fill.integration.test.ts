@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runLeadManagerFillPass } from '../../src/services/lead-manager-report82-fill';
@@ -40,7 +42,7 @@ describe.skipIf(!process.env.DATABASE_URL)('blank lead manager fill on real Post
         VALUES (${slug}, ${slug}, ${status}::ipo_status, 'IPO', ${segment}, ${close}::date, ${lm === null ? null : JSON.stringify(lm)}::jsonb, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`})`);
     }
   });
-  afterAll(async () => { await cleanup(); await cleanupTestDb(); });
+  afterAll(async () => { await cleanup(); });
 
   it('refuses to run without a window', async () => {
     await expect(run({ windowDays: undefined })).rejects.toThrow(/windowDays is required/);
@@ -64,5 +66,35 @@ describe.skipIf(!process.env.DATABASE_URL)('blank lead manager fill on real Post
     const brlm = await q(sql`SELECT m.name FROM ipo_intermediaries m JOIN ipos i ON i.id = m.ipo_id WHERE i.slug = 'lmf-blank' AND m.role = 'BRLM'`);
     expect(brlm).toEqual([{ name: 'Comfort Securities Ltd.' }]);
     expect((await run()).written).toBe(0);
+  });
+});
+
+// The real report 82 rows (captured 2026-12-22) against the real production shapes of those IPOs that day: each listed
+// no lead manager while the report named one. Only Sobo Films had closed inside the 30 days.
+const real = JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/chittorgarh/report82-sme-lead-manager-2026.json', import.meta.url)), 'utf8')).reportTableData as Array<Record<string, unknown>>;
+const PROD = [
+  ['lmf-real-sobo-films', '2717', 'CLOSED', '2026-12-11'],
+  ['lmf-real-sham-foam', '2869', 'LISTED', '2026-08-13'],
+  ['lmf-real-ajwa-projects', '2761', 'LISTED', '2026-10-30'],
+] as const;
+
+describe.skipIf(!process.env.DATABASE_URL)('blank lead manager fill on real report 82 rows', () => {
+  beforeAll(async () => {
+    db = await getTestDb();
+    await cleanup();
+    for (const [slug, pageId, status, close] of PROD) {
+      await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, segment, close_date, verifier_url)
+        VALUES (${slug}, ${slug}, ${status}::ipo_status, 'IPO', 'SME', ${close}::date, ${`https://www.chittorgarh.com/ipo/x-ipo/${pageId}/`})`);
+    }
+  });
+  afterAll(async () => { await cleanup(); await cleanupTestDb(); });
+
+  it('gives Sobo Films its stated lead manager and leaves the older closes blank', async () => {
+    const r = await run({ records: real, skipSlugs: new Set<string>() });
+    expect(r.writtenSlugs).toEqual(['lmf-real-sobo-films']);
+    const after = await stored();
+    expect(after['lmf-real-sobo-films']).toEqual(['Comfort Securities Ltd.']);
+    expect(after['lmf-real-sham-foam']).toBeNull();
+    expect(after['lmf-real-ajwa-projects']).toBeNull();
   });
 });

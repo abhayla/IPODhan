@@ -122,7 +122,7 @@ export async function runLeadManagerFillPass(deps: LeadManagerFillDeps): Promise
     if (id) pageUse.set(id, (pageUse.get(id) ?? 0) + 1);
   }
   const out: LeadManagerFillResult = { blank: rows.length, fillable: 0, written: 0, writtenSlugs: [], unfilledSlugs: [], failed: 0, failedSlugs: [] };
-  await withFetchProvenance({ sourceUrl: CHITTORGARH_REPORT_82_URL, fetchedAt: readAt }, async () => {
+  await withFetchProvenance({ sourceUrl: CHITTORGARH_REPORT_82_URL, fetchedAt: readAt }, async () => { // app-clock-ok: provenance read time, never ordered against a database time
     for (const row of rows) {
       if (deps.skipSlugs.has(row.slug)) { out.unfilledSlugs.push(row.slug); continue; }
       const pageId = chittorgarhPageIdOf(row.verifierUrl);
