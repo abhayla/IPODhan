@@ -1,5 +1,5 @@
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { issueTypeLabel, listingAtLabel, saleType } from '@/lib/ipo-detail/issue-facts';
+import { issueTypeLabel, listingAtLabel, saleType, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
 
 interface IssueFactsCardsProps {
   segment: string | null;
@@ -56,8 +56,9 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     listAt ? { label: 'Listing at', value: listAt } : null,
     p.isin ? { label: 'ISIN', value: p.isin } : null,
   ].filter((r): r is Row => r !== null);
-  const freshText = crore(p.freshIssueSize);
-  const ofsText = crore(p.offerForSaleSize);
+  const showSplit = splitMatchesIssueSize(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
+  const freshText = showSplit ? crore(p.freshIssueSize) : null;
+  const ofsText = showSplit ? crore(p.offerForSaleSize) : null;
   const structure: Row[] = [
     { label: 'Issue size', value: crore(p.issueSize) },
     freshText ? { label: 'Fresh issue', value: freshText } : null,

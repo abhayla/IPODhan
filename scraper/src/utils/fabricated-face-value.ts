@@ -7,9 +7,20 @@
  * ranks DOC, BSE, NSE for face value and a LISTED IPO has no exchange board row to re-ask.
  *
  * The repair tool calls this decision (no live reader needs it: no writer of the sentinel is left): a stored 10 is replaced only by a value the
- * IPO's own Chittorgarh page prints, and only one of the equity denominations (OD-62: never round).
+ * IPO's own Chittorgarh page prints, and only a value the face-value rule accepts (OD-62: never round).
  */
-export const EQUITY_FACE_VALUES: readonly number[] = [1, 2, 5, 10];
+export const MIN_FACE_VALUE = 1;
+export const MAX_FACE_VALUE = 10;
+
+/**
+ * The one face-value rule for every reader and writer (OD-260): a whole rupee from 1 to 10. It was the list
+ * {1,2,5,10}, which refused the real Rs 4 of Tempsens Instruments. Above 10 is a misread price, never a face
+ * value here; a decimal is refused, never rounded (OD-62: `ipos.face_value` is an integer column).
+ */
+export const isEquityFaceValue = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isInteger(v) && v >= MIN_FACE_VALUE && v <= MAX_FACE_VALUE;
+
+export const FACE_VALUE_RULE_TEXT = `a whole rupee from ${MIN_FACE_VALUE} to ${MAX_FACE_VALUE}`;
 
 /**
  * Sources whose stored 10 may be the old `|| 10` default: the aggregators and exchanges the retired writers ran under, or
@@ -33,10 +44,10 @@ export function decideFabricatedFaceValue(input: {
   if (!FABRICATING_SOURCES.includes(storedSource)) return { action: 'keep', reason: `source ${storedSource} set this value on purpose` };
   if (printed === null) return { action: 'keep', reason: 'the IPO page prints no face value' };
   if (printed === 10) return { action: 'keep', reason: 'the IPO page also prints 10' };
-  if (!EQUITY_FACE_VALUES.includes(printed)) {
-    // A stored 10 the page contradicts is never kept, and a value outside the set is never written or rounded (OD-62):
-    // the field is cleared so readers see it awaited (coordinator ruling, 2026-12-18; Tempsens prints 4).
-    return { action: 'clear', reason: `the IPO page prints ${printed}, outside {1,2,5,10}: the stored 10 is cleared, ${printed} is not written` };
+  if (!isEquityFaceValue(printed)) {
+    // A stored 10 the page contradicts is never kept, and a value outside the rule is never written or rounded
+    // (OD-62): the field is cleared so readers see it awaited (coordinator ruling, 2026-12-18).
+    return { action: 'clear', reason: `the IPO page prints ${printed}, not ${FACE_VALUE_RULE_TEXT}: the stored 10 is cleared, ${printed} is not written` };
   }
   return { action: 'replace', to: printed };
 }

@@ -51,14 +51,18 @@ describe('validateFieldValue — the rule set actually loads', () => {
 });
 
 describe('offering-type scoping', () => {
-  it('rejects face_value 3 for an equity IPO', () => {
-    const outcome = faceValue('IPO', 3);
+  it('accepts face_value 4 for an equity IPO (Tempsens)', () => {
+    expect(faceValue('IPO', 4).status).toBe('PASS');
+  });
+
+  it('rejects face_value 11 for an equity IPO', () => {
+    const outcome = faceValue('IPO', 11);
     expect(outcome.status).toBe('FAIL');
     if (outcome.status !== 'FAIL') throw new Error('unreachable');
     expect(outcome.ruleId).toBe('face_value_equity_enum');
     // signal-ownership.md R6: the cause classifies the failure from its own row.
     expect(outcome.cause).toContain('face_value_equity_enum');
-    expect(outcome.cause).toContain('3');
+    expect(outcome.cause).toContain('11');
   });
 
   it('accepts face_value 10 for an equity IPO', () => {
