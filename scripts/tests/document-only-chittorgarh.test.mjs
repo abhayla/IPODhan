@@ -33,3 +33,12 @@ test('a fall passes and lowers the baseline, to zero after the clearing run', ()
     [269, 0]
   );
 });
+
+test('before production serves the write refusal, growth is expected: no baseline is taken (W5)', () => {
+  const r = judgeDocumentOnlyChittorgarh(rows, rule, 100, { refusalServed: false });
+  assert.equal(r.status, 'PASS');
+  assert.equal(r.lowest, undefined);
+  assert.match(r.detail, /not yet served/);
+  assert.equal(judgeDocumentOnlyChittorgarh(rows, rule, 268, { refusalServed: true }).status, 'FAIL');
+  assert.equal(judgeDocumentOnlyChittorgarh(rows, rule, 268, { refusalServed: null }).status, 'FAIL');
+});

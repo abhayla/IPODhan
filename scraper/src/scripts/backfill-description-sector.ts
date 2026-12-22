@@ -25,6 +25,7 @@ import { IPORepository } from '@ipodhan/shared/repositories/ipo-repository';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { upsertIPO } from '../services/data-persister.js';
+import { isDocumentOnlyField, withoutDocumentOnlyIpoFields } from '../services/document-only-fields.js';
 import { withWebRead } from '../services/write-source-claims.js';
 import { extractCompanyDescriptionFromDetailHtml } from '../scrapers/chittorgarh-detail-fields.js';
 import { buildDescriptionScrapedIPO, type DescBackfillIpo } from '../services/description-backfill.js';
@@ -126,6 +127,11 @@ async function main() {
       extracted++;
       if (samples.length < 12) samples.push(`${c.companyName}: ${description.slice(0, 80)}…`);
 
+      // D52 / OD-262: the description is document-only, so this Chittorgarh backfill has nothing to write.
+      if (EXECUTE && isDocumentOnlyField('ipos', 'companyDescription')) {
+        logger.warn({ company: c.companyName }, 'company_description refused: document-only (D52)');
+        continue;
+      }
       if (EXECUTE) {
         const scraped = buildDescriptionScrapedIPO(c, description);
         // T-318 (Phase-1 completion): resolve identity ONCE here instead of
@@ -138,7 +144,7 @@ async function main() {
           isin: c.isin,
           symbol: c.symbol,
         });
-        await withWebRead(`https://www.chittorgarh.com/ipo/${disc.slug}/${disc.id}/`, () => upsertIPO(ipoRepo, scraped, 'CHITTORGARH', preResolvedIPO));
+        await withWebRead(`https://www.chittorgarh.com/ipo/${disc.slug}/${disc.id}/`, () => upsertIPO(ipoRepo, withoutDocumentOnlyIpoFields(scraped), 'CHITTORGARH', preResolvedIPO));
         written++;
       } else {
         logger.info({ company: c.companyName, len: description.length }, '[DRY-RUN] would set company_description');
