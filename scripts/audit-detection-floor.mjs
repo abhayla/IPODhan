@@ -48,6 +48,7 @@ import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
+import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
 import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
@@ -3985,6 +3986,24 @@ async function checkOcrAmountMagnitude() {
   record('ocr_amount_magnitude', title, r.status, r.detail);
 }
 
+// ---- D52 / OD-262: stored Chittorgarh values in document-only columns may only go down ----
+async function checkD_documentOnlyChittorgarh() {
+  const id = 'd_chittorgarh_in_document_only';
+  const title = 'the count of Chittorgarh values stored in document-only columns does not grow (D52)';
+  const previous = readPreviousState()[id];
+  // Carried first, so an unreadable night never resets the baseline.
+  if (typeof previous === 'number') extraState[id] = previous;
+  try {
+    const rule = readJsonConfig('scraper', 'config', 'document-only-columns.json');
+    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous);
+    extraState[id] = verdict.lowest;
+    if (verdict.status === 'FAIL') notify(id, 'P1', 'aggregate', 'Chittorgarh values in document-only columns grew', verdict.detail);
+    record('d_chittorgarh_in_document_only', title, verdict.status, verdict.detail);
+  } catch (e) {
+    record('d_chittorgarh_in_document_only', title, 'UNVERIFIABLE', `read failed: ${e.message}`);
+  }
+}
+
 // ---- (S) item 3 slice S4: PULL-OVERRIDES -- every active field_source_overrides row still holds
 async function checkS_pullOverrides() {
   let manifest;
@@ -5006,6 +5025,7 @@ async function main() {
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_listedButNotOnExchange, ['d_listed_but_not_on_exchange']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
+  await runCheck(checkD_documentOnlyChittorgarh, ['d_chittorgarh_in_document_only']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
