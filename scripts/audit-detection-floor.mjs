@@ -972,7 +972,8 @@ async function checkD_listedByAgedRuleOnly() {
             (COALESCE(i.listing_price_historical, 0) > 0
              OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0)) AS "hasListingPrice",
             EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
-                     WHERE w->>'source' IN ('NSE', 'BSE') AND left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD')) AS "exchangeWitnessesDate"
+                     WHERE w->>'source' IN ('NSE', 'BSE')
+                       AND (left(w->>'value', 10) = to_char(i.listing_date, 'YYYY-MM-DD') OR w->>'outcome' = 'LISTED_ON_EXCHANGE')) AS "exchangeWitnessesDate"
        FROM ipos i
        LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
       WHERE i.status = 'LISTED' AND i.hidden_at IS NULL AND ${REAL_IPO}`
