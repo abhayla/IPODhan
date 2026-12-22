@@ -208,13 +208,15 @@ export function LeadManagerSection({
         ))}
 
         {/* Info Note */}
-        <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
-          <p className="text-xs text-blue-900 dark:text-blue-100">
-            <strong>Role of BRLMs:</strong> Book Running Lead Managers are investment banks responsible for
-            managing the IPO process, including pricing, marketing, regulatory filings, and coordinating with
-            exchanges and registrars.
-          </p>
-        </div>
+        {brlmNames.length > 0 && (
+          <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
+            <p className="text-xs text-blue-900 dark:text-blue-100">
+              <strong>Role of BRLMs:</strong> Book Running Lead Managers are investment banks responsible for
+              managing the IPO process, including pricing, marketing, regulatory filings, and coordinating with
+              exchanges and registrars.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
