@@ -16,7 +16,7 @@ import logger from '../../utils/logger.js';
 import { fetchNseEquityMasters, type NseMasterRow } from '../../scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../../scrapers/bse-scrip-master.js';
 import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, isAmbiguous, type ExistenceCandidate } from '../../services/listing-existence-match.js';
-import { hitConflict, type ListingExistenceInput } from '../../services/listing-existence-verdict.js';
+import { hitConflict } from '../../services/listing-existence-verdict.js';
 import { normalizeCompanyName } from '../../scrapers/exchange-segment-oracle.js';
 
 export type ClosedListedCandidate = ExistenceCandidate & { id: string };
@@ -89,7 +89,7 @@ export async function runClosedListedWitnessJob(deps: ClosedListedWitnessDeps = 
   const at = (deps.now ?? new Date()).toISOString();
 
   for (const c of rows) {
-    const input: ListingExistenceInput = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: null, bse: null, nseUp: true, bseUp: true };
+    const input = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date };
     const hits = isAmbiguous(c, nseIdx, bseIdx)
       ? []
       : ([['NSE', nseHitFor(c, nseRows, nseIdx)], ['BSE', bseHitFor(c, bseIdx) ?? bsePluralHit(c, bseRows)]] as const).filter(([, h]) => h !== null && hitConflict(input, h) === null);

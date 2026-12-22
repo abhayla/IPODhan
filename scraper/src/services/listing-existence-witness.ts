@@ -4,7 +4,8 @@
  * so the write is witnesses only: never a value, never a status, never an insert.
  *
  * Answer states (spec OD-234): NOT_FOUND on both exchange lists (both up) = two fresh NOT_LISTED witnesses replace any older
- * ones; FOUND_ON_EXCHANGE = every NOT_LISTED witness is removed (the label goes at the next read); FOUND_CONFLICT,
+ * ones; FOUND_ON_EXCHANGE = every NOT_LISTED witness is removed (the label goes at the next read), and so is it for
+ * UNDETERMINED_NO_IDENTIFIER and UNDETERMINED_LISTS_DO_NOT_COVER_TRUSTS (OD-263); FOUND_CONFLICT and the other
  * UNDETERMINED_* = nothing changes (an older NOT_LISTED witness is not renewed and ages out after 7 days).
  */
 import { EXCHANGE_NOT_LISTED_OUTCOME, isExchangeListedWitness } from '@ipodhan/shared/utils/ipo-status-ladder';
@@ -22,7 +23,8 @@ export function mergeExistenceWitnesses(existing: unknown, verdict: ListingExist
   if (verdict === 'NOT_FOUND_ON_NSE_OR_BSE') {
     return [...others, { source: 'NSE', value: null, outcome: EXCHANGE_NOT_LISTED_OUTCOME, at: nowIso }, { source: 'BSE', value: null, outcome: EXCHANGE_NOT_LISTED_OUTCOME, at: nowIso }];
   }
-  if (verdict === 'FOUND_ON_EXCHANGE') return others.length === list.length ? null : others;
+  // OD-263: an older NOT_LISTED answer for a row that can never be "not found" was wrong, so it goes too.
+  if (verdict === 'FOUND_ON_EXCHANGE' || verdict === 'UNDETERMINED_NO_IDENTIFIER' || verdict === 'UNDETERMINED_LISTS_DO_NOT_COVER_TRUSTS') return others.length === list.length ? null : others;
   return null;
 }
 

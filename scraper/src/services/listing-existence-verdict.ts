@@ -7,6 +7,9 @@
  * a stored symbol or ISIN can belong to an older company (nse-equity-master.ts: an earlier listing date is
  * the evidence that a company was already listed), so a hit whose name key differs, or whose NSE listing
  * date falls before the issue opened or long after it closed, is FOUND_CONFLICT, never FOUND.
+ *
+ * OD-263: no hit is evidence of absence only when there was an identifier to look up and the lists carry that
+ * kind of issue. Otherwise the answer is UNDETERMINED, never NOT_FOUND.
  */
 import { normalizeCompanyName } from '../scrapers/exchange-segment-oracle.js';
 
@@ -15,7 +18,9 @@ export type ListingExistenceVerdict =
   | 'FOUND_CONFLICT'
   | 'NOT_FOUND_ON_NSE_OR_BSE'
   | 'UNDETERMINED_EXCHANGE_LIST_UNAVAILABLE'
-  | 'UNDETERMINED_AMBIGUOUS_MATCH';
+  | 'UNDETERMINED_AMBIGUOUS_MATCH'
+  | 'UNDETERMINED_NO_IDENTIFIER'
+  | 'UNDETERMINED_LISTS_DO_NOT_COVER_TRUSTS';
 
 export interface ExchangeHit {
   by: 'symbol' | 'isin' | 'scripcode' | 'name';
@@ -34,6 +39,10 @@ export interface ListingExistenceInput {
   bseUp: boolean;
   /** A lookup key matched more than one exchange row, so no single hit could be taken. */
   ambiguous?: boolean;
+  /** The stored row has a symbol, ISIN or BSE scrip code. */
+  hasIdentifier: boolean;
+  /** REIT, SM REIT or InvIT units. */
+  trustUnits: boolean;
 }
 
 /** An NSE listing later than this many days after the close date is not this issue's listing. */
@@ -43,7 +52,7 @@ const DAY_MS = 86_400_000;
 const dayNumber = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / DAY_MS;
 
 /** Why a hit is not trusted, or null when it is plausibly this issue. */
-export function hitConflict(input: ListingExistenceInput, hit: ExchangeHit): string | null {
+export function hitConflict(input: Pick<ListingExistenceInput, 'companyName' | 'openDate' | 'closeDate'>, hit: ExchangeHit): string | null {
   if (hit.by !== 'name' && normalizeCompanyName(hit.name) !== normalizeCompanyName(input.companyName)) {
     return `${hit.by} hit names a different company ("${hit.name}")`;
   }
@@ -72,6 +81,9 @@ export function listingExistenceVerdict(input: ListingExistenceInput): { verdict
   if (conflicts.length > 0) return { verdict: 'FOUND_CONFLICT', conflicts };
   // No hit, but an exchange key matched several rows: the company may well be listed, so never say not found.
   if (input.ambiguous) return { verdict: 'UNDETERMINED_AMBIGUOUS_MATCH', conflicts };
+  if (!input.hasIdentifier) return { verdict: 'UNDETERMINED_NO_IDENTIFIER', conflicts };
+  // NSE's REIT and InvIT lists are partial and BSE's active equity list carries no trust units, so absence proves nothing.
+  if (input.trustUnits) return { verdict: 'UNDETERMINED_LISTS_DO_NOT_COVER_TRUSTS', conflicts };
   // No hit. An exchange list that failed or came back empty says nothing; only two good lists can say "not found".
   return { verdict: input.nseUp && input.bseUp ? 'NOT_FOUND_ON_NSE_OR_BSE' : 'UNDETERMINED_EXCHANGE_LIST_UNAVAILABLE', conflicts };
 }

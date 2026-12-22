@@ -15,7 +15,26 @@ export const MIN_BSE_ROWS = 1000;
 
 export interface ExistenceCandidate {
   slug: string; company_name: string; symbol: string | null; isin: string | null; bse_scrip_code: string | null;
-  segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
+  offering_type: string; segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
+}
+
+/** The kinds the daily read covers (OD-263). Also the SQL filter of the job and of the read-only reading. */
+export const LISTING_CHECK_OFFERING_TYPES_SQL = "('IPO', 'REITS', 'INVITS')";
+
+/** SM REITs are stored as offering_type IPO on some slots, so the trust's own legal name counts too. */
+export function isTrustUnits(c: Pick<ExistenceCandidate, 'company_name' | 'offering_type'>): boolean {
+  return c.offering_type === 'REITS' || c.offering_type === 'INVITS' || /\b(reit|invit|(investment|infrastructure|infra|realty|real estate) trust)\b/i.test(c.company_name);
+}
+
+/** The one builder of the verdict's input, shared by the live job and the read-only reading. */
+export function existenceInput(c: ExistenceCandidate, nseRows: NseMasterRow[], nseIdx: NseIndex, bseIdx: BseIndex, up: { nseUp: boolean; bseUp: boolean }) {
+  const nse = nseHitFor(c, nseRows, nseIdx);
+  const bse = bseHitFor(c, bseIdx);
+  return {
+    ambiguous: isAmbiguous(c, nseIdx, bseIdx), companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse, bse, ...up,
+    hasIdentifier: [c.symbol, c.isin, c.bse_scrip_code].some((v) => String(v ?? '').trim() !== ''),
+    trustUnits: isTrustUnits(c),
+  };
 }
 
 export const byKey = <T>(rows: T[], keyOf: (r: T) => string): Map<string, T[]> => {
