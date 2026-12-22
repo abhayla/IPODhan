@@ -660,6 +660,7 @@ jobs:
             scripts/tests/json-ld-in-html.test.mjs \
             scripts/tests/check-js-budget.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
+            scripts/tests/document-only-chittorgarh.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
             scripts/tests/document-of-another-ipo-invariant.test.mjs \
@@ -1512,6 +1513,7 @@ jobs:
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
+          tests/integration/document-only-clear-d52.integration.test.ts
           tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts

@@ -12,10 +12,16 @@ const blank = {
 
 describe('registrar contacts on the IPO page', () => {
   it('shows phone, email and the SEBI source even when no lead manager is stored', () => {
-    render(<LeadManagerSection leadManagers={null} registrarContact={sebiRegistrarContact('MUFG Intime India Private Limited')} />);
-    expect(screen.getByRole('link', { name: '+91 22 4918 6000' })).toHaveAttribute('href', 'tel:+912249186000');
-    expect(screen.getByRole('link', { name: /@in\.mpms\.mufg\.com/ })).toHaveAttribute('href', expect.stringContaining('mailto:'));
+    render(<LeadManagerSection leadManagers={null} registrarContact={sebiRegistrarContact('Maashitla Securities Private Limited')} />);
+    expect(screen.getByRole('link', { name: '+91 11 4512 1795' })).toHaveAttribute('href', 'tel:+911145121795');
+    expect(screen.getByRole('link', { name: 'compliance@maashitla.com' })).toHaveAttribute('href', expect.stringContaining('mailto:'));
     expect(screen.getByRole('link', { name: /SEBI list of registrars/ })).toHaveAttribute('href', SEBI_RTA_LIST_URL);
+  });
+
+  it('never shows a named officer\'s address, and keeps the phone', () => {
+    render(<LeadManagerSection leadManagers={null} registrarContact={sebiRegistrarContact('M/s Bigshare Services Private Limited')} />);
+    expect(screen.getByRole('link', { name: '+91 22 6263 8200' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /@/ })).not.toBeInTheDocument();
   });
 
   it('renders nothing when there is neither a manager nor a proven contact', () => {

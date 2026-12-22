@@ -15,6 +15,8 @@
  * Never overwrites admin edits, never creates an IPO row. Real data only: a value
  * that doesn't parse cleanly or fails a sane bound is left NULL, never guessed.
  *
+ * D52 / OD-262: all three payloads here are document-only, so they are refused and counted, never written.
+ *
  * ALL writes go through data-persister (scraper-write-path.md): createFinancialData,
  * createPeerCompanies, updateIPOObjectives. NEVER db.insert() directly.
  *
@@ -48,6 +50,7 @@ import {
   createPeerCompanies,
   updateIPOObjectives,
 } from '../src/services/data-persister.js';
+import { chittorgarhAllowedPayloads } from '../src/services/document-only-fields.js';
 import { PeerCompanyRepository } from '../src/repositories/peer-company-repository.js';
 import type { ScrapedPeerCompany } from '../src/scrapers/peer-companies-scraper.js';
 import logger from '../src/utils/logger.js';
@@ -191,7 +194,7 @@ export async function main() {
   console.log(`matched to a detail URL and missing >=1 payload: ${candidates.length}`);
 
   // 4. Fetch detail + extract + plan/write.
-  const stats = { fetched: 0, fin: 0, peers: 0, objectives: 0, noData: 0, failed: 0 };
+  const stats = { fetched: 0, fin: 0, peers: 0, objectives: 0, noData: 0, failed: 0, refused: 0 };
   const samples: string[] = [];
 
   for (const c of candidates) {
@@ -204,12 +207,16 @@ export async function main() {
       continue;
     }
 
-    const fin = extractFinancialsFromDetailHtml(html);
-    const objectives = extractObjectivesFromDetailHtml(html);
     const peersRaw = extractPeersFromDetailHtml(html);
     // Drop the IPO's own row from the peer table (it is the subject, not a peer).
     const selfKey = normalizeCompanyNameForMatching(c.companyName);
-    const peers = peersRaw.filter((p) => normalizeCompanyNameForMatching(p.companyName) !== selfKey);
+    // D52 / OD-262: a document-only figure is never filled from Chittorgarh, by hand either.
+    const { fin, peers, objectives, refused } = chittorgarhAllowedPayloads({
+      fin: extractFinancialsFromDetailHtml(html),
+      peers: peersRaw.filter((p) => normalizeCompanyNameForMatching(p.companyName) !== selfKey),
+      objectives: extractObjectivesFromDetailHtml(html),
+    });
+    if (refused.length > 0) stats.refused++;
 
     const willFin = (FORCE || !haveFin.has(c.id)) && fin != null;
     const willPeers = (FORCE || !havePeers.has(c.id)) && peers.length > 0;
@@ -238,11 +245,11 @@ export async function main() {
 
     try {
       if (willFin) {
-        await createFinancialData(finRepo, { ipoId: c.id, ...fin! });
+        await createFinancialData(finRepo, { ipoId: c.id, ...fin! } as never);
         stats.fin++;
       }
       if (willObj) {
-        await updateIPOObjectives(ipoRepo, c.id, objectives);
+        await updateIPOObjectives(ipoRepo, c.id, objectives as never);
         stats.objectives++;
       }
       if (willPeers) {
@@ -270,7 +277,7 @@ export async function main() {
 
   console.log(`\nSample plans:`);
   for (const s of samples) console.log(s);
-  console.log(`\nfetched=${stats.fetched} | financial_data=${stats.fin} | peers=${stats.peers} | objectives=${stats.objectives} | no-usable-data=${stats.noData} | failed=${stats.failed}`);
+  console.log(`\nfetched=${stats.fetched} | financial_data=${stats.fin} | peers=${stats.peers} | objectives=${stats.objectives} | no-usable-data=${stats.noData} | refused-document-only=${stats.refused} | failed=${stats.failed}`);
 
   if (!APPLY) {
     console.log(`\nDRY-RUN: nothing written. Re-run with --apply.`);
