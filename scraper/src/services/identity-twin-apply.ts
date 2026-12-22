@@ -89,9 +89,10 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       if (p.verdict === 'HOLD') deps.notify(`IPO merge held: /${p.dropSlug} and /${p.keepSlug}`, `${p.key}: ${p.reason}`);
       continue;
     }
+    const own = { ...base, ...(p.proof ? { proof: p.proof } : {}), ...(p.correctedName ? { correctedName: p.correctedName } : {}) };
     let dry: unknown;
     try {
-      dry = await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...base, apply: false });
+      dry = await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...own, apply: false });
     } catch (e) {
       const detail = e instanceof Error ? e.message : String(e);
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'REFUSED', detail });
@@ -120,7 +121,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
     }
     try {
       await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, {
-        ...base,
+        ...own,
         apply: true,
         allowProd: deps.allowProd,
         mergedBy: deps.mergedBy,

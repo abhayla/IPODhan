@@ -341,6 +341,13 @@ export const FEATURE_FLAGS = {
   ENABLE_TYPO_TWIN_MERGE: slotAwareFlagDefault('ENABLE_TYPO_TWIN_MERGE'),
 
   /**
+   * OD-253 (P2.7): the daily duplicate sweep renames a provably wrong slug once, with a permanent redirect from the
+   * old link. Flag off: every decision is still logged by name ([slug-rename] plan), nothing is written.
+   * Default: false on every slot until the dry-run list is approved.
+   */
+  ENABLE_SLUG_RENAME: process.env.ENABLE_SLUG_RENAME === 'true',
+
+  /**
    * OD-234: the daily listing-existence job records, for LISTED rows that rest on the 30-day rule alone, whether NSE and
    * BSE list the issue, as witnesses on the listing date's field_sources row (witnesses only; no value, no status).
    * Slot-aware default: ON for staging when unset, OFF for production until the owner sets

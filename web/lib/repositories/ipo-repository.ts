@@ -1252,13 +1252,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * delete the key -> 200 again. Running the guard first makes it impossible
    * to bypass via cache state, by construction, regardless of TTL.
    *
-   * No cache invalidation was added for `ipo:slug-redirect:*` on IPO slug
-   * writes (the simpler correct option here): the cached branch below only
-   * ever stores the `ipoSlugRedirects` -> currentSlug mapping, which is
-   * immutable once a redirect row is written (see CacheTTL.SLUG_REDIRECT's
-   * own "retired slugs are immutable once written" comment) — and even a
-   * stale/wrong cached mapping can no longer shadow a live slug, because the
-   * live check above already returned null before the cache was ever read.
+   * The shared writers (merge, unmerge, rename) delete the `ipo:slug-redirect:*`
+   * keys of every old slug of an IPO (OD-253), and the live check above runs
+   * before the cache, so a cached mapping can never shadow a live slug.
    *
    * MISSES were caching under the 7-day `SLUG_REDIRECT` TTL (#170, T-278C3
    * checker finding): the redirect row is written by a separate process
