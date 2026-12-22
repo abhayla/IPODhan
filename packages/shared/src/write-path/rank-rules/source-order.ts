@@ -31,7 +31,8 @@ export interface OrderVerdict {
 // are merged as sets, so no source order picks one of them.
 const NOT_ORDERED = new Set(['status', 'listing_exchanges', 'segment', 'offering_type', 'company_name', 'slug']);
 
-// The exchanges print no issue size. What their readers hold is shares offered x the floor price.
+// The exchanges print no issue size. What their readers hold is shares offered x the floor price. A rights issue has
+// one fixed price, so there the same product is the issue size.
 const EXCHANGE_HAS_NO_VALUE = new Set(['issue_size', 'issue_size_shares']);
 
 // While an exchange and the filed offer document disagree on the band, lot or face value, the document's figure is
@@ -44,8 +45,8 @@ const HELD_FIELDS = new Set(['price_range_min', 'price_range_max', 'price_min', 
 const HOLDING_DOCUMENTS = new Set<SourceType>(['RHP', 'CORRIGENDUM', 'ADDENDUM']);
 
 /** True for a value the source does not print at all: it may not win, or fill a blank. */
-export function exchangeHasNoValue(field: string, source: string): boolean {
-  return (source === 'NSE' || source === 'BSE') && EXCHANGE_HAS_NO_VALUE.has(toSnake(field));
+export function exchangeHasNoValue(field: string, source: string, offeringType?: string | null): boolean {
+  return (source === 'NSE' || source === 'BSE') && offeringType !== 'RIGHTS' && EXCHANGE_HAS_NO_VALUE.has(toSnake(field));
 }
 
 const toSnake = (f: string) => f.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);

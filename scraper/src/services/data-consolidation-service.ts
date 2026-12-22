@@ -2068,7 +2068,7 @@ export class DataConsolidationService {
     // unsourced value or an older exchange figure, whatever the source-order switch says. Against any other source
     // it goes on to be recorded as a disagreeing reading (the fresh/OFS split guard reads it, OD-261).
     if (
-      exchangeHasNoValue(fieldName, incomingSource) &&
+      exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType) &&
       (storedValue === null || storedValue === undefined || [undefined, 'NSE', 'BSE'].includes(existingSource))
     ) {
       return {
@@ -3024,7 +3024,7 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
-    if (exchangeHasNoValue(fieldName, incomingSource)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
+    if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
       fieldName,
@@ -3039,7 +3039,8 @@ export class DataConsolidationService {
       // The table could not be read: keep what is shown rather than decide by an order he did not give. Admin
       // values and fields the order never ranks (status) do not depend on the table.
       if ('unavailable' in judged) {
-        const ordered = isOrderedField(fieldName) && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
+        const ordered =
+          isOrderedField(fieldName) && existingSource !== incomingSource && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
         return this.resolveConflictByRules(ordered ? { ...params, ownersWinner: 'EXISTING' } : params);
       }
       let winner = judged.verdict?.winner;

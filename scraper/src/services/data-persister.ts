@@ -1734,7 +1734,7 @@ export async function writeDelistingState(params: {
  * receives it, and records it as a reading.
  */
 function withoutValuesTheSourceDoesNotPrint<T extends Record<string, any>>(data: T, source: ScraperSource): T {
-  if (!exchangeHasNoValue('issueSize', source)) return data;
+  if (!exchangeHasNoValue('issueSize', source, (data as { offeringType?: string }).offeringType)) return data;
   const { issueSize: _notPrinted, ...rest } = data;
   return rest as T;
 }

@@ -68,4 +68,14 @@ describe('merge step under the source-order switch', () => {
     expect((await run('lotSize', ['CHITTORGARH', 110], ['BSE', 100])).finalValue).toBe(110);
     expect((await run('status', ['NSE', 'UPCOMING'], ['ADMIN', 'OPEN'])).finalValue).toBe('OPEN');
   });
+
+  // A source moving its own value needs no order between sources, so the normal rules decide, as with the switch off.
+  it('on, table unreadable: a source refreshing its own value is judged as with the switch off', async () => {
+    const refresh = () => run('openDate', ['BSE', '2026-12-22'], ['BSE', '2026-12-23']);
+    const off = (await refresh()).finalValue;
+    process.env.ENABLE_RANK_TABLE_ORDER = 'on';
+    judge.unavailable = true;
+    expect((await refresh()).finalValue).toBe(off);
+    expect(off).toBe('2026-12-23');
+  });
 });

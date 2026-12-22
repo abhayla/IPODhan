@@ -430,4 +430,10 @@ describe('a new IPO never stores the exchange figure as its issue size', () => {
   it('CHITTORGARH: stored', async () => {
     expect((await createdWith('CHITTORGARH')).data.issueSize).toBe('19014700000');
   });
+
+  it('NSE rights issue: stored, its price is fixed', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-rights-id', slug: 'sagar-defence-engineering-rights' });
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Sagar Defence Engineering Ltd.', issueSize: 19014700000, priceRangeMin: 98, priceRangeMax: 98, segment: 'MAINBOARD', offeringType: 'RIGHTS', listingExchange: 'NSE' }), 'NSE');
+    expect(ipoRepository.create.mock.calls[0][0].issueSize).toBe('19014700000');
+  });
 });

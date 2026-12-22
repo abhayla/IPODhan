@@ -60,4 +60,12 @@ describe('the exchange issue-size figure is never stored', () => {
   it('does not refresh an exchange figure stored before this fix', async () => {
     expect((await run('NSE', PRINTED, 'NSE')).field.finalValue).toBe(PRINTED);
   });
+
+  // A rights issue has one fixed price, so shares x price is its issue size.
+  it('still stores the figure for a rights issue', async () => {
+    const out = await new DataConsolidationService({ findByIPO: async () => [], trackFieldUpdate: vi.fn() } as never, conflicts as never).consolidateIPOData({
+      ipoId: 'new', tableName: 'ipos', source: 'NSE', incomingData: { issueSize: EXCHANGE, offeringType: 'RIGHTS' },
+    } as never);
+    expect(out.fieldResults.find((f) => f.fieldName === 'issueSize')!.finalValue).toBe(EXCHANGE);
+  });
 });
