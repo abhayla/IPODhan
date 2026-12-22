@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runIdentityCycle } from '../../src/services/identity-cycle';
-import { judgeFetchedPage } from '../../src/services/page-link-judge';
+import { judgeFetchedPage, judgeLinkedChecks } from '../../src/services/page-link-judge';
 import { loadPageVerdicts, type IdentityDb } from '../../src/services/identity-db';
 import type { BseScripRow } from '../../src/scrapers/bse-scrip-master';
 
@@ -66,6 +66,8 @@ describe('identity cycle on Postgres', () => {
 
     const kinds = rows<{ kind: string; n: number }>(await db.execute(sql`SELECT kind, count(*)::int AS n FROM identity_observations GROUP BY kind`));
     expect(kinds.find((k) => k.kind === 'EARLY_ROW')?.n).toBe(1);
+    // One lookup a day per claim, however many wakes.
+    expect(kinds.find((k) => k.kind === 'KEY_PROOF')?.n ?? 0).toBeLessThanOrEqual(1);
     expect(rows(await db.execute(sql`SELECT 1 FROM ipos WHERE slug LIKE 'midt-beta%'`))).toHaveLength(0);
   });
 
@@ -82,6 +84,21 @@ describe('identity cycle on Postgres', () => {
     expect(await judgeFetchedPage(db, id, PAGE, html('Some Other Company'))).toBe(false);
     expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
     expect(await judgeFetchedPage(db, id, PAGE, '<html>error</html>')).toBe(false);
+    expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
+  });
+
+  it('judges a link the list check passed by the linked page itself, and stores that verdict', async () => {
+    await db.execute(sql`DELETE FROM identity_link_verdicts`);
+    const id = ids['midt-alpha'];
+    const check = {
+      row: { id, slug: 'midt-alpha', companyName: 'Midt Alpha Widgets Limited', verifierUrl: PAGE, status: 'LISTED', openDate: day(-20), closeDate: day(-20) },
+      verdict: 'LINK_OK', reason: 'list name matches',
+    } as never;
+    const [out] = await judgeLinkedChecks({
+      db, checks: [check], pages: [], apply: true,
+      fetchDetailHtml: async () => '<h1 class="title-header">Some Other Company IPO Details</h1>',
+    });
+    expect(out.verdict).toBe('LINK_SCORE_FAIL');
     expect((await loadPageVerdicts(db)).get(id)).toEqual({ pageId: '939001', pageVerdict: 'FAIL' });
   });
 });
