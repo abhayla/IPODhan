@@ -225,6 +225,7 @@
     "scraper/tests/fixtures/sme/qualiance-rhp-pnl-page.txt",
     "scraper/tests/fixtures/sme/shanti-inorganics-anchor-report-text.json",
     "scraper/tests/fixtures/source-order/dry-run-2026-12-23.json",
+    "scraper/tests/fixtures/transline-drhp-ebitda-pages.json",
     "scraper/tests/unit/pipeline-stages/fixtures/stage-0/expected-schema.json",
     "scraper/tests/unit/pipeline-stages/fixtures/stage-1/expected-discover.json",
     "scraper/tests/unit/pipeline-stages/fixtures/stage-2/expected-resolve-links.json",
