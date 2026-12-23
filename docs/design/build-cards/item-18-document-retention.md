@@ -240,7 +240,7 @@ immediately in parallel with item 1. One review round expected.
 
 | Design section | Rule ids |
 |---|---|
-| §0.5.1 | R-151 |
+| §0.5.1 | R-151, R-299 |
 
 <!-- end generated -->
 ## Known gaps
