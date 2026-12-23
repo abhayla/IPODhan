@@ -20,6 +20,7 @@ Tailwind 4 has no `tailwind.config`; the theme is the CSS file above.
 - Radius `--radius` 12px: `rounded-lg` cards, `rounded-md` 10px tiles and buttons, `rounded-sm` 8px, chips full.
 - Text: body 14px / 1.45, tabular numbers; card title 13px 600 muted; tile label 11px, tile value 20px 700; table head 11px 600, cell 13px.
 - Tailwind palette names (`gray-*`, `slate-*`, `blue-*`, `green-50/100/600`) are remapped to the navy and blue family, so `text-gray-500` already follows the look.
+- Text contrast is at least 4.5:1 (most readers are on phones): `green-700`, `emerald-600`, `teal-600`, `amber-600`, `yellow-600`, grey text `gray-400` (#656e7e; light on dark admin panels) and red `destructive` text are darkened in `globals.css` from the shades that failed. Guard: `web/tests/unit/app/status-contrast.test.ts`.
 
 ## Rules
 1. A colour or font is added in `globals.css` / `layout.tsx` only, never as raw hex or `font-family` in a component. Use `text-foreground`, `bg-card`, `text-primary`, `font-mono` and the `.ds-*` blocks.
