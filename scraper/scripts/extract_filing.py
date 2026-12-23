@@ -91,6 +91,7 @@ try:
         _normalize_numbers,
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
+        prove_diluted_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -3230,6 +3231,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                           check_fy_series(series, fiscal_years))
         if series and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
+
+    # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
+    diluted, diluted_page = prove_diluted_eps(cleaned, fiscal_years)
+    if diluted:
+        emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
+                         diluted_page, "eps_diluted_by_fy_year_series",
+                         check_fy_series(diluted, fiscal_years or list(diluted)))
 
     # The RHP cover states its own date: "RED HERRING PROSPECTUS / Dated: August 25, 2026".
     rhp_date = None
