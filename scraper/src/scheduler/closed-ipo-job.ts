@@ -486,7 +486,14 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
     summary.outcomes[outcome] += 1;
     if (candidate.readerLane) {
       laneAttempted += 1;
-      if (causeClass === 'SOURCE_UNREACHABLE' && (walkThrew || (await readerFieldsUnreachable(deps.db, candidate.id).catch(() => true)))) {
+      const countUnreachable = (error: unknown) => {
+        logger.warn(
+          { ipoId: candidate.id, error: error instanceof Error ? error.message : String(error) },
+          'closed-IPO job: reader-change lane could not read the reopened rows; walk counted as unreachable'
+        );
+        return true;
+      };
+      if (causeClass === 'SOURCE_UNREACHABLE' && (walkThrew || (await readerFieldsUnreachable(deps.db, candidate.id).catch(countUnreachable)))) {
         laneUnreachable += 1;
       }
     }

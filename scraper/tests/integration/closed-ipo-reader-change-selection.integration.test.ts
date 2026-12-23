@@ -98,7 +98,7 @@ describe.skipIf(!DATABASE_URL)('OD-245: a reader change makes an IPO with exhaus
     expect(await unreachable()).toBe(true);
     await set('CHECK_FAILED', 'rank1:NSE:CHECK_FAILED:no mapping [gap:NO_MAPPING]', 'COVERAGE_GAP');
     expect(await unreachable()).toBe(false);
-    await set('CHECK_FAILED', 'rank2:CHITTORGARH:CHECK_FAILED:FAILED_VALIDATION: two dates', 'FAILED_VALIDATION');
+    await set('CHECK_FAILED', 'rank2:CHITTORGARH:CHECK_FAILED:FAILED_VALIDATION: two different dates printed', 'COVERAGE_GAP'); // what classifyWalkFailures writes for a rejected date
     expect(await unreachable()).toBe(false);
     await set('SUPPLIED', null, null);
     expect(await unreachable()).toBe(false);
