@@ -93,7 +93,13 @@ function lockHitsOf(candidate: CandidateWrite): ListingLockHit[] {
   const claimed = Object.fromEntries(
     Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
   );
-  return afterListingLockHits({ source: candidate.source, fields: claimed, stored: candidate.winnerCompare?.stored, today: istDayIso() });
+  try {
+    return afterListingLockHits({ source: candidate.source, fields: claimed, stored: candidate.winnerCompare?.stored, today: istDayIso() });
+  } catch (error) {
+    // Log-only: a failure here must not lose the verdict an enforced door refuses on.
+    warnGateError(candidate.door, error);
+    return [];
+  }
 }
 
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
@@ -177,13 +183,19 @@ function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): 
 
 // Same cap and once-per-process rule as the refusals, so a repeating job cannot flood the log.
 const listedLockHits = new Set<string>();
+let lockListingCapped = false;
 
 function listLockHits(candidate: CandidateWrite, hits: readonly ListingLockHit[]): void {
   const storedId = candidate.winnerCompare?.stored?.id;
   const ipoId = candidate.ipoId ?? (typeof storedId === 'string' ? storedId : null);
   const locked = hits.filter((h) => {
     const key = `${candidate.door}|${candidate.source}|${ipoId}|${h.field}|${h.kind}`;
-    if (listedLockHits.has(key) || listedLockHits.size >= MAX_LISTED_REFUSALS) return false;
+    if (listedLockHits.has(key)) return false;
+    if (listedLockHits.size >= MAX_LISTED_REFUSALS) {
+      if (!lockListingCapped) logger.info({ listed: MAX_LISTED_REFUSALS }, '[write-gate shadow] more after-listing lock hits not listed');
+      lockListingCapped = true;
+      return false;
+    }
     listedLockHits.add(key);
     return true;
   });

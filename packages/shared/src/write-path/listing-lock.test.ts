@@ -62,6 +62,12 @@ describe('D20 in the write gate is log only', () => {
     expect((lines[0][0] as unknown as { ipoId: string }).ipoId).toBe('row-1');
     info.mockRestore();
   });
+  it('cannot weaken an enforced door when the lock code throws', () => {
+    // An invalid Date makes the value comparison throw.
+    const c = { ...candidate, source: null, fields: { openDate: new Date('nonsense') }, winnerCompare: { stored: { ...listed, listingDate: '2020-01-01' } } };
+    const out = gateWrite(c, { WRITE_GATE_ENFORCE_MAIN_MERGE: 'enforce' });
+    expect(out.refused).toBe(true);
+  });
   it('carries the hits on the verdict without setting wouldRefuse', () => {
     const v = shadowGate(candidate);
     expect(v?.lockHits).toEqual([{ field: 'registrar', kind: 'CHANGE' }]);
