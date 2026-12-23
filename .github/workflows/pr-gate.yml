@@ -98,6 +98,9 @@ jobs:
           node --test scripts/tests/check-ci-step-install-order.test.mjs
           node scripts/ci/check-ci-step-install-order.mjs
 
+      - name: Playwright runner pin guard (ubuntu-latest is 26.04, unsupported)
+        run: node --test scripts/tests/playwright-runner-pin.test.mjs
+
       - name: "Rule load audit self-test (the --check runs in lean-context-gate.yml)"
         # Fails when a rule outside scripts/context/rule-globals.txt has no YAML `paths:`, a changed
         # rule has a dead or too-broad glob, or a changed rule is over its size limit. Self-test first.
