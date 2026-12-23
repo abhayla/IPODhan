@@ -1,11 +1,5 @@
 [
   {
-    "file": "web/app/admin/(protected)/anchor-investors/page.tsx",
-    "kind": "locale-string",
-    "count": 1,
-    "reason": "Admin screen behind login, read by the owner in IST; not a public page. Pre-existing, baselined in #1347 round 2; convert when touched (follow-up #1390)."
-  },
-  {
     "file": "web/app/admin/(protected)/audit/page.tsx",
     "kind": "locale-string",
     "count": 1,
