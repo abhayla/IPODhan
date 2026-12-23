@@ -1,0 +1,79 @@
+/**
+ * Document reading 4a: `period_figures` reaches the year's `financial_statements` row.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { persistFilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister.js';
+import { periodFiguresFor } from '../../../src/services/filing-period-figures.js';
+
+const IPO_ID = '11111111-2222-3333-4444-555555555555';
+const f = (value: unknown) => ({ value, check: { passed: true } });
+
+const YEAR = {
+  fiscalYear: 2026,
+  periodEnd: '2026-03-31',
+  partYear: false,
+  isConsolidated: true,
+  roe: 18.5,
+  totalAssets: 329.49,
+  totalLiabilities: 120.25,
+};
+
+const extraction = (rows: unknown[], more: Record<string, unknown> = {}) =>
+  ({ unit: 'MILLION', fields: { period_figures: f(rows), ...more } }) as never;
+
+async function persist(value: never, stored: Record<string, unknown>[] = []) {
+  const upsert = vi.fn(async (row: unknown) => row);
+  const deps = {
+    ipoRepository: {
+      findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'Period Fixture Ltd', status: 'OPEN', registrar: null })),
+    },
+    financialStatements: { upsert, listByIpo: vi.fn(async () => stored) },
+    ipoValuation: { upsert: vi.fn() },
+    promoters: { replacePromoters: vi.fn(), replaceAcquisitionRanges: vi.fn() },
+    riskFactors: { replaceForIpo: vi.fn() },
+    intermediaries: { replaceForIpo: vi.fn() },
+    brlmTrackRecord: { upsert: vi.fn() },
+    peerCompanies: { replaceForIpo: vi.fn() },
+    financialData: { upsert: vi.fn() },
+    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn() },
+    ipoDetailsWriter: { upsert: vi.fn() },
+  } as unknown as FilingPersisterDeps;
+  await persistFilingExtraction(IPO_ID, value, { docType: 'RHP', apply: true }, deps);
+  return upsert.mock.calls.map((c) => c[0] as Record<string, unknown>);
+}
+
+describe('period figures', () => {
+  it('writes a new year row in crore with the ratios, both totals and the basis', async () => {
+    const rows = await persist(extraction([YEAR]));
+    expect(rows).toEqual([
+      {
+        ipoId: IPO_ID,
+        fiscalYear: 2026,
+        basis: 'RESTATED',
+        unit: 'CRORE',
+        periodEnd: '2026-03-31',
+        isConsolidated: true,
+        totalAssets: '329.49',
+        totalLiabilities: '120.25',
+        roe: '18.5',
+      },
+    ]);
+  });
+
+  it('converts totals into the unit of the stored row and blanks a total this document does not read', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'MILLION', totalLiabilities: '999.00' }];
+    const [row] = await persist(extraction([{ ...YEAR, totalLiabilities: undefined, isConsolidated: null }]), stored);
+    expect(row).toMatchObject({ unit: 'MILLION', totalAssets: '3294.9', totalLiabilities: null, isConsolidated: null });
+  });
+
+  it('writes nothing for a standalone statements set when the document figures are consolidated', () => {
+    expect(periodFiguresFor([YEAR], 'STANDALONE')).toEqual([]);
+  });
+
+  it('keeps the full year over a part year of the same fiscal year, and drops a row with no period', () => {
+    const part = { ...YEAR, periodEnd: '2025-09-30', partYear: true, roe: 7 };
+    expect(periodFiguresFor([part, YEAR, { ...YEAR, periodEnd: 'March 2026' }], 'RESTATED')).toEqual([
+      expect.objectContaining({ periodEnd: '2026-03-31', values: expect.objectContaining({ roe: 18.5 }) }),
+    ]);
+  });
+});
