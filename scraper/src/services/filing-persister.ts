@@ -2992,6 +2992,8 @@ export async function persistFilingExtraction(
   if (apply && Object.keys(detailsWritable).length > 0) {
     // D56: before consolidation, so a refused value files no provenance and leaves no receipt.
     for (const col of (await gateStoredNewFields(checkDb, newFieldWrite(detailsWritable))).refused) {
+      // Recorded like any refused value, so a final document's refusal clears a draft's value (OD-281).
+      refusals.push({ tableName: 'ipo_details', fieldName: col, ruleId: 'WRITE_GATE:NEW_FIELD_CHECK', value: detailsWritable[col], cause: 'the write check could not confirm the value from the document' });
       delete detailsWritable[col];
       const receipted = receiptFields.findIndex((r) => r.tableName === 'ipo_details' && r.fieldName === col);
       if (receipted !== -1) receiptFields.splice(receipted, 1);
@@ -3132,7 +3134,7 @@ export async function persistFilingExtraction(
   const refusedStatement = async (row: Record<string, unknown>): Promise<boolean> => {
     const { refused } = await gateStoredNewFields(checkDb, newFieldWrite({ financialStatements: [row] }));
     if (refused.length === 0) return false;
-    skippedFailedCheck.push(`financial_statements FY${String(row.fiscalYear)}/${String(row.basis)}: new-field check refused, stored row kept`);
+    skippedFailedCheck.push(`financial_statements FY${String(row.fiscalYear)}/${String(row.basis)}: new-field check refused, not written`);
     return true;
   };
   const basisRaw = str(extraction, 'financial_basis');
@@ -3207,6 +3209,17 @@ export async function persistFilingExtraction(
   /** Balance sheet and ratio columns this document printed, by `year:basis`. */
   const periodGiven = new Map<string, Set<string>>();
   let secondSite: SecondSiteCheck | null = null;
+  /** A refused year writes nothing, so what is already stored for it is still judged by the second site. */
+  const holdStoredStatement = async (fiscalYear: number, rowBasis: string): Promise<void> => {
+    if (!secondSite) return;
+    const stored = (await deps.financialStatements.listByIpo(ipoId)).find((r) => r.fiscalYear === fiscalYear && r.basis === rowBasis);
+    if (!stored) return;
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...row } = stored as typeof stored & Record<string, unknown>;
+    const { row: heldRow, held } = secondSite.hold(row, await adminHeld('financial_statements', STATEMENT_COLUMNS), stored.periodEnd);
+    if (held.length === 0) return;
+    for (const column of held) skippedFailedCheck.push(`financial_statements FY${fiscalYear}.${column} (held: second site differs)`);
+    await deps.financialStatements.upsert(heldRow as never);
+  };
   const suppliedHere = new Set<string>();
   // A final document restates the draft, so the draft's figures do not vouch against it. An advert
   // is not excused: its OCR misreads are what this check catches.
@@ -3539,14 +3552,17 @@ export async function persistFilingExtraction(
       for (const c of STATEMENT_COLUMNS) {
         if (heldCells.has(statementCell(financialStatementsRowKey(fiscalYear, basis) ?? '', c))) delete carried[c];
       }
+      // D56: before consolidation, so a refused row files no provenance and leaves no receipt.
+      if (apply && (await refusedStatement(statementRow))) {
+        await holdStoredStatement(fiscalYear, basis);
+        continue;
+      }
       childReceipts(
         'financial_statements',
         financialStatementsRowKey(fiscalYear, basis),
         { fiscalYear, basis, unit: rowUnit, ...printed },
         ['fiscalYear', 'basis', 'unit', ...STATEMENT_COLUMNS]
       );
-      // D56: before consolidation, so a refused row files no provenance.
-      if (apply && (await refusedStatement(statementRow))) continue;
       if (apply) {
         // Flag OFF: byte-identical to the pre-s5b write — `statementRow` is the
         // same object literal this module always built, and nothing else runs.
@@ -3661,6 +3677,8 @@ export async function persistFilingExtraction(
       printedYears.add(String(r.fiscalYear));
       periodGiven.set(`${r.fiscalYear}:${basis}`, new Set(Object.keys(r.values)));
     }
+    /** Where the receipts of the period row now being stored start. */
+    let periodReceiptsFrom = receiptFields.length;
     n += await persistPeriodFigures(periodFigures, {
       ipoId,
       docType: options.docType,
@@ -3668,12 +3686,21 @@ export async function persistFilingExtraction(
       apply,
       listByIpo: (id) => deps.financialStatements.listByIpo(id),
       upsert: async (row) => {
-        const held = secondSite ? secondSite.hold(row).row : row;
-        return (await refusedStatement(held)) ? null : deps.financialStatements.upsert(held as never);
+        if (await refusedStatement(row)) {
+          receiptFields.length = periodReceiptsFrom;
+          // Not given by this document, so a draft-only figure of this year is blanked below (OD-281).
+          periodGiven.delete(`${String(row.fiscalYear)}:${String(row.basis)}`);
+          await holdStoredStatement(row.fiscalYear as number, row.basis as string);
+          return null;
+        }
+        return deps.financialStatements.upsert((secondSite ? secondSite.hold(row).row : row) as never);
       },
       rank: statementRank,
       writable: (columns) => filterFields('financial_statements', columns),
-      receipts: (rowKey, row, fields) => childReceipts('financial_statements', rowKey, row, fields),
+      receipts: (rowKey, row, fields) => {
+        periodReceiptsFrom = receiptFields.length;
+        childReceipts('financial_statements', rowKey, row, fields);
+      },
       skipped: skippedLowerPriority,
       convert: convertUnit,
       held: heldCells,
@@ -3786,17 +3813,21 @@ export async function persistFilingExtraction(
     childReceipts('ipo_valuation', ipoValuationRowKey(pricingEvent), valuation, Object.keys(valuation));
     await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
     const valuationWritable = await filterFields('ipo_valuation', valuation);
+    let refusedColumns = 0;
     if (apply) {
       const { refused } = await gateStoredChildColumns(checkDb, { ...newFieldWrite(valuationWritable), table: 'ipo_valuation' });
       for (const col of refused) {
+        refusedColumns += 1;
         delete valuationWritable[col];
+        const receipted = receiptFields.findIndex((r) => r.tableName === 'ipo_valuation' && r.fieldName === col);
+        if (receipted !== -1) receiptFields.splice(receipted, 1);
         skippedFailedCheck.push(`ipo_valuation.${col}: new-field check refused, stored value kept`);
       }
     }
     if (Object.keys(valuation).length === 0) {
       // every column is a higher document's
     } else if (Object.keys(valuationWritable).length === 0) {
-      skippedProtected.push('ipo_valuation (every field protected)');
+      if (refusedColumns === 0) skippedProtected.push('ipo_valuation (every field protected)');
     } else if (apply) {
       // The payload is built from `valuationWritable`, NEVER from `valuation`.
       // Round 7 computed the filtered set, used it only for the emptiness check,
@@ -4609,6 +4640,7 @@ export async function persistFilingExtraction(
     const nameOnly = peerRows.every((row) =>
       PEER_VALUE_COLUMNS.every((col) => row[col] === null || row[col] === undefined)
     );
+    const peerReceiptsFrom = receiptFields.length;
     for (const row of peerRows) {
       childReceipts('peer_companies', row.normalizedName, row as unknown as Record<string, unknown>, [
         'companyName',
@@ -4631,7 +4663,17 @@ export async function persistFilingExtraction(
         apply &&
         (await gateStoredNewFields(checkDb, newFieldWrite({ peerCompanies: [...new Map(peerRows.map((r) => [r.normalizedName, r])).values()] }))).refused.length > 0;
       if (peersRefused) {
-        skippedFailedCheck.push('peer_companies: new-field check refused, stored rows kept');
+        receiptFields.length = peerReceiptsFrom;
+        skippedFailedCheck.push('peer_companies: new-field check refused, not written');
+        // A refused table is one the document could not give: a final one does not keep the draft's rows (OD-276).
+        if ((await listTableAction('peer_companies', 0, ['peer_companies'])) === 'clear-draft') {
+          await clearDraftRows('peer_companies', async () =>
+            deps.peerCompanies.removeDraftDocumentRows?.(
+              ipoId,
+              `the ${options.docType} peer table failed its check (document ${options.documentId ?? 'unknown'})`
+            )
+          );
+        }
       } else if (
         await replaceAllowed('peer_companies', {
           companyName: null,
