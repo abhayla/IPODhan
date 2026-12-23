@@ -1024,7 +1024,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    valuation={shownValuation(valuation, readTime)}
+                    valuation={shownValuation(valuation, readTime, ipo.priceRangeMax)}
+                    peFiscalYear={readTime.peFiscalYear}
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}

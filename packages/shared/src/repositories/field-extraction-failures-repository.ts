@@ -109,13 +109,15 @@ export class FieldExtractionFailuresRepository extends BaseRepository {
   /**
    * Marks every still-open failure row for one field resolved. Called when a
    * later rank or a later cycle supplies a value that passes the same gate.
-   * Returns how many rows were closed.
+   * Returns how many rows were closed. `ruleId` closes that rule's rows only, so one check
+   * cannot close another's finding on the same field.
    */
   async markResolved(
     ipoId: string,
     tableName: string,
     fieldName: string,
-    rowKey: string = ''
+    rowKey: string = '',
+    ruleId?: string
   ): Promise<number> {
     const rows = await this.db
       .update(fieldExtractionFailures)
@@ -126,6 +128,7 @@ export class FieldExtractionFailuresRepository extends BaseRepository {
           eq(fieldExtractionFailures.tableName, tableName),
           eq(fieldExtractionFailures.fieldName, fieldName),
           eq(fieldExtractionFailures.rowKey, rowKey),
+          ruleId ? eq(fieldExtractionFailures.ruleId, ruleId) : undefined,
           isNull(fieldExtractionFailures.resolvedAt)
         )
       )

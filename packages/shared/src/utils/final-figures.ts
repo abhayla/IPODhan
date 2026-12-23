@@ -5,6 +5,7 @@
  * prints the figure brings it back with no repair.
  *
  * Kept: a receipt of any other document with the stored number, and an admin-held column.
+ * When the evidence cannot be read, every figure is blank, whatever the IPO's age.
  */
 import { istDayIso } from './ist-day';
 
@@ -38,6 +39,8 @@ export interface FigureEvidence {
   receipts: readonly FigureReceipt[];
   /** `table.field` an admin holds; `financial_statements.*` holds the whole list. */
   adminHeld: ReadonlySet<string>;
+  /** The record could not be read, so nothing about any figure is proven. */
+  unreadable?: boolean;
 }
 
 export interface GatedIpo {
@@ -61,10 +64,23 @@ export function gateMode(ipo: GatedIpo, documentTypes: readonly string[], now: D
 
 type Origin = 'PRINTED' | 'DRAFT' | 'UNTIED';
 
+const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+/**
+ * A figure in hundredths, rounded on its printed digits as the `numeric(_, 2)` columns round it (half
+ * away from zero). No float margin: two numbers the column holds apart are never one figure.
+ */
+function hundredths(value: unknown): bigint | null {
+  const match = DECIMAL.exec(String(value ?? '').trim());
+  if (!match) return null;
+  const [, sign, whole, fraction = ''] = match;
+  const magnitude = BigInt(whole + fraction.slice(0, 2).padEnd(2, '0')) + BigInt(fraction.charAt(2) >= '5' ? 1 : 0);
+  return sign ? -magnitude : magnitude;
+}
+
 const sameNumber = (a: unknown, b: unknown): boolean => {
-  const x = Number(a);
-  const y = Number(b);
-  return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) <= 0.005;
+  const x = hundredths(a);
+  return x !== null && x === hundredths(b);
 };
 
 /** A figure is blank when only the draft printed it, or, within the window, when no document did. */
@@ -87,7 +103,7 @@ export function gateStatements<T extends { fiscalYear: number; basis: string }>(
   evidence: FigureEvidence,
   now?: Date
 ): T[] {
-  const mode = gateMode(ipo, evidence.documentTypes, now);
+  const mode = evidence.unreadable ? 'FULL' : gateMode(ipo, evidence.documentTypes, now);
   if (mode === 'OFF' || evidence.adminHeld.has('financial_statements.*')) return [...rows];
   return rows.map((row) => {
     const out = { ...row } as Record<string, unknown>;
@@ -107,7 +123,7 @@ export function gateFinancialData<T extends object | null | undefined>(
   now?: Date
 ): T {
   if (!data) return data;
-  const mode = gateMode(ipo, evidence.documentTypes, now);
+  const mode = evidence.unreadable ? 'FULL' : gateMode(ipo, evidence.documentTypes, now);
   if (mode === 'OFF') return data;
   const out = { ...data } as Record<string, unknown>;
   for (const column of FINANCIAL_DATA_FIGURE_COLUMNS) {

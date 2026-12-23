@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-23",
-  "documents": 56,
+  "documents": 58,
   "fields": {
     "DRHP.cin": {
       "expected": 17,
@@ -318,53 +318,53 @@
       "score": 1
     },
     "RHP.revenue_by_fy": {
-      "expected": 11,
-      "correct": 9,
+      "expected": 13,
+      "correct": 12,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.818
+      "missed": 1,
+      "score": 0.923
     },
     "RHP.total_income_by_fy": {
-      "expected": 11,
-      "correct": 8,
+      "expected": 13,
+      "correct": 10,
       "wrong": 0,
       "missed": 3,
-      "score": 0.727
+      "score": 0.769
     },
     "RHP.ebitda_by_fy": {
-      "expected": 10,
-      "correct": 7,
+      "expected": 12,
+      "correct": 10,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.7
+      "missed": 2,
+      "score": 0.833
     },
     "RHP.pat_by_fy": {
-      "expected": 10,
-      "correct": 7,
+      "expected": 12,
+      "correct": 9,
       "wrong": 0,
       "missed": 3,
-      "score": 0.7
+      "score": 0.75
     },
     "RHP.eps_basic_by_fy": {
-      "expected": 9,
-      "correct": 3,
+      "expected": 11,
+      "correct": 7,
       "wrong": 0,
-      "missed": 6,
-      "score": 0.333
+      "missed": 4,
+      "score": 0.636
     },
     "PROSPECTUS.pat_by_fy": {
       "expected": 8,
-      "correct": 6,
+      "correct": 7,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.75
+      "missed": 1,
+      "score": 0.875
     },
     "RHP.net_worth_by_fy": {
-      "expected": 8,
-      "correct": 4,
+      "expected": 10,
+      "correct": 6,
       "wrong": 0,
       "missed": 4,
-      "score": 0.5
+      "score": 0.6
     },
     "PROSPECTUS.revenue_by_fy": {
       "expected": 10,
@@ -375,24 +375,24 @@
     },
     "PROSPECTUS.total_income_by_fy": {
       "expected": 11,
-      "correct": 8,
+      "correct": 9,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.727
+      "missed": 2,
+      "score": 0.818
     },
     "PROSPECTUS.ebitda_by_fy": {
       "expected": 10,
-      "correct": 7,
+      "correct": 8,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.7
+      "missed": 2,
+      "score": 0.8
     },
     "PROSPECTUS.net_worth_by_fy": {
       "expected": 10,
-      "correct": 7,
+      "correct": 8,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.7
+      "missed": 2,
+      "score": 0.8
     },
     "PROSPECTUS.eps_basic_by_fy": {
       "expected": 8,

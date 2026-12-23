@@ -91,7 +91,8 @@ import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js'
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
-import { fetchExchangeLists, runListedExchangeSync } from './services/listed-exchange-sync.js';
+import { fetchExchangeLists } from './services/listed-exchange-sync.js';
+import { runDailyListedExchangeSync } from './scheduler/listed-exchange-step.js';
 import { fetchNseEquityMasters } from './scrapers/nse-equity-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
 import { syncHolidayLists } from './services/holiday-list-sync.js';
@@ -1278,15 +1279,9 @@ async function runDueStepCycle(
 
   // (c4) Once a day: LISTED rows take a missing board and the NSE symbol from the exchanges' own lists.
   if (await isCatchUpCadenceDue(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
-    const synced = await runCycleStep('listed-exchange-sync', async () => {
-      const result = await runListedExchangeSync(db, redis, await fetchExchangeLists());
-      logger.info({ result }, 'Listed exchange sync complete');
-      if (result.aborted) {
-        const title = `Listed exchange sync wrote nothing: ${result.aborted} rows would change, check the NSE and BSE lists`;
-        notifyOwner('P2', title, { type: 'listed-exchange-sync', dedupeKey: 'listed-exchange-sync:over-limit' });
-        return { success: false, errors: [title] };
-      }
-      return { success: result.failed.length === 0, errors: result.failed };
+    const synced = await runDailyListedExchangeSync({
+      db, redis, today: istDayIso(now), runStep: runCycleStep, fetchLists: fetchExchangeLists,
+      notify: (title) => notifyOwner('P2', title, { type: 'listed-exchange-sync', dedupeKey: 'listed-exchange-sync:over-limit' }),
     });
     if (synced) await markCatchUpCadenceRan(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
   }

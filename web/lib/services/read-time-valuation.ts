@@ -61,14 +61,17 @@ export function withReadTimeValuation<T extends object>(
 /**
  * The printed valuation block agrees with the tiles above it: the cap column is the computed figure,
  * and the floor column (only the document states it) shows only when the cap side was proven.
+ * `capCalculated` tells the block that its cap figures are ours, so it never calls them the issuer's.
  */
 export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap: string | null; peAtFloor: string | null; peAtCap: string | null }>(
   printed: T,
-  computed: ReadTimeValuation
-): T {
+  computed: ReadTimeValuation,
+  priceCap: number | null
+): T & { capCalculated: { priceCap: number | null } } {
   const { marketCapCr, peRatio } = computed;
   return {
     ...printed,
+    capCalculated: { priceCap },
     mcapAtCap: marketCapCr === null ? null : String(Math.round(marketCapCr * 10_000_000)),
     mcapAtFloor: marketCapCr === null || printed.mcapAtCap === null ? null : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),
