@@ -16,7 +16,7 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const P = '00000000-0000-4000-9187-0000000000';
 const id = (n: number) => `${P}${String(n).padStart(2, '0')}`;
 
-type Seed = { n: number; slug: string; status: string; listing: string; state?: [string, number, string | null]; doc?: boolean; hidden?: boolean };
+type Seed = { n: number; slug: string; status: string; listing: string; state?: [string, number, string | null]; doc?: boolean; docUrl?: string; inactive?: boolean; hidden?: boolean };
 const OLD = "CURRENT_DATE - 60";
 const NEW = "CURRENT_DATE - 3";
 const SEEDS: Seed[] = [
@@ -28,6 +28,9 @@ const SEEDS: Seed[] = [
   { n: 6, slug: 'e1687-has-doc', status: 'LISTED', listing: OLD, doc: true },
   { n: 7, slug: 'e1687-hidden', status: 'LISTED', listing: OLD, hidden: true },
   { n: 8, slug: 'e1687-in-window', status: 'LISTED', listing: NEW },
+  // E-offer-doc-official-copy: the real stored link of q-line-biotech-ltd (production, 23 Dec 2026).
+  { n: 9, slug: 'e1687-third-party-doc', status: 'LISTED', listing: OLD, doc: true, docUrl: 'https://www.chittorgarh.net/reports/ipo_notes/q-line-biotech-ltd-prospectus.pdf' },
+  { n: 10, slug: 'e1687-inactive-doc', status: 'LISTED', listing: OLD, doc: true, inactive: true },
 ];
 
 describe.skipIf(!DATABASE_URL)('E1687: never_settled and in-window-first order in CANDIDATE_IPOS_SQL', () => {
@@ -65,7 +68,7 @@ describe.skipIf(!DATABASE_URL)('E1687: never_settled and in-window-first order i
       }
       if (s.doc) {
         await db.execute(
-          sql.raw(`INSERT INTO documents (ipo_id, type, title, url) VALUES ('${id(s.n)}'::uuid, 'RHP', 'x', 'https://example.test/x.pdf')`),
+          sql.raw(`INSERT INTO documents (ipo_id, type, title, url, is_active) VALUES ('${id(s.n)}'::uuid, 'RHP', 'x', '${s.docUrl ?? `https://example.test/${s.n}.pdf`}', ${s.inactive ? 'false' : 'true'})`),
         );
       }
     }
@@ -88,6 +91,13 @@ describe.skipIf(!DATABASE_URL)('E1687: never_settled and in-window-first order i
     expect(mine.get(id(5))).toBe(false);
     expect(mine.get(id(6))).toBe(false);
     expect(mine.has(id(7))).toBe(false);
+  });
+
+  it('does not count a hidden third-party link or a retired document as holding one', async () => {
+    const rows = await rowsOf(sql.raw(CANDIDATE_IPOS_SQL));
+    const mine = new Map(rows.filter((r: { id: string }) => ids.includes(r.id)).map((r: { id: string; never_settled: boolean }) => [r.id, r.never_settled]));
+    expect(mine.get(id(9))).toBe(true);
+    expect(mine.get(id(10))).toBe(true);
   });
 
   it('orders an in-window LISTED row before every old LISTED row', async () => {
