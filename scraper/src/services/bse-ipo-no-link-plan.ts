@@ -4,6 +4,7 @@
  * Question: which stored IPO row does a BSE detail record (one IPO_NO) belong to? Answered only when it is
  * certain: exact normalized name, the same open and close date (an extended issue compares the open date only),
  * the same price max when both are known (when BSE states no price, the same market lot when both are known), exactly one candidate, no twin row, and a number no row holds.
+ * "Exactly one" counts only when EVERY number in the range was read (`incomplete` unset) and the row shows no other number.
  * Anything less writes nothing and is named for review (the answer-state table in spec 2.3.3.2, OD-85 section).
  */
 import { compactCompanyNameKey } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -29,6 +30,12 @@ export interface KeyRow {
   hasBseKey: boolean;
   /** The row's BSE key is DISPUTED or RELEASED: a person's call (OD-85), listed, never touched. */
   bseKeyNeedsPerson: boolean;
+  /** `ipos.bse_ipo_no` as stored. */
+  bseIpoNo?: number | null;
+  /** The number of the row's ACTIVE BSE_IPO_NO key. */
+  activeKeyNo?: number | null;
+  /** Every BSE_IPO_NO key on the row, for the skip line. */
+  keySummary?: string | null;
 }
 
 export interface BseDetail {
@@ -42,7 +49,19 @@ export interface BseDetail {
   lot?: number | null;
 }
 
-export type KeyVerdict = 'LINK' | 'TWIN' | 'AMBIGUOUS' | 'TAKEN' | 'HAS_KEY' | 'DATE_DIFFERS' | 'NO_MATCH' | 'NO_DATE';
+export type KeyVerdict =
+  | 'LINK'
+  | 'COLUMN_FILL'
+  | 'TWIN'
+  | 'AMBIGUOUS'
+  | 'INCOMPLETE'
+  | 'TAKEN'
+  | 'HAS_KEY'
+  | 'KEY_COLUMN_DIFFERS'
+  | 'NUMBER_DIFFERS'
+  | 'DATE_DIFFERS'
+  | 'NO_MATCH'
+  | 'NO_DATE';
 
 export interface KeyDecision {
   row: KeyRow;
@@ -56,6 +75,10 @@ export interface KeyPlanOptions {
   today: string;
   /** Live pass: judge only rows not yet closed or closed within this many days. null = judge every keyless row (repair tool). */
   closedWithinDays: number | null;
+  /** Set when some number in the range was not read: why. No row is then linked, a second record may be the unread one. */
+  incomplete?: string | null;
+  /** Called for every row that gets no decision, with the reason. */
+  onSkip?: (row: KeyRow, reason: string) => void;
 }
 
 const dayNumber = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
@@ -86,16 +109,31 @@ export function planBseKeyLinks(allRows: readonly KeyRow[], details: readonly Bs
   const out: KeyDecision[] = [];
   const claimed = new Map<number, string>();
   for (const row of allRows) {
-    if (!row.inScope || row.held) continue;
+    if (!row.inScope) {
+      opts.onSkip?.(row, 'not an IPO, or hidden');
+      continue;
+    }
+    if (row.held) {
+      opts.onSkip?.(row, 'locked from scraper writes');
+      continue;
+    }
     if (row.hasBseKey) {
+      const key = row.activeKeyNo ?? null;
       if (row.bseKeyNeedsPerson) out.push({ row, verdict: 'HAS_KEY', reason: 'row holds a DISPUTED or RELEASED BSE key: a person decides (OD-85)' });
+      else if (key != null && row.bseIpoNo == null) out.push({ row, verdict: 'COLUMN_FILL', reason: `ACTIVE BSE key ${key} but no number on the row` });
+      else if (key != null && row.bseIpoNo !== undefined && row.bseIpoNo !== key)
+        out.push({ row, verdict: 'KEY_COLUMN_DIFFERS', reason: `ACTIVE BSE key ${key} but the row shows ${row.bseIpoNo}: a person decides` });
+      else opts.onSkip?.(row, `already holds a BSE key (${row.keySummary ?? 'state unknown'})`);
       continue;
     }
     if (!row.openDate) {
       out.push({ row, verdict: 'NO_DATE', reason: 'no open date stored: not judged' });
       continue;
     }
-    if (!inJudgedWindow(row, opts)) continue;
+    if (!inJudgedWindow(row, opts)) {
+      opts.onSkip?.(row, `closed more than ${opts.closedWithinDays} days ago: the repair tool judges it`);
+      continue;
+    }
 
     const key = nameKey(row.companyName);
     const twins = allRows.filter(
@@ -125,6 +163,14 @@ export function planBseKeyLinks(allRows: readonly KeyRow[], details: readonly Bs
       out.push({ row, verdict: 'TAKEN', detail: d, reason: `IPO_NO ${d.ipoNo} is already bound to a row` });
       continue;
     }
+    if (row.bseIpoNo != null && row.bseIpoNo !== d.ipoNo) {
+      out.push({ row, verdict: 'NUMBER_DIFFERS', detail: d, reason: `row shows BSE ${row.bseIpoNo}, the matching record read is ${d.ipoNo}: a person decides` });
+      continue;
+    }
+    if (opts.incomplete) {
+      out.push({ row, verdict: 'INCOMPLETE', detail: d, reason: `BSE ${d.ipoNo} matches, but ${opts.incomplete}: a second matching record cannot be ruled out` });
+      continue;
+    }
     claimed.set(d.ipoNo, row.id);
     out.push({ row, verdict: 'LINK', detail: d, reason: `exact name and dates, BSE ${d.ipoNo}` });
   }
@@ -139,4 +185,15 @@ export function numbersToRead(boundRecent: readonly number[], boundAll: Readonly
   const out: number[] = [];
   for (let n = hi; n >= lo && out.length < cap; n--) if (!boundAll.has(n)) out.push(n);
   return out;
+}
+
+/**
+ * The hand tool's range. It always covers the derived window (lowest recent bound - 10 to highest bound + 30), so two
+ * records of one issue can never fall into separate runs; --from/--to only widen it. Null when there is no anchor.
+ */
+export function repairNumberRange(boundAll: Iterable<number>, boundRecent: readonly number[], from: number | null, to: number | null): { hi: number; lo: number } | null {
+  if (boundRecent.length === 0) return null;
+  const hi = Math.max(...boundAll, ...boundRecent) + 30;
+  const lo = Math.min(...boundRecent) - 10;
+  return { hi: Math.max(hi, from ?? hi), lo: Math.max(1, Math.min(lo, to ?? lo)) };
 }
