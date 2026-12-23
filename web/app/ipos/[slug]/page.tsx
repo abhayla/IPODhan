@@ -487,7 +487,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         ipoDetails.anchorSharesOffered ||
         (allocationPct && Object.keys(allocationPct).length > 0))
   );
-  const hasFinancials = Boolean(financialData);
   const hasObjectives = (ipo.objectives?.length ?? 0) > 0;
   const hasPromoterHolding = Boolean(
     financialData?.promoterHoldingPreIssue && financialData?.promoterHoldingPostIssue

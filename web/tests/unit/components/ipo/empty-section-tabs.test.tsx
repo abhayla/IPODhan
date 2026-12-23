@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
 import FinancialPerformanceCharts from '@/components/ipo/charts/FinancialPerformanceCharts';
+import { SubscriptionDashboard } from '@/components/ipo/charts/SubscriptionDashboard';
+import { hasMinimumSubscriptionData } from '@/components/ipo/charts/SubscriptionDashboard/utils';
 import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
 
 const year = (fiscalYear: number, over: Record<string, string | null> = {}) => ({
@@ -29,5 +31,20 @@ describe('Financials tab follows what the section renders', () => {
 
   it('is false when every figure is refused', () => {
     expect(hasFinancialsContent(null, cases[1].statements, 106)).toBe(false);
+  });
+});
+
+// The page shows the Subscription tab on this predicate, so it must match what the dashboard draws.
+describe('Subscription tab follows what the section renders', () => {
+  const snapshot = { timestamp: '2026-12-23T05:00:00Z', totalSubscription: '3.5', retailSubscription: '4', qibSubscription: '2', niiSubscription: '3' };
+  it.each([
+    { name: 'no snapshot', subscriptions: [] },
+    { name: 'a snapshot with no figure', subscriptions: [{ timestamp: snapshot.timestamp }] },
+    { name: 'a snapshot with figures', subscriptions: [snapshot] },
+  ])('$name', ({ subscriptions }) => {
+    const { container } = render(
+      <SubscriptionDashboard subscriptions={subscriptions as never} latestSubscription={(subscriptions[0] ?? null) as never} companyName="Transline" closeDate={null} status="OPEN" />
+    );
+    expect(hasMinimumSubscriptionData(subscriptions as never)).toBe(container.innerHTML !== '');
   });
 });
