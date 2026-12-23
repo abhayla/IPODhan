@@ -1,0 +1,109 @@
+{
+  "docId": "ecofuel-systems-india-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 757.238,
+        "2025": 810.262,
+        "2026": 950.663
+      },
+      "page": 59,
+      "quote": "(i) Revenue from operations 25 7441.43 9506.63 8102.62 7572.38",
+      "unit": "lakh",
+      "printed": {
+        "2024": "7572.38",
+        "2025": "8102.62",
+        "2026": "9506.63"
+      }
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 762.951,
+        "2025": 815.83,
+        "2026": 958.104
+      },
+      "page": 59,
+      "quote": "(iii) Total Income (i + ii) 7490.08 9581.04 8158.30 7629.51",
+      "unit": "lakh",
+      "printed": {
+        "2024": "7629.51",
+        "2025": "8158.30",
+        "2026": "9581.04"
+      }
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 73.61,
+        "2025": 122.612,
+        "2026": 123.587
+      },
+      "page": 59,
+      "quote": "(ix) Profit for the year (vii - viii) 753.91 1235.87 1226.12 736.10",
+      "unit": "lakh",
+      "printed": {
+        "2024": "736.10",
+        "2025": "1226.12",
+        "2026": "1235.87"
+      }
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 4.67,
+        "2025": 7.79,
+        "2026": 7.85
+      },
+      "page": 59,
+      "quote": "Basic 4.79 7.85 7.79 4.67",
+      "unit": "rupee",
+      "printed": {
+        "2024": "4.67",
+        "2025": "7.79",
+        "2026": "7.85"
+      }
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 117.531,
+        "2025": 177.219,
+        "2026": 187.355
+      },
+      "page": 112,
+      "quote": "EBITDA (₹ in Lakh) 1151.75 1873.55 1772.19 1175.31",
+      "unit": "lakh",
+      "printed": {
+        "2024": "1175.31",
+        "2025": "1772.19",
+        "2026": "1873.55"
+      }
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 588.064,
+        "2025": 710.722,
+        "2026": 834.857
+      },
+      "page": 112,
+      "quote": "Net Worth (₹ in Lakh) 9108.26 8348.57 7107.22 5880.64",
+      "unit": "lakh",
+      "printed": {
+        "2024": "5880.64",
+        "2025": "7107.22",
+        "2026": "8348.57"
+      }
+    }
+  },
+  "leftOut": [
+    {
+      "field": "other fields",
+      "reason": "added for the financial series only (E-doc-sme-lakhs-no-figures)"
+    }
+  ]
+}

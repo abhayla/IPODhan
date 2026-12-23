@@ -744,6 +744,34 @@
       "scanned": false,
       "bytes": 7345052,
       "capturedAt": "2026-12-23"
+    },
+    {
+      "id": "ecofuel-systems-india-rhp",
+      "docType": "RHP",
+      "segment": "SME",
+      "ipoSlug": "ecofuel-systems-india",
+      "company": "ECO Fuel Systems (India) Limited",
+      "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ECOFUEL.zip",
+      "sha256": "2fa1b958f368cb1506a33edd70a75d535d302871e1def819b1f615ee1aad4963",
+      "zipMember": "ECO FUEL-RHP-FINAL.pdf",
+      "pages": 404,
+      "scanned": false,
+      "bytes": 6400318,
+      "capturedAt": "2026-12-23"
+    },
+    {
+      "id": "conceptia-technologies-rhp",
+      "docType": "RHP",
+      "segment": "SME",
+      "ipoSlug": "conceptia-technologies",
+      "company": "Conceptia Technologies Limited",
+      "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_CONCEPTIA.zip",
+      "sha256": "aae130411a52c21d458beb32debed3ba7437d1cb7ef5b353566f47615046ddc8",
+      "zipMember": "Conceptia_RHP 19122026.pdf",
+      "pages": 360,
+      "scanned": false,
+      "bytes": 9132613,
+      "capturedAt": "2026-12-23"
     }
   ]
 }

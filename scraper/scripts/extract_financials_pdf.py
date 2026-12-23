@@ -205,7 +205,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|\baccruals?\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -288,6 +288,9 @@ def _normalize_numbers(line):
     # "4 ,089" on a line shows its cells were split, so a lone "7 59.66" beside it is one too
     # (Augmont p82, profit after tax).
     split_cells = bool(re.search(r"\d\s+,\d", line))
+    # "IV-21" and "(8-9)" are a note and a formula reference; their "-21" was read as a figure and the row then had too many cells.
+    line = re.sub(r"\b[IVX]{1,5}-\d{1,2}\b", " ", line)
+    line = re.sub(r"\(\s*\d{1,2}(?:\s*[-+]\s*\d{1,2})+\s*\)", " ", line)   # the row's formula, "(8-9)"
     line = re.sub(r"\(\s+", "(", line)            # "( 23)"  -> "(23)"
     line = re.sub(r"\s+\)", ")", line)            # "(23 )"  -> "(23)"
     line = re.sub(r"(\d)\s+,(\d)", r"\1,\2", line)  # "4 ,089" -> "4,089"
@@ -479,7 +482,7 @@ def _parse_pnl_page(text):
     # total income) and would otherwise outscore and displace the KPI table
     # entirely, rather than merely filling its gaps.
     is_kpi_table = bool(re.search(r"key\s+performance\s+indicators", text, re.I))
-    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s+and\s+loss", text, re.I)):
+    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s*(?:and|&)\s*loss", text, re.I)):
         return None
 
     lines = text.split("\n")
@@ -504,7 +507,11 @@ def _parse_pnl_page(text):
     # the page ("... as required for FY 2018-19") must never inject a phantom
     # column into a table it has nothing to do with.
     window = _repair_wrapped_header(lines[max(0, data_start - 8):data_start])
-    stacked = _stacked_header_columns(window)
+    stacked = _numeric_date_columns(window)
+    if stacked is None:
+        stacked = _part_date_then_years(window)
+    if stacked is None:
+        stacked = _stacked_header_columns(window)
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
         # line and year line do not pair column for column is not guessed at.
@@ -554,6 +561,68 @@ _YEARS_ONLY_LINE = re.compile(r"^\s*(?:20\d{2}\s*){2,}$")
 # so "total\s+income" missed the row. Only the label is rejoined, only a single
 # capital followed by a lowercase word; the figures are untouched.
 _SPLIT_INITIAL = re.compile(r"^(\s*[A-Z]) (?=[a-z]{2,}\b)")
+
+
+# SME statements head their columns with numeric dates ("30.06.2026 31.03.2026 31.03.2025"), or with
+# "30-Sep-26 31-Mar- 31-Mar-" and the two-digit years wrapped onto the next line. Neither is a form the
+# year reader knows, so no column was found and the document gave no figures at all.
+_MONTH_NUM = {m: i for i, m in enumerate(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+_NUMERIC_DATE = re.compile(
+    r"(?<![\d./-])(\d{1,2})(?:([./-])(0?[1-9]|1[0-2])\2(20\d{2}|\d{2}(?!\d))"
+    r"|-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*-(20\d{2}|\d{2}(?!\d))?)(?![\d./])",
+    re.I)
+# The only words a date header line may carry beside its dates. Anything else is prose, not a header.
+_HEADER_WORDS = re.compile(r"\b(?:particulars?|notes?|no|sr|as|at|on|for|the|period|year|ended|unit)\b", re.I)
+_WRAPPED_YEARS = re.compile(r"^[^0-9]*((?:(?:20)?\d{2}(?:\s+|$))+)$")
+# "Particulars on August 31,2026 2026 2025 2024": the part period carries its own year and the
+# March years stand bare beside it, under a "31st March" or "Fiscal" title.
+_PART_DATE_THEN_YEARS = re.compile(
+    r"(?:\b(?:January|February|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?[./-](?:0?[124-9]|1[012])[./-])20\d{2}[\^*#]*((?:\s+20\d{2}[\^*#]*){2,})\s*$", re.I)
+_MARCH_TITLE = re.compile(r"31(?:st)?\s+March|March\s+31|\bFiscals?\b", re.I)
+
+
+def _part_date_then_years(window):
+    for i in range(len(window) - 1, -1, -1):
+        m = _PART_DATE_THEN_YEARS.search(window[i])
+        if not m or re.search(r"[A-Za-z0-9]", _HEADER_WORDS.sub(" ", window[i][:m.start()])):
+            continue
+        if not any(_MARCH_TITLE.search(ln) for ln in window[max(0, i - 4):i]):
+            continue
+        years = [int(y) for y in re.findall(r"20\d{2}", m.group(1))]
+        if years != sorted(set(years), reverse=True):
+            return "UNRESOLVED"
+        return [None] + years
+    return None
+
+
+def _numeric_date_columns(window):
+    """column_fy for a numeric-date header line in `window` (left to right; None for a part period),
+    None when there is none, "UNRESOLVED" when there is one that does not read cleanly."""
+    for i in range(len(window) - 1, -1, -1):
+        dates = list(_NUMERIC_DATE.finditer(window[i]))
+        if len(dates) < 2 or re.search(r"[A-Za-z0-9]", _HEADER_WORDS.sub(" ", _NUMERIC_DATE.sub(" ", window[i]))):
+            continue
+        bare = sum(1 for m in dates if m.group(5) and not m.group(6))
+        wrapped = []
+        if bare:
+            below = _WRAPPED_YEARS.match(window[i + 1]) if i + 1 < len(window) else None
+            wrapped = below.group(1).split() if below else []
+            if len(wrapped) != bare:
+                return "UNRESOLVED"
+        column_fy = []
+        for m in dates:
+            month = int(m.group(3)) if m.group(3) else _MONTH_NUM[m.group(5)[:3].lower()]
+            year = m.group(4) or m.group(6) or wrapped.pop(0)
+            year = int(year) + (2000 if len(year) == 2 else 0)
+            column_fy.append(year if (month, int(m.group(1))) == (3, 31) else None)
+        years = [y for y in column_fy if y is not None]
+        # A restated table carries at least two fiscal years, newest first, each once.
+        if len(years) < 2 or years != sorted(set(years), reverse=True):
+            return "UNRESOLVED"
+        return column_fy
+    return None
 
 
 def _rejoin_split_initial(line):
@@ -693,6 +762,11 @@ def _in_other_table(lines, i, columns):
     for ln in reversed(lines[max(0, i - 40):i]):
         found = [int(b) if b else 2000 + int(a)
                  for a, b in _HEADER_YEAR.findall(_YEAR_SPAN.sub(" ", ln))]
+        # "31-Mar-24 31-Mar-25 31-Mar-26" heads its columns too (ECO Fuel's working capital table).
+        dated = [int(y) + (2000 if len(y) == 2 else 0)
+                 for y in (m.group(4) or m.group(6) for m in _NUMERIC_DATE.finditer(ln)) if y]
+        if len(set(dated)) >= 2:
+            found = dated
         if len(set(found)) < 2 or len(ln.split()) > 14:
             continue
         if _COMPANY_SUFFIX.search(ln):
