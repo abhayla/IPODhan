@@ -26,7 +26,7 @@ const SHARE_PARTS: Readonly<Record<string, 'total' | 'fresh' | 'ofs'>> = { total
  */
 export async function gateStoredChildColumns(
   db: unknown,
-  input: Omit<NewFieldWrite, 'context'> & { ipoId: string; table: string }
+  input: NewFieldWrite & { ipoId: string; table: string }
 ): Promise<NewFieldWriteVerdict> {
   const { table, ...write } = input;
   if (table === 'ipo_details') return gateStoredNewFields(db, write);
