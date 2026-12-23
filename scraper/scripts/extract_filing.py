@@ -1196,7 +1196,19 @@ _CORPORATE_NAME_END_RX = re.compile(r"\b(?:LIMITED|LTD\.?|LLP)[\s.]*$", re.I)
 _AFTER_COMPANY_SUFFIX_AND_RX = re.compile(r"\b(LIMITED|LTD\.?|LLP)\s+AND\b", re.I)
 
 
-def promoter_names_from_statement(raw):
+def _company_printed_on_its_own(name, document):
+    """True when `name` (without its suffix) is printed somewhere it does not follow "AND" or a comma,
+    so it is one company's name and not the tail of a list."""
+    core = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split()))
+    text = " ".join(document.split())
+    return any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
+               for m in re.finditer(re.escape(core), text, re.I))
+
+
+_CORPORATE_NAME_TAIL_WORDS_RX = re.compile(r"(?:\s+(?:PRIVATE|PVT\.?|LIMITED|LTD\.?|LLP))+[\s.]*$", re.I)
+
+
+def promoter_names_from_statement(raw, document=""):
     """Split the text after "OUR PROMOTER(S):" into title-cased names."""
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
@@ -1213,7 +1225,10 @@ def promoter_names_from_statement(raw):
             closing = len(segments) > 1 and n == len(segments) - 1 and m == len(chunks) - 1
             many = len(re.findall(r"\bAND\b", chunk, re.I)) > 1
             once = closing and many and _CORPORATE_NAME_END_RX.search(chunk)
-            parts += re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
+            split = re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
+            if once and not _company_printed_on_its_own(split[-1].strip(), document):
+                return []  # which "AND" separates two promoters cannot be told: blank
+            parts += split
     for part in parts:
         name = part.strip().title()
         # A corporate promoter ends in an abbreviation ("Starfish I Pte. Ltd.");
@@ -1285,7 +1300,7 @@ def read_cover_promoters(page_texts):
                                           or re.match(r"\s*(?:LIMITED|LTD)\b", lines[j + 1], re.I)):
                 j += 1
                 statement = statement + " " + lines[j]
-            names = promoter_names_from_statement(statement)
+            names = promoter_names_from_statement(statement, "\n".join(t or "" for _i, t in page_texts))
             if len(names) > len(best):
                 best, best_page = names, index
     return best, best_page

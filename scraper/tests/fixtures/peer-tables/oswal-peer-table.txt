@@ -1,0 +1,124 @@
+<<<PAGE 146>>>
+24
+Particulars P/E ratio* Name of the Company
+Highest 63.80 Apar Industries Limited
+Lowest 19.37 Dynamic Cables Limited
+Average 36.15
+* As certified by the Independent Chartered Accountant, M/s. A P R A & Associates LLP, Chartered Accountants, pursuant to a certificate
+dated December 21, 2026 (UDIN: 26600090VUAWVA5868).
+Notes:
+i. The industry high and low has been considered from the industry peer set provided later in this chapter.
+ii. The industry P/E ratio mentioned above is computed based on the closing market price of equity shares on stock exchanges on December
+17, 2026, divided by the EPS based on the audited financials for the year ended March 31, 2026.
+iii. We believe that Diamond Power Infrastructure Limited is an outlier in P/E ratio and may not be a true representation of P/E ratio based
+valuation, therefore excluded from calculation of industry peer group P/E ratio.
+4. Return on Net Worth (“RoNW”)
+Financial Year/Period RoNW* (%) Weight
+Fiscal 2026 21.05 3
+Fiscal 2025 27.42 2
+Fiscal 2024 33.87 1
+Weighted Average 25.31
+For the six months period ended September 30, 2026** 24.33
+* As certified by the Independent Chartered Accountant, M/s. A P R A & Associates LLP, Chartered Accountants, pursuant to a certificate
+dated December 21, 2026 (UDIN: 26600090VUAWVA5868).
+**Not annualised and not considered for weighted average calculation.
+Notes:
+i. Weighted average = Aggregate of year-wise weighted RoNW divided by the aggregate of weights i.e. (RoNW x Weight) for each year/Total
+of weights.
+ii. Return on Net Worth (%) is the Net profit after tax divided by Net worth at the end of the fiscal/period.
+iii. Net worth has been defined under Regulation 2(1)(hh)of the SEBI ICDR Regulations as the aggregate value of the paid-up share capital
+and all reserves created out of the profits and securities premium account and debit or credit balance of profit and loss account, after
+deducting the aggregate value of the accumulated losses, deferred expenditure and miscellaneous expenditure not written off, as per the
+audited balance sheet, but does not include reserves created out of revaluation of assets, write-back of depreciation and amalgamation.
+5. Net Asset Value (“NAV”) per Equity Share of face value of ₹5 each
+NAV derived from the Restated Financial
+Financial Year/Period Ended
+Information (₹)#
+As on September 30, 2026# 9.62
+As on March 31, 2026 7.27
+As on March 31, 2025## 5.74
+As on March 31, 2024## 4.18
+After the completion of the Offer
+- At the Floor Price [●]*
+- At the Cap Price [●]*
+- At the Offer Price [●]*
+* To be computed after finalization of Price Band
+** As certified by the Independent Chartered Accountant, M/s. A P R A & Associates LLP, Chartered Accountants, pursuant to a certificate
+dated December 21, 2026 (UDIN: 26600090VUAWVA5868).
+#Not Annualized.
+##Adjusted for sub-division and bonus issue of equity shares.
+Note: Net Asset Value per equity share represents net worth as at the end of the fiscal/period, as restated, divided by the number of Equity
+Shares outstanding at the end of the fiscal/period.
+6. Comparison of Key Accounting Ratios with Listed Industry Peers
+Name of the Face value Closing Revenue EPS EPS NAV per P/E RoNW
+company per equity Price as from (Basic) (Dilute) Equity Ratio (%)
+share (₹) on operations for Fiscal For share on Fiscal
+Decembe for Fiscal 2026 Fiscal March 31, 2026
+r 17, 2026 2026 (₹) 2026 2026
+(in ₹ (₹)
+million)
+Oswal Cables Limited 5.00 [●]# 6,147.69 1.53 1.53 7.27 [●]# 21.05
+Peer Group
+Dynamic Cables Limited 10.00 337.50 11,978.17 17.42 17.42 94.36 19.37 18.47
+Universal Cables Limited 10.00 1,073.90 30,226.73 47.01 47.01 545.03 22.84 8.63
+143
+<<<PAGE 147>>>
+24
+Name of the Face value Closing Revenue EPS EPS NAV per P/E RoNW
+company per equity Price as from (Basic) (Dilute) Equity Ratio (%)
+share (₹) on operations for Fiscal For share on Fiscal
+Decembe for Fiscal 2026 Fiscal March 31, 2026
+r 17, 2026 2026 (₹) 2026 2026
+(in ₹ (₹)
+million)
+Diamond Power 1.00 420.30 19,101.02 3.00 3.00 (11.47) 140.10 (26.18)
+Infrastructure Limited
+Apar Industries Limited 10.00 15,492.00 2,29,021.20 243.21 242.81 1,342.70 63.80 18.11
+KEI Industries Limited 2.00 3,703.00 1,17,477.65 96.09 96.02 697.17 38.56 13.78
+*As certified by the Independent Chartered Accountant, M/s. A P R A & Associates LLP, Chartered Accountants, pursuant to a certificate
+dated December 21, 2026 (UDIN: 26600090VUAWVA5868).
+#To be included in respect of our Company in the Prospectus based on the Offer Price
+Source: Financial information for the Company is derived from the Restated Financial Information as at and for the Fiscal 2026. All the
+financial information for listed industry peers mentioned above is on a consolidated basis (unless otherwise available only on standalone
+basis) and is sourced from the annual reports / annual results as available of the respective company for the Fiscal 2026, submitted to stock
+exchanges.
+Notes:
+i. Basic and diluted earnings per Equity Share are computed in accordance with Indian Accounting Standard 33 notified under the
+Companies (Indian Accounting Standards) Rules of 2015 (as amended).
+ii. Net Asset Value per equity share represents net worth as at the end of the fiscal/period, as restated, divided by the number of Equity
+Shares outstanding at the end of the fiscal/period.
+iii. Price/earnings ratio for the peer group has been computed based on the closing market price of equity shares on stock exchanges as on
+December 17, 2026, divided by the diluted earnings per share for the Fiscal 2026.
+iv. Return on Net Worth (%) is the Net profit after tax divided by Net worth at the end of the fiscal/period.
+For further details of non-GAAP measures, see the section “Other Financial Information” on page 388, to have
+a more informed view.
+7. Key Performance Indicators (“KPIs”)
+The table below sets forth the details of the key performance indicators (“KPIs”) that our Company considers
+have a bearing for arriving at the basis for Offer Price. These KPIs have been used historically by our Company
+to understand and analyse our business performance, which as a result, help us in analysing the growth of business
+in comparison to our peers.
+All the KPIs disclosed below have been approved by a resolution of our Audit Committee dated December 21,
+2026 and certified by the Chief Financial Officer on behalf of the management of our Company by way of
+certificate dated December 21, 2026. The management and the members of our Audit Committee have confirmed
+that the KPIs disclosed below have been identified and disclosed in accordance with the SEBI ICDR Regulations,
+SEBI circular bearing number SEBI/HO/CFD/CFD PoD-2/P/CIR/2025/28 dated February 28, 2025 and the
+Industry Standards on Key Performance Indicators Disclosures in the Draft Offer Document and Offer Document
+(“KPI Standards”). The Bidders can refer to the below-mentioned KPIs, being a combination of key financial
+and operational metrics, to assess our Company’s performance and make an informed decision. Further, the
+management and the Audit Committee has confirmed that no KPIs have been disclosed by our Company to any
+investors at any point of time during the three years period prior to the filing of this Red Herring Prospectus. These
+KPIs have been verified and certified by the Independent Chartered Accountant pursuant to their certificate dated
+December 21, 2026 which has been included as part of the “Material Contracts and Documents for Inspection”
+on page 532.
+Our Company confirms that it shall continue to disclose all the KPIs included below in this section and in “Our
+Business” and “Management’s Discussion and Analysis of Financial Condition and Results of Operations” on
+pages 249 and 389, respectively, on a periodic basis, at least once in a year (or any lesser period as determined by
+our Board), for a duration that is the later of one year after the date of listing of the Equity Shares on the Stock
+Exchanges or such period as may be specified by SEBI, or till the utilisation of the proceeds from the Offer, or
+for such other duration as may be required under the SEBI ICDR Regulations.
+The presentation of these KPIs is not intended to be considered in isolation or as a substitute for the Restated
+Financial Information. We use these KPIs to evaluate our financial and operating performance. Some of these
+KPIs are not defined under Ind AS and are not presented in accordance with Ind AS and may have limitations as
+analytical tools. A list of our KPIs as of and for the six month period ended September 30, 2026 and as of and for
+the Financial Years ended March 31, 2026, March 31, 2025 and March 31, 2024 are set out below:
+144

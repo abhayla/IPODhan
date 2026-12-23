@@ -9,7 +9,7 @@
  * persistence path behind ENABLE_FILING_EXTRACTION.
  */
 
-import { eq } from 'drizzle-orm';
+import { and, inArray, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -121,6 +121,30 @@ export class FinancialStatementsRepository extends BaseRepository {
       return (result ?? null) as unknown as FinancialStatementRow | null;
     } catch (error) {
       throw new DatabaseError('Failed to upsert financial statement', undefined, error);
+    }
+  }
+
+  /** Removes named years of one basis. Does nothing when the admin owns the list of years. */
+  async deleteYears(ipoId: string, basis: 'RESTATED' | 'STANDALONE', years: number[]): Promise<number> {
+    if (years.length === 0) return 0;
+    try {
+      const removed = await this.db.transaction(async (tx) => {
+        if ((await lockAndReadListOwnership(tx as never, ipoId, 'financial_statements')).owned) return [];
+        return tx
+          .delete(financialStatements)
+          .where(
+            and(
+              eq(financialStatements.ipoId, ipoId),
+              eq(financialStatements.basis, basis),
+              inArray(financialStatements.fiscalYear, years)
+            )
+          )
+          .returning();
+      });
+      await this.deleteCache(getFinancialStatementsKey(ipoId));
+      return removed.length;
+    } catch (error) {
+      throw new DatabaseError('Failed to delete financial statement years', undefined, error);
     }
   }
 }

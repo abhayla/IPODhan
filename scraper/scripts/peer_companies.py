@@ -23,6 +23,7 @@ also means these functions are testable without a PDF at all.
 
 import re
 
+from peer_table_columns import detect_header_row_count
 from peer_table_rows import parse_peer_table
 from peer_text_rows import parse_peer_text_rows
 from peer_table_section import contains_kpi_comparison_table, find_peer_table_section
@@ -162,6 +163,27 @@ def drop_footnote_refs(record):
     return out
 
 
+def _header_key(table, rows):
+    """Each column's text in the first `rows` rows, with the line wrapping removed."""
+    cells = ("".join(str(row[i] or "") for row in table[:rows]) for i in range(len(table[0])))
+    return tuple("".join(c.split()).lower() for c in cells)
+
+
+def _with_continuation(table, next_tables):
+    """`table` with the rows of a following-page table that repeats its header.
+
+    A peer table that runs over the page break is two tables to pdfplumber, the
+    second with the same header and no divider (Oswal Cables RHP pp.146-147).
+    Read alone, the first half is a smaller peer set and the second is lost.
+    """
+    rows = detect_header_row_count(table)
+    key = _header_key(table, rows)
+    for other in next_tables:
+        if other and len(other) > rows and len(other[0]) == len(table[0]) and _header_key(other, rows) == key:
+            return table + other[rows:]
+    return table
+
+
 def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
     """Return ``(result, reason)``.
 
@@ -214,6 +236,13 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
         for table in tables:
             parsed = _looks_like_the_peer_table(table, issuer_name)
             if parsed is not None:
+                if p + 1 in span:
+                    try:
+                        whole = _with_continuation(table, tables_for_page(p + 1) or [])
+                    except Exception as err:  # noqa: BLE001 - as above
+                        return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
+                    if whole is not table:
+                        parsed = _looks_like_the_peer_table(whole, issuer_name) or parsed
                 return (
                     {
                         "page": p,

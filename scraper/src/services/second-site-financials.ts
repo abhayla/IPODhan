@@ -136,10 +136,13 @@ export interface SecondSiteFinding {
   cause: string;
 }
 
-/** What the nightly list is told. `pageOf` is the document page each column was read from. */
+/** The document page a compared value was read from, where known. */
+export type SecondSitePageOf = (cell: SecondSiteCell) => number | null | undefined;
+
+/** What the nightly list is told. */
 export function secondSiteFindings(
   result: SecondSiteResult,
-  pageOf: Partial<Record<WitnessMetric, number | null>>
+  pageOf: SecondSitePageOf
 ): SecondSiteFinding[] {
   const findings: SecondSiteFinding[] = result.cells
     .filter((c) => c.verdict === 'mismatch')
@@ -151,7 +154,7 @@ export function secondSiteFindings(
       extractedValue: String(c.ours),
       cause:
         `document ${c.ours} vs second site ${c.theirs} (Rs crore), period ending ${c.periodEnd}, ` +
-        `document page ${pageOf[c.field] ?? 'not recorded'}`,
+        `document page ${pageOf(c) ?? 'not recorded'}`,
     }));
   const whole = (ruleId: SecondSiteFinding['ruleId'], fieldName: string, cause: string): SecondSiteFinding => ({
     tableName: 'financial_statements',
@@ -225,7 +228,7 @@ export async function recordSecondSiteFindings(args: {
   documentSha256: string | null;
   rankAttempted: string;
   result: SecondSiteResult;
-  pageOf: Partial<Record<WitnessMetric, number | null>>;
+  pageOf: SecondSitePageOf;
 }): Promise<void> {
   const { store, ipoId, result } = args;
   try {

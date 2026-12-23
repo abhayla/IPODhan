@@ -147,7 +147,7 @@ describe('applySecondSiteHold', () => {
 });
 
 describe('secondSiteFindings: what the nightly list is told', () => {
-  const findings = secondSiteFindings(compareWithSecondSite(OSWAL_DOC, OSWAL), { ebitda: 212 });
+  const findings = secondSiteFindings(compareWithSecondSite(OSWAL_DOC, OSWAL), () => 212);
 
   it('lists each mismatch with both numbers, the period and the document page', () => {
     const m = findings.filter((f) => f.ruleId === 'SECOND_SITE_MISMATCH');

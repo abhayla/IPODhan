@@ -81,3 +81,10 @@ def test_an_and_after_a_company_suffix_always_separates_two_promoters():
     assert extract_filing.promoter_names_from_statement(
         "RAM KUMAR, SITA DEVI AND ABC HOLDINGS PRIVATE LIMITED AND XYZ TRADERS PRIVATE LIMITED") == [
         "Ram Kumar", "Sita Devi", "Abc Holdings Private Limited", "Xyz Traders Private Limited"]
+
+
+def test_a_closing_and_that_cannot_be_told_apart_leaves_the_promoters_blank():
+    # Either "Gita Devi" plus a company, or one company "Gita Devi And Abc Holdings": blank, never a merged name.
+    statement = "RAM KUMAR, SITA DEVI AND GITA DEVI AND ABC HOLDINGS PRIVATE LIMITED"
+    assert extract_filing.promoter_names_from_statement(statement) == []
+    assert extract_filing.read_cover_promoters([(0, "OUR PROMOTERS: " + statement)])[0] == []

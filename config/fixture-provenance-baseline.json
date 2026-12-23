@@ -209,6 +209,7 @@
     "scraper/tests/fixtures/peer-tables/kanohar-peer-cells.json",
     "scraper/tests/fixtures/peer-tables/karamtara-peer-cells.json",
     "scraper/tests/fixtures/peer-tables/nse-rhp-peer-cells.json",
+    "scraper/tests/fixtures/peer-tables/oswal-peer-cells.json",
     "scraper/tests/fixtures/peer-tables/prasolchem-peer-cells.json",
     "scraper/tests/fixtures/post-listing-price/delisting-read-shapes-2026-09-26.json",
     "scraper/tests/fixtures/post-listing-price/endpoint-failure-shapes-2026-09-24.json",
