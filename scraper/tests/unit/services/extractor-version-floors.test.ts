@@ -39,7 +39,7 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
   it('keeps today\'s floors exactly (advert at the current version; its market-cap bump re-opens no prospectus)', () => {
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe(persist.EXTRACTOR_VERSION);
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24c');
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24e');
     }
   });
 });
