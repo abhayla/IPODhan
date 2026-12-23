@@ -17,6 +17,7 @@ const api = ({ open = [], status = 'ahead', runs = [gateRun], jobs = [{ name: 'u
   files: async () => files,
   runs: async () => runs,
   jobs: async () => jobs,
+  pause: async () => {},
 });
 
 test('single PR passes while fewer than three reviewed PRs wait', async () => {
@@ -38,9 +39,46 @@ test('coordinator-approved single merge passes; a reason without the approval do
   assert.equal(singleMergeReason('```\nSingle merge: x, approved by coordinator\n```'), null);
 });
 
+const groupBody = (n, list) => `Group members: ${list}\nReview: PASS @ ${sha(n).slice(0, 12)}`;
+
+test('a PR listed by an open group may not merge alone, however few others wait', async () => {
+  for (const extra of [{}, { draft: true }]) {
+    const open = [pr(1), pr(2), pr(3), pr(9, groupBody(9, '#1, #2, #3'), extra)];
+    assert.match(await judge(1, api({ open })), /#1 is listed in group PR #9/);
+  }
+  assert.match(await judge(1, api({ open: [pr(1), pr(9, 'Group members: #1')] })), /listed in group PR #9/);
+  const approved = pr(1, 'Single merge: x, approved by coordinator');
+  assert.equal(await judge(1, api({ open: [approved, pr(9, groupBody(9, '#1, #2, #3'))], pulls: { 1: approved } })), null);
+});
+
+test('only a ready, reviewed group of valid size takes its members out of the count', async () => {
+  const open = (group) => [pr(1), pr(2), pr(3), pr(4), group];
+  assert.equal(await judge(4, api({ open: open(pr(9, groupBody(9, '#1, #2, #3'))) })), null);
+  for (const bad of [
+    pr(9, groupBody(9, '#1, #2, #3'), { draft: true }),
+    pr(9, 'Group members: #1, #2, #3'),
+    pr(9, groupBody(9, '#1, #2')),
+  ]) assert.match(await judge(4, api({ open: open(bad) })), /reviewed PRs are waiting/);
+});
+
+test('a merge state GitHub has not worked out yet is read again', async () => {
+  const open = [pr(1), pr(2), pr(3)];
+  let reads = 0;
+  const stub = api({ open });
+  stub.pull = async (n) => (n === 3 && ++reads > 1 ? pr(3, undefined, { mergeable: false }) : pr(n, undefined, { mergeable: n === 3 ? null : true }));
+  assert.equal(await judge(1, stub), null);
+  assert.equal(reads, 2);
+});
+
+test('a group set to squash is refused: its members would stay open', async () => {
+  const squash = { ...group(), auto_merge: { merge_method: 'squash' } };
+  assert.match(await judge(9, withGroup({ pulls: { 9: squash } })), /merge commit/);
+  assert.equal(await judge(9, withGroup({ pulls: { 9: { ...group(), auto_merge: { merge_method: 'merge' } } } })), null);
+});
+
 test('stale review, grouped members and approved singles are not counted as waiting', () => {
   const stale = pr(5, 'Review: PASS @ bbbbbbbbbbbb');
-  const group = pr(9, 'Group members: #1, #2, #3\nReview: PASS @ ' + sha(9).slice(0, 12));
+  const group = pr(9, groupBody(9, '#1, #2, #3'));
   const alone = pr(4, `Review: PASS @ ${sha(4).slice(0, 12)}\nSingle merge: x, approved by coordinator`);
   assert.deepEqual(waitingPrs([pr(1), pr(2), pr(3), stale, group, alone, pr(6)]), [6]);
 });

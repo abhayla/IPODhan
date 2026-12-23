@@ -34,18 +34,35 @@ export function reviewed(pr) {
   return [lines.review, lines['diff review']].some((l) => l && l.bad === undefined && pr.head.sha.toLowerCase().startsWith(l.sha));
 }
 
-/** Ready, reviewed PRs still waiting for a group: not already in an open group, not a group, not approved to go alone. */
+const validSize = (members) => members !== null && members.length >= GROUP_MIN && members.length <= GROUP_MAX;
+
+// Only a group that can actually merge takes its members out of the count.
+const carries = (p) => !p.draft && reviewed(p) && validSize(groupMembers(p.body));
+
+/** Ready, reviewed PRs still waiting for a group: not carried by one, not a group, not approved to go alone. */
 export function waitingPrs(open) {
-  const carried = new Set(open.flatMap((p) => groupMembers(p.body) ?? []));
-  return open.filter((p) => !p.draft && reviewed(p) && !carried.has(p.number) && !groupMembers(p.body) && !singleMergeReason(p.body))
+  const carried = new Set(open.filter(carries).flatMap((p) => groupMembers(p.body)));
+  return open.filter((p) => !p.draft && reviewed(p) && !carried.has(p.number) && !validSize(groupMembers(p.body)) && !singleMergeReason(p.body))
     .map((p) => p.number).sort((a, b) => a - b);
+}
+
+// GitHub works `mergeable` out after the first read, so null is read again; still unknown counts as waiting.
+async function canMerge(n, api) {
+  for (let attempt = 1; ; attempt += 1) {
+    const { mergeable } = await api.pull(n);
+    if ((mergeable !== null && mergeable !== undefined) || attempt === 3) return mergeable !== false;
+    await api.pause();
+  }
 }
 
 // docs-only PRs get no PR Gate run (its `paths` filter).
 const needsPrGate = (file) => !(file.endsWith('.md') || file.startsWith('docs/')) || /^docs\/reviews\/(detection-checks|failure-classes)/.test(file);
 
 async function checkGroup(pr, members, api) {
-  if (members.length < GROUP_MIN || members.length > GROUP_MAX) {
+  if (pr.auto_merge && pr.auto_merge.merge_method !== 'merge') {
+    return 'A group PR goes into main as a merge commit, so that its members close: turn auto-merge off and turn it on again with the merge method "merge".';
+  }
+  if (!validSize(members)) {
     return `The "Group members:" line names ${members.length} PRs: a group holds ${GROUP_MIN} to ${GROUP_MAX}, so list them as "#123, #124, #125".`;
   }
   for (const n of members) {
@@ -77,11 +94,14 @@ export async function judge(number, api) {
   const members = groupMembers(pr.body);
   if (members) return checkGroup(pr, members, api);
   if (singleMergeReason(pr.body)) return null;
-  let waiting = waitingPrs(await api.openPrs());
+  const open = await api.openPrs();
+  const group = open.find((p) => p.number !== number && groupMembers(p.body)?.includes(number));
+  if (group) return `PR #${number} is listed in group PR #${group.number}: let it merge through that group, or take it off that list, or ask the coordinator and ${SINGLE_HELP}.`;
+  let waiting = waitingPrs(open);
   if (waiting.length >= GROUP_MIN) {
-    // A conflicting PR cannot merge at all, so it is not waiting. Only the single-PR read says so; "not worked out yet" counts.
-    const read = await Promise.all(waiting.map((n) => api.pull(n)));
-    waiting = waiting.filter((_, i) => read[i].mergeable !== false);
+    // A conflicting PR cannot merge at all, so it is not waiting.
+    const mergeable = await Promise.all(waiting.map((n) => canMerge(n, api)));
+    waiting = waiting.filter((_, i) => mergeable[i]);
   }
   if (waiting.length < GROUP_MIN) return null;
   return `${waiting.length} reviewed PRs are waiting (${waiting.map((n) => `#${n}`).join(', ')}): put this one in a group PR of ${GROUP_MIN} to ${GROUP_MAX}, or ask the coordinator and ${SINGLE_HELP}.`;
@@ -117,6 +137,7 @@ export function githubApi(repo) {
     files: async (n) => (await all(`pulls/${n}/files`)).map((f) => f.filename),
     runs: async (sha) => (await get(`actions/runs?head_sha=${sha}&event=pull_request&per_page=100`)).workflow_runs,
     jobs: async (id) => (await get(`actions/runs/${id}/jobs?per_page=100`)).jobs,
+    pause: () => new Promise((r) => setTimeout(r, 5000)),
   };
 }
 
