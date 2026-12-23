@@ -89,12 +89,34 @@ describe('textFactsFromExtraction', () => {
     expect(facts.sellers).toEqual([]);
   });
 
-  it('asks for an older seller list to be cleared when a final document gives none, not when a draft does', () => {
+  const sellerNull = (detail: string) => {
     const fields = structuredClone(REAL.fields!);
-    field(fields, 'selling_shareholders').value = null;
+    (fields as Record<string, unknown>).selling_shareholders = { value: null, check: { name: 'not_extractable', passed: true, detail } };
+    return fields;
+  };
+
+  it('clears an older list only when a final document states there is no offer for sale', () => {
+    const fields = sellerNull('no_offer_for_sale');
     expect(textFactsFromExtraction(input({ fields })).clearSellers).toBe(true);
     expect(textFactsFromExtraction(input({ fields, docType: 'DRHP' })).clearSellers).toBe(false);
     expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).clearSellers).toBe(false);
+  });
+
+  it('keeps the stored list when the document was not read, or its list could not be checked', () => {
+    for (const detail of ['reader_error: KeyError: x', 'offer_for_sale_table_not_found', 'seller_row_not_read']) {
+      expect(textFactsFromExtraction(input({ fields: sellerNull(detail) })).clearSellers).toBe(false);
+    }
+    const scanned = structuredClone(REAL.fields!);
+    field(scanned, 'selling_shareholders').source_text = 'OCR';
+    expect(textFactsFromExtraction(input({ fields: scanned })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ context: {} })).clearSellers).toBe(false);
+  });
+
+  it('refuses a table that mixes share counts with rupee-only rows', () => {
+    const fields = structuredClone(REAL.fields!);
+    const rows = field(fields, 'selling_shareholders').value;
+    rows[1] = { ...rows[1], sharesOffered: null, amountInr: 5_000_000 };
+    expect(textFactsFromExtraction(input({ fields })).sellers).toEqual([]);
   });
 
   it('refuses every seller when together they offer more than the offer for sale', () => {

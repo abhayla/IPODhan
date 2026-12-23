@@ -34,7 +34,7 @@ export interface TextFacts {
   about: string | null;
   strengths: string[] | null;
   sellers: SellingShareholderRow[];
-  /** A final document was read and no seller list can be shown from it: an older list is now stale. */
+  /** A final document states there is no offer for sale: an older list is now wrong. */
   clearSellers: boolean;
   /** True when the objects table failed its quoted check and must not be saved. */
   dropObjectives: boolean;
@@ -90,7 +90,9 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
   const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;
   const { ofsShares, ofsIssueInr } = input.context;
-  if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {
+  if (inShares && sellers!.some((r) => typeof r.sharesOffered !== 'number')) {
+    out.refused.push('selling_shareholders: share counts and rupee-only rows are mixed, the total cannot be checked');
+  } else if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {
     out.refused.push('selling_shareholders: the offer for sale size is not read, the total cannot be checked');
   } else if (sellers && !inShares && rupees > ofsIssueInr! * 1.005) {
     out.refused.push('selling_shareholders: the sellers add up to more than the offer for sale');
@@ -98,11 +100,14 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     cells.selling_shareholders = listCell(sellers);
   }
   const finishSellers = () => {
+    // Only the document's own "no offer for sale" removes a stored list; a miss or a refusal keeps it
+    // (spec section 6, OD-153/160).
+    const read = input.fields.selling_shareholders as { value?: unknown; check?: { detail?: unknown } } | undefined;
     out.clearSellers =
       input.switches.sellingShareholders &&
       input.docType !== 'DRHP' &&
-      input.fields.selling_shareholders !== undefined &&
-      out.sellers.length === 0;
+      read?.value === null &&
+      read.check?.detail === 'no_offer_for_sale';
   };
   const objects = input.switches.objectsQuoted ? items('objects_of_offer') : null;
   if (objects && input.context.freshIssueInr == null) {
