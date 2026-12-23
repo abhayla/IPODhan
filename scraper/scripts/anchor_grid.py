@@ -38,6 +38,12 @@ EDGE_MERGE_PX = 10
 NAME_DPI = 400
 # A run of ink rows shorter than this many pixels is a speck, not a text line.
 MIN_LINE_PX = 8
+# A piece of a table continued from another page can be one text row high, and
+# its column rules sit within this many points of the table's.
+MIN_FRAGMENT_PT = 11
+COLUMN_SHIFT_PT = 8
+# Share of the table's width a pale ruling must cover.
+PALE_RULE_COVER = 0.25
 # Ink over this share of a crop's height (width) is a ruled line, not a letter.
 RULE_COVER = 0.9
 # How alike the line reads and the whole-cell read of one name must be.
@@ -46,6 +52,10 @@ MIN_LIKENESS = 0.85
 MIN_INK_PIXELS = 20
 # Ink columns closer than this belong to one word; a cell's padding is wider.
 CHAR_GAP_PX = 14
+# A gap over this share of the letter height is a printed space.
+WORD_GAP = 0.33
+THIN_WORD_GAP = 0.4
+THIN_GLYPH = 0.35
 # A printed percentage is rounded to two decimals.
 PERCENT_ROUNDING = 0.011
 # Rounded percentages of a long list need not add up to exactly 100.
@@ -118,8 +128,11 @@ def deskew(image):
     return image.convert("RGB").rotate(angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
 
 
-def find_tables(image, scale, rules_pass=RULE_PASSES[0]):
-    """[(xs, ys)] cell edges of every ruled table, in PDF points, top first."""
+def find_tables(image, scale, rules_pass=RULE_PASSES[0], fragment=False):
+    """[(xs, ys)] cell edges of every ruled table, in PDF points, top first.
+
+    With `fragment`, also pieces a single text row high.
+    """
     import cv2
     import numpy as np
 
@@ -137,20 +150,22 @@ def find_tables(image, scale, rules_pass=RULE_PASSES[0]):
         return cv2.morphologyEx(bridged, cv2.MORPH_OPEN,
                                 cv2.getStructuringElement(cv2.MORPH_RECT, size))
 
+    min_v = MIN_FRAGMENT_PT if fragment else MIN_V_RULE_PT
+    min_h = MIN_FRAGMENT_PT if fragment else MIN_TABLE_H_PT
     horizontal = rules(MIN_H_RULE_PT, 1 / scale, *rules_pass)
     # Column rules are unbroken: the faint pass would only add false ones.
-    vertical = rules(1 / scale, MIN_V_RULE_PT, *RULE_PASSES[0])
+    vertical = rules(1 / scale, min_v, *RULE_PASSES[0])
     joined = cv2.dilate(horizontal | vertical, np.ones((3, 3), np.uint8))
     _n, _labels, stats, _c = cv2.connectedComponentsWithStats(joined)
     tables = []
     for x, y, w, h, _area in stats[1:]:
-        if w < MIN_TABLE_W_PT * scale or h < MIN_TABLE_H_PT * scale:
+        if w < MIN_TABLE_W_PT * scale or h < min_h * scale:
             continue
         cols = np.where((vertical[y:y + h, x:x + w] > 0).sum(0) > h * EDGE_COVER)[0]
         rows = np.where((horizontal[y:y + h, x:x + w] > 0).sum(1) > w * EDGE_COVER)[0]
         xs = [e / scale for e in _clusters([int(c) + x for c in cols], EDGE_MERGE_PX)]
         ys = [e / scale for e in _clusters([int(r) + y for r in rows], EDGE_MERGE_PX)]
-        if len(xs) >= 4 and len(ys) >= 3:
+        if len(xs) >= 4 and len(ys) >= (2 if fragment else 3):
             tables.append((xs, ys))
     return sorted(tables, key=lambda t: t[1][0])
 
@@ -179,20 +194,31 @@ def read_cell(crop, engine):
     return " ".join(f[1] for f in reading_order(found or []))
 
 
+def _recognise(image, engine):
+    """One trimmed piece of a printed line, read by the recogniser alone."""
+    import numpy as np
+
+    big = image.resize((image.width * 2, image.height * 2)).convert("RGB")
+    found, _elapsed = engine.text_recognizer([np.asarray(big)[:, :, ::-1].copy()])
+    return found[0][0]
+
+
+def _split_reads(line, engine):
+    """The line read word by word, cut where the OCR helper finds word gaps."""
+    import numpy as np
+    import ocr_pages
+
+    big = np.asarray(line.resize((line.width * 2, line.height * 2)).convert("RGB"))[:, :, ::-1]
+    return [engine.text_recognizer([w])[0][0][0] for w in ocr_pages.split_words(big.copy())]
+
+
 def read_value(crop, engine):
     """A header or figure cell, each printed line recognised whole.
 
     Box detection breaks up a tightly ruled cell ("1,83,168" read as "83 68");
     recognising the trimmed line does not.
     """
-    import numpy as np
-
-    out = []
-    for line in text_lines(crop):
-        big = line.resize((line.width * 2, line.height * 2)).convert("RGB")
-        found, _elapsed = engine.text_recognizer([np.asarray(big)[:, :, ::-1].copy()])
-        out.append(found[0][0])
-    return " ".join(out)
+    return " ".join(_recognise(line, engine) for line in text_lines(crop))
 
 
 def reading_order(found):
@@ -218,63 +244,104 @@ def _letters(text):
     return re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
 
 
-def respace(exact, spaced, part=False):
-    """`exact` with the word breaks of `spaced`, or None if their letters differ.
+def confirms_part(line, cell_text):
+    """Does the whole-cell read hold `line` from a word start to a word end?
 
-    With `part`, `spaced` is a read of the whole cell and `exact` one line of
-    it: the line must then start and end where words of the cell do, so a read
-    that lost a last letter confirms nothing.
-
-    Whole-line recognition gets the letters right but drops most spaces; the
-    word-by-word read gets the spaces. Neither is trusted unless the letters
-    agree.
+    A read that lost a last letter stops inside a word, so confirms nothing.
     """
-    wanted = _letters(exact)
-    if not wanted or not spaced:
-        return None
-    positions = [i for i, c in enumerate(spaced) if c.isalnum()]
-    letters = "".join(spaced[i] for i in positions).upper()
+    wanted = _letters(line)
+    if not wanted or not cell_text:
+        return False
+    positions = [i for i, c in enumerate(cell_text) if c.isalnum()]
+    letters = "".join(cell_text[i] for i in positions).upper()
 
     def whole_words(at):
         first, last = positions[at], positions[at + len(wanted) - 1]
-        return ((first == 0 or not spaced[first - 1].isalnum())
-                and (last + 1 == len(spaced) or not spaced[last + 1].isalnum()))
+        return ((first == 0 or not cell_text[first - 1].isalnum())
+                and (last + 1 == len(cell_text) or not cell_text[last + 1].isalnum()))
 
-    if part:
-        start = next((m.start() for m in re.finditer("(?=%s)" % wanted, letters)
-                      if whole_words(m.start())), None)
-    else:
-        start = 0 if letters == wanted else None
-    if start is None:
-        return None
-    breaks, count = set(), 0
-    previous = positions[start]
-    for count in range(1, len(wanted)):
-        current = positions[start + count]
-        if " " in spaced[previous:current]:
-            breaks.add(count)
-        previous = current
+    return any(whole_words(m.start()) for m in re.finditer("(?=%s)" % wanted, letters))
+
+
+def _space_positions(read):
+    """How many letters come before each space in `read`."""
+    words = read.split()
+    return {len(_letters("".join(words[:i]))) for i in range(1, len(words))}
+
+
+def spaced_as_printed(exact, words):
+    """`exact` broken where the page leaves a space, or None.
+
+    `words` are the reads of the line's printed words; their lengths place the
+    printed gaps, so a word read "1" for "I" still places one. A gap too narrow
+    to cut counts when the line read and the word read both leave a space there.
+    """
+    lengths = [len(_letters(w)) for w in words]
+    letters = _letters(exact)
+    short = len(letters) - sum(lengths)
+    own = _space_positions(exact)
+    if short > 0 and lengths.count(0) == 1:
+        # A lone narrow glyph ("I") read as nothing: the rest places it.
+        lengths[lengths.index(0)] = short
+    elif short:
+        # A misread word ("II" read "H") is fine when the line read leaves its
+        # own spaces exactly where the printed gaps fall.
+        at = {sum(lengths[:i]) for i in range(1, len(lengths))}
+        return " ".join(exact.split()) if at == own else None
+    breaks, marks, seen = set(), set(), 0
+    for word, length in zip(words, lengths):
+        if seen:
+            breaks.add(seen)
+            if not length:
+                marks.add(seen)
+        breaks |= {seen + at for at in _space_positions(word) if seen + at in own}
+        seen += length
     out, seen = [], 0
     for c in exact:
+        if c == " ":
+            continue
         if c.isalnum():
-            if seen in breaks and out and out[-1] != " ":
+            # A "1" leaves wide room beside it: between two digits only the
+            # line read's own space counts.
+            digits = c.isdigit() and out and out[-1].isdigit()
+            if seen in breaks and out and out[-1] != " " and (not digits or seen in own):
                 out.append(" ")
             seen += 1
+        elif seen in marks and out and out[-1].isalnum():
+            # A dash or ampersand printed on its own keeps its space.
+            out.append(" ")
         out.append(c)
     return "".join(out).strip()
 
 
-def spacing(by_words, by_cell):
-    """The word read's spacing, unless it splits a word into lone letters that
-    the whole-cell read keeps together ("VI N TAG E" for "VINTAGE").
-    """
-    if by_words and by_cell:
-        def lone(name):
-            return sum(len(w) == 1 and w.isalnum() for w in name.split())
+def printed_words(line):
+    """The line cut at its printed spaces.
 
-        if len(by_cell.split()) < len(by_words.split()) and lone(by_words) - lone(by_cell) >= 2:
-            return by_cell
-    return by_words or by_cell
+    Measured on anchor letters, as a share of the letter height: a gap inside a
+    word stays under a quarter, but after a thin glyph it reaches 0.38.
+    """
+    import numpy as np
+
+    ink = np.asarray(line.convert("L")) < 150
+    per_row = ink.sum(axis=1)
+    cols = np.where(ink.any(axis=0))[0]
+    if not len(cols):
+        return []
+    band = np.where(per_row > per_row.max() / 4)[0]
+    height = band[-1] - band[0] + 1
+    starts, ends, glyph = [cols[0]], [], cols[0]
+    for left, right in zip(cols, cols[1:]):
+        if right - left == 1:
+            continue
+        # A thin glyph ("I", "l") carries wide margins of its own.
+        thin = left - glyph + 1 < height * THIN_GLYPH
+        if right - left - 1 > height * (THIN_WORD_GAP if thin else WORD_GAP):
+            ends.append(left)
+            starts.append(right)
+        glyph = right
+    ends.append(cols[-1])
+    return [line.crop((max(0, int(a) - 4), 0, min(line.width, int(b) + 5), line.height))
+            for a, b in zip(starts, ends)]
 
 
 def _unruled(crop):
@@ -325,24 +392,19 @@ def read_name(crop, engine, cell_text, deadline=None):
     or `deadline` passes.
 
     Box detection loses a lone letter ("EIF I" read as "EIF"), so each printed
-    line is recognised whole, then checked against a second read of it.
+    line is recognised whole, then checked against a read of it word by word
+    (or against the whole-cell read). Spaces come from the printed gaps.
     """
-    import numpy as np
-    import ocr_pages
-
-    def recognise(image):
-        found, _elapsed = engine.text_recognizer([image])
-        return found[0][0]
-
     parts = []
     for line in text_lines(crop):
         if deadline is not None and time.monotonic() > deadline:
             return None
-        big = line.resize((line.width * 2, line.height * 2)).convert("RGB")
-        pixels = np.asarray(big)[:, :, ::-1].copy()
-        exact = recognise(pixels)
-        words = " ".join(recognise(w) for w in ocr_pages.split_words(pixels))
-        named = spacing(respace(exact, words), respace(exact, cell_text, part=True))
+        exact = _recognise(line, engine)
+        words = [_recognise(w, engine) for w in printed_words(line)]
+        if not (_letters("".join(words)) == _letters(exact) or confirms_part(exact, cell_text)
+                or _letters("".join(_split_reads(line, engine))) == _letters(exact)):
+            return None
+        named = spaced_as_printed(exact, words)
         if named is None:
             return None
         parts.append(named)
@@ -371,10 +433,7 @@ def agreed_name(sharp, small, engine, deadline=None):
         name = read_name(crop, engine, cell_text, deadline)
         if name:
             return name
-    first = read_value(sharp, engine)
-    if _letters(first) != _letters(plain) or not _like(first, cell_text):
-        return None
-    return max(first, plain, key=lambda n: len(n.split()))
+    return None
 
 
 def _like(name, cell_text):
@@ -416,16 +475,28 @@ def header_of(cells, carried=None):
     return None, None
 
 
+def _named(rows, roles):
+    """Does any of `rows` hold words in the name column?"""
+    return any(re.search(r"[A-Za-z]{2}", row[roles["name"]]) for row in rows)
+
+
 def table_rows(cells, repair, name_of=None, carried=None):
     """`# serial | name | shares | percent | price | amount` lines.
 
     Empty when the table is not an investor table; None when `name_of` cannot
-    confirm an investor's name. `repair` is the OCR separator-damage repair
+    confirm an investor's name, or a row holds part of a name and no figure. `repair` is the OCR separator-damage repair
     applied to numeric cells; `name_of(row, column, text)` rereads a name.
     """
     first, roles = header_of(cells, carried)
     if roles is None:
+        # A continued table with words and no figure at all is the rest of a
+        # row broken over the page.
+        if carried and cells and len(cells[0]) == carried[0] \
+                and column_roles(cells) is None and _named(cells, carried[1]):
+            return None
         return []
+    if carried and first > 1 and _named(cells[1:first], roles):
+        return None
     lines = []
     for index, row in enumerate(cells[first:], start=first):
         values = {r: repair(row[roles[r]]) if r in roles else "" for r in VALUE_ROLES}
@@ -433,6 +504,10 @@ def table_rows(cells, repair, name_of=None, carried=None):
         # parser then derives the figure or refuses the letter. Dropping it
         # would silently lose an investor.
         if not any(re.search(r"\d", values[r]) for r in ("shares", "percent", "amount")):
+            # Words with no figure are part of a neighbouring investor's name
+            # (a row broken over a page); dropping them would shorten it.
+            if _named([row], roles):
+                return None
             continue
         percent = _squash(values["percent"])
         if re.match(r"^\d{1,3}(\.\d{1,2})?$", percent):
@@ -573,14 +648,64 @@ def holds_two_rows(text):
         figures and tokens[-1] == figures[-1] and re.search(r"[A-Za-z]{3}", text))
 
 
-def read_tables(image, scale, engine, rules_pass, deadline):
+def continued(image, scale, rules_pass, columns):
+    """Tables of a page, with any short piece that lines up with `columns`."""
+    tables = find_tables(image, scale, rules_pass)
+    if columns:
+        for xs, ys in find_tables(image, scale, rules_pass, fragment=True):
+            inside = any(ys[0] < t[-1] and ys[-1] > t[0] for _x, t in tables)
+            if not inside and all(min(abs(x - c) for c in columns) <= COLUMN_SHIFT_PT for x in xs):
+                tables.append((xs, ys))
+    return sorted(tables, key=lambda t: t[1][0])
+
+
+def pale_rule(image, xs, top, bottom, scale):
+    """The y of a faint ruling between `top` and `bottom` points, or None.
+
+    Looked for across the whole table, so a row is only ever cut where the page
+    draws a line between the two rows, never by guessing from the figures.
+    """
+    import cv2
+    import numpy as np
+
+    left, right = xs[0], xs[-1]
+    band = [int(left * scale) + 4, int(top * scale), int(right * scale) - 4, int(bottom * scale)]
+    if band[3] - band[1] < 3:
+        return None
+    gray = np.asarray(image.crop((band[0], band[1] - 16, band[2], band[3] + 16)).convert("L"))
+    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                                cv2.THRESH_BINARY_INV, 31, 3)
+    ink = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(
+        cv2.MORPH_RECT, (max(1, int(3 * scale)), 1)))
+    ink = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(
+        cv2.MORPH_RECT, (max(1, int(20 * scale)), 1)))
+    cover = (ink[16:-16] > 0).mean(axis=1)
+    if not len(cover) or cover.max() < PALE_RULE_COVER:
+        return None
+    return (band[1] + int(cover.argmax())) / scale
+
+
+def total_line_cut(image, box, upper_end, lower_start, engine, left, scale):
+    """The y above a row's last line when that line is the printed total.
+
+    A total is often ruled off too faintly to find. Its own label names it, so
+    no investor's words can move across this cut.
+    """
+    label = image.crop((int(left * scale), int(lower_start) - 4, box[0], box[3]))
+    if not _TOTAL_WORD_RE.match(_squash(read_value(label, engine))):
+        return None
+    return (upper_end + lower_start) / 2 / scale
+
+
+def read_tables(image, scale, engine, rules_pass, deadline, columns=None):
     """[(xs, ys, cells)] of one upright page, or None when time runs out.
 
-    A row found to hold two printed rows (a ruling too pale to detect) is cut
-    in the blank between them and both halves are read again.
+    A row found to hold two printed rows is cut at the pale ruling between
+    them, or above its total line, and both halves are read again. With neither
+    it stays merged, and the letter will not add up.
     """
     tables = []
-    for xs, ys in find_tables(image, scale, rules_pass):
+    for xs, ys in continued(image, scale, rules_pass, columns):
         kept = [ys[0]]
         for y, below in zip(ys[1:], ys[2:]):
             if not cuts_text(image, xs, kept[-1], y, below, scale):
@@ -599,9 +724,14 @@ def read_tables(image, scale, engine, rules_pass, deadline):
             merged = next((box for box, text in zip(boxes, row) if holds_two_rows(text)), None)
             spans = line_spans(image.crop(merged)) if merged else []
             if len(spans) > 1:
-                cut = (merged[1] + (spans[-2][1] + spans[-1][0]) / 2) / scale
-                ys.insert(r + 1, cut)
-                continue
+                cut = pale_rule(image, xs, (merged[1] + spans[-2][1]) / scale,
+                                (merged[1] + spans[-1][0]) / scale, scale)
+                if cut is None:
+                    cut = total_line_cut(image, merged, merged[1] + spans[-2][1],
+                                         merged[1] + spans[-1][0], engine, xs[0], scale)
+                if cut and not cuts_text(image, xs, ys[r], cut, ys[r + 1], scale):
+                    ys.insert(r + 1, cut)
+                    continue
             cells.append(row)
             r += 1
         tables.append((xs, ys, cells))
@@ -616,17 +746,20 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
     first, so a letter that does not add up costs no name reading.
     """
     for rules_pass in RULE_PASSES:
-        kept, lines, carried = [], [], None
+        kept, lines, carried, columns = [], [], None, None
         for index, image, scale in pages:
-            tables = read_tables(image, scale, engine, rules_pass, figures_deadline)
+            tables = read_tables(image, scale, engine, rules_pass, figures_deadline, columns)
             if tables is None:
                 return None
             for xs, ys, cells in tables:
                 found = table_rows(cells, repair, carried=carried)
+                if found is None:
+                    print("ruled tables: a row holds words and no figures", file=sys.stderr)
+                    return None
                 if not found:
                     continue
                 kept.append((index, image, scale, xs, ys, cells, carried))
-                carried = (len(cells[0]), header_of(cells, carried)[1])
+                carried, columns = (len(cells[0]), header_of(cells, carried)[1]), xs
                 lines.extend(found)
             # The first investor table starts at investor 1; if it does not,
             # rows are already lost and later pages cannot bring them back.

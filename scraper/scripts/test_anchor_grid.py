@@ -81,12 +81,68 @@ def test_real_scanned_letter_is_read_end_to_end():
     ]
 
 
-def test_spaces_come_from_the_second_read_letters_from_the_first():
-    assert anchor_grid.respace("VIKASAINDIA EIFI", "VIKASA INDIA EIF I") == "VIKASA INDIA EIF I"
+def test_spaces_come_from_the_printed_gaps_and_a_lone_letter_keeps_its_place():
+    words = ["VIKASA", "INDIA", "EIF", "", "FUND"]
+    assert anchor_grid.spaced_as_printed("VIKASAINDIAEIFIFUND", words) == "VIKASA INDIA EIF I FUND"
 
 
-def test_two_reads_that_differ_in_a_letter_confirm_nothing():
-    assert anchor_grid.respace("VIKASAINDIAEIFI", "VIKASA INDIA EIF ") is None
+def test_a_misread_word_keeps_the_spaces_both_reads_agree_on():
+    assert anchor_grid.spaced_as_printed("FUND II", ["FUND", "H"]) == "FUND II"
+    assert anchor_grid.spaced_as_printed("FUNDII", ["FUND", "H"]) is None
+
+
+def test_a_gap_too_narrow_to_cut_counts_when_both_reads_leave_a_space():
+    words = ["ALTIVA", "LONG-SHORT FUND"]
+    assert anchor_grid.spaced_as_printed("ALTIVA LONG-SHORT FUND", words) == "ALTIVA LONG-SHORT FUND"
+
+
+@pytest.mark.parametrize("thin,words", [(True, 1), (False, 2)])
+def test_the_margin_beside_a_thin_letter_is_not_a_space(thin, words):
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    line = Image.new("L", (200, 60), 255)
+    draw = ImageDraw.Draw(line)
+    first = 4 if thin else 20
+    draw.rectangle([20, 10, 20 + first - 1, 49], fill=0)     # 40 px tall
+    draw.rectangle([20 + first + 15, 10, 20 + first + 34, 49], fill=0)  # 15 px gap
+    assert len(anchor_grid.printed_words(line)) == words
+
+
+@pytest.mark.parametrize("part", ["VINEY GROWTH FUN", "INEY GROWTH FUND"])
+def test_a_read_that_lost_a_letter_confirms_nothing(part):
+    assert not anchor_grid.confirms_part(part, "VINEY GROWTH FUND")
+
+
+def test_whole_words_of_the_cell_read_confirm_one_line():
+    assert anchor_grid.confirms_part("GROWTHFUND", "VINEY GROWTH FUND")
+
+
+def test_a_name_left_on_a_row_without_figures_refuses_the_letter():
+    table = [list(row) for row in CELLS["krishna-buildspace"]["tables"][0]]
+    table.append(["", "OPPORTUNITIES FUND", "", "", "", ""][:len(table[0])])
+    assert anchor_grid.table_rows(table, anchor.repair_numeric_cell) is None
+
+
+@pytest.mark.parametrize("ink,found", [(None, False), (225, True)])
+def test_rows_are_cut_only_where_the_page_draws_a_line(ink, found):
+    pytest.importorskip("cv2")
+    from PIL import Image, ImageDraw
+
+    page = Image.new("L", (400, 200), 250)
+    if ink:
+        ImageDraw.Draw(page).line([(0, 100), (399, 100)], fill=ink, width=2)
+    cut = anchor_grid.pale_rule(page, [0, 400], 90, 110, 1)
+    assert (cut is not None and abs(cut - 100) <= 2) is found
+
+
+@pytest.mark.parametrize("label,cut", [("TOTAL", 30.0), ("OPPORTUNITIES FUND", None)])
+def test_only_the_printed_total_is_cut_off_without_a_line(monkeypatch, label, cut):
+    from PIL import Image
+
+    monkeypatch.setattr(anchor_grid, "read_value", lambda *_: label)
+    page = Image.new("L", (100, 60), 255)
+    assert anchor_grid.total_line_cut(page, (50, 0, 90, 60), 28, 32, None, 0, 1) == cut
 
 
 def test_an_unconfirmed_name_refuses_the_table():
@@ -169,21 +225,6 @@ def test_a_total_unlike_the_stated_allocation_is_refused():
     lines = LINES["appl-containers"]["lines"]
     assert anchor_grid.verified(lines, "allocation of 11,23,500 Equity Shares")
     assert not anchor_grid.verified(lines, "allocation of 12,23,500 Equity Shares")
-
-
-@pytest.mark.parametrize("part", [False, True])
-def test_a_read_that_lost_its_last_letter_confirms_nothing(part):
-    assert anchor_grid.respace("VINEY GROWTH FUN", "VINEY GROWTH FUND", part=part) is None
-
-
-def test_part_of_a_name_confirms_only_against_the_whole_cell_read():
-    assert anchor_grid.respace("GROWTHFUND", "VINEY GROWTH FUND") is None
-    assert anchor_grid.respace("GROWTHFUND", "VINEY GROWTH FUND", part=True) == "GROWTH FUND"
-
-
-def test_a_word_split_into_lone_letters_takes_the_cell_reads_spacing():
-    assert anchor_grid.spacing("THE VI N TAG E", "THE VINTAGE") == "THE VINTAGE"
-    assert anchor_grid.spacing("SHARE CLASS P", "SHARE CLASSP") == "SHARE CLASS P"
 
 
 def test_no_name_is_read_after_the_deadline():
