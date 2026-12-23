@@ -1,9 +1,11 @@
 import { logger } from '../logger';
+import { istDayIso } from '../utils/ist-day';
 import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
+import { afterListingLockHits, type ListingLockHit } from './listing-lock';
 import { checkNewFieldValue } from './new-field-contract';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
@@ -59,6 +61,8 @@ export interface GateVerdict {
   issues: GateIssue[];
   /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
   contractIssues?: FieldRuleIssue[];
+  /** D20: claims a lock after listing would refuse. Logged only; never part of `wouldRefuse`. */
+  lockHits?: ListingLockHit[];
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
@@ -82,6 +86,14 @@ function cellFor(field: string, value: unknown, evidence: FieldEvidence | undefi
     page: evidence?.page ?? null,
     pageLink: evidence?.pageLink ?? null,
   };
+}
+
+// Only the columns this write claims; a door without the stored row is not judged.
+function lockHitsOf(candidate: CandidateWrite): ListingLockHit[] {
+  const claimed = Object.fromEntries(
+    Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
+  );
+  return afterListingLockHits({ source: candidate.source, fields: claimed, stored: candidate.winnerCompare?.stored, today: istDayIso() });
 }
 
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
@@ -110,7 +122,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
       : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
-  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}) };
+  const lockHits = lockHitsOf(candidate);
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}), ...(lockHits.length ? { lockHits } : {}) };
 }
 
 export interface ShadowCounter {
@@ -201,6 +214,10 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     for (const issue of verdict.contractIssues ?? []) {
       counter.contractByCode ??= {};
       counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
+    }
+    if (verdict.lockHits) {
+      // Each hit is listed with its IPO, so the count can be resolved to identities before enforcing.
+      logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId: candidate.ipoId ?? null, locked: verdict.lockHits }, '[write-gate shadow] after-listing lock would refuse (log only, nothing blocked)');
     }
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
