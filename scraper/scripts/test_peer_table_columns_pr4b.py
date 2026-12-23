@@ -88,3 +88,13 @@ def test_text_rows_whose_figure_count_differs_from_the_header_keep_only_the_name
     result = parse_peer_text_rows(lines, "PNGS Reva Diamond Jewellery Limited", fixture["table"])
     senco = next(p for p in result["peers"] if p["name"].startswith("Senco"))
     assert set(senco) <= {"name", "is_listed"}
+
+
+def test_a_bare_diluted_after_pe_is_a_pe_not_an_eps():
+    from peer_table_columns import map_columns
+
+    both_pe_first = map_columns(["Name of Company", "P/E", "Basic", "Diluted", "EPS", "Basic", "Diluted"])
+    assert (both_pe_first["pe_diluted"], both_pe_first["eps_diluted"]) == (3, 6)
+    basic_only_eps = map_columns(["Name of Company", "EPS (Basic)", "P/E", "Basic", "Diluted"])
+    assert basic_only_eps["pe_diluted"] == 4
+    assert "eps_diluted" not in basic_only_eps
