@@ -2,6 +2,7 @@
 
 import { formatInIst } from '@/lib/utils/date-formatter';
 import { cn } from '@/lib/utils';
+import { DATE_AWAITED } from '@/lib/utils/date-awaited';
 
 /**
  * Timeline milestone data structure
@@ -204,7 +205,7 @@ export function TimelineBase({
                   {formattedDate ? (
                     <div className="text-xs text-muted-foreground mb-1">{formattedDate}</div>
                   ) : milestone.dateAwaited ? (
-                    <div className="text-xs italic text-muted-foreground mb-1">Date awaited</div>
+                    <div className="text-xs italic text-muted-foreground mb-1">{DATE_AWAITED}</div>
                   ) : null}
 
                   {/* Description */}
@@ -283,7 +284,7 @@ export function TimelineBase({
                   {formattedDate ? (
                     <div className="text-sm text-muted-foreground mb-2">{formattedDate}</div>
                   ) : milestone.dateAwaited ? (
-                    <div className="text-sm italic text-muted-foreground mb-2">Date awaited</div>
+                    <div className="text-sm italic text-muted-foreground mb-2">{DATE_AWAITED}</div>
                   ) : null}
 
                   {/* Description */}

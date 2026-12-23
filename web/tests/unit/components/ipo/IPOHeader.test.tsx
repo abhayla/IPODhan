@@ -110,3 +110,15 @@ describe('IPOHeader', () => {
     expect(src).toMatch(/<IPOHeader\s+ipo=\{\{\s*\.\.\.ipo,\s*ipoDetails:\s*ipoDetails\s*\?\s*\{\s*upiCutoffTime:\s*ipoDetails\.upiCutoffTime\s*\}\s*:\s*null/);
   });
 });
+
+describe('IPOHeader exchange chip', () => {
+  it('names the exchange when no symbol is stored yet', () => {
+    render(<IPOHeader ipo={{ ...mockIPO, listingExchanges: ['BSE'], symbol: null }} />);
+    expect(screen.getByText('BSE')).toBeInTheDocument();
+  });
+
+  it('shows exchanges and symbol together', () => {
+    render(<IPOHeader ipo={{ ...mockIPO, listingExchanges: ['BSE', 'NSE'], symbol: 'ACME' }} />);
+    expect(screen.getByText('BSE + NSE · ACME')).toBeInTheDocument();
+  });
+});

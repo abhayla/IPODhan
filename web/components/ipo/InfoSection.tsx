@@ -5,6 +5,7 @@ import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatIPODate, getAccessibleDate, getISODate } from '@/lib/utils/date-formatter';
+import { DATE_AWAITED, dateCanStillArrive } from '@/lib/utils/date-awaited';
 import { ISINDisplay } from './ISINDisplay';
 import { RegistrarLogo } from '@/components/registrars/RegistrarLogo';
 import { formatDistance } from 'date-fns';
@@ -80,6 +81,8 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
     }
   };
 
+  const canArrive = dateCanStillArrive(ipo.status);
+
   const categoryText = formatCategoryDetails(ipoDetails?.categoryDetails);
 
   const InfoRow = ({
@@ -138,11 +141,11 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
                 has genuinely happened and the "TBD" placeholder is false. */}
             {(() => {
               const allotmentDisplayDate = ipoDetails?.basisOfAllotmentDate ?? ipo.allotmentDate ?? null;
-              if (!allotmentDisplayDate && ipo.status !== 'CLOSED' && ipo.status !== 'LISTED') return null;
+              if (!allotmentDisplayDate && ipo.status !== 'CLOSED') return null;
               return (
                 <InfoRow
                   label="Basis of Allotment"
-                  value={allotmentDisplayDate ? formatIPODate(allotmentDisplayDate) : 'To be declared'}
+                  value={allotmentDisplayDate ? formatIPODate(allotmentDisplayDate) : DATE_AWAITED}
                   isDate={!!allotmentDisplayDate}
                   dateValue={allotmentDisplayDate}
                   timeDistance={getTimeDistance(allotmentDisplayDate)}
@@ -150,32 +153,34 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               );
             })()}
             {/* Story 4.12: Initiation of Refunds Date */}
-            {(ipoDetails?.initiationOfRefundsDate || (ipo.status === 'CLOSED' || ipo.status === 'LISTED')) ? (
+            {ipoDetails?.initiationOfRefundsDate || ipo.status === 'CLOSED' ? (
               <InfoRow
                 label="Refunds Initiated"
-                value={ipoDetails?.initiationOfRefundsDate ? formatIPODate(ipoDetails.initiationOfRefundsDate) : 'To be declared'}
+                value={ipoDetails?.initiationOfRefundsDate ? formatIPODate(ipoDetails.initiationOfRefundsDate) : DATE_AWAITED}
                 isDate={!!ipoDetails?.initiationOfRefundsDate}
                 dateValue={ipoDetails?.initiationOfRefundsDate ?? null}
                 timeDistance={getTimeDistance(ipoDetails?.initiationOfRefundsDate ?? null)}
               />
             ) : null}
             {/* Story 4.12: Credit of Shares Date */}
-            {(ipoDetails?.creditOfSharesDate || (ipo.status === 'CLOSED' || ipo.status === 'LISTED')) ? (
+            {ipoDetails?.creditOfSharesDate || ipo.status === 'CLOSED' ? (
               <InfoRow
                 label="Shares Credited"
-                value={ipoDetails?.creditOfSharesDate ? formatIPODate(ipoDetails.creditOfSharesDate) : 'To be declared'}
+                value={ipoDetails?.creditOfSharesDate ? formatIPODate(ipoDetails.creditOfSharesDate) : DATE_AWAITED}
                 isDate={!!ipoDetails?.creditOfSharesDate}
                 dateValue={ipoDetails?.creditOfSharesDate ?? null}
                 timeDistance={getTimeDistance(ipoDetails?.creditOfSharesDate ?? null)}
               />
             ) : null}
-            <InfoRow
-              label="Listing Date"
-              value={formatIPODate(ipo.listingDate)}
-              isDate
-              dateValue={ipo.listingDate}
-              timeDistance={getTimeDistance(ipo.listingDate)}
-            />
+            {ipo.listingDate || canArrive ? (
+              <InfoRow
+                label="Listing Date"
+                value={ipo.listingDate ? formatIPODate(ipo.listingDate) : DATE_AWAITED}
+                isDate={!!ipo.listingDate}
+                dateValue={ipo.listingDate}
+                timeDistance={getTimeDistance(ipo.listingDate)}
+              />
+            ) : null}
           </div>
 
           {/* Right Column */}

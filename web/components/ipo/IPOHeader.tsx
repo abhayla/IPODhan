@@ -86,6 +86,8 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
     biddingEnded(String(ipo.closeDate), cutoffNow, ipo.ipoDetails?.upiCutoffTime);
   const statusConfig = listingNotConfirmed ? { color: 'bg-amber-50 text-amber-800', label: 'Listing not confirmed' } : getStatusConfig(biddingOver ? 'CLOSED' : ipo.status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
+  // An exchange is known before its symbol is, so either one alone still shows.
+  const exchangeChip = [ipo.listingExchanges?.join(' + '), ipo.symbol].filter(Boolean).join(' · ');
   const heroDate = biddingOver
     ? nextDateLabel({ status: 'CLOSED', openDate: null, closeDate: null, allotmentDate: ipo.allotmentDate ?? null, listingDate: null })
     : nextDateLabel({
@@ -113,12 +115,7 @@ export function IPOHeader({ ipo, listingNotConfirmed = false }: IPOHeaderProps) 
                 {statusConfig.label}
                 {!listingNotConfirmed && heroDate ? ` · ${heroDate}` : ''}
               </span>
-              {ipo.symbol && (
-                <span className="ds-chip">
-                  {ipo.listingExchanges && ipo.listingExchanges.length > 0 ? `${ipo.listingExchanges.join(' + ')} · ` : ''}
-                  {ipo.symbol}
-                </span>
-              )}
+              {exchangeChip && <span className="ds-chip">{exchangeChip}</span>}
               {ipo.segment && <span className="ds-chip">{ipo.segment}</span>}
               {offeringTypeConfig.label && (
                 <span
