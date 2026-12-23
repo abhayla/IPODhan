@@ -20,6 +20,9 @@
  * alert thresholds cover documents like any other source.
  */
 
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
@@ -1596,7 +1599,18 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   purgeDueAt: Date | null;
   /** The issue's close date: the tie-break, most recently closed first (OD-22). */
   closeDate?: Date | null;
+  openDate?: Date | null;
+  /** Status UPCOMING or OPEN and the close day (IST) not passed: readers are deciding on it now. */
+  upcomingOrOpen?: boolean;
+  /** The purge takes the files within `REREAD_PURGE_IMMINENT_MS`: read now or never. */
+  purgeImminent?: boolean;
 }
+
+/**
+ * How close to the purge a re-read jumps the queue: the document job's three daily runs (OD-19) get
+ * at least one full round of attempts before the files go.
+ */
+export const REREAD_PURGE_IMMINENT_MS = 24 * 60 * 60 * 1000;
 
 /** Cap on the document ids named in the re-read log line (signal-ownership R1). */
 export const REREAD_LOG_IDS_CAP = 10;
@@ -1604,6 +1618,8 @@ export const REREAD_LOG_IDS_CAP = 10;
 /** One IPO row the re-read selection reads: identity, close date and the purge's own inputs. */
 export type RereadIpoRow = ExtractionOnlyCandidate & {
   closeDate: Date | string | null;
+  openDate?: Date | string | null;
+  status?: string | null;
   purgeInputs: IpoPurgeInputs | null;
 };
 
@@ -1665,49 +1681,67 @@ export function selectRereadCandidates(
       pending = true;
     }
     if (!pending) continue;
+    // Every IPO here has a re-read pending, so the purge holds it to the hard cap (OD-279).
     const purgeDueAt = ipo.purgeInputs
-      ? projectPurgeDueAt(ipo.purgeInputs, { retentionDays, maxRetentionDays, now })
+      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
       : null;
-    const close = ipo.closeDate ? new Date(ipo.closeDate) : null;
-    const { closeDate: _c, purgeInputs: _p, ...identity } = ipo;
-    out.candidates.push({ ...identity, purgeDueAt, closeDate: close && Number.isFinite(close.getTime()) ? close : null }); // app-clock-ok: an in-memory ranking key for the re-read order, never written or compared in SQL
+    const day = (v: Date | string | null | undefined): Date | null => {
+      const d = v ? new Date(v) : null;
+      return d && Number.isFinite(d.getTime()) ? d : null;
+    };
+    const close = day(ipo.closeDate);
+    const status = String(ipo.status ?? '').toUpperCase();
+    const upcomingOrOpen =
+      (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
+    const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
+    const { closeDate: _c, openDate: _o, status: _s, purgeInputs: _p, ...identity } = ipo;
+    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, purgeImminent }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
   }
   return out;
 }
 
 /**
- * Item 45: the order the two re-read passes (reservation pre-pass and top-up) visit IPOs in. An IPO
- * whose files the purge deletes soonest (`purgeDueAt`, the purge's own decision projected forward)
- * goes first — after that date its re-read can never run — then IPOs with a re-read the purge will
- * not take, then everything else in the caller's (lifecycle) order. Ties go to the most recently
- * closed IPO first (OD-22 "latest closed first"), then the caller's order. Stable, never mutates input.
+ * Item 45: the order the two re-read passes (reservation pre-pass and top-up) visit IPOs in:
+ *  1. files the purge takes within `REREAD_PURGE_IMMINENT_MS` — after that the re-read can never
+ *     run — soonest first;
+ *  2. upcoming and open IPOs, soonest opening first (their readers are deciding now);
+ *  3. closed IPOs, soonest purged first, then those the purge will not take, latest closed first
+ *     (OD-22);
+ *  4. IPOs with no re-read, in the caller's (lifecycle) order.
+ * The purge holds a pending re-read to the hard cap (OD-279), so tier 1 is files near that cap or of
+ * a withdrawn issue. Stable, never
+ * mutates input.
  */
 export function orderForRereads<T extends { id: string }>(
   ipos: readonly T[],
   rereads: ReadonlyMap<string, RereadCandidate>
 ): T[] {
-  const rank = (ipo: T): number => {
+  const LAST = Number.MAX_SAFE_INTEGER;
+  // Compared left to right, ascending: tier, then that tier's own keys.
+  const keys = (ipo: T): number[] => {
     const r = rereads.get(ipo.id);
-    if (!r) return Number.POSITIVE_INFINITY;
-    return r.purgeDueAt ? r.purgeDueAt.getTime() : Number.MAX_SAFE_INTEGER;
-  };
-  const closed = (ipo: T): number => {
-    const c = rereads.get(ipo.id)?.closeDate;
-    return c ? c.getTime() : Number.NEGATIVE_INFINITY;
+    if (!r) return [3, 0, 0, 0];
+    const purge = r.purgeDueAt?.getTime() ?? LAST;
+    const opens = r.openDate?.getTime() ?? LAST;
+    const closedRecency = r.closeDate ? -r.closeDate.getTime() : LAST;
+    const current = r.upcomingOrOpen === true;
+    if (r.purgeImminent) return [0, purge, current ? opens : LAST, closedRecency];
+    if (current) return [1, opens, purge, 0];
+    return [2, purge, closedRecency, 0];
   };
   return ipos
-    .map((ipo, index) => ({ ipo, index, key: rank(ipo), close: closed(ipo) }))
+    .map((ipo, index) => ({ ipo, index, key: keys(ipo) }))
     .sort((a, b) => {
-      if (a.key !== b.key) return a.key < b.key ? -1 : 1;
-      if (a.close !== b.close) return a.close > b.close ? -1 : 1;
-      return a.index - b.index;
+      const firstDiff = a.key.findIndex((k, i) => k !== b.key[i]);
+      if (firstDiff === -1) return a.index - b.index;
+      return a.key[firstDiff] < b.key[firstDiff] ? -1 : 1;
     })
     .map((e) => e.ipo);
 }
 
 /**
  * Item 45: the IPO order the re-read passes use this cycle. Every cycle candidate stays in it; an IPO
- * outside the cycle's candidates that holds a re-read is added, soonest-purged first, at most `cap` of
+ * outside the cycle's candidates that holds a re-read is added, in `orderForRereads` order, at most `cap` of
  * them (EXTRACTION_ONLY_PER_CYCLE, the same small cap the never-read extraction-only set uses); the rest
  * wait for a later cycle. Spawns are still bounded by the cycle's one SpawnBudget, not by this list.
  */
@@ -1722,7 +1756,10 @@ export function planRereadPasses(
   const limit = Math.max(0, cap);
   const outOfWindow = outside
     .slice(0, limit)
-    .map(({ purgeDueAt: _p, closeDate: _c, ...c }) => c as ExtractionOnlyCandidate);
+    .map(
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, purgeImminent: _i, ...c }) =>
+        c as ExtractionOnlyCandidate
+    );
   return {
     order: orderForRereads([...cycleCandidates, ...outOfWindow], byId),
     outOfWindow,
@@ -1753,6 +1790,7 @@ export function purgeInputsFromRow(row: Record<string, unknown>): IpoPurgeInputs
 export async function loadRereadCandidates(): Promise<RereadSelection> {
   const result = await db.execute(sql`
     SELECT i.id, i.company_name AS "companyName", i.slug, i.segment, i.close_date AS "closeDate",
+           i.open_date AS "openDate", i.status::text AS status,
            d.id AS "documentId", d.type::text AS type, d.sha256 AS "sha256",
            COALESCE(
              (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),
@@ -1788,6 +1826,8 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
         slug: (r.slug as string | null) ?? null,
         segment: (r.segment as string | null) ?? null,
         closeDate: (r.closeDate as Date | string | null) ?? null,
+        openDate: (r.openDate as Date | string | null) ?? null,
+        status: (r.status as string | null) ?? null,
         purgeInputs: purgeInputsById.get(id) ?? null,
       });
     }
@@ -2646,8 +2686,8 @@ export async function runDocumentCycle(
         //      still lets re-reads use the rest of the budget, exactly as
         //      before this fix.
         const RESERVED_REREAD_SLOTS = 1;
-        // Item 45 (OD-164(g), spec §2.5.6 item 7): the re-read passes visit IPOs soonest-purged first
-        // (`orderForRereads`), and also reach an IPO outside the live window whose stored document a
+        // Item 45 (OD-164(g), spec §2.5.6 item 7): the re-read passes visit IPOs in `orderForRereads`
+        // order (about to be purged, then upcoming/open, then closed), and also reach an IPO outside the live window whose stored document a
         // version bump re-opened — at most EXTRACTION_ONLY_PER_CYCLE of those per cycle, the same small
         // cap the never-read extraction-only set uses. Re-reads stay inside the same spawn budget.
         let rereadById = new Map<string, RereadCandidate>();
@@ -3232,6 +3272,8 @@ export interface PurgeSummary {
   purged: number;
   filesDeleted: number;
   bytesFreed: number;
+  /** Past the retention window but kept because a re-read is pending (OD-279). */
+  rereadHeld?: number;
 }
 
 /**
@@ -3344,6 +3386,19 @@ export function buildPurgeCandidatesSql(retentionDays: number): string {
  * `documents` and `document_fetch_state` rows and everything extracted from the
  * PDFs are retained, so nothing we learned is lost with the bytes.
  */
+/** Bytes on disk under these IPOs' store folders; an unreadable folder counts as 0. */
+function storedBytes(ipoIds: readonly string[], storeDir: string = getStoreDir()): number {
+  let total = 0;
+  for (const id of ipoIds) {
+    try {
+      for (const f of readdirSync(join(storeDir, id))) total += statSync(join(storeDir, id, f)).size;
+    } catch {
+      // the figure is for the log only
+    }
+  }
+  return total;
+}
+
 export async function runDocumentPurge(): Promise<PurgeSummary> {
   const retentionDays = getRetentionDays();
   const maxRetentionDays = getMaxRetentionDays();
@@ -3354,14 +3409,28 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
     unknown
   >[];
 
-  const summary: PurgeSummary = { candidates: 0, purged: 0, filesDeleted: 0, bytesFreed: 0 };
+  // OD-279: IPOs with a re-read still to run keep their files. With extraction switched off no
+  // re-read can run, so nothing is held. A failed read leaves COMPLETED and drops out of this set.
+  // If the query fails, the error stops this purge: deleting cannot be undone, the next wake retries.
+  const rereadPending = new Set(
+    FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST && rows.length > 0
+      ? (await loadRereadCandidates()).candidates.map((c) => c.id)
+      : []
+  );
+  const held: string[] = [];
+
+  const summary: PurgeSummary = { candidates: 0, purged: 0, filesDeleted: 0, bytesFreed: 0, rereadHeld: 0 };
   for (const row of rows) {
     const status = String(row.status ?? '').toUpperCase();
     // PR #1472 r1 (MAJOR-2): ONE decision — `decideIpoPurge` is `decidePurge` (withdrawn, the
     // textless veto, OD-32's last-extraction clock, the hard cap) AND item 18 s2b's per-document
     // window — so the re-read ordering's "when do these files go" is this purge's own answer.
-    const decision = decideIpoPurge(purgeInputsFromRow(row), { retentionDays, maxRetentionDays });
+    const decision = decideIpoPurge(
+      { ...purgeInputsFromRow(row), rereadPending: rereadPending.has(String(row.id)) },
+      { retentionDays, maxRetentionDays }
+    );
     if (!decision.purge) {
+      if (decision.reason === 'reread_pending') held.push(String(row.id));
       if (decision.reason === 'held_own_window') {
         logger.info(
           { ipoId: String(row.id), unextracted: Number(row.unextracted_count ?? 0), latest: row.latest_extracted_at },
@@ -3386,6 +3455,13 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
         anchor: row.latest_extracted_at ? 'last_successful_extraction' : 'close_date',
       },
       'Purged IPO document PDFs'
+    );
+  }
+  summary.rereadHeld = held.length;
+  if (held.length > 0) {
+    logger.info(
+      { held: held.length, bytesHeld: storedBytes(held), ipoIds: held.slice(0, REREAD_LOG_IDS_CAP) },
+      'Purge held past the retention window: a re-read is pending (OD-279)'
     );
   }
   return summary;

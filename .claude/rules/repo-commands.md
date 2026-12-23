@@ -24,6 +24,6 @@ node --test scripts/tests/<name>.test.mjs         # scripts/ self-tests use node
 node scripts/build-detection-registry.mjs --check # detection registry aggregates not stale (CI gate)
 cd scraper && npm run type-check:scripts          # the only type-check scraper/scripts gets
 npm run docs:verify                               # regenerate rule index, registry, board; design-consistency check
-                                                  # adding an OD row to the spec? bump EXPECT.decisions in scripts/ops/build-plan-board.mjs first
+                                                  # builds the board pages too (they are not committed)
 ```
 
