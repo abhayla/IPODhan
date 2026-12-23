@@ -1,0 +1,6 @@
+{
+  "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/DefaultData/w?Fdate=20250101&Purposecode=&TDate=20270131&ddlcategorys=E&ddlindustrys=&scripcode=&segment=0&strSearch=S",
+  "capturedAt": "2026-12-23",
+  "pageType": true,
+  "note": "Rows picked from the real BSE corporate action list; values unchanged, re-indented."
+}

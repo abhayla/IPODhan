@@ -75,6 +75,8 @@
     "listing_performance.daylowprice",
     "listing_performance.dayvolume",
     "listing_performance.previouscloseprice",
+    "listing_performance.shareactionexdate",
+    "listing_performance.shareactionnote",
     "listing_performance.sincelistinghighprice",
     "listing_performance.sincelistinglowprice",
     "peer_companies.asofdate",
