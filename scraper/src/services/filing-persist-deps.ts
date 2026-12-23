@@ -444,6 +444,21 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
         },
       }));
     },
+    async tableReceipts(ipoId: string, tableName: string) {
+      const res = await db.execute(sql`
+        SELECT r.row_key, r.field_name, d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date
+          FROM document_field_receipts r
+          JOIN documents d ON d.id = r.document_id
+         WHERE d.ipo_id = ${ipoId}::uuid
+           AND d.is_active IS NOT FALSE
+           AND r.table_name = ${tableName}
+           AND r.value IS NOT NULL`);
+      return rowsOf(res).map((r) => ({
+        rowKey: String(r.row_key ?? ''),
+        fieldName: String(r.field_name),
+        document: { documentId: String(r.id), docType: String(r.doc_type), filingDate: (r.filing_date as string | null) ?? null },
+      }));
+    },
     async documentRef(documentId: string) {
       const res = await db.execute(sql`
         SELECT d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date, d.sha256
