@@ -42,7 +42,7 @@ export function PerformanceCompanyCell({ companyName, row }: { companyName: stri
       <AdminRowEditLink slug={slug} isAdmin={isAdmin} className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100" />
       </div>
       {expanded && (
-        <div className="pl-5 text-sm">
+        <div className="whitespace-normal text-sm sm:pl-5">
           <Link
             href={`/ipos/${slug}`}
             className="flex min-h-11 items-center text-blue-600 hover:underline"
