@@ -71,8 +71,8 @@ Total liabilities 1,400.00 500.00"""
 
 def test_liabilities_above_assets_drop_both_for_that_year():
     out = rows(BALANCE, BALANCE)
-    assert "totalAssets" not in out[0] and "totalLiabilities" not in out[0]
-    assert (out[1]["totalAssets"], out[1]["totalLiabilities"]) == (9.0, 5.0)
+    # The year with nothing left has no row at all.
+    assert [(r["periodEnd"], r["totalAssets"], r["totalLiabilities"]) for r in out] == [("2025-03-31", 9.0, 5.0)]
 
 
 def test_money_without_a_stated_unit_is_not_read():
