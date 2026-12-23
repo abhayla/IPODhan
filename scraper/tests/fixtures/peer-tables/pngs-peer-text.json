@@ -1,0 +1,117 @@
+{
+ "table": [
+  [
+   "Name of Company",
+   "Revenue for",
+   "Face value\n(₹ per\nshare)",
+   "Closing",
+   "EPS (₹)",
+   null,
+   "NAV (per",
+   "P/E",
+   "RoNW\n(in %)"
+  ],
+  [
+   null,
+   "Fiscal 2025",
+   null,
+   "price on",
+   null,
+   null,
+   "share)",
+   "Ratio",
+   null
+  ],
+  [
+   null,
+   "(in ₹",
+   null,
+   "February",
+   null,
+   null,
+   "(in ₹)",
+   null,
+   null
+  ],
+  [
+   null,
+   "million)",
+   null,
+   "26, 2026",
+   "Basic",
+   "Diluted",
+   null,
+   "",
+   ""
+  ],
+  [
+   null,
+   "unless the",
+   null,
+   "(in ₹)",
+   null,
+   null,
+   "",
+   null,
+   null
+  ],
+  [
+   null,
+   "Fiscal is",
+   null,
+   null,
+   null,
+   null,
+   null,
+   "",
+   null
+  ],
+  [
+   null,
+   "specifically",
+   null,
+   "",
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  [
+   null,
+   "mentioned",
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ]
+ ],
+ "lines": [
+  "Comparison of Accounting Ratios with listed industry peers",
+  "Set forth below is a comparison of our accounting ratios with our listed peer company as identified in",
+  "accordance with the SEBI ICDR Regulations:",
+  "Name of Company Revenue for Face value Closing EPS (₹) NAV (per P/E RoNW",
+  "Fiscal 2025 (₹ per price on share) Ratio (in %)",
+  "(in ₹ share) February (in ₹)",
+  "million) 26, 2026 Basic Diluted",
+  "unless the (in ₹)",
+  "Fiscal is",
+  "specifically",
+  "mentioned",
+  "Our Company 2,581.83 10 NA 35.21* 35.21* 45.82^ NA 59.36#",
+  "Tribhovandas Bhimji 26,204.84 10 147.74 10.25 10.25 98.49 14.42 10.41",
+  "Zaveri Limited",
+  "Thangamayil 49,105.80 10 3,908.80 42.00 42.00 390.03 93.07 10.77",
+  "Jewellery Limited",
+  "Senco Gold Limited 63,280.72 10 316.05 10.09 10.08 120.37 31.34 8.09",
+  "* Pursuant to issue of 1,70,07,200 bonus equity shares on May 21, 2025, the number of equity shares as at year end, and",
+  "consequently the Earnings per share, have been adjusted.",
+  "^ Including capital reserve and pursuant to issue of 1,70,07,200 bonus equity shares on May 21, 2025, the number of equity",
+  "shares as at year end, and consequently the Net Asset Value per Equity share, have been adjusted.",
+  "# Including capital reserve.",
+  ""
+ ]
+}

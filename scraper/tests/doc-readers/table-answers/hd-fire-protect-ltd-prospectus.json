@@ -1,0 +1,93 @@
+{
+ "docId": "hd-fire-protect-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 112,
+   "quote": "(A) Promoter & 11 17,52,30,00 - - 17,52,30,000 100.00%"
+  },
+  "promoter_shares_pre": {
+   "value": 175230000,
+   "page": 112,
+   "quote": "(A) Promoter & 11 17,52,30,00 - - 17,52,30,000 100.00%"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 112,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 112,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": 84.99,
+   "page": 118,
+   "quote": "Total (A) 167,035,000 95.33 14,07,50,5 80.32% 14,07,50,500 80.32%"
+  },
+  "promoter_shares_post": {
+   "value": 148945500,
+   "page": 118,
+   "quote": "Total (A) 167,035,000 95.33 14,07,50,5 80.32% 14,07,50,500 80.32%"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.112): (A) Promoter & Promoter Group, 11 shareholders, 17,52,30,000 shares, 100.00%; (B) Public and (C) Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. Pre/post table (p.118) prints Total (A) Promoters 16,70,35,000 shares (167,035,000) / 95.33% pre-offer and Total (B) (promoter group other than promoters) 81,95,000 (8,195,000) / 4.67% pre-offer; these add to 100%. Post-offer is printed at the lower band (Rs 258) and the upper band (Rs 271); upper end used: Total (A) 14,07,50,500 / 80.32%, Total (B) 81,95,000 / 4.67% at Rs 271. Promoter plus promoter group post-offer is the sum: 14,89,45,500 shares (148,945,500) and 84.99% (80.32 + 4.67); sum is computed, not printed. Shares as printed: the table breaks the 14,07,50,500 figure across lines in the text layer. Page 118 is the pdf page index; the printed table header is labelled Price Band (Rs 271.00) at the upper end.",
+ "peers": {
+  "page": 127,
+  "rows": [
+   {
+    "name": "Azad Engineering Limited",
+    "face_value": 2,
+    "closing_price": null,
+    "pe": 145.13,
+    "eps_basic": 20.57,
+    "eps_diluted": 20.57,
+    "ronw_pct": 8.74,
+    "nav": 236.74
+   },
+   {
+    "name": "KSB Limited",
+    "face_value": 2,
+    "closing_price": null,
+    "pe": 50.08,
+    "eps_basic": 15.54,
+    "eps_diluted": 15.54,
+    "ronw_pct": 16.11,
+    "nav": 96.46
+   },
+   {
+    "name": "Kirloskar Pneumatic Company Limited",
+    "face_value": 2,
+    "closing_price": null,
+    "pe": 16.48,
+    "eps_basic": 39.45,
+    "eps_diluted": 39.39,
+    "ronw_pct": 20.36,
+    "nav": 192.25
+   },
+   {
+    "name": "Elgi Equipment Limited",
+    "face_value": 1,
+    "closing_price": null,
+    "pe": 43.13,
+    "eps_basic": 13.65,
+    "eps_diluted": 13.61,
+    "ronw_pct": 19.28,
+    "nav": 70.41
+   },
+   {
+    "name": "Ingersoll-Rand (India) Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 50.74,
+    "eps_basic": 81.1,
+    "eps_diluted": 81.1,
+    "ronw_pct": 41.58,
+    "nav": 195.04
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of key accounting ratios with listed industry peers' (text p127, continues p128). Issuer row (HD Fire Protect) excluded. The table prints no closing price, so closing_price is null. The table prints P/E on basic and on diluted EPS; pe holds the diluted-based P/E because the printed industry P/E statistics (highest 145.13, lowest 16.48, average 61.11 on p126-127) reconcile to it. Basic-based P/E for the same peers: Azad 145.13, KSB 50.08, Kirloskar 16.46, Elgi 43.00, Ingersoll-Rand 50.74. Document states there are no listed players in India in the fire protection equipment industry; the peers listed are capital goods proxies."
+}

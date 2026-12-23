@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import memory_guard  # noqa: E402 — light (no heavy deps), safe to import first
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
+import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
@@ -31,6 +32,7 @@ import company_isin  # noqa: E402 — pure-python, stdlib only
 import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -1066,6 +1068,40 @@ BID_WINDOW_WRAP_LOOKAHEAD = 8
 BID_ACTIVITY_MAX = 300
 
 
+# A row of the SEBI bid table starts with one of these; anything else is the tail of a wrapped label or
+# the neighbouring column. A word this long is a label whose spaces the scan lost.
+BID_ACTIVITY_START_RX = re.compile(r"^(?:Submission|Upward|Downward|Modification|Revision)\b")
+BID_ACTIVITY_WORD_MAX = 30
+_CLOCK = r"(\d\s?\d?)\s*[.:]\s*(\d\d)\s*\.?\s*([ap])\s*\.?\s*m\s*\.?"
+BID_WINDOW_TIMES_RX = re.compile(
+    r"Only\s+between\s+" + _CLOCK + r"\s*and\s+(up\s?to\s+)?" + _CLOCK, re.I)
+
+
+def _clean_window(window):
+    """The printed window rebuilt from its two times, or None when they cannot be read."""
+    m = BID_WINDOW_TIMES_RX.search(window)
+    if not m:
+        return None
+    times = []
+    for hour, minute, half in ((m.group(1), m.group(2), m.group(3)), (m.group(5), m.group(6), m.group(7))):
+        h, mm = int(hour.replace(" ", "")), int(minute)
+        if not (1 <= h <= 12 and mm <= 59):
+            return None
+        times.append("%d.%02d %s.m." % (h, mm, half.lower()))
+    tail = " on Bid/ Offer Closing Date" if re.search(r"Closing\s+Date", window, re.I) else ""
+    return "Only between %s and %s%s IST%s" % (times[0], "up to " if m.group(4) else "", times[1], tail)
+
+
+def _clean_activity(activity):
+    """The row label, or None when the scan did not keep it readable."""
+    label = re.sub(r"\bof\.\s", "of ", activity).replace("Non-Retail.,", "Non-Retail,")
+    if not BID_ACTIVITY_START_RX.match(label):
+        return None
+    if any(len(word) > BID_ACTIVITY_WORD_MAX for word in label.split()):
+        return None
+    return label
+
+
 def _paren_balanced(text):
     return text.count("(") <= text.count(")")
 
@@ -1133,7 +1169,8 @@ def bid_windows(lines):
                 window = "%s %s" % (window, " ".join(lines[k].split()))
                 break
 
-        if not activity or not _paren_balanced(activity):
+        activity, window = _clean_activity(activity), _clean_window(window)
+        if not activity or not window or not _paren_balanced(activity):
             continue
         rows.append({"activity": activity[:BID_ACTIVITY_MAX], "window": window})
         if anchor is None:
@@ -1345,6 +1382,10 @@ def litigation_notices(lines):
 
 # One optional rupee glyph (never a digit) and the space after it, before a printed amount.
 _GLYPH_SLOT = r"(?:[^\s\d]\s*)?"
+
+
+# No company filing an IPO has promoters holding fewer shares than this.
+MIN_PROMOTER_SHARES = 10_000
 
 
 _RISK_TEXT_RX = re.compile(r"adversely\s+affect|legal\s+proceedings", re.I)
@@ -1981,9 +2022,17 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                 shares_held, pre_pct = vals[1], vals[2]
                 post_pct_cap = vals[6]
             sh_page = page_for(si)
-    emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
-             judge(shares_held is not None, shares_held is not None and shares_held > 0,
-                   "%s" % shares_held))
+    # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
+    # column of the row is shifted, so none of them is kept.
+    split_count = shares_held if shares_held is not None and shares_held < MIN_PROMOTER_SHARES else None
+    if split_count is not None:
+        shares_held = pre_pct = post_pct_cap = None
+        emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
+                    "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
+    else:
+        emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
+                 judge(shares_held is not None, shares_held is not None and shares_held > 0,
+                       "%s" % shares_held))
     sold_by_prom = next((r["shares_offered"] for r in pss
                          if prom and r["name"].lower() == prom.lower()), 0.0)
     dil = check_holding_dilution(pre_pct, post_pct_cap, shares_held, shares_cap,
@@ -2507,6 +2556,8 @@ def extract_risk_factors(page_texts, limit=480):
 # integer factors, and is emitted as null when either unit is unknown.
 
 _COVER_PAGES = 3
+# A prospectus whose selling-shareholder tables overflow the cover states the offer on page 4 or later.
+_OFFER_SENTENCE_PAGES = 6
 _CV_CCY = r"(?:rs\.?|inr|rupees?)?"
 
 FIXED_PRICE_RX = re.compile(r"fixed\s+price\s+(?:issue|offer|process)", re.I)
@@ -2521,7 +2572,8 @@ COVER_BAND_RX = re.compile(
     + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/?\s*-?\s*)?PER\s+EQUITY\s+SHARE", re.I)
 COVER_OFFER_SHARES_RX = re.compile(
     r"(?:INITIAL\s+PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)"
-    r"|THE\s+ISSUE|THE\s+OFFER)\s+OF\s+(?:UP\s*TO\s+)?([\d,]+)\s+EQUITY\s+SHARES", re.I)
+    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)\s*[\^&*#@~$]*\s+EQUITY\s+SHARES",
+    re.I)
 COVER_AGGREGATING_RX = re.compile(
     r"AGGREGAT(?:ING|E|ES)\s+(?:UP\s*TO|UPTO|TO)?\s*" + _CV_CCY +
     # W-147 round 2 / MINOR-1: covers print the unit half a dozen ways —
@@ -2555,7 +2607,7 @@ COVER_NO_OFS_RX = re.compile(
 COVER_OFS_NIL_RX = re.compile(
     r"(?:OFFER|ISSUE)\s+FOR\s+SALE\b.{0,400}?\b(?:NOT\s+APPLICABLE|NIL)\b", re.I | re.S)
 COVER_OFS_PRESENT_RX = re.compile(
-    r"OFFER\s+FOR\s+SALE\s+OF\s+(?:UP\s*TO\s+)?[\d,]+\s+EQUITY\s+SHARES", re.I)
+    r"OFFER\s+FOR\s+SALE\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)[\d,]+\s*[\^&*#@~$]*\s+EQUITY\s+SHARES", re.I)
 
 _UNIT_RUPEES = {"lakhs": 1e5, "millions": 1e6, "crores": 1e7}
 # Sane issue size per segment, in INR crore. An SME issue is bounded by the SEBI
@@ -2648,11 +2700,11 @@ def check_cover_share_count(shares):
     return True, "%s" % shares
 
 
-def _cover_lines(page_texts):
+def _cover_lines(page_texts, max_pages=_COVER_PAGES):
     """(joined blob, per-line list, page index per line) for the cover pages,
     rupee glyphs stripped so the currency token in every pattern is optional."""
     lines, pages = [], []
-    for idx, text in page_texts[:_COVER_PAGES]:
+    for idx, text in page_texts[:max_pages]:
         for ln in re.sub(r"[`₹’]", " ", text or "").split("\n"):
             lines.append(_normalize_numbers(ln))
             pages.append(idx)
@@ -2889,6 +2941,8 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         return
 
     blob, _lines, pages = _cover_lines(page_texts)
+    if _offer_sentence(blob)[0] is None:
+        blob, _lines, pages = _cover_lines(page_texts, _OFFER_SENTENCE_PAGES)
     cover_page = pages[0] if pages else None
 
     emit.put("headline_source", "PROSPECTUS_COVER", cover_page, "headline_read_from_cover",
@@ -2975,6 +3029,12 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # both are nulled with the reason instead.
     stated_nil = bool(COVER_NO_OFS_RX.search(blob)) or bool(COVER_OFS_NIL_RX.search(blob))
     entirely_fresh = stated_nil and not COVER_OFS_PRESENT_RX.search(blob)
+    # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
+    # table (HD Fire), so the table's own type cell overrules the nil wording.
+    kind = _drhp_offer_row(blob)[0]
+    ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
+    if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
+        entirely_fresh = False
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
     # Round 1 treated `arithmetic_ok is None` (price or share count unparseable —
     # e.g. a cover printing "AT A PRICE OF Rs [*]" beside a real aggregate) as
@@ -2985,7 +3045,20 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     uncheckable = arithmetic_ok is None
     nil_ofs = (True, "the cover states the entire issue is a fresh issue")
 
-    if not entirely_fresh:
+    if ofs_only:
+        nil_fresh = (True, "the cover's offer table states the offer is an offer for sale only")
+        emit.put("issue_structure", "OFS_ONLY", cover_page, "offer_type_named_on_cover", nil_fresh)
+        emit.put("fresh_issue_amount", 0.0, cover_page, "offer_type_named_on_cover", nil_fresh)
+        emit.put("ofs_shares", shares, cover_page, "cover_share_count_plausible",
+                 check_cover_share_count(shares))
+        for name in ("total_offer_amount_at_cap", "ofs_amount", "ofs_amount_at_cap"):
+            if doc_amount is None:
+                emit.null(name, "no aggregate amount reproduced by shares x price", cover_page)
+            else:
+                emit.put(name, doc_amount, cover_page, "cover_shares_x_price_equals_aggregate",
+                         _combine(arith_check,
+                                  check_cover_issue_size(amount, amount_unit, segment)))
+    elif not entirely_fresh:
         for name in _HEADLINE_MONEY_FIELDS + ("ofs_shares",):
             emit.null(name, "cover does not state the offer is entirely a fresh issue",
                       cover_page)
@@ -3021,9 +3094,10 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # At a single fixed price the floor and cap legs are the same share count, and
     # a book-built cover prints one count too (the per-price-point split is the
     # price band ad's table, not the cover's).
-    fresh_shares = shares if entirely_fresh else None
+    fresh_shares = shares if entirely_fresh else 0.0 if ofs_only else None
     fresh_check = share_check if entirely_fresh else (
-        False, "cover does not state the offer is entirely a fresh issue")
+        (True, "offer for sale only") if ofs_only else
+        (False, "cover does not state the offer is entirely a fresh issue"))
     emit.put("shares_at_floor", fresh_shares, cover_page, "cover_share_count_plausible",
              fresh_check)
     emit.put("shares_at_cap", fresh_shares, cover_page, "cover_share_count_plausible",
@@ -3032,8 +3106,38 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
              share_check)
 
 
+def _emit_offer_text_facts(page_texts, emit, lines_for_page):
+    """The company's own summary, its strengths and who is selling (document reading PR 3b)."""
+    def read(name, reader):
+        # One reader failing on an odd layout must not lose the price, dates and financials of the document.
+        try:
+            return reader(page_texts, lines_for_page)
+        except Exception as exc:  # noqa: BLE001 - the cause is kept in the null's reason
+            emit.null(name, "reader_error: %s: %s" % (type(exc).__name__, exc))
+            return None
+
+    about = read("about_company", offer_text_facts.read_about)
+    if about and about["value"]:
+        emit.put("about_company", about["value"], about["page"], "business_summary_read", (True, "read"))
+        emit.fields["about_company"]["quote"] = about["quote"]
+    elif about:
+        emit.null("about_company", about["reason"])
+    strengths = read("competitive_strengths", offer_text_facts.read_strengths)
+    if strengths and strengths["items"]:
+        emit.put("competitive_strengths", strengths["items"], strengths["page"], "strengths_section_read",
+                 (True, "%d strengths" % len(strengths["items"])))
+    elif strengths:
+        emit.null("competitive_strengths", strengths["reason"])
+    sellers = read("selling_shareholders", offer_text_facts.read_selling_shareholders)
+    if sellers and sellers["state"] == "TABLE":
+        emit.put("selling_shareholders", sellers["items"], sellers["page"], "offer_for_sale_table_read",
+                 (True, "%d sellers" % len(sellers["items"])))
+    elif sellers:
+        emit.null("selling_shareholders", sellers["reason"], sellers["page"])
+
+
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
-                doc_type=None, tables_for_page=None):
+                doc_type=None, tables_for_page=None, lines_for_page=None):
     # Strip the rupee glyphs before the shared core: prospectuses write
     # "(<glyph> in million)", and the unit detector's "in <unit>" pattern will not
     # match across the glyph, so it would silently fall back to the SME default.
@@ -3142,6 +3246,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
         if name:
             emit.put(name, None, None, "plausibility_rejected", (False, reason))
 
+    if lines_for_page is not None:
+        _emit_offer_text_facts(page_texts, emit, lines_for_page)
+
     # E5: objects of the offer — the price band advertisement has no objects
     # section at all, so this is an RHP-only field.
     obj_ans = objects_of_offer.read_objects_of_offer(cleaned)
@@ -3195,6 +3302,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # no table reader is supplied, so adding this cannot regress a field that
     # already worked.
     if tables_for_page is not None:
+        holding, why = shareholding_tables.extract_shareholding(page_texts, tables_for_page)
+        if holding is None:
+            emit.null("shareholding", why)
+        else:
+            emit.put("shareholding", holding["rows"], holding["page"], "shareholding_adds_to_100",
+                     (True, "read from page %d" % (holding["page"] + 1)))
+
         found, reason = peer_companies.extract_peer_companies(
             page_texts, tables_for_page, issuer_name=read_cover_company_name(page_texts))
         if found is None:
@@ -3405,7 +3519,7 @@ OFFER_TERM_DOC_TYPES = ("DRHP", "RHP", "PROSPECTUS")
 
 def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=None,
         issue_size_rupees=None, tables_for_page=None, unread_pages=None,
-        ocr_render=None):
+        ocr_render=None, lines_for_page=None):
     """`ocr_confidence` (D6/W-57): {page_index: confidence} for pages whose text
     came from OCR rather than from the PDF's own text layer. `issue_size_rupees`
     (W-129) backs the net_worth_vs_issue_size / unit_matches_magnitude checks —
@@ -3429,7 +3543,8 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
     else:
         meta = extract_rhp(page_texts, emit, issue_size_rupees=issue_size_rupees,
                            segment=segment, doc_type=doc_type,
-                           tables_for_page=tables_for_page)
+                           tables_for_page=tables_for_page,
+                           lines_for_page=lines_for_page)
         # F-242 / OD-164: an offer document prints the offer terms the advert reader reads
         # (designated exchange, book-building regulation, UPI mandate end time, allocation
         # portions), and those fields' manifest family includes it. Read with the offer
@@ -3651,11 +3766,37 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
             finally:
                 page.close()
 
-    return run(page_texts, doc_type, os.path.basename(pdf_path), segment,
-               ocr_confidence or None, issue_size_rupees=issue_size_rupees,
-               tables_for_page=tables_for_page,
-               unread_pages=unread_pages or None,
-               ocr_render=ocr_render or None)
+    lines_by_page = {}
+    open_pdf = []  # one handle for all the pages asked for; each page's cache is released after it
+
+    def lines_for_page(index):
+        """The printed lines of one page with each word's position and weight, read once. A page read
+        by OCR has none: its words carry no weight and its layout is not the print's."""
+        if index not in lines_by_page:
+            lines = []
+            if index not in ocr_confidence:
+                if not open_pdf:
+                    open_pdf.append(pdfplumber.open(pdf_path))
+                page = open_pdf[0].pages[index]
+                # A stand-in page with no word positions has no lines: nothing is read from it.
+                words_of = getattr(page, "extract_words", None)
+                try:
+                    if words_of:
+                        lines = offer_text_facts.lines_from_words(words_of(extra_attrs=["fontname"]))
+                finally:
+                    getattr(page, "close", lambda: None)()
+            lines_by_page[index] = lines
+        return lines_by_page[index]
+
+    try:
+        return run(page_texts, doc_type, os.path.basename(pdf_path), segment,
+                   ocr_confidence or None, issue_size_rupees=issue_size_rupees,
+                   tables_for_page=tables_for_page,
+                   unread_pages=unread_pages or None,
+                   ocr_render=ocr_render or None, lines_for_page=lines_for_page)
+    finally:
+        for handle in open_pdf:
+            getattr(handle, "close", lambda: None)()
 
 
 def main():

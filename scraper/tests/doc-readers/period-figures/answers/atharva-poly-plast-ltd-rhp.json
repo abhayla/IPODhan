@@ -1,0 +1,220 @@
+{
+ "docId": "atharva-poly-plast-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 1.76,
+   "unit": null,
+   "page": 246,
+   "quote": "(b) (b) Debt-Equity Total Debt Shareholder's Equity 0.61 1.76 (65.44%)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-01-31",
+   "value": 0.57,
+   "unit": null,
+   "page": 278,
+   "quote": "Debt-Equity Ratio (C / D) 0.57"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2023-03-31",
+   "value": 4.63,
+   "unit": null,
+   "page": 239,
+   "quote": "Net Asset Value Per Share () (Post-Bonus) 14.36 10.53 6.25 4.63"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 6.25,
+   "unit": null,
+   "page": 239,
+   "quote": "Net Asset Value Per Share () (Post-Bonus) 14.36 10.53 6.25 4.63"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 10.53,
+   "unit": null,
+   "page": 239,
+   "quote": "Net Asset Value Per Share () (Post-Bonus) 14.36 10.53 6.25 4.63"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-01-31",
+   "value": 14.36,
+   "unit": null,
+   "page": 239,
+   "quote": "Net Asset Value Per Share () (Post-Bonus) 14.36 10.53 6.25 4.63"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2023-03-31",
+   "value": -77.82,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "b. Reserves & Surplus VI 538.43 650.86 122.28 (77.82)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 122.28,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "b. Reserves & Surplus VI 538.43 650.86 122.28 (77.82)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-01-31",
+   "value": 538.43,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "b. Reserves & Surplus VI 538.43 650.86 122.28 (77.82)"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2023-03-31",
+   "value": 12.58,
+   "unit": null,
+   "page": 107,
+   "quote": "ROCE 24.92% 35.31% 18.94% 12.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 18.94,
+   "unit": null,
+   "page": 107,
+   "quote": "ROCE 24.92% 35.31% 18.94% 12.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 35.31,
+   "unit": null,
+   "page": 107,
+   "quote": "ROCE 24.92% 35.31% 18.94% 12.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-01-31",
+   "value": 24.92,
+   "unit": null,
+   "page": 107,
+   "quote": "ROCE 24.92% 35.31% 18.94% 12.58%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2023-03-31",
+   "value": 13.23,
+   "unit": null,
+   "page": 107,
+   "quote": "ROE 30.74% 50.99% 29.77% 13.23%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 29.77,
+   "unit": null,
+   "page": 107,
+   "quote": "ROE 30.74% 50.99% 29.77% 13.23%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-01-31",
+   "value": 30.74,
+   "unit": null,
+   "page": 107,
+   "quote": "ROE 30.74% 50.99% 29.77% 13.23%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 25.91,
+   "unit": null,
+   "page": 105,
+   "quote": "March 31, 2024 25.91% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 40.63,
+   "unit": null,
+   "page": 105,
+   "quote": "March 31, 2025 40.63% 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-01-31",
+   "value": 26.65,
+   "unit": null,
+   "page": 249,
+   "quote": "Return on Net Worth1 & 2 (%) 26.65% 40.63% 25.91% 12.48%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2023-03-31",
+   "value": 3292.01,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "TOTAL 4,253.61 3087.75 3265.70 3292.01"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 3265.7,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "TOTAL 4,253.61 3087.75 3265.70 3292.01"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 3087.75,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "TOTAL 4,253.61 3087.75 3265.70 3292.01"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-01-31",
+   "value": 4253.61,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "TOTAL 4,253.61 3087.75 3265.70 3292.01"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-01-31",
+   "value": 1003.91,
+   "unit": "lakhs",
+   "page": 278,
+   "quote": "Total Borrowings (C) 1,003.91"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 56.61 p248"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 538.43 p248"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 51.00% p108"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2023-03-31",
+   "why": "two places differ: 2.48% p239"
+  }
+ ]
+}

@@ -49,13 +49,13 @@ PROFIT_FOR_YEAR = "profit_for_year"
 # specific ones come first. `EPS (Basic)` must not be taken by the looser EPS
 # rule, and `P/E (Diluted)` must not be taken by the bare `P/E` rule.
 _PATTERNS = [
-    (EPS_COMBINED, re.compile(r"\bEPS\b.*basic\s+and\s+diluted|basic\s+and\s+diluted.*\bEPS\b", re.I)),
+    (EPS_COMBINED, re.compile(r"\bEPS\b.*basic\s*(?:and|&|/)\s*diluted|basic\s*(?:and|&|/)\s*diluted.*\bEPS\b", re.I)),
     (EPS_BASIC, re.compile(r"\bEPS\b.*\bbasic\b|\bbasic\b.*\bEPS\b", re.I)),
-    (EPS_DILUTED, re.compile(r"\bEPS\b.*\bdilut", re.I)),
+    (EPS_DILUTED, re.compile(r"\bEPS\b.*\bdilut|^\s*dilut\w*\s+EPS\b", re.I)),
     (PE_DILUTED, re.compile(r"P\s*/\s*E.*dilut", re.I)),
     (PE_BASIC, re.compile(r"P\s*/\s*E.*basic", re.I)),
     (PB, re.compile(r"P\s*/\s*B", re.I)),
-    (PE, re.compile(r"P\s*/\s*E", re.I)),
+    (PE, re.compile(r"P\s*/\s*E|\bPE\s+ratio", re.I)),
     (EV_EBITDA, re.compile(r"\bEV\b\s*/|EBITDA", re.I)),
     # `Ro\s*N\s*W`, not `RoNW`: joining down a column can split the word itself.
     # Karamtara's RoNW header arrives as `RON` in one header row and `W` in the
@@ -64,13 +64,36 @@ _PATTERNS = [
     (RONW_PCT, re.compile(r"Ro\s*N\s*W|return\s+on\s+net\s+worth", re.I)),
     (NAV, re.compile(r"\bNAV\b|net\s+asset\s+value", re.I)),
     (MARKET_CAP, re.compile(r"market\s+cap", re.I)),
-    (CLOSING_PRICE, re.compile(r"closing\s+price|closing\s+market\s+price", re.I)),
+    (CLOSING_PRICE, re.compile(r"closing\s+price|closing\s+market\s+price|share\s+price\s+as\s+on|market\s+price|\bCMP\b", re.I)),
     (TOTAL_INCOME, re.compile(r"total\s+income", re.I)),
     (REVENUE_FROM_OPERATIONS, re.compile(r"revenue\s+from\s+operations", re.I)),
     (PROFIT_FOR_YEAR, re.compile(r"profit\s+for\s+the\s+(year|fiscal)", re.I)),
     (FACE_VALUE, re.compile(r"face\s+value", re.I)),
     (NAME, re.compile(r"name\s+of\s+(the\s+)?compan", re.I)),
 ]
+
+# A narrow column breaks a header word in two ("Basi c", "Retur n", "valu e").
+# These are tried, with every space removed, only when nothing above matched.
+_SPLIT_WORD_PATTERNS = [
+    (EPS_BASIC, re.compile(r"EPS(?:\([^)]*\))*\(?basic|basic\)?EPS", re.I)),
+    (EPS_DILUTED, re.compile(r"^\(?dilut", re.I)),
+    (RONW_PCT, re.compile(r"returnonnetworth", re.I)),
+    (NAV, re.compile(r"netassetvalue|^NAV", re.I)),
+    (CLOSING_PRICE, re.compile(r"closing(?:market)?price|shareprice", re.I)),
+    (FACE_VALUE, re.compile(r"facevalue", re.I)),
+]
+
+
+def _match_field(text, taken):
+    for field, pattern in _PATTERNS:
+        if field not in taken and pattern.search(text):
+            return field
+    joined = "".join(text.split())
+    for field, pattern in _SPLIT_WORD_PATTERNS:
+        if field not in taken and pattern.search(joined):
+            return field
+    return None
+
 
 # The row that separates the issuer's own figures from its comparators. Every
 # issuer prints one; the issuer's row sits ABOVE it and is not a peer.
@@ -79,7 +102,7 @@ _BASIC_OR_DILUTED = re.compile(r"^\s*\(?\s*(basic|dilut)", re.I)
 
 # "Listed and unlisted Peers" is German Green Steel's RHP p181 (#545).
 _DIVIDER = re.compile(
-    r"^\s*((?:un)?listed\s+(?:and\s+unlisted\s+)?peers?\s*:?|(?:(?:un)?listed\s+)?peer\s+group\s*:?)\s*$",
+    r"^\s*((?:un)?listed\s+(?:and\s+unlisted\s+)?peers?\s*:?|(?:(?:un)?listed\s+)?peer\s+group\s*:?)[\s*#^+@$]*$",
     re.I,
 )
 
@@ -97,7 +120,7 @@ def _parent_metric(text):
     column, not a parent - so it is deliberately excluded here and left to the
     ordinary patterns.
     """
-    says_half = re.search(r"basic|dilut", text, re.I)
+    says_half = re.search(r"basic|dilut", "".join(text.split()), re.I)
     if says_half:
         return None
     if re.search(r"\bEPS\b|earnings\s+per\s+share", text, re.I):
@@ -201,6 +224,16 @@ def _column_has_data(rows, index):
     return False
 
 
+def _column_has_figures(rows, index):
+    """True when a body row prints a figure (or a pending placeholder) there.
+    A unit line left under the header ("(\u20b9)") is not a figure."""
+    for row in rows:
+        cell = " ".join((row[index] or "").split()) if index < len(row) else ""
+        if cell and (any(c.isdigit() for c in cell) or is_placeholder(cell)):
+            return True
+    return False
+
+
 def map_columns(headers, data_rows=None):
     """Return ``{canonical_field: column_index}``.
 
@@ -280,13 +313,11 @@ def map_columns(headers, data_rows=None):
             last_metric_parent_start = index
             continue
 
-        matched = None
-        for field, pattern in _PATTERNS:
-            if field in mapping:
-                continue
-            if pattern.search(text):
-                matched = field
-                break
+        matched = _match_field(text, mapping)
+        # A "Diluted ..." child under a P/E parent is that P/E's half unless it says EPS.
+        if (matched == EPS_DILUTED and last_metric in (PE, PE_BASIC, PE_DILUTED)
+                and _BASIC_OR_DILUTED.search(text) and "EPS" not in "".join(text.split()).upper()):
+            matched = None
 
         if matched is None:
             # A SUB-HEADER carries no metric name of its own. These tables print
@@ -300,7 +331,14 @@ def map_columns(headers, data_rows=None):
             # to its LEFT, which is where its parent sits. Guessing further than
             # that would start inventing columns.
             child = _BASIC_OR_DILUTED.search(text)
-            if child and last_metric in (EPS_BASIC, EPS_COMBINED, PE, PE_BASIC):
+            # The parent can be centred one column AFTER its first child
+            # ("Basic" | "EPS (\u20b9)" | "Diluted", Kratikal RHP p129).
+            later = next((h for h in headers[index + 1:] if h.strip()), "")
+            if child and last_metric is None and _parent_metric(" ".join(later.split())) == EPS_BASIC:
+                matched = EPS_DILUTED if re.search(r"dilut", text, re.I) else EPS_BASIC
+                matched = matched if matched not in mapping else None
+                last_metric = EPS_BASIC
+            elif child and last_metric in (EPS_BASIC, EPS_COMBINED, PE, PE_BASIC):
                 is_diluted = bool(re.search(r"dilut", text, re.I))
                 parent_is_pe = last_metric in (PE, PE_BASIC)
                 if parent_is_pe:
@@ -351,6 +389,21 @@ def map_columns(headers, data_rows=None):
                     mapping[field] = candidate
                     claimed.discard(index)
                     claimed.add(candidate)
+                    break
+
+    # pdfplumber can put a header one column to the right of its figures. A
+    # mapped column that is empty in every body row takes its neighbour only
+    # when that neighbour has no header text of its own.
+    if data_rows:
+        for field, index in list(mapping.items()):
+            if field == NAME or field in child_of or _column_has_figures(data_rows, index):
+                continue
+            for candidate in (index - 1, index + 1):
+                # A lone "(" or ")" cut from a neighbouring title is not a header.
+                if not 0 <= candidate < len(headers) or any(c.isalnum() for c in headers[candidate]):
+                    continue
+                if candidate not in mapping.values() and _column_has_figures(data_rows, candidate):
+                    mapping[field] = candidate
                     break
 
     return mapping

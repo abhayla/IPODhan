@@ -74,3 +74,8 @@ export function slotAwareFlagDefault(envVarName: string): boolean {
   );
   return false;
 }
+
+/** Spec row 8: the shareholding block on the IPO page. Off everywhere until switched on by name. */
+export function isShareholdingBlockEnabled(): boolean {
+  return process.env.ENABLE_SHAREHOLDING_BLOCK === 'true';
+}

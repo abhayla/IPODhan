@@ -1,0 +1,30 @@
+{
+ "docId": "appl-containers-rhp",
+ "awaitingHumanSpotCheck": true,
+ "peers": {
+  "page": 154,
+  "rows": [
+   {
+    "name": "Jupiter Wagons Ltd.",
+    "face_value": 10,
+    "closing_price": 195.55,
+    "pe": 48.64,
+    "eps_basic": 4.02,
+    "eps_diluted": 4.02,
+    "ronw_pct": 5.74,
+    "nav": 70.03
+   },
+   {
+    "name": "Kalyani Cast-Tech Ltd",
+    "face_value": 10,
+    "closing_price": 978.1,
+    "pe": 40.94,
+    "eps_basic": 23.89,
+    "eps_diluted": 23.89,
+    "ronw_pct": 20.91,
+    "nav": 113.75
+   }
+  ]
+ },
+ "peerNotes": "Table '5. Comparison of accounting ratios with listed industry peers' (text p154; the heading sits at the foot of p153). Issuer row (APPL Containers) excluded. Closing prices as on November 19, 2026 (BSE). P/E is on diluted EPS per note 2 of the table; the EPS shown is the same basic and diluted for both peers. No industry high, low or average P/E is printed in the document, so those fields are null."
+}

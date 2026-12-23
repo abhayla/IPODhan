@@ -23,7 +23,8 @@ also means these functions are testable without a PDF at all.
 
 import re
 
-from peer_table_columns import detect_header_row_count
+from peer_completeness import missing_peer_reason
+from peer_table_columns import detect_header_row_count, is_divider_row, map_columns, reconstruct_headers
 from peer_table_rows import parse_peer_table
 from peer_text_rows import parse_peer_text_rows
 from peer_table_section import contains_kpi_comparison_table, find_peer_table_section
@@ -48,6 +49,7 @@ TABLE_EXTRACTION_FAILED = "peer_comparison_table_extraction_failed"
 # The issuer SAYS it has no listed peer. A fact about the document, not a miss,
 # and the detection check accepts it; an empty peer list with no reason is not.
 NO_LISTED_PEERS = "peer_comparison_issuer_states_no_listed_peers"
+INCOMPLETE = "peer_comparison_table_incomplete"
 
 _NO_PEERS_STATEMENT = re.compile(
     r"(?:there\s+(?:are|is)\s+no|do(?:es)?\s+not\s+have\s+any|no)\s+"
@@ -57,7 +59,7 @@ _NO_PEERS_STATEMENT = re.compile(
 
 # How far a peer table may run past its heading's page. A-One Steels' RHP prints
 # the heading at the foot of p220 and the whole table on p221 (#545).
-_FOLLOW_PAGES = 1
+_FOLLOW_PAGES = 2
 
 
 def _first_two_words(name):
@@ -114,17 +116,44 @@ def check_against_printed_summary(peers, page_texts):
     return True, "summary's highest/lowest companies are both in the parsed peer set"
 
 
-def find_peer_section_page(page_texts):
-    """Return the 0-based page index carrying the peer section, or None.
+def find_peer_section_pages(page_texts):
+    """Return the 0-based indexes of every page carrying a peer heading.
 
-    `page_texts` is the extractor's own list of ``(index, text)`` pairs.
+    `page_texts` is the extractor's own list of ``(index, text)`` pairs. More
+    than one page can carry it: a cross-reference elsewhere in the document
+    wraps so that the quoted heading starts a line (Paras Healthcare p62).
     """
-    for index, text in page_texts:
-        lines = (text or "").split("\n")
-        heading_line, _body = find_peer_table_section(lines)
-        if heading_line is not None:
-            return index
-    return None
+    return [i for i, text in page_texts if find_peer_table_section((text or "").split("\n"))[0] is not None]
+
+
+def find_peer_section_page(page_texts):
+    """The first of `find_peer_section_pages`, or None."""
+    return next(iter(find_peer_section_pages(page_texts)), None)
+
+
+def _looks_like_a_header(table):
+    """A ruled table that is only the peer table's header: it names the company
+    column and at least three figures, and holds no company row."""
+    rows = detect_header_row_count(table)
+    columns = map_columns(reconstruct_headers(table, len(table)))
+    return rows == len(table) and "name" in columns and len(columns) > 3
+
+
+def _column_titles(table):
+    """The header texts that are not blank, spacing removed."""
+    return tuple(t for t in _header_key(table, detect_header_row_count(table)) if t)
+
+
+def _peers_continued(table, next_tables, issuer_name):
+    """Peers from a following-page table that repeats the header but is laid
+    out on a different column grid (Paras Healthcare pp.150-151)."""
+    titles = _column_titles(table)
+    for other in next_tables:
+        if other and len(other[0]) != len(table[0]) and len(titles) > 3 and _column_titles(other) == titles:
+            h = detect_header_row_count(other)
+            divider = ["Listed Peers"] + [""] * (len(other[0]) - 1)
+            return parse_peer_table(other[:h] + [divider] + other[h:], issuer_name)["peers"]
+    return []
 
 
 def _looks_like_the_peer_table(table, issuer_name=None):
@@ -169,7 +198,26 @@ def _header_key(table, rows):
     return tuple("".join(c.split()).lower() for c in cells)
 
 
-def _with_continuation(table, next_tables):
+_COMPANY_END = re.compile(r"\b(?:limited|ltd\.?)\s*(?:\(\d{1,2}\)|[*#^@$])*\s*$", re.I)
+
+
+def _headerless_rows(table, other):
+    """`other` when it is `table`'s peer rows continued with no header.
+
+    HD Fire prospectus pp.127-128: the first page ends at the `Listed peers`
+    divider and the next opens with the company rows. Taken only when `other`
+    has the same columns and every row in it is a company's.
+    """
+    if not other or len(other[0]) != len(table[0]) or detect_header_row_count(other) != 0:
+        return False
+    for row in other:
+        first = next((c for c in row if (c or "").strip()), None)
+        if first is None or not (is_divider_row(row) or _COMPANY_END.search(" ".join(first.split()))):
+            return False
+    return True
+
+
+def _with_continuation(table, next_tables, ends_page=False):
     """`table` with the rows of a following-page table that repeats its header.
 
     A peer table that runs over the page break is two tables to pdfplumber, the
@@ -178,6 +226,8 @@ def _with_continuation(table, next_tables):
     """
     rows = detect_header_row_count(table)
     key = _header_key(table, rows)
+    if ends_page and next_tables and _headerless_rows(table, next_tables[0]):
+        return table + next_tables[0]
     for other in next_tables:
         if other and len(other) > rows and len(other[0]) == len(table[0]) and _header_key(other, rows) == key:
             return table + other[rows:]
@@ -196,8 +246,8 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
     the offer document's own company name, used only to recognise the issuer's
     row in a table printed with no divider (`peer_row_groups.py`).
     """
-    page = find_peer_section_page(page_texts)
-    if page is None:
+    pages = find_peer_section_pages(page_texts)
+    if not pages:
         # Distinguish "no such table" from "the lookalike was there". A document
         # that prints only the KPI comparison is a different finding from one
         # that prints neither, and the second is the one worth chasing.
@@ -206,7 +256,25 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
                 return None, ONLY_KPI_TABLE
         return None, NOT_IN_DOCUMENT
 
-    by_index = dict(page_texts)
+    misses = []
+    for page in pages:
+        by_index = dict(page_texts)
+        result, reason = _read_section(page, by_index, tables_for_page, issuer_name)
+        if result is not None:
+            near = [by_index[p] for p in range(page - 1, page + _FOLLOW_PAGES + 1) if p in by_index]
+            missing = missing_peer_reason(result["peers"], near)
+            if missing:
+                return None, "%s: %s" % (INCOMPLETE, missing)
+        if result is not None or reason.startswith(TABLE_EXTRACTION_FAILED):
+            return result, reason
+        misses.append(reason)
+    if NO_LISTED_PEERS in misses:
+        return None, NO_LISTED_PEERS
+    return None, misses[0]
+
+
+def _read_section(page, by_index, tables_for_page, issuer_name):
+    """``(result, reason)`` for the peer section whose heading is on `page`."""
     span = [p for p in range(page, page + _FOLLOW_PAGES + 1) if p in by_index]
     lines = []
     for p in span:
@@ -233,16 +301,22 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
             # "no peers" (signal-ownership R6).
             return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
         any_table = any_table or bool(tables)
-        for table in tables:
-            parsed = _looks_like_the_peer_table(table, issuer_name)
+        for position, table in enumerate(tables):
+            whole = table
+            if p + 1 in span and table and len(table[0]) > 3:
+                try:
+                    whole = _with_continuation(table, tables_for_page(p + 1) or [], position == len(tables) - 1)
+                except Exception as err:  # noqa: BLE001 - as above
+                    return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
+            parsed = _looks_like_the_peer_table(whole, issuer_name)
+            if parsed is None and whole is not table:
+                parsed = _looks_like_the_peer_table(table, issuer_name)
             if parsed is not None:
-                if p + 1 in span:
+                if p + 1 in by_index:
                     try:
-                        whole = _with_continuation(table, tables_for_page(p + 1) or [])
+                        parsed["peers"] += _peers_continued(table, tables_for_page(p + 1) or [], issuer_name)
                     except Exception as err:  # noqa: BLE001 - as above
                         return None, "%s: %s" % (TABLE_EXTRACTION_FAILED, err)
-                    if whole is not table:
-                        parsed = _looks_like_the_peer_table(whole, issuer_name) or parsed
                 return (
                     {
                         "page": p,
@@ -255,7 +329,11 @@ def extract_peer_companies(page_texts, tables_for_page, issuer_name=None):
 
     # No table gave rows: the body may be set as plain text with no rules
     # (A-One Steels RHP p221), where pdfplumber finds the header cells only.
-    parsed = parse_peer_text_rows(body, issuer_name)
+    header = next(
+        (t for p in span for t in (tables_for_page(p) or []) if len(t[0]) > 5 and _looks_like_a_header(t)),
+        None,
+    ) if any_table else None
+    parsed = parse_peer_text_rows(body, issuer_name, header)
     if parsed["peers"]:
         return (
             {"page": page, "issuer": parsed["issuer"] and drop_footnote_refs(parsed["issuer"]),

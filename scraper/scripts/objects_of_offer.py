@@ -79,7 +79,8 @@ def _unit_of(line):
     if len(s) > 70 or _DEC_RX.search(s):
         return None
     m = _UNIT_WORD_RX.search(s)
-    if m and _UNIT_CONTEXT_RX.search(s):
+    # A figure before the unit word is an amount in a sentence ("or 10 crores, ..."), not a header.
+    if m and _UNIT_CONTEXT_RX.search(s) and not re.search(r"\d\s*$", s[:m.start()]):
         return m.group(1).lower()
     return None
 
@@ -129,14 +130,16 @@ def _parse_table(lines):
     unit, rows, total, nested = None, [], None, False
     serial_mode = None
     first_page = None
+    header_units = set()
     for page, raw in lines:
         s = raw.strip()
         if not s or _PAGE_NO_RX.match(s):
             continue
         if not rows and total is None:
             u = _unit_of(s)
-            if u and unit is None:
-                unit = u
+            if u:
+                header_units.add(_UNIT_TO_CR[u])
+                unit = unit or u
                 continue
         if rows or total is not None:
             if _STOP_RX.match(s) or _FOOTNOTE_RX.match(s):
@@ -160,12 +163,13 @@ def _parse_table(lines):
         label, tok = _split_amount(body)
         if serial_mode:
             if sm:
-                rows.append({"serial": int(sm.group(1)), "parts": [label], "tok": tok})
+                rows.append({"serial": int(sm.group(1)), "parts": [label], "tok": tok, "raw": [s]})
                 if first_page is None:
                     first_page = page
             elif rows:
                 lab, t = _split_amount(s)
                 rows[-1]["parts"].append(lab)
+                rows[-1]["raw"].append(s)
                 if rows[-1]["tok"] is None and t is not None:
                     rows[-1]["tok"] = t
             continue
@@ -173,14 +177,18 @@ def _parse_table(lines):
         # a lower-case or bracketed line wraps the previous row's label.
         if rows and (s[0].islower() or s[0] in "(&") and not _TOTAL_RX.match(s):
             rows[-1]["parts"].append(label)
+            rows[-1]["raw"].append(s)
             if rows[-1]["tok"] is None and tok is not None:
                 rows[-1]["tok"] = tok
             continue
         if _HEADER_RX.match(s) and tok is None and not rows:
             continue
-        rows.append({"serial": len(rows) + 1, "parts": [label], "tok": tok})
+        rows.append({"serial": len(rows) + 1, "parts": [label], "tok": tok, "raw": [s]})
         if first_page is None:
             first_page = page
+    # Two headers that disagree: which one is the table's is unknown.
+    if len(header_units) > 1:
+        unit = None
     return rows, total, unit, first_page, ("nested_objects_table" if nested else None)
 
 
@@ -202,6 +210,7 @@ def _items(rows, unit):
             v = _num(tok)
             out.append({"serial": r["serial"], "label": label, "printed_amount": v,
                         "printed_unit": unit, "amount_cr": round(v * factor, 4), "check": "priced"})
+        out[-1]["quote"] = " ".join(r["raw"])
     return out
 
 

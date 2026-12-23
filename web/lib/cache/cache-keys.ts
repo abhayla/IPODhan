@@ -445,3 +445,8 @@ export const PIPELINE_GRID_KEY_PATTERN = 'pipeline:grid:*';
 export function getPipelineInvalidationKeys(ipoId: string): string[] {
   return [getPipelineStepsByIpoKey(ipoId)];
 }
+
+/** Selling shareholders by IPO ID. */
+export function getSellingShareholdersKey(ipoId: string): string {
+  return `ipo:sellers:${ipoId}`;
+}

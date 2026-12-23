@@ -77,6 +77,13 @@ def test_is_memory_exhaustion_recognizes_onnxruntime_style_message():
     assert memory_guard.is_memory_exhaustion(RuntimeError("bad allocation")) is True
 
 
+def test_is_memory_exhaustion_recognizes_a_library_the_loader_could_not_map():
+    # Under a tight RLIMIT_AS the dynamic loader's mmap fails while importing a C extension (CI, PR 2156).
+    exc = ImportError("libgcc_s.so.1: failed to map segment from shared object")
+    assert memory_guard.is_memory_exhaustion(exc) is True
+    assert memory_guard.is_memory_exhaustion(ImportError("No module named 'pdfplumber'")) is False
+
+
 def test_is_memory_exhaustion_recognizes_thread_start_failure():
     assert memory_guard.is_memory_exhaustion(RuntimeError("can't start new thread")) is True
 
