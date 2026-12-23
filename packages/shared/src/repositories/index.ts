@@ -69,6 +69,8 @@ export { IpoValuationRepository } from './ipo-valuation-repository';
 export type { IpoValuationRow, IpoValuationUpsert, PricingEvent } from './ipo-valuation-repository';
 
 export { PromotersRepository } from './promoters-repository';
+export { ShareholdingRepository } from './shareholding-repository';
+export type { ShareholdingRow } from './shareholding-repository';
 export type {
   PromoterRow,
   PromoterInsert,
