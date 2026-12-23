@@ -1,0 +1,72 @@
+"""E-DOC-pr1c item 5: dates, cover price and allocation a final prospectus prints and the reader missed.
+
+Real page text of three prospectuses (tests/fixtures/offer-terms/*.meta.json names each source). The
+expected values are the ones in tests/doc-readers/answers/, read from the documents themselves.
+"""
+
+import json
+import os
+
+import pytest
+
+import extract_filing as ef
+
+_FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures", "offer-terms")
+
+
+def _fields(short, doc_type="PROSPECTUS"):
+    with open(os.path.join(_FIXTURES, "%s-prospectus-pages.json" % short), encoding="utf-8") as fh:
+        pages = [(i, t) for i, t in json.load(fh)]
+    return ef.run(pages, doc_type, short)["fields"]
+
+
+def _value(fields, name):
+    return (fields.get(name) or {}).get("value")
+
+
+@pytest.mark.parametrize("short,open_date,close_date", [
+    ("amagi", "2026-01-13", "2026-01-16"),
+    ("hd-fire", "2026-10-13", "2026-10-15"),
+    ("meta-tech", "2026-12-15", "2026-12-17"),
+])
+def test_bid_dates_are_read(short, open_date, close_date):
+    f = _fields(short)
+    assert (_value(f, "open_date"), _value(f, "close_date")) == (open_date, close_date)
+
+
+@pytest.mark.parametrize("short,price,face", [
+    ("amagi", 361, 5),
+    ("hd-fire", 271, 5),
+    ("meta-tech", 77, 10),
+])
+def test_cover_price_and_face_value_are_read(short, price, face):
+    f = _fields(short)
+    assert (_value(f, "price_band_floor"), _value(f, "price_band_cap"), _value(f, "face_value")) == (
+        price, price, face)
+
+
+@pytest.mark.parametrize("short,split", [("amagi", (75, 15, 10)), ("hd-fire", (50, 15, 35))])
+def test_allocation_stated_in_the_past_tense_is_read(short, split):
+    f = _fields(short)
+    assert (_value(f, "qib_pct"), _value(f, "nii_pct"), _value(f, "retail_pct")) == split
+
+
+def test_two_different_opening_dates_are_blank():
+    text = ("the date on which the Designated Intermediaries started accepting Bids, being Tuesday, "
+            "January 13, 2026. BID/OFFER OPENED ON Wednesday, January 14, 2026")
+    f = ef.run([(0, text)], "PROSPECTUS", "x")["fields"]
+    assert _value(f, "open_date") is None
+
+
+def test_the_anchor_bidding_day_is_not_the_opening_date():
+    text = ("Anchor Investor Bid/Offer Period one Working Day prior to the Bid/Offer Opening Date "
+            "i.e., March 13, 2026, on which Bids by Anchor Investors were submitted")
+    f = ef.run([(0, text)], "PROSPECTUS", "x")["fields"]
+    assert _value(f, "open_date") is None
+
+
+def test_unfilled_draft_dates_are_blank():
+    text = ("the date on which the Designated Intermediaries shall start accepting Bids, being "
+            "[\u25cf]. Bid/Offer Opening Date [\u25cf]")
+    f = ef.run([(0, text)], "DRHP", "x")["fields"]
+    assert _value(f, "open_date") is None

@@ -2423,6 +2423,8 @@ def extract_risk_factors(page_texts, limit=480):
 # integer factors, and is emitted as null when either unit is unknown.
 
 _COVER_PAGES = 3
+# A prospectus whose selling-shareholder tables overflow the cover states the offer on page 4 or later.
+_OFFER_SENTENCE_PAGES = 6
 _CV_CCY = r"(?:rs\.?|inr|rupees?)?"
 
 FIXED_PRICE_RX = re.compile(r"fixed\s+price\s+(?:issue|offer|process)", re.I)
@@ -2437,7 +2439,8 @@ COVER_BAND_RX = re.compile(
     + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/?\s*-?\s*)?PER\s+EQUITY\s+SHARE", re.I)
 COVER_OFFER_SHARES_RX = re.compile(
     r"(?:INITIAL\s+PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)"
-    r"|THE\s+ISSUE|THE\s+OFFER)\s+OF\s+(?:UP\s*TO\s+)?([\d,]+)\s+EQUITY\s+SHARES", re.I)
+    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)\s*[\^&*#@~$]*\s+EQUITY\s+SHARES",
+    re.I)
 COVER_AGGREGATING_RX = re.compile(
     r"AGGREGAT(?:ING|E|ES)\s+(?:UP\s*TO|UPTO|TO)?\s*" + _CV_CCY +
     # W-147 round 2 / MINOR-1: covers print the unit half a dozen ways —
@@ -2564,11 +2567,11 @@ def check_cover_share_count(shares):
     return True, "%s" % shares
 
 
-def _cover_lines(page_texts):
+def _cover_lines(page_texts, max_pages=_COVER_PAGES):
     """(joined blob, per-line list, page index per line) for the cover pages,
     rupee glyphs stripped so the currency token in every pattern is optional."""
     lines, pages = [], []
-    for idx, text in page_texts[:_COVER_PAGES]:
+    for idx, text in page_texts[:max_pages]:
         for ln in re.sub(r"[`₹’]", " ", text or "").split("\n"):
             lines.append(_normalize_numbers(ln))
             pages.append(idx)
@@ -2805,6 +2808,8 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         return
 
     blob, _lines, pages = _cover_lines(page_texts)
+    if _offer_sentence(blob)[0] is None:
+        blob, _lines, pages = _cover_lines(page_texts, _OFFER_SENTENCE_PAGES)
     cover_page = pages[0] if pages else None
 
     emit.put("headline_source", "PROSPECTUS_COVER", cover_page, "headline_read_from_cover",

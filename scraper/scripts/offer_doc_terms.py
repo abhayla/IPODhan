@@ -23,8 +23,11 @@ they cannot turn a document's extraction status PARTIAL. No reader here emits ST
 or REFUSED: an offer document's silence on an advert field is not a statement that it is absent.
 """
 
+import datetime
 import re
 
+_MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+           "october", "november", "december"]
 PLACEHOLDER = re.compile(r"\[\s*[●•*]?\s*\]")
 
 DESIGNATED_RX = re.compile(
@@ -46,17 +49,77 @@ UPI_RX = re.compile(
 
 _PORTION = (r"(?:not\s+(?:more|less)\s+than|at\s+least)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+the\s+"
             r"(?:Net\s+)?(?:Offer|Issue)\s+"
-            r"shall\s+be\s+(?:available\s+for\s+allocation|allocated|allotted)\s+"
+            r"(?:shall\s+be|was|were)\s+(?:made\s+)?(?:available\s+for\s+allocation|allocated|allotted)\s+"
             r"(?:on\s+a\s+proportionate\s+basis\s+)?to\s+")
 # The SME layout (Chapter IX) names the retail category "Individual Bidders/Investors" (R K Fashion
 # DRHP); "Non-Institutional" cannot match it because the category word must follow "to ".
 ALLOCATION_RX = {
     "qib_pct": re.compile(_PORTION + r"(?:QIBs?|Qualified\s+Institutional\s+Buyers)\b", re.I),
-    "nii_pct": re.compile(_PORTION + r"(?:NIBs?|NIIs?|Non[-\s]?Institutional\s+(?:Bidders|Investors))\b",
+    "nii_pct": re.compile(_PORTION + r"(?:NIBs?|NIIs?|Non[-\s]{0,2}Institutional\s+(?:Bidders|Investors))\b",
                           re.I),
     "retail_pct": re.compile(_PORTION + r"(?:RIBs?|RIIs?|(?:Retail\s+)?Individual\s+(?:Bidders|Investors))\b",
                              re.I),
 }
+
+
+# E-DOC-pr1c: the bid window an RHP or final prospectus states. Three printed forms: the definition
+# ("the date on which the Designated Intermediaries started accepting Bids, being Tuesday, January 13,
+# 2026"), the timetable ("BID/OFFER OPENED ON ...", "Bid/Issue Opening Date Friday, ...") and the SME
+# definition ("Issue Opening Date December 15, 2026, i.e., ..."). A DRHP prints "[*]" and matches none.
+_DATE = (r"(?:(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day,?\s*)?"
+         r"((?:January|February|March|April|May|June|July|August|September|October|November|December)"
+         r"\s+\d{1,2},?\s*20\d\d)")
+_MARKS = r"[\s:#*^]*"
+
+
+def _bid_date_patterns(accepting, past, noun):
+    return (
+        re.compile(accepting + r",\s*being,?\s*" + _DATE, re.I),
+        re.compile(r"(?:BID\s?/\s?(?:OFFER|ISSUE)|ISSUE|OFFER)\s+" + past + r"\s+ON" + _MARKS + _DATE, re.I),
+        re.compile(r"(?:Bid\s?/\s?(?:Offer|Issue)|Issue)\s+" + noun + r"\s+Date\s*(?:\(\d\)\s*)?"
+                   + _MARKS + _DATE, re.I),
+    )
+
+
+BID_DATE_RX = {
+    "open_date": _bid_date_patterns(
+        r"(?:start|started|shall\s+start)\s+accepting\s+(?:the\s+)?Bids(?:\s+for\s+the\s+(?:Offer|Issue))?",
+        r"OPEN(?:ED|S)", r"Opening"),
+    "close_date": _bid_date_patterns(
+        r"(?:did|will|shall)\s+not\s+accept\s+any\s+Bids(?:\s+for\s+the\s+(?:Offer|Issue))?",
+        r"CLOSE(?:D|S)", r"Closing"),
+}
+# "one Working Day prior to the Bid/Offer Opening Date, Friday, ..." names the anchor day.
+_ANCHOR_DAY_RX = re.compile(r"prior\s+to\s+(?:the\s+)?$", re.I)
+
+
+def _iso_date(printed):
+    month, day, year = re.match(r"(\w+)\s+(\d{1,2}),?\s*(\d{4})", printed).groups()
+    try:
+        return datetime.date(int(year), _MONTHS.index(month.lower()) + 1, int(day)).isoformat()
+    except ValueError:
+        return None
+
+
+def read_bid_dates(text, offsets, emit):
+    """Open and close dates, written only when every printed form agrees and open <= close."""
+    found = {}
+    for name, patterns in BID_DATE_RX.items():
+        readings = []
+        for rx in patterns:
+            for m in rx.finditer(text):
+                if _ANCHOR_DAY_RX.search(text[max(0, m.start() - 20):m.start()]):
+                    continue
+                iso = _iso_date(m.group(1))
+                if iso:
+                    readings.append((iso, _page_at(offsets, m.start())))
+        found[name] = _consensus(readings)
+    open_date, close_date = found["open_date"][0], found["close_date"][0]
+    if open_date and close_date and open_date > close_date:
+        reason = "bid_dates_out_of_order: %s after %s" % (open_date, close_date)
+        found = {name: (None, page, reason) for name, (_v, page, _r) in found.items()}
+    for name, (value, page, reason) in found.items():
+        _emit(emit, name, value, page, reason, "bid_date_consensus")
 
 
 def _joined(page_texts):
@@ -185,6 +248,7 @@ def read_offer_terms(page_texts, emit, check_allocation):
     read_book_building_regulation(text, offsets, shadow)
     read_upi_cutoff(text, offsets, shadow)
     read_allocation(text, offsets, shadow, check_allocation)
+    read_bid_dates(text, offsets, shadow)
     for name, field in shadow.fields.items():
         if name not in emit.fields:
             emit.fields[name] = field
