@@ -33,13 +33,26 @@ describe('BSE trust units from the daily equity file', () => {
       fetch: async (url) => { asked.push(String(url).slice(-19, -11)); return String(url).includes('20261218') ? new Response(CSV) : HOLIDAY(); },
     });
     expect(asked).toEqual(['20261221', '20261220', '20261219', '20261218']);
-    expect(found.map((u) => u.scripCode)).toContain('544752');
+    expect(found.units.map((u) => u.scripCode)).toContain('544752');
+    expect(found.problem).toBeNull();
   });
   it('a unit that did not trade in the window is simply not found', async () => {
     let n = 0;
     const found = await fetchBseTrustUnits('2026-12-18', new Set(['INE000000000']), { days: 3, fetch: async () => (n++ === 0 ? new Response(CSV) : HOLIDAY()) });
     expect(n).toBe(3);
-    expect(found).toHaveLength(4);
+    expect(found.units).toHaveLength(4);
+    expect(found.problem).toBeNull();
+  });
+  it('says so when a read failed and a wanted unit is still missing, keeping what was read', async () => {
+    let n = 0;
+    const found = await fetchBseTrustUnits('2026-12-18', new Set(['INE000000000']), { days: 3, fetch: async () => { if (n++ === 0) return new Response(CSV); throw new Error('timed out'); } });
+    expect(found.units).toHaveLength(4);
+    expect(found.problem).toMatch(/2 daily file read\(s\) failed.*timed out/);
+  });
+  it('ends the walk after three failures in a row', async () => {
+    let n = 0;
+    await expect(fetchBseTrustUnits('2026-12-18', new Set(['INE19RO25039']), { fetch: async () => { n++; return new Response('', { status: 503 }); } })).rejects.toThrow(/HTTP 503/);
+    expect(n).toBe(3);
   });
   it('fails, with the cause, when no day of the window could be read', async () => {
     await expect(fetchBseTrustUnits('2026-12-18', new Set(['INE19RO25039']), { days: 2, fetch: async () => { throw new Error('socket closed'); } }))

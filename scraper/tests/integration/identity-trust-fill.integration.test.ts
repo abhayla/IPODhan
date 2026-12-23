@@ -29,7 +29,7 @@ const add = async (slug: string, name: string, type: string, open: string, close
     VALUES (${slug}, ${name}, 'LISTED', ${type}, ${open}, ${close}, ${close}, ${pageUrl(pageId)}) RETURNING id::text AS id`))[0].id;
 const keys = async (id: string) => rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${id}`))[0];
 const fill = () => runBseKeyFill(db, null, identityRulesFrom([]), indexBseScrips([]), pages, '2026-12-23',
-  async (_today, isins) => { wanted.push([...isins].sort()); return units; });
+  async (_today, isins) => { wanted.push([...isins].sort()); return { units, problem: null }; });
 
 beforeAll(async () => { db = (await getTestDb()) as unknown as IdentityDb; });
 beforeEach(async () => { await clean(); wanted.length = 0; });
@@ -66,6 +66,13 @@ describe('BSE key fill of trust units', () => {
     const out = await fill();
     expect(out.refused).toContain('trfl-bagmane');
     expect(await keys(bagmane)).toEqual({ isin: null, code: null });
+  });
+
+  it('reports a failed read of the daily file, so the cycle does not mark the day done', async () => {
+    await add('trfl-bagmane', 'Bagmane Prime Office REIT', 'REITS', '2026-05-05', '2026-05-07', '3090');
+    const out = await runBseKeyFill(db, null, identityRulesFrom([]), indexBseScrips([]), pages, '2026-12-23', async () => { throw new Error('socket closed'); });
+    expect(out.sourceError).toBe('socket closed');
+    expect(out.filled).toEqual([]);
   });
 
   it('reads no trust file when no trust row is waiting', async () => {

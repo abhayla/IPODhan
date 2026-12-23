@@ -61,7 +61,11 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
   ok = (await part('scrip-master', async () => { master = await deps.fetchScripMaster(); return { scrips: master.rows.length }; })) && ok;
   if (master) {
     const scrips = master;
-    ok = (await part('bse-key-fill', () => runBseKeyFill(deps.db, deps.redis, rules, scrips, pages, deps.today, deps.fetchTrustUnits))) && ok;
+    ok = (await part('bse-key-fill', async () => {
+      const result = await runBseKeyFill(deps.db, deps.redis, rules, scrips, pages, deps.today, deps.fetchTrustUnits);
+      if (result.sourceError) { errors.push(`identity bse-key-fill: ${result.sourceError}`); ok = false; }
+      return result;
+    })) && ok;
     ok = (await part('key-lookup-shadow', () => runKeyLookupShadow(deps.db, rules, deps.today, {
       master: scrips,
       readBseIssueName: deps.readBseIssueName,

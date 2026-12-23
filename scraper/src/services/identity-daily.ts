@@ -98,7 +98,11 @@ async function ownListIsins(db: IdentityDb, rules: IdentityRules, pages: readonl
   return out;
 }
 
-export interface KeyFillResult { candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[]; unproven: string[] }
+export interface KeyFillResult {
+  candidates: number; filled: Array<{ slug: string; fields: string[] }>; failed: string[]; refused: string[]; unproven: string[];
+  /** A source read that failed: the cycle reports it and does not mark the day done. */
+  sourceError?: string;
+}
 
 /** P2.5: BSE scrip code and ISIN of recent listed IPOs from BSE's scrip master. Fills blanks only; admin holds win. */
 export async function runBseKeyFill(
@@ -117,9 +121,11 @@ export async function runBseKeyFill(
   let trustMaster = master;
   if (wanted.size > 0) {
     try {
-      trustMaster = indexBseScrips([...master.rows, ...(await fetchTrustUnits(today, wanted))]);
+      const read = await fetchTrustUnits(today, wanted);
+      trustMaster = indexBseScrips([...master.rows, ...read.units]);
+      if (read.problem) out.sourceError = read.problem;
     } catch (error) {
-      out.failed.push(error instanceof Error ? error.message : String(error));
+      out.sourceError = error instanceof Error ? error.message : String(error);
     }
   }
   for (const row of rows) {

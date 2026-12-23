@@ -10,6 +10,14 @@ import type { BseScripRow } from './bse-scrip-master.js';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const TRUST_SERIES = 'IF';
 const DEFAULT_DAYS = 30;
+/** An outage ends the walk: it must not hold a wake for 30 timeouts. */
+const MAX_FAILURES_IN_A_ROW = 3;
+
+export interface BseTrustUnits {
+  units: BseScripRow[];
+  /** Why a wanted unit may be missing because a read failed; null when every read answered. */
+  problem: string | null;
+}
 
 export const bseBhavcopyUrl = (isoDay: string): string =>
   `https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_${isoDay.replace(/-/g, '')}_F_0000.CSV`;
@@ -34,30 +42,37 @@ export async function fetchBseTrustUnits(
   today: string,
   wantedIsins: ReadonlySet<string>,
   opts: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; days?: number } = {}
-): Promise<BseScripRow[]> {
+): Promise<BseTrustUnits> {
   const get = opts.fetch ?? fetch;
   const byIsin = new Map<string, BseScripRow>();
   const waiting = new Set([...wantedIsins].map((i) => i.toUpperCase()));
   let filesRead = 0;
+  let failures = 0;
+  let inARow = 0;
   let lastError = 'no daily file in the window';
+  const failed = (why: string) => { failures++; inARow++; lastError = why; };
   const day = new Date(`${today}T00:00:00Z`);
-  for (let i = 0; i < (opts.days ?? DEFAULT_DAYS) && waiting.size > 0; i++, day.setUTCDate(day.getUTCDate() - 1)) {
+  for (let i = 0; i < (opts.days ?? DEFAULT_DAYS) && waiting.size > 0 && inARow < MAX_FAILURES_IN_A_ROW; i++, day.setUTCDate(day.getUTCDate() - 1)) {
     const url = bseBhavcopyUrl(day.toISOString().slice(0, 10));
     try {
-      const res = await get(url, { headers: { 'User-Agent': UA, Referer: 'https://www.bseindia.com/' }, signal: AbortSignal.timeout(45_000) });
-      // A weekend or holiday has no file (HTTP 404).
-      if (!res.ok) { lastError = `HTTP ${res.status} from ${url}`; continue; }
+      const res = await get(url, { headers: { 'User-Agent': UA, Referer: 'https://www.bseindia.com/' }, signal: AbortSignal.timeout(20_000) });
+      // A weekend or holiday has no file (HTTP 404): an answer, not a failure.
+      if (res.status === 404) { inARow = 0; lastError = `HTTP 404 from ${url}`; continue; }
+      if (!res.ok) { failed(`HTTP ${res.status} from ${url}`); continue; }
       const units = parseBseTrustUnits(await res.text(), url);
-      if (units.length > 0) filesRead++;
+      if (units.length === 0) { failed(`no trust unit line in ${url}`); continue; }
+      filesRead++;
+      inARow = 0;
       for (const u of units) {
         if (!byIsin.has(u.isin)) byIsin.set(u.isin, u);
         waiting.delete(u.isin);
       }
     } catch (error) {
       const cause = (error as { cause?: { message?: string; code?: string } })?.cause;
-      lastError = `${error instanceof Error ? error.message : String(error)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`;
+      failed(`${error instanceof Error ? error.message : String(error)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
     }
   }
   if (filesRead === 0 && wantedIsins.size > 0) throw new Error(`BSE trust units: no daily equity file could be read; last: ${lastError}`);
-  return [...byIsin.values()];
+  const problem = failures > 0 && waiting.size > 0 ? `BSE trust units: ${failures} daily file read(s) failed; last: ${lastError}` : null;
+  return { units: [...byIsin.values()], problem };
 }
