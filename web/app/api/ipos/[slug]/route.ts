@@ -10,6 +10,8 @@
 
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { figureEvidenceOf } from '@/lib/services/final-figures-read';
+import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
@@ -173,15 +175,16 @@ export async function GET(
     // Extract IPO data without relations for the ipo field
     const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
-    const statements = await statementsOf(ipoWithRelations.id);
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
+    const evidence = await figureEvidenceOf(ipoWithRelations);
+    const statements = gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id, evidence.adminHeld), evidence);
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,
         registrarRelation,
       },
       financialData: withReadTimeValuation(
-        hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+        hideUnprovenPeriodFigures(sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
           priceCap: ipoWithRelations.priceRangeMax,
           statements,
         }), statements),

@@ -71,6 +71,9 @@
  * - E-DOC-pr4a3 (PR 2150): period figures also read from word positions (kpi_table_layout.py).
  * - E-DOC-pr3b answers: the objects table is read from its ruled rows.
  *
+ * E-doc-draft-value-stays bumped it to '@2026-12-24i': a final document now clears the draft values of what
+ * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
+ *
  * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
  * a price-band advert's percent line or split figure is no longer read as money
  * (E-listed-figures-far-too-small).
@@ -148,6 +151,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Group merge 4: PR 2141, PR 2145, PR 2150 and the PR 3b answers (prospectus family only).
   'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
+  // series and judges the balance sheet columns against the draft.
+  'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
   'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };

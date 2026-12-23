@@ -18,12 +18,18 @@ interface ReturnRow {
   ronw?: string | null;
 }
 
-export function withProvenReturns<T extends ReturnRow>(rows: readonly T[], proofs: readonly ReturnProof[]): T[] {
+/** `adminHeld` as `final-figures` names it: what an admin holds is theirs and needs no document. */
+export function withProvenReturns<T extends ReturnRow>(
+  rows: readonly T[],
+  proofs: readonly ReturnProof[],
+  adminHeld: ReadonlySet<string> = new Set()
+): T[] {
   return rows.map((row) => {
     const rowKey = `${row.fiscalYear}:${row.basis}`;
     const kept = (field: 'roe' | 'ronw'): string | null => {
       const stored = row[field];
       if (stored === null || stored === undefined) return null;
+      if (adminHeld.has('financial_statements.*') || adminHeld.has(`financial_statements.${field}`)) return stored;
       const proven = proofs.some(
         (p) => p.rowKey === rowKey && p.fieldName === field && p.value !== null && Number(p.value) === Number(stored)
       );

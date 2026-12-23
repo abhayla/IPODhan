@@ -23,6 +23,10 @@ describe('a stored return with no proof from the current reader (E-roe-tile-blan
     expect(statedReturns(rows)).toBeNull();
   });
 
+  it('keeps what an admin holds', () => {
+    expect(statedReturns(withProvenReturns(stored, [], new Set(['financial_statements.roe'])))).toMatchObject({ roe: 4.45, ronw: null });
+  });
+
   it('shows once the current reader prints the stored figure', () => {
     expect(statedReturns(withProvenReturns([row({ roe: '5.35' })], [proof('roe', '5.350')]))).toMatchObject({ roe: 5.35, ronw: null });
   });

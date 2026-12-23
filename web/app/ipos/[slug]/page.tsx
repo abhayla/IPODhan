@@ -99,6 +99,8 @@ import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulat
 import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
+import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
 import { documentFinancialTablesOn, hasStatementFigure, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
@@ -421,8 +423,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // Empty on any failure: an unproven ROE or RoNW stays blank.
     safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
   ]);
-  const financialStatementRows = withProvenReturns(storedStatementRows, returnProofs);
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
+
+  // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
+  const evidence = await figureEvidenceOf(ipo);
+  // An ROE or RoNW also needs a read by the current reader behind it (E-roe-tile-blank).
+  const financialStatementRows = gateStatements(
+    ipo,
+    withProvenReturns(storedStatementRows, returnProofs, evidence.adminHeld),
+    evidence
+  );
 
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
@@ -437,7 +447,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const checkedFinancialData = withReadTimeValuation(
     hideUnprovenPeriodFigures(
       withDocumentRatios(
-        sanitizeFinancialRatios(storedFinancialData, {
+        sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
           priceCap: ipo.priceRangeMax,
           statements: financialStatementRows,
         }),
