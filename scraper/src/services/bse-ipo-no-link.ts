@@ -1,7 +1,7 @@
 /**
  * E-bse-ipo-no-gap, live path (OD-187): give a stored IPO row that holds no BSE_IPO_NO source key its key (and so
  * `ipos.bse_ipo_no`), read from BSE's own detail records. The closed-row reconcile calls this once a day with a
- * narrow window; `scripts/link-bse-ipo-no.ts` calls the same pass over older rows in chunks (the repair).
+ * narrow window; `scripts/link-bse-ipo-no.ts` calls the same pass over all older rows in one run (the repair).
  *
  * Why the existing paths leave a gap: the key is created only while the BSE scraper reads an issue or while document
  * discovery resolves it through the mainboard board (LIVE and FORTHCOMING issues only). A row that closed or listed
@@ -24,8 +24,11 @@ import { BSE_KEY_TOOL, numbersToRead, planBseKeyLinks, type BseDetail, type KeyD
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
 
-/** Reads per run. The reconcile retries up to 8 times a day when its other steps fail, so the daily worst case is 8 x this. */
-export const LIVE_READ_CAP = 120;
+/**
+ * Reads per run. Must cover the whole live window (about 130 unread numbers in 60 days), else the pass links nothing.
+ * The reconcile retries up to 8 times a day when its other steps fail, so the daily worst case is 8 x the window.
+ */
+export const LIVE_READ_CAP = 400;
 /** The live pass judges rows not yet closed or closed within this many days; older rows are the repair tool's. */
 export const LIVE_CLOSED_WITHIN_DAYS = 45;
 /** The number window is anchored on rows opened within this many days. */
@@ -90,7 +93,12 @@ export async function loadKeyRows(db: Db): Promise<KeyRow[]> {
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'BSE' AND k.key_type = 'BSE_IPO_NO') AS "hasBseKey",
              EXISTS (SELECT 1 FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'BSE' AND k.key_type = 'BSE_IPO_NO'
-                      AND k.state IN ('DISPUTED', 'RELEASED')) AS "needsPerson"
+                      AND k.state IN ('DISPUTED', 'RELEASED')) AS "needsPerson",
+             i.bse_ipo_no AS "bseIpoNo",
+             (SELECT k.key_value FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'BSE' AND k.key_type = 'BSE_IPO_NO'
+                      AND k.state = 'ACTIVE' LIMIT 1) AS "activeKeyNo",
+             (SELECT string_agg(k.key_value || ' ' || k.state::text, ', ') FROM ipo_source_keys k
+                      WHERE k.ipo_id = i.id AND k.source = 'BSE' AND k.key_type = 'BSE_IPO_NO') AS "keys"
         FROM ipos i
        ORDER BY i.open_date DESC NULLS LAST, i.slug`)
   );
@@ -107,6 +115,9 @@ export async function loadKeyRows(db: Db): Promise<KeyRow[]> {
     held: scraperWriteBlockedRaw(r as never).blocked,
     hasBseKey: Boolean(r.hasBseKey),
     bseKeyNeedsPerson: Boolean(r.needsPerson),
+    bseIpoNo: r.bseIpoNo != null && Number(r.bseIpoNo) > 0 ? Number(r.bseIpoNo) : null,
+    activeKeyNo: Number(r.activeKeyNo) > 0 ? Number(r.activeKeyNo) : null,
+    keySummary: r.keys ? String(r.keys) : null,
   }));
 }
 
@@ -199,6 +210,25 @@ export async function applyBseKey(db: Db, decision: KeyDecision, boundBy: string
   });
 }
 
+/** A row whose ACTIVE key never reached `ipos.bse_ipo_no` (a key bound by the scraper): copy it, from the key (OD-85). */
+export async function fillBseColumn(db: Db, row: KeyRow): Promise<BseKeyChange[] | null> {
+  const keyNo = row.activeKeyNo;
+  if (keyNo == null) return null;
+  return db.transaction(async (tx) => {
+    const read = async () =>
+      rowsOf<{ no: number | null; live: boolean }>(
+        await tx.execute(sql`SELECT bse_ipo_no AS no, (offering_type = 'IPO' AND hidden_at IS NULL) AS live FROM ipos WHERE id = ${row.id} FOR UPDATE`)
+      )[0];
+    const before = await read();
+    if (!before || !before.live || before.no != null) return null;
+    await recordBseDiscoveryMetadata(new IPORepository(tx, NO_CACHE), row.id, { bseIpoNo: keyNo });
+    const after = await read();
+    // Null when the key moved under us, or the write door refused: nothing to report as written.
+    if (after?.no == null) return null;
+    return [{ table: 'ipos', rowKey: row.id, field: 'bse_ipo_no', before: null, after: String(after.no) }];
+  });
+}
+
 export interface BseKeyPassDeps {
   db: Db;
   /** IST calendar day yyyy-mm-dd. */
@@ -208,7 +238,7 @@ export interface BseKeyPassDeps {
   boundBy?: string;
   /** Live: closedWithinDays = 45 and the number window; repair: closedWithinDays null and `numbers` given. */
   mode: 'live' | 'repair';
-  /** Repair only: the IPO_NOs to read (the caller's chunk). */
+  /** Repair only: the IPO_NOs to read, the WHOLE range (`repairNumberRange`). */
   numbers?: readonly number[];
   readCap?: number;
   /** BSE detail by number; null = nothing there. Injected so tests make no network call. */
@@ -217,6 +247,7 @@ export interface BseKeyPassDeps {
   /** Restricts DECISIONS to these rows. */
   onlySlugs?: ReadonlySet<string>;
   onDecision?: (d: KeyDecision) => void;
+  onSkip?: (row: KeyRow, reason: string) => void;
 }
 
 export interface BseKeyPassResult {
@@ -229,6 +260,8 @@ export interface BseKeyPassResult {
   counts: Record<string, number>;
   linked: number;
   linkedSlugs: string[];
+  /** Rows given the number of the key they already held. */
+  filledSlugs: string[];
   failed: number;
   failedSlugs: string[];
   /** The OD-85 bind re-check, a key held by another row, or a held key refused the write: nothing written, listed for review. */
@@ -237,8 +270,8 @@ export interface BseKeyPassResult {
   changes: BseKeyChange[];
   /** The numbers the pass chose to read (live: from the window; repair: as given). */
   numbersPlanned: number;
-  /** The lowest IPO_NO actually asked for (the repair tool prints the next chunk from below it); null when none. */
-  lowestAsked: number | null;
+  /** Why the range was not fully read (then nothing is linked); null when it was. */
+  incomplete: string | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -248,7 +281,8 @@ export async function runBseKeyPass(deps: BseKeyPassDeps): Promise<BseKeyPassRes
   const cap = deps.readCap ?? LIVE_READ_CAP;
   const rows = await loadKeyRows(deps.db);
   const bound = await loadBoundNumbers(deps.db, addDays(deps.today, -ANCHOR_OPEN_WITHIN_DAYS));
-  const numbers = deps.mode === 'live' ? numbersToRead(bound.recent, bound.all, cap) : [...(deps.numbers ?? [])].filter((n) => !bound.all.has(n)).slice(0, cap);
+  const wanted = deps.mode === 'live' ? numbersToRead(bound.recent, bound.all, Number.MAX_SAFE_INTEGER) : [...(deps.numbers ?? [])].filter((n) => !bound.all.has(n));
+  const numbers = wanted.slice(0, cap);
   const out: BseKeyPassResult = {
     read: 0,
     readFailed: 0,
@@ -258,17 +292,17 @@ export async function runBseKeyPass(deps: BseKeyPassDeps): Promise<BseKeyPassRes
     counts: {},
     linked: 0,
     linkedSlugs: [],
+    filledSlugs: [],
     failed: 0,
     failedSlugs: [],
     refusedSlugs: [],
     changedSinceRead: 0,
     changes: [],
     numbersPlanned: numbers.length,
-    lowestAsked: null,
+    incomplete: null,
   };
   const details: BseDetail[] = [];
   for (const n of numbers) {
-    out.lowestAsked = out.lowestAsked === null ? n : Math.min(out.lowestAsked, n);
     let raw: BSEDetailRow | null = null;
     try {
       raw = await deps.fetchDetail(n);
@@ -290,25 +324,36 @@ export async function runBseKeyPass(deps: BseKeyPassDeps): Promise<BseKeyPassRes
     await sleep(deps.paceMs ?? PACE_MS);
   }
 
+  const unread = wanted.length - out.read;
+  if (unread > 0) out.incomplete = `${unread} of ${wanted.length} numbers in the range were not read (cap ${cap}, failed reads ${out.readFailed})`;
+  const wantedRow = (slug: string) => !deps.onlySlugs || deps.onlySlugs.size === 0 || deps.onlySlugs.has(slug);
   const decisions = planBseKeyLinks(rows, details, bound.all, {
     today: deps.today,
     closedWithinDays: deps.mode === 'live' ? LIVE_CLOSED_WITHIN_DAYS : null,
-  }).filter((d) => !deps.onlySlugs || deps.onlySlugs.size === 0 || deps.onlySlugs.has(d.row.slug));
+    incomplete: out.incomplete,
+    onSkip: (row, reason) => {
+      if (wantedRow(row.slug)) deps.onSkip?.(row, reason);
+    },
+  }).filter((d) => wantedRow(d.row.slug));
   out.decisions = decisions;
   for (const d of decisions) {
     out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
     deps.onDecision?.(d);
-    if (d.verdict !== 'LINK' || !d.detail) continue;
+    const fill = d.verdict === 'COLUMN_FILL';
+    if (!fill && (d.verdict !== 'LINK' || !d.detail)) continue;
     if (!deps.apply) continue;
     try {
-      const done = await applyBseKey(deps.db, d, deps.boundBy ?? BSE_KEY_TOOL);
+      const done = fill ? await fillBseColumn(deps.db, d.row) : await applyBseKey(deps.db, d, deps.boundBy ?? BSE_KEY_TOOL);
       if (!done) {
         out.changedSinceRead++;
         continue;
       }
       out.changes.push(...done);
-      out.linked++;
-      out.linkedSlugs.push(d.row.slug);
+      if (fill) out.filledSlugs.push(d.row.slug);
+      else {
+        out.linked++;
+        out.linkedSlugs.push(d.row.slug);
+      }
     } catch (e) {
       if ((e as { recheck?: boolean }).recheck || e instanceof SourceKeyDuplicateError || e instanceof SourceKeyHeldError) {
         out.refusedSlugs.push(d.row.slug);
