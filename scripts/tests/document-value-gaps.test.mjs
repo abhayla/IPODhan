@@ -38,3 +38,13 @@ test('a figure a read RHP or prospectus left blank is listed as missed (PR 2102 
   ]);
   assert.match(formatGaps(gaps), /ipos=2 refused=0 missed=3 unread=0/);
 });
+
+test('a blank EBITDA after the final document is listed (a figure held as misread is found here)', () => {
+  const gaps = classifyGaps([], [], [{ slug: 'e-ltd', status: 'OPEN', fiscal_year: 2025, basis: 'RESTATED', revenue: '1', ebitda: null, pat: '1', eps_basic: '1' }]);
+  assert.deepEqual(gaps.map((g) => g.field), ['financial_statements FY2025/RESTATED ebitda']);
+});
+
+test('a peer, risk or promoter table left empty by the final document is listed', () => {
+  const gaps = classifyGaps([], [], [], [{ slug: 'f-ltd', status: 'UPCOMING', peers: '0', risks: '12', promoters: '0' }]);
+  assert.deepEqual(gaps.map((g) => [g.field, g.kind]), [['peer_companies', 'missed'], ['promoters', 'missed']]);
+});

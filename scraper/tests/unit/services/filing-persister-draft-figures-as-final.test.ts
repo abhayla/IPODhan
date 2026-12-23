@@ -1,0 +1,247 @@
+/**
+ * Shriram Food Industry and Eco Fuel Systems (prod, 2026-12-23): the RHP was on file and read, it gave
+ * no financial statements, and the page kept printing the draft's figures as final. A figure the final
+ * document misread by 10x or 100x was written over the draft's with nothing listed (review of PR 2102),
+ * and a year the final document printed, with its figures refused, could be removed (review of PR 2111).
+ *
+ * Class: every `financial_statements` and `financial_data` figure of an IPO with a final document.
+ * Spec basis: data-sourcing-pull-model.md §1 document type order (OD-30); an uncertain value is blank.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+vi.mock('../../../src/utils/logger.js', () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+import { persistFilingExtraction } from '../../../src/services/filing-persister.js';
+import type { FilingPersisterDeps } from '../../../src/services/filing-persister.js';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
+
+const IPO_ID = '11111111-2222-3333-4444-555555555555';
+const f = (value: unknown, passed = true) => ({ value: passed ? value : null, check: { passed } });
+const extraction = (fields: Record<string, unknown>, unit: string | null = 'LAKH') =>
+  ({ unit, fiscal_years: [2025, 2024, 2023], fields }) as never;
+
+/** What extract_rhp emits when it cannot read the statements: every series present and empty. */
+const NOTHING_READ = extraction({
+  revenue_by_fy: f(null, false),
+  total_income_by_fy: f(null, false),
+  ebitda_by_fy: f(null, false),
+  pat_by_fy: f(null, false),
+  net_worth_by_fy: f(null, false),
+  eps_basic_by_fy: f(null, false),
+});
+const series = (a: number, b: number, c: number) => f({ '2023': a, '2024': b, '2025': c });
+const read = (scale: number) =>
+  extraction({ revenue_by_fy: series(125966.1 * scale, 66604.88 * scale, 135944.79 * scale), pat_by_fy: series(3391.31, 1447.87, 4276.11) });
+
+type Row = Record<string, unknown> & { fiscalYear: number };
+const row = (fiscalYear: number, revenue: string | null, pat: string | null, extra: Record<string, unknown> = {}): Row => ({
+  id: `row-${fiscalYear}`,
+  ipoId: IPO_ID,
+  fiscalYear,
+  basis: 'RESTATED',
+  unit: 'LAKH',
+  revenue,
+  totalIncome: null,
+  ebitda: null,
+  pat,
+  netWorth: null,
+  epsBasic: null,
+  epsDiluted: null,
+  opCashFlow: null,
+  dscr: null,
+  rentExpense: null,
+  ...extra,
+});
+const DRAFT_ROWS = [row(2023, '125966.10', '3391.31'), row(2024, '66604.88', '1447.87'), row(2025, '135944.79', '4276.11')];
+const FD_DRAFT = { revenueFy2023: '1259.66', revenueFy2024: '666.05', profitFy2023: '33.91', profitFy2024: '14.48' };
+
+type Receipt = { rowKey: string; fieldName: string; value: string; document: { documentId: string; docType: string; filingDate: null } };
+const receipt = (docType: string, rowKey: string, fieldName: string, value: string, documentId = `${docType}-1`): Receipt => ({
+  rowKey,
+  fieldName,
+  value,
+  document: { documentId, docType, filingDate: null },
+});
+const statementReceipts = (docType: string, rows: Row[]) =>
+  rows.flatMap((r) =>
+    Object.entries(r)
+      .filter(([k, v]) => !['id', 'ipoId', 'fiscalYear', 'basis'].includes(k) && v !== null)
+      .map(([k, v]) => receipt(docType, `${r.fiscalYear}:RESTATED`, k, String(v)))
+  );
+const fdReceipts = (docType: string) => Object.entries(FD_DRAFT).map(([k, v]) => receipt(docType, '', k, v));
+
+function makeDeps(opts: { rows?: Row[]; statements?: Receipt[]; financial?: Receipt[]; finalRead?: boolean; protectedColumn?: string } = {}) {
+  const table = new Map<number, Row>((opts.rows ?? DRAFT_ROWS).map((r) => [r.fiscalYear, { ...r }]));
+  const fd: Record<string, unknown> = {};
+  const deps = {
+    ipoRepository: { findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'Fixture Ltd', status: 'UPCOMING', registrar: null })) },
+    financialStatements: {
+      upsert: vi.fn(async (r: Row) => {
+        table.set(r.fiscalYear, { ...r });
+        return r;
+      }),
+      listByIpo: vi.fn(async () => [...table.values()].map((r) => ({ ...r }))),
+      deleteYears: vi.fn(async (_i: string, _b: string, years: number[]) => years.forEach((y) => table.delete(y))),
+    },
+    ipoValuation: { upsert: vi.fn() },
+    promoters: { replacePromoters: vi.fn(), replaceAcquisitionRanges: vi.fn() },
+    riskFactors: { replaceForIpo: vi.fn() },
+    intermediaries: { replaceForIpo: vi.fn() },
+    brlmTrackRecord: { upsert: vi.fn() },
+    peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: vi.fn() },
+    financialData: { upsert: vi.fn(async (r: Record<string, unknown>) => void Object.assign(fd, r)) },
+    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn() },
+    ipoDetailsWriter: { upsert: vi.fn() },
+    ocrPrecedence: {
+      textReceipts: vi.fn(async () => []),
+      documentRef: vi.fn(async () => null),
+      storedDetails: vi.fn(async () => null),
+      finalDocumentRead: vi.fn(async () => opts.finalRead ?? false),
+      tableReceipts: vi.fn(async (_i: string, name: string) =>
+        name === 'financial_statements'
+          ? (opts.statements ?? statementReceipts('DRHP', DRAFT_ROWS))
+          : name === 'financial_data'
+            ? (opts.financial ?? fdReceipts('DRHP'))
+            : []
+      ),
+    },
+    ...(opts.protectedColumn
+      ? {
+          protectionFilter: vi.fn(async (_i: string, _t: string, data: Record<string, unknown>) => ({
+            filtered: Object.fromEntries(Object.entries(data).filter(([k]) => k !== opts.protectedColumn)),
+          })),
+        }
+      : {}),
+  } as unknown as FilingPersisterDeps;
+  const column = (name: string) => Object.fromEntries([...table.values()].map((r) => [r.fiscalYear, r[name]]));
+  return { deps, table, fd, column };
+}
+
+const persist = (deps: FilingPersisterDeps, x: never, docType: 'DRHP' | 'RHP' | 'PROSPECTUS', documentId = `${docType}-9`) =>
+  persistFilingExtraction(IPO_ID, x, { docType, documentId, apply: true }, deps);
+
+const flags = FEATURE_FLAGS as Record<string, unknown>;
+const original = { ...flags };
+beforeEach(() => {
+  flags.ENABLE_CHILD_TABLE_CONSOLIDATION = false;
+});
+afterEach(() => {
+  Object.assign(flags, original);
+});
+
+describe('a final document that cannot read the financial statements', () => {
+  it.each(['RHP', 'PROSPECTUS'] as const)('%s: the draft figures are no longer shown', async (docType) => {
+    const s = makeDeps();
+    await persist(s.deps, NOTHING_READ, docType);
+    const blank = { 2023: null, 2024: null, 2025: null };
+    expect(s.column('revenue')).toEqual(blank);
+    expect(s.column('pat')).toEqual(blank);
+    expect(s.fd).toMatchObject({ revenueFy2023: null, revenueFy2024: null, profitFy2023: null, profitFy2024: null });
+  });
+
+  it('a read with no unit is no read either', async () => {
+    const s = makeDeps();
+    await persist(s.deps, extraction({ revenue_by_fy: series(1, 2, 3) }, null), 'RHP');
+    expect(Object.values(s.column('revenue')).filter((v) => v !== null)).toEqual([]);
+  });
+
+  it('keeps what a price band advert also printed', async () => {
+    const advert = receipt('PRICE_BAND_AD', '2025:RESTATED', 'revenue', '135944.79');
+    const s = makeDeps({ statements: [...statementReceipts('DRHP', DRAFT_ROWS), advert] });
+    await persist(s.deps, NOTHING_READ, 'RHP');
+    expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: '135944.79' });
+    expect(s.column('pat')).toEqual({ 2023: null, 2024: null, 2025: null });
+  });
+
+  it('keeps a figure with no record of which document printed it', async () => {
+    const s = makeDeps({ statements: [], financial: [] });
+    await persist(s.deps, NOTHING_READ, 'RHP');
+    expect([...s.table.keys()]).toEqual([2023, 2024, 2025]);
+    expect(s.fd).toEqual({});
+  });
+
+  it('keeps an admin-held figure', async () => {
+    const s = makeDeps({ protectedColumn: 'pat' });
+    await persist(s.deps, NOTHING_READ, 'RHP');
+    expect(s.column('pat')).toEqual({ 2023: '3391.31', 2024: '1447.87', 2025: '4276.11' });
+    expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: null });
+  });
+
+  it('a draft read again afterwards writes nothing back', async () => {
+    const s = makeDeps({ rows: [], statements: [], financial: [], finalRead: true });
+    await persist(s.deps, read(1), 'DRHP');
+    expect([...s.table.keys()]).toEqual([]);
+    expect(s.fd).toEqual({});
+  });
+
+  it('a draft that cannot read them removes nothing', async () => {
+    const s = makeDeps();
+    await persist(s.deps, NOTHING_READ, 'DRHP');
+    expect([...s.table.keys()]).toEqual([2023, 2024, 2025]);
+  });
+});
+
+describe('a final document that reads only some of the figures', () => {
+  it('blanks the draft figures it did not print', async () => {
+    const rows = DRAFT_ROWS.map((r) => ({ ...r, ebitda: '7355.00' }));
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    await persist(s.deps, read(1), 'RHP');
+    expect(s.column('ebitda')).toEqual({ 2023: null, 2024: null, 2025: null });
+    expect(s.column('revenue')).toEqual({ 2023: '125966.1', 2024: '66604.88', 2025: '135944.79' });
+  });
+
+  it('keeps a year it printed, blank, when every figure of that year was refused', async () => {
+    const older = row(2022, '100000.00', '2000.00');
+    const rows = [older, ...DRAFT_ROWS];
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    const x = extraction({
+      revenue_by_fy: f({ '2022': -5, '2023': 125966.1, '2024': 66604.88, '2025': 135944.79 }),
+    });
+    await persist(s.deps, x, 'RHP');
+    expect(s.table.get(2022)).toMatchObject({ revenue: null, pat: null });
+  });
+
+  it('removes an older year only the draft printed', async () => {
+    const older = row(2022, '100000.00', '2000.00');
+    const rows = [older, ...DRAFT_ROWS];
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    await persist(s.deps, read(1), 'RHP');
+    expect(s.table.has(2022)).toBe(false);
+  });
+});
+
+describe('a final document figure about 10x or 100x from the draft', () => {
+  for (const scale of [10, 100, 0.1, 0.01]) {
+    it(`${scale}x: held blank, not written over the draft, and not refilled by the draft`, async () => {
+      const s = makeDeps();
+      const summary = await persist(s.deps, read(scale), 'RHP');
+      expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: null });
+      expect(s.column('pat')).toEqual({ 2023: '3391.31', 2024: '1447.87', 2025: '4276.11' });
+      expect(s.fd.revenueFy2023).toBeNull();
+      expect(s.fd.revenueFy2024).toBeNull();
+      expect(summary.skipped_failed_check.join()).toContain('financial_statements FY2024/RESTATED revenue');
+    });
+  }
+
+  it('a restatement of a few per cent is written (control)', async () => {
+    const s = makeDeps();
+    await persist(s.deps, read(1.02), 'RHP');
+    const written = s.column('revenue') as Record<string, string>;
+    expect(Number(written['2024'])).toBeCloseTo(67936.9776, 4);
+    expect(Number(written['2025'])).toBeCloseTo(138663.6858, 4);
+  });
+
+  it('a new year the draft never printed is held too, when that column is misread', async () => {
+    const s = makeDeps();
+    const x = extraction({ revenue_by_fy: f({ '2024': 666048.8, '2025': 1359447.9, '2026': 1500000 }) });
+    await persist(s.deps, x, 'RHP');
+    expect(s.table.get(2026)?.revenue ?? null).toBeNull();
+  });
+
+  it('a second read of the same document holds it again with no draft record left', async () => {
+    const own = [receipt('RHP', '2024:RESTATED', 'revenue', '666048.8', 'RHP-9')];
+    const s = makeDeps({ rows: [row(2024, null, '1447.87')], statements: own, financial: [] });
+    await persist(s.deps, extraction({ revenue_by_fy: f({ '2024': 666048.8 }) }), 'RHP');
+    expect(s.column('revenue')).toEqual({ 2024: null });
+  });
+});

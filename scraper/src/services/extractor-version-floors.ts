@@ -42,8 +42,11 @@
  *
  * E-rhp-tables-not-replaced bumped it to '@2026-12-24': a peer table split over two pages is read,
  * and a final document now replaces or empties the draft's tables.
+ *
+ * E-rhp-unread-shows-draft bumped it to '@2026-12-24c': a final document now blanks the financial figures
+ * only the draft printed, so stored final documents must be read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24b';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -101,6 +104,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-DOC-pr1b: lead manager, registrar, city, promoter, advert face value and About refusals changed.
   // "b" sorts above the peer-table bump it merged with, so documents read at that one are read again.
   'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // E-rhp-unread-shows-draft: draft-only financial figures are blanked when the final document is persisted.
+  'extract_filing.py@2026-12-24c': ['RHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
