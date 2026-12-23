@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/sep-2026/1789624386740.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "bdbc0a809f34e1480a98b808ee16f909aaea0f46159988ced98570cc95226873",
+  "company": "lcc",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [40, 71]."
+}

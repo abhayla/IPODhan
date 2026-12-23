@@ -102,6 +102,102 @@
       "value": "2026-08-27",
       "page": 2,
       "quote": "CLOSEED ON August 27, 2026"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1377.08,
+        "2025": 1613.82,
+        "2026": 1894.04
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "1,377.08",
+        "2025": "1,613.82",
+        "2026": "1,894.04"
+      },
+      "page": 68,
+      "quote": "Revenue from Operations 30 1,894.04 1,613.82 1,377.08"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1411.73,
+        "2025": 1667.07,
+        "2026": 1934.35
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "1,411.73",
+        "2025": "1,667.07",
+        "2026": "1,934.35"
+      },
+      "page": 68,
+      "quote": "Total Income (A) 1,934.35 1,667.07 1,411.73"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 225.51,
+        "2025": 357.88,
+        "2026": 416.86
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "225.51",
+        "2025": "357.88",
+        "2026": "416.86"
+      },
+      "page": 282,
+      "quote": "EBITDA (P = K+L+M+N-O) (₹ in million) (vi) 416.86 357.88 225.51"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 115.96,
+        "2025": 196.19,
+        "2026": 225.92
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "115.96",
+        "2025": "196.19",
+        "2026": "225.92"
+      },
+      "page": 68,
+      "quote": "E Profit for the year (C-D) 225.92 196.19 115.96"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 822.16,
+        "2025": 1012.51,
+        "2026": 1220.17
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "822.16",
+        "2025": "1,012.51",
+        "2026": "1,220.17"
+      },
+      "page": 329,
+      "quote": "Net Worth 1,220.17 1,012.51 822.16"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1.39,
+        "2025": 2.35,
+        "2026": 2.7
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "1.39",
+        "2025": "2.35",
+        "2026": "2.70"
+      },
+      "page": 68,
+      "quote": "Basic earnings per equity share (in Rs.) 2.70 2.35 1.39"
     }
   },
   "leftOut": [

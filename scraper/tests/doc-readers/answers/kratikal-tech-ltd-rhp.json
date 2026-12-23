@@ -13,7 +13,7 @@
       "status": "STATED",
       "value": 10,
       "page": 1,
-      "quote": "The face value of the Equity Shares is \u20b9 10/- each."
+      "quote": "The face value of the Equity Shares is ₹ 10/- each."
     },
     "issue_structure": {
       "status": "STATED",
@@ -39,25 +39,25 @@
       "status": "STATED",
       "value": "BSE",
       "page": 1,
-      "quote": "For this Issue, the Designated Stock Exchange will be the BSE Limited (\u201cBSE\u201d)."
+      "quote": "For this Issue, the Designated Stock Exchange will be the BSE Limited (“BSE”)."
     },
     "fresh_issue_amount": {
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "(THE \u201cISSUE PRICE\u201d) AGGREGATING TO \u20b9 [\u25cf] LAKHS"
+      "quote": "(THE “ISSUE PRICE”) AGGREGATING TO ₹ [●] LAKHS"
     },
     "price_band_floor": {
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
+      "quote": "FOR CASH AT A PRICE OF ₹ [●] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
     },
     "price_band_cap": {
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "FOR CASH AT A PRICE OF \u20b9 [\u25cf] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
+      "quote": "FOR CASH AT A PRICE OF ₹ [●] PER EQUITY SHARE INCLUDING A SHARE PREMIUM"
     },
     "open_date": {
       "status": "STATED",
@@ -76,6 +76,102 @@
       "value": "17:00",
       "page": 1,
       "quote": "The UPI mandate end time and date shall be at 5.00 p.m. on the Bid/ Issue Closing Date."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 130.158,
+        "2025": 208.509,
+        "2026": 367.159
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,301.58",
+        "2025": "2,085.09",
+        "2026": "3671.59"
+      },
+      "page": 56,
+      "quote": "Revenue from operations 3671.59 2,085.09 1,301.58"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 132.849,
+        "2025": 211.455,
+        "2026": 368.565
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,328.49",
+        "2025": "2,114.55",
+        "2026": "3,685.65"
+      },
+      "page": 56,
+      "quote": "Total Income 3,685.65 2,114.55 1,328.49"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 38.704,
+        "2025": 55.125,
+        "2026": 90.808
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "387.04",
+        "2025": "551.25",
+        "2026": "908.08"
+      },
+      "page": 130,
+      "quote": "EBITDA (₹ in lakhs) 908.08 551.25 387.04"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 32.032,
+        "2025": 38.144,
+        "2026": 61.425
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "320.32",
+        "2025": "381.44",
+        "2026": "614.25"
+      },
+      "page": 56,
+      "quote": "Profit/(loss) for the period 614.25 381.44 320.32"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 65.604,
+        "2025": 111.261,
+        "2026": 240.198
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "656.04",
+        "2025": "1,112.61",
+        "2026": "2,401.98"
+      },
+      "page": 283,
+      "quote": "Net Worth as Restated (C) 2,401.98 1,112.61 656.04"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 5.18,
+        "2025": 6.17,
+        "2026": 7.86
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "5.18",
+        "2025": "6.17",
+        "2026": "7.86"
+      },
+      "page": 56,
+      "quote": "a) Basic EPS 7.86 6.17 5.18"
     }
   },
   "leftOut": [

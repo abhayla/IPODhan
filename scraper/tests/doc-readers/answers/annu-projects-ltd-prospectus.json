@@ -86,6 +86,102 @@
       "value": "17:00",
       "page": 1,
       "quote": "UPI mandate end time and date was at 5:00 pm on the Bid/Issue Closing Date."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1539.82,
+        "2025": 1800.66,
+        "2026": 2412.48
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "1,539.82",
+        "2025": "1,800.66",
+        "2026": "2,412.48"
+      },
+      "page": 69,
+      "quote": "Revenue from operations 2,412.48 1,800.66 1,539.82"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1554.17,
+        "2025": 1823.54,
+        "2026": 2445.87
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "1,554.17",
+        "2025": "1,823.54",
+        "2026": "2,445.87"
+      },
+      "page": 69,
+      "quote": "Total Income 2,445.87 1,823.54 1,554.17"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 285.04,
+        "2025": 321.92,
+        "2026": 501.94
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "285.04",
+        "2025": "321.92",
+        "2026": "501.94"
+      },
+      "page": 122,
+      "quote": "EBITDA(4) 501.94 321.92 285.04"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 173.87,
+        "2025": 211.04,
+        "2026": 330.27
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "173.87",
+        "2025": "211.04",
+        "2026": "330.27"
+      },
+      "page": 69,
+      "quote": "Restated Profit/(Loss) for the 330.27 211.04 173.87"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 689.26,
+        "2025": 1220.57,
+        "2026": 1552.62
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "689.26",
+        "2025": "1,220.57",
+        "2026": "1,552.62"
+      },
+      "page": 350,
+      "quote": "Net Worth(2) 1,552.62 1,220.57 689.26"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 4.07,
+        "2025": 4.65,
+        "2026": 6.91
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "4.07",
+        "2025": "4.65",
+        "2026": "6.91"
+      },
+      "page": 69,
+      "quote": "Basic 6.91 4.65 4.07"
     }
   },
   "leftOut": [

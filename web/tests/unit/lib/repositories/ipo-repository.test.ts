@@ -793,8 +793,9 @@ describe('IPORepository', () => {
         limit: 20,
       });
 
-      // Performance filter is applied after fetching
-      expect(result.data.every((ipo) => ipo.listingGainPercent! > 0)).toBe(true);
+      // The filter is SQL, shared by the count and the page, so no row is dropped after the cut.
+      expect(mockDataSelect.where.mock.calls[0][0]).toBe(mockCountSelect.where.mock.calls[0][0]);
+      expect(result.data).toHaveLength(2);
     });
 
     it('should sort by listing_date descending by default', async () => {

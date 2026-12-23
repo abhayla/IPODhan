@@ -9,6 +9,7 @@
  * @queryparam {string} [year] - Filter by listing year (2020-2025, or "All")
  * @queryparam {string} [sector] - Filter by sector name
  * @queryparam {string} [performance] - Filter by listing performance (Positive, Negative, All)
+ * @queryparam {string} [search] - Company name contains this text
  * @queryparam {string} [sort=listing_date] - Sort field (listing_date, listing_gain, subscription)
  * @queryparam {string} [sortOrder=desc] - Sort direction (asc, desc)
  * @queryparam {number} [page=1] - Page number for pagination (min: 1)
@@ -83,6 +84,9 @@ function parseQueryParams(searchParams: URLSearchParams): Record<string, unknown
 
   const sortOrder = searchParams.get('sortOrder');
   if (sortOrder) params.sortOrder = sortOrder;
+
+  const search = searchParams.get('search');
+  if (search) params.search = search;
 
   const page = searchParams.get('page');
   if (page) params.page = page;
