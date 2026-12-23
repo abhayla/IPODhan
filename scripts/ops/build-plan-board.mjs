@@ -64,7 +64,7 @@ const OUT = join(REPO_ROOT, 'docs/design/board/plan-sections.generated.html');
 // bumping it to the same number merged cleanly and left main red. parseDecisions refuses a duplicate or unreadable row;
 // the floor only catches a truncated spec and is never bumped.
 export const EXPECT = { items: 40, fields: 174 };
-export const DECISIONS_FLOOR = 276;
+export const DECISIONS_FLOOR = 277;
 
 // ---------------------------------------------------------------- formatting
 
