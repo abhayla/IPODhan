@@ -1003,7 +1003,15 @@ export interface SpawnBudget {
    * with budget left). Unset = both, never-read first (direct callers/tests).
    */
   phase?: 'fresh' | 'rereads';
+  /** Re-reads only: spawn the final offer documents alone; drafts and adverts wait for a later pass. */
+  finalsOnly?: boolean;
+  /** Cycle slots outside `remaining` that a due RHP and its price-band ad may borrow one of. */
+  pairOverdraw?: number;
 }
+
+/** Re-read order inside one IPO: the final offer documents before an advert or a draft. */
+const REREAD_TYPE_RANK: Readonly<Record<string, number>> = { PROSPECTUS: 0, RHP: 1, PRICE_BAND_AD: 2 };
+const rereadRank = (d: { type: string }): number => REREAD_TYPE_RANK[d.type] ?? 3;
 
 /** Default cap on python spawns per document cycle, across every IPO. */
 export const DEFAULT_MAX_SPAWNS_PER_CYCLE = 3;
@@ -2515,7 +2523,12 @@ export async function processPendingFilings(
   // re-read never takes a slot a never-read document could use this cycle.
   const phase = deps.spawnBudget?.phase;
   const freshPending = filingPending.filter((d) => isNeverRead(d));
-  const rereadPending = filingPending.filter((d) => !isNeverRead(d));
+  let rereadPending = filingPending.filter((d) => !isNeverRead(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
+  if (deps.spawnBudget?.finalsOnly) {
+    // A due price-band ad comes with its RHP: only one call holding both runs the W-45 agreement check.
+    const hasRhp = rereadPending.some((d) => d.type === 'RHP');
+    rereadPending = rereadPending.filter((d) => rereadRank(d) < 2 || (hasRhp && d.type === 'PRICE_BAND_AD'));
+  }
   let filingOrdered = [...freshPending, ...rereadPending];
   if (phase === 'fresh') {
     filingOrdered = freshPending;
@@ -2525,7 +2538,10 @@ export async function processPendingFilings(
   }
   let filingBudgeted = filingOrdered;
   if (deps.spawnBudget) {
-    const allowed = Math.max(0, deps.spawnBudget.remaining);
+    let allowed = Math.max(0, deps.spawnBudget.remaining);
+    // A due RHP and its ad stay in one call, else the W-45 agreement check never sees both.
+    const cutsPair = filingOrdered[allowed - 1]?.type === 'RHP' && filingOrdered[allowed]?.type === 'PRICE_BAND_AD';
+    if (phase === 'rereads' && cutsPair && (deps.spawnBudget.pairOverdraw ?? 0) > 0) allowed += 1;
     if (filingOrdered.length > allowed) {
       filingBudgeted = filingOrdered.slice(0, allowed);
       result.skippedBudget = filingOrdered.length - allowed;

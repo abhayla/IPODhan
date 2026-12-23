@@ -54,9 +54,9 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
   const open = ipo('open-now', 'OPEN', '2026-12-22', '2026-12-24', '2026-12-22T10:00:00Z');
   const queue = [closedA, closedB, later, undated, oswal, shriram, open];
 
-  it('open, then upcoming by opening date, then closed by purge date', () => {
+  it('upcoming by opening date, then open, then closed by purge date', () => {
     expect(order(queue)).toEqual([
-      'open-now', 'oswal-cables', 'shriram-food-industry', 'upcoming-later', 'upcoming-undated', 'closed-a', 'closed-b',
+      'oswal-cables', 'shriram-food-industry', 'upcoming-later', 'upcoming-undated', 'open-now', 'closed-a', 'closed-b',
     ]);
   });
 
@@ -64,7 +64,7 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
     // Last read 23 Nov: the hard cap takes it at 00:00 UTC on 24 Dec.
     const dying = ipo('closed-dying', 'CLOSED', '2026-11-18', '2026-11-20', '2026-11-23T01:00:00Z');
     const expired = ipo('closed-expired', 'LISTED', '2026-11-01', '2026-11-03', '2026-11-10T01:00:00Z');
-    expect(order([...queue, dying, expired]).slice(0, 3)).toEqual(['closed-expired', 'closed-dying', 'open-now']);
+    expect(order([...queue, dying, expired]).slice(0, 3)).toEqual(['closed-expired', 'closed-dying', 'oswal-cables']);
   });
 
   it('a status left OPEN or UPCOMING after the close date counts as closed', () => {
@@ -74,12 +74,17 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
 
   it('the close day itself (IST) still counts as open', () => {
     const lastDay = ipo('last-day', 'OPEN', '2026-12-21', '2026-12-23', '2026-12-22T10:00:00Z');
-    expect(order([closedA, oswal, lastDay])).toEqual(['last-day', 'oswal-cables', 'closed-a']);
+    expect(order([closedA, oswal, lastDay])).toEqual(['oswal-cables', 'last-day', 'closed-a']);
+  });
+
+  it('marks an IPO closed within 14 days as just closed, and an older one not', () => {
+    const old = ipo('closed-old', 'LISTED', '2026-11-30', '2026-12-02', '2026-12-18T01:00:00Z');
+    expect(select([old, closedA]).map((c) => [c.id, c.justClosed])).toEqual([['closed-old', false], ['closed-a', true]]);
   });
 
   it('out of the live window, the capped picks are the upcoming IPOs, not the closed ones', () => {
     const plan = planRereadPasses([], select([closedA, closedB, later, oswal, shriram]));
     expect(plan.outOfWindow.map((c) => c.id)).toEqual(['oswal-cables', 'shriram-food-industry', 'upcoming-later']);
-    expect(plan.outOfWindow.some((c) => 'openDate' in c || 'upcomingOrOpen' in c || 'purgeImminent' in c)).toBe(false);
+    expect(plan.outOfWindow.some((c) => 'openDate' in c || 'upcomingOrOpen' in c || 'upcoming' in c || 'justClosed' in c || 'purgeImminent' in c)).toBe(false);
   });
 });

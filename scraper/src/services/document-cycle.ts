@@ -1602,6 +1602,10 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   openDate?: Date | null;
   /** Status UPCOMING or OPEN and the close day (IST) not passed: readers are deciding on it now. */
   upcomingOrOpen?: boolean;
+  /** Current and not yet open: read before the open ones, so its page is right on the opening day. */
+  upcoming?: boolean;
+  /** Closed or listed, with the close day within `REREAD_JUST_CLOSED_MS`: the listing page is still being read. */
+  justClosed?: boolean;
   /** The purge takes the files within `REREAD_PURGE_IMMINENT_MS`: read now or never. */
   purgeImminent?: boolean;
 }
@@ -1611,6 +1615,9 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
  * at least one full round of attempts before the files go.
  */
 export const REREAD_PURGE_IMMINENT_MS = 24 * 60 * 60 * 1000;
+
+/** How long after its close day an IPO still counts as just closed or listed (listing is about a week after). */
+export const REREAD_JUST_CLOSED_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Cap on the document ids named in the re-read log line (signal-ownership R1). */
 export const REREAD_LOG_IDS_CAP = 10;
@@ -1693,9 +1700,12 @@ export function selectRereadCandidates(
     const status = String(ipo.status ?? '').toUpperCase();
     const upcomingOrOpen =
       (status === 'UPCOMING' || status === 'OPEN') && (!close || istDayIso(close) >= istDayIso(now));
+    const justClosed =
+      !upcomingOrOpen && (status !== 'WITHDRAWN' && status !== 'POSTPONED') &&
+      close !== null && now.getTime() - close.getTime() <= REREAD_JUST_CLOSED_MS;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, status: _s, purgeInputs: _p, ...identity } = ipo;
-    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, purgeImminent }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    out.candidates.push({ ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, purgeImminent }); // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
   }
   return out;
 }
@@ -1704,7 +1714,7 @@ export function selectRereadCandidates(
  * Item 45: the order the two re-read passes (reservation pre-pass and top-up) visit IPOs in:
  *  1. files the purge takes within `REREAD_PURGE_IMMINENT_MS` — after that the re-read can never
  *     run — soonest first;
- *  2. upcoming and open IPOs, soonest opening first (their readers are deciding now);
+ *  2. upcoming IPOs, soonest opening first, then open ones (their readers are deciding now);
  *  3. closed IPOs, soonest purged first, then those the purge will not take, latest closed first
  *     (OD-22);
  *  4. IPOs with no re-read, in the caller's (lifecycle) order.
@@ -1720,14 +1730,14 @@ export function orderForRereads<T extends { id: string }>(
   // Compared left to right, ascending: tier, then that tier's own keys.
   const keys = (ipo: T): number[] => {
     const r = rereads.get(ipo.id);
-    if (!r) return [3, 0, 0, 0];
+    if (!r) return [4, 0, 0, 0];
     const purge = r.purgeDueAt?.getTime() ?? LAST;
     const opens = r.openDate?.getTime() ?? LAST;
     const closedRecency = r.closeDate ? -r.closeDate.getTime() : LAST;
     const current = r.upcomingOrOpen === true;
     if (r.purgeImminent) return [0, purge, current ? opens : LAST, closedRecency];
-    if (current) return [1, opens, purge, 0];
-    return [2, purge, closedRecency, 0];
+    if (current) return [r.upcoming ? 1 : 2, opens, purge, 0];
+    return [3, purge, closedRecency, 0];
   };
   return ipos
     .map((ipo, index) => ({ ipo, index, key: keys(ipo) }))
@@ -1757,7 +1767,7 @@ export function planRereadPasses(
   const outOfWindow = outside
     .slice(0, limit)
     .map(
-      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, purgeImminent: _i, ...c }) =>
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, purgeImminent: _i, ...c }) =>
         c as ExtractionOnlyCandidate
     );
   return {
@@ -1765,6 +1775,28 @@ export function planRereadPasses(
     outOfWindow,
     outOfWindowDeferred: Math.max(0, outside.length - limit),
   };
+}
+
+/**
+ * The visits of a re-read pass, in order. A cycle has about three slots, so every upcoming, open or
+ * just listed IPO's final offer document is offered before any IPO's remaining documents. Files about to be
+ * purged still go first, whole.
+ */
+export function rereadVisits<T extends { id: string }>(
+  order: readonly T[],
+  rereads: ReadonlyMap<string, RereadCandidate>
+): Array<{ ipo: T; finalsOnly: boolean }> {
+  const visit = (finalsOnly: boolean) => (ipo: T) => ({ ipo, finalsOnly });
+  const imminent = order.filter((i) => rereads.get(i.id)?.purgeImminent);
+  const rest = order.filter((i) => !rereads.get(i.id)?.purgeImminent);
+  const closed = (i: T): number => rereads.get(i.id)?.closeDate?.getTime() ?? 0;
+  const current = rest.filter((i) => rereads.get(i.id)?.upcomingOrOpen);
+  const justClosed = rest.filter((i) => rereads.get(i.id)?.justClosed).sort((a, b) => closed(b) - closed(a));
+  return [
+    ...imminent.map(visit(false)),
+    ...[...current, ...justClosed].map(visit(true)),
+    ...rest.map(visit(false)),
+  ];
 }
 
 /** The purge's inputs from one `PURGE_INPUTS_SELECT_SQL` row (shared by the purge and the re-read order). */
@@ -2729,8 +2761,10 @@ export async function runDocumentCycle(
         const reservationCap = Math.min(RESERVED_REREAD_SLOTS, spawnBudget.remaining);
         const budgetBeforeReservation = spawnBudget.remaining;
         spawnBudget.remaining = reservationCap;
-        for (const ipo of rereadOrder) {
+        spawnBudget.pairOverdraw = budgetBeforeReservation - reservationCap;
+        for (const { ipo, finalsOnly } of rereadVisits(rereadOrder, rereadById)) {
           if (boxBusyThisCycle || spawnBudget.remaining <= 0) break;
+          spawnBudget.finalsOnly = finalsOnly;
           const outcome = await callOnce(ipo);
           // #1247 r1 review (MINOR-2): an 'error' (this ONE IPO's call threw)
           // skips just that IPO and continues — it must not read the same as
@@ -2744,6 +2778,8 @@ export async function runDocumentCycle(
         }
         const spentOnReservation = reservationCap - spawnBudget.remaining;
         spawnBudget.remaining = budgetBeforeReservation - spentOnReservation;
+        spawnBudget.pairOverdraw = 0;
+        spawnBudget.finalsOnly = false;
 
         spawnBudget.phase = 'fresh';
         for (const ipo of extractionCandidates) {
@@ -2760,8 +2796,10 @@ export async function runDocumentCycle(
         spawnBudget.phase = 'rereads';
         const topUpIds = new Set(rereadIpos.map((c) => c.id));
         for (const c of outOfWindowRereads) if (!topUpIds.has(c.id)) rereadIpos.push(c);
-        for (const ipo of orderForRereads(rereadIpos, rereadById)) {
+        const topUpList = orderForRereads(rereadIpos, rereadById);
+        for (const { ipo, finalsOnly } of rereadVisits(topUpList, rereadById)) {
           if (boxBusyThisCycle || spawnBudget.remaining <= 0) break;
+          spawnBudget.finalsOnly = finalsOnly;
           const outcome = await callOnce(ipo);
           if (!outcome.ok) {
             if (outcome.reason === 'budget') break;
@@ -2771,6 +2809,7 @@ export async function runDocumentCycle(
           if (boxBusyThisCycle) break;
         }
         spawnBudget.phase = undefined;
+        spawnBudget.finalsOnly = false;
         if (rereadIpos.length > 0 || rereadsSpawned > 0) {
           logger.info(
             { rereadIpos: rereadIpos.length, rereadsSpawned, spawnBudgetRemaining: spawnBudget.remaining },
