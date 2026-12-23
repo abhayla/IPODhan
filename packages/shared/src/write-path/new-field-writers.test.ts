@@ -51,7 +51,7 @@ const WRITERS: Record<string, Listed> = {
   'scraper/src/scripts/scrape-coolcaps.ts': { sites: 1, none: 'not live: hand-run one-off script' },
 };
 
-const CHECK_CALL = /\b(?:gateNewFieldWrite|gateStoredNewFields|gateNewFields|gateWrite)\(/;
+const CHECK_CALL = /\b(?:gateNewFieldWrite|gateNewFieldRows|gateStoredNewFields|gateNewFields|gateWrite)\(/;
 
 function sources(dir: string): string[] {
   return readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {

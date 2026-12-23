@@ -216,3 +216,56 @@ describe('rules corrected against live values (23 Dec 2026)', () => {
     expect(issues.map((i) => [i.code, i.severity])).toEqual([['FIGURE_WENT_DOWN', 'FLAG']]);
   });
 });
+
+describe('W1: objects of the issue do not refuse right values (review 20261223-R-2114-1)', () => {
+  const row = (sno: number, description: string, amount: number) => ({ sno, description, amount });
+  // Read from ipodhan.com on 23 Dec 2026: the table lists the offer for sale as one of its objects.
+  const bioMedica = [row(1, 'Repayment of loan', 6.5), row(2, 'New manufacturing facility', 28.5), row(3, 'General Corporate Purposes', 7.05), row(4, 'Offer for Sale (OFS)', 5.24), row(5, 'Issue Expense', 5.14)];
+  const bioMedicaCtx = newFieldContext({ segment: 'SME', issue_size: '524300000.00', fresh_issue: '445600000.00', ofs_issue: '52400000.00' });
+
+  it('an offer for sale line is the sellers money, not part of the fresh issue', () => {
+    expect(checkObjectives(bioMedica, bioMedicaCtx)).toEqual([]);
+    const marc = [row(1, 'Capital expenditure', 10.25), row(2, 'Working Capital', 17.5), row(3, 'General Corporate Purposes', 2.37), row(4, 'Offer for Sale (OFS)', 8.46)];
+    expect(checkObjectives(marc, newFieldContext({ segment: 'SME', issue_size: '425900000.00', fresh_issue: '319100000.00', ofs_issue: '84600000.00' }))).toEqual([]);
+  });
+
+  it('an offer for sale line bigger than the offer for sale is still counted', () => {
+    expect(checkObjectives([...bioMedica, row(6, 'Offer for Sale', 40)], bioMedicaCtx)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
+  });
+
+  it('the other objects above the fresh issue are still refused beside an offer for sale line', () => {
+    expect(checkObjectives([...bioMedica, row(6, 'Working capital', 3)], bioMedicaCtx)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
+  });
+
+  it('SME, no OFS stored: a fresh figure short by a market maker portion is net of it', () => {
+    const ctx = newFieldContext({ segment: 'SME', issue_size: '500000000', fresh_issue: '475000000' });
+    expect(checkObjectives([row(1, 'Working capital', 50)], ctx)).toEqual([]);
+    expect(checkObjectives([row(1, 'Working capital', 51)], ctx)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
+  });
+
+  it('no market maker relief on a mainboard issue, or when the gap is too big to be one', () => {
+    const main = newFieldContext({ segment: 'MAINBOARD', issue_size: '500000000', fresh_issue: '475000000' });
+    expect(checkObjectives([row(1, 'Working capital', 50)], main)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
+    const big = newFieldContext({ segment: 'SME', issue_size: '500000000', fresh_issue: '400000000' });
+    expect(checkObjectives([row(1, 'Working capital', 50)], big)[0]?.code).toBe('OBJECTS_ABOVE_FRESH');
+  });
+});
+
+describe('W4: an exchange or registrar that is the issuer keeps its own website', () => {
+  const site = (url: string, company?: string) => codes('company_website', url, newFieldContext({ company_name: company }));
+
+  it('accepts the issuer own site', () => {
+    expect(site('https://www.nseindia.com', 'National Stock Exchange of India Ltd.')).toEqual([]);
+    expect(site('https://www.kfintech.com', 'KFin Technologies Limited')).toEqual([]);
+    expect(site('https://www.bseindia.com', 'BSE Limited')).toEqual([]);
+    expect(site('https://www.bigshareonline.com', 'Bigshare Services Pvt. Ltd.')).toEqual([]);
+  });
+
+  it('still refuses those sites for any other company, and aggregators and the regulator always', () => {
+    expect(site('https://www.nseindia.com', 'Acme Ltd')).toEqual(['NOT_THE_COMPANY_SITE']);
+    expect(site('https://www.nseindia.com', 'KFin Technologies Limited')).toEqual(['NOT_THE_COMPANY_SITE']);
+    expect(site('https://www.kfintech.com')).toEqual(['NOT_THE_COMPANY_SITE']);
+    expect(site('https://www.chittorgarh.com', 'BSE Limited')).toEqual(['NOT_THE_COMPANY_SITE']);
+    expect(site('https://www.sebi.gov.in', 'National Stock Exchange of India Ltd')).toEqual(['NOT_THE_COMPANY_SITE']);
+  });
+});

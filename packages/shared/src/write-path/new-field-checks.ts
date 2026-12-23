@@ -6,6 +6,7 @@ import type { SourceType } from './source-row';
 // needs a context value the caller does not have is skipped, never guessed.
 
 export interface NewFieldContext {
+  companyName?: string | null;
   segment?: 'MAINBOARD' | 'SME' | null;
   sourceType?: SourceType | null;
   priceMin?: number | null;
@@ -40,7 +41,9 @@ export function newFieldContext(values: Readonly<Record<string, unknown>>): NewF
   const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
   const segment = first('segment');
   const shares = (first('issue_size_shares') ?? {}) as { total?: unknown; fresh?: unknown; ofs?: unknown };
+  const companyName = first('company_name');
   return {
+    companyName: typeof companyName === 'string' ? companyName.trim() : null,
     segment: segment === 'MAINBOARD' || segment === 'SME' ? segment : null,
     priceMin: num(first('price_min', 'price_range_min')),
     priceMax: num(first('price_max', 'price_range_max')),
@@ -150,11 +153,32 @@ export const checkFinancials: NewFieldCheck = (rows: any[]) => {
   return out;
 };
 
+/**
+ * A market maker's portion as a share of the issue. Read from real SME issues: 5.0% (EVENTIONS NSE reply,
+ * 1,62,000 of 32,30,400) and 5.04% (Conceptia, 1,31,200 of 26,01,600). The bounds leave room for rounding and a
+ * larger reservation; anything outside is a wrong read.
+ */
+const MARKET_MAKER_SHARE = { min: 0.045, max: 0.1 };
+
+/** A line that is the offer for sale itself, listed among the objects: the sellers' money, not the company's. */
+const OFS_LINE = /^\W*(the\s+)?(proceeds\s+(of|from)\s+(the\s+)?)?(offer[\s-]*for[\s-]*sale|ofs)\b/i;
+
 export const checkObjectives: NewFieldCheck = (rows: any[], ctx) => {
   if (ctx.freshIssueInr == null) return [];
-  const rupees = sum(rows.map((r) => r.amount)) * 1e7; // amounts are stored in crores
-  // An SME fresh issue is often stored net of the market maker portion; issue size less OFS is the whole fresh part.
-  const fresh = Math.max(ctx.freshIssueInr, ctx.issueSizeInr != null && ctx.ofsIssueInr != null ? ctx.issueSizeInr - ctx.ofsIssueInr : 0);
+  const toRupees = (xs: any[]) => sum(xs.map((r) => r.amount)) * 1e7; // amounts are stored in crores
+  const size = ctx.issueSizeInr ?? null;
+  const gap = size != null ? Math.max(0, size - ctx.freshIssueInr) : null;
+  // An offer for sale line is left out only while it fits inside the offer for sale (or the part not fresh).
+  const ofsLines = rows.filter((r) => OFS_LINE.test(r.description));
+  const ofsBound = ctx.ofsIssueInr ?? gap;
+  const leaveOut = ofsBound != null && toRupees(ofsLines) <= ofsBound * 1.005;
+  const rupees = toRupees(rows) - (leaveOut ? toRupees(ofsLines) : 0);
+  // An SME fresh issue is often stored net of the market maker portion. With no OFS stored (and none listed),
+  // a shortfall the size of a market maker's portion is that portion, so the whole issue is fresh.
+  const netOfMarketMaker =
+    ctx.segment === 'SME' && ctx.ofsIssueInr == null && !ofsLines.length && size != null && gap != null &&
+    gap >= size * MARKET_MAKER_SHARE.min && gap <= size * MARKET_MAKER_SHARE.max;
+  const fresh = Math.max(ctx.freshIssueInr, size != null && ctx.ofsIssueInr != null ? size - ctx.ofsIssueInr : 0, netOfMarketMaker ? size : 0);
   return rupees > fresh * 1.005 ? [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${fresh}`)] : [];
 };
 
@@ -186,13 +210,6 @@ export const checkIssueSizeShares: NewFieldCheck = (v: { total?: number; fresh?:
 export const checkKpis: NewFieldCheck = (rows: any[]) => duplicates('kpis', rows.map((r) => `${r.name}|${r.periodLabel}`));
 export const checkPeers: NewFieldCheck = (rows: any[]) => duplicates('peers', rows.map((r) => r.companyName));
 
-/**
- * A market maker's portion as a share of the issue. Read from real SME issues: 5.0% (EVENTIONS NSE reply,
- * 1,62,000 of 32,30,400) and 5.04% (Conceptia, 1,31,200 of 26,01,600). The bounds leave room for rounding and a
- * larger reservation; anything outside is a wrong read.
- */
-const MARKET_MAKER_SHARE = { min: 0.045, max: 0.1 };
-
 export const checkMarketMakerName: NewFieldCheck = (_v, ctx) =>
   ctx.segment === 'MAINBOARD' ? [reject('market_maker_name', 'MAINBOARD_HAS_NO_MARKET_MAKER', 'a mainboard issue has no market maker')] : [];
 export const checkMarketMakerShares: NewFieldCheck = (v: number, ctx) => {
@@ -210,10 +227,19 @@ export const checkMarketMakerShares: NewFieldCheck = (v: number, ctx) => {
 };
 
 const NOT_A_COMPANY_HOST = /(^|\.)(nseindia\.com|bseindia\.com|bsesme\.com|sebi\.gov\.in|chittorgarh\.com|linkintime\.co\.in|mufg\.com|kfintech\.com|bigshareonline\.com)$/i;
-export const checkWebsite: NewFieldCheck = (url: string) => {
+// An exchange or registrar that is itself the issuer: that host is its own site. Never the regulator or an aggregator.
+const OWN_SITE_ISSUERS: readonly [host: RegExp, issuer: RegExp][] = [
+  [/(^|\.)nseindia\.com$/i, /^national stock exchange of india\b/i],
+  [/(^|\.)(bseindia|bsesme)\.com$/i, /^bse\s+(limited|ltd)\b/i],
+  [/(^|\.)kfintech\.com$/i, /^kfin\s+technologies\b/i],
+  [/(^|\.)bigshareonline\.com$/i, /^bigshare\s+services\b/i],
+  [/(^|\.)(linkintime\.co\.in|mufg\.com)$/i, /^(mufg\s+intime|link\s*intime)\s+india\b/i],
+];
+export const checkWebsite: NewFieldCheck = (url: string, ctx) => {
   const host = /^https:\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(\/|$)/i.exec(url)?.[1];
   if (!host) return [reject('company_website', 'NOT_HTTPS_URL', `${url} is not an https address`)];
-  return NOT_A_COMPANY_HOST.test(host) ? [reject('company_website', 'NOT_THE_COMPANY_SITE', `${host} is an exchange, regulator, registrar or aggregator`)] : [];
+  const ownSite = OWN_SITE_ISSUERS.some(([site, issuer]) => site.test(host) && issuer.test(ctx.companyName ?? ''));
+  return NOT_A_COMPANY_HOST.test(host) && !ownSite ? [reject('company_website', 'NOT_THE_COMPANY_SITE', `${host} is an exchange, regulator, registrar or aggregator`)] : [];
 };
 
 export const checkEmployeeDiscount: NewFieldCheck = (v: number, ctx) =>

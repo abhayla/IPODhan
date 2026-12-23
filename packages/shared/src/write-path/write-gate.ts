@@ -6,7 +6,7 @@ import { checkDerivedCell, checkFieldCell, isDerivedField, type DerivedInput, ty
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
 import { afterListingLockHits, type ListingLockHit } from './listing-lock';
-import { isBlankClaim, newFieldsEnforced, newValueIssues } from './new-field-rules';
+import { firstSighting, isBlankClaim, newFieldsEnforced, newValueIssues } from './new-field-rules';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
@@ -302,9 +302,10 @@ type GateEnv = Record<string, string | undefined>;
  */
 export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[]; newFieldRefused?: string[] } {
   const verdict = shadowGate(candidate);
-  if (verdict?.newFieldBad) {
+  const findings = verdict?.contractIssues?.map((i) => `${i.field}:${i.code}`);
+  if (verdict?.newFieldBad && firstSighting(`gateWrite|${candidate.door}|${candidate.ipoId}|${findings?.join()}|${newFieldsEnforced(env)}`)) {
     logger.warn(
-      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: verdict.newFieldBad, findings: verdict.contractIssues?.map((i) => `${i.field}:${i.code}`), refused: newFieldsEnforced(env) },
+      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: verdict.newFieldBad, findings, refused: newFieldsEnforced(env) },
       '[new-field gate] value fails its check'
     );
   }

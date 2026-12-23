@@ -87,3 +87,20 @@ describe('createPeerCompanies (Moneycontrol path, data-persister.ts) — normali
     );
   });
 });
+
+describe('createPeerCompanies with the new-field switch on: one bad peer does not cost the list (W3)', () => {
+  it('writes the good peers and keeps the stored row of the bad one', async () => {
+    vi.stubEnv('WRITE_GATE_ENFORCE_NEW_FIELDS', 'enforce');
+    const { repo, replaceForIpo } = makeRepo();
+    const stored = { id: 'old-1', ipoId: 'ipo-1', companyName: 'Z', normalizedName: 'z', peRatio: '10.00' };
+    (repo as unknown as { findByIPOId: unknown }).findByIPOId = vi.fn(async () => [stored]);
+
+    await createPeerCompanies(repo, 'ipo-1', [...makeScrapedPeers(), { ...makeScrapedPeers()[0], companyName: 'Z', peRatio: 99 }]);
+    vi.unstubAllEnvs();
+
+    const rows = replaceForIpo.mock.calls[0][1] as Array<Record<string, unknown>>;
+    expect(rows.map((r) => r.companyName)).toEqual(['Alpha Industries Limited', 'Beta Enterprises Pvt Ltd', 'Z']);
+    expect(rows[2]).toMatchObject({ peRatio: '10.00' });
+    expect(rows[2]).not.toHaveProperty('id');
+  });
+});

@@ -1,7 +1,7 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
 import { subscriptionContext, subscriptionRows } from './subscription-new-field.js';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { gateWrite, gateNewFieldRows, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -3165,8 +3165,15 @@ export async function createPeerCompanies(
   }
 
   // D56: the peer list passes the new-field check (repeated names, row shape).
-  const peerGate = gateNewFieldWrite({ door: 'createPeerCompanies', source: peerCompanyData[0].dataSource, ipoId, values: { peerCompanies: peerCompanyData } });
-  if (peerGate.refused.length > 0) return 0;
+  const peerGate = gateNewFieldRows({ door: 'createPeerCompanies', source: peerCompanyData[0].dataSource, ipoId, doorKey: 'peerCompanies', rows: peerCompanyData });
+  if (peerGate.refusedReason) return 0;
+  let peerRows = peerGate.rows;
+  if (peerGate.dropped.length > 0) {
+    // The write replaces the list, so a peer whose new row is bad keeps its stored row instead of vanishing.
+    const badKeys = new Set(peerGate.dropped.map((row) => row.normalizedName));
+    const stored = await peerCompanyRepository.findByIPOId(ipoId);
+    peerRows = [...peerRows, ...stored.filter((row) => badKeys.has(row.normalizedName)).map(({ id: _id, ...row }) => row as (typeof peerRows)[number])];
+  }
 
   const result = await retryWithBackoff(
     async () => {
@@ -3174,7 +3181,7 @@ export async function createPeerCompanies(
       // as ONE transaction via `replaceForIpo`, de-duped by row key inside
       // it, so a retry re-runs one atomic replace rather than a delete
       // that commits on its own followed by an insert that might not.
-      const createdPeers = await peerCompanyRepository.replaceForIpo(ipoId, peerCompanyData);
+      const createdPeers = await peerCompanyRepository.replaceForIpo(ipoId, peerRows);
 
       return createdPeers.length;
     },

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { NEW_FIELD_ENFORCE_FLAG, gateNewFieldWrite } from './new-field-write';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../logger';
+import { NEW_FIELD_ENFORCE_FLAG, gateNewFieldRows, gateNewFieldWrite } from './new-field-write';
 import { gateWrite, getShadowCounters, resetShadowCounters } from './write-gate';
 
 const ON = { [NEW_FIELD_ENFORCE_FLAG]: 'enforce' };
@@ -50,5 +51,38 @@ describe('gateWrite new-field refusals', () => {
     const r = gateWrite(write, ON);
     expect(r.newFieldRefused).toEqual(['companyWebsite']);
     expect(r.refused).toBe(false);
+  });
+});
+
+describe('W5: the column gate warns once per finding, not once per write', () => {
+  it('repeats of one bad value are logged once', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never);
+    const write = { door: 'ipo-repository.update:fill', source: 'CHITTORGARH', ipoId: 'w5-ipo', fields: { companyWebsite: 'https://www.chittorgarh.com/x' } };
+    gateWrite(write, {});
+    gateWrite(write, {});
+    expect(warn.mock.calls.filter((c) => c[1] === '[new-field gate] value fails its check')).toHaveLength(1);
+    warn.mockRestore();
+  });
+});
+
+describe('W3: one bad row does not cost the whole list', () => {
+  const inv = (name: string, percentOfIssue = 1) => ({ name, type: 'Mutual Fund', shares: 10, amount: 1, percentOfIssue });
+  const gate = (rows: unknown[], env: Record<string, string> = ON) => gateNewFieldRows({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId: 'w3', doorKey: 'anchorInvestors', rows, env });
+
+  it('leaves out only the bad row', () => {
+    const r = gate([inv('Alpha Fund'), inv('A'), inv('Beta Fund')]);
+    expect(r.refusedReason).toBeNull();
+    expect(r.rows.map((x) => (x as { name: string }).name)).toEqual(['Alpha Fund', 'Beta Fund']);
+    expect(r.dropped).toEqual([inv('A')]);
+  });
+
+  it('switch off: every row is kept', () => {
+    expect(gate([inv('A')], {}).rows).toHaveLength(1);
+  });
+
+  it('a whole-list failure still refuses the whole list, bad rows included in the sum', () => {
+    expect(gate([inv('Alpha Fund', 60), inv('Beta Fund', 41)]).refusedReason).toContain('percentages sum to');
+    expect(gate([inv('Alpha Fund', 60), inv('A', 41)]).refusedReason).toContain('percentages sum to');
+    expect(gate([inv('A')]).refusedReason).not.toBeNull();
   });
 });
