@@ -1,0 +1,458 @@
+"""Period figures read from word positions, a second reader beside kpi_table's line-text one.
+
+Input is one word list per page, `(x0, x1, top, bottom, text)`, from the PDF's text layer. A scanned
+page gets none: its OCR text passes number guards that raw OCR words would skip. Rows are rebuilt from
+the y positions, a label wrapped inside its cell is joined, and each value column takes its period
+from the header text above it. The labels, the refusals and the two-place rule are kpi_table's own.
+
+A position read is pooled with the line-text read of the same page: readings that differ are refused,
+and one page never counts the same printed row twice.
+"""
+import re
+import statistics
+import sys
+
+import financial_ratios
+import kpi_table as K
+
+_YEAR = re.compile(r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)")
+_DATEISH = re.compile(
+    r"(?<![\d,.])20\d{2}(?![\d,]|\.\d)|\b(?:January|February|March|April|May|June|July|August|September|October|"
+    r"November|December)\b|\b(?:fiscal|FY)\b", re.I)
+_VALUEISH = re.compile(r"^(?:\(?-?\d[\d,]*(?:\.\d+)?\)?%?\)?[*^#]*x?|NA|N\.A\.?|Nil|-|–|—|%)$", re.I)
+_FISCAL = re.compile(r"(?:\b(?:fiscal|FY|financial\s+year)\b[\s.'’-]*)(20\d{2})(?![-\d])|\bFY[\s'’-]*(\d{2})(?![-\d])", re.I)
+
+
+# A "Note No." / "Annexure" column holds references, not figures.
+_NOTE_HEAD = re.compile(r"^(?:note|notes|note\s*no\.?|notes?\s+no\.?|annexure)$", re.I)
+# A risk factor's insurance-cover table prints "Total assets" of its own.
+_NOT_STATEMENT_TABLE = re.compile(r"insurance\s+coverage", re.I)
+_PERIOD_LABEL = re.compile(
+    r"^\s*(?:\(?[a-z0-9]{1,3}[).]\s*)?(?:as\s+(?:on|at|of)\b|for\s+the\b|fiscals?\b|financial\s+year\b|f\.?y\.?|year\b|"
+    r"period\b|(?:three|six|nine)[\s-]+months?\b|(?:January|February|March|May|June|July|August|September|October|"
+    r"November|December)\b|\d{1,2}(?:st|nd|rd|th)?\s+(?:March|June|September|December)\b|20\d{2}-\d{2}\b)", re.I)
+
+
+_DATE_PART = re.compile(r"^(?:20\d{2}[*^#]*|\d{1,2},)$")
+
+
+# Words inside a label that do not change what it names.
+_LABEL_NOISE = re.compile(
+    r"\bof\s+(?:face\s+value\s+)?(?:₹|rs\.?|inr)\s*\d+\s*(?:/-)?\s*(?:each)?"
+    r"|\bafter\s+(?:the\s+)?bonus(?:\s+issue)?\b"
+    r"|(?<=[a-z][a-z])\d(?:\s*&\s*\d)?(?=[\s(%]|$)", re.I)
+
+
+def tidy_label(line):
+    """A row with the noise in its label taken out; the figures are untouched."""
+    line = re.sub(r"^\s*\(\s*[ivx]{1,4}(?=\s)|^\s*[A-Z]\s+(?=(?:Net|Return|Total|Debt|Reserves)\b)", "", line)
+    line = re.sub(r"\bassets\s+value\b", "Asset Value", line, flags=re.I)
+    line = _NAV_ALIAS.sub("NAV per share", line)
+    line = _LABEL_NOISE.sub(" ", line)
+    # A one-letter formula reference between the label and its first figure: "Reserves & Surplus A 3,140.84".
+    return re.sub(r"(?<=[a-z)])\s+[A-Z](?=\s+\(?-?\d)", "", " ".join(line.split()))
+
+
+# A glyph pdfplumber cannot map, most often the space of a subset font: "1.63(cid:3)".
+_UNMAPPED = re.compile(r"\(cid:\d+\)")
+
+
+def clean_page(page):
+    if "(cid:" not in page["text"]:
+        return page
+    words = []
+    for x0, x1, top, bottom, text in page["words"]:
+        step = (x1 - x0) / max(1, len(_UNMAPPED.sub(" ", text)))
+        for m in re.finditer(r"\S+", _UNMAPPED.sub(" ", text)):
+            words.append((x0 + step * m.start(), x0 + step * m.end(), top, bottom, m.group()))
+    return dict(page, text=_UNMAPPED.sub(" ", page["text"]), words=words)
+
+
+# "NAV / Book Value per share" names the same measure as "NAV per share".
+_NAV_ALIAS = re.compile(r"\b(?:nav|net\s+asset\s+value)\s*/\s*book\s+value\b(?:[^\d\[]*?per\s+share)?", re.I)
+
+
+class Row:
+    def __init__(self, words):
+        self.words = sorted(words)
+        self.top = min(w[2] for w in words)
+        self.bottom = max(w[3] for w in words)
+        self.text = " ".join(w[4] for w in self.words)
+
+
+# Pages that can hold a figure this module reads; word positions are kept for no other page.
+_WORTH_READING = re.compile(
+    r"return\s+on|\bro(?:e|ce|nw)\b|debt|net\s+assets?\s+value|\bnav\b|net\s*worth|total\b|reserves|other\s+equity", re.I)
+
+
+def page_words(page, text):
+    """The words of one open pdfplumber page, or [] where nothing this module reads can be."""
+    if not _YEAR.search(text) or not _WORTH_READING.search(text):
+        return []
+    return [(w["x0"], w["x1"], w["top"], w["bottom"], w["text"]) for w in page.extract_words()]
+
+
+def figures(page_texts, words_by_page):
+    """period_rows for the extractor. A failure of the position reader is logged with its cause and
+    the line-text reader's answer stands; running out of memory still stops the run."""
+    pages = [{"i": i, "text": t, "words": words_by_page.get(i, [])} for i, t in page_texts]
+    try:
+        return period_rows(pages)
+    except MemoryError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the current reader must not be lost to the second one
+        sys.stderr.write("position table reader failed (%s: %s); line-text reader only\n" % (type(exc).__name__, exc))
+        return K.period_rows(page_texts)
+
+
+def build_rows(words):
+    """Words whose vertical centres lie within half a word height are one printed row."""
+    if not words:
+        return []
+    height = statistics.median(w[3] - w[2] for w in words) or 1.0
+    groups = []
+    for w in sorted(words, key=lambda w: (w[2] + w[3]) / 2):
+        centre = (w[2] + w[3]) / 2
+        if groups and centre - groups[-1][0] <= height * 0.5:
+            groups[-1][1].append(w)
+        else:
+            groups.append([centre, [w]])
+    return [Row(g) for _c, g in groups]
+
+
+def split_row(row):
+    """(label words, value words): the values are the trailing run of figure-like words."""
+    at = len(row.words)
+    # A year or a day ("31,") belongs to a printed date in the label, not to the figures.
+    while at and _VALUEISH.match(row.words[at - 1][4]) and not _DATE_PART.match(row.words[at - 1][4]):
+        at -= 1
+    return row.words[:at], row.words[at:]
+
+
+def value_columns(values, money):
+    """The x extent of each printed cell, matching kpi_table._values' count; None when unclear."""
+    pattern = K._MONEY_VALUE if money else K._RATIO_VALUE
+    cells = [w for w in values if pattern.match(w[4].rstrip("x")) or K._BLANK.match(w[4])]
+    start = next((i for i, w in enumerate(cells) if pattern.match(w[4].rstrip("x")) or K._BLANK.match(w[4])), None)
+    return None if start is None else [(w[0], w[1]) for w in cells[start:]]
+
+
+def _phrases(row):
+    """Words closer than a space and a half are one header phrase."""
+    out = []
+    for word in row.words:
+        x0, x1, top, bottom, text = word
+        if out and x0 - out[-1][1] <= (bottom - top) * 0.7:
+            out[-1][1] = x1
+            out[-1][2] += " " + text
+            out[-1][3].append(word)
+        else:
+            out.append([x0, x1, text, [word]])
+    return out
+
+
+def _one_date_each(phrase):
+    """Headings set close together read as one phrase; cut it after each year it prints."""
+    x0, x1, text, words = phrase
+    if len(_YEAR.findall(text)) < 2:
+        return [(x0, x1, text)]
+    out, chunk = [], []
+    for word in words:
+        chunk.append(word)
+        if _YEAR.search(word[4]):
+            out.append((word[0], word[1], " ".join(w[4] for w in chunk)))
+            chunk = []
+    return out
+
+
+def _zones(columns):
+    centres = [(a + b) / 2 for a, b in columns]
+    if len(centres) < 2 or centres != sorted(centres):
+        return None, None
+    gaps = [b - a for a, b in zip(centres, centres[1:])]
+    edges = [centres[0] - gaps[0] / 2]
+    edges += [(a + b) / 2 for a, b in zip(centres, centres[1:])]
+    edges.append(centres[-1] + gaps[-1] / 2)
+    return centres, edges
+
+
+def _cell_date(text):
+    dates = {d for d, _l in financial_ratios.period_tokens(text)}
+    for full, short in _FISCAL.findall(text):
+        dates.add((int(full) if full else 2000 + int(short), 3, 31))
+    if len(dates) > 1:
+        # "Fiscal 2025" beside "March 31, 2025" is one date; anything else is two.
+        return None
+    if dates:
+        return dates.pop()
+    years = set(_YEAR.findall(text))
+    months = list(K._MONTH_MARK.finditer(text))
+    if len(years) != 1:
+        return None
+    year = int(years.pop())
+    if months:
+        names = {m.group("month")[:3].lower() for m in months}
+        days = {int(d) for m in months for d in (m.group("d"), m.group("d2")) if d}
+        if len(names) != 1:
+            return None
+        month = K._MONTH_NUMBER[names.pop()]
+        day = K._MONTH_LAST[month]
+        if days - {day, 29 if month == 2 else day}:
+            return None
+        return (year, month, day)
+    if re.search(r"\bfiscals?\b|\bfinancial\s+year\b|\bFY\b|March\s*31|31\s*(?:st\s+)?March", text, re.I):
+        return (year, 3, 31)
+    return None
+
+
+def _is_data(row, edges):
+    """A row of figures under the columns, so not part of the heading."""
+    inside = [w for w in row.words if edges[0] <= (w[0] + w[1]) / 2 <= edges[-1]]
+    figures = [w for w in inside if re.match(r"^\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+\.\d+)\)?%?[*^#x]*$", w[4])]
+    return len(figures) >= 2
+
+
+def header_columns(rows, row_at, columns, reach, issuer):
+    """One period per value column, from the header cells above it, or None."""
+    centres, edges = _zones(columns)
+    if centres is None:
+        return None
+    height = max(1.0, rows[row_at].bottom - rows[row_at].top)
+
+    def dated(row):
+        return any(edges[0] <= (p[0] + p[1]) / 2 <= edges[-1] and _DATEISH.search(p[2]) for p in _phrases(row))
+
+    low = max(0, row_at - reach)
+    anchor = next((i for i in range(row_at - 1, low - 1, -1)
+                   if not _is_data(rows[i], edges) and dated(rows[i])), None)
+    if anchor is None:
+        return None
+    band = [anchor]
+    for step in (-1, 1):
+        i = anchor + step
+        while low <= i < row_at:
+            gap = rows[band[0]].top - rows[i].bottom if step < 0 else rows[i].top - rows[band[-1]].bottom
+            if gap > height * 1.6 or _is_data(rows[i], edges):
+                break
+            if not dated(rows[i]) and not re.search(r"ended|as\s+(?:at|on|of)", rows[i].text, re.I):
+                break
+            band = [i] + band if step < 0 else band + [i]
+            i += step
+    for i in range(band[0], row_at):
+        if K._other_company(rows[i].text, issuer) and not financial_ratios.period_tokens(rows[i].text):
+            return None
+    if K._names_a_company([r.text for r in rows[max(0, band[0] - 6):band[-1] + 1]], issuer):
+        return None
+    cells = [[] for _ in centres]
+    # "For the financial year ended March 31," over bare years: every column is a March year end.
+    whole = " ".join(rows[i].text for i in band)
+    months = {m.group("month")[:3].lower() for m in K._MONTH_MARK.finditer(whole)}
+    march = months <= {"mar"} and bool(re.search(r"March\s*31|\bfiscals?\b|\bfinancial\s+year\b", whole, re.I))
+    for i in band:
+        for x0, x1, text in (part for p in _phrases(rows[i])
+                             for part in ([p[:3]] if p[0] < edges[0] and len(p[2]) > 60 else _one_date_each(p))):
+            # A sentence running in from the label column is prose above the table, not a column head.
+            if x0 < edges[0] and len(text) > 60:
+                continue
+            under = [n for n, c in enumerate(centres) if x0 <= c <= x1]
+            if len(under) < 2:
+                mid = (x0 + x1) / 2
+                under = [n for n in range(len(centres)) if edges[n] <= mid < edges[n + 1]]
+            for n in under:
+                cells[n].append(text)
+    dates = [_cell_date(" ".join(c)) for c in cells]
+    if march:
+        for n, c in enumerate(cells):
+            years = set(_YEAR.findall(" ".join(c)))
+            if dates[n] is None and len(years) == 1 and not K._MONTH_MARK.search(" ".join(c)):
+                dates[n] = (int(years.pop()), 3, 31)
+    if any(d is None for d in dates):
+        return None
+    falling = all(a > b for a, b in zip(dates, dates[1:]))
+    rising = all(a < b for a, b in zip(dates, dates[1:]))
+    return dates if falling or rising else None
+
+
+def _label_of(rows, at):
+    """The row's label, with the lines wrapped above and below it inside the label cell."""
+    label, values = split_row(rows[at])
+    if not values:
+        return None
+    edge = values[0][0]
+    height = max(1.0, rows[at].bottom - rows[at].top)
+
+    def part(i, near):
+        row = rows[i]
+        gap = max(row.top - near.bottom, near.top - row.bottom)
+        if gap > height * 0.9 or row.words[-1][1] >= edge or split_row(row)[1]:
+            return None
+        return row
+
+    def named(text):
+        return any(rx.match(text) for _k, rx, _m in K._LABELS)
+
+    parts = [" ".join(w[4] for w in label)] if label else []
+    left = label[0][0] if label else None
+    near = rows[at]
+    for i in range(at - 1, max(-1, at - 3), -1):
+        row = part(i, near)
+        # A wrapped label starts at the label's own left edge; a section heading stands apart.
+        if row is None or (left is not None and abs(row.words[0][0] - left) > height * 2.5):
+            break
+        if label and not re.search(r"^[a-z(]", parts[0]):
+            break
+        parts.insert(0, row.text)
+        near = row
+    near = rows[at]
+    for i in range(at + 1, min(len(rows), at + 3)):
+        row = part(i, near)
+        whole = " ".join(parts)
+        if row is None or (label and not re.match(r"[a-z(%]", row.text)
+                           and (named(whole) or not named(whole + " " + row.text))):
+            break
+        parts.append(row.text)
+        near = row
+    return " ".join(parts)
+
+
+def _figure_lines(rows):
+    """Each printed row as one line: its joined label, then its cells."""
+    out = []
+    for i, row in enumerate(rows):
+        label = _label_of(rows, i)
+        if label is None:
+            out.append((row.text, row.text))
+        else:
+            out.append(((label + " " + " ".join(w[4] for w in split_row(row)[1])).strip(), row.text))
+    return out
+
+
+def drop_notes(rows, at, reach):
+    """The row without the reference printed in a Note or Annexure column."""
+    for i in range(at - 1, max(0, at - reach) - 1, -1):
+        for x0, x1, text, _w in _phrases(rows[i]):
+            if _NOTE_HEAD.match(text.strip()):
+                pad = (x1 - x0) * 0.4 + 4
+                kept = [w for w in rows[at].words
+                        if not (x0 - pad <= (w[0] + w[1]) / 2 <= x1 + pad and len(w[4]) <= 6)]
+                return Row(kept) if kept else rows[at]
+    return rows[at]
+
+
+def down_table_reads(rows, issuer):
+    """(metric, period, value, row number) from tables whose rows are periods: the measure is the
+    heading above the figure's own column, else the nearest heading of the table."""
+    periods = {}
+    for n, row in enumerate(rows):
+        label = _label_of(rows, n)
+        if label is None or not _PERIOD_LABEL.match(label):
+            continue
+        date = _cell_date(label)
+        values = split_row(row)[1]
+        if date and values and K._RATIO_VALUE.match(values[0][4]) and len(values) <= 2:
+            periods[n] = (date, values)
+    for n, (date, values) in periods.items():
+        x0, x1 = values[0][0], values[0][1]
+        for j in range(n - 1, max(0, n - K._DOWN_REACH) - 1, -1):
+            if j in periods:
+                continue
+            over = " ".join(t for a, b, t, _w in _phrases(rows[j]) if a <= x1 + 8 and b >= x0 - 8)
+            heading = over if any(rx.search(over) for rx in K._DOWN_HEADING.values()) \
+                or K._OTHER_MEASURE.search(over) else rows[j].text
+            if K._OTHER_MEASURE.search(heading) or K._other_company(rows[j].text, issuer):
+                break
+            named = [k for k, rx in K._DOWN_HEADING.items() if rx.search(heading)]
+            if named:
+                span = " ".join(r.text for r in rows[j:n + 1])
+                if len(named) == 1 and not K._wrong_unit(named[0], span) and not (
+                        named[0] == "nav" and any(K._PRE_BONUS.search(r.text) for r in rows[max(0, j - 1):n + 1])):
+                    value = K._values("%s %s" % (values[0][4], values[0][4]), False)
+                    if value:
+                        yield named[0], date, value[0], n
+                break
+
+
+def position_rows(pages):
+    """The same tuples as kpi_table._rows, read from positions. `pages` = [{i, text, words}]."""
+    pages = [clean_page(p) for p in pages]
+    issuer = K._issuer_key([(p["i"], p["text"]) for p in pages])
+    for page in pages:
+        text = page["text"]
+        if not text or not re.search(r"20\d{2}", text):
+            continue
+        rows = build_rows(page["words"])
+        lines = _figure_lines(rows)
+        plain = [r.text for r in rows]
+        basis = financial_ratios.statement_basis(text)
+        unit = K.detect_unit_detail(text)[0]
+        own_statement = bool(K._OWN_STATEMENT.search(text)) and not (
+            K._NOT_OWN_STATEMENT.search(text) or _NOT_STATEMENT_TABLE.search(text))
+        down = list(K._down_rows(plain, issuer)) + list(down_table_reads(rows, issuer))
+        for key, period, value, n in dict.fromkeys(down):
+            yield key, period, value, basis, page["i"], ("pos", n), plain[n], False, False
+        for n, (line, _raw) in enumerate(lines):
+            clean = drop_notes(rows, n, K._STATEMENT_LINES)
+            if clean is not rows[n]:
+                patched = rows[:n] + [clean] + rows[n + 1:]
+                label = _label_of(patched, n)
+                line = clean.text if label is None else (label + " " + " ".join(w[4] for w in split_row(clean)[1]))
+            else:
+                patched = rows
+            line = tidy_label(K._normalize_numbers(line))
+            found = [(key, m, money) for key, rx, money in K._LABELS for m in [rx.match(line)] if m]
+            for key, m, money in found:
+                if (key == "nav" and K._PRE_BONUS.search(line)) or (
+                        money and (unit not in K.UNIT_CRORE or K._narrowed(line[m.end():]))):
+                    continue
+                # Money printed outside the issuer's own statements, like a statutory ratio row, may
+                # confirm an equal figure but never decides one.
+                statutory = (not money and bool(K._STATUTORY_ROW.search(" ".join(plain[max(0, n - 10):n + 11])))) \
+                    or (money and not own_statement)
+                if not money and K._wrong_unit(key, line):
+                    continue
+                values = K._values(line[m.end():].lstrip("”\"'’)"), money)
+                if values is None:
+                    continue
+                columns = value_columns(split_row(patched[n])[1], money)
+                if columns is None or len(columns) < len(values):
+                    continue
+                dates = header_columns(rows, n, columns[-len(values):],
+                                       K._STATEMENT_LINES if money else K._HEADER_LINES, issuer)
+                if dates is None:
+                    continue
+                for period, value in zip(dates, values):
+                    if value is not None:
+                        value = value * K.UNIT_CRORE[unit] if money else value
+                        yield key, period, value, basis, page["i"], ("pos", n), plain[n], money, statutory
+        if own_statement and unit in K.UNIT_CRORE:
+            for n, values in K._balance_totals(plain):
+                columns = value_columns(split_row(rows[n])[1], True)
+                if columns is None or len(columns) < len(values):
+                    continue
+                dates = header_columns(rows, n, columns[-len(values):], K._STATEMENT_LINES, issuer)
+                for period, value in zip(dates or (), values):
+                    if value is not None:
+                        yield ("totalAssets", period, value * K.UNIT_CRORE[unit], basis, page["i"], ("pos", n),
+                               plain[n], True, False)
+
+
+def period_rows(pages, text_reader=True):
+    """kpi_table.period_rows over the position reads, pooled with the line-text reads."""
+    pages = [clean_page(p) for p in pages]
+    reads = list(position_rows(pages))
+    if text_reader:
+        reads += list(K._rows([(p["i"], p["text"]) for p in pages]))
+    page_texts = [(p["i"], p["text"]) for p in pages]
+    rows, refused = K.period_rows(page_texts, reads=reads)
+    return (_keep_stated_basis(rows, K.period_rows(page_texts)[0]) if text_reader else rows), refused
+
+
+def _keep_stated_basis(pooled, alone):
+    """A period stores one basis. A figure the second reader adds on the other basis must not push out
+    a row the current reader already had."""
+    by_end = {r["periodEnd"]: r for r in pooled}
+    for row in alone:
+        now = by_end.get(row["periodEnd"])
+        if now and now["isConsolidated"] != row["isConsolidated"] and set(row["cells"]) - set(now["cells"]):
+            by_end[row["periodEnd"]] = row
+    return [by_end[end] for end in sorted(by_end, reverse=True)]

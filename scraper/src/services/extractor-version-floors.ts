@@ -48,8 +48,11 @@
  *
  * Document reading 4a2 bumped it to '@2026-12-24d': the period-figure reader reads more headings and
  * tables and refuses more wrong shapes, so documents read at 24c are read again.
+ *
+ * Document reading 4a3 bumped it to '@2026-12-24e': the same figures are also read from word positions
+ * (kpi_table_layout.py).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24d';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24e';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -111,6 +114,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
   // 4a2: more period figures read and more refused (prospectus family only).
   'extract_filing.py@2026-12-24d': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // 4a3: period figures also read from word positions (prospectus family only).
+  'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
