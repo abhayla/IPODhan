@@ -58,9 +58,12 @@ function fmtNum(v: number | null, suffix = ''): string | null {
 export function ValuationSection({
   valuation,
   faceValue,
+  peFiscalYear,
 }: {
   valuation: IssueValuation | null;
   faceValue: number | string | null;
+  /** The full fiscal year whose earnings the computed P/E uses. */
+  peFiscalYear?: number;
 }) {
   if (!valuation) return null;
 
@@ -97,7 +100,7 @@ export function ValuationSection({
       cap: fmtCrore(num(valuation.mcapAtCap)),
     },
     {
-      label: 'P/E ratio',
+      label: peFiscalYear ? `P/E ratio, FY${peFiscalYear}` : 'P/E ratio',
       floor: fmtNum(num(valuation.peAtFloor), 'x'),
       cap: fmtNum(num(valuation.peAtCap), 'x'),
     },

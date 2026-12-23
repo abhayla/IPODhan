@@ -81,4 +81,20 @@ describe('final-figures: what may show once the IPO has its final document (OD-2
     );
     expect(data).toEqual({ revenueFy2024: null, netWorth: '23.72', marketCap: '400.00', promoterHoldingPreIssue: '90.00' });
   });
+
+  it('compares numbers as the column holds them, with no margin (W6)', () => {
+    const shown = (stored: string, printed: string) =>
+      gateStatements({ status: 'OPEN' }, [{ fiscalYear: 2025, basis: 'RESTATED', pat: stored }], evidence({ receipts: [receipt('pat', printed, 'RHP')] }))[0].pat;
+    expect(shown('12.34', '12.345')).toBeNull(); // the column would hold 12.35
+    expect(shown('12.34', '12.335001')).toBe('12.34');
+    expect(shown('12.34', '12.335')).toBe('12.34'); // half rounds away from zero, as Postgres numeric does
+    expect(shown('-12.34', '-12.335')).toBe('-12.34');
+    expect(shown('1.01', '1.005')).toBe('1.01');
+    expect(shown('586.69', '586.694999')).toBe('586.69');
+    expect(shown('586.69', '586.695')).toBeNull();
+    expect(shown('12.00', '12')).toBe('12.00');
+    expect(shown('0.00', '-0.004')).toBe('0.00');
+    expect(shown('0.00', '')).toBeNull();
+    expect(shown('1234567890123456.00', '1234567890123455')).toBeNull();
+  });
 });

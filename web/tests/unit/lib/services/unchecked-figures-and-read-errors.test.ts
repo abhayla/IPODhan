@@ -3,6 +3,14 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/db/index', async (original) => ({ ...(await original<object>()), db: {} }));
 vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
+// The figure record is read and holds no final document: these cases are about the sanity check, not the gate.
+vi.mock('@ipodhan/shared/repositories/final-figure-evidence', () => {
+  const none = () => ({ documentTypes: [], receipts: [], adminHeld: new Set() });
+  return {
+    loadFigureEvidence: async () => none(),
+    loadFigureEvidenceFor: async (_db: unknown, ids: string[]) => new Map(ids.map((id) => [id, none()])),
+  };
+});
 vi.mock('@ipodhan/shared/repositories/financial-statements-repository', () => ({
   FinancialStatementsRepository: class {
     listByIpo = () => Promise.reject(new Error('query failed', { cause: new Error('relation missing') }));
