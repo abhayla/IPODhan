@@ -19,11 +19,11 @@ import { DOOR_GROUPS, ENFORCE_FLAG_BY_GROUP, resetShadowCounters } from '@ipodha
 import { persistFilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister.js';
 import { buildDocFetcher, type DocFetcherDeps } from '../../../src/services/field-plan-walk-doc-fetcher.js';
 import { EXTRACTOR_VERSION } from '../../../src/services/filing-auto-persist.js';
+import { refusedByFinalDocument } from '../../../src/services/final-document-refusals.js';
 import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 
 const IPO_ID = '11111111-2222-3333-4444-555555555555';
-const REFUSED = 'FINAL_DOCUMENT_REFUSED';
-const f = (value: unknown, passed = true) => ({ value: passed ? value : null, check: { passed } });
+const f = (value: unknown, passed = true) => ({ value: passed ? value : null, check: { passed }, state: passed ? 'VALUE' : 'MISSED' });
 const extraction = (fields: Record<string, unknown>) => ({ unit: 'LAKH', fiscal_years: [2025, 2024, 2023], fields }) as never;
 
 interface Failure {
@@ -74,7 +74,8 @@ function makeDeps(opts: { receipts?: unknown[] } = {}) {
     },
   } as unknown as FilingPersisterDeps;
   const open = () => failures.filter((x) => !x.resolvedAt).map((x) => `${x.tableName}.${x.fieldName}:${x.ruleId}`);
-  return { deps, failures, open, detailsUpsert };
+  const blocked = () => [...refusedByFinalDocument(failures.filter((x) => !x.resolvedAt))];
+  return { deps, failures, open, blocked, detailsUpsert };
 }
 
 const persist = (s: ReturnType<typeof makeDeps>, x: never, docType: 'DRHP' | 'RHP' | 'PROSPECTUS') =>
@@ -99,13 +100,15 @@ describe('a value the final document was refused', () => {
   it('ipos, field rule (face value 0): recorded, and a draft read afterwards does not fill it', async () => {
     const s = makeDeps();
     await persist(s, extraction({ face_value: f(0) }), 'RHP');
-    expect(s.open()).toContain(`ipos.faceValue:${REFUSED}`);
+    expect(s.blocked()).toContain('ipos.faceValue');
     expect(s.failures[0]).toMatchObject({ documentId: 'RHP-1', extractedValue: '0' });
-    expect(s.failures[0].cause).toMatch(/field rule/);
+    expect(s.failures[0].cause).toMatch(/^RHP: .*rules/);
 
     await persist(s, extraction({ face_value: f(10), lot_size: f(1200) }), 'DRHP');
     expect(written('faceValue')).toEqual([]);
     expect(written('lotSize').length).toBe(1);
+    // The draft printing a value never closes what the final document was refused.
+    expect(s.blocked()).toContain('ipos.faceValue');
   });
 
   it('ipos, write gate in enforce: recorded, and the draft is blocked', async () => {
@@ -115,7 +118,7 @@ describe('a value the final document was refused', () => {
     }
     const s = makeDeps();
     await persist(s, extraction({ lot_size: f(1200) }), 'RHP');
-    expect(s.open()).toContain(`ipos.lotSize:${REFUSED}`);
+    expect(s.blocked()).toContain('ipos.lotSize');
     for (const g of DOOR_GROUPS) delete process.env[ENFORCE_FLAG_BY_GROUP[g]];
     upsertIPOMock.mockClear();
     await persist(s, extraction({ lot_size: f(1300) }), 'DRHP');
@@ -125,7 +128,7 @@ describe('a value the final document was refused', () => {
   it('ipo_details, too long for its column: recorded, and the draft is blocked', async () => {
     const s = makeDeps();
     await persist(s, extraction({ company_phone: f('9'.repeat(60)) }), 'PROSPECTUS');
-    expect(s.open()).toContain(`ipo_details.companyPhone:${REFUSED}`);
+    expect(s.blocked()).toContain('ipo_details.companyPhone');
     await persist(s, extraction({ company_phone: f('022 1234 5678') }), 'DRHP');
     for (const call of s.detailsUpsert.mock.calls) {
       expect((call as unknown[]).some((a) => (a as Record<string, unknown>)?.companyPhone !== undefined)).toBe(false);
@@ -136,13 +139,15 @@ describe('a value the final document was refused', () => {
     const s = makeDeps();
     await persist(s, extraction({ face_value: f(0) }), 'RHP');
     await persist(s, extraction({ face_value: f(10) }), 'PROSPECTUS');
-    expect(s.open()).toEqual([]);
+    expect(s.blocked()).toEqual([]);
   });
 
-  it('a refused draft value is not recorded as a final refusal (control)', async () => {
+  it("a refused draft value blocks nothing, and does not stand in for the final document's (control)", async () => {
     const s = makeDeps();
     await persist(s, extraction({ face_value: f(0) }), 'DRHP');
-    expect(s.open()).toEqual([]);
+    expect(s.blocked()).toEqual([]);
+    await persist(s, extraction({ face_value: f(0) }), 'RHP');
+    expect(s.blocked()).toContain('ipos.faceValue');
   });
 
   it('statement row: a refused final EPS does not leave the draft EPS beside the final revenue', async () => {
@@ -174,9 +179,7 @@ describe('a value the reader itself refused', () => {
   it('face value and compliance officer: recorded, and the draft writes neither, in either table', async () => {
     const s = makeDeps();
     await persist(s, extraction({ face_value: readerRefused(7), compliance_officer: readerRefused('Page 12') }), 'RHP');
-    expect(s.open()).toEqual(expect.arrayContaining([
-      `ipos.faceValue:${REFUSED}`, `ipo_details.faceValue:${REFUSED}`, `ipo_details.complianceOfficer:${REFUSED}`,
-    ]));
+    expect(s.blocked()).toEqual(expect.arrayContaining(['ipos.faceValue', 'ipo_details.faceValue', 'ipo_details.complianceOfficer']));
     await persist(s, extraction({ face_value: f(10), compliance_officer: f('A Person') }), 'DRHP');
     expect(written('faceValue')).toEqual([]);
     expect(detailWrites(s, 'faceValue')).toEqual([]);
@@ -186,7 +189,7 @@ describe('a value the reader itself refused', () => {
   it('a miss is not a refusal (control)', async () => {
     const s = makeDeps();
     await persist(s, extraction({ face_value: { value: null, state: 'MISSED', check: { passed: false } } }), 'RHP');
-    expect(s.open()).toEqual([]);
+    expect(s.blocked()).toEqual([]);
   });
 });
 
@@ -224,7 +227,7 @@ describe('every leg and copy of a refused figure', () => {
   it('company website: a refused final host is recorded and the draft does not write it', async () => {
     const s = makeDeps();
     await persist(s, extraction({ company_website: f('http://localhost') }), 'RHP');
-    expect(s.open()).toContain(`ipos.companyWebsite:${REFUSED}`);
+    expect(s.blocked()).toContain('ipos.companyWebsite');
     const summary = await persist(s, extraction({ company_website: f('https://example.com') }), 'DRHP');
     expect(summary.ipos_fields).not.toContain('companyWebsite');
   });
@@ -262,7 +265,7 @@ describe('the field-plan walk', () => {
     receiptMarkReader: vi.fn().mockResolvedValue('TEXT'),
     recordedVersionReader: vi.fn(async () => new Map(DOCS.map((d) => [d.id, EXTRACTOR_VERSION]))),
     openFailuresReader: vi.fn(async () =>
-      o.refused ? [{ tableName: 'ipos', fieldName: 'companyDescription', ruleId: REFUSED, documentId: 'rhp', cause: 'x' }] : []
+      o.refused ? [{ tableName: 'ipos', fieldName: 'companyDescription', ruleId: 'DOC_CHECK:about', documentId: 'rhp', cause: 'RHP: rejected' }] : []
     ),
   });
   const ask = (d: DocFetcherDeps) =>
