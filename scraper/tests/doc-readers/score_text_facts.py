@@ -26,7 +26,9 @@ def verdict(field, key, got):
     if key["status"] == "UNCLEAR":
         return "UNSCORED"
     if key["status"] == "NOT_PRINTED":
-        return "NONE_CORRECT" if got in (None, []) else "DIFFERS"
+        if got is None:
+            return "MISSED"  # the reader could not tell that there is none
+        return "NONE_CORRECT" if got == [] else "DIFFERS"
     if not got:
         return "MISSED"
     want = key["value"]
