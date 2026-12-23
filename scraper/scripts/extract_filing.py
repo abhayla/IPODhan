@@ -31,6 +31,7 @@ import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
 import advert_market_cap  # noqa: E402 — pure-python, stdlib only
+import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
@@ -2575,7 +2576,8 @@ COVER_BAND_RX = re.compile(
     + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)\s*(?:/?\s*-?\s*)?PER\s+EQUITY\s+SHARE", re.I)
 COVER_OFFER_SHARES_RX = re.compile(
     r"(?:INITIAL\s+PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)"
-    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)\s*[\^&*#@~$]*\s+EQUITY\s+SHARES",
+    # A footnote mark may sit against "EQUITY" with no space ("60,02,400 *EQUITY", Eco Fuel).
+    r"|THE\s+ISSUE|THE\s+OFFER)\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)([\d,]+)(?:\s*[\^&*#@~$]+\s*|\s+)EQUITY\s+SHARES",
     re.I)
 COVER_AGGREGATING_RX = re.compile(
     r"AGGREGAT(?:ING|E|ES)\s+(?:UP\s*TO|UPTO|TO)?\s*" + _CV_CCY +
@@ -2903,6 +2905,24 @@ def _drhp_price_independent(blob, cover_page, emit):
     emit.put("issue_structure", kind, cover_page, "offer_type_named_on_cover", nil)
 
 
+_COVER_SPLIT_FIELDS = ("cover_fresh_shares", "cover_ofs_shares", "cover_market_maker_shares")
+
+
+def _emit_cover_split(blob, total_shares, states_no_ofs, cover_page, emit):
+    """The cover's own fresh / offer for sale share counts, for a split printed before any amount (D75)."""
+    split, why = cover_share_split.read_split(blob, total_shares, states_no_ofs)
+    if split is None:
+        for name in _COVER_SPLIT_FIELDS:
+            emit.null(name, why, cover_page)
+        return
+    proof = (True, "fresh %d + offer for sale %d = total %d" % (split["fresh"], split["ofs"], total_shares))
+    for name, leg in zip(_COVER_SPLIT_FIELDS, ("fresh", "ofs", "market_maker")):
+        if split[leg] is None:
+            emit.null(name, "no single market maker reservation count on the cover", cover_page)
+        else:
+            emit.put(name, split[leg], cover_page, "cover_fresh_plus_ofs_equals_total_shares", proof)
+
+
 def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=None,
                                doc_type=None):
     """The SEBI ICDR cover-page offering headline, emitted under the SAME field
@@ -2976,7 +2996,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         for name in (("price_band_floor", "price_band_cap", "lot_size",
                       "shares_at_floor", "shares_at_cap", "ofs_shares",
                       "total_offer_shares_at_cap", "issue_structure")
-                     + _HEADLINE_MONEY_FIELDS):
+                     + _HEADLINE_MONEY_FIELDS + _COVER_SPLIT_FIELDS):
             emit.null(name, why, cover_page)
         return
 
@@ -3038,6 +3058,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
     if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
         entirely_fresh = False
+    _emit_cover_split(blob, shares, entirely_fresh, cover_page, emit)
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
     # Round 1 treated `arithmetic_ok is None` (price or share count unparseable —
     # e.g. a cover printing "AT A PRICE OF Rs [*]" beside a real aggregate) as
