@@ -16,7 +16,7 @@ export interface NseMasterRow {
   /** ISO day (YYYY-MM-DD) or '' when unparseable */
   listingIso: string;
   isin: string;
-  board: 'MAIN' | 'SME';
+  board: 'MAIN' | 'SME' | 'TRUST';
 }
 
 const MONTHS: Record<string, string> = {
@@ -77,12 +77,30 @@ export function indexNseMasterRows(rows: NseMasterRow[]): NseMasterIndex {
   return { rows, bySymbol, byName, ambiguousNames };
 }
 
+type MasterSource = { url: string; board: NseMasterRow['board'] };
+
 export async function fetchNseEquityMasters(): Promise<NseMasterIndex> {
-  const parsed: NseMasterRow[] = [];
-  const sources: Array<{ url: string; board: 'MAIN' | 'SME' }> = [
+  return indexNseMasterRows(await fetchMasterRows([
     { url: 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv', board: 'MAIN' },
     { url: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv', board: 'SME' },
-  ];
+  ]));
+}
+
+/**
+ * NSE's REIT and InvIT unit lists (same columns as EQUITY_L). They are PARTIAL (3 REITs on 23 Dec 2026), so a hit
+ * means listed and a miss means nothing. A failed fetch only loses hits.
+ */
+export async function fetchNseTrustMasterRows(): Promise<NseMasterRow[]> {
+  const rows = await fetchMasterRows([
+    { url: 'https://nsearchives.nseindia.com/content/equities/REITS_L.csv', board: 'TRUST' },
+    { url: 'https://nsearchives.nseindia.com/content/equities/INVITS_L.csv', board: 'TRUST' },
+  ]);
+  // Both files end in blank and "Note:" lines.
+  return rows.filter((r) => /^IN[A-Z0-9]{10}$/.test(r.isin));
+}
+
+async function fetchMasterRows(sources: MasterSource[]): Promise<NseMasterRow[]> {
+  const parsed: NseMasterRow[] = [];
   for (const s of sources) {
     try {
       const r = await fetch(s.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(30000) });
@@ -106,5 +124,5 @@ export async function fetchNseEquityMasters(): Promise<NseMasterIndex> {
       console.log(`NSE master ${s.board} fetch failed: ${(e as Error).message}`);
     }
   }
-  return indexNseMasterRows(parsed);
+  return parsed;
 }

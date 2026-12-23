@@ -26,7 +26,7 @@ import type {
   ScraperSource,
   FieldRules,
 } from '../config/field-priority-matrix';
-import { exchangeHasNoValue, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
+import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { judgeByOwnersOrder } from './rank-order-live.js';
 import {
   allowsSameSourceRefresh,
@@ -2064,11 +2064,12 @@ export class DataConsolidationService {
     });
     if (preRank.status === 'REFUSED') return preRank.result;
 
-    // Source-order switch: the exchanges print no issue size, so with the order on their figure fills nothing.
+    // The exchanges print no issue size: their figure (shares offered x floor price) never fills a blank, an
+    // unsourced value or an older exchange figure, whatever the source-order switch says. Against any other source
+    // it goes on to be recorded as a disagreeing reading (the fresh/OFS split guard reads it, OD-261).
     if (
-      rankOrderMode() === 'on' &&
-      (storedValue === null || storedValue === undefined) &&
-      exchangeHasNoValue(fieldName, incomingSource)
+      exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType) &&
+      (storedValue === null || storedValue === undefined || [undefined, 'NSE', 'BSE'].includes(existingSource))
     ) {
       return {
         fieldName,
@@ -3023,6 +3024,7 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
       fieldName,
@@ -3030,12 +3032,18 @@ export class DataConsolidationService {
       existingDocType: params.existingDocRef?.docType ?? params.existingDocType,
       incomingSource,
       incomingDocType: params.incomingDocRef?.docType ?? params.incomingDocType,
+      incomingValue,
     });
     if (judged.mode === 'off') return this.resolveConflictByRules(params);
 
     if (judged.mode === 'on') {
-      // The table could not be read: keep what is shown rather than decide by an order he did not give.
-      if ('unavailable' in judged) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
+      // The table could not be read: keep what is shown rather than decide by an order he did not give. Admin
+      // values and fields the order never ranks (status) do not depend on the table.
+      if ('unavailable' in judged) {
+        const ordered =
+          isOrderedField(fieldName) && existingSource !== incomingSource && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
+        return this.resolveConflictByRules(ordered ? { ...params, ownersWinner: 'EXISTING' } : params);
+      }
       let winner = judged.verdict?.winner;
       // A higher-ranked date that would put the timetable out of order is left to the date guards (D14).
       const dates = params.incomingDates;

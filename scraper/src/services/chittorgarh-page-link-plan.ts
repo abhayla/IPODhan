@@ -36,6 +36,8 @@ export interface StoredRow {
   openDateUnwitnessed?: boolean;
   /** False for a hidden or non-IPO row: it gets no decision but still owns pages and counts as a claimant. */
   inScope?: boolean;
+  /** A visible REIT or InvIT row: out of scope for the link pass, checked like any other by the BSE key fill. */
+  trustRow?: boolean;
 }
 
 export interface ReportPage {

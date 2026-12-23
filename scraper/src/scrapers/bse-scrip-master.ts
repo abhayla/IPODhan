@@ -44,6 +44,8 @@ export interface BseScripRow {
   isin: string;
   group: string;
   status: string;
+  /** Set when the row was read from somewhere other than BSE_SCRIP_LIST_URL (bse-trust-units.ts). */
+  sourceUrl?: string;
 }
 
 export interface BseScripMaster {

@@ -48,7 +48,7 @@ import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
-import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh } from './lib/document-only-chittorgarh-checks.mjs';
+import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
 import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
@@ -79,7 +79,7 @@ import {
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
 } from './lib/document-state-checks.mjs';
-import { findSourceOrderExceptions } from './lib/source-order-check.mjs';
+import { findSourceOrderExceptions, rankOrderSwitches } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
@@ -1342,8 +1342,10 @@ async function checkD_sourceOrderExceptions() {
       WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND i.hidden_at IS NULL
         AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED') OR (i.status = 'LISTED' AND i.listing_date > now() - interval '30 days'))`
   );
-  const { exceptions, designatedMissing } = findSourceOrderExceptions(rules, fields);
-  const on = process.env.ENABLE_RANK_TABLE_ORDER?.trim().toLowerCase() === 'on';
+  const scraperEnv = [process.env.DATA_AUDIT_SCRAPER_ENV, '/var/www/ipodhan/shared/env/prod/scraper.env', join(REPO_ROOT, 'scraper', '.env')]
+    .find((p) => p && existsSync(p));
+  const { on, hold, readable } = rankOrderSwitches(process.env, scraperEnv ? readFileSync(scraperEnv, 'utf8') : null);
+  const { exceptions, held, designatedMissing } = findSourceOrderExceptions(rules, fields, { hold });
   if (on) {
     for (const e of exceptions) {
       notify(id, 'P2', `${e.slug}:${e.field}`, `${e.slug} shows ${e.field} from ${e.shownSource}; ${e.winner} ranks higher and differs`,
@@ -1353,7 +1355,8 @@ async function checkD_sourceOrderExceptions() {
   const listed = exceptions.slice(0, MAX_OFFENDERS).map((e) => `${e.slug}.${e.field} ${e.shownSource}=${e.shownValue} ${e.winner}=${e.winnerValue}`);
   record('d_source_order_exceptions', title, on && exceptions.length ? 'FAIL' : 'PASS',
     `${on ? '' : 'switch not on, report only: '}${exceptions.length} exception(s)` + (listed.length ? `: ${listed.join('; ')}` : '') +
-    `; designated exchange missing: ${designatedMissing.join(', ') || 'none'}`);
+    `; held for the offer document: ${held.join(', ') || 'none'}; designated exchange missing: ${designatedMissing.join(', ') || 'none'}` +
+    (readable ? '' : '; scraper.env not found, switch read from this process'));
 }
 
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
@@ -3995,8 +3998,10 @@ async function checkD_documentOnlyChittorgarh() {
   if (typeof previous === 'number') extraState[id] = previous;
   try {
     const rule = readJsonConfig('scraper', 'config', 'document-only-columns.json');
-    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous);
-    extraState[id] = verdict.lowest;
+    const refusalServed = isAncestorLocal(REFUSAL_COMMIT, await fetchServedSha(BASE_URL));
+    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous, { refusalServed });
+    if (verdict.lowest === undefined) delete extraState[id];
+    else extraState[id] = verdict.lowest;
     if (verdict.status === 'FAIL') notify(id, 'P1', 'aggregate', 'Chittorgarh values in document-only columns grew', verdict.detail);
     record('d_chittorgarh_in_document_only', title, verdict.status, verdict.detail);
   } catch (e) {

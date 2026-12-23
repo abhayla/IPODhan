@@ -63,6 +63,7 @@ const bseIPOData: ScrapedIPO = {
   // CRITICAL above 20%) — measured 2026-09-26 while fixing #575: the
   // original fixture's 4% gap actually resolves to INFO, not WARNING.
   issueSize: 550000000, // Rs 55 Cr
+  priceRangeMax: 118, // differs from NSE's 110 -> a price-band conflict
 };
 
 let pool: Pool | null = null;
@@ -143,15 +144,16 @@ describe.skipIf(!DATABASE_URL)('Phase 1: E2E consolidation pipeline (ipodhan_tes
     const savedIPO = await ipoRepository!.findById(result.ipoId);
     expect(savedIPO).toBeDefined();
     expect(savedIPO?.companyName).toBe(nseIPOData.companyName);
-    expect(Number(savedIPO?.issueSize)).toBe(nseIPOData.issueSize);
+    expect(savedIPO?.issueSize ?? null).toBeNull(); // OD-263: exchange issue size is not stored
+    expect(Number(savedIPO?.priceRangeMax)).toBe(nseIPOData.priceRangeMax);
 
     // #1196: provenance for every column the create sets, and its rollback on a failed write, are
     // asserted in create-provenance-atomic-1196.integration.test.ts.
   }, 10000);
 
-  it('2: NSE vs BSE conflict detection (dual-source, 10% issue-size gap -> WARNING)', async () => {
+  it('2: NSE vs BSE conflict detection (dual-source, price-band gap -> CRITICAL)', async () => {
     const created = await orchestrator!.consolidatedUpsertIPO(nseIPOData, 'NSE', 95);
-    // Establish NSE provenance on `issueSize` first: the create above wrote no
+    // Establish NSE provenance on `priceRangeMax` first: the create above wrote no
     // field_sources row (see test 1), so a conflict on the VERY NEXT write
     // would have no recorded source to conflict against. A second NSE write
     // (an update — real ipoId, so trackFieldSource actually runs) seeds that
@@ -167,15 +169,15 @@ describe.skipIf(!DATABASE_URL)('Phase 1: E2E consolidation pipeline (ipodhan_tes
     const conflicts = await dataConflictsRepository!.findByIPOId(nseResult.ipoId);
     expect(conflicts.length).toBeGreaterThan(0);
 
-    const issueConflict = conflicts.find((c) => c.fieldName === 'issueSize');
-    expect(issueConflict).toBeDefined();
-    expect(issueConflict?.source1).toBe('NSE');
-    expect(issueConflict?.source2).toBe('BSE');
-    expect(issueConflict?.severity).toBe('WARNING'); // 10% difference -> WARNING (>5% bucket, normalization-engine.ts)
+    const bandConflict = conflicts.find((c) => c.fieldName === 'priceRangeMax');
+    expect(bandConflict).toBeDefined();
+    expect(bandConflict?.source1).toBe('NSE');
+    expect(bandConflict?.source2).toBe('BSE');
+    expect(bandConflict?.severity).toBe('CRITICAL'); // a price-band disagreement is CRITICAL at any size (normalization-engine.ts)
 
-    // NSE outranks BSE in the field-priority matrix for issueSize -> NSE value retained
+    // NSE outranks BSE in the field-priority matrix for the price band -> NSE value retained
     const savedIPO = await ipoRepository!.findById(nseResult.ipoId);
-    expect(Number(savedIPO?.issueSize)).toBe(nseIPOData.issueSize);
+    expect(Number(savedIPO?.priceRangeMax)).toBe(nseIPOData.priceRangeMax);
   }, 10000);
 
   it('3: concurrent NSE + BSE writes never corrupt the row (internal distributed lock)', async () => {
@@ -190,7 +192,8 @@ describe.skipIf(!DATABASE_URL)('Phase 1: E2E consolidation pipeline (ipodhan_tes
     const savedIPO = await ipoRepository!.findBySlug(SLUG);
     expect(savedIPO).toBeDefined();
     expect(savedIPO?.companyName).toBeTruthy();
-    expect(Number(savedIPO?.issueSize)).toBeGreaterThan(0);
+    expect(Number(savedIPO?.priceRangeMin)).toBeGreaterThan(0);
+    expect(savedIPO?.issueSize ?? null).toBeNull(); // OD-263
     expect(savedIPO?.lotSize).toBeGreaterThan(0);
   }, 15000);
 

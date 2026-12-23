@@ -1517,6 +1517,7 @@ jobs:
           tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
+          tests/integration/repair-exchange-issue-size.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
@@ -1540,6 +1541,7 @@ jobs:
           tests/integration/duplicate-ipo-merge.integration.test.ts
           tests/integration/merge-repoint-conflict.integration.test.ts
           tests/integration/typo-twin-field-rule.integration.test.ts
+          tests/integration/twin-merge-proof-and-slug-rename.integration.test.ts
           tests/integration/nse-scraper.integration.test.ts
           tests/integration/identity-matching-od68.integration.test.ts
           tests/integration/source-record-keys-od85.integration.test.ts
@@ -1548,6 +1550,7 @@ jobs:
           tests/integration/repair-issue-size-report82.integration.test.ts
           tests/integration/link-chittorgarh-page-report82.integration.test.ts
           tests/integration/identity-cycle.integration.test.ts
+          tests/integration/identity-trust-fill.integration.test.ts
           tests/integration/fill-issue-type-fresh-ofs-report82-years.integration.test.ts
           tests/integration/repair-open-close-dates-report82.integration.test.ts
           tests/integration/issue-size-report82-pass.integration.test.ts
@@ -1961,8 +1964,10 @@ jobs:
   test-first:
     name: Changed tests fail without the change
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once
-    # with the PR's product files put back to the base. The second run must fail.
+    # with the PR's product files put back to the base (HEAD^1 of the merge commit). The second run must
+    # fail, and the log names each test file that stayed green.
     permissions:
       contents: read
       pull-requests: read
@@ -2000,7 +2005,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          node scripts/ci/check-tests-fail-on-base.mjs --base "$BASE_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/check-tests-fail-on-base.mjs --merge-commit --body-file "$RUNNER_TEMP/pr-body.md"
