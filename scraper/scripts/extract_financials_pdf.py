@@ -516,6 +516,8 @@ def _parse_pnl_page(text):
     year_header = None
     for i in range(len(window) - 1, -1, -1):
         candidate = window[i]
+        prose = bool(_PROSE_LINE.search(candidate)
+                     or (i + 1 < len(window) and _PROSE_LINE.search(window[i + 1])))
         if i + 1 < len(window):
             candidate = candidate + "\n" + window[i + 1]
         if _year_header_years(candidate):
@@ -532,6 +534,10 @@ def _parse_pnl_page(text):
         return None
 
     interim = _count_interim_columns(header, "\n".join(window))
+    # A sentence is only trusted as the column header when the table has no part period: with one,
+    # the sentence names periods the table may not print.
+    if prose and interim and _PART_PERIOD.search("\n".join(window)):
+        return None
     column_fy = ([None] * interim) + annual_years
     return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
 
@@ -547,6 +553,11 @@ _MONTHS = (r"January|February|March|April|May|June|July|August|September|October
            r"November|December")
 _PERIOD_END = re.compile(r"(?:\b(%s)\s+(\d{1,2}),?|\b(\d{1,2})\s+(%s)\b)" % (_MONTHS, _MONTHS), re.I)
 _YEARS_ONLY_LINE = re.compile(r"^\s*(?:20\d{2}\s*){2,}$")
+_INLINE_YEAR = re.compile(r"\s*,?\s*(20\d{2})")
+# A sentence naming fiscal years is not a column header (Sobo Films p179 read "March 31, 2026,
+# March 31, 2025 and March 31, 2024 from our Restated Financial Statements" as three columns).
+_PART_PERIOD = re.compile(r"\b(?:period|months)\s+ended\b", re.I)
+_PROSE_LINE = re.compile(r"\b(?:our|we|are|were|has|have|been|below)\b", re.I)
 
 
 # Item 46 round 2: pdfplumber splits the initial capital off some row labels on
@@ -563,22 +574,40 @@ def _rejoin_split_initial(line):
 def _stacked_header_columns(window):
     """column_fy for a stacked period/year header in `window`, None when the
     window has no stacked header, or "UNRESOLVED" when it has one whose two
-    lines do not pair (a count mismatch, a period line carrying a year of its
-    own, or a fiscal year named twice) - never a guessed column map."""
+    lines do not pair (a count mismatch, a March 31 period carrying a year of its
+    own, or a fiscal year named twice) - never a guessed column map.
+
+    A part period may print its own year beside March 31 columns that take
+    theirs from the line below, with a label line between the two (Sobo Films
+    p179: "As July 31, 2026 As March 31, As March 31, / Particulars Unit /
+    2026 2025")."""
     for i in range(len(window) - 1, 0, -1):
         if not _YEARS_ONLY_LINE.match(window[i]):
             continue
-        periods = list(_PERIOD_END.finditer(window[i - 1]))
+        at = i - 1
+        skipped = bool(at and not _PERIOD_END.search(window[at]) and not re.search(r"\d", window[at]))
+        if skipped:
+            at -= 1
+        periods = list(_PERIOD_END.finditer(window[at]))
         if not periods:
             continue
         years = [int(y) for y in re.findall(r"20\d{2}", window[i])]
-        if len(periods) != len(years) or re.search(r"20\d{2}", window[i - 1]):
+        inline = [_INLINE_YEAR.match(window[at], m.end()) for m in periods]
+        march = [(m.group(1) or m.group(4)).lower() == "march" and int(m.group(2) or m.group(3)) == 31
+                 for m in periods]
+        if (sum(1 for y in inline if y is None) != len(years)
+                or any(y and is_march for y, is_march in zip(inline, march))
+                or len(re.findall(r"20\d{2}", window[at])) != sum(1 for y in inline if y)):
+            if skipped:
+                # Across a label line only an exact pairing counts; a title such as "For the Year
+                # ended on March 31" above bare years is left to the single-line reading.
+                continue
             return "UNRESOLVED"
+        below = iter(years)
         column_fy = []
-        for m, year in zip(periods, years):
-            month = (m.group(1) or m.group(4)).lower()
-            day = int(m.group(2) or m.group(3))
-            column_fy.append(year if (month == "march" and day == 31) else None)
+        for own, is_march in zip(inline, march):
+            year = None if own else next(below)
+            column_fy.append(year if is_march else None)
         annual = [y for y in column_fy if y is not None]
         if not annual or len(set(annual)) != len(annual):
             return "UNRESOLVED"
@@ -682,6 +711,11 @@ def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit)
 
 # "Revenue CAGR Fiscal 2023 to Fiscal 2025" is a row label, not a table's column header.
 _YEAR_SPAN = re.compile(r"\b(?:FY|Fiscal)\s*'?\d{2,4}\s+to\s+(?:FY|Fiscal)\s*'?\d{2,4}", re.I)
+
+
+_CAPITALISATION = re.compile(
+    r"capitali[sz]ation\s+statement|as\s+adjusted\s+for\s+(?:the\s+)?(?:issue|offer)|pre[\s-]*issue\s+as\s+at",
+    re.I)
 _HEADER_YEAR = re.compile(r"\bFY\s?'?(\d{2})\b|\b(20[12]\d)\b")
 
 
@@ -690,6 +724,9 @@ def _in_other_table(lines, i, columns):
     (a peer in an industry report: Kanohar read Hitachi Energy's EBITDA), or lists the years in the
     opposite order, so mapping by the statement's columns would swap them."""
     years = [y for y in columns if y is not None]
+    # A capitalisation statement's two columns are "before" and "after the issue", not two years.
+    if any(_CAPITALISATION.search(ln) for ln in lines[max(0, i - 25):i]):
+        return True
     for ln in reversed(lines[max(0, i - 40):i]):
         found = [int(b) if b else 2000 + int(a)
                  for a, b in _HEADER_YEAR.findall(_YEAR_SPAN.sub(" ", ln))]
@@ -717,6 +754,19 @@ _EPS_YEAR_ROW = re.compile(
     r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
 _DECIMAL = re.compile(r"\(\s*[\d,]*\.\d+\s*\)|-?(?<![\d.])[\d,]*\.\d+")
 _EPS_TOLERANCE = 0.015
+_SHARE_CHANGE = r"[\s-]*(?:bonus|split|sub[\s-]*division)"
+_PRE_ISSUE_OF_SHARES = re.compile(r"\bpre" + _SHARE_CHANGE, re.I)
+_POST_ISSUE_OF_SHARES = re.compile(r"\bpost" + _SHARE_CHANGE, re.I)
+
+
+def _bonus_columns(header_lines):
+    """"first" / "second" for the post-bonus (or post-split) half of a table that prints pre and
+    post columns side by side, else None."""
+    header = " ".join(header_lines)
+    pre, post = _PRE_ISSUE_OF_SHARES.search(header), _POST_ISSUE_OF_SHARES.search(header)
+    if not (pre and post):
+        return None
+    return "second" if pre.start() < post.start() else "first"
 
 
 def _signed(token):
@@ -734,11 +784,22 @@ def _basis_eps(page_texts):
         # The section names EPS in its preamble first (Atharva); the table is under a later mention.
         for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
             found = {}
-            for ln in lines[start + 1:start + 16]:
+            for at in range(start + 1, min(start + 16, len(lines))):
+                ln = lines[at]
                 row = _EPS_YEAR_ROW.match(ln)
                 if row:
                     year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
-                    found.setdefault(year, _signed(row.group(3)))
+                    value = row.group(3)
+                    if not found:
+                        post_half = _bonus_columns(lines[max(0, at - 6):at])
+                    if post_half:
+                        # The bonus-adjusted figure wins (E-DOC-pr1 decision_eps). A row whose
+                        # cells do not split into two equal halves is not guessed at.
+                        cells = _DECIMAL.findall(ln[row.start(3):])
+                        if len(cells) % 2:
+                            return {}, None
+                        value = cells[len(cells) // 2 if post_half == "second" else 0]
+                    found.setdefault(year, _signed(value))
                 elif found and _EPS_TABLE_END.search(ln):
                     break
             if len(found) >= 2:

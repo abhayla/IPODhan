@@ -175,6 +175,12 @@ export function ComparisonTable({
     ])
   );
 
+  // A period figure always carries the fiscal year it is for.
+  const fy = (c: IPOComparison, field: 'roe' | 'eps' | 'peRatio') => {
+    const year = c.financials.periodYears?.[field];
+    return year ? ` (FY${year})` : '';
+  };
+
   // Metric list drives the MOBILE stacked view (one card per IPO) — a side-by-side
   // table cannot fit 2-3 value columns on a 390px phone, so mobile stacks the IPOs
   // and lists each one's metrics (R24 #1). Desktop keeps the comparison table.
@@ -182,10 +188,10 @@ export function ComparisonTable({
     { label: 'Price Range', value: (c) => `${formatCurrency(c.priceRange.min)} – ${formatCurrency(c.priceRange.max)}` },
     { label: 'Lot Size', value: (c) => (c.lotSize ? `${c.lotSize} shares` : 'N/A') },
     { label: 'Total Sub.', value: (c) => formatSubscription(c.subscription.total) },
-    { label: 'P/E Ratio', value: (c) => (c.financials.peRatio !== null ? c.financials.peRatio.toFixed(2) : 'N/A') },
-    { label: 'ROE', value: (c) => formatPercentage(c.financials.roe) },
+    { label: 'P/E Ratio', value: (c) => (c.financials.peRatio !== null ? `${c.financials.peRatio.toFixed(2)}${fy(c, 'peRatio')}` : 'N/A') },
+    { label: 'ROE', value: (c) => `${formatPercentage(c.financials.roe)}${fy(c, 'roe')}` },
     { label: 'RoCE', value: (c) => formatPercentage(c.ipoFinancials?.rocePercentage ?? null) },
-    { label: 'EPS', value: (c) => formatCurrency(c.financials.eps) },
+    { label: 'EPS', value: (c) => `${formatCurrency(c.financials.eps)}${fy(c, 'eps')}` },
     { label: 'Rating', value: (c) => (c.rating !== null ? `${c.rating}/5` : 'Not Rated') },
   ];
 
@@ -363,7 +369,7 @@ export function ComparisonTable({
                   )}
                 >
                   {ipo.financials.peRatio !== null
-                    ? ipo.financials.peRatio.toFixed(2)
+                    ? `${ipo.financials.peRatio.toFixed(2)}${fy(ipo, 'peRatio')}`
                     : 'N/A'}
                   {idx === bestPE && ipo.financials.peRatio !== null && (
                     <TrendingDown className="inline-block ml-1 h-3 w-3" />
@@ -386,6 +392,7 @@ export function ComparisonTable({
                   )}
                 >
                   {formatPercentage(ipo.financials.roe)}
+                  {fy(ipo, 'roe')}
                   {idx === bestROE && ipo.financials.roe !== null && (
                     <TrendingUp className="inline-block ml-1 h-3 w-3" />
                   )}
@@ -476,6 +483,7 @@ export function ComparisonTable({
               {comparisonData.map((ipo) => (
                 <TableCell key={ipo.slug} className="text-center">
                   {formatCurrency(ipo.financials.eps)}
+                  {fy(ipo, 'eps')}
                 </TableCell>
               ))}
             </TableRow>
