@@ -301,6 +301,35 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
     }
   });
 
+  // E-shareholding-rhp-overwrite: the ranking reads the real document_field_receipts of the prospectus.
+  it('an RHP read after the prospectus leaves the promoters the prospectus printed', async () => {
+    const PROSPECTUS_ID = '00000000-0000-4000-8000-0000000545d2';
+    await db.insert(schema.documents).values({
+      id: PROSPECTUS_ID, ipoId: IPO_ID, type: 'PROSPECTUS', title: 'Prospectus',
+      url: 'https://example.invalid/s545-prospectus.pdf', isActive: true,
+    } as never);
+    try {
+      const name = 'Prospectus Promoter';
+      await db.insert(schema.promoters).values({ ipoId: IPO_ID, name, normalizedName: rowKeyForName(name) as string } as never);
+      await db.insert(schema.documentFieldReceipts).values({
+        documentId: PROSPECTUS_ID, tableName: 'promoters', rowKey: rowKeyForName(name) as string, fieldName: 'name', value: name,
+      } as never);
+
+      const summary = await persistFilingExtraction(
+        IPO_ID,
+        loadExtraction(),
+        { docType: 'RHP', documentId: DOC_ID, apply: true },
+        { ...deps, ocrPrecedence: (await import('../../src/services/filing-persist-deps.js')).makeOcrPrecedenceReader() }
+      );
+
+      const rows = await db.select().from(schema.promoters).where(eq(schema.promoters.ipoId, IPO_ID));
+      expect(rows.map((r) => r.name)).toEqual([name]);
+      expect(summary.skipped_lower_priority_source.join('\n')).toContain('promoters (a PROSPECTUS printed');
+    } finally {
+      await db.delete(schema.documents).where(eq(schema.documents.id, PROSPECTUS_ID));
+    }
+  });
+
   it('a real RHP extraction writes promoters and peer_companies rows', async () => {
     const extraction = loadExtraction();
 
