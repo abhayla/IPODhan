@@ -61,6 +61,26 @@ describe('SubscriptionCategoryTable', () => {
     expect(screen.getByText(/BSE bids only/)).toBeInTheDocument();
   });
 
+  it('shows the market maker of an SME issue as its own row, never inside NII', () => {
+    // Neptune Holidays (BSE SME), 23 Dec 2026: the total's 46,08,000 includes 3,68,000 market maker shares.
+    const neptune = {
+      id: 'p', timestamp: sagar.timestamp, scope: 'BSE_ONLY', niiSubscription: '1.62', niiSharesOffered: 1059200,
+      niiSharesBid: 1715200, qibSubscription: '2.46', qibSharesOffered: 44800, qibSharesBid: 110400,
+      retailSubscription: '0.09', retailSharesOffered: 3136000, retailSharesBid: 284800,
+      totalSubscription: '0.54', sharesOffered: 4608000, totalSharesBid: 2478400,
+    };
+    render(<SubscriptionCategoryTable snapshots={[neptune]} bothExchanges={false} isSme />);
+    expect(cells('Market maker')).toEqual(['Market maker (reserved)', '–', '3,68,000', '–']);
+    expect(cells('NII')[2]).toBe('10,59,200');
+  });
+
+  it('adds no market maker row when the reading still counts it inside NII', () => {
+    const gross = { ...sagar, sharesOffered: 204456000, niiSharesOffered: 54955643, employeeSharesOffered: 267857,
+      qibSharesOffered: 112598278, retailSharesOffered: 36634222 };
+    render(<SubscriptionCategoryTable snapshots={[gross]} bothExchanges={false} isSme />);
+    expect(screen.queryByRole('row', { name: /^Market maker/ })).not.toBeInTheDocument();
+  });
+
   it('renders nothing when no snapshot has a category', () => {
     const { container } = render(
       <SubscriptionCategoryTable snapshots={[{ id: 't', timestamp: sagar.timestamp, totalSubscription: '1.00' }]} bothExchanges={false} />
