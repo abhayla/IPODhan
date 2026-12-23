@@ -5,9 +5,11 @@ import { fetchReport82, REPORT82_MIN_ROWS } from './chittorgarh-issue-type-job.j
 import { loadPageLinkRows, reportPagesOf } from './chittorgarh-page-link.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { planLinkedPageChecks } from './linked-page-check.js';
+import { pageIdOfLink, windowAgreement, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { foldListIdentity } from './list-name-fold.js';
-import { judgeFetchedPage } from './page-link-judge.js';
+import { judgeFetchedPage, scorePageOf, sharesADate } from './page-link-judge.js';
 import type { IdentityDb } from './identity-db.js';
+import logger from '../utils/logger.js';
 
 const LIST_TTL_MS = 30 * 60 * 1000;
 let cached: { at: number; pages: ReportPage[] } | undefined;
@@ -22,11 +24,61 @@ export async function readListPages(): Promise<readonly ReportPage[]> {
 }
 
 export type PageJudge = (ipoId: string, url: string, html: string) => Promise<boolean>;
+export type NamedPageCheck = (ipoId: string, url: string) => Promise<boolean>;
+type ListPages = () => Promise<readonly ReportPage[]>;
+type LoadRows = (db: never) => Promise<StoredRow[]>;
 
-export function makePageJudge(db: IdentityDb, listPages: () => Promise<readonly ReportPage[]> = readListPages): PageJudge {
+/**
+ * The list check as if `url` were this row's link. The stored link says nothing about another page: a page the row
+ * is about to be read from must itself be free of other holders and of a same-name earlier offering.
+ */
+function checkAsLinked(rows: readonly StoredRow[], pages: readonly ReportPage[], ipoId: string, url: string) {
+  const asLinked = rows.map((r) => (r.id === ipoId ? { ...r, verifierUrl: url, inScope: true } : r));
+  return planLinkedPageChecks(asLinked, pages, foldListIdentity).find((d) => d.row.id === ipoId);
+}
+
+/**
+ * Why a page found by company NAME cannot be used for this row, or null. A relaunch carries the earlier offering's
+ * name and company ISIN, so the name proves nothing: the page must be the stored link, share the row's dates, or
+ * carry the row's ISIN. An UPCOMING row's ISIN does not prove a page whose window is already over.
+ */
+export function namedPageRefusal(rows: readonly StoredRow[], pages: readonly ReportPage[], ipoId: string, url: string, today: string): string | null {
+  const row = rows.find((r) => r.id === ipoId);
+  const pageId = pageIdOfLink(url);
+  if (!row || !pageId) return 'no stored row or no page link to judge';
+  const check = checkAsLinked(rows, pages, ipoId, url);
+  if (check && (check.verdict === 'LINK_PAGE_SHARED' || check.verdict === 'LINK_NAMESAKE_WINDOW')) return check.reason;
+  if (pageIdOfLink(row.verifierUrl) === pageId) return null;
+  const page = pages.find((p) => p.pageId === pageId);
+  if (page) {
+    if (windowAgreement(row, page) !== null || sharesADate(row, scorePageOf(page))) return null;
+    const windowOver = row.status === 'UPCOMING' && !!page.closeDate && page.closeDate < today;
+    if (page.isin && row.isin === page.isin && !windowOver) return null;
+  }
+  return `page ${pageId} matches the name only: no stored link, date or ISIN proves it`;
+}
+
+const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10); // app-clock-ok: IST calendar day
+
+/** The check a fill makes before using a list row it found by name. False = take nothing from that row or its page. */
+export function makeNamedPageCheck(
+  db: IdentityDb,
+  listPages: ListPages = readListPages,
+  loadRows: LoadRows = loadPageLinkRows as LoadRows,
+  today: () => string = istToday
+): NamedPageCheck {
+  return async (ipoId, url) => {
+    const [rows, pages] = await Promise.all([loadRows(db as never), listPages()]);
+    const why = namedPageRefusal(rows, pages, ipoId, url, today());
+    if (why) logger.warn({ ipoId, url, why }, 'Page link gate: name-matched page not used for this IPO');
+    return why === null;
+  };
+}
+
+export function makePageJudge(db: IdentityDb, listPages: ListPages = readListPages, loadRows: LoadRows = loadPageLinkRows as LoadRows): PageJudge {
   return (ipoId, url, html) =>
     judgeFetchedPage(db, ipoId, url, html, async () => {
-      const [rows, pages] = await Promise.all([loadPageLinkRows(db as never), listPages()]);
-      return planLinkedPageChecks(rows, pages, foldListIdentity).find((d) => d.row.id === ipoId);
+      const [rows, pages] = await Promise.all([loadRows(db as never), listPages()]);
+      return checkAsLinked(rows, pages, ipoId, url);
     });
 }
