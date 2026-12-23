@@ -23,6 +23,8 @@ export interface PrintedValuation {
 
 export interface ValuationInputs {
   priceCap: number | string | null | undefined;
+  /** Rupees (ipos.issue_size). */
+  issueSize: number | string | null | undefined;
   sharesPostIssue: number | null | undefined;
   printed: PrintedValuation | null | undefined;
   statements: readonly ValuationStatement[];
@@ -49,6 +51,12 @@ function num(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** The issue's shares are part of the shares after it, so a market cap below the issue size is wrong. */
+export function isBelowIssueSize(mcapRupees: number, issueSize: string | number | null | undefined): boolean {
+  const size = num(issueSize);
+  return size !== null && mcapRupees < size;
+}
+
 const agrees = (computed: number, printed: number | null, tolerance: number): boolean =>
   printed === null || Math.abs(computed / printed - 1) <= tolerance;
 
@@ -72,7 +80,7 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   const shares = num(input.sharesPostIssue);
   if (shares !== null && shares > 0) {
     const rupees = shares * cap;
-    if (agrees(rupees, num(printed?.mcapAtCap), MCAP_TOLERANCE)) {
+    if (!isBelowIssueSize(rupees, input.issueSize) && agrees(rupees, num(printed?.mcapAtCap), MCAP_TOLERANCE)) {
       marketCapCr = Math.round((rupees / RUPEES_PER_CRORE) * 100) / 100;
     }
   }

@@ -34,9 +34,6 @@ describe('A31b bankNameShapeViolation', () => {
   it('A31d: the write gate flags symbol-free garbles (trailing fragment, stray digit, unbalanced bracket, role label)', () => {
     for (const n of SYMBOL_FREE_BAD) expect(bankNameWriteViolation('SPONSOR_BANK', n), n).not.toBeNull();
   });
-  it('A31d: the repair rule (OD-228 delete set) does not widen: symbol-free garbles are not in it', () => {
-    for (const n of SYMBOL_FREE_BAD) expect(bankNameShapeViolation('SPONSOR_BANK', n), n).toBeNull();
-  });
   it('A31d: the write gate keeps every real bank name and judges only bank roles', () => {
     for (const n of GOOD) expect(bankNameWriteViolation('ESCROW_BANK', n), n).toBeNull();
     expect(bankNameWriteViolation('BRLM', SYMBOL_FREE_BAD[0])).toBeNull();
@@ -52,11 +49,53 @@ describe('A31b bankNameShapeViolation', () => {
   });
 });
 
+// E-c21: exact strings read from the row (prod floor, 19 Dec) and from prod and staging IPO pages on 24 Dec 2026.
+const C21_ROW = ['ICICI Bank Limited Public Offer Account Bank', 'Axs Bank 0 Imited'];
+const SCAN_MISREADS = [
+  'ICICE Bank Limited', 'AxiS Bank Limited', 'Axs Bank Limifed', 'HD FC Bank Limited', 'ICICI 1Bank Limited',
+  'AxisBankLimitedand ICICIBankLimited', 'HDFC Bank Limited andAxis Bank Limited',
+  'HDFC Bank Limited land HICICI Bank Limited', 'HDFC Bank Limited land AxiS Bank Limited',
+  'HDFC Bank Limited land Kotak Mahindra Bank Limited',
+];
+const READ_CLEAN_TODAY = [
+  'Axis Bank Limited', 'AXIS BANK LIMITED', 'HDFC Bank Limited', 'ICICI Bank Limited', 'Kotak Mahindra Bank Limited',
+  'KOTAK MAHINDRA BANK LIMITED', 'State Bank of india', 'The Federal Bank Limited', 'Yes Bank Limited',
+];
+
+describe('E-c21 the write gate accepts only a bank on the SEBI register', () => {
+  it('refuses the two names on the tracker row', () => {
+    for (const n of C21_ROW) expect(bankNameWriteViolation('ESCROW_BANK', n), n).not.toBeNull();
+  });
+  it('refuses every scan misread seen on a public page, leaving the role blank rather than guessing', () => {
+    for (const n of SCAN_MISREADS) expect(bankNameWriteViolation('SPONSOR_BANK', n), n).not.toBeNull();
+  });
+  it('keeps every correctly read name seen on a public page', () => {
+    for (const n of READ_CLEAN_TODAY) expect(bankNameWriteViolation('PUBLIC_ISSUE_BANK', n), n).toBeNull();
+  });
+  it('keeps the other ways an advertisement prints a registered bank', () => {
+    for (const n of [
+      'HDFC Bank', 'Axis Bank Ltd.', 'DBS Bank Limited', 'Deutsche Bank AG', 'BNP Paribas', 'The Hongkong and Shanghai Banking Corporation Limited',
+      'HSBC Bank', 'JPMorgan Chase Bank, N.A.', 'Barclays Bank PLC', 'The Saraswat Cooperative Bank Limited', 'RBL Bank Limited',
+      'The Karur Vysya Bank Limited', 'Central Bank of India', 'IndusInd Bank Limited', 'AU Small Finance Bank Limited',
+    ]) expect(bankNameWriteViolation('ESCROW_BANK', n), n).toBeNull();
+  });
+  it('the floor flags every name the write gate refuses', async () => {
+    const { checkIntermediaryBankName } = await import('../../../../scripts/lib/detection-floor-checks.mjs');
+    for (const name of [...C21_ROW, ...SCAN_MISREADS]) expect(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name }), name).not.toBeNull();
+    for (const name of [...READ_CLEAN_TODAY, ...GOOD]) expect(checkIntermediaryBankName({ role: 'SPONSOR_BANK', name }), name).toBeNull();
+  });
+});
+
 describe('A31b planBankNameRepair', () => {
   const row = (id: string, role: string, name: string): BankNameRow => ({ id, ipoId: 'i1', slug: 's', role, name });
   it('deletes only offending bank rows and leaves BRLM and clean rows', () => {
     const rows = [row('1', 'PUBLIC_ISSUE_BANK', BAD[1]), row('2', 'SPONSOR_BANK', 'HDFC Bank Limited'), row('3', 'BRLM', BAD[1])];
     expect(planBankNameRepair(rows).delete.map((r) => r.id)).toEqual(['1']);
+  });
+  it('E-c21: removes every name the write gate refuses (symbol-free garbles and misreads), keeps what it accepts', () => {
+    const bad = [...C21_ROW, ...SCAN_MISREADS, ...SYMBOL_FREE_BAD];
+    const rows = [...bad, ...READ_CLEAN_TODAY].map((n, i) => row(String(i), 'SPONSOR_BANK', n));
+    expect(planBankNameRepair(rows).delete.map((r) => r.name)).toEqual(bad);
   });
   it('is idempotent: a plan over the surviving rows is empty', () => {
     const rows = [row('2', 'SPONSOR_BANK', 'HDFC Bank Limited'), row('3', 'BRLM', BAD[1])];
@@ -65,11 +104,11 @@ describe('A31b planBankNameRepair', () => {
 });
 
 describe('A31b parity with the floor check d_intermediary_bank_names', () => {
-  it('the floor flags every name the repair flags (it may flag more, A31c)', async () => {
+  it('the floor flags every name the write gate and the repair flag (it may flag more, A31c)', async () => {
     const { checkIntermediaryBankName } = await import('../../../../scripts/lib/detection-floor-checks.mjs');
     for (const role of ['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK', 'BRLM', 'REGISTRAR']) {
       for (const name of [...BAD, ...SYMBOL_FREE_BAD, ...GOOD, '']) {
-        if (bankNameShapeViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
+        if (bankNameWriteViolation(role, name) !== null) expect(checkIntermediaryBankName({ role, name })).not.toBeNull();
       }
     }
   });

@@ -5,6 +5,7 @@ import { computeValuation, type ValuationInputs } from './valuation';
 // and a P/E of 17.91 on FY2026 diluted EPS of Rs 7.48.
 const adroit: ValuationInputs = {
   priceCap: 134,
+  issueSize: '1000000000.00',
   sharesPostIssue: 44808340,
   printed: { priceCap: '134.00', mcapAtCap: '6004320000.00', peAtCap: '17.91' },
   statements: [
@@ -17,6 +18,23 @@ const adroit: ValuationInputs = {
 describe('computeValuation (D51, OD-284)', () => {
   it('market cap is shares after the issue x upper price, P/E is upper price / diluted EPS', () => {
     expect(computeValuation(adroit)).toEqual({ marketCapCr: 600.43, peRatio: 17.91, peFiscalYear: 2026 });
+  });
+  it('refuses a market cap below the issue size, even when the printed figure agrees', () => {
+    // Aastha Spintex on production, 24 Dec 2026: Rs 60.03 crore against a Rs 170 crore fresh issue.
+    const aastha: ValuationInputs = {
+      priceCap: 136,
+      issueSize: '1700000000.00',
+      sharesPostIssue: 4413971,
+      printed: { priceCap: '136.00', mcapAtCap: '600300000.00', peAtCap: null },
+      statements: [],
+      todayIst: '2026-12-24',
+    };
+    expect(computeValuation(aastha).marketCapCr).toBeNull();
+    expect(computeValuation({ ...aastha, printed: null }).marketCapCr).toBeNull();
+  });
+  it('allows a market cap equal to the issue size, and computes when the issue size is unknown', () => {
+    expect(computeValuation({ ...adroit, issueSize: '6004317560' }).marketCapCr).toBe(600.43);
+    expect(computeValuation({ ...adroit, issueSize: null }).marketCapCr).toBe(600.43);
   });
   it('blank when the printed market cap or P/E disagrees', () => {
     expect(computeValuation({ ...adroit, printed: { priceCap: '134', mcapAtCap: '5645850000', peAtCap: '17.91' } }).marketCapCr).toBeNull();
@@ -53,6 +71,7 @@ describe('computeValuation earnings sanity', () => {
   it('leaves P/E blank when the stored diluted EPS is above the issue price', () => {
     const out = computeValuation({
       priceCap: 134,
+      issueSize: null,
       sharesPostIssue: null,
       printed: null,
       statements: [{ fiscalYear: 2026, basis: 'RESTATED', periodEnd: null, epsDiluted: '44808', pat: '100' }],

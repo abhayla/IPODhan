@@ -1,7 +1,8 @@
+import type { z } from 'zod';
 import { logger } from '../logger';
 import { istDayIso } from '../utils/ist-day';
 import type { NewFieldContext } from './new-field-checks';
-import { newFieldForDoorKey } from './new-field-registry';
+import { newField, newFieldForDoorKey } from './new-field-registry';
 import { firstSighting, isBlankClaim, newFieldsEnforced, newValueIssues, NEW_FIELD_ENFORCE_FLAG } from './new-field-rules';
 import type { SourceType } from './source-row';
 import { countContractCheck } from './write-gate';
@@ -66,6 +67,28 @@ export function gateNewFieldWrite(input: NewFieldWrite): NewFieldWriteVerdict {
     return { findings, refused: [] };
   }
   return { findings, refused: enforced ? [...bad] : [] };
+}
+
+/**
+ * Some columns of one row of a list field (the field-plan walk writes one column). A row that is not
+ * whole cannot take the list's cross-checks, so each handed column is held to its contract only.
+ * `refused` names columns; empty while the switch is off.
+ */
+export function gateNewRowColumns(input: Omit<NewFieldWrite, 'context'> & { key: 'financials' | 'peers' }): NewFieldWriteVerdict {
+  const spec = newField(input.key)!;
+  const claimed = Object.fromEntries(Object.entries(input.values).filter(([, v]) => !isBlankClaim(v)));
+  const result = (spec.schema as z.ZodObject).partial().safeParse(claimed);
+  const findings: NewFieldFinding[] = result.success
+    ? []
+    : result.error.issues.map((i) => ({ field: String(i.path[0]), code: 'CONTRACT_SHAPE', message: `${spec.key}.${i.path.join('.')}: ${i.message}` }));
+  const enforced = newFieldsEnforced(input.env);
+  for (const f of findings) {
+    if (firstSighting(`${input.door}|${input.ipoId}|${spec.key}|${f.field}`)) {
+      logger.warn({ door: input.door, source: input.source, ipoId: input.ipoId, field: spec.key, column: f.field, code: f.code, detail: f.message, refused: enforced }, '[new-field gate] value fails its check');
+    }
+  }
+  countContractCheck(input.door, input.source, findings.map((f) => ({ field: spec.key, code: f.code })));
+  return { findings, refused: enforced ? [...new Set(findings.map((f) => f.field))] : [] };
 }
 
 /** `values` without the refused keys. */

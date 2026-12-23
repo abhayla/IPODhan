@@ -18,6 +18,7 @@ D32 (accuracy test set, about 20 documents per type) and D61 (competitive streng
 ### Added 22-23 Dec (OD-270, OD-271)
 - D70: no paid API or new paid service reads documents.
 - D71: four PRs, test first: 1a stop wrong values (PR 2043, open), 1b refuse a field not the document (PR 2040, draft), 2 second-site cross-check (report-only, then hold), 3 simple new fields, 4 hard tables. Each field stays off until it meets its pass mark; Abhay hand-checks at least 5 values per PR.
+- OD-293: the second-site check (`second-site-financials.ts`, switch `ENABLE_SECOND_SITE_HOLD`, off) covers upcoming, open, closed and listed for 30 days; their net worth row is ignored when it is below their own reserves.
 
 ## Gotchas
 - ENABLE_OCR_LONE_LEG_HOLD (feature-flags.ts:146) is slot-aware: off in prod until set on the server.
