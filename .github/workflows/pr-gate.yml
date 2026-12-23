@@ -80,7 +80,7 @@ jobs:
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
       - name: "Required check waits for the other PR checks (E-proc-required-checks)"
-        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs scripts/ci/tests/check-od-unique.test.mjs scripts/ci/tests/check-generated-not-committed.test.mjs scripts/tests/merge-health.test.mjs
 
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
@@ -1498,6 +1498,7 @@ jobs:
           tests/integration/walk-child-row-column-1419.integration.test.ts
           tests/integration/walk-financial-data-writer-f233.integration.test.ts
           tests/integration/issue-size-stale-snapshot.integration.test.ts
+          tests/integration/kept-values-two-writers.integration.test.ts
           tests/integration/field-plan-walk-verdict-writer.integration.test.ts
           tests/integration/field-plan-walk-reason-codes.integration.test.ts
           tests/integration/closed-ipo-job-plan-then-walk.integration.test.ts
@@ -1938,29 +1939,10 @@ jobs:
       - name: Plan board generator self-test
         run: node --test scripts/tests/build-plan-board.test.mjs
 
-      - name: Plan board sections not stale
-        # docs/design/board/plan-sections.generated.html is a BUILD PRODUCT of
-        # three sources: the completion-state markdown, the spec's OD rows and
-        # the field manifest. The owner reads the published board to see what is
-        # left before staging is feature-complete, so a stale generated file is
-        # a status page that lies. This fails the PR if a source moved and the
-        # generator was not re-run. Wired here rather than left as a local
-        # convenience: 28 of 51 files under scripts/tests/ are not named by any
-        # workflow (#616), so an unwired check is a check that does not run.
-        run: node scripts/ops/build-plan-board.mjs --check
-
-      - name: Board renderer self-test
-        run: node scripts/tests/render-board.test.mjs
-
-      - name: Rendered board not stale
-        # docs/design/board/index.html is the file that gets PUBLISHED to the
-        # owner-facing board URL. It is a build product of board-data.json,
-        # status.json, board-prose.json and the generated tracking sections.
-        # This fails the PR if someone edited the data and never re-rendered,
-        # which would publish a page whose numbers disagree with its own
-        # sources -- the exact drift measured on 2026-09-20 (the page said
-        # "12 built" while the source said 16).
-        run: node scripts/ops/render-board.mjs --check
+      - name: Plan board and owner page build from their sources
+        # The two HTML files are not committed (row E-ci-runner-queue), so nothing can be stale: whoever publishes
+        # builds them. This proves the sources parse (a duplicate or unreadable OD row fails here) and render.
+        run: node scripts/ops/build-plan-board.mjs && node scripts/tests/render-board.test.mjs && node scripts/ops/render-board.mjs
 
       - name: Run detection-change gate
         env:

@@ -33,6 +33,8 @@ export const DEFAULT_IDENTITY_RULES = {
   'lookup.daily_cap_per_claim': 1,
   'lookup.claims_per_run': 60,
   'fill.recent_days': 400,
+  // OD-283: a listed IPO with no ISIN and no BSE code stays in the fill this long.
+  'fill.unidentified_days': 1095,
 } as const;
 
 export type IdentityRuleKey = keyof typeof DEFAULT_IDENTITY_RULES;

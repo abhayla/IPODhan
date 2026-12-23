@@ -119,11 +119,9 @@ hook counts a merge as on the published page only when its merge commit is an an
 `Artifact publish` with `file_path` = `docs/design/board/index.html` **and** `url` = the board URL.
 Publishing without `url` creates a second artifact and every link the owner has shared goes stale.
 
-## R7 — CI keeps the rendered page in step with its data
+## R7 — Built, never committed
 
-`node scripts/ops/render-board.mjs --check` exits 1 when `index.html` does not match its sources, so
-a data edit that was never rendered cannot merge. Same shape as
-`build-plan-board.mjs --check` for the tracking sections.
+The two HTML files are not in git. Before a hand publish: `node scripts/ops/build-plan-board.mjs && node scripts/ops/render-board.mjs`.
 
 ## CRITICAL RULES
 

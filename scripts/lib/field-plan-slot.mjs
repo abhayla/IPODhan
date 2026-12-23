@@ -88,6 +88,11 @@ export function slotsAgoBoundary(now, count) {
   return boundary;
 }
 
+/** A row is stuck only if it was already due at the slot boundary before the current one. */
+export function stuckReclaimCutoff(now) {
+  return slotsAgoBoundary(now, 2);
+}
+
 /** attempts cap mirrors FIELD_PLAN_RECLAIM_MAX_ATTEMPTS in
  * packages/shared/src/repositories/ipo-field-plan-repository.ts (a
  * partial-index predicate and a plain-Node check cannot share a TS export,
@@ -161,9 +166,8 @@ export function isStuckReclaimRow(row, now = new Date()) {
   if (!reclaimableState) return false;
   if (row.claimedAt != null) return false;
 
-  const twoSlotsAgo = slotsAgoBoundary(now, 2);
   if (row.lastAttemptAt == null) return true;
-  return new Date(row.lastAttemptAt).getTime() < twoSlotsAgo.getTime();
+  return new Date(row.lastAttemptAt).getTime() < stuckReclaimCutoff(now).getTime();
 }
 
 /**

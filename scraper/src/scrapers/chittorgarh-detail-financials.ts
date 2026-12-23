@@ -338,7 +338,8 @@ function headerCol(rows: string[][], label: RegExp): number {
 }
 
 function readValuationTable(html: string, out: Map<string, DetailRead>): void {
-  const keys = ['preIpoEps', 'postIpoEps', 'marketCap'];
+  // Market cap is not read here: the page computes it from the offer document's share count (OD-284).
+  const keys = ['preIpoEps', 'postIpoEps'];
   const rows = readSingleTable(html, /^Valuation Metric \| /i, keys, out);
   if (!rows) return;
   const pre = headerCol(rows, /^pre ipo$/i);
@@ -355,23 +356,6 @@ function readValuationTable(html: string, out: Map<string, DetailRead>): void {
       if (n !== null) out.set(key, bounded(n, FINANCIAL_FIELD_BOUNDS.eps, key));
     }
   }
-  // Spec Appendix A row 72: market_cap = post-issue shares x cap, so the POST IPO column. The cell's own unit
-  // ("Cr", "Crore", "Lakh") is converted to crore once; a number with no readable unit is refused.
-  const mcap = oneRow(rows.slice(1), /^market cap/i);
-  if (mcap === 'ambiguous') out.set('marketCap', { refused: 'two Market Cap rows' });
-  else if (mcap !== 'none') {
-    const raw = (mcap[post] ?? '').trim();
-    if (raw !== '' && !/^[-–—]$/.test(raw)) out.set('marketCap', marketCapCrore(raw));
-  }
-}
-
-function marketCapCrore(raw: string): DetailRead {
-  const m = raw.match(/^(?:₹|Rs\.?)?\s*([\d,]+(?:\.\d+)?)\s*(cr\.?|crores?|lakhs?|lacs?)?\s*\.?$/i);
-  if (!m) return { refused: `market cap "${raw}" is unreadable` };
-  if (!m[2]) return { refused: `market cap "${raw}" carries no crore or lakh unit` };
-  const n = Number(m[1].replace(/,/g, ''));
-  const factor = /^(lakh|lac)/i.test(m[2]) ? 0.01 : 1;
-  return bounded(toCrore(n, factor), FINANCIAL_FIELD_BOUNDS.marketCap, 'marketCap');
 }
 
 function readShareholdingTable(html: string, out: Map<string, DetailRead>): void {

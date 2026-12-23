@@ -207,7 +207,6 @@ try {
 
   const next = {
     generated_by: 'docs/design/generate-rule-index.mjs',
-    generated_at: new Date().toISOString(),
     extraction: 'blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md',
     counts: { live: live.length, retired: retired.length },
     next_id: nextId,
@@ -221,7 +220,8 @@ try {
     process.exit(2);
   }
 
-  const stable = (o) => JSON.stringify({ ...o, generated_at: null }, null, 2);
+  // No timestamp in the file: one made every pair of open PRs conflict on it (row E-ci-runner-queue).
+  const stable = (o) => JSON.stringify(o, null, 2);
 
   if (apply) {
     fs.writeFileSync(OUT, JSON.stringify(next, null, 2) + '\n');

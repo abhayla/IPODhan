@@ -1,7 +1,7 @@
 name: Plan readings (read-only)
 
 # READ-ONLY (SELECT inside BEGIN READ ONLY). Resolves the pull_plan_stuck_reclaim count and the ipos.sector fill rate
-# to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, STUCK_TOP_IPOS_NOT_GAP, TICK_SIZE_PLAN, SECTOR_PLAN,
+# to classes and identities (signal-ownership R1). The floor's 'two slots ago' threshold is 14 to 24 hours, so STUCK_TOTALS prints the count at 14h, 19h (used by STUCK_BY_CLASS) and 24h: the floor's 6865 must fall between the 14h and 24h totals. Output: STUCK_TOTALS, STUCK_BY_CLASS, GAP_LIVE_BY_FIELD, GAP_LIVE_IPOS, NAY_LISTED_30D, NAY_LISTED_30D_BY_FIELD, WRITER_REFUSED_LISTED_30D, STUCK_TOP_IPOS_NOT_GAP, TICK_SIZE_PLAN, SECTOR_PLAN,
 # SECTOR_MISSING_BY_CG_KEY, SECTOR_PLAN_CAUSES, DOC_RANK1_* lines (E-fl-docread, incl. DOC_RANK1_NEWER_ROWS: one line per receipt-newer row with held-read and claim state; the floor's doc_rank1_unanswered_with_offer_doc rows by state, cause, receipt class, field, IPO). Slot is chosen by input; the database name is asserted.
 on:
   workflow_dispatch:
@@ -79,6 +79,17 @@ jobs:
               WHERE p.state = 'CHECK_FAILED' AND p.cause IS NOT NULL AND left(p.cause, 9) = '[gap-key:' AND i.hidden_at IS NULL
                 AND (i.status::text IN ('UPCOMING','OPEN','CLOSED') OR (i.status::text = 'LISTED' AND i.listing_date >= current_date - 30))
               GROUP BY 1,2 ORDER BY gap_rows DESC LIMIT 40`],
+            ['NAY_LISTED_30D', `SELECT (i.listing_date >= current_date - 10) AS in_walk_window, count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos, max(p.last_attempt_at) AS newest_attempt
+              FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
+              WHERE p.state = 'NOT_AVAILABLE_YET' AND i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.status::text = 'LISTED' AND i.listing_date >= current_date - 30 GROUP BY 1`],
+            ['NAY_LISTED_30D_BY_FIELD', `SELECT p.table_name || '.' || p.field_name AS field, count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos,
+                count(DISTINCT p.ipo_id) FILTER (WHERE i.listing_date < current_date - 10)::int AS ipos_past_walk_window
+              FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
+              WHERE p.state = 'NOT_AVAILABLE_YET' AND i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.status::text = 'LISTED' AND i.listing_date >= current_date - 30 GROUP BY 1 ORDER BY ipos_past_walk_window DESC, rows DESC, field`],
+            ['WRITER_REFUSED_LISTED_30D', `SELECT p.table_name || '.' || p.field_name AS field, substring(p.cause from '(CHILD_TABLE_CONSOLIDATION_DISABLED|CONSOLIDATION_DISABLED|DOCUMENT_ONLY_FIELD)') AS reason,
+                count(*)::int AS rows, count(DISTINCT p.ipo_id)::int AS ipos, count(DISTINCT p.ipo_id) FILTER (WHERE i.listing_date < current_date - 10)::int AS ipos_past_walk_window
+              FROM ipo_field_plan p JOIN ipos i ON i.id = p.ipo_id
+              WHERE p.state = 'CHECK_FAILED' AND p.cause LIKE '%[gap:WRITER_CANNOT_ACCEPT]%' AND i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.status::text = 'LISTED' AND i.listing_date >= current_date - 30 GROUP BY 1,2 ORDER BY rows DESC, field`],
             ['TICK_SIZE_PLAN', `SELECT i.slug, i.status::text AS ipo_status, coalesce(p.state::text, 'NO_PLAN_ROW') AS plan_state, p.attempts, left(coalesce(p.cause, '-'), 140) AS cause, p.last_attempt_at,
                 (SELECT string_agg(k.key_value, ',') FROM ipo_source_keys k WHERE k.ipo_id = i.id AND k.source = 'NSE' AND k.key_type = 'NSE_ISSUE' AND k.state = 'ACTIVE') AS nse_keys
               FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id
