@@ -1,3 +1,6 @@
+import { istDayIso } from './ist-day';
+import { shareActionInForce } from './share-action';
+
 /**
  * OD-246: what a reader may serve as a "current" price from listing_performance.
  *
@@ -20,6 +23,8 @@ export interface StoredCurrentQuotes {
   currentPriceBseAsOf?: Instant;
   currentPriceNseAsOf?: Instant;
   currentGainPercent?: number | string | null;
+  /** Ex-date of a bonus or split since listing. Required, so a reader that forgets to select it fails the build. */
+  shareActionExDate: string | null | undefined;
 }
 
 export interface ServedCurrentQuotes {
@@ -60,7 +65,13 @@ function fresh(asOf: Instant, now: Date): Date | null {
   return at;
 }
 
+const NOTHING_SERVED: ServedCurrentQuotes = {
+  priceBse: null, priceNse: null, priceBseAsOf: null, priceNseAsOf: null, price: null, asOf: null, gainPercent: null,
+};
+
 export function servedCurrentQuotes(row: StoredCurrentQuotes | null | undefined, now: Date): ServedCurrentQuotes {
+  // Every reader shows the current price beside the issue price; on a new share basis that reads as a fall.
+  if (shareActionInForce(row?.shareActionExDate, istDayIso(now))) return { ...NOTHING_SERVED };
   const bseAt = row ? fresh(row.currentPriceBseAsOf, now) : null;
   const nseAt = row ? fresh(row.currentPriceNseAsOf, now) : null;
   const priceBse = bseAt ? num(row?.currentPriceBse) : null;

@@ -71,6 +71,12 @@ export function PriceSinceListingSection({ price }: Props) {
           End-of-day {price.exchange} price, {day(price.date)}.
           {price.noTradeSince && ' No trade recorded since then.'}
         </p>
+        {price.shareAction && (
+          <p className="text-sm text-muted-foreground" data-testid="share-action-note">
+            {price.shareAction.note}, ex-date {day(price.shareAction.exDate)}. The share price is no longer comparable with the
+            issue price, so the change since issue is not shown.
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">

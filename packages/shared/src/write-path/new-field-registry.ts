@@ -48,7 +48,7 @@ const entry = (e: NewFieldSpec): NewFieldSpec => e;
 export const NEW_FIELDS: readonly NewFieldSpec[] = [
   entry({
     key: 'subscription', specRows: [1, 24], shape: 'list', group: 'other', sources: [...EXCHANGES, 'CHITTORGARH'],
-    storage: { subscriptions: ['qib_shares_bid', 'nii_shares_bid', 'b_nii_shares_bid', 's_nii_shares_bid', 'retail_shares_bid', 'employee_shares_bid', 'retail_applications', 'b_nii_applications', 's_nii_applications'] },
+    storage: { subscriptions: ['qib_shares_bid', 'nii_shares_bid', 'b_nii_shares_bid', 's_nii_shares_bid', 'retail_shares_bid', 'employee_shares_bid', 'qib_shares_offered', 'nii_shares_offered', 'b_nii_shares_offered', 's_nii_shares_offered', 'retail_shares_offered', 'employee_shares_offered', 'retail_applications', 'b_nii_applications', 's_nii_applications'] },
     doorKeys: ['subscription'],
     schema: z.object({ category: z.enum(['QIB', 'NII', 'BNII', 'SNII', 'RETAIL', 'EMPLOYEE', 'TOTAL']), times: amount, sharesBid: opt(count), sharesOffered: opt(count), applications: opt(count) }),
     check: check.checkSubscription,
@@ -174,7 +174,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
   }),
   entry({
     key: 'price_block', specRows: [26], shape: 'scalar', group: 'other', sources: EXCHANGES,
-    storage: { listing_performance: ['previous_close_price', 'day_low_price', 'day_high_price', 'day_volume', 'since_listing_low_price', 'since_listing_high_price'] },
+    storage: { listing_performance: ['previous_close_price', 'day_low_price', 'day_high_price', 'day_volume', 'since_listing_low_price', 'since_listing_high_price', 'share_action_ex_date', 'share_action_note'] },
     doorKeys: ['priceBlock'],
     schema: z.object({ previousClosePrice: opt(amount), dayLowPrice: opt(amount), dayHighPrice: opt(amount), dayVolume: opt(count), sinceListingLowPrice: opt(amount), sinceListingHighPrice: opt(amount) }),
     check: check.checkPriceBlock,

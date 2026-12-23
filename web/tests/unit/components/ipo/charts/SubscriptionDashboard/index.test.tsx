@@ -72,8 +72,8 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
       />
     );
 
-    expect(screen.getByText('108.00x')).toBeInTheDocument();
-    expect(screen.getByText('QIB')).toBeInTheDocument();
+    expect(screen.getAllByText('108.00x')).toHaveLength(2); // headline and the table's Total row
+    expect(screen.getByText('QIB (ex anchor)')).toBeInTheDocument();
     expect(screen.getByText('50.00x')).toBeInTheDocument();
     expect(screen.getByText('Retail')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show trend' })).toHaveTextContent('Show trend');

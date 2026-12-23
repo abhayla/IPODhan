@@ -24,14 +24,35 @@ const BOOKKEEPING = new Set(['id', 'ipo_id', 'source_row_id', 'created_at', 'upd
 const STORED_SPEC_ROWS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 21, 22, 23, 24, 25, 26];
 
 const MIGRATIONS = join(__dirname, '../../../../web/drizzle/migrations');
-function migrationColumns(): string[] {
-  const file = readdirSync(MIGRATIONS).find((f) => f.startsWith('20261222181438_') && f.endsWith('.sql'))!;
-  const sql = readFileSync(join(MIGRATIONS, file), 'utf8');
-  const added = [...sql.matchAll(/ALTER TABLE "(\w+)" ADD COLUMN "(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`);
-  const created = [...sql.matchAll(/CREATE TABLE "(\w+)" \(([\s\S]*?)\n\);/g)].flatMap((m) =>
+/** The new-field migration; every migration from it on is checked, so a later column cannot arrive unowned (D56). */
+const FIRST_CHECKED = '20261222181438';
+/** Tables added since then that hold no page field, each with why. A new table is listed here or claimed above. */
+const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
+  identity_holds: 'identity matching bookkeeping, never shown',
+  identity_link_verdicts: 'identity matching bookkeeping, never shown',
+  identity_observations: 'identity matching bookkeeping, never shown',
+  identity_rules: 'identity matching settings, never shown',
+  listing_daily_closes: 'raw daily exchange price rows; the figures shown from them are the price_block field',
+};
+
+const unowned = (cols: readonly string[]): string[] =>
+  cols.filter((c) => {
+    const [table, column] = c.split('.');
+    return !BOOKKEEPING.has(column) && !claimed.has(c) && !(table in NOT_PAGE_FIELDS);
+  });
+
+function columnsAddedBy(sql: string): string[] {
+  const added = [...sql.matchAll(/ALTER TABLE "(\w+)" ADD COLUMN (?:IF NOT EXISTS )?"(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`);
+  const created = [...sql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?"(\w+)" \(([\s\S]*?)\n\);/g)].flatMap((m) =>
     [...m[2].matchAll(/^\t"(\w+)" /gm)].map((c) => `${m[1]}.${c[1]}`),
   );
   return [...added, ...created];
+}
+
+function migrationColumns(): string[] {
+  return readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith('.sql') && f.slice(0, FIRST_CHECKED.length) >= FIRST_CHECKED)
+    .flatMap((f) => columnsAddedBy(readFileSync(join(MIGRATIONS, f), 'utf8')));
 }
 
 describe('new page field coverage (D51-D55)', () => {
@@ -57,9 +78,14 @@ describe('new page field coverage (D51-D55)', () => {
     expect(missing).toEqual([]);
   });
 
-  it('every column the new-field migration adds is owned by a field', () => {
+  it('every column added since the new-field migration is owned by a field', () => {
     const cols = migrationColumns();
     expect(cols.length).toBeGreaterThan(40);
-    expect(cols.filter((c) => !BOOKKEEPING.has(c.split('.')[1]) && !claimed.has(c))).toEqual([]);
+    expect(unowned(cols)).toEqual([]);
+  });
+
+  it('lists a later column or table that no field owns', () => {
+    const later = 'ALTER TABLE "ipo_details" ADD COLUMN "promoter_names" text;\nCREATE TABLE "ipo_awards" (\n\t"award" text\n);\nALTER TABLE "ipos" ADD COLUMN IF NOT EXISTS "motto" text;\nCREATE TABLE IF NOT EXISTS "ipo_fans" (\n\t"fan" text\n);';
+    expect(unowned(columnsAddedBy(later)).sort()).toEqual(['ipo_awards.award', 'ipo_details.promoter_names', 'ipo_fans.fan', 'ipos.motto']);
   });
 });

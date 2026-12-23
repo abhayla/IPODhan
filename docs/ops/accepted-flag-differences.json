@@ -7,13 +7,6 @@
     "tracker": "E-holiday-list-wrong"
   },
   {
-    "flag": "ENABLE_CHILD_TABLE_CONSOLIDATION",
-    "staging": "on",
-    "prod": "off",
-    "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change (owner tracker D1-D3, Abhay's hands); the release brief names it.",
-    "tracker": "D1-D3"
-  },
-  {
     "flag": "ENABLE_POLICY_WRITER",
     "staging": "on",
     "prod": "off",

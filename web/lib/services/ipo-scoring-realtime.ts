@@ -17,6 +17,7 @@ import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
 import { eq, desc } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
@@ -194,8 +195,14 @@ export class IPOScoringService {
 
     return {
       ipo,
-      financial: financial[0] || null,
-      enhancedFinancial: enhancedFinancial[0] || null,
+      // The same figure check the pages use: an impossible ratio neither scores nor shows.
+      financial: sanitizeFinancialRatios(financial[0] || null, {}),
+      enhancedFinancial: enhancedFinancial[0]
+        ? {
+            ...enhancedFinancial[0],
+            roePercentage: sanitizeFinancialRatios({ roe: enhancedFinancial[0].roePercentage }, {})!.roe,
+          }
+        : null,
       latestSubscription: subscriptionsData[0] || null,
       listing: servedListingDay(listing[0] || null),
     };

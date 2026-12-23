@@ -26,6 +26,7 @@ import type {
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
+import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
 import { computeIpoIdentitySlug, isProvenanceValueStoredAsDecided } from './data-persister.js';
@@ -118,6 +119,10 @@ export interface ChildRowInput {
   data: Record<string, any>;
   /** The stored values for this row, when the caller has already read them. */
   existingData?: Record<string, any>;
+  /** The incoming document, filed on the row's provenance (see `ConsolidateIPODataInput.incomingLineage`). */
+  lineage?: Record<string, unknown>;
+  /** See `ConsolidateIPODataInput.storedDocumentRefs`. */
+  storedDocuments?: Record<string, FieldDocumentRef>;
 }
 
 /** Per-row outcome of `consolidatedUpsertChildRows`. */
@@ -1098,6 +1103,8 @@ export class DataConsolidationOrchestrator {
         existingData: row.existingData,
         confidence,
         docType,
+        incomingLineage: row.lineage,
+        storedDocumentRefs: row.storedDocuments,
         planRankWinnerFields: options?.planRankWinnerFields,
         keepUntrackedStoredValue: options?.keepUntrackedStoredValue,
       });

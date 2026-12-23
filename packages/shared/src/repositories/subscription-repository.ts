@@ -5,7 +5,7 @@
  * Implements optimized queries for historical subscription data.
  */
 
-import { eq, and, gte, lte, desc, or, isNull } from 'drizzle-orm';
+import { eq, and, gte, lte, desc, or, isNull, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
@@ -107,7 +107,7 @@ export class SubscriptionRepository
             .select()
             .from(subscriptions)
             .where(whereClause)
-            .orderBy(desc(subscriptions.timestamp))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(limit);
 
           return results;
@@ -147,7 +147,7 @@ export class SubscriptionRepository
             .select()
             .from(subscriptions)
             .where(and(...conditions))
-            .orderBy(desc(subscriptions.timestamp))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(1);
 
           return latest || null;
@@ -161,6 +161,23 @@ export class SubscriptionRepository
       },
       CacheTTL.SUBSCRIPTION_LATEST
     );
+  }
+
+  /**
+   * D59: has any exchange figure ever been stored for this IPO (an exchange row carries a scope)?
+   * Not cached and not `findLatest`, whose default leaves out the BSE_ONLY and NSE_ONLY books.
+   */
+  async hasExchangeReading(ipoId: string): Promise<boolean> {
+    try {
+      const rows = await this.db
+        .select({ id: subscriptions.id })
+        .from(subscriptions)
+        .where(and(eq(subscriptions.ipoId, ipoId), isNotNull(subscriptions.scope)))
+        .limit(1);
+      return rows.length > 0;
+    } catch (error) {
+      throw new DatabaseError(`Failed to check exchange subscription readings for IPO: ${ipoId}`, undefined, error);
+    }
   }
 
   /**
