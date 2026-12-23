@@ -1,5 +1,5 @@
 {
-  "id": "87fff7f4-9cb4-4f50-ab91-6632bae0578c",
+  "id": "22d97e15-d81d-424b-802a-128a6ba9ad5b",
   "prevId": "96da5f3a-43e3-4c6b-b8d1-32f6cdca2b0d",
   "version": "7",
   "dialect": "postgresql",
@@ -8270,6 +8270,96 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.listing_daily_closes": {
+      "name": "listing_daily_closes",
+      "schema": "",
+      "columns": {
+        "ipo_id": {
+          "name": "ipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trade_date": {
+          "name": "trade_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "exchange": {
+          "name": "exchange",
+          "type": "varchar(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "high_price": {
+          "name": "high_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "low_price": {
+          "name": "low_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "close_price": {
+          "name": "close_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_close_price": {
+          "name": "previous_close_price",
+          "type": "numeric(10, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "volume": {
+          "name": "volume",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "listing_daily_closes_ipo_id_ipos_id_fk": {
+          "name": "listing_daily_closes_ipo_id_ipos_id_fk",
+          "tableFrom": "listing_daily_closes",
+          "tableTo": "ipos",
+          "columnsFrom": [
+            "ipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "listing_daily_closes_ipo_id_trade_date_pk": {
+          "name": "listing_daily_closes_ipo_id_trade_date_pk",
+          "columns": [
+            "ipo_id",
+            "trade_date"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.listing_performance": {
       "name": "listing_performance",
       "schema": "",
@@ -9711,42 +9801,6 @@
         },
         "employee_shares_bid": {
           "name": "employee_shares_bid",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "qib_shares_offered": {
-          "name": "qib_shares_offered",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nii_shares_offered": {
-          "name": "nii_shares_offered",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "b_nii_shares_offered": {
-          "name": "b_nii_shares_offered",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "s_nii_shares_offered": {
-          "name": "s_nii_shares_offered",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retail_shares_offered": {
-          "name": "retail_shares_offered",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "employee_shares_offered": {
-          "name": "employee_shares_offered",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false

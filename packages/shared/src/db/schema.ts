@@ -1,5 +1,6 @@
 import {
   pgTable,
+  primaryKey,
   char,
   uuid,
   varchar,
@@ -1061,6 +1062,29 @@ export const listingPerformance = pgTable('listing_performance', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   lastUpdated: timestamp('last_updated').defaultNow().notNull(), // @deprecated Use updatedAt
 });
+
+// ==================== LISTING_DAILY_CLOSES (one row per IPO per day) ====================
+
+// End-of-day rows of the exchange daily files for a listed IPO. Prices null on a read day with no trade.
+export const listingDailyCloses = pgTable(
+  'listing_daily_closes',
+  {
+    ipoId: uuid('ipo_id')
+      .notNull()
+      .references(() => ipos.id, { onDelete: 'cascade' }),
+    tradeDate: date('trade_date').notNull(),
+    exchange: varchar('exchange', { length: 3 }).$type<'NSE' | 'BSE'>().notNull(),
+    highPrice: numeric('high_price', { precision: 10, scale: 2, mode: 'number' }),
+    lowPrice: numeric('low_price', { precision: 10, scale: 2, mode: 'number' }),
+    closePrice: numeric('close_price', { precision: 10, scale: 2, mode: 'number' }),
+    previousClosePrice: numeric('previous_close_price', { precision: 10, scale: 2, mode: 'number' }),
+    volume: bigint('volume', { mode: 'number' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.ipoId, table.tradeDate] }),
+  })
+);
 
 // ==================== TABLE 7: MARKET_HOLIDAYS (Utility) ====================
 
