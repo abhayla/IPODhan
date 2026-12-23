@@ -88,3 +88,51 @@ describe('provenance follows what the repository actually wrote', () => {
     expect(tracked).toEqual([]);
   });
 });
+
+describe('provenance names the source of the value that is stored, not one a guard overrode', () => {
+  const run = async (row: Record<string, unknown>, incoming: Record<string, unknown>, source = 'NSE') => {
+    const tracked: { fieldName: string; value: unknown }[] = [];
+    const ipoRepository = {
+      updateReportingHolds: vi.fn(async (_id: string, _data: Record<string, unknown>) => ({ dropped: [], gateDropped: [] })),
+      findByIdUncached: vi.fn(async () => row),
+    };
+    const fieldSources = {
+      findByField: vi.fn(async () => null), findByIPOId: vi.fn(async () => []),
+      trackFieldUpdate: vi.fn(async (input: { fieldName: string; value: unknown }) => { tracked.push(input); }),
+    };
+    const orchestrator = new DataConsolidationOrchestrator(
+      ipoRepository as never, fieldSources, { create: vi.fn(), logConflict: vi.fn(), upsertConflict: vi.fn() } as never, null
+    );
+    await orchestrator.consolidatedUpsertIPO({ ...row, ...incoming } as never, source as never, 100, row as never, Object.keys(incoming));
+    return { tracked: tracked.map((t) => t.fieldName), written: ipoRepository.updateReportingHolds.mock.calls[0][1] };
+  };
+
+  it('files no source for offeringType when a stored classification is kept', async () => {
+    const { tracked, written } = await run({ ...stored, offeringType: 'RIGHTS' }, { offeringType: 'IPO', lotSize: 100 });
+    expect(written.offeringType).toBe('RIGHTS');
+    expect(tracked).toEqual(['lotSize']);
+  });
+
+  it('files no source for offeringType when the SME guard turns FPO into IPO', async () => {
+    const sme = { ...stored, segment: 'SME', offeringType: null };
+    const { tracked, written } = await run(sme, { offeringType: 'FPO', lotSize: 100 }, 'CHITTORGARH');
+    expect(written.offeringType).toBe('IPO');
+    expect(tracked).toEqual(['lotSize']);
+  });
+});
+
+describe('provenance for a value stored exactly as decided', () => {
+  it('still names an exchange that is trusted to say FPO on an SME row', async () => {
+    const tracked: string[] = [];
+    const sme = { ...stored, segment: 'SME', offeringType: null };
+    const orchestrator = new DataConsolidationOrchestrator(
+      { updateReportingHolds: vi.fn(async () => ({ dropped: [], gateDropped: [] })), findByIdUncached: vi.fn(async () => sme) } as never,
+      {
+        findByField: vi.fn(async () => null), findByIPOId: vi.fn(async () => []),
+        trackFieldUpdate: vi.fn(async (input: { fieldName: string }) => { tracked.push(input.fieldName); }),
+      }, { create: vi.fn(), logConflict: vi.fn(), upsertConflict: vi.fn() } as never, null
+    );
+    await orchestrator.consolidatedUpsertIPO({ ...sme, offeringType: 'FPO' } as never, 'NSE', 100, sme as never, ['offeringType']);
+    expect(tracked).toEqual(['offeringType']);
+  });
+});
