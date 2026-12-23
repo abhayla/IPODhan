@@ -5,10 +5,12 @@
 //      right after the PASS); PRs never marked ready, or with no "Review: PASS" line, are not counted.
 //   2. share of merges of main into PR branches that conflicted (replayed with git merge-tree).
 //   3. share of PR Gate and Document reader job minutes spent while the PR was a draft.
+// Printed as one PASS/FAIL line, with the group merge sizes and the single merges with their reasons.
 // Limits: median under 45 minutes, conflicts under 10%, drafts under 20%. Exit 1 when any line is FAIL.
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { groupMembers, singleMergeReason } from '../ci/check-group-merge.mjs';
 
 export const LIMITS = { medianMinutes: 45, conflictShare: 0.1, draftShare: 0.2 };
 const REPO = 'abhayla/IPODhan';
@@ -29,19 +31,22 @@ export function draftAt(events, at, currentDraft) {
   return sorted[0].event === 'ready_for_review';
 }
 
-/** One line per measure. Nothing to measure is reported as such, never as a PASS. */
-export function report({ waits, mergesTotal, mergesConflicted, minutesTotal, minutesDraft }) {
+/** One PASS/FAIL line. A measure with nothing to measure is said so, and the line is then never a PASS. */
+export function report({ waits, mergesTotal, mergesConflicted, minutesTotal, minutesDraft, groups = [], singles = [] }) {
   const pct = (n, d) => `${Math.round((100 * n) / d)}%`;
-  const line = (ok, text) => `${ok === null ? 'NO DATA' : ok ? 'PASS' : 'FAIL'}: ${text}`;
   const med = median(waits);
-  return [
-    line(med === null ? null : med < LIMITS.medianMinutes,
-      med === null ? 'no merged PR with a review PASS and a ready time' : `review PASS to merge: median ${Math.round(med)} min, longest ${Math.round(Math.max(...waits))} min, ${waits.length} PRs (limit: median under ${LIMITS.medianMinutes})`),
-    line(mergesTotal ? mergesConflicted / mergesTotal < LIMITS.conflictShare : null,
-      mergesTotal ? `main-merges that conflicted: ${pct(mergesConflicted, mergesTotal)} (${mergesConflicted} of ${mergesTotal}, limit under 10%)` : 'no merges of main into a PR branch'),
-    line(minutesTotal ? minutesDraft / minutesTotal < LIMITS.draftShare : null,
-      minutesTotal ? `test minutes on drafts: ${pct(minutesDraft, minutesTotal)} (${Math.round(minutesDraft)} of ${Math.round(minutesTotal)}, limit under 20%)` : 'no test job ran'),
+  const measures = [
+    minutesTotal ? [minutesDraft / minutesTotal < LIMITS.draftShare,
+      `test minutes on drafts ${pct(minutesDraft, minutesTotal)} (${Math.round(minutesDraft)} of ${Math.round(minutesTotal)}, limit under 20%)`] : [null, 'no test job ran'],
+    mergesTotal ? [mergesConflicted / mergesTotal < LIMITS.conflictShare,
+      `main-merges conflicted ${pct(mergesConflicted, mergesTotal)} (${mergesConflicted} of ${mergesTotal}, limit under 10%)`] : [null, 'no merges of main into a PR branch'],
+    med === null ? [null, 'no merged PR with a review PASS and a ready time'] : [med < LIMITS.medianMinutes,
+      `review PASS to main median ${Math.round(med)} min, longest ${Math.round(Math.max(...waits))} min, ${waits.length} PRs (limit: median under ${LIMITS.medianMinutes})`],
   ];
+  const verdict = measures.some(([ok]) => ok === false) ? 'FAIL' : measures.some(([ok]) => ok === null) ? 'NO DATA' : 'PASS';
+  const sizes = groups.length ? `group merges ${groups.length} (sizes ${groups.join(', ')})` : 'no group merge';
+  const alone = singles.length ? `single merges with a reason ${singles.length}: ${singles.map((x) => `#${x.number} (${x.reason})`).join(', ')}` : 'no single merge with a reason';
+  return `${verdict}: ${[...measures.map(([, text]) => text), sizes, alone].join('; ')}`;
 }
 
 const run = promisify(execFile);
@@ -130,7 +135,13 @@ async function collect(now, hours) {
       }
     }));
   }
-  return { waits, mergesTotal, mergesConflicted, minutesTotal, minutesDraft };
+  const merged = active.filter((p) => inWindow(p.merged_at));
+  const groups = merged.flatMap((p) => groupMembers(p.body)?.length || []);
+  const singles = merged.flatMap((p) => {
+    const reason = singleMergeReason(p.body);
+    return reason ? [{ number: p.number, reason }] : [];
+  });
+  return { waits, mergesTotal, mergesConflicted, minutesTotal, minutesDraft, groups, singles };
 }
 
 async function main() {
@@ -138,9 +149,9 @@ async function main() {
   const now = Date.parse(opt('--now', new Date().toISOString()));
   const hours = Number(opt('--hours', '24'));
   if (!Number.isFinite(now) || !(hours > 0)) throw new Error('--now must be a date and --hours a positive number');
-  const lines = report(await collect(now, hours));
-  console.log(`Merge health, last ${hours} h\n${lines.join('\n')}`);
-  if (lines.some((l) => l.startsWith('FAIL'))) process.exitCode = 1;
+  const line = report(await collect(now, hours));
+  console.log(`Merge health, last ${hours} h\n${line}`);
+  if (line.startsWith('FAIL')) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

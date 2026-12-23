@@ -1,0 +1,219 @@
+{
+ "docId": "govindah-nutrition-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 4.91,
+   "unit": null,
+   "page": 133,
+   "quote": "Debt-Equity Ratio(8) 1.17 1.37 1.77 4.91"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 1.77,
+   "unit": null,
+   "page": 133,
+   "quote": "Debt-Equity Ratio(8) 1.17 1.37 1.77 4.91"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "value": 1.17,
+   "unit": null,
+   "page": 133,
+   "quote": "Debt-Equity Ratio(8) 1.17 1.37 1.77 4.91"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 8.98,
+   "unit": null,
+   "page": 299,
+   "quote": "Each) (Based on Weighted Average Number of Shares) 37.94 34.20 26.83 8.98"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 34.2,
+   "unit": null,
+   "page": 299,
+   "quote": "Each) (Based on Weighted Average Number of Shares) 37.94 34.20 26.83 8.98"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 37.94,
+   "unit": null,
+   "page": 299,
+   "quote": "Each) (Based on Weighted Average Number of Shares) 37.94 34.20 26.83 8.98"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 394.76,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "b. Reserves and Surplus 3,140.84 2,720.05 2,099.21 394.76"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 2099.21,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "b. Reserves and Surplus 3,140.84 2,720.05 2,099.21 394.76"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 3140.84,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "b. Reserves and Surplus 3,140.84 2,720.05 2,099.21 394.76"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 15.06,
+   "unit": null,
+   "page": 133,
+   "quote": "ROCE (%) (10) 7.02% 21.02% 19.52% 15.06%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 19.52,
+   "unit": null,
+   "page": 133,
+   "quote": "ROCE (%) (10) 7.02% 21.02% 19.52% 15.06%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 21.02,
+   "unit": null,
+   "page": 133,
+   "quote": "ROCE (%) (10) 7.02% 21.02% 19.52% 15.06%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 7.02,
+   "unit": null,
+   "page": 133,
+   "quote": "ROCE (%) (10) 7.02% 21.02% 19.52% 15.06%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 44.96,
+   "unit": null,
+   "page": 299,
+   "quote": "Return on Net worth (%) (B/A) 10.50% 37.58% 45.08% 44.96%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 45.08,
+   "unit": null,
+   "page": 299,
+   "quote": "Return on Net worth (%) (B/A) 10.50% 37.58% 45.08% 44.96%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 37.58,
+   "unit": null,
+   "page": 299,
+   "quote": "Return on Net worth (%) (B/A) 10.50% 37.58% 45.08% 44.96%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 10.5,
+   "unit": null,
+   "page": 299,
+   "quote": "Return on Net worth (%) (B/A) 10.50% 37.58% 45.08% 44.96%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 6462.84,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "Total Assets 11,428.11 10,950.90 8,829.36 6,462.84"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 8829.36,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "Total Assets 11,428.11 10,950.90 8,829.36 6,462.84"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 10950.9,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "Total Assets 11,428.11 10,950.90 8,829.36 6,462.84"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 11428.11,
+   "unit": "lakhs",
+   "page": 82,
+   "quote": "Total Assets 11,428.11 10,950.90 8,829.36 6,462.84"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "value": 4996.101,
+   "unit": "lakhs",
+   "page": 319,
+   "quote": "Total Debts 4,996.101 [●]"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "why": "the document prints two different post-bonus figures (p132, p299)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 1.17 p299; 1.4 p179"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 3,140.84 p299"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: 0.45 p300"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 0.45 p300"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 0.38 p300"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "why": "two places differ: 0.10 p300"
+  }
+ ]
+}

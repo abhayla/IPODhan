@@ -1,0 +1,34 @@
+{
+ "docId": "hotel-polo-towers-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100.0,
+   "page": 121,
+   "quote": "Promoter 4 57,872,997 - - 57,872,997 100 57,872,997 - 57,872,997 100"
+  },
+  "promoter_shares_pre": {
+   "value": 57872997,
+   "page": 121,
+   "quote": "Promoter 4 57,872,997 - - 57,872,997 100 57,872,997 - 57,872,997 100"
+  },
+  "public_pct_pre": {
+   "value": null,
+   "reason": "printed as 'Negligible' (not a number) on page 121"
+  },
+  "public_shares_pre": {
+   "value": 3,
+   "page": 121,
+   "quote": "(B) Public 3 3 - - 3 Negligible 3 - 3 Negligible"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] (page 124)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] (page 124)"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.121): Promoter (4 holders) 57,872,997 / 100 (printed); Public (B) 3 holders, 3 shares, 'Negligible'; total 57,873,000 / 100. The table prints 100 (the pre/post table footnotes it as 'Rounded off to 100.00%. The actual shareholding of the Promoters is 99.9999%'). The printed 100.00 is recorded; 99.9999 is the footnote figure. Pre/post table (p.124): Total (A) 57,872,997 / 100.00* pre; Total (B) 3 / Negligible (the three names listed under (B) are individual holders of 1 share each); Total (A)+(B) 57,873,000 / 100.00. Post-offer columns are [●]. Public pct is not a number in the source and is recorded as null."
+}

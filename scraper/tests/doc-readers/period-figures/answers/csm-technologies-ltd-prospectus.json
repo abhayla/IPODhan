@@ -1,0 +1,237 @@
+{
+ "docId": "csm-technologies-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2023-03-31",
+   "value": 0.18,
+   "unit": null,
+   "page": 149,
+   "quote": "Total Debt to Equity(8) Times 0.86 0.46 0.57 0.18"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.57,
+   "unit": null,
+   "page": 149,
+   "quote": "Total Debt to Equity(8) Times 0.86 0.46 0.57 0.18"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.46,
+   "unit": null,
+   "page": 149,
+   "quote": "Total Debt to Equity(8) Times 0.86 0.46 0.57 0.18"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-12-31",
+   "value": 0.86,
+   "unit": null,
+   "page": 149,
+   "quote": "Total Debt to Equity(8) Times 0.86 0.46 0.57 0.18"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2023-03-31",
+   "value": 79.89,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2023 79.89"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 94.87,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2024 94.87"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 118.73,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2025 118.73"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-12-31",
+   "value": 22.97,
+   "unit": null,
+   "page": 146,
+   "quote": "For the nine months period ended December 31, 2025 22.97"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2023-03-31",
+   "value": 4401.6,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "(b) Other Equity 5,309.78 7,056.79 5,344.93 4,401.60"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 5344.93,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "(b) Other Equity 5,309.78 7,056.79 5,344.93 4,401.60"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 7056.79,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "(b) Other Equity 5,309.78 7,056.79 5,344.93 4,401.60"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2023-03-31",
+   "value": 46.9,
+   "unit": null,
+   "page": 149,
+   "quote": "ROCE*(10) % 24.40% 22.62% 23.85% 46.90%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 23.85,
+   "unit": null,
+   "page": 149,
+   "quote": "ROCE*(10) % 24.40% 22.62% 23.85% 46.90%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 22.62,
+   "unit": null,
+   "page": 149,
+   "quote": "ROCE*(10) % 24.40% 22.62% 23.85% 46.90%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-12-31",
+   "value": 24.4,
+   "unit": null,
+   "page": 149,
+   "quote": "ROCE*(10) % 24.40% 22.62% 23.85% 46.90%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2023-03-31",
+   "value": 37.26,
+   "unit": null,
+   "page": 149,
+   "quote": "ROE*(9) % 23.75% 20.73% 22.80% 37.26%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 22.8,
+   "unit": null,
+   "page": 149,
+   "quote": "ROE*(9) % 23.75% 20.73% 22.80% 37.26%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 20.73,
+   "unit": null,
+   "page": 149,
+   "quote": "ROE*(9) % 23.75% 20.73% 22.80% 37.26%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-12-31",
+   "value": 23.75,
+   "unit": null,
+   "page": 149,
+   "quote": "ROE*(9) % 23.75% 20.73% 22.80% 37.26%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2023-03-31",
+   "value": 31.45,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2023 31.45 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 21.0,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2024 21.00 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 18.49,
+   "unit": null,
+   "page": 146,
+   "quote": "March 31, 2025 18.49 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-12-31",
+   "value": 16.54,
+   "unit": null,
+   "page": 146,
+   "quote": "December 31, 2025* 16.54 -"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2023-03-31",
+   "value": 8001.72,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "T OTAL ASSETS 20,600.49 15,454.54 12,445.24 8,001.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 12445.24,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "T OTAL ASSETS 20,600.49 15,454.54 12,445.24 8,001.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 15454.54,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "T OTAL ASSETS 20,600.49 15,454.54 12,445.24 8,001.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-12-31",
+   "value": 20600.49,
+   "unit": "lakhs",
+   "page": 84,
+   "quote": "T OTAL ASSETS 20,600.49 15,454.54 12,445.24 8,001.72"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-12-31",
+   "value": 7617.72,
+   "unit": "lakhs",
+   "page": 379,
+   "quote": "Total Debt (F=A+B+C+D+E) 7,617.72 7,617.72"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-12-31",
+   "why": "two places differ: 5,018.13 p379"
+  }
+ ]
+}

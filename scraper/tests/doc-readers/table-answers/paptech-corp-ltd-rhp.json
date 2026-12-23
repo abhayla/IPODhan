@@ -1,0 +1,61 @@
+{
+ "docId": "paptech-corp-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100.0,
+   "page": 87,
+   "quote": "A Promoters 10 1,00,99,899 - - 1,00,99,899 100.00%"
+  },
+  "promoter_shares_pre": {
+   "value": 10099899,
+   "page": 87,
+   "quote": "A Promoters 10 1,00,99,899 - - 1,00,99,899 100.00%"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 87,
+   "quote": "B Public - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 87,
+   "quote": "B Public - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 91)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 91)"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.87): row A 'Promoters' (10 holders) 1,00,99,899 / 100.00%; B Public and C Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. Pre-issue detail (p.91): Total Promoters Holding 85,16,724 / 84.32% and Total Promoters Group Holding 15,83,175 / 15.68%; these sum to 1,00,99,899 / 100%, matching the capital table. The capital table row A includes the promoter group. Post-issue columns are [●] throughout. The page-92 total line '85,16,724 28,23,000 [●]%' is a different line, not used.",
+ "peers": {
+  "page": 108,
+  "rows": [
+   {
+    "name": "Aten Papers & Foam Ltd",
+    "face_value": 10,
+    "closing_price": 22.1,
+    "pe": 2.86,
+    "eps_basic": 7.72,
+    "eps_diluted": 7.72,
+    "ronw_pct": 14.9,
+    "nav": 48.16
+   },
+   {
+    "name": "Shreenath Paper Products Ltd",
+    "face_value": 10,
+    "closing_price": 17.15,
+    "pe": 11.83,
+    "eps_basic": 1.45,
+    "eps_diluted": 1.45,
+    "ronw_pct": 6.3,
+    "nav": 23.05
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with listed industry peers' (heading on text p107, table on p108). Issuer row (Paptech Corp) excluded. Closing prices as on November 27, 2026. The table prints one EPS column (Basic and Diluted EPS), so both are set to it; P/E is on basic EPS per note (2). Highest 11.83, lowest 2.86 and industry average 7.35 are printed on p107 and reconcile to the two peers."
+}

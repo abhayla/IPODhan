@@ -1,0 +1,83 @@
+{
+ "docId": "annu-projects-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 89.11,
+   "page": 101,
+   "quote": "(A) Promoter and 7 42,600,890 - - 42,600,890 89.11"
+  },
+  "promoter_shares_pre": {
+   "value": 42600890,
+   "page": 101,
+   "quote": "(A) Promoter and 7 42,600,890 - - 42,600,890 89.11"
+  },
+  "public_pct_pre": {
+   "value": 10.89,
+   "page": 101,
+   "quote": "(B) Public 44 5,208,780 - - 5,208,780 10.89"
+  },
+  "public_shares_pre": {
+   "value": 5208780,
+   "page": 101,
+   "quote": "(B) Public 44 5,208,780 - - 5,208,780 10.89"
+  },
+  "promoter_pct_post": {
+   "value": 65.05,
+   "page": 103,
+   "quote": "Sub-total (A) 41,900,250 87.64 41,900,250 63.98 41,900,250 63.98"
+  },
+  "promoter_shares_post": {
+   "value": 42600890,
+   "page": 103,
+   "quote": "Sub-total (A) 41,900,250 87.64 41,900,250 63.98 41,900,250 63.98"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.101): (A) Promoter and Promoter Group 42,600,890 / 89.11% (7 holders); (B) Public 5,208,780 / 10.89%; total 47,809,670. Pre/post table (p.103) prints promoters as Sub-total (A) and promoter group as Sub-total (B): pre-issue 41,900,250 / 87.64% and 700,640 / 1.47% (sum 89.11%, matches p.101). Post-issue is shown at the lower band (Rs 94) and upper band (Rs 99) and both are printed; upper-end used. Upper end: Sub-total (A) 41,900,250 / 63.98% and Sub-total (B) 700,640 / 1.07%. Promoter plus promoter group post-issue is the sum: 42,600,890 shares and 65.05% (63.98 + 1.07; 42,600,890 / 65,492,670 total = 65.05%). The sum is computed, not printed as one figure. Public post (not asked) includes Sub-total (D) 19,828,190 / 30.28%.",
+ "peers": {
+  "page": 121,
+  "rows": [
+   {
+    "name": "Likhitha Infrastructure Limited",
+    "face_value": 5,
+    "closing_price": 230.3,
+    "pe": 23.17,
+    "eps_basic": 9.94,
+    "eps_diluted": 9.94,
+    "ronw_pct": 9.37,
+    "nav": 104.47
+   },
+   {
+    "name": "Bondada Engineering Limited",
+    "face_value": 2,
+    "closing_price": 303.5,
+    "pe": 16.6,
+    "eps_basic": 18.28,
+    "eps_diluted": 18.25,
+    "ronw_pct": 28.82,
+    "nav": 62.35
+   },
+   {
+    "name": "EMS Limited",
+    "face_value": 10,
+    "closing_price": 401.75,
+    "pe": 24.65,
+    "eps_basic": 16.3,
+    "eps_diluted": 16.3,
+    "ronw_pct": 8.62,
+    "nav": 190.03
+   },
+   {
+    "name": "Suyog Telematics Limited",
+    "face_value": 10,
+    "closing_price": 881.2,
+    "pe": 16.11,
+    "eps_basic": 54.7,
+    "eps_diluted": 52.4,
+    "ronw_pct": 12.88,
+    "nav": 42.5
+   }
+  ]
+ },
+ "peerNotes": "Table 'Comparison of key accounting ratios with listed industry peers' (text p121, continues to p122 notes). Issuer row (Annu Projects, standalone) excluded. Peer P/E stats are as printed in the Industry Peer Group P/E section on p121 (average 20.38). The arithmetic mean of the four peer P/E values in the table is 20.13, which differs from the printed 20.38; the printed figure is kept and the difference is unexplained in the document."
+}

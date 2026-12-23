@@ -1,0 +1,61 @@
+{
+ "docId": "vishwas-refoils-and-consumer-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 84.34,
+   "page": 81,
+   "quote": "(A) 2 56,38,334 - - 56,38,334 - 56,38,334 56,38,334 84.34%"
+  },
+  "promoter_shares_pre": {
+   "value": 5638334,
+   "page": 81,
+   "quote": "(A) 2 56,38,334 - - 56,38,334 - 56,38,334 56,38,334 84.34%"
+  },
+  "public_pct_pre": {
+   "value": 15.66,
+   "page": 81,
+   "quote": "(B) Public 27 10,46,726 - - 10,46,726 - 10,46,726 10,46,726 15.66%"
+  },
+  "public_shares_pre": {
+   "value": 1046726,
+   "page": 81,
+   "quote": "(B) Public 27 10,46,726 - - 10,46,726 - 10,46,726 10,46,726 15.66%"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 82)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 82)"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.81): (A) Promoters (2 holders: Mandhiyani Deepak Daulatram 42,49,295 / 63.56%, Honey Deepakkumar Mandhiyani 13,89,039 / 20.78%) 56,38,334 / 84.34%; (B) Public (27) 10,46,726 / 15.66%; total 66,85,060 / 100%. Promoter Group Sub-Total (B) is NIL on p.82, so promoter plus promoter group equals the promoter figure. Pre/post table (p.82): Sub-Total (A) 56,38,334 / 84.34% pre; post-issue columns at lower and upper price band are [●], so post-issue is not printed. The text on p.84 repeats 84.34% pre-issue. The page-81 capital table row for (A) reads '2' shareholders.",
+ "peers": {
+  "page": 102,
+  "rows": [
+   {
+    "name": "Kriti Nutrients Limited",
+    "face_value": 1.0,
+    "closing_price": null,
+    "pe": 9.4,
+    "eps_basic": 6.77,
+    "eps_diluted": 6.77,
+    "ronw_pct": 15.35,
+    "nav": 45.73
+   },
+   {
+    "name": "M. K. Proteins Limited",
+    "face_value": 1.0,
+    "closing_price": null,
+    "pe": 21.61,
+    "eps_basic": 0.18,
+    "eps_diluted": 0.18,
+    "ronw_pct": 9.37,
+    "nav": 2.03
+   }
+  ]
+ },
+ "peerNotes": "Table '5. Comparison of accounting ratios with listed industry peers' (text p102). Issuer row (Vishwas Refoils, P/E [●]) excluded. The table prints no closing price column, so closing_price is null; the P/E is printed as stated (closing price NSE, November 23, 2026, over basic EPS for FY2026 per note 2). Kriti Nutrients is consolidated. Highest 21.61, lowest 9.40 and average 15.51 are from the Industry P/E section on p101 and reconcile to the two peers."
+}

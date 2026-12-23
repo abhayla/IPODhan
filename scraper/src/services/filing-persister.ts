@@ -75,6 +75,8 @@ import {
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
+import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
+import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
@@ -88,6 +90,7 @@ import {
   type SecondSiteFailureStore,
 } from './second-site-financials.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
+import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
@@ -98,6 +101,7 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -304,6 +308,11 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
+  /** Document reading PR 3b: the seller rows and the switches (absent = env, off by default). */
+  sellingShareholders?: Pick<SellingShareholderRepository, 'replaceForIpo'>;
+  textFactSwitches?: TextFactSwitches;
+  /** Spec row 8. Absent in a caller that does not store shareholding. */
+  shareholding?: { replaceForIpo(ipoId: string, rows: readonly ShareholdingRow[]): Promise<void> };
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -2058,7 +2067,22 @@ export async function persistFilingExtraction(
   const closeDate = str(extraction, mappedField('ipos', 'closeDate'));
   const allotmentDate = str(extraction, mappedField('ipos', 'allotmentDate'));
   const listingDate = str(extraction, mappedField('ipos', 'listingDate'));
-  const description = str(extraction, mappedField('ipos', 'companyDescription'));
+  const storedAmount = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const textFacts = textFactsFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    context: {
+      segment: existing.segment ?? null,
+      issueSizeInr: storedAmount(existing.issueSize),
+      freshIssueInr: freshMn === null || unit === null ? null : toRupees(freshMn, unit),
+      ofsShares: num(extraction, 'ofs_shares'),
+      ofsIssueInr: ofsAtCapMn === null || unit === null ? null : toRupees(ofsAtCapMn, unit),
+    },
+    switches: deps.textFactSwitches ?? textFactSwitches(),
+    today: istDayIso(),
+  });
+  // The advertisement's one paragraph stays the answer where it prints one.
+  const description = str(extraction, mappedField('ipos', 'companyDescription')) ?? textFacts.about;
   // W-82: `ipos.cin` exists (varchar(21), added by migration 0042/T-428 WP C-1)
   // and the extractor emits `cin` off the cover page. It rides in `iposCandidate`
   // so it goes through the SAME gates as every other ipos scalar: the
@@ -2232,7 +2256,7 @@ export async function persistFilingExtraction(
   // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
   // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
   // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = docObjectives(extraction);
+  const docObjs = textFacts.dropObjectives ? null : docObjectives(extraction);
   if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }
@@ -2617,6 +2641,7 @@ export async function persistFilingExtraction(
     mark(col, value);
   }
   mark('companyDescription', description);
+  mark('competitiveStrengths', textFacts.strengths);
   if (faceValue !== null) mark('faceValue', faceValue.toString());
   const lotMultiple = num(extraction, mappedField('ipo_details', 'lotMultiple'));
   if (lotMultiple !== null) mark('lotMultiple', Math.round(lotMultiple));
@@ -4238,6 +4263,30 @@ export async function persistFilingExtraction(
     skippedFailedCheck.push('brlm_track_record: no trusted as-of date (rhp_filing_date)');
   }
 
+  // ------------------------------------------------------ 8b. ipo_shareholding
+  const holding = list<ShareholdingRow>(extraction, 'shareholding');
+  const holdingAction = await listTableAction('ipo_shareholding', holding.length, ['shareholding']);
+  if (holdingAction === 'clear-draft' && (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null }))) {
+    await clearDraftRows('ipo_shareholding', async () => deps.shareholding?.replaceForIpo(ipoId, []));
+  }
+  if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
+    const issues = shareholdingIssues(holding);
+    if (issues.length > 0) {
+      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
+      for (const row of holding) {
+        childReceipts('ipo_shareholding', row.holderClass, row as unknown as Record<string, unknown>, [
+          'sharesPre', 'pctPre', 'sharesPost', 'pctPost',
+        ]);
+      }
+      if (apply) {
+        await deps.shareholding.replaceForIpo(ipoId, holding);
+        await trackField('ipo_shareholding', 'rows');
+      }
+      bump(written, 'ipo_shareholding', holding.length);
+    }
+  }
+
   // ------------------------------------------------------ 9. peer_companies
   const peers = list<Record<string, unknown>>(extraction, 'peer_companies');
   const peerAction = await listTableAction('peer_companies', peers.length, ['peer_companies']);
@@ -4247,6 +4296,15 @@ export async function persistFilingExtraction(
         ipoId,
         `the ${options.docType} peer table could not be read (document ${options.documentId ?? 'unknown'})`
       )
+    );
+  }
+  // Part 4b: a table this document proves incomplete must not leave an earlier read of it on the page.
+  const peerDetail = extraction.fields?.peer_companies?.check?.detail ?? '';
+  if (apply && peerAction === 'leave' && peerDetail.startsWith('peer_comparison_table_incomplete')) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
+      options.docType
     );
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
@@ -4278,7 +4336,7 @@ export async function persistFilingExtraction(
         // #1165: the table reader returns printed text ('1,19,694.32', '22.85%',
         // '(3.45)'); parsePrintedNumber is the one place it becomes a number. A
         // combined "EPS (basic and diluted)" column fills both EPS columns, and a
-        // P/E printed as "P/E (basic)" is the peer's P/E when no bare P/E column exists.
+        // P/E printed as "P/E (basic)", else "(diluted)", is the peer's P/E when no bare P/E column exists.
         const fig = (col: string, ...keys: string[]): string | null => {
           for (const k of keys) {
             const parsed = parsePrintedNumber(p[k]);
@@ -4305,7 +4363,7 @@ export async function persistFilingExtraction(
         // carries no group). Undefined keeps the stored value, else true: the
         // ICDR basis-for-price comparison is of LISTED industry peers.
         isListed: typeof p.is_listed === 'boolean' ? p.is_listed : undefined,
-        peRatio: fig('peRatio', 'pe', 'pe_basic'),
+        peRatio: fig('peRatio', 'pe', 'pe_basic', 'pe_diluted'),
         eps: fig('eps', 'eps_basic', 'eps_basic_and_diluted'),
         dilutedEps: fig('dilutedEps', 'eps_diluted', 'eps_basic_and_diluted'),
         ronw: fig('ronw', 'ronw_pct'),
@@ -4404,6 +4462,16 @@ export async function persistFilingExtraction(
       }
     }
   }
+
+  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
+    if (options.docType === 'DRHP' && (await finalDocumentRead())) {
+      skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
+    } else if (await replaceAllowed('ipo_selling_shareholders', { sellingShareholders: true })) {
+      if (apply) await deps.sellingShareholders.replaceForIpo(ipoId, textFacts.sellers);
+      bump(written, 'ipo_selling_shareholders', textFacts.sellers.length);
+    }
+  }
+  for (const reason of textFacts.refused) skippedFailedCheck.push(`text facts: ${reason}`);
 
   // ----------------------------------------------------- 10. financial_data
   // The six-metric backfill's target table, folded in here so one command

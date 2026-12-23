@@ -1,0 +1,113 @@
+{
+ "docId": "lumino-industries-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 143,
+   "quote": "(A) Promoters 9 243, - - 243,57 100 243, - 243, 100"
+  },
+  "promoter_shares_pre": {
+   "value": 243578096,
+   "page": 143,
+   "quote": "(A) Promoters 9 243, - - 243,57 100 243, - 243, 100"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 143,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 143,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": 71.97,
+   "page": 145,
+   "quote": "Total (B) 36,786,240 15.10 36,786,240 11.96 36,786,240 12.08"
+  },
+  "promoter_shares_post": {
+   "value": 219187854,
+   "page": 145,
+   "quote": "Total (A) 206,791,856 84.90 181,150,831 58.88 182,401,614 59.89"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.143): (A) Promoters (9 holders, promoters plus promoter group) 243,578,096 / 100%; Public (B) and Non-Public (C) printed as dashes (nil), so public pre-issue is recorded as 0. Pre/post table (p.145, section 20): Promoters Total (A) 206,791,856 / 84.90% pre, Promoter Group Total (B) 36,786,240 / 15.10% pre; these add to 243,578,096 (100%) and match the capital table. Post-offer shown at lower band (Rs 78) and upper band (Rs 82); upper end used: Total (A) 182,401,614 / 59.89% and Total (B) 36,786,240 / 12.08%. Promoter plus group post-offer is the sum: 219,187,854 shares and 71.97% (59.89 + 12.08; 219,187,854 / 304,553,705 upper-band post-offer total = 71.97%). The sum is computed, not printed. The Devendra Goel row in the text layer is split across lines; the Total rows were used and cross-checked by adding individual holders.",
+ "peers": {
+  "page": 161,
+  "rows": [
+   {
+    "name": "Apar Industries Limited",
+    "face_value": 10,
+    "closing_price": 16748.0,
+    "pe": 68.98,
+    "eps_basic": null,
+    "eps_diluted": 242.81,
+    "ronw_pct": 19.76,
+    "nav": 1341.55
+   },
+   {
+    "name": "Bajel Projects Limited",
+    "face_value": 2,
+    "closing_price": 189.07,
+    "pe": 108.66,
+    "eps_basic": null,
+    "eps_diluted": 1.74,
+    "ronw_pct": 0.98,
+    "nav": 64.61
+   },
+   {
+    "name": "Kalpataru Projects International Limited",
+    "face_value": 2,
+    "closing_price": 1347.7,
+    "pe": 22.13,
+    "eps_basic": null,
+    "eps_diluted": 60.9,
+    "ronw_pct": 15.8,
+    "nav": 438.28
+   },
+   {
+    "name": "KEC International Limited",
+    "face_value": 2,
+    "closing_price": 450.75,
+    "pe": 19.81,
+    "eps_basic": null,
+    "eps_diluted": 22.75,
+    "ronw_pct": 11.1,
+    "nav": 219.8
+   },
+   {
+    "name": "KEI Industries Limited",
+    "face_value": 2,
+    "closing_price": 5645.0,
+    "pe": 58.79,
+    "eps_basic": null,
+    "eps_diluted": 96.02,
+    "ronw_pct": 14.76,
+    "nav": 697.07
+   },
+   {
+    "name": "Universal Cables Limited",
+    "face_value": 10,
+    "closing_price": 1669.4,
+    "pe": 35.51,
+    "eps_basic": null,
+    "eps_diluted": 47.01,
+    "ronw_pct": 8.91,
+    "nav": 544.62
+   },
+   {
+    "name": "Techno Electric & Engineering Company Limited",
+    "face_value": 2,
+    "closing_price": 1058.05,
+    "pe": 25.97,
+    "eps_basic": null,
+    "eps_diluted": 40.74,
+    "ronw_pct": 12.0,
+    "nav": 357.43
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with listed industry peers' (heading on text p160, table on p161). Only diluted EPS is printed, so eps_basic is null. P/E is on diluted EPS, closing price on NSE Aug 11, 2026. Issuer row (Lumino Industries) excluded. Highest, lowest and average (48.55) are printed on p160 and reconcile to the seven peer P/E values."
+}

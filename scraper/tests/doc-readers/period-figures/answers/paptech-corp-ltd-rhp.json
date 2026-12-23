@@ -1,0 +1,231 @@
+{
+ "docId": "paptech-corp-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 2.62,
+   "unit": null,
+   "page": 210,
+   "quote": "Our business requires sustained investment in inventory and customer credit. Our Debt-to-Equity Ratio (2.62x in Fiscal 2026)"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "value": 2.93,
+   "unit": null,
+   "page": 223,
+   "quote": "Ratio: Total borrowings (c )/ Total equity (d) 2.93"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": -0.06,
+   "unit": null,
+   "page": 207,
+   "quote": "weighted avg no. of equity shares 17.18 15.39 8.35 (0.06)"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 8.35,
+   "unit": null,
+   "page": 207,
+   "quote": "weighted avg no. of equity shares 17.18 15.39 8.35 (0.06)"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 15.39,
+   "unit": null,
+   "page": 207,
+   "quote": "weighted avg no. of equity shares 17.18 15.39 8.35 (0.06)"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 17.18,
+   "unit": null,
+   "page": 207,
+   "quote": "weighted avg no. of equity shares 17.18 15.39 8.35 (0.06)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": -7.33,
+   "unit": "lakhs",
+   "page": 207,
+   "quote": "Reserves and surplus 1,724.80 1,544.02 832.10 (7.33)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 832.1,
+   "unit": "lakhs",
+   "page": 207,
+   "quote": "Reserves and surplus 1,724.80 1,544.02 832.10 (7.33)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 1544.02,
+   "unit": "lakhs",
+   "page": 207,
+   "quote": "Reserves and surplus 1,724.80 1,544.02 832.10 (7.33)"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 1724.8,
+   "unit": "lakhs",
+   "page": 207,
+   "quote": "Reserves and surplus 1,724.80 1,544.02 832.10 (7.33)"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 18.58,
+   "unit": null,
+   "page": 108,
+   "quote": "Return on Capital Employed (\"RoCE”) (%) (5) 4.74% 20.88% 13.78% 18.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 13.78,
+   "unit": null,
+   "page": 108,
+   "quote": "Return on Capital Employed (\"RoCE”) (%) (5) 4.74% 20.88% 13.78% 18.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 20.88,
+   "unit": null,
+   "page": 108,
+   "quote": "Return on Capital Employed (\"RoCE”) (%) (5) 4.74% 20.88% 13.78% 18.58%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 4.74,
+   "unit": null,
+   "page": 108,
+   "quote": "Return on Capital Employed (\"RoCE”) (%) (5) 4.74% 20.88% 13.78% 18.58%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 41.44,
+   "unit": null,
+   "page": 107,
+   "quote": "Return on Equity (\"ROE”) (%) (4) 10.42% 45.81% 41.44% NA*"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 45.81,
+   "unit": null,
+   "page": 107,
+   "quote": "Return on Equity (\"ROE”) (%) (4) 10.42% 45.81% 41.44% NA*"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 10.42,
+   "unit": null,
+   "page": 107,
+   "quote": "Return on Equity (\"ROE”) (%) (4) 10.42% 45.81% 41.44% NA*"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 41.44,
+   "unit": null,
+   "page": 205,
+   "quote": "Return on net worth (%) 10.42% 45.81% 41.44% NA"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 45.81,
+   "unit": null,
+   "page": 205,
+   "quote": "Return on net worth (%) 10.42% 45.81% 41.44% NA"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 10.42,
+   "unit": null,
+   "page": 205,
+   "quote": "Return on net worth (%) 10.42% 45.81% 41.44% NA"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 2132.14,
+   "unit": "lakhs",
+   "page": 61,
+   "quote": "Total Assets 12,073.72 10,007.23 6,195.16 2,132.14"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 6195.16,
+   "unit": "lakhs",
+   "page": 61,
+   "quote": "Total Assets 12,073.72 10,007.23 6,195.16 2,132.14"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 10007.23,
+   "unit": "lakhs",
+   "page": 61,
+   "quote": "Total Assets 12,073.72 10,007.23 6,195.16 2,132.14"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 12073.72,
+   "unit": "lakhs",
+   "page": 61,
+   "quote": "Total Assets 12,073.72 10,007.23 6,195.16 2,132.14"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 860.09,
+   "unit": "lakhs",
+   "page": 32,
+   "quote": "Our total borrowings (including secured and unsecured) were 5,090.49 lakhs, 4,074.54 lakhs,"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 3132.52,
+   "unit": "lakhs",
+   "page": 32,
+   "quote": "Our total borrowings (including secured and unsecured) were 5,090.49 lakhs, 4,074.54 lakhs,"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 4074.54,
+   "unit": "lakhs",
+   "page": 32,
+   "quote": "Our total borrowings (including secured and unsecured) were 5,090.49 lakhs, 4,074.54 lakhs,"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "value": 5090.49,
+   "unit": "lakhs",
+   "page": 223,
+   "quote": "Total borrowings (c= a+b) 5,090.49 [●]"
+  }
+ ],
+ "leftOut": []
+}

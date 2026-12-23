@@ -1,0 +1,52 @@
+{
+ "docId": "dhaval-packaging-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 90.86,
+   "page": 99,
+   "quote": "Promoter & 8 90,75,000 - - 90,75,000 90.86"
+  },
+  "promoter_shares_pre": {
+   "value": 9075000,
+   "page": 99,
+   "quote": "Promoter & 8 90,75,000 - - 90,75,000 90.86"
+  },
+  "public_pct_pre": {
+   "value": 9.14,
+   "page": 99,
+   "quote": "(B) Public 32 9,13,000 - - 9,13,000 9.14%"
+  },
+  "public_shares_pre": {
+   "value": 913000,
+   "page": 99,
+   "quote": "(B) Public 32 9,13,000 - - 9,13,000 9.14%"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: Share Holding (in %) post-issue column is [●] (page 101)"
+  },
+  "promoter_shares_post": {
+   "value": 9075000,
+   "page": 101,
+   "quote": "Sub-Total 90,75,000 90.86% 90,75,000 [●]"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.99): (A) Promoter & Promoter Group 90,75,000 / 90.86% (8 shareholders), (B) Public 9,13,000 / 9.14%, total 99,88,000 / 100%. Promoter table (p.101) gives Sub-Total of promoter and promoter group 90,75,000 pre-issue, 90.86%; post-issue number of shares 90,75,000 printed, post-issue holding % is [●]. Promoter and promoter group are printed as one subtotal on p.101, so no addition needed. Post-issue share count is the printed post-issue Number of Equity Shares column (equal to the pre-issue figure in that table); the post-issue holding % is [●].",
+ "peers": {
+  "page": 133,
+  "rows": [
+   {
+    "name": "Mold-Tek Packaging Limited",
+    "face_value": 5,
+    "closing_price": 688.25,
+    "pe": 31.38,
+    "eps_basic": 21.93,
+    "eps_diluted": 21.93,
+    "ronw_pct": 10.98,
+    "nav": 199.79
+   }
+  ]
+ },
+ "peerNotes": "Table '6) Comparison of Accounting Ratios with Listed Industry Peers' (text p133). The table prints a single peer; the issuer row (Dhaval Packaging, P/E and closing price shown as [●]) is excluded. The source gives one EPS column ('Basic and Diluted EPS'), so both EPS fields are set to it. Closing price is as on June 25, 2026. The industry P/E statistics on p132 (Highest, Lowest, Average) are blank in both the text and the PDF, so they are null. Document says Mold-Tek is the only peer."
+}

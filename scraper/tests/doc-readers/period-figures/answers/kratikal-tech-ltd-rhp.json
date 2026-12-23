@@ -1,0 +1,183 @@
+{
+ "docId": "kratikal-tech-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.0,
+   "unit": null,
+   "page": 130,
+   "quote": "Debt-Equity Ratio (times) 0.00 0.00 0.00"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.0,
+   "unit": null,
+   "page": 130,
+   "quote": "Debt-Equity Ratio (times) 0.00 0.00 0.00"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.0,
+   "unit": null,
+   "page": 130,
+   "quote": "Debt-Equity Ratio (times) 0.00 0.00 0.00"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 10.61,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2024 10.61"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 17.99,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2025 17.99"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 29.43,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2026 29.43"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 653.15,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "(b) Reserves and surplus 1,585.93 1,109.73 653.15"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 1109.73,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "(b) Reserves and surplus 1,585.93 1,109.73 653.15"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 1585.93,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "(b) Reserves and surplus 1,585.93 1,109.73 653.15"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 56.3,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Capital Employed (%) 34.35% 47.48% 56.30%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 47.48,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Capital Employed (%) 34.35% 47.48% 56.30%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 34.35,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Capital Employed (%) 34.35% 47.48% 56.30%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 66.29,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 43.13,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 34.95,
+   "unit": null,
+   "page": 130,
+   "quote": "Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 48.83,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2024 48.83% 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 34.28,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2025 34.28% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 25.57,
+   "unit": null,
+   "page": 128,
+   "quote": "Financial Year ended March 31, 2026 25.57% 3"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 905.23,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "TOTAL ASSETS (1+2) 3,011.51 1,557.67 905.23"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 1557.67,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "TOTAL ASSETS (1+2) 3,011.51 1,557.67 905.23"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 3011.51,
+   "unit": "lakhs",
+   "page": 55,
+   "quote": "TOTAL ASSETS (1+2) 3,011.51 1,557.67 905.23"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 0.5,
+   "unit": "lakhs",
+   "page": 307,
+   "quote": "Total Debt 0.50"
+  }
+ ],
+ "leftOut": []
+}
