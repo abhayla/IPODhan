@@ -200,7 +200,7 @@ export interface ZipMemberReport {
   typedBy?: 'name' | 'folder';
 }
 
-export type VerifyFailure = { ok: false; reason: VerifyFailureReason; detail: string };
+export type VerifyFailure = { ok: false; reason: VerifyFailureReason; detail: string; printedCins?: string[] };
 
 /** True when the verdict is a failure — and narrows it for the caller. */
 export function isVerifyFailure(result: VerifyResult): result is VerifyFailure {
@@ -560,6 +560,7 @@ export function verifyDownload(
         cin: options.expectedCin,
         symbol: options.expectedSymbol,
         url: meta.url,
+        fromOcr: options.coverFromOcr,
       })
     ) {
       // "Wrong" only on positive evidence: a text layer that prints another CIN, or names some
@@ -568,10 +569,12 @@ export function verifyDownload(
         options.coverFromOcr !== true &&
         ((Boolean(options.expectedCin) && readCins(cover).length > 0) ||
           (/\b(limited|ltd)\b/i.test(cover) && !coverNamesCompany(cover, options.expectedCompanyName)));
-      return fail(
+      const refusal = fail(
         namesAnother ? 'wrong_company' : 'unproven_company',
-        `cover page does not prove it is "${options.expectedCompanyName}" (no CIN of the IPO, name not printed whole) — refusing to store ${meta.url}`
-      );
+        `cover page does not prove it is "${options.expectedCompanyName}" (no CIN of the IPO, name not printed whole or only another CIN) — refusing to store ${meta.url}`
+      ) as VerifyFailure;
+      // The CINs the refused page prints, so the runner can still settle a CIN contradiction as one (E1680b/c).
+      return options.coverFromOcr === true || !options.expectedCin ? refusal : { ...refusal, printedCins: readCins(cover) };
     } else {
       coverCheck = 'passed';
     }
