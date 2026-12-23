@@ -16,7 +16,7 @@ _Q = "[\"'“”’‘]*"
 RATIO_LABELS = {
     "roe": r"(?:return\s+on\s+(?:average\s+)?equity(?!\s*share)|roe\b(?!\s*/))",
     "ronw": r"(?:return\s+on\s+(?:average\s+)?net\s*worth|ronw\b(?!\s*/))",
-    "roce": r"(?:return\s+on\s+(?:average\s+)?capital\s+employed|roce\b)",
+    "roce": r"(?:return\s+on\s+(?:average\s+)?capital\s+employ(?:ed|ment)|roce\b)",
     "debtToEquity": r"(?:(?:total\s+|gross\s+)?debt\s*(?:[-/]|to)\s*(?:total\s+)?equity)",
     "nav": r"(?:net\s+asset\s+value(?:\s*\(\s*nav\s*\))?\s*(?:\(nav\)\s*)?per\s+(?:equity\s+)?share|nav\s+per\s+(?:equity\s+)?share)",
 }
@@ -51,6 +51,9 @@ _MONTH_MARK = re.compile(
     r"(?:\b(?P<d2>[12]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
     r"\b(?P<month>January|February|March|April|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
     r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
+# "30-06-2026 31-03-2026": month-end dates written with dashes.
+_DASHED = re.compile(r"\b(30|31)-(0[369]|12|0?3)-(20\d{2})\b")
+
 # Years alone, allowing one or two row-label words ("Particulars 2026 2025").
 _YEARS_LINE = re.compile(r"^\s*(?:[A-Za-z]+\s+){0,2}(?:20\d{2}[*^]?\s*)+$")
 
@@ -70,11 +73,16 @@ _SHARE_BASIS = re.compile(
     r"(?:\s+outstanding)?", re.I)
 
 
+# A column-letter formula printed beside a label: "E/D", "(C / D)".
+_FORMULA_REF = re.compile(r"\(?\b[A-H]\s*/\s*[A-H]\b\)?")
+
+
 def _values(rest, money):
     """The row's cells in column order (None for a printed blank), or None when the line is not a data row."""
     rest = _WORDY_GROUP.sub(" ", _BRACKETED.sub(" ", _normalize_numbers(rest)))
     rest = re.sub(r"\(\s*\)|\(\s*[A-Za-z][A-Za-z -]*(?=\s+-?\d)", " ", rest)
     rest = _SHARE_BASIS.sub(" ", rest)
+    rest = _FORMULA_REF.sub(" ", rest)
     rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
     pattern = _MONEY_VALUE if money else _RATIO_VALUE
@@ -145,7 +153,7 @@ def _zip_years(lines, i, row_at):
     printed on the lines below, left to right.
     """
     marks = list(_MONTH_MARK.finditer(lines[i]))
-    if not marks or all(m.group("y") for m in marks):
+    if not marks:
         return None
     spare = []
     wanted = sum(1 for m in marks if not m.group("y"))
@@ -176,6 +184,22 @@ def _zip_years(lines, i, row_at):
     return dates
 
 
+_LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
+
+
+def _lone_stub(lines, low, high):
+    """"December 31," alone on a line with its bare year a line or two below: a wrapped part-year heading."""
+    found = []
+    for j in range(low, high):
+        m = _LONE_STUB.match(lines[j])
+        if not m:
+            continue
+        years = [x.strip() for x in lines[j + 1:j + 3] if re.match(r"^\s*20\d{2}\s*$", x)]
+        if len(years) == 1:
+            found.append((int(years[0]), _MONTH_NUMBER[m.group(1)[:3].lower()], int(m.group(2))))
+    return found[0] if len(found) == 1 else None
+
+
 def _fiscal_years(lines, i, top):
     """"2026 2025 2024" under a "Fiscal" heading that names no other month."""
     if not _YEARS_LINE.match(lines[i]):
@@ -196,12 +220,30 @@ def _header_columns(lines, row_at, count, reach, issuer):
             return None
         near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
         dates = [d for d, _l in financial_ratios.period_tokens(line)]
+        if not dates:
+            dates = [(int(y), int(m), int(d)) for d, m, y in _DASHED.findall(line)]
         zipped = _zip_years(lines, i, row_at)
         if zipped and len(zipped) == count:
             dates = zipped
+        # "January 31, Fiscal 2025 Fiscal 2024 Fiscal 2023" over "2026": the stub year wrapped.
+        own = [d for d, _l in financial_ratios.period_tokens(line)]
+        if zipped and len(zipped) == 1 and len(own) == count - 1 and own == sorted(own, reverse=True) \
+                and zipped[0] > own[0]:
+            dates = zipped + own
+        lone = _lone_stub(lines, max(0, i - 3), min(row_at, i + 5))
+        if lone and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
+                and dates == sorted(dates, reverse=True) and lone > dates[0]:
+            dates = [lone] + dates
         fiscal = _fiscal_years(lines, i, top)
         if fiscal and len(fiscal) == count:
             dates = fiscal
+        # "March 31," over "June 30, 2026 March 31, 2025 ..." over "2026": columns run in date order,
+        # so the wrapped March year has one place.
+        if len(dates) == count - 1 and i + 1 < row_at and 0 < i and re.match(r"^\s*20\d{2}\s*$", lines[i + 1]) \
+                and re.match(r"^\s*March\s+31,\s*$", lines[i - 1]):
+            wrapped = _march(int(lines[i + 1].strip()))
+            if wrapped not in dates and dates == sorted(dates, reverse=True):
+                dates = sorted(dates + [wrapped], reverse=True)
         # "June 30, 2026 2026 2025 2024" under "year ended March 31": a stub, then bare fiscal years.
         if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March", near, re.I):
             tail = line[_STUB.search(line).end():] if _STUB.search(line) else ""
@@ -289,22 +331,21 @@ def _rows(page_texts):
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
         for key, period, value, n in _down_rows(lines):
-            yield key, period, value, basis, page, n, lines[n].strip(), False
+            yield key, period, value, basis, page, n, lines[n].strip(), False, False
         if unit in UNIT_CRORE:
             for n, values in _balance_totals(lines):
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
                 for period, value in zip(columns or (), values):
                     if value is not None:
-                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True
+                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
                 if not m or (key == "nav" and _PRE_BONUS.search(line)):
                     continue
-                # The statutory (Schedule III) ratio table defines ROE, ROCE and debt to equity differently
-                # from the KPIs the issue discloses; mixing the two would refuse or misstate both.
-                if not money and _STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])):
-                    continue
+                # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
+                # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
+                statutory = not money and bool(_STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])))
                 rest = line[m.end():].lstrip("”\"'’)")
                 values = _values(rest, money)
                 if values is None or (money and unit not in UNIT_CRORE):
@@ -317,7 +358,7 @@ def _rows(page_texts):
                         continue
                     if money:
                         value = value * UNIT_CRORE[unit]
-                    yield key, period, value, basis, page, n, line.strip(), money
+                    yield key, period, value, basis, page, n, line.strip(), money, statutory
 
 
 def _same(a, b, money):
@@ -333,16 +374,20 @@ def read_period_figures(page_texts):
     counts for the stated one, so it can prove it but never makes a second set of its own.
     """
     seen = {}
-    for key, period, value, basis, page, n, quote, money in _rows(page_texts):
-        seen.setdefault((key, period), []).append((value, basis, page, n, quote, money))
+    for key, period, value, basis, page, n, quote, money, statutory in _rows(page_texts):
+        seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
     stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
     figures, refused = {}, []
     for (key, period), reads in seen.items():
         bases = sorted(stated & {r[1] for r in reads}) or [None]
         for basis in bases:
             group = [r for r in reads if r[1] in (basis, None)]
-            first = group[0]
-            if any(not _same(first[0], r[0], r[5]) for r in group[1:]):
+            own = [r for r in group if not r[6]]
+            if not own:
+                continue
+            first = own[0]
+            group = own + [r for r in group if r[6] and _same(first[0], r[0], r[5])]
+            if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
                 refused.append((key, period, basis, "printed_values_differ"))
                 continue
             if len({(r[2], r[3]) for r in group}) < 2:
