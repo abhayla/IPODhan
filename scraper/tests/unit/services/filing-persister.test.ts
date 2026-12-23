@@ -802,6 +802,8 @@ describe('filing-persister — RHP', () => {
           fiscalYear: 2026,
           basis: 'RESTATED',
           unit: 'MILLION',
+          // The ad stored its own total income beside the cash flow.
+          totalIncome: '19277.25',
           opCashFlow: '-147.3',
           dscr: null,
         },
@@ -845,6 +847,38 @@ describe('filing-persister — RHP', () => {
     await persistFilingExtraction(IPO_ID, extraction, { docType: 'RHP', apply: true }, s.deps);
     for (const [row] of s.finStmt.mock.calls) expect((row as Record<string, unknown>).epsBasic).toBeNull();
     for (const [row] of s.finData.mock.calls) expect((row as Record<string, unknown>).eps).toBeUndefined();
+  });
+
+  it('blanks a stored cash flow that is out of all proportion to the revenue this filing reads (E-fin-cashflow-wrong)', async () => {
+    const s = makeDeps();
+    (s.deps.financialStatements as unknown as { listByIpo: ReturnType<typeof vi.fn> }).listByIpo =
+      vi.fn(async () => [
+        { ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', opCashFlow: '265870.00', dscr: null },
+      ]);
+    await persistFilingExtraction(IPO_ID, extractionFromOracle('RHP'), { docType: 'RHP', apply: true }, s.deps);
+    const fy2026 = s.finStmt.mock.calls.map((c) => c[0] as Record<string, unknown>).find((r) => r.fiscalYear === 2026)!;
+    expect(fy2026.opCashFlow).toBeNull();
+  });
+
+  it('does not let this filing\'s revenue vouch for a cash flow stored without one (skyways 640)', async () => {
+    const s = makeDeps();
+    (s.deps.financialStatements as unknown as { listByIpo: ReturnType<typeof vi.fn> }).listByIpo =
+      vi.fn(async () => [
+        { ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', opCashFlow: '640.00', dscr: null },
+      ]);
+    await persistFilingExtraction(IPO_ID, extractionFromOracle('RHP'), { docType: 'RHP', apply: true }, s.deps);
+    const fy2026 = s.finStmt.mock.calls.map((c) => c[0] as Record<string, unknown>).find((r) => r.fiscalYear === 2026)!;
+    expect(fy2026.opCashFlow).toBeNull();
+  });
+
+  it('never stores a cash flow out of all proportion to the revenue (E-fin-cashflow-wrong)', async () => {
+    const s = makeDeps();
+    const extraction = extractionFromOracle('RHP', {
+      op_cash_flow_by_fy: { value: { '2024': 1, '2025': 26587000, '2026': 5 }, passed: true },
+    });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'RHP', apply: true }, s.deps);
+    expect(s.finStmt.mock.calls.length).toBeGreaterThan(0);
+    for (const [row] of s.finStmt.mock.calls) expect((row as Record<string, unknown>).opCashFlow).toBeNull();
   });
 
   it('writes the RHP financials as a PROSPECTUS-side statement set', async () => {

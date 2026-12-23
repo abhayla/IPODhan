@@ -3,7 +3,7 @@
  *
  * Question: which stored IPO row does a BSE detail record (one IPO_NO) belong to? Answered only when it is
  * certain: exact normalized name, the same open and close date (an extended issue compares the open date only),
- * the same price max when both are known, exactly one candidate, no twin row, and a number no row holds.
+ * the same price max when both are known (when BSE states no price, the same market lot when both are known), exactly one candidate, no twin row, and a number no row holds.
  * Anything less writes nothing and is named for review (the answer-state table in spec 2.3.3.2, OD-85 section).
  */
 import { compactCompanyNameKey } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -20,6 +20,7 @@ export interface KeyRow {
   openDate: string | null;
   closeDate: string | null;
   priceMax: number | null;
+  lotSize?: number | null;
   /** offering_type = IPO and not hidden. A row out of scope is never judged but still counts as a twin. */
   inScope: boolean;
   /** Admin hold or scraper write block: never judged. */
@@ -38,6 +39,7 @@ export interface BseDetail {
   /** The Issue_Period carried a pipe note (extended issue): the close date is not comparable. */
   extended: boolean;
   priceMax: number | null;
+  lot?: number | null;
 }
 
 export type KeyVerdict = 'LINK' | 'TWIN' | 'AMBIGUOUS' | 'TAKEN' | 'HAS_KEY' | 'DATE_DIFFERS' | 'NO_MATCH' | 'NO_DATE';
@@ -70,7 +72,9 @@ function matches(row: KeyRow, d: BseDetail): { name: boolean; dates: boolean } {
   const openOk = !!row.openDate && row.openDate === d.open;
   const closeOk = d.extended ? true : !!row.closeDate && row.closeDate === d.close;
   const bandOk = row.priceMax == null || d.priceMax == null || row.priceMax === d.priceMax;
-  return { name, dates: openOk && closeOk && bandOk };
+  // A fixed-price record carries no price to compare, so its market lot stands in for it.
+  const lotOk = d.priceMax != null || row.lotSize == null || d.lot == null || row.lotSize === d.lot;
+  return { name, dates: openOk && closeOk && bandOk && lotOk };
 }
 
 /**
@@ -109,7 +113,7 @@ export function planBseKeyLinks(allRows: readonly KeyRow[], details: readonly Bs
     }
     const full = nameHits.filter((d) => matches(row, d).dates);
     if (full.length === 0) {
-      out.push({ row, verdict: 'DATE_DIFFERS', detail: nameHits[0], reason: `name matches BSE ${nameHits.map((d) => d.ipoNo).join(',')} but a date or the price band differs` });
+      out.push({ row, verdict: 'DATE_DIFFERS', detail: nameHits[0], reason: `name matches BSE ${nameHits.map((d) => d.ipoNo).join(',')} but a date, the price band or the lot differs` });
       continue;
     }
     if (full.length > 1) {

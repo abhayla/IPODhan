@@ -211,11 +211,11 @@ export function buildListingPerformanceRecord(
 ): ListingPerformanceInsert {
   // Keep decimal rupee precision (#79): listing_price/issue_price are numeric(10,2),
   // so ₹145.78 must NOT be rounded to an integer.
-  const issuePrice = row.issuePrice ?? ipo.priceRangeMax ?? null;
+  // Only the issue price the report states. The price band cap is not one, so nothing is stored for it.
+  const issuePrice = row.issuePrice ?? null;
   const listingClose = row.listingClose;
-  const computedGain = computeListingGainPct(issuePrice, listingClose);
-  // Prefer computed (deterministic from price); fall back to source's stated gain.
-  const gain = computedGain ?? row.listingGainPct;
+  // Prefer computed (deterministic from price); fall back to the source's stated gain.
+  const gain = issuePrice === null ? null : computeListingGainPct(issuePrice, listingClose) ?? row.listingGainPct;
 
   return {
     ipoId: ipo.id,
@@ -223,7 +223,7 @@ export function buildListingPerformanceRecord(
     companyName: ipo.companyName,
     listingDate: parseCgListingDate(row.listingDate),
     listingPrice: listingClose,
-    issuePrice: issuePrice,
+    ...(issuePrice === null ? {} : { issuePrice }),
     listingGainPercent: gain !== null ? gain.toFixed(2) : null,
     // OD-246: no current_price*, current_gain_percent here. The 15-minute post-listing price job is
     // their only writer (each quote with its exchange as-of); a report-25 value has no as-of time.

@@ -2805,17 +2805,17 @@ export async function persistFilingExtraction(
   // written nor compared, and a stored one is blanked by this write (the admin's stored value is not).
   const sanity = { priceCap: numOrNullNum((existing as unknown as Record<string, unknown>).priceRangeMax) };
   const incomingByColumn: Record<string, Record<string, number>> = {
-    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted,
+    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted, opCashFlow,
   };
+  // Read before the check: a cash flow is sized against revenue another filing may have stored.
+  const rowsBefore = await deps.financialStatements.listByIpo(ipoId);
   const incomingYears = new Set(Object.values(incomingByColumn).flatMap((m) => Object.keys(m)));
-  const incomingCheck = sanitizeStatementRows(
-    [...incomingYears].map((fy) => ({
-      fiscalYear: Number(fy),
-      unit: unitEnum,
-      ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
-    })),
-    sanity
-  );
+  const incomingRows = [...incomingYears].map((fy) => ({
+    fiscalYear: Number(fy),
+    unit: unitEnum,
+    ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
+  }));
+  const incomingCheck = sanitizeStatementRows(incomingRows, { ...sanity, scaleRows: rowsBefore });
   for (const d of incomingCheck.dropped) {
     delete incomingByColumn[d.field][String(d.fiscalYear)];
     skippedFailedCheck.push(`financial_statements FY${d.fiscalYear}.${d.field} (${d.reason})`);
@@ -2828,10 +2828,9 @@ export async function persistFilingExtraction(
   // from a DIFFERENT filing already exist, this extraction is checked against
   // them — converted into a common unit first — and every disagreeing metric is
   // withheld, exactly as in paired mode.
-  const priorRowsForAgreement = sanitizeStatementRows(
-    await deps.financialStatements.listByIpo(ipoId),
-    sanity
-  ).rows;
+  // Stored rows are judged on their own: this filing's revenue must not vouch for a cash flow stored
+  // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
+  const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the

@@ -146,12 +146,14 @@ const SEEDED_HOLDS = [
   { table_name: 'ipos', field_name: 'cin' },
   { table_name: 'ipos', field_name: 'issueSize' },
   { table_name: 'ipos', field_name: 'openDate' },
+  { table_name: 'listing_performance', field_name: 'listingOpenPrice' }, // the typed price is also the open
   { table_name: 'listing_performance', field_name: 'listingPrice' },
   { table_name: 'promoters', field_name: '*' },
 ];
 const KEPT_HOLDS = [
   { table_name: 'ipos', field_name: 'cin' },
   { table_name: 'ipos', field_name: 'openDate' },
+  { table_name: 'listing_performance', field_name: 'listingOpenPrice' }, // the typed price is also the open
   { table_name: 'listing_performance', field_name: 'listingPrice' },
 ];
 

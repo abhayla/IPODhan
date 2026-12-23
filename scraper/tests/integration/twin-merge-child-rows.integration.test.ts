@@ -174,6 +174,39 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
     expect(r.restoredDeleted).toEqual(expect.arrayContaining([{ table: 'documents', count: 1 }, { table: 'subscriptions', count: 1 }]));
   });
 
+  it('a moved document re-read under the same link goes back to the dropped row, and the unmerge still runs', async () => {
+    await seed();
+    await pool.query(
+      `INSERT INTO document_fetch_state (ipo_id, doc_type, state, document_id) SELECT ipo_id, 'RHP', 'FOUND', id FROM documents WHERE ipo_id = $1`,
+      [NSE]
+    );
+    await sweep();
+    const url = (await pool.query(`SELECT url FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG])).rows[0].url as string;
+    // a later re-read deleted the moved exchange RHP and fetched the same link again: a new row, on the survivor
+    await pool.query(`DELETE FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG]);
+    const fresh = (
+      await pool.query(`INSERT INTO documents (ipo_id, type, title, url, sha256, exchange) VALUES ($1, 'RHP', 'fetched again', $2, $3, 'NSE') RETURNING id`, [AGG, url, RHP_SHA])
+    ).rows[0].id as string;
+    await pool.query(`INSERT INTO document_pages (document_id, page_number, text) VALUES ($1, 1, 'fetched again')`, [fresh]);
+
+    const r = await unmerge();
+    const docs = await pool.query(`SELECT id, ipo_id, title FROM documents WHERE ipo_id = ANY($1::uuid[]) ORDER BY exchange`, [IDS]);
+    expect(docs.rows.filter((d) => d.ipo_id === NSE)).toEqual([{ id: fresh, ipo_id: NSE, title: 'fetched again' }]);
+    expect(docs.rows.filter((d) => d.ipo_id === AGG).map((d) => d.title)).toEqual(['Rays of Belief Limited - RHP']);
+    expect((await pages()).map((p) => (p as { document_id: string }).document_id)).toEqual([fresh]);
+    expect(r.refetched).toEqual([{ table: 'documents', id: fresh }]);
+    expect((await pool.query(`SELECT document_id FROM document_fetch_state WHERE ipo_id = $1`, [NSE])).rows).toEqual([{ document_id: fresh }]);
+  });
+
+  it('a link held by a row the survivor had before the merge still refuses the unmerge', async () => {
+    await seed();
+    await sweep();
+    const url = (await pool.query(`SELECT url FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG])).rows[0].url as string;
+    await pool.query(`DELETE FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG]);
+    await pool.query(`UPDATE documents SET url = $2 WHERE ipo_id = $1 AND exchange = 'SEBI'`, [AGG, url]);
+    await expect(unmerge()).rejects.toThrow(/unique_url/);
+  });
+
   it('reports a merge recorded without the moved rows as not fully restorable', async () => {
     await seed();
     await sweep();

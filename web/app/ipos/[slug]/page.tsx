@@ -703,10 +703,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* 3b. Share price after listing (listed only) */}
             {ipo.status === 'LISTED' &&
              listingPerformance &&
-             listingPerformance.issuePrice !== null &&
              hasExchangeListingDay(listingPerformance) &&
-             listingPerformance.listingPrice !== null &&
-             listingPerformance.listingGainPercent !== null && (
+             listingPerformance.listingPrice !== null && (
               <>
               {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="listing" label="Edit listing" /></div>}
               <ListingDetailsSection
@@ -714,9 +712,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 symbol={ipo.symbol}
                 issuePrice={listingPerformance.issuePrice}
                 listingPrice={listingPerformance.listingPrice}
-                listingGainPercent={typeof listingPerformance.listingGainPercent === 'string'
-                  ? parseFloat(listingPerformance.listingGainPercent)
-                  : listingPerformance.listingGainPercent}
+                listingGainPercent={toNum(listingPerformance.listingGainPercent)}
                 listingOpenPrice={toNum(listingPerformance.listingOpenPrice)}
                 listingHighPrice={toNum(listingPerformance.listingHighPrice)}
                 listingLowPrice={toNum(listingPerformance.listingLowPrice)}
