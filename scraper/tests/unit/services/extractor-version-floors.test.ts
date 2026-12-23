@@ -37,9 +37,8 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
   });
 
   it('keeps today\'s floors exactly (prospectus family at the current version)', () => {
-    // '@2026-12-24d' reads pre-IPO placement from the final documents only; a DRHP is not re-opened.
-    expect(persist.rereadSinceFor('DRHP')).toBe('extract_filing.py@2026-12-24c');
-    for (const type of ['RHP', 'PROSPECTUS']) {
+    // '@2026-12-24g' (group merge 4) re-opens the prospectus family; the advert stays at 24f.
+    for (const type of ['DRHP', 'RHP', 'PROSPECTUS']) {
       expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
     }
   });
