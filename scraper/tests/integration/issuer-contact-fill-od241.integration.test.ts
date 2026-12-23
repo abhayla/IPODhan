@@ -55,7 +55,7 @@ afterAll(async () => {
   await db.delete(schema.fieldSources).where(inArray(schema.fieldSources.ipoId, ids));
   await db.delete(schema.ipoDetails).where(inArray(schema.ipoDetails.ipoId, ids));
   await db.delete(schema.ipos).where(inArray(schema.ipos.id, ids));
-  for (const id of ids) await redis.del(`issuer-contact-fill:tried:${id}`);
+  for (const id of ids) await redis.del(`issuer-contact-fill:last-tried:${id}`);
 });
 
 describe('issuer contact fill, real SQL (OD-241)', () => {

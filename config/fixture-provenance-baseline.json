@@ -153,6 +153,7 @@
     "scraper/tests/fixtures/extractor/moneyview-ltd-rhp-cover-pages.json",
     "scraper/tests/fixtures/extractor/no-pnl.json",
     "scraper/tests/fixtures/extractor/oneindig-financial-pages.json",
+    "scraper/tests/fixtures/extractor/oswal-cables-rhp-cover-pages.json",
     "scraper/tests/fixtures/extractor/paptech-eps-financial-pages.json",
     "scraper/tests/fixtures/extractor/paras-financial-pages.json",
     "scraper/tests/fixtures/extractor/prasol-chemicals-rhp-risk-factors.json",

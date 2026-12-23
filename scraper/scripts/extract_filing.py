@@ -2449,6 +2449,12 @@ COVER_AGGREGATING_RX = re.compile(
 COVER_LOT_RX = re.compile(
     r"MINIMUM\s+(?:BID\s+)?LOT(?:\s+SIZE)?\s+(?:IS|OF|WILL\s+BE)\s+([\d,]+)\s+EQUITY\s+SHARES",
     re.I)
+# A book-built cover prints the share count as "[*]" until the price is set, so there is no offer
+# sentence to parse. The face value printed straight after that count is still the company's.
+COVER_PLACEHOLDER_FACE_RX = re.compile(
+    r"(?:PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|THE\s+(?:ISSUE|OFFER))\s+OF\s+(?:UP\s*TO\s+)?"
+    r"\[[^\]\n]{0,3}\]\s+EQUITY\s+SHARES\s+(?:OF|HAVING)\s+(?:A\s+)?FACE\s+VALUE\s+(?:OF\s+)?"
+    + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)", re.I)
 # Everything after these phrases restates a SUBSET of the offer (the market maker
 # reservation, the net issue), at its own share count and its own amount. Reading
 # past them publishes the market-maker slice as the issue size.
@@ -2567,6 +2573,12 @@ def _cover_lines(page_texts):
             lines.append(_normalize_numbers(ln))
             pages.append(idx)
     return " \n".join(lines), lines, pages
+
+
+def _cover_face_value(blob, sentence):
+    """Face value from the offer sentence, else from one whose share count is a placeholder."""
+    m = COVER_FACE_VALUE_RX.search(sentence) if sentence else COVER_PLACEHOLDER_FACE_RX.search(blob)
+    return _num(m.group(1)) if m else None
 
 
 def _offer_sentence(blob):
@@ -2782,8 +2794,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         blob, _lines, pages = _cover_lines(page_texts)
         cover_page = pages[0] if pages else None
         sentence, _why = _offer_sentence(blob)
-        fm = COVER_FACE_VALUE_RX.search(sentence) if sentence else None
-        face = _num(fm.group(1)) if fm else None
+        face = _cover_face_value(blob, sentence)
         emit.put("face_value", face, cover_page, "cover_face_value_plausible",
                  check_cover_face_value(face))
 
@@ -2815,7 +2826,13 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
 
     sentence, why = _offer_sentence(blob)
     if sentence is None:
-        for name in (("price_band_floor", "price_band_cap", "face_value", "lot_size",
+        face = _cover_face_value(blob, None)
+        if face is None:
+            emit.null("face_value", why, cover_page)
+        else:
+            emit.put("face_value", face, cover_page, "cover_face_value_plausible",
+                     check_cover_face_value(face))
+        for name in (("price_band_floor", "price_band_cap", "lot_size",
                       "shares_at_floor", "shares_at_cap", "ofs_shares",
                       "total_offer_shares_at_cap", "issue_structure")
                      + _HEADLINE_MONEY_FIELDS):
@@ -2823,8 +2840,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         return
 
     # ---- face value, price / band, share count, aggregate -------------------
-    fm = COVER_FACE_VALUE_RX.search(sentence)
-    face = _num(fm.group(1)) if fm else None
+    face = _cover_face_value(blob, sentence)
 
     bm = COVER_BAND_RX.search(blob)
     pm = COVER_PRICE_RX.search(sentence)

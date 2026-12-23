@@ -185,8 +185,12 @@ export function compareRow(ref, site, details, issuePrice = null) {
     // The document's gross leg may carry any part of the firm reservation.
     const tol = (a) => Math.max(0.05, Math.abs(a) * 0.005);
     const sameLeg = (a, b) => b >= a - tol(a) && b <= a + ref.firmReservationCr + tol(a);
+    // With a reserved part and both legs, the list's legs are not the whole figures and the site
+    // stores none (OD-267): nothing to compare a blank against.
+    const unstated = ref.firmReservationCr > 0 && ref.freshIssueCr > 0 && ref.ofsIssueCr > 0;
     const leg = (field, r, siteRaw) => {
       const s = rupeesToCrore(siteRaw);
+      if (unstated && s === null) return out.push({ field, reference: r, site: s, verdict: 'blank_on_reference' });
       // A reference of zero against nothing stored is the same statement: no such leg.
       if (r === 0 && s === null) out.push({ field, reference: r, site: s, verdict: 'match' });
       else add(field, r, s, sameLeg);

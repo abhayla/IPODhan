@@ -1,0 +1,55 @@
+{
+ "capturedAt": "2026-12-23T03:30Z",
+ "source": "https://webnodejs.chittorgarh.com/cloud/report/data-read/82/1/10/2026/2026-27/0/all/0?search=&v=15-11",
+ "why": "Real SME rows whose Fresh Capital + Offer for sale is the net issue amount, without the reserved (market maker) part that the Total column includes",
+ "reportTableData": [
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/meta-tech-ventures-ipo/3209/\" title=\"Meta Tech Ventures IPO Details\">Meta Tech Ventures IPO</a> ",
+   "Issue Category": "SME",
+   "Pricing Method": "Fixed Price",
+   "Opening Date": "15-Dec-2026",
+   "Closing Date": "17-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "16.18",
+   "Fresh Capital (Rs.cr.)": "12.14",
+   "Offer for sale (Rs.cr.)": "3.23",
+   "Issue Amount (Rs.cr.)": "15.36",
+   "~Issue_Open_Date": "2026-12-15T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/sobo-films-holdings-ipo/2717/\" title=\"Sobo Films Holdings IPO Details\">Sobo Films Holdings IPO</a> ",
+   "Issue Category": "SME",
+   "Pricing Method": "Fixed Price",
+   "Opening Date": "09-Dec-2026",
+   "Closing Date": "11-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "27.80",
+   "Fresh Capital (Rs.cr.)": "26.39",
+   "Offer for sale (Rs.cr.)": "",
+   "Issue Amount (Rs.cr.)": "26.39",
+   "~Issue_Open_Date": "2026-12-09T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/conceptia-technologies-ipo/3330/\" title=\"Conceptia Technologies IPO Details\">Conceptia Technologies IPO</a> ",
+   "Issue Category": "SME",
+   "Pricing Method": "Bookbuilding",
+   "Opening Date": "28-Dec-2026",
+   "Closing Date": "30-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "21.07",
+   "Fresh Capital (Rs.cr.)": "20.01",
+   "Offer for sale (Rs.cr.)": "",
+   "Issue Amount (Rs.cr.)": "20.01",
+   "~Issue_Open_Date": "2026-12-28T00:00:00.000Z"
+  },
+  {
+   "Company": "<a href=\"https://www.chittorgarh.com/ipo/maharaja-polyfab-ipo/3263/\" title=\"Maharaja Polyfab IPO Details\">Maharaja Polyfab IPO</a> <span class=\"badge rounded-pill bg-success ms-0\" data-component=\"keyword-popup\" style=\"cursor: pointer;\" data-record-id=\"1384\">O</span>",
+   "Issue Category": "SME",
+   "Pricing Method": "Fixed Price",
+   "Opening Date": "22-Dec-2026",
+   "Closing Date": "24-Dec-2026",
+   "Total Issue Amount (Incl.Firm reservations) (Rs.cr.)": "47.47",
+   "Fresh Capital (Rs.cr.)": "33.49",
+   "Offer for sale (Rs.cr.)": "9.41",
+   "Issue Amount (Rs.cr.)": "42.90",
+   "~Issue_Open_Date": "2026-12-22T00:00:00.000Z"
+  }
+ ]
+}

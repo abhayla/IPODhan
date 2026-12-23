@@ -176,17 +176,28 @@ export interface Report82FreshOfs {
   /** Rupees, as a decimal string safe for a numeric(18,2) column. */
   freshIssue: string;
   ofsIssue: string;
+  /** The report's total including reserved (market maker) parts, in rupees. */
+  totalIssue: string;
+  /** True when a reserved part, which the report leaves out of its legs, was added to the only leg. */
+  reservedPartAdded: boolean;
 }
+
+/** A row whose legs leave out a reserved part that cannot be assigned to fresh or OFS: no figure to store. */
+export type Report82UnprovableSplit = Pick<Report82FreshOfs, 'companyName' | 'pageId' | 'openDate' | 'totalIssue'>;
 
 export interface Report82FreshOfsRead {
   rows: Report82FreshOfs[];
   /** Rows with a split that did NOT add up to the report's own Issue Amount, by company: withheld whole. */
   refused: Array<{ companyName: string; reason: string }>;
+  unprovable: Report82UnprovableSplit[];
 }
 
 const FRESH_COL = 'Fresh Capital (Rs.cr.)';
 const OFS_COL = 'Offer for sale (Rs.cr.)';
 const ISSUE_AMOUNT_COL = 'Issue Amount (Rs.cr.)';
+const TOTAL_COL = 'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)';
+/** F-51 / OD-160: 0.5% of the figure, or Rs 0.02 cr, in crore x100. */
+const adds = (sum: number, to: number): boolean => Math.abs(sum - to) <= Math.max(to * 0.005, 2);
 
 /** "680.00" -> 68000 (paise-of-crore units); null for blank, junk or negative. A blank cell is NOT zero here. */
 function croreCents(raw: unknown): number | null {
@@ -199,20 +210,23 @@ function croreCents(raw: unknown): number | null {
 const centsToRupees = (cents: number): string => String(cents * 100000);
 
 /**
- * The split is accepted ONLY when fresh + OFS equals the report's own
- * `Issue Amount (Rs.cr.)` within 0.5% (or Rs 0.02 cr), the F-51 / OD-160 rule.
- * Measured 2026-12-12 on all 350 live rows: 348 reconcile, 1 has no split, 1
- * (Hotel Polo Towers, amount 0.00) does not. NOT compared with the "Total ...
- * Incl. Firm reservations" column: that one adds reservations and differs from
- * fresh + OFS on 211 of 350 rows by design.
- * A blank leg means zero only when the other leg alone explains the amount.
- * Both legs are written together or neither (a half-split misleads).
+ * The report's "Fresh Capital" and "Offer for sale" are checked against its own `Issue Amount (Rs.cr.)`, which
+ * is the issue WITHOUT firm reservations: on SME issues the market maker's part is left out of both (measured
+ * 2026-12-23: 215 of 216 SME rows of 2026, 0 of 147 mainboard). The stored fields mean the whole fresh issue and
+ * the whole offer for sale, so:
+ *   - legs add up to the "Total ... Incl. Firm reservations" column: stored as printed;
+ *   - legs add up to the net amount and ONE leg is zero: the reserved part can only belong to the other leg,
+ *     so that leg is the total;
+ *   - legs add up to the net amount and BOTH are positive: which leg holds the reserved part is not stated,
+ *     so nothing is stored (never assumed to be fresh).
+ * A blank leg means zero only when the other leg alone explains the amount. Both legs are written together or
+ * neither (a half-split misleads).
  */
 export function collectFreshOfsFromReport(
   records: ReadonlyArray<Record<string, unknown>>,
   stripAnchor: (html: string) => string
 ): Report82FreshOfsRead {
-  const out: Report82FreshOfsRead = { rows: [], refused: [] };
+  const out: Report82FreshOfsRead = { rows: [], refused: [], unprovable: [] };
   for (const record of records ?? []) {
     const companyName = stripAnchor(String(record['Company'] ?? '')).trim();
     if (!companyName) continue;
@@ -231,18 +245,34 @@ export function collectFreshOfsFromReport(
       out.refused.push({ companyName, reason: `Issue Amount is "${String(record[ISSUE_AMOUNT_COL] ?? '')}"` });
       continue;
     }
-    if (Math.abs(sum - amount) > Math.max(amount * 0.005, 2)) {
+    if (!adds(sum, amount)) {
       out.refused.push({ companyName, reason: `fresh ${fresh ?? 0} + OFS ${ofs ?? 0} (cr x100) != issue amount ${amount}` });
       continue;
     }
+    // A mainboard row has no market maker, so without a total its legs stand. An SME row's cannot be checked.
+    const total = croreCents(record[TOTAL_COL]) ?? (issueCategoryToSegment(record['Issue Category'] as string) === 'SME' ? null : amount);
+    if (total === null || total <= 0) {
+      out.refused.push({ companyName, reason: `Total Issue Amount is "${String(record[TOTAL_COL] ?? '')}"` });
+      continue;
+    }
+    const whole = adds(sum, total);
+    if (!whole && total < sum) {
+      out.refused.push({ companyName, reason: `fresh + OFS ${sum} (cr x100) exceeds the total ${total}` });
+      continue;
+    }
     const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(record['Company'] ?? ''))?.[1];
-    out.rows.push({
+    const identity = {
       companyName,
       pageId: chittorgarhPageId(href) ?? null,
       openDate: openDateFromRecord(record),
-      freshIssue: centsToRupees(fresh ?? 0),
-      ofsIssue: centsToRupees(ofs ?? 0),
-    });
+      totalIssue: centsToRupees(total),
+    };
+    if (!whole && (fresh ?? 0) > 0 && (ofs ?? 0) > 0) {
+      out.unprovable.push(identity);
+      continue;
+    }
+    const legs = whole ? [fresh ?? 0, ofs ?? 0] : (fresh ?? 0) > 0 ? [total, 0] : [0, total];
+    out.rows.push({ ...identity, freshIssue: centsToRupees(legs[0]), ofsIssue: centsToRupees(legs[1]), reservedPartAdded: !whole });
   }
   return out;
 }
