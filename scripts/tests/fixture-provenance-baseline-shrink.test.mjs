@@ -10,7 +10,11 @@
 // enforcing the shrink-only rule.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { diffAgainstBaseline, checkSkipRatchet } from '../ci/require-fixture-provenance.mjs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { diffAgainstBaseline, checkSkipList, writeBaseline } from '../ci/require-fixture-provenance.mjs';
 
 test('dropping a baseline entry (the fixture was fixed) is a clean diff', () => {
   const result = diffAgainstBaseline(['a.html'], ['a.html', 'b.html']);
@@ -47,15 +51,55 @@ test('a hand-added baseline entry for a file that currently is NOT failing is ca
 
 // Round 3 review, MAJOR 1: pageType:true (or the narrow filename-check skip)
 // growing silently is exactly the same class of hole the file-list ratchet
-// above closes -- these lock the SKIP COUNT itself.
-test('checkSkipRatchet: same or shrunk count passes', () => {
-  assert.equal(checkSkipRatchet(5, 5).ok, true);
-  assert.equal(checkSkipRatchet(5, 3).ok, true);
+// above closes -- these lock WHICH fixtures skip the check.
+test('checkSkipList: the same names pass, in any order', () => {
+  assert.equal(checkSkipList(['a', 'b'], ['b', 'a']).ok, true);
 });
 
-test('checkSkipRatchet: a grown count FAILs, naming both numbers', () => {
-  const result = checkSkipRatchet(5, 6);
+test('checkSkipList: a new skipped fixture FAILs, named', () => {
+  const result = checkSkipList(['a'], ['a', 'b']);
   assert.equal(result.ok, false);
-  assert.equal(result.recorded, 5);
-  assert.equal(result.current, 6);
+  assert.deepEqual(result.added, ['b']);
+});
+
+test('checkSkipList: swapping one skipped fixture for another FAILs (a count would pass it)', () => {
+  const result = checkSkipList(['a'], ['b']);
+  assert.deepEqual(result.added, ['b']);
+  assert.deepEqual(result.stale, ['a']);
+});
+
+test('checkSkipList: a recorded name that no longer skips is STALE and FAILs', () => {
+  const result = checkSkipList(['a', 'z'], ['a']);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.stale, ['z']);
+});
+
+// The 23 Dec break (PRs 2031 and 2036): each raised a stored count 149 -> 150,
+// git merged the identical lines cleanly, and main counted 151. With names, the
+// same two branches merge to a file that records both fixtures.
+test('two branches that each add a skipped fixture merge to a baseline that holds both', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skip-merge-'));
+  try {
+    const render = (name, skips) => {
+      const path = join(dir, name);
+      writeBaseline(path, [], skips, []);
+      return path;
+    };
+    const base = ['fx/c.html', 'fx/m.html', 'fx/t.html'];
+    const basePath = render('base.json', base);
+    const ours = render('ours.json', [...base, 'fx/e.html']);
+    const theirs = render('theirs.json', [...base, 'fx/q.html']);
+    const merged = spawnSync('git', ['merge-file', '-p', ours, basePath, theirs], { encoding: 'utf8' });
+    assert.equal(merged.status, 0, merged.stdout);
+    const result = checkSkipList(JSON.parse(merged.stdout).identitySkipped, [...base, 'fx/e.html', 'fx/q.html']);
+    assert.equal(result.ok, true, JSON.stringify(result));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the committed baseline stores no number that two branches could both change', () => {
+  const committed = JSON.parse(readFileSync(new URL('../../config/fixture-provenance-baseline.json', import.meta.url), 'utf8'));
+  const numbers = Object.entries(committed).filter(([, v]) => typeof v === 'number');
+  assert.deepEqual(numbers, []);
 });

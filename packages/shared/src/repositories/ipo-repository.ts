@@ -53,7 +53,7 @@ import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
 import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
-import { fieldsToDrop, type RepositoryDoorOption } from '../write-path/door-enforcement';
+import { fieldsToDrop, isDocumentClaim, type RepositoryDoorOption } from '../write-path/door-enforcement';
 import { winnerCompareFromRow, type StoredSkipReason } from '../write-path/shadow-winner-compare';
 import {
   normalizeSourceKeyRefs,
@@ -1965,7 +1965,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     id: string,
     data: Pick<Partial<IPOInsert>, 'priceRangeMin' | 'priceRangeMax' | 'lotSize' | 'issueSize'>
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateReportingHolds(id, data);
+    return this.updateReportingHolds(id, data, { honourProtection: { source: 'applyOfferTerms' } });
   }
 
   /**
@@ -1981,7 +1981,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * instead of a direct `db.update(ipos)`.
    */
   async applyFaceValue(id: string, faceValue: number): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateReportingHolds(id, { faceValue });
+    return this.updateReportingHolds(id, { faceValue }, { honourProtection: { source: 'applyFaceValue' } });
   }
 
   /**
@@ -1995,7 +1995,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   ): Promise<{ ipo: IPO; dropped: string[] }> {
     const patch: Record<string, null> = {};
     for (const f of fields) patch[f] = null;
-    return this.updateReportingHolds(id, patch as Partial<IPOInsert>);
+    return this.updateReportingHolds(id, patch as Partial<IPOInsert>, { honourProtection: { source: 'applyBlankedOfferFacts' } });
   }
 
   /**
@@ -2005,7 +2005,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * in a script (`scripts/check-write-ratchet.mjs`, T-316).
    */
   async applySanitizedCompanyName(id: string, companyName: string): Promise<{ ipo: IPO; dropped: string[] }> {
-    return this.updateReportingHolds(id, { companyName });
+    return this.updateReportingHolds(id, { companyName }, { honourProtection: { source: 'applySanitizedCompanyName' } });
   }
 
   /**
@@ -2018,9 +2018,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async applyIssueSizeRepair(
     id: string,
     issueSize: string | null,
-    restoreUpdatedAt?: string
+    restoreUpdatedAt?: string,
+    options?: RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[] }> {
-    if (restoreUpdatedAt === undefined) return this.updateReportingHolds(id, { issueSize });
+    if (restoreUpdatedAt === undefined) {
+      return this.updateReportingHolds(id, { issueSize }, { honourProtection: { source: 'applyIssueSizeRepair' }, ...options });
+    }
     // --undo: the same hold as every other write (§9.2 item 19) — an admin value set since the repair
     // is never put back to the before-image. Lock + hold read + write in ONE transaction.
     let dropped: string[] = [];
@@ -3684,7 +3687,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 19: an admin-held website / verifier URL is never replaced by a discovered hint.
     let row: IPO;
     try {
-      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints', undefined, undefined, undefined, { claim: hintClaim(patch, claim) })).ipo;
+      const writeClaim = hintClaim(patch, claim);
+      // A web-read hint is a fill job; a document-read website may have no quote yet, so it stays ungrouped.
+      const door = writeClaim && !isDocumentClaim(writeClaim.source) ? ('ipo-repository.update:fill' as const) : undefined;
+      row = (await this.updateHonouringProtection(ipoId, patch, 'updateDocumentSourceHints', undefined, undefined, undefined, { claim: writeClaim, door })).ipo;
     } catch (error) {
       if (error instanceof EntityNotFoundError) return null;
       throw error;

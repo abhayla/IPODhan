@@ -131,3 +131,11 @@ describe('fieldsToDrop: a refusal costs the bad field, not the record', () => {
     expect(fieldsToDrop({ lotSize: 10, updatedAt: new Date(), isin: undefined }, bad('lotSize'))).toBeNull();
   });
 });
+
+describe('the web fill door', () => {
+  it('belongs to the fill-jobs group, after main-merge and documents', () => {
+    expect(doorGroupFor('ipo-repository.update:fill')).toBe('fill-jobs');
+    const env = { WRITE_GATE_ENFORCE_MAIN_MERGE: 'enforce', WRITE_GATE_ENFORCE_DOCUMENTS: 'enforce', WRITE_GATE_ENFORCE_FILL_JOBS: 'enforce' };
+    expect(doorMode('ipo-repository.update:fill', env)).toBe('enforce');
+  });
+});

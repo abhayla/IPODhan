@@ -22,3 +22,12 @@ export function withWebRead<T>(sourceUrl: string, fn: () => T): T {
   // app-clock-ok: gate-only read time of a one-off script run, never stored or ordered against a database time
   return withFetchProvenance({ sourceUrl, fetchedAt: new Date() }, fn);
 }
+
+/**
+ * For a tool that stamps the ADMIN source on a value it read from a web page: the row keeps the ADMIN
+ * stamp, and the write gate judges the value on the page's URL and read time (D48), not on a quote.
+ */
+export function withReadAttribution<T>(readFrom: string, sourceUrl: string, fn: () => T): T {
+  // app-clock-ok: gate-only read time of a one-off tool run, never stored or ordered against a database time
+  return withFetchProvenance({ sourceUrl, fetchedAt: new Date(), readFrom }, fn);
+}

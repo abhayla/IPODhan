@@ -70,8 +70,6 @@ function buildSpecs(): Record<ChildRowTable, ChildRowSpec> {
       'totalSharesOffered',
       'totalAmountRaised',
       'anchorInvestorsCount',
-      'lockIn50PercentDate',
-      'lockInRemainingDate',
     ],
   },
   financial_statements: {

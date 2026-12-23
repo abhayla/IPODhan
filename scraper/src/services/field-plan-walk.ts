@@ -72,7 +72,7 @@ import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-overri
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
-import { orderWalkRanks, type RankOrderDeps } from './rank-order-live.js';
+import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
 import { STRUCTURAL_WRITE_SKIP_REASONS, consolidatedWriterCapability } from './consolidated-writer-capability.js';
 import {
   fieldPlanGapCodeOf,
@@ -1561,6 +1561,10 @@ async function attemptOneField(
 
   if (winner) {
     if (suppliedAnswers.length > 1) {
+      if (policy.origin.kind === 'registry') {
+        const supplied = suppliedAnswers.map((a) => ({ source: a.source, value: a.answer.value }));
+        await reportWalkValues({ ipoId, table: plan.tableName, fieldName: plan.fieldName, supplied }, deps.rankOrderDeps);
+      }
       logger.info(
         {
           ipoId,

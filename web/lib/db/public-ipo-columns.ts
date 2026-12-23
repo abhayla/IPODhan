@@ -1,14 +1,13 @@
 import { getTableColumns } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
+import { INTERNAL_IPO_COLUMNS, type InternalIpoColumn } from './internal-ipo-columns';
 import { RETIRED_IPO_COLUMNS, type RetiredIpoColumn } from './retired-ipo-columns';
 
-// OD-172: every full-row read of `ipos` in the web app selects these columns, so the
-// retired GMP columns are never fetched, cached, spread into a response or passed as
-// props. Omitting them at the query is what makes a later `...row` safe.
-const ALL_IPO_COLUMNS = getTableColumns(ipos);
+// Every full-row read of `ipos` in the web app selects these columns, so the retired GMP
+// columns (OD-172) and the internal source pointers are never fetched, cached, spread into
+// a response or passed as props. Omitting them at the query is what makes a later `...row` safe.
+const HIDDEN: readonly string[] = [...RETIRED_IPO_COLUMNS, ...INTERNAL_IPO_COLUMNS];
 
 export const PUBLIC_IPO_COLUMNS = Object.fromEntries(
-  Object.entries(ALL_IPO_COLUMNS).filter(
-    ([key]) => !(RETIRED_IPO_COLUMNS as readonly string[]).includes(key),
-  ),
-) as Omit<typeof ALL_IPO_COLUMNS, RetiredIpoColumn>;
+  Object.entries(getTableColumns(ipos)).filter(([key]) => !HIDDEN.includes(key)),
+) as Omit<ReturnType<typeof getTableColumns<typeof ipos>>, RetiredIpoColumn | InternalIpoColumn>;

@@ -3,10 +3,11 @@ import * as schema from '../../../packages/shared/src/db/schema';
 
 // ==================== IPO TYPES ====================
 
+import type { InternalIpoColumn } from './internal-ipo-columns';
 import type { RetiredIpoColumn } from './retired-ipo-columns';
 
 // The IPO row as the web serves it: the OD-172 retired columns never leave the data layer.
-export type IPO = Omit<InferSelectModel<typeof schema.ipos>, RetiredIpoColumn>;
+export type IPO = Omit<InferSelectModel<typeof schema.ipos>, RetiredIpoColumn | InternalIpoColumn>;
 export type NewIPO = InferInsertModel<typeof schema.ipos>;
 
 // Default historical field values (Story 7.10, 4.7, 4.9) for test fixtures
