@@ -37,6 +37,7 @@ from peer_table_columns import (
 # note text inside the row range, and those carry a name-ish cell with nothing
 # after it.
 _MIN_VALUES = 2
+_SPLIT_DECIMAL = re.compile(r"^\(?-?[\d,]+\.\d \d\)?%?$")
 
 
 def _cell(row, index):
@@ -50,6 +51,9 @@ def _value(row, index):
     text = _cell(row, index)
     if text is None or is_placeholder(text):
         return None
+    # A narrow column can break one figure's last decimal digit off ("39.1 6").
+    if _SPLIT_DECIMAL.match(text):
+        return text.replace(" ", "")
     return text
 
 
@@ -79,7 +83,7 @@ def parse_peer_table(table, issuer_name=None):
             continue
 
         name = _row_name(row, name_index, first_value)
-        if not name:
+        if not name or _SUMMARY_ROW.match(name):
             continue
 
         record = {field: _value(row, index) for field, index in columns.items()}
@@ -104,6 +108,8 @@ def parse_peer_table(table, issuer_name=None):
 
 
 _NAME_TAIL_MAX = 40
+# An "Average of Listed Peers" or "Industry P/E" row is arithmetic, not a company.
+_SUMMARY_ROW = re.compile(r"^(average|median|mean|industry|highest|lowest)\b", re.I)
 # A wrapped name's last line ends in the company's legal form. Requiring that
 # keeps a note or a stray label from being glued onto the row above it.
 _LEGAL_FORM_END = re.compile(r"\b(limited|ltd\.?|corporation|corp\.?|plc|inc\.?)\s*[*#]*$", re.I)

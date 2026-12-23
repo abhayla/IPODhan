@@ -3,6 +3,7 @@
  * totals (`financial_statements`), behind a switch that is off until the coordinator turns it on.
  */
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 
 export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUMENT_FINANCIAL_TABLES === 'true';
 
@@ -36,7 +37,7 @@ const METRICS = [
 
 export type DocumentMetricKey = (typeof METRICS)[number]['key'];
 
-const isFullYear = (periodEnd: string | null | undefined): boolean => !periodEnd || periodEnd.slice(5, 7) === '03';
+export const isFullYear = (periodEnd: string | null | undefined): boolean => !periodEnd || periodEnd.slice(5, 7) === '03';
 
 function periodLabel(row: FinancialStatementRow): string {
   if (isFullYear(row.periodEnd)) return `FY${String(row.fiscalYear).slice(-2)}`;
@@ -81,6 +82,51 @@ export function documentFinancialColumns(rows: readonly FinancialStatementRow[])
   return { columns, metrics };
 }
 
+/** ROE and RoNW as the offer document states them for its latest full year. */
+export interface StatedReturns {
+  roe: number | null;
+  ronw: number | null;
+  fiscalYear: number;
+  basis: 'consolidated' | 'standalone' | 'restated';
+}
+
+/**
+ * Only the latest full year of one basis, and only a row whose March period end the document gave:
+ * an older year, a part year or an unread value leaves the figure blank.
+ */
+export function statedReturns(rows: readonly FinancialStatementRow[]): StatedReturns | null {
+  const latest = latestFullYear(rows);
+  if (!latest?.periodEnd) return null;
+  const roe = read(latest, 'roe', 'ratio');
+  const ronw = read(latest, 'ronw', 'ratio');
+  if (roe === null && ronw === null) return null;
+  const basis =
+    latest.isConsolidated === true ? 'consolidated'
+    : latest.isConsolidated === false || latest.basis === 'STANDALONE' ? 'standalone'
+    : 'restated';
+  return { roe, ronw, fiscalYear: latest.fiscalYear, basis };
+}
+
+const adminHolds = (stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown }, field: 'roe' | 'ronw'): boolean =>
+  stored[field] !== null && stored[field] !== undefined &&
+  isAdminFinal(field, Number(stored[field]), stored.kpiPeriods as KpiPeriods | null);
+
+/** An admin's saved ROE or RoNW is final (OD-102): the document's figure does not replace it. */
+export function withoutAdminFinal(
+  stated: StatedReturns | null,
+  stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown } | null | undefined
+): StatedReturns | null {
+  if (!stated || !stored) return stated;
+  const roe = adminHolds(stored, 'roe') ? null : stated.roe;
+  const ronw = adminHolds(stored, 'ronw') ? null : stated.ronw;
+  return roe === null && ronw === null ? null : { ...stated, roe, ronw };
+}
+
+const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatementRow | undefined =>
+  oneBasis(rows)
+    .filter((r) => isFullYear(r.periodEnd))
+    .sort((a, b) => b.fiscalYear - a.fiscalYear)[0];
+
 /**
  * With the switch on, the page's ratios come from the document (latest full year) or stay blank:
  * the third-party refresh values in `financial_data` are no longer printed.
@@ -90,14 +136,13 @@ export function withDocumentRatios<T extends object | null | undefined>(
   rows: readonly FinancialStatementRow[]
 ): T {
   if (!documentFinancialTablesOn() || !financialData) return financialData;
-  const latest = oneBasis(rows)
-    .filter((r) => isFullYear(r.periodEnd))
-    .sort((a, b) => b.fiscalYear - a.fiscalYear)
-    .find((r) => r.roe || r.ronw || r.debtToEquity);
+  const latest = latestFullYear(rows);
+  const stored = financialData as { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown };
+  const computed = (field: 'roe' | 'ronw') => (adminHolds(stored, field) ? stored[field] : (latest?.[field] ?? null));
   return {
     ...financialData,
-    roe: latest?.roe ?? null,
-    ronw: latest?.ronw ?? null,
+    roe: computed('roe'),
+    ronw: computed('ronw'),
     debtToEquity: latest?.debtToEquity ?? null,
     preIpoEps: null,
     postIpoEps: null,

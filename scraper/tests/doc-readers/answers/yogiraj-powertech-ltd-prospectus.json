@@ -1,0 +1,189 @@
+{
+  "docId": "yogiraj-powertech-ltd-prospectus",
+  "docType": "PROSPECTUS",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U31400MH2010PLC201398",
+      "page": 1,
+      "quote": "CIN: U31400MH2010PLC201398"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "RISKS IN RELATION TO THE FIRST ISSUE – The face value of the Equity Shares is ₹10/- each. The Issue Price of ₹81/- per equity"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "Details of OFS by Promoter(s)/Promoter Group/Other Selling Shareholders: - NIL -"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "FIXED_PRICE",
+      "page": 1,
+      "quote": "Fixed Price Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "FINSHORE MANAGEMENT SERVICES LIMITED"
+      ],
+      "page": 1,
+      "quote": "FINSHORE MANAGEMENT SERVICES LIMITED"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-07",
+      "page": 1,
+      "quote": "ISSUE OPENS ON: DECEMBER 07, 2026 ISSUE CLOSES ON: DECEMBER 09, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-09",
+      "page": 1,
+      "quote": "ISSUE OPENS ON: DECEMBER 07, 2026 ISSUE CLOSES ON: DECEMBER 09, 2026"
+    },
+    "price_band_floor": {
+      "status": "STATED",
+      "value": 81,
+      "page": 1,
+      "quote": "RISKS IN RELATION TO THE FIRST ISSUE – The face value of the Equity Shares is ₹10/- each. The Issue Price of ₹81/- per equity"
+    },
+    "price_band_cap": {
+      "status": "STATED",
+      "value": 81,
+      "page": 1,
+      "quote": "RISKS IN RELATION TO THE FIRST ISSUE – The face value of the Equity Shares is ₹10/- each. The Issue Price of ₹81/- per equity"
+    },
+    "lot_size": {
+      "status": "STATED",
+      "value": 1600,
+      "page": 2,
+      "quote": "8.1 TIMES OF THE FACE VALUE OF THE EQUITY SHARES. THE MINIMUM LOT SIZE IS 1,600 EQUITY SHARES"
+    },
+    "fresh_issue_amount": {
+      "status": "STATED",
+      "value": {
+        "value": 527.342,
+        "printed": "5,273.42",
+        "unit": "lakh"
+      },
+      "page": 2,
+      "quote": "SHARE PREMIUM OF ₹71/- PER EQUITY SHARE (THE “ISSUE PRICE”), AGGREGATING TO ₹ 5,273.42 LAKHS (“THE ISSUE”), OF WHICH"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 865.392,
+        "2025": 917.942,
+        "2026": 965.225
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "8,653.92",
+        "2025": "9,179.42",
+        "2026": "9,652.25"
+      },
+      "page": 121,
+      "quote": "Revenue from Operation 3,156.47 9,652.25 9,179.42 8,653.92"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 869.01,
+        "2025": 923.675,
+        "2026": 968.662
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "8,690.10",
+        "2025": "9,236.75",
+        "2026": "9,686.62"
+      },
+      "page": 121,
+      "quote": "Total Income 3,176.09 9,686.62 9,236.75 8,690.10"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 103.17,
+        "2025": 164.293,
+        "2026": 220.038
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,031.70",
+        "2025": "1,642.93",
+        "2026": "2,200.38"
+      },
+      "page": 121,
+      "quote": "EBITDA (Operating Profit) 728.68 2,200.38 1,642.93 1,031.70"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 26.743,
+        "2025": 80.739,
+        "2026": 114.085
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "267.43",
+        "2025": "807.39",
+        "2026": "1,140.85"
+      },
+      "page": 121,
+      "quote": "PAT 310.79 1,140.85 807.39 267.43"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 225.657,
+        "2025": 306.396,
+        "2026": 420.481
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "2,256.57",
+        "2025": "3,063.96",
+        "2026": "4,204.81"
+      },
+      "page": 121,
+      "quote": "Total Net Worth (TNW) 4,515.60 4,204.81 3,063.96 2,256.57"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "eps_basic_by_fy",
+      "reason": "two EPS rows (before and after bonus) differ"
+    },
+    {
+      "field": "upi_cutoff_time",
+      "reason": "not found on the pages read"
+    },
+    {
+      "field": "ofs_amount",
+      "reason": "not applicable (entire issue is fresh)"
+    },
+    {
+      "field": "designated_stock_exchange",
+      "reason": "rejected by verifier: VALUE_NOT_IN_QUOTE"
+    }
+  ]
+}

@@ -88,3 +88,15 @@ jobs:
             exit 0
           fi
           node scripts/ci/check-generated-not-committed.mjs
+
+      - name: Group merge rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ ! -f scripts/ci/check-group-merge.mjs ]; then
+            echo "::warning::main has no scripts/ci/check-group-merge.mjs yet"
+            exit 0
+          fi
+          node scripts/ci/check-group-merge.mjs

@@ -231,6 +231,11 @@ export function AnchorInvestorsSection({
               <h3 className="ds-card-title">
                 Individual Investor Allocations
               </h3>
+              {investorList.length < anchorInvestorsCount && (
+                <p className="mb-2 rounded-md border border-dashed p-3 text-sm text-foreground">
+                  This list is incomplete: it shows {investorList.length} of the {anchorInvestorsCount} anchor investors. The totals above are for all of them.
+                </p>
+              )}
               <div className="border rounded-lg overflow-hidden">
                 <div className="overflow-x-auto">
                   <Table>

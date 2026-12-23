@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import type Redis from 'ioredis';
 import { db } from '@ipodhan/shared/db';
 import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import type { ListingDayCandidate, ListingDayPrice } from '../scrapers/listing-day-price-step.js';
 import { sqlRows } from './identity-db.js';
@@ -19,19 +20,43 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
            p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose",
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
-             AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld"
+             AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld",
+           i.close_date::text AS "closeDate",
+           ${scraperWriteBlockSqlColumns()},
+           (EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'ipos'
+                  AND h.field_name = 'listingDate' AND h.is_protected)
+             OR EXISTS (SELECT 1 FROM field_sources s WHERE s.ipo_id = i.id AND s.table_name = 'ipos' AND s.row_key = ''
+                  AND s.field_name = 'listingDate' AND s.source = 'ADMIN')) AS "dateHeld"
       FROM ipos i
       LEFT JOIN ipo_details d ON d.ipo_id = i.id
       LEFT JOIN listing_performance p ON p.ipo_id = i.id
      WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
      ORDER BY i.listing_date DESC, i.id`));
-  return rows as unknown as ListingDayCandidate[];
+  // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
+  return rows.map((r) => ({ ...r, dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked })) as unknown as ListingDayCandidate[];
 }
 
 /** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
 export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date()) {
   return async (c: ListingDayCandidate, price: ListingDayPrice): Promise<void> => {
     const at = readAt();
+    const stamp = (repo: FieldSourcesRepository, tableName: string, fieldName: string, value: string, previous: string | null) =>
+      repo.trackFieldUpdate({
+        ipoId: c.id, tableName, fieldName, source: price.exchange, confidence: 95, previousValue: previous, incomingValue: value,
+        dataLineage: { tool: LISTING_DAY_TOOL, url: price.url }, updatedBy: LISTING_DAY_TOOL,
+      });
+    if (c.movedFrom) {
+      const held = await db.transaction(async (tx) => {
+        const { dropped } = await new IPORepository(tx, redis).updateReportingHolds(c.id, { listingDate: c.listingDate }, {
+          honourProtection: { source: LISTING_DAY_TOOL }, claim: webClaim(price.exchange, price.url, at),
+        });
+        if (dropped.includes('listingDate')) return true;
+        await stamp(new FieldSourcesRepository(tx, redis), 'ipos', 'listingDate', c.listingDate, c.movedFrom!);
+        return false;
+      });
+      // An admin hold placed since the read: the price belongs to the day that was not accepted, so nothing is written.
+      if (held) return;
+    }
     if (c.adminHeld) {
       await new ListingPerformanceRepository(db, redis).upsert({
         ipoId: c.id,
@@ -58,11 +83,6 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
       listingClosePrice: price.close.toFixed(2),
       dataSource: 'SCRAPER',
     });
-    const stamp = (repo: FieldSourcesRepository, tableName: string, fieldName: string, value: string, previous: string | null) =>
-      repo.trackFieldUpdate({
-        ipoId: c.id, tableName, fieldName, source: price.exchange, confidence: 95, previousValue: previous, incomingValue: value,
-        dataLineage: { tool: LISTING_DAY_TOOL, url: price.url }, updatedBy: LISTING_DAY_TOOL,
-      });
     await stamp(new FieldSourcesRepository(db, redis), 'listing_performance', 'listingPrice', price.open.toFixed(2),
       c.storedListingPrice === null ? null : String(c.storedListingPrice));
     if (!c.isin) {

@@ -251,21 +251,17 @@ describe('round-4 M-LOW: the write-diff gate re-reads uncached before deciding n
     expect(ipoRepository.update).not.toHaveBeenCalled();
   });
 
-  it('uncached re-read throwing is non-fatal — falls back to the already-resolved row', async () => {
+  it('a failed uncached re-read writes nothing and fails the record (E-kept-fields-write-back)', async () => {
     consolidateIPODataMock.mockResolvedValue(consolidationResult({ status: 'OPEN', faceValue: 2 }, 0));
     const ipoRepository = makeIpoRepository();
     ipoRepository.findByIdUncached.mockRejectedValue(new Error('DB unreachable'));
 
-    await upsertIPO(
-      ipoRepository,
-      scrape({ listingExchange: 'NSE' }),
-      'NSE',
-      existingRow({ listingExchanges: ['NSE'], faceValue: 2 })
-    );
+    await expect(
+      upsertIPO(ipoRepository, scrape({ listingExchange: 'NSE' }), 'NSE', existingRow({ listingExchanges: ['NSE'], faceValue: 90 }))
+    ).rejects.toThrow(/ROW_REREAD_FAILED.*DB unreachable/);
 
-    // Falls back to diffing against the resolved row (identical) => no-op, no throw.
     expect(ipoRepository.update).not.toHaveBeenCalled();
-  });
+  }, 60000);
 });
 
 describe('round-4 L3: the write-diff gate compares pg `date` columns by calendar day', () => {
@@ -315,5 +311,32 @@ describe('round-3 M3: the WRITE gate uses exact normalized equality (stricter th
   it('exchange lists compare as order-insensitive sets; a gained exchange is a change', () => {
     expect(valuesEqualForWrite(['BSE', 'NSE'], ['NSE', 'BSE'])).toBe(true);
     expect(valuesEqualForWrite(['NSE', 'BSE'], ['NSE'])).toBe(false);
+  });
+});
+
+describe('E-lead-manager-child-drift: lead manager list corrections', () => {
+  const a = ['Axis Capital Limited', 'ICICI Securities Limited'];
+  it.each([
+    ['order', ['ICICI Securities Limited', 'Axis Capital Limited']],
+    ['letter case', ['AXIS Capital Limited', 'ICICI Securities Limited']],
+  ])('a change of %s only is a change to store', (_what, b) => {
+    expect(valuesEqualForWrite(a, b, 'leadManagers')).toBe(false);
+    expect(diffFieldsForWrite({ leadManagers: b }, { leadManagers: a })).toEqual(['leadManagers']);
+  });
+
+  it('the same list is not a change', () => {
+    expect(valuesEqualForWrite(a, [...a], 'leadManagers')).toBe(true);
+  });
+
+  it('a no-change cycle still asks for the child rows to be checked against the column', async () => {
+    const row = existingRow({ listingExchanges: ['BSE'], registrarId: 'registrar-1', leadManagers: a });
+    const repo = makeIpoRepository();
+    repo.syncLeadManagerRows = vi.fn().mockResolvedValue(undefined);
+    repo.findByNormalizedName.mockResolvedValue(row);
+    repo.findByIdUncached.mockResolvedValue(row);
+    consolidateIPODataMock.mockResolvedValue(consolidationResult({ ...row }, 0));
+    await upsertIPO(repo, scrape(), 'BSE' as never, row);
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.syncLeadManagerRows).toHaveBeenCalledWith('ipo-1');
   });
 });

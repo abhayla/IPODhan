@@ -1,0 +1,10 @@
+{
+  "class_id": "numeric-date column header",
+  "feature": "extract_financials_pdf.py restated P&L reader",
+  "symptom": "an SME final prospectus that heads its columns with numeric dates (30.06.2026, 31-Mar-26, 30-09-26) or writes IV-21 / (8-9) in its rows gives no revenue, profit, EPS, EBITDA or net worth at all",
+  "first_seen": "2026-12-23, Ecofuel and Conceptia RHPs (E-doc-sme-lakhs-no-figures); 11 of 28 current and just-listed SME documents",
+  "fix_prs": "branch claude/project-thread-x22ejz",
+  "detection_check": "document reader accuracy set: ecofuel-systems-india-rhp, conceptia-technologies-rhp; scraper/scripts/test_extract_financials_numeric_dates.py",
+  "status": "guarded",
+  "spec_ref": []
+}

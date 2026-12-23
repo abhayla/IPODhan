@@ -5,10 +5,11 @@ import { fetchReport82, REPORT82_MIN_ROWS } from './chittorgarh-issue-type-job.j
 import { loadPageLinkRows, reportPagesOf } from './chittorgarh-page-link.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { planLinkedPageChecks } from './linked-page-check.js';
-import { pageIdOfLink, windowAgreement, type StoredRow } from './chittorgarh-page-link-plan.js';
+import { pageIdOfLink, windowAgreement, windowsContradict, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { foldListIdentity } from './list-name-fold.js';
-import { judgeFetchedPage, scorePageOf, sharesADate } from './page-link-judge.js';
-import type { IdentityDb } from './identity-db.js';
+import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
+import { judgedRowKey, judgeFetchedPage, scorePageOf, sharesADate } from './page-link-judge.js';
+import { loadPageVerdicts, type IdentityDb } from './identity-db.js';
 import logger from '../utils/logger.js';
 
 const LIST_TTL_MS = 30 * 60 * 1000;
@@ -37,20 +38,31 @@ function checkAsLinked(rows: readonly StoredRow[], pages: readonly ReportPage[],
   return planLinkedPageChecks(asLinked, pages, foldListIdentity).find((d) => d.row.id === ipoId);
 }
 
+export type StoredPageVerdict = { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; judgedRow?: string | null };
+
+/** The stored FAIL for this page was read against other dates or another link than the row has now. */
+function failIsStale(row: StoredRow, pageId: string | null, verdict?: StoredPageVerdict): boolean {
+  return !!pageId && verdict?.pageId === pageId && verdict.pageVerdict === 'FAIL' && verdict.judgedRow !== judgedRowKey(row);
+}
+
 /**
  * Why a page found by company NAME cannot be used for this row, or null. A relaunch carries the earlier offering's
  * name and company ISIN, so the name proves nothing: the page must be the stored link, share the row's dates, or
  * carry the row's ISIN. The ISIN counts only when no date can be compared, and for an UPCOMING row only when the
- * page's close date is known and not past.
+ * page's close date is known and not past. Neither the stored link nor the ISIN outranks dates that contradict the
+ * row, or a stored FAIL verdict for that page (OD-252). A FAIL read against other dates or another link does not
+ * refuse here: the caller must judge the page again (makeNamedPageCheck does).
  */
-export function namedPageRefusal(rows: readonly StoredRow[], pages: readonly ReportPage[], ipoId: string, url: string, today: string): string | null {
+export function namedPageRefusal(rows: readonly StoredRow[], pages: readonly ReportPage[], ipoId: string, url: string, today: string, verdict?: StoredPageVerdict): string | null {
   const row = rows.find((r) => r.id === ipoId);
   const pageId = pageIdOfLink(url);
   if (!row || !pageId) return 'no stored row or no page link to judge';
   const check = checkAsLinked(rows, pages, ipoId, url);
   if (check && (check.verdict === 'LINK_PAGE_SHARED' || check.verdict === 'LINK_NAMESAKE_WINDOW')) return check.reason;
-  if (pageIdOfLink(row.verifierUrl) === pageId) return null;
+  if (verdict?.pageId === pageId && verdict.pageVerdict === 'FAIL' && !failIsStale(row, pageId, verdict)) return `page ${pageId} failed its page score for this row`;
   const page = pages.find((p) => p.pageId === pageId);
+  if (page && windowsContradict(row, page)) return `page ${pageId} is for ${page.openDate ?? '?'} to ${page.closeDate ?? '?'}, which contradicts the row's dates`;
+  if (pageIdOfLink(row.verifierUrl) === pageId) return null;
   if (page) {
     if (windowAgreement(row, page) !== null || sharesADate(row, scorePageOf(page))) return null;
     // Dates both sides know and that disagree are a different offering; the company ISIN never outranks them.
@@ -68,13 +80,25 @@ export function makeNamedPageCheck(
   db: IdentityDb,
   listPages: ListPages = readListPages,
   loadRows: LoadRows = loadPageLinkRows as LoadRows,
-  today: () => string = istToday
+  today: () => string = istToday,
+  fetchDetailHtml: (url: string) => Promise<string> = fetchChittorgarhDetailHtml
 ): NamedPageCheck {
+  const judge = makePageJudge(db, listPages, loadRows);
   return async (ipoId, url) => {
-    const [rows, pages] = await Promise.all([loadRows(db as never), listPages()]);
-    const why = namedPageRefusal(rows, pages, ipoId, url, today());
-    if (why) logger.warn({ ipoId, url, why }, 'Page link gate: name-matched page not used for this IPO');
-    return why === null;
+    const [rows, pages, verdicts] = await Promise.all([loadRows(db as never), listPages(), loadPageVerdicts(db)]);
+    const why = namedPageRefusal(rows, pages, ipoId, url, today(), verdicts.get(ipoId));
+    if (why) {
+      logger.warn({ ipoId, url, why }, 'Page link gate: name-matched page not used for this IPO');
+      return false;
+    }
+    const row = rows.find((r) => r.id === ipoId);
+    if (!row || !failIsStale(row, pageIdOfLink(url), verdicts.get(ipoId))) return true;
+    try {
+      return await judge(ipoId, url, await fetchDetailHtml(url));
+    } catch (error) {
+      logger.warn({ ipoId, url, error: error instanceof Error ? error.message : String(error) }, 'Page link gate: a failed page could not be judged again');
+      return false;
+    }
   };
 }
 

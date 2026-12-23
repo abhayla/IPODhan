@@ -1,0 +1,90 @@
+{
+ "docId": "gsp-crop-science-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "peers": {
+  "page": 145,
+  "rows": [
+   {
+    "name": "PI Industries Limited",
+    "face_value": 1,
+    "closing_price": null,
+    "pe": 28.25,
+    "eps_basic": 109.44,
+    "eps_diluted": 109.42,
+    "ronw_pct": 16.35,
+    "nav": 669.47
+   },
+   {
+    "name": "Sumitomo Chemical India Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 39.23,
+    "eps_basic": 10.13,
+    "eps_diluted": 10.13,
+    "ronw_pct": 17.42,
+    "nav": 58.12
+   },
+   {
+    "name": "Dhanuka Agritech Limited",
+    "face_value": 2,
+    "closing_price": null,
+    "pe": 15.13,
+    "eps_basic": 65.55,
+    "eps_diluted": 65.55,
+    "ronw_pct": 21.18,
+    "nav": 311.17
+   },
+   {
+    "name": "Rallis India Limited",
+    "face_value": 1,
+    "closing_price": null,
+    "pe": 40.12,
+    "eps_basic": 6.43,
+    "eps_diluted": 6.43,
+    "ronw_pct": 6.61,
+    "nav": 97.92
+   },
+   {
+    "name": "Bharat Rasayan Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 4.14,
+    "eps_basic": 339.14,
+    "eps_diluted": 339.14,
+    "ronw_pct": 12.47,
+    "nav": 2719.44
+   },
+   {
+    "name": "India Pesticides Limited",
+    "face_value": 1,
+    "closing_price": null,
+    "pe": 21.57,
+    "eps_basic": 7.14,
+    "eps_diluted": 7.14,
+    "ronw_pct": 9.15,
+    "nav": 78.01
+   },
+   {
+    "name": "Excel Industries Limited",
+    "face_value": 5,
+    "closing_price": null,
+    "pe": 13.13,
+    "eps_basic": 67.87,
+    "eps_diluted": 67.87,
+    "ronw_pct": 5.37,
+    "nav": 1263.83
+   },
+   {
+    "name": "Heranba Industries Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 252.92,
+    "eps_basic": 0.77,
+    "eps_diluted": 0.77,
+    "ronw_pct": 0.37,
+    "nav": 210.13
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with listed industry peers' (text p145). Issuer row (GSP Crop Science) excluded. Table prints no closing price column, so closing_price is null. Column 'P/E as on March 5, 2026' is the P/E used, computed on BSE closing price divided by diluted FY2025 EPS. Highest 252.92, lowest 4.14, average 51.81 are from the Industry P/E section on p144 and reconcile to the eight peer P/E values."
+}

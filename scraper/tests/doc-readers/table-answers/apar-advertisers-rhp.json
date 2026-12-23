@@ -1,0 +1,37 @@
+{
+ "docId": "apar-advertisers-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100.0,
+   "page": 78,
+   "quote": "A Promoter 7 70,10,00 - - 70,10,0 100.00"
+  },
+  "promoter_shares_pre": {
+   "value": 7010000,
+   "page": 78,
+   "quote": "A Promoter 7 70,10,00 - - 70,10,0 100.00"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 78,
+   "quote": "B Public - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 78,
+   "quote": "B Public - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": 73.71,
+   "page": 80,
+   "quote": "Total (A) 70,09,600 99.99% 70,09,600 73.71"
+  },
+  "promoter_shares_post": {
+   "value": 7010000,
+   "page": 80,
+   "quote": "Total (A) 70,09,600 99.99% 70,09,600 73.71"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.78): A Promoter (group row, 7 holders) 70,10,000 / 100.00%; B Public and C Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. Pre/post table (p.80): A. Promoters Total (A) 70,09,600 / 99.99% pre and 70,09,600 / 73.71% post; B. Promoter Group Total (B) 400 shares, no percentage printed; C. IPO 24,99,200 / 26.28% post; post total 95,09,200 / 100%. Promoter plus promoter group post-issue: shares 70,10,000 (70,09,600 + 400), and percentage 73.71% + (400 / 95,09,200 = 0.004%, which rounds to 0.00%) = 73.71%. The pre-issue total of the promoter group (400 shares) is also the only group row. The post percentage shown is the Total (A) figure with the group's 0.00% contribution, computed, not printed. Pages 81 and later are transfer history."
+}

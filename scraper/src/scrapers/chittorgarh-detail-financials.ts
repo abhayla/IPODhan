@@ -18,6 +18,7 @@
  */
 import { FINANCIAL_FIELD_BOUNDS, parseTimelineDate, readTimelineDateTexts } from './chittorgarh-detail-fields.js';
 import { isinCheckDigitValid } from './isin-check-digit.js';
+import { kpiColumns } from './chittorgarh-kpi-column.js';
 
 /** `note`: a provenance remark recorded with the answer (e.g. OD-167 "RoNW used for ROE"). */
 export type DetailRead = { value: number | string; note?: string } | { absent: true } | { refused: string };
@@ -338,7 +339,8 @@ function headerCol(rows: string[][], label: RegExp): number {
 }
 
 function readValuationTable(html: string, out: Map<string, DetailRead>): void {
-  const keys = ['preIpoEps', 'postIpoEps', 'marketCap'];
+  // Market cap is not read here: the page computes it from the offer document's share count (OD-284).
+  const keys = ['preIpoEps', 'postIpoEps'];
   const rows = readSingleTable(html, /^Valuation Metric \| /i, keys, out);
   if (!rows) return;
   const pre = headerCol(rows, /^pre ipo$/i);
@@ -355,23 +357,6 @@ function readValuationTable(html: string, out: Map<string, DetailRead>): void {
       if (n !== null) out.set(key, bounded(n, FINANCIAL_FIELD_BOUNDS.eps, key));
     }
   }
-  // Spec Appendix A row 72: market_cap = post-issue shares x cap, so the POST IPO column. The cell's own unit
-  // ("Cr", "Crore", "Lakh") is converted to crore once; a number with no readable unit is refused.
-  const mcap = oneRow(rows.slice(1), /^market cap/i);
-  if (mcap === 'ambiguous') out.set('marketCap', { refused: 'two Market Cap rows' });
-  else if (mcap !== 'none') {
-    const raw = (mcap[post] ?? '').trim();
-    if (raw !== '' && !/^[-–—]$/.test(raw)) out.set('marketCap', marketCapCrore(raw));
-  }
-}
-
-function marketCapCrore(raw: string): DetailRead {
-  const m = raw.match(/^(?:₹|Rs\.?)?\s*([\d,]+(?:\.\d+)?)\s*(cr\.?|crores?|lakhs?|lacs?)?\s*\.?$/i);
-  if (!m) return { refused: `market cap "${raw}" is unreadable` };
-  if (!m[2]) return { refused: `market cap "${raw}" carries no crore or lakh unit` };
-  const n = Number(m[1].replace(/,/g, ''));
-  const factor = /^(lakh|lac)/i.test(m[2]) ? 0.01 : 1;
-  return bounded(toCrore(n, factor), FINANCIAL_FIELD_BOUNDS.marketCap, 'marketCap');
 }
 
 function readShareholdingTable(html: string, out: Map<string, DetailRead>): void {
@@ -404,6 +389,56 @@ export function readChittorgarhFinancialData(html: string): Map<string, DetailRe
   readValuationTable(html, out);
   readShareholdingTable(html, out);
   return out;
+}
+
+/** What the page proves about its period figures (E-kpi-part-year-return). */
+export interface KpiPeriodRead {
+  /** The latest full fiscal year of the KPI table; every value in `full` is for it. */
+  fiscalYear: number;
+  full: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'eps' | 'peRatio', number>>;
+  /** The part-year cells of the same rows: a stored value equal to one of these is a part-year figure. */
+  partYear: Partial<Record<'roe' | 'ronw', number[]>>;
+}
+
+export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
+  if (!html) return null;
+  const reads = new Map<string, DetailRead>();
+  const rows = readSingleTable(html, /^KPI \| /i, ['roe', 'ronw'], reads);
+  if (!rows) return null;
+  const columns = kpiColumns(rows[0]);
+  if (!columns.full) return null;
+  readKpiTable(html, reads);
+  readValuationTable(html, reads);
+  const full: KpiPeriodRead['full'] = {};
+  const take = (key: keyof KpiPeriodRead['full'], from = key as string) => {
+    const r = reads.get(from);
+    if (r && 'value' in r && Number.isFinite(Number(r.value))) full[key] = Number(r.value);
+  };
+  take('roe');
+  take('ronw');
+  take('preIpoEps');
+  // The post-issue EPS and P/E are built on the newest earnings. With a part year newer than the last full year the
+  // source annualised it, so neither is a yearly figure and neither is claimed.
+  if (columns.laterPartYear.length === 0) {
+    take('postIpoEps');
+    take('eps', 'postIpoEps');
+    const pe = (tablesWithHeader(html, /^Valuation Metric \| /i)[0] ?? []);
+    const col = pe.length > 0 ? headerCol(pe, /^post ipo$/i) : -1;
+    const row = oneRow(pe.slice(1), /^p\/e\b/i);
+    if (col >= 0 && row !== 'none' && row !== 'ambiguous') {
+      const n = parseNumber(row[col] ?? '');
+      if (n !== null) full.peRatio = n;
+    }
+  }
+  const partYear: KpiPeriodRead['partYear'] = {};
+  for (const key of ['ronw', 'roe'] as const) {
+    const row = oneRow(rows.slice(1), new RegExp(`^${key}$`, 'i'));
+    const cells = row === 'none' || row === 'ambiguous' ? [] : columns.laterPartYear.map((i) => parseNumber(row[i] ?? ''));
+    partYear[key] = cells.filter((n): n is number => n !== null);
+  }
+  // OD-167: a page with no ROE row answers ROE with RoNW.
+  if ((partYear.roe ?? []).length === 0) partYear.roe = partYear.ronw;
+  return { fiscalYear: columns.full.fiscalYear, full, partYear };
 }
 
 // ---------------------------------------------------------------------------------------------

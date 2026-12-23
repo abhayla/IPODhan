@@ -1,0 +1,199 @@
+{
+ "docId": "meta-tech-ventures-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 8.96,
+   "unit": null,
+   "page": 236,
+   "quote": "19.47 17.31 10.94 8.96"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 10.94,
+   "unit": null,
+   "page": 236,
+   "quote": "19.47 17.31 10.94 8.96"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 17.31,
+   "unit": null,
+   "page": 98,
+   "quote": "Net Asset Value per Equity Share as of March 31, 2026 17.31 17.31"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 19.47,
+   "unit": null,
+   "page": 98,
+   "quote": "Net Asset Value per Equity Share as of June 30, 2026 19.47 19.47"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 552.51,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "b) Reserves & Surplus 593.79 458.38 675.22 552.51"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 675.22,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "b) Reserves & Surplus 593.79 458.38 675.22 552.51"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 458.38,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "b) Reserves & Surplus 593.79 458.38 675.22 552.51"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 593.79,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "b) Reserves & Surplus 593.79 458.38 675.22 552.51"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 2.52,
+   "unit": null,
+   "page": 100,
+   "quote": "ROCE% 15.09% 53.26% 25.31% 2.52%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 25.31,
+   "unit": null,
+   "page": 100,
+   "quote": "ROCE% 15.09% 53.26% 25.31% 2.52%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 53.26,
+   "unit": null,
+   "page": 100,
+   "quote": "ROCE% 15.09% 53.26% 25.31% 2.52%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 15.09,
+   "unit": null,
+   "page": 100,
+   "quote": "ROCE% 15.09% 53.26% 25.31% 2.52%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 1.83,
+   "unit": null,
+   "page": 229,
+   "quote": "4 PAT 11.13% 38.34% 18.09% 1.83% * 112% 888%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 18.09,
+   "unit": null,
+   "page": 229,
+   "quote": "4 PAT 11.13% 38.34% 18.09% 1.83% * 112% 888%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 38.34,
+   "unit": null,
+   "page": 229,
+   "quote": "4 PAT 11.13% 38.34% 18.09% 1.83% * 112% 888%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 11.13,
+   "unit": null,
+   "page": 229,
+   "quote": "4 PAT 11.13% 38.34% 18.09% 1.83% * 112% 888%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 1.83,
+   "unit": null,
+   "page": 98,
+   "quote": "Year ended March 31, 2024 1.83% 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 18.09,
+   "unit": null,
+   "page": 98,
+   "quote": "Year ended March 31, 2025 18.09% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 38.34,
+   "unit": null,
+   "page": 98,
+   "quote": "Year ended March 31, 2026 38.34% 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 11.13,
+   "unit": null,
+   "page": 98,
+   "quote": "For the three months period ended June 30, 2026 (not annualised) 11.13%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 600.32,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "TOTAL ASSETS 1,326.85 1,275.68 753.92 600.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 753.92,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "TOTAL ASSETS 1,326.85 1,275.68 753.92 600.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 1275.68,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "TOTAL ASSETS 1,326.85 1,275.68 753.92 600.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 1326.85,
+   "unit": "lakhs",
+   "page": 48,
+   "quote": "TOTAL ASSETS 1,326.85 1,275.68 753.92 600.32"
+  }
+ ],
+ "leftOut": []
+}

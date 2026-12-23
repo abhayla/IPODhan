@@ -27,6 +27,7 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'orchestrator-create': 'main-merge',
   'orchestrator-update': 'main-merge',
   'filing-persister.persistFilingExtraction': 'documents',
+  'filing-share-facts': 'documents',
   // A document claim that travels a merge code path is judged with the documents group, not the main merge.
   'data-persister.upsertIPO:document': 'documents',
   'ipo-repository.update:merge-document': 'documents',
@@ -50,6 +51,8 @@ export const UNGROUPED_DOORS: readonly string[] = [
   // New-page-field value checks only (D56): refused under WRITE_GATE_ENFORCE_NEW_FIELDS, never by a group flag.
   'admin-field-write', 'admin-list-write', 'anchor-persister', 'consolidation.child-row', 'createPeerCompanies', 'createSubscriptionSnapshot',
   'issuer-contact-fill', 'listing-performance.writeDayPrices',
+  // Document text (About, strengths, objects quotes, sellers): the caller drops a refused value itself.
+  'filing-text-facts',
 ];
 
 /**

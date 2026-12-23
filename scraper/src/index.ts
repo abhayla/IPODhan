@@ -91,6 +91,9 @@ import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js'
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
+import { fetchExchangeLists } from './services/listed-exchange-sync.js';
+import { runDailyListedExchangeSync } from './scheduler/listed-exchange-step.js';
+import { fetchNseEquityMasters } from './scrapers/nse-equity-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
 import { syncHolidayLists } from './services/holiday-list-sync.js';
 import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
@@ -141,6 +144,7 @@ import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/d
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -399,6 +403,7 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
+const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
 
 /**
@@ -1265,11 +1270,21 @@ async function runDueStepCycle(
       notify: ownerNotice(sendOwnerAlert, (o, m) => logger.warn(o, m)),
       dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
       markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
-      fetchReport: () => fetchReport82(),
+      fetchReport: (lookbackDays, onFailedYears) => fetchReport82({ lookbackDays, onFailedYears }),
+      fetchNseMaster: () => fetchNseEquityMasters(),
       fetchScripMaster: () => fetchBseScripMaster(),
       readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
     })
   );
+
+  // (c4) Once a day: LISTED rows take a missing board and the NSE symbol from the exchanges' own lists.
+  if (await isCatchUpCadenceDue(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const synced = await runDailyListedExchangeSync({
+      db, redis, today: istDayIso(now), runStep: runCycleStep, fetchLists: fetchExchangeLists,
+      notify: (title) => notifyOwner('P2', title, { type: 'listed-exchange-sync', dedupeKey: 'listed-exchange-sync:over-limit' }),
+    });
+    if (synced) await markCatchUpCadenceRan(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
 
   // (d) Chittorgarh list scrape (UPCOMING/OPEN) at every data-job slot (spec 2.1, OD-19; E-aggregator-cadence).
   // This is the step that CREATES a brand-new UPCOMING/OPEN row Chittorgarh lists before NSE/BSE do, so a daily
@@ -1429,6 +1444,19 @@ async function runDueStepCycle(
       return { success: true };
     });
   }
+
+  // E-kpi-part-year-return: prove the fiscal year behind each stored ROE, RoNW, EPS and P/E. Every cycle, capped per
+  // cycle (KPI_PERIOD_PAGES_PER_CYCLE), open and upcoming issues first; its own step.
+  await runCycleStep('aggregator:CHITTORGARH_KPI_PERIOD', async () => {
+    const summary = await runKpiPeriodFill(
+      makeKpiPeriodFillDeps({
+        db, filterPatchUnderHold: filterPatchUnderHold as never,
+        redis, fetchHtml: fetchChittorgarhDetailHtml, logger,
+      })
+    );
+    if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `kpi period fill: ${f.slug}: ${f.cause}`) };
+    return { success: true };
+  });
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the

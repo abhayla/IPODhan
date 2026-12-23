@@ -150,6 +150,87 @@
       },
       "page": 131,
       "quote": "Basis for Issue Price, Basic & Diluted EPS as restated: FY 2025-26 10.87, FY 2024-25 8.07, FY 2023-24 3.30"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 4049600,
+      "page": 79,
+      "quote": "Equity Shares Offered (1)(2)        Up to 40,49,600 Equity shares of face value of ₹ 10.00/- each fully paid"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 4049600,
+      "page": 79,
+      "quote": "Fresh Issue                         Up to 40,49,600 Equity Shares of face value ₹ 10.00/- each for cash at a"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 204000,
+      "page": 79,
+      "quote": "Issue Reserved for the Market Up to 2,04,000 Equity shares of face value of ₹ 10.00/- each fully paid up"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 79,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 40800,
+      "page": 79,
+      "quote": "(ii) Balance QIB Portion for all Up to 40,800 Equity Shares of ₹ 10.00/- each at a Price of ₹ [●] per Equity"
+    },
+    "rsv_anchor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 79,
+      "quote": "THE ISSUE"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 964800,
+      "page": 79,
+      "quote": "B.     Allocation      to     Non- Not less than 9,64,800 Equity Shares of ₹ 10.00/- each for cash at a price"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 643200,
+      "page": 79,
+      "quote": "two third of the portion available Not less than 6,43,200 Equity Shares of ₹ 10.00/- each for cash at a price"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 321600,
+      "page": 79,
+      "quote": "one third of the portion available Not less than 3,21,600 Equity Shares of ₹ 10.00/- each for cash at a price"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 2840000,
+      "page": 79,
+      "quote": "C. Allocation to Individual Not less than 28,40,000 Equity Shares of ₹ 10.00/- each for cash at a price"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 11241098,
+      "page": 79,
+      "quote": "1,12,41,098 Equity shares having face value of ₹ 10.00/- each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 15290698,
+      "page": 79,
+      "quote": "Up to 1,52,90,698 Equity shares having face value of ₹ 10.00/- each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 79,
+      "quote": "SECTION III: INTRODUCTION"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [
@@ -180,6 +261,10 @@
     {
       "field": "pat_by_fy",
       "reason": "FY2026 PAT is 1,221.31 in the P&L and 1,222.31 in the KPI table"
+    },
+    {
+      "field": "rsv_net_qib",
+      "reason": "the two readings disagreed"
     }
   ]
 }

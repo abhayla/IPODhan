@@ -22,6 +22,8 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
+import type { PeriodStamps } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -64,28 +66,34 @@ import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/reposito
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
-import { periodFiguresFor, persistPeriodFigures } from './filing-period-figures.js';
+import { periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
-  hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
+  hasNoStatementFigure, BALANCE_COLUMNS, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
+import { clearDraftValuesFinalRefused } from './final-refusal-clear.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
+import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
+import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import {
-  applySecondSiteHold,
   compareWithSecondSite,
+  createSecondSiteCheck,
   loadWitness,
   recordSecondSiteFindings,
   type DocumentStatementRow,
+  type SecondSiteCheck,
   type SecondSiteFailureStore,
 } from './second-site-financials.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
+import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
@@ -96,6 +104,9 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { ReservationRepository } from '../repositories/reservation-repository.js';
+import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -112,6 +123,7 @@ import { sanitizeLeadManagers } from '../utils/validators.js';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { splitFromCoverShares } from './cover-share-split.js';
 
 // ---------------------------------------------------------------- extraction
 
@@ -302,6 +314,14 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
+  /** Document reading PR 3b: the seller rows and the switches (absent = env, off by default). */
+  sellingShareholders?: Pick<SellingShareholderRepository, 'replaceForIpo'>;
+  textFactSwitches?: TextFactSwitches;
+  /** Spec row 8. Absent in a caller that does not store shareholding. */
+  shareholding?: { replaceForIpo(ipoId: string, rows: readonly ShareholdingRow[]): Promise<void> };
+  /** Document reading PR 3a: the reservation rows and their switches (absent = env, off by default). */
+  reservation?: Pick<ReservationRepository, 'replaceForIpo'>;
+  shareFactSwitches?: ShareFactSwitches;
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -1105,8 +1125,6 @@ const NO_COLUMN_FIELDS: Record<string, string> = {
   total_offer_amount_at_floor: 'no floor-total-amount column (issue_size is the cap total)',
   post_offer_shares_at_floor:
     'no post-issue share-capital column (the ipo_valuation share columns are offer-side) — W-88',
-  post_offer_shares_at_cap:
-    'no post-issue share-capital column (the ipo_valuation share columns are offer-side) — W-88',
   issue_structure: 'issue_type enum is BOOK_BUILDING/FIXED_PRICE/HYBRID, not fresh/OFS',
   headline_source:
     'W-147 provenance marker, not data — it ranks the cover headline below a price band ad (see coverOutrankedByAd)',
@@ -1328,6 +1346,40 @@ export async function persistFilingExtraction(
         '[FilingPersister] could not read document receipts; no draft row is removed'
       );
       return undefined;
+    }
+  };
+
+  /** The receipts to rank this write against; null when they cannot be read, so the stored values stay. */
+  const rankingInputs = async (tableName: string) => {
+    if (!deps.ocrPrecedence?.tableReceipts) return { receipts: [] as TableReceipt[], incoming: { docType: options.docType } };
+    const receipts = await tableReceipts(tableName);
+    if (receipts === undefined) return null;
+    const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate: (await loadOcrDocument()).filingDate ?? null };
+    return { receipts, incoming };
+  };
+  /** True when replacing this table would lose what a higher-ranked document printed (OD-30, OD-154). */
+  const keptForHigherDocument = async (
+    tableName: string,
+    rows: ReadonlyArray<readonly [string, object]>,
+    rankOptions: TableRankOptions = {}
+  ): Promise<boolean> => {
+    const inputs = await rankingInputs(tableName);
+    const why = inputs
+      ? higherDocumentWouldLose(inputs.receipts, inputs.incoming, tableName, new Map(rows as ReadonlyArray<readonly [string, Record<string, unknown>]>), rankOptions)
+      : 'which document printed the stored rows is unreadable';
+    if (why) skippedLowerPriority.push(`${tableName} (${why}; kept the stored rows)`);
+    return why !== null;
+  };
+  /** Removes from `candidate` every column a higher-ranked document printed differently. */
+  const dropHeldColumns = async (tableName: string, rowKey: string, candidate: Record<string, unknown>): Promise<void> => {
+    if (Object.keys(candidate).length === 0) return;
+    const inputs = await rankingInputs(tableName);
+    const held = inputs
+      ? columnsHeldByHigherDocument(inputs.receipts, inputs.incoming, tableName, rowKey, candidate)
+      : Object.keys(candidate).map((column) => ({ column, docType: 'document that cannot be read' }));
+    for (const { column, docType } of held) {
+      delete candidate[column];
+      skippedLowerPriority.push(`${tableName}.${column} (a ${docType} printed it; kept the stored value, OD-30)`);
     }
   };
 
@@ -1618,8 +1670,11 @@ export async function persistFilingExtraction(
   // type). The same document read again writes (the ordinary write path decides, OD-153); two different
   // documents that cannot be told apart, an unknown stored type or an unreadable provenance keep the
   // stored value (fail closed). Nothing is blanked: a column this document leaves empty is not in the candidate.
-  const dropIssuerOutranked = async (candidate: Record<string, unknown>): Promise<void> => {
-    for (const col of DOCUMENT_ORDERED_DETAIL_COLUMNS) {
+  const dropIssuerOutranked = async (
+    candidate: Record<string, unknown>,
+    columns: readonly string[] = DOCUMENT_ORDERED_DETAIL_COLUMNS
+  ): Promise<void> => {
+    for (const col of columns) {
       if (!(col in candidate)) continue;
       const keep = (why: string): void => {
         delete candidate[col];
@@ -1713,7 +1768,8 @@ export async function persistFilingExtraction(
   const draftAfterFinal = async (): Promise<boolean> => options.docType === 'DRHP' && (await finalDocumentRead());
   /** A final document whose financial statements the reader looked for, whether or not it could read them. */
   const finalStatements =
-    isFinalDocumentType(options.docType) && Object.values(STATEMENT_SERIES).some((name) => extraction.fields?.[name] != null);
+    isFinalDocumentType(options.docType) &&
+    [...Object.values(STATEMENT_SERIES), 'period_figures'].some((name) => extraction.fields?.[name] != null);
   const adminHeld = async (tableName: string, columns: readonly string[]): Promise<Set<string>> => {
     if (!deps.protectionFilter) return new Set();
     const probe = Object.fromEntries(columns.map((c) => [c, null]));
@@ -2057,7 +2113,22 @@ export async function persistFilingExtraction(
   const closeDate = str(extraction, mappedField('ipos', 'closeDate'));
   const allotmentDate = str(extraction, mappedField('ipos', 'allotmentDate'));
   const listingDate = str(extraction, mappedField('ipos', 'listingDate'));
-  const description = str(extraction, mappedField('ipos', 'companyDescription'));
+  const storedAmount = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const textFacts = textFactsFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    context: {
+      segment: existing.segment ?? null,
+      issueSizeInr: storedAmount(existing.issueSize),
+      freshIssueInr: freshMn === null || unit === null ? null : toRupees(freshMn, unit),
+      ofsShares: num(extraction, 'ofs_shares'),
+      ofsIssueInr: ofsAtCapMn === null || unit === null ? null : toRupees(ofsAtCapMn, unit),
+    },
+    switches: deps.textFactSwitches ?? textFactSwitches(),
+    today: istDayIso(),
+  });
+  // The advertisement's one paragraph stays the answer where it prints one.
+  const description = str(extraction, mappedField('ipos', 'companyDescription')) ?? textFacts.about;
   // W-82: `ipos.cin` exists (varchar(21), added by migration 0042/T-428 WP C-1)
   // and the extractor emits `cin` off the cover page. It rides in `iposCandidate`
   // so it goes through the SAME gates as every other ipos scalar: the
@@ -2205,6 +2276,7 @@ export async function persistFilingExtraction(
   if (cinForWrite !== null) iposCandidate.cin = cinForWrite;
   const isin = await documentIsin({ ipoId, extraction, stored: existing.isin, source, options, deps });
   if (isin.write) iposCandidate.isin = isin.write;
+  if (isin.confirmed) receiptFields.push(receipt('ipos', 'isin', isin.confirmed));
   if (isin.refused) {
     skippedFailedCheck.push(isin.refused);
     heldBack.set(mappedField('ipos', 'isin'), `persister hold-back: ${isin.refused} (OD-160)`);
@@ -2219,6 +2291,11 @@ export async function persistFilingExtraction(
   if (docLeadManagers && documentMayWriteField('ipos', 'leadManagers', options.docType)) {
     iposCandidate.leadManagers = docLeadManagers;
   }
+  // A list the reader accepts and the name cleaner does not is refused too, or a draft would fill it.
+  const readLeadManagers = trusted(extraction, 'lead_managers');
+  if (!docLeadManagers && Array.isArray(readLeadManagers) && readLeadManagers.length > 0 && documentMayWriteField('ipos', 'leadManagers', options.docType)) {
+    refusals.push({ tableName: 'ipos', fieldName: 'leadManagers', ruleId: 'DOC_HOLD:LEAD_MANAGER_NAMES', value: readLeadManagers, cause: 'a name in the list is not a company name' });
+  }
   const docRegistrar = coverRegistrar(extraction);
   if (docRegistrar && documentMayWriteField('ipos', 'registrar', options.docType)) {
     iposCandidate.registrar = docRegistrar;
@@ -2226,7 +2303,7 @@ export async function persistFilingExtraction(
   // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
   // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
   // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = docObjectives(extraction);
+  const docObjs = textFacts.objectives ?? (textFacts.dropObjectives ? null : docObjectives(extraction));
   if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }
@@ -2270,9 +2347,14 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push(`ipos.segment (${options.docType}: ${why})`);
       logger.info({ ipoId, docType: options.docType, documentId: options.documentId ?? null, why }, 'OD-129 listing sentence not claimed');
     } else {
-      iposCandidate.listingExchanges = listingSentence.exchanges;
-      // RC6 (spec row 41 `ipo_details.exchanges`: DOC first, "equals ipos.listing_exchanges").
-      listingExchangesClaimed = listingSentence.exchanges;
+      // An SME issue has one board: a two-exchange sentence is a misread and reaches no column or provenance row.
+      if ([existing.segment, listingSentence.board].some((seg) => violatesSmeSingleExchange(seg, listingSentence.exchanges))) {
+        skippedFailedCheck.push(`ipos.listingExchanges (${options.docType}: two exchanges named for an SME issue)`);
+      } else {
+        iposCandidate.listingExchanges = listingSentence.exchanges;
+        // RC6 (spec row 41 `ipo_details.exchanges`: DOC first, "equals ipos.listing_exchanges").
+        listingExchangesClaimed = listingSentence.exchanges;
+      }
       const segmentNa = segmentNotApplicable(
         (existing as { offeringType?: string | null }).offeringType ?? null,
         deps.fieldManifest ?? loadFieldManifest()
@@ -2284,20 +2366,6 @@ export async function persistFilingExtraction(
         logger.info({ ipoId, docType: options.docType, documentId: options.documentId ?? null, why: segmentNa }, '#1233 board not claimed');
       }
     }
-  }
-
-  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
-  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
-  const ruleDrops = documentFieldRuleDrops(
-    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
-    existing as unknown as Record<string, unknown>,
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  );
-  for (const [col, code] of ruleDrops) {
-    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
-    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
-    delete iposCandidate[col];
-    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
 
   dropFinalRefused('ipos', iposCandidate);
@@ -2375,6 +2443,24 @@ export async function persistFilingExtraction(
     'lotSize',
     'faceValue',
   ]);
+
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved. Judged
+  // after the OCR, advert and cover drops, so a value that was never going to be written cannot refuse another.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
+    delete iposCandidate[col];
+    // A refused value leaves no receipt either: the field-plan walk would offer it again.
+    const receipted = receiptFields.findIndex((r) => r.tableName === table && r.fieldName === col);
+    if (receipted !== -1) receiptFields.splice(receipted, 1);
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
 
   // The row's own dates are a legitimate fallback (they stop a filing that did
   // not carry a date from nulling one that is already there); TODAY is not.
@@ -2606,11 +2692,14 @@ export async function persistFilingExtraction(
     mark(col, value);
   }
   mark('companyDescription', description);
+  mark('competitiveStrengths', textFacts.strengths);
   if (faceValue !== null) mark('faceValue', faceValue.toString());
   const lotMultiple = num(extraction, mappedField('ipo_details', 'lotMultiple'));
   if (lotMultiple !== null) mark('lotMultiple', Math.round(lotMultiple));
   const preIpo = bool(extraction, mappedField('ipo_details', 'preIpoPlacement'));
-  if (preIpo !== null) mark('preIpoPlacement', preIpo);
+  if (preIpo !== null && (options.docType === 'PRICE_BAND_AD' || FEATURE_FLAGS.ENABLE_DOC_PRE_IPO_PLACEMENT)) {
+    mark('preIpoPlacement', preIpo);
+  }
 
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');
@@ -2638,6 +2727,20 @@ export async function persistFilingExtraction(
         round2(reconciliation.ofsRupeesResolved as number).toString()
       )
     );
+  }
+
+  // D75: a cover with share counts but no rupee legs. Both legs or neither, and only when they add up.
+  if (freshMn === null && ofsAtCapMn === null) {
+    const split = splitFromCoverShares({
+      freshShares: num(extraction, 'cover_fresh_shares'),
+      ofsShares: num(extraction, 'cover_ofs_shares'),
+      price: cap ?? rawCap ?? numOrNullNum(existing.priceRangeMax),
+      issueSizeRupees: storedIssueSizeRupees ?? inRupees(statedTotalMn),
+    });
+    if (split !== null) {
+      mark('freshIssue', round2(split.freshRupees).toString());
+      mark('ofsIssue', round2(split.ofsRupees).toString());
+    }
   }
 
   // The ad cites SEBI ICDR Reg 6(1)/6(2) only for a book-built offer.
@@ -2700,6 +2803,11 @@ export async function persistFilingExtraction(
     mark('promoterSharesHeld', Math.round(promoterShares));
   }
 
+  // Shares after the issue at the upper price, which the page multiplies out into the market cap
+  // (D51). The advert reader emits it only when shares x cap equals the market cap it prints.
+  const postShares = num(extraction, mappedField('ipo_details', 'sharesPostIssue'));
+  if (postShares !== null) mark('sharesPostIssue', Math.round(postShares));
+
   // W-88 (D7): promoter-group transactions since the DRHP. An EMPTY array is a
   // real answer ("there were none") and IS written; the extractor emits null,
   // not [], when the ad does not carry the statement at all.
@@ -2716,6 +2824,22 @@ export async function persistFilingExtraction(
   const refusedNow = refusedKeys(refusals);
   for (const col of Object.keys(details)) if (refusedNow.has(`ipo_details.${col}`)) delete details[col];
   dropFinalRefused('ipo_details', details);
+  const storedNumber = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const shareFacts = shareFactsFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    context: {
+      segment: existing.segment ?? null,
+      priceMin: storedNumber(existing.priceRangeMin),
+      priceMax: storedNumber(existing.priceRangeMax),
+      lotSize: storedNumber(existing.lotSize),
+      issueSizeInr: storedNumber(existing.issueSize),
+    },
+    switches: deps.shareFactSwitches ?? shareFactSwitches(),
+    today: istDayIso(),
+  });
+  for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
+  for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -2775,9 +2899,26 @@ export async function persistFilingExtraction(
     'faceValue',
     'lotMultiple',
     'issueType',
+    'sharesPostIssue',
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // The share facts follow the same document order. A market maker count or an employee discount an
+  // exchange states has no document type on its source record, so it is kept; one with no record at
+  // all could be anyone's, so it is kept too.
+  const proposed = Object.keys(shareFacts.details).filter((col) => col in details);
+  await dropIssuerOutranked(details, proposed);
+  for (const col of shareFacts.fillOnly.filter((c) => c in details)) {
+    const stored = await loadStoredDetails();
+    const filled = stored.row?.[col] !== null && stored.row?.[col] !== undefined;
+    const prior = filled ? await deps.fieldSources.findByField(ipoId, 'ipo_details', col).catch(() => null) : null;
+    // Read the source, not the document type: field_sources merges lineage, so an exchange value that
+    // replaced a document's still carries the old docType. Documents are recorded as DRHP.
+    const by = prior?.source as string | undefined;
+    if (!stored.ok || (filled && by !== 'DRHP' && by !== 'CHITTORGARH')) delete details[col];
+  }
+  // The reservation rows and the offered-share columns come from the same table of one document.
+  const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));
   // The owner's source order (D63): this table is written without the merge step, so an exchange value that
   // outranks the document is kept here. Nothing changes while the switch is off.
   for (const col of await columnsTheOwnersOrderKeeps(
@@ -2802,6 +2943,8 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push(`ipo_details.${col} (a final document printed it)`);
     }
   }
+
+  await dropHeldColumns('ipo_details', '', detailsWritable);
 
   // W-151: the row exists for every IPO whose filing was persisted, even when
   // the extraction yielded ZERO writable detail columns (which is the norm for
@@ -2995,8 +3138,16 @@ export async function persistFilingExtraction(
   const statementReceipts = finalStatements ? await tableReceipts('financial_statements') : undefined;
   const writtenRows = new Set<string>();
   const heldCells = new Set<string>();
-  let witness: Awaited<ReturnType<typeof loadWitness>> | null = null;
-  const checkedRows: DocumentStatementRow[] = [];
+  /** Columns whose series this document's reader refused, and the stored cells that blanked. */
+  const refusedSeries = new Set<string>(
+    STATEMENT_COLUMNS.filter(
+      (c) => (extraction.fields?.[STATEMENT_SERIES[c]] as { state?: string } | undefined)?.state === 'REFUSED'
+    )
+  );
+  const refusedCells = new Set<string>();
+  /** Balance sheet and ratio columns this document printed, by `year:basis`. */
+  const periodGiven = new Map<string, Set<string>>();
+  let secondSite: SecondSiteCheck | null = null;
   const suppliedHere = new Set<string>();
   // A final document restates the draft, so the draft's figures do not vouch against it. An advert
   // is not excused: its OCR misreads are what this check catches.
@@ -3177,6 +3328,31 @@ export async function persistFilingExtraction(
           }
         }
       }
+      // The balance sheet and ratio columns are judged against the draft the same way.
+      for (const period of periodFiguresFor(withholdAll ? null : trusted(extraction, 'period_figures'), basis)) {
+        const rowKey = financialStatementsRowKey(period.fiscalYear, basis);
+        if (rowKey === null) continue;
+        const prior = existingStatements.find((r) => r.fiscalYear === period.fiscalYear && r.basis === basis);
+        const rowUnit = (prior ? asStatementUnit(prior.unit as StatementUnit) : null) ?? unitEnum ?? 'CRORE';
+        const toRowUnit = (v: number, from: string | null): number =>
+          convertUnit(v, asStatementUnit(from as StatementUnit) ?? rowUnit, rowUnit);
+        for (const column of BALANCE_COLUMNS) {
+          const value = period.values[column];
+          const rank = statementRank(rowKey, column);
+          if (value === undefined || rank.keepStored) continue;
+          // `period_figures` amounts are in crore.
+          const money = (PERIOD_MONEY_COLUMNS as readonly string[]).includes(column);
+          const incoming = money ? convertUnit(value, 'CRORE', rowUnit) : value;
+          const stored = rank.storedDocument?.docType === 'DRHP' ? numOrNullNum(prior?.[column]) : null;
+          const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
+          if (printedByDraft !== null) draftPrinted.add(column);
+          figures.push({ rowKey, column, incoming, draft: printedByDraft ?? stored });
+          if (printedByDraft === null && stored === null && prior && prior[column] === null &&
+              heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
+            heldBefore.push({ cell: statementCell(rowKey, column), column });
+          }
+        }
+      }
       for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
       // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
       for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
@@ -3185,7 +3361,16 @@ export async function persistFilingExtraction(
       }
     }
     // E-DOC-pr2: what is about to be stored is compared with a second site's table (upcoming and open only).
-    witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
+    const witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
+    if (witness) {
+      secondSite = createSecondSiteCheck({
+        witness,
+        open: ((await (deps.fieldExtractionFailures as unknown as SecondSiteFailureStore | undefined)
+          ?.findUnresolvedForIPO?.(ipoId)) ?? []),
+        enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
+        status: existing.status,
+      });
+    }
     let n = 0;
     for (const fy of [...fyKeys].sort()) {
       const fiscalYear = Number(fy);
@@ -3379,20 +3564,20 @@ export async function persistFilingExtraction(
           }
         }
         const rowKey = financialStatementsRowKey(fiscalYear, basis) ?? '';
-        blankStatementCells(statementRow, {
+        const blankedHere = blankStatementCells(statementRow, {
           rowKey, finalRead: finalStatements, receipts: statementReceipts ?? [],
           given: new Set(Object.keys(printed)), held: heldCells, adminHeld: statementProtected,
+          refused: refusedSeries, documentId: options.documentId ?? null,
         });
+        for (const c of blankedHere) if (refusedSeries.has(c)) refusedCells.add(statementCell(rowKey, c));
       }
-      if (witness) {
-        const row = statementRow as unknown as DocumentStatementRow;
-        checkedRows.push({ ...row });
+      if (secondSite) {
         for (const column of Object.keys(carried)) suppliedHere.add(`${fiscalYear}|${column}`);
-        const { row: heldRow, held } = applySecondSiteHold(statementRow, compareWithSecondSite([row], witness).cells, {
-          enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
-          status: existing.status,
-          protectedColumns: prior ? statementProtected : undefined,
-        });
+        const { row: heldRow, held } = secondSite.hold(
+          statementRow,
+          prior ? statementProtected : undefined,
+          (prior as { periodEnd?: string | null } | undefined)?.periodEnd
+        );
         Object.assign(statementRow, heldRow);
         for (const column of held) {
           skippedFailedCheck.push(`financial_statements FY${fiscalYear}.${column} (held: second site differs)`);
@@ -3411,19 +3596,23 @@ export async function persistFilingExtraction(
     // A draft read after the final document writes none of them either.
     const periodFigures = withholdAll || (await draftAfterFinal()) ? null : trusted(extraction, 'period_figures');
     // A year this document printed is never removed as draft-only.
-    for (const r of periodFiguresFor(periodFigures, basis)) printedYears.add(String(r.fiscalYear));
+    for (const r of periodFiguresFor(periodFigures, basis)) {
+      printedYears.add(String(r.fiscalYear));
+      periodGiven.set(`${r.fiscalYear}:${basis}`, new Set(Object.keys(r.values)));
+    }
     n += await persistPeriodFigures(periodFigures, {
       ipoId,
       docType: options.docType,
       basis,
       apply,
       listByIpo: (id) => deps.financialStatements.listByIpo(id),
-      upsert: (row) => deps.financialStatements.upsert(row as never),
+      upsert: (row) => deps.financialStatements.upsert((secondSite ? secondSite.hold(row).row : row) as never),
       rank: statementRank,
       writable: (columns) => filterFields('financial_statements', columns),
       receipts: (rowKey, row, fields) => childReceipts('financial_statements', rowKey, row, fields),
       skipped: skippedLowerPriority,
       convert: convertUnit,
+      held: heldCells,
     });
     if (n > 0) {
       bump(written, 'financial_statements', n);
@@ -3440,14 +3629,19 @@ export async function persistFilingExtraction(
     const oldestRestated = new Set(writtenYears).size >= 3 ? Math.min(...writtenYears) : null;
     // Read again: the rows may have gained balance-sheet figures above, which a stale copy would undo.
     for (const stored of await deps.financialStatements.listByIpo(ipoId)) {
-      if (writtenRows.has(`${stored.fiscalYear}:${stored.basis}`)) continue;
+      // A row written above had its statement figures judged there; its balance figures are judged here.
+      const yearKey = `${stored.fiscalYear}:${stored.basis}`;
+      const rewritten = writtenRows.has(yearKey);
       const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...row } = stored as typeof stored & Record<string, unknown>;
       const rowKey = financialStatementsRowKey(stored.fiscalYear, stored.basis) ?? '';
       const blanked = blankStatementCells(row, {
-        rowKey, finalRead: true, receipts: statementReceipts, given: new Set(), held: heldCells, adminHeld: protectedColumns,
+        rowKey, finalRead: true, receipts: statementReceipts,
+        given: new Set([...(rewritten ? STATEMENT_COLUMNS : []), ...(periodGiven.get(yearKey) ?? [])]),
+        held: heldCells, adminHeld: protectedColumns, refused: refusedSeries, documentId: options.documentId ?? null,
       });
+      for (const c of blanked) if (refusedSeries.has(c)) refusedCells.add(statementCell(rowKey, c));
       // An admin hold on any figure keeps the year itself.
-      const superseded = oldestRestated !== null && stored.fiscalYear < oldestRestated && !printedYears.has(String(stored.fiscalYear));
+      const superseded = !rewritten && oldestRestated !== null && stored.fiscalYear < oldestRestated && !printedYears.has(String(stored.fiscalYear));
       const remove = superseded && hasNoStatementFigure(row) && protectedColumns.size === 0 && !!deps.financialStatements.deleteYears;
       // A year an earlier read already emptied goes too, when its record says a draft printed it.
       const records = statementReceipts.filter((r) => r.rowKey === rowKey);
@@ -3462,28 +3656,6 @@ export async function persistFilingExtraction(
     for (const b of new Set(emptied.map((e) => e.basis))) {
       await deps.financialStatements.deleteYears!(ipoId, b, emptied.filter((e) => e.basis === b).map((e) => e.fiscalYear));
     }
-  }
-
-  // After the draft-only figures are blanked, so a figure no longer stored is not reported as differing.
-  if (witness && apply && deps.fieldExtractionFailures) {
-    // Stored years this document does not print are checked too, so "newer document" is judged on all of them.
-    const untouched = (await deps.financialStatements.listByIpo(ipoId)).filter(
-      (r) => !checkedRows.some((c) => c.fiscalYear === r.fiscalYear && c.basis === r.basis)
-    ) as unknown as DocumentStatementRow[];
-    await recordSecondSiteFindings({
-      store: deps.fieldExtractionFailures as unknown as SecondSiteFailureStore,
-      ipoId,
-      documentId: options.documentId ?? null,
-      documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
-      rankAttempted: source,
-      result: compareWithSecondSite([...checkedRows, ...untouched], witness),
-      // A page is named only for a figure this document supplied, not one kept from another filing.
-      pageOf: ({ fiscalYear, field }) => {
-        const extracted = SECOND_SITE_PAGE_FIELDS[field];
-        const page = extracted ? extraction.fields?.[extracted]?.page : null;
-        return suppliedHere.has(`${fiscalYear}|${field}`) && typeof page === 'number' ? page + 1 : null;
-      },
-    });
   }
 
   // ------------------------------------------------------- 4. ipo_valuation
@@ -3534,6 +3706,12 @@ export async function persistFilingExtraction(
   vset('faceValueMultipleFloor', num(extraction, 'floor_multiple_of_face'));
   vset('faceValueMultipleCap', num(extraction, 'cap_multiple_of_face'));
 
+  for (const [col, v] of Object.entries(shareFacts.valuation)) {
+    // F-51 withheld the offer-for-sale count on purpose.
+    if (col === 'ofsShares' && reconciliation.kind === 'ofs_form_disagreement') continue;
+    valuation[col] ??= v;
+  }
+
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
       delete valuation[col];
@@ -3542,8 +3720,11 @@ export async function persistFilingExtraction(
     const pricingEvent: 'PRICE_BAND_AD' | 'PROSPECTUS' =
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
     childReceipts('ipo_valuation', ipoValuationRowKey(pricingEvent), valuation, Object.keys(valuation));
+    await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
     const valuationWritable = await filterFields('ipo_valuation', valuation);
-    if (Object.keys(valuationWritable).length === 0) {
+    if (Object.keys(valuation).length === 0) {
+      // every column is a higher document's
+    } else if (Object.keys(valuationWritable).length === 0) {
       skippedProtected.push('ipo_valuation (every field protected)');
     } else if (apply) {
       // The payload is built from `valuationWritable`, NEVER from `valuation`.
@@ -3702,7 +3883,11 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
-    if (promoterAction === 'write' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
+    if (
+      promoterAction === 'write' &&
+      !(await keptForHigherDocument('promoters', rows.map((row, i) => [namesWithKeys[i].key as string, row] as const))) &&
+      (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))
+    ) {
       if (apply) {
         // Item 1 slice s7a. Row key = `rowKeyForName(name)`, matching
         // `unique_promoters_ipo_id_normalized_name` on (ipo_id, normalized_name).
@@ -3780,7 +3965,10 @@ export async function persistFilingExtraction(
     await clearDraftRows('promoter_acquisition_ranges', () => deps.promoters.replaceAcquisitionRanges(ipoId, []));
     await recordEmptySection('promoter_acquisition_ranges', ACQUISITION_PERIODS.map((p) => p.wacaField));
   }
-  if (acquisitionAction === 'write') {
+  if (
+    acquisitionAction === 'write' &&
+    !(await keptForHigherDocument('promoter_acquisition_ranges', acquisitionRows.map((row) => [row.period, row] as const)))
+  ) {
     if (
       await replaceAllowed('promoter_acquisition_ranges', {
         period: null,
@@ -3888,7 +4076,12 @@ export async function persistFilingExtraction(
     await clearDraftRows('ipo_risk_factors', () => deps.riskFactors!.replaceForIpo(ipoId, []));
     await recordEmptySection('ipo_risk_factors', ['risk_factors']);
   }
-  if (riskAction === 'write') {
+  const riskByKey = riskRows.flatMap((row) => {
+    const key = headingHashForRiskFactor(row.heading);
+    return key === null ? [] : [[key, row] as const];
+  });
+  // The first row of a repeated heading is the one the repository keeps.
+  if (riskAction === 'write' && !(await keptForHigherDocument('ipo_risk_factors', [...riskByKey].reverse()))) {
     if (!deps.riskFactors) {
       skippedNoColumn.push(
         `risk_factors (${riskRows.length} rows: no ipo_risk_factors repository wired into this run)`
@@ -4100,7 +4293,18 @@ export async function persistFilingExtraction(
       'grievanceEmail',
     ], INTERMEDIARY_ROLE_FIELDS[row.role as string] ?? []);
   }
-  if (intermediariesWithKeys.length > 0) {
+  // BRLM and registrar rows follow the `ipos` columns (item 39); every other role is this document's list.
+  if (
+    intermediariesWithKeys.length > 0 &&
+    !(await keptForHigherDocument(
+      'ipo_intermediaries',
+      intermediariesWithKeys.map(({ row, key }) => [`${row.role}:${key as string}`, row] as const),
+      {
+        groupOf: (rowKey) => rowKey.slice(0, rowKey.indexOf(':')),
+        followsColumn: (rowKey) => rowKey.startsWith('BRLM:') || rowKey.startsWith('REGISTRAR:'),
+      }
+    ))
+  ) {
     if (
       await replaceAllowed('ipo_intermediaries', { name: null, role: null, sebiRegNo: null })
     ) {
@@ -4176,6 +4380,34 @@ export async function persistFilingExtraction(
     skippedFailedCheck.push('brlm_track_record: no trusted as-of date (rhp_filing_date)');
   }
 
+  // ------------------------------------------------------ 8b. ipo_shareholding
+  const holding = list<ShareholdingRow>(extraction, 'shareholding');
+  const holdingAction = await listTableAction('ipo_shareholding', holding.length, ['shareholding']);
+  if (holdingAction === 'clear-draft' && (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null }))) {
+    await clearDraftRows('ipo_shareholding', async () => deps.shareholding?.replaceForIpo(ipoId, []));
+  }
+  if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
+    const issues = shareholdingIssues(holding);
+    if (issues.length === 0) {
+      for (const row of holding) {
+        childReceipts('ipo_shareholding', row.holderClass, row as unknown as Record<string, unknown>, [
+          'sharesPre', 'pctPre', 'sharesPost', 'pctPost',
+        ]);
+      }
+    }
+    if (issues.length > 0) {
+      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await keptForHigherDocument('ipo_shareholding', holding.map((row) => [row.holderClass, row] as const))) {
+      // Recorded by the helper.
+    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
+      if (apply) {
+        await deps.shareholding.replaceForIpo(ipoId, holding);
+        await trackField('ipo_shareholding', 'rows');
+      }
+      bump(written, 'ipo_shareholding', holding.length);
+    }
+  }
+
   // ------------------------------------------------------ 9. peer_companies
   const peers = list<Record<string, unknown>>(extraction, 'peer_companies');
   const peerAction = await listTableAction('peer_companies', peers.length, ['peer_companies']);
@@ -4185,6 +4417,15 @@ export async function persistFilingExtraction(
         ipoId,
         `the ${options.docType} peer table could not be read (document ${options.documentId ?? 'unknown'})`
       )
+    );
+  }
+  // Part 4b: a table this document proves incomplete must not leave an earlier read of it on the page.
+  const peerDetail = extraction.fields?.peer_companies?.check?.detail ?? '';
+  if (apply && peerAction === 'leave' && peerDetail.startsWith('peer_comparison_table_incomplete')) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
+      options.docType
     );
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
@@ -4216,7 +4457,7 @@ export async function persistFilingExtraction(
         // #1165: the table reader returns printed text ('1,19,694.32', '22.85%',
         // '(3.45)'); parsePrintedNumber is the one place it becomes a number. A
         // combined "EPS (basic and diluted)" column fills both EPS columns, and a
-        // P/E printed as "P/E (basic)" is the peer's P/E when no bare P/E column exists.
+        // P/E printed as "P/E (basic)", else "(diluted)", is the peer's P/E when no bare P/E column exists.
         const fig = (col: string, ...keys: string[]): string | null => {
           for (const k of keys) {
             const parsed = parsePrintedNumber(p[k]);
@@ -4243,7 +4484,7 @@ export async function persistFilingExtraction(
         // carries no group). Undefined keeps the stored value, else true: the
         // ICDR basis-for-price comparison is of LISTED industry peers.
         isListed: typeof p.is_listed === 'boolean' ? p.is_listed : undefined,
-        peRatio: fig('peRatio', 'pe', 'pe_basic'),
+        peRatio: fig('peRatio', 'pe', 'pe_basic', 'pe_diluted'),
         eps: fig('eps', 'eps_basic', 'eps_basic_and_diluted'),
         dilutedEps: fig('dilutedEps', 'eps_diluted', 'eps_basic_and_diluted'),
         ronw: fig('ronw', 'ronw_pct'),
@@ -4277,7 +4518,11 @@ export async function persistFilingExtraction(
         'pbvRatio',
       ]);
     }
-    if (peerRows.length > 0 && peerAction === 'write') {
+    if (
+      peerRows.length > 0 &&
+      peerAction === 'write' &&
+      !(await keptForHigherDocument('peer_companies', peerRows.map((row) => [row.normalizedName, row] as const), { nullKeeps: true }))
+    ) {
       if (
         await replaceAllowed('peer_companies', {
           companyName: null,
@@ -4340,6 +4585,31 @@ export async function persistFilingExtraction(
       for (const col of ['face_value', 'closing_price', 'revenue_from_operations', 'market_cap']) {
         skippedNoColumn.push(`peer_companies.${col} (no column on peer_companies)`);
       }
+    }
+  }
+
+  for (const row of textFacts.sellers) {
+    childReceipts('ipo_selling_shareholders', row.normalizedName, row as unknown as Record<string, unknown>, [
+      'name', 'holderType', 'sharesOffered', 'amountInr',
+    ]);
+  }
+  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
+    if (options.docType === 'DRHP' && (await finalDocumentRead())) {
+      skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
+    } else if (await keptForHigherDocument('ipo_selling_shareholders', textFacts.sellers.map((row) => [row.normalizedName, row] as const))) {
+      // Recorded by the helper.
+    } else if (await replaceAllowed('ipo_selling_shareholders', { sellingShareholders: true })) {
+      if (apply) await deps.sellingShareholders.replaceForIpo(ipoId, textFacts.sellers);
+      bump(written, 'ipo_selling_shareholders', textFacts.sellers.length);
+    }
+  }
+  for (const reason of textFacts.refused) skippedFailedCheck.push(`text facts: ${reason}`);
+  if (shareFacts.reservation.length > 0 && deps.reservation && !reservationOutranked) {
+    if (options.docType === 'DRHP' && (await finalDocumentRead())) {
+      skippedLowerPriority.push('ipo_reservation (a final document is on file)');
+    } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
+      if (apply) await deps.reservation.replaceForIpo(ipoId, shareFacts.reservation);
+      bump(written, 'ipo_reservation', shareFacts.reservation.length);
     }
   }
 
@@ -4458,7 +4728,10 @@ export async function persistFilingExtraction(
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdAllowed = await filterFields('financial_data', fdFieldsOnly);
     const fdRank = await financialRanker('financial_data');
-    const heldColumns = new Set(heldFinancialDataColumns(heldCells, latestFy, basis));
+    const heldColumns = new Set([
+      ...heldFinancialDataColumns(heldCells, latestFy, basis),
+      ...heldFinancialDataColumns(secondSite?.heldCells ?? new Set(), latestFy, basis),
+    ]);
     const fdWritable = Object.fromEntries(
       Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored && !heldColumns.has(col))
     ) as typeof fdAllowed;
@@ -4472,6 +4745,17 @@ export async function persistFilingExtraction(
         await deps.financialData.upsert({ ipoId, ...fdWritable } as never);
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
       }
+      // E-kpi-part-year-return: name the full year each period figure was printed for. The repository takes a stamp
+      // only where it names the stored value, so a figure another document holds differently changes nothing.
+      if (apply && latestFy !== undefined) {
+        const periods: PeriodStamps = {};
+        for (const col of ['ronw', 'eps', 'peRatio'] as const) {
+          // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
+          const v = fdAllowed[col];
+          if (v !== undefined && v !== null) periods[col] = { fy: latestFy, v: Number(v) };
+        }
+        await deps.financialData.stampKpiPeriods?.(ipoId, periods);
+      }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }
   }
@@ -4482,6 +4766,11 @@ export async function persistFilingExtraction(
     // A figure this document printed is in `fd`; one it did not is the draft's to lose.
     const blank = new Set([
       ...heldFinancialDataColumns(heldCells, latestFy, basis),
+      ...heldFinancialDataColumns(
+        refusedCells,
+        latestFy ?? [...refusedCells].map((c) => Number(c.split(':')[0])).sort((a, b) => b - a)[0],
+        basis
+      ),
       ...draftOnlyFinancialDataColumns(receipts, new Set(Object.keys(fd).filter((c) => !fdOutOfRange.has(c)))),
     ]);
     for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
@@ -4489,6 +4778,39 @@ export async function persistFilingExtraction(
       await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
       logger.info({ ipoId, blanked: [...blank], documentId: options.documentId ?? null }, '[FilingPersister] draft figures no longer shown in financial_data');
     }
+  }
+
+  // E-DOC-pr2: a value the second site contradicts is blank in financial_data too, an earlier one included.
+  if (apply && secondSite) {
+    const blank = new Set(heldFinancialDataColumns(secondSite.heldCells, latestFy, basis));
+    for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
+    if (blank.size > 0) {
+      await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
+    }
+  }
+
+  // After the draft-only figures are blanked, so a figure no longer stored is not reported as differing.
+  if (secondSite && apply && deps.fieldExtractionFailures) {
+    // Stored years this document does not print are checked too, so "newer document" is judged on all of them.
+    const rows = secondSite.rows(
+      (await deps.financialStatements.listByIpo(ipoId)) as unknown as DocumentStatementRow[]
+    );
+    await recordSecondSiteFindings({
+      store: deps.fieldExtractionFailures as unknown as SecondSiteFailureStore,
+      ipoId,
+      documentId: options.documentId ?? null,
+      documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+      rankAttempted: source,
+      result: compareWithSecondSite(rows, secondSite.witness),
+      presentRowKeys: new Set(rows.map((r) => `${r.fiscalYear}:${r.basis}`)),
+      heldCells: secondSite.heldCells,
+      // A page is named only for a figure this document supplied, not one kept from another filing.
+      pageOf: ({ fiscalYear, field }) => {
+        const extracted = SECOND_SITE_PAGE_FIELDS[field];
+        const page = extracted ? extraction.fields?.[extracted]?.page : null;
+        return suppliedHere.has(`${fiscalYear}|${field}`) && typeof page === 'number' ? page + 1 : null;
+      },
+    });
   }
 
   // ------------------------------------------------- unmapped-but-extracted
@@ -4544,6 +4866,22 @@ export async function persistFilingExtraction(
       { ipoId, documentId: options.documentId, sourceSha: options.sourceSha, docType: options.docType, source },
       iposFields.map((f) => `ipos.${f}`)
     );
+  }
+  if (apply && isFinalDocumentType(options.docType) && deps.rereadAnswerDb) {
+    // Its own transaction: a failure keeps every stored value and leaves the document persisted.
+    try {
+      await clearDraftValuesFinalRefused(deps.rereadAnswerDb, {
+        ipoId,
+        documentId: options.documentId ?? null,
+        written: new Set([...iposFields.map((f) => `ipos.${f}`), ...Object.keys(detailsWritable).map((f) => `ipo_details.${f}`)]),
+      });
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause as { message?: string; code?: string } | undefined) : undefined;
+      logger.error(
+        { ipoId, documentId: options.documentId ?? null, errorClass: 'FINAL_REFUSAL_CLEAR_FAILED', error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        '[FilingPersister] draft values of refused fields could not be cleared; stored values kept'
+      );
+    }
   }
   logger.info(
     { ipoId, docType: options.docType, apply, written },

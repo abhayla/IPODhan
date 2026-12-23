@@ -103,6 +103,175 @@ Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
     assert rows(page, page) == []
 
 
+# Page shapes below are copied from the period-figure answer set (tests/doc-readers/period-figures).
+
+# Annu Projects prospectus p67: each column's year wraps to the next line.
+WRAPPED = "Restated Statement of Assets and Liabilities\n" + """Annu Projects Limited
+(in Rs million)
+Particulars As at March 31, As at March 31, 2025 As at March 31,
+2026 (Consolidated) 2024
+(Standalone) (Consolidated)
+Total Assets 3,418.23 2,333.66 1,613.39"""
+
+
+def test_years_wrapped_under_their_months_keep_column_order():
+    out = rows("ANNU PROJECTS LIMITED", WRAPPED, WRAPPED)
+    assert [(r["periodEnd"], r["totalAssets"]) for r in out] == [
+        ("2026-03-31", 341.82), ("2025-03-31", 233.37), ("2024-03-31", 161.34)]
+
+
+# Govindah Nutrition RHP p258: dashed dates.
+DASHED = "Restated Statement of Assets and Liabilities\n" + """(Rs. in Lakhs)
+PARTICULARS 31-03-2026 31-03-2025
+(b) Reserves & Surplus A 2,720.05 2,099.21
+Reserves and Surplus 2,720.05 2,099.21"""
+
+
+def test_dashed_month_end_dates_head_columns():
+    assert [r["reserves"] for r in rows(DASHED, DASHED)] == [27.2, 20.99]
+
+
+# Gujarat Victory Forgings p135: Basis for Issue Price lists the periods down the side.
+DOWN = """4. Return on Net Worth (RoNW):
+Period Return on Net Worth (%) Weights
+Weighted Average 28.81
+Fiscal 2026 37.19 3
+Fiscal 2025 23.42 2"""
+
+ACROSS = """Particulars March 31, 2026 March 31, 2025
+Return on Net Worth (%) 37.19 23.42"""
+
+
+def test_a_table_with_periods_down_the_side_is_a_second_place():
+    assert [(r["periodEnd"], r["ronw"]) for r in rows(DOWN, ACROSS)] == [
+        ("2026-03-31", 37.19), ("2025-03-31", 23.42)]
+
+
+# Vectras Enprocon RHP p56.
+SHEET = "Restated Statement of Assets and Liabilities\n" + """(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+I. EQUITY AND LIABILITIES:
+TOTAL 7,493.52 4,649.54
+II. ASSETS:
+TOTAL 7,493.52 4,649.54"""
+
+
+def test_the_two_balance_sheet_totals_are_total_assets():
+    assert [r["totalAssets"] for r in rows(SHEET)] == [74.94, 46.5]
+
+
+def test_two_equal_total_rows_of_a_note_are_not_total_assets():
+    # CSM Technologies p357 shape: a segment note, no balance sheet side headings.
+    note = """(Rs in lakhs)
+Segment assets and liabilities
+Particulars March 31, 2026 March 31, 2025
+Total 19,924.42 19,671.05
+Total 19,924.42 19,671.05"""
+    assert rows(note) == []
+
+
+STATUTORY = """Particulars March 31, 2026 March 31, 2025
+Trade payables turnover ratio 4.10 3.90
+Return on equity ratio 34.95% 43.13%"""
+
+
+def test_a_statutory_ratio_row_confirms_an_equal_figure():
+    assert [r["roe"] for r in rows(KRATIKAL, STATUTORY)] == [34.95, 43.13]
+
+
+def test_statutory_rows_alone_never_give_a_figure():
+    assert rows(STATUTORY, STATUTORY) == []
+
+
+def test_a_differing_statutory_row_neither_confirms_nor_refuses():
+    other = STATUTORY.replace("34.95%", "30.00%")
+    assert "2026-03-31" not in [r["periodEnd"] for r in rows(KRATIKAL, other) if "roe" in r]
+    assert [r["roe"] for r in rows(KRATIKAL, KRATIKAL_AGAIN, other) if "roe" in r] == [34.95, 43.13, 66.29]
+
+
+# Dhaval Packaging p248: the statement page is headed by the issuer's own name.
+OWN_NAME = "Restated Statement of Assets and Liabilities\n" + """Dhaval Packaging Limited
+(formerly known as Dhaval Packaging Private Limited)
+INR in Lakhs
+Particulars As at 31.03.2026 As at 31.03.2025
+Total Equity and Liabilities 6,642.35 4,789.29"""
+
+
+def test_the_issuers_own_name_over_a_statement_is_not_a_peer_table():
+    assert [r["totalAssets"] for r in rows("DHAVAL PACKAGING LIMITED", OWN_NAME, OWN_NAME)] == [66.42, 47.89]
+
+
+def test_a_company_named_more_often_than_the_issuer_is_still_another_company():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Tata Consumer Products Limited")
+    cover = "VISHWAS REFOILS & CONSUMER LIMITED\n" + "Sold to Tata Consumer Products Limited.\n" * 5
+    assert rows(cover, other, other) == []
+
+
+def test_a_subsidiary_of_the_issuer_is_another_company():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Wiscon Dalmia Technologies Limited")
+    assert rows("WISCON INDUSTRIES LIMITED", other, other) == []
+
+
+def test_a_down_table_under_another_measure_is_not_return_on_net_worth():
+    table = """Return on Net Worth (RoNW)
+Return on Capital Employed (%)
+Fiscal 2026 18.20
+Fiscal 2025 17.10"""
+    pe = """Net asset value per Equity Share
+Price to earnings ratio (P/E)
+Fiscal 2026 18.20"""
+    assert rows(table, table) == []
+    assert rows(pe, pe) == []
+
+
+def test_a_pre_bonus_down_table_is_not_net_asset_value():
+    table = """Net Asset Value per Equity Share (pre-bonus)
+Fiscal 2026 118.20
+Fiscal 2025 97.10"""
+    assert rows(table, table) == []
+
+
+def test_a_narrowed_total_is_not_the_total():
+    page = """(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+Total assets (Segment A) 6,642.35 4,789.29
+Total debt (net of cash) 1,200.00 900.00"""
+    assert rows(page, page) == []
+
+
+def test_the_first_day_of_a_month_is_not_a_period_end():
+    page = """(Rs in lakhs)
+Particulars As at April 1, As at April 1,
+2023 2022
+Total assets 6,642.35 4,789.29"""
+    assert rows(page, page) == []
+
+
+def test_a_first_day_printed_on_the_year_line_is_not_a_period_end():
+    page = """(Rs in lakhs)
+Particulars As at March As at March As at April
+31, 2025 31, 2024 1, 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    assert rows(page, page) == []
+
+
+def test_a_one_word_cover_name_is_not_trusted():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Reliance Industries Limited")
+    assert rows("ANNU\nINDUSTRIES LIMITED", other, other) == []
+
+
+def test_more_headings_of_another_measure_stop_a_down_table():
+    for heading in ("Return on Average Equity (%)", "Price-to-Earnings", "P.E. Ratio", "E.P.S.", "Current Ratio",
+                    "Capital Employed (%)", "NAV per share (prior to bonus issue)"):
+        table = "Net Asset Value per Equity Share\n%s\nFiscal 2026 18.20" % heading
+        assert rows(table, table) == [], heading
+
+
+def test_more_narrowing_brackets_are_refused():
+    for label in ("Total debt (net of cash, Rs in lakhs)", "Total debt (Rs in lakhs) (net of cash)",
+                  "Total assets* (Segment A)", "Total assets [Segment A]", "Total borrowings (NC)"):
+        page = "(Rs in lakhs)\nParticulars March 31, 2026 March 31, 2025\n%s 6,642.35 4,789.29" % label
+        assert rows(page, page) == [], label
 def test_a_return_printed_as_a_multiple_or_without_a_percent_sign_is_not_read():
     head = "Particulars March 31, 2026 March 31, 2025\n"
     assert rows(head + "Return on Equity (in times) 0.35 0.27", head + "Return on Equity (in times) 0.35 0.27") == []
@@ -119,3 +288,67 @@ from its audited standalone financial statements are as follows:
 Sr. No Particulars March 31, 2026 March 31, 2025 March 31, 2024
 5. Total borrowings (including lease liabilities) 33.83 37.77 51.58"""
     assert rows(page, page) == []
+
+
+# Augmont Enterprises prospectus p370: a subsidiary's balance sheet in the issuer's notes, under the issuer's name.
+def test_a_subsidiary_balance_sheet_in_the_issuers_notes_is_not_the_issuers():
+    page = """Augmont Enterprises Limited
+Amount (INR) in millions unless otherwise stated
+Balance sheet of Augmont Goldtech Private Limited as at 31 March 2025 & 31 March 2024 considered for Restated Consolidated Statements
+Particulars
+As at 31st March 2025 As at 31st March 2024
+Total Assets 978.39 787.91
+Total equity and liabilities 978.39 787.91"""
+    assert rows("AUGMONT ENTERPRISES LIMITED", page) == []
+
+
+def test_an_april_opening_column_is_never_a_period_end():
+    one_line = """Restated Statement of Assets and Liabilities
+(Rs in lakhs)
+Particulars 31 March 2025 31 March 2024 01 April 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    wrapped = """Restated Statement of Assets and Liabilities
+(Rs in lakhs)
+Particulars As at March As at March As at April
+31, 31, 1,
+2025 2024 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    for page in (one_line, wrapped):
+        assert all(r["periodEnd"] != "2023-04-30" for r in rows(page, page)), page
+
+
+def test_a_company_named_between_a_down_heading_and_its_rows_is_not_the_issuer():
+    table = """Net Asset Value per Equity Share
+Tata Consumer Products Limited
+Fiscal 2026 18.20
+Fiscal 2025 17.10"""
+    assert rows("VISHWAS REFOILS & CONSUMER LIMITED", table, table) == []
+
+
+# Integris Medtech RHP p177: the KPI table of an unaudited pro forma is not the restated figure.
+def test_a_pro_forma_table_is_not_read():
+    page = """Key Performance Indicators based on Unaudited Pro Forma Consolidated Financial Information
+Key performance Units March 31, 2026 March 31, 2025
+Return on Equity (%) NA 4.45%"""
+    page = page.replace("March 31, 2026 March 31, 2025\n", "March 31, 2026 March 31, 2025\nGross Margin (%) 43.65% 43.34%\n")
+    assert rows(page, page) == []
+
+
+# The rows-are-periods table of a pro forma set is refused like the rows-across one (E-roe-tile-blank).
+def test_a_pro_forma_down_table_is_not_read():
+    page = """Unaudited Pro Forma Consolidated Financial Information
+Return on Net Worth (RoNW) (%)
+Fiscal 2026 18.20
+Fiscal 2025 4.45"""
+    assert rows(page, page) == []
+    assert rows(page.replace("Unaudited Pro Forma", "Restated"), page.replace("Unaudited Pro Forma", "Restated"))
+
+
+# A pro forma table that runs onto the next page is still pro forma; a restated heading ends it.
+def test_a_pro_forma_heading_at_the_end_of_the_page_before_still_applies():
+    heading = "Unaudited Pro Forma Consolidated Financial Information"
+    table = """Particulars March 31, 2026 March 31, 2025
+Return on Equity (%) 6.10% 4.45%"""
+    assert kpi_table.period_rows([(1, heading), (2, table), (3, heading), (4, table)])[0] == []
+    restated = "Restated Consolidated Financial Information\n" + table
+    assert kpi_table.period_rows([(1, heading), (2, restated), (3, heading), (4, restated)])[0]

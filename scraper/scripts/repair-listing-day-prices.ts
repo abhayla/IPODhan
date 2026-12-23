@@ -59,6 +59,7 @@ async function main(): Promise<number> {
       if (write) await write(row, price);
       planned.push({ row, price });
       const was = row.storedListingPrice === null ? 'blank' : String(row.storedListingPrice);
+      if (row.movedFrom) console.log(`${row.slug} listing date ${row.movedFrom} -> ${row.listingDate} (first trading day, ${price.exchange})`);
       console.log(`${row.slug} ${was} -> ${price.open} (close ${price.close}, gain ${price.gainPercent === null ? 'blank (no issue price)' : `${price.gainPercent}%`}, ${price.exchange}${row.isin ? '' : `, ISIN ${price.isin}`})`);
     },
   });

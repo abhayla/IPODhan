@@ -14,6 +14,8 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import { financialStatements } from '../db/schema';
+import type { ReturnProof } from '../utils/stated-returns';
+import { loadReturnProofs } from './return-proofs';
 import type * as schema from '../db/schema';
 import { CacheTTL } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -41,6 +43,7 @@ export interface FinancialStatementRow {
   /** True consolidated, false standalone, null or absent when the document does not say. */
   isConsolidated?: boolean | null;
   totalLiabilities?: string | null;
+  /** Set for a part-year period (e.g. 2026-08-31). */
   periodEnd?: string | null;
   totalAssets?: string | null;
   totalBorrowing?: string | null;
@@ -133,6 +136,19 @@ export class FinancialStatementsRepository extends BaseRepository {
       return (result ?? null) as unknown as FinancialStatementRow | null;
     } catch (error) {
       throw new DatabaseError('Failed to upsert financial statement', undefined, error);
+    }
+  }
+
+  /**
+   * The ROE / RoNW figures an active offer document printed when read by a reader that refuses pro
+   * forma tables. Uncached: it is a single indexed read behind the page's own revalidation.
+   */
+  async listReturnProofs(ipoId: string): Promise<ReturnProof[]> {
+    try {
+      const proofs = await loadReturnProofs(this.db, [ipoId]);
+      return proofs.map(({ rowKey, fieldName, value }) => ({ rowKey, fieldName, value }));
+    } catch (error) {
+      throw new DatabaseError(`Failed to list return proofs for IPO: ${ipoId}`, undefined, error);
     }
   }
 

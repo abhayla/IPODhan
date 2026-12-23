@@ -10,16 +10,12 @@
 
 'use client';
 
-import { Building2, TrendingUp, DollarSign, BarChart, Banknote, Signal, AlertCircle } from 'lucide-react';
+import { Building2, TrendingUp, DollarSign, BarChart, Signal, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
-  calculatePreIPO_PE,
-  calculatePostIPO_PE,
   calculateEPSChange,
-  calculatePEChange,
-  calculatePriceToBook,
 } from '@/lib/utils/kpi-calculations';
 import {
   formatMarketCap,
@@ -28,15 +24,19 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
-import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, UNIT_DIVISOR, type StatedReturns } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
+  /** Computed at read time (OD-284); null when it cannot be proven. */
+  peRatio?: number | null;
   preIpoEps?: number | null;
   postIpoEps?: number | null;
   ronw?: number | null;
   roe?: number | null;
   netWorth?: number | null;
+  /** The full fiscal year behind each period figure (`hideUnprovenPeriodFigures`). */
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'peRatio', number>>;
 }
 
 export interface IPOData {
@@ -65,6 +65,8 @@ export interface KPIHighlightSectionProps {
   ipoData: IPOData | null;
   /** Per-year statement extras (DSCR, rent, reporting basis). */
   statements?: StatementKpiView[];
+  /** ROE / RoNW the offer document states; they stand over the stored ones and name their year. */
+  stated?: StatedReturns | null;
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
 }
@@ -83,6 +85,7 @@ export function KPIHighlightSection({
   ipoData,
   statements: allStatements = [],
   concentrationKpis = [],
+  stated = null,
 }: KPIHighlightSectionProps) {
   const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
@@ -96,7 +99,7 @@ export function KPIHighlightSection({
     concentrationKpis.length > 0;
 
   // Case 1: No data available
-  if ((!financialData || !ipoData) && !hasExtras) {
+  if ((!financialData || !ipoData) && !hasExtras && !stated) {
     return (
       <Card className="border-dashed">
         <CardContent className="pt-6">
@@ -119,38 +122,35 @@ export function KPIHighlightSection({
   // Extract values
   const {
     marketCap,
+    peRatio,
     preIpoEps,
     postIpoEps,
-    ronw,
-    roe,
+    ronw: storedRonw,
+    roe: storedRoe,
     netWorth,
+    periodYears = {},
   } = financialData ?? ({} as FinancialData);
-
-  const { priceRangeMax, issueSize } = ipoData ?? ({} as IPOData);
+  const roe = stated?.roe ?? storedRoe;
+  const ronw = stated?.ronw ?? storedRonw;
+  const named = (label: string, year: number | undefined, basis?: string) =>
+    year ? `${label}, FY${year}${basis ? `, ${basis}` : ''}` : label;
+  // A figure the offer document states names its own year and basis.
+  const returnTitle = (label: string, value: number | null | undefined, year: number | undefined) =>
+    stated && value !== null && value !== undefined
+      ? named(label, stated.fiscalYear, stated.basis)
+      : named(label, year);
 
   // Calculate derived metrics
-  const preIPO_PE = calculatePreIPO_PE(priceRangeMax ?? null, preIpoEps ?? null);
-  const postIPO_PE = calculatePostIPO_PE(priceRangeMax ?? null, postIpoEps ?? null);
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
-  const peChange = calculatePEChange(preIPO_PE, postIPO_PE);
-
-  // Calculate P/BV (Price-to-Book Value)
-  // Note: This is a simplified calculation. Ideally, we'd need total shares
-  // For now, we'll use issueSize and priceRangeMax as a proxy
-  const totalShares = issueSize && priceRangeMax
-    ? issueSize / priceRangeMax // issueSize is in rupees (GitHub #9); shares = size / price
-    : null;
-  const priceToBook = calculatePriceToBook(priceRangeMax ?? null, netWorth ?? null, totalShares);
 
   // A tile is shown only when it has a value; a zero is a value.
   const num = (v: number | null | undefined) => (v === null || v === undefined ? null : Number(v));
   const showMarketCap = num(marketCap) !== null;
   const showRoe = num(roe) !== null;
   const showRonw = num(ronw) !== null;
-  const showPriceToBook = priceToBook !== null;
   const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
-  const showPe = preIPO_PE !== null || postIPO_PE !== null;
-  const hasAnyData = showMarketCap || showRoe || showRonw || showPriceToBook || showEps || showPe;
+  const showPe = num(peRatio) !== null;
+  const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -198,7 +198,7 @@ export function KPIHighlightSection({
           {showRoe && (
             <KPICard
               icon={TrendingUp}
-              title="Return on Equity (ROE)"
+              title={returnTitle('Return on Equity (ROE)', stated?.roe, periodYears.roe)}
               value={formatPercentage(num(roe))}
               tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
@@ -208,19 +208,9 @@ export function KPIHighlightSection({
           {showRonw && (
             <KPICard
               icon={DollarSign}
-              title="Return on Net Worth (RoNW)"
+              title={returnTitle('Return on Net Worth (RoNW)', stated?.ronw, periodYears.ronw)}
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
-            />
-          )}
-
-          {/* 4. Price-to-Book Value (P/BV) */}
-          {showPriceToBook && (
-            <KPICard
-              icon={Banknote}
-              title="Price-to-Book Value"
-              value={formatRatio(priceToBook)}
-              tooltip="Price-to-Book Value ratio - market price relative to book value. A ratio > 1 means the market values the company higher than its book value."
             />
           )}
 
@@ -229,26 +219,22 @@ export function KPIHighlightSection({
             <KPIComparisonCard
               icon={Signal}
               title="EPS Comparison"
-              preLabel="Pre-IPO EPS"
+              preLabel={named('Pre-IPO EPS', periodYears.preIpoEps)}
               preValue={formatEPS(num(preIpoEps))}
-              postLabel="Post-IPO EPS"
+              postLabel={named('Post-IPO EPS', periodYears.postIpoEps)}
               postValue={formatEPS(num(postIpoEps))}
               changePercent={epsChange}
               tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings."
             />
           )}
 
-          {/* 6. P/E Ratio Comparison (Pre vs Post) */}
+          {/* 6. P/E at the upper price */}
           {showPe && (
-            <KPIComparisonCard
+            <KPICard
               icon={BarChart}
-              title="P/E Ratio Comparison"
-              preLabel="Pre-IPO P/E"
-              preValue={formatPE(preIPO_PE)}
-              postLabel="Post-IPO P/E"
-              postValue={formatPE(postIPO_PE)}
-              changePercent={peChange}
-              tooltip="Price-to-Earnings ratio comparison before and after IPO. The new shares change earnings per share, so the two figures differ."
+              title={named('Price-to-Earnings (P/E)', periodYears.peRatio)}
+              value={formatPE(num(peRatio))}
+              tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
             />
           )}
         </div>

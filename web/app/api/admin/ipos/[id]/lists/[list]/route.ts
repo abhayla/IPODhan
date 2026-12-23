@@ -59,7 +59,7 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, admin, con
   try {
     const t = await target(context);
     if (t instanceof NextResponse) return t;
-    const body = (await request.json().catch(() => null)) as { op?: unknown; expectedVersion?: unknown } | null;
+    const body = (await request.json().catch(() => null)) as { op?: unknown; expectedVersion?: unknown; overrideReason?: unknown } | null;
     const op = parseOp(body?.op);
     if (!op) return NextResponse.json({ success: false, error: 'INVALID', reason: 'op must be add {row}, edit {rowKey,row} or remove {rowKeys,reason}' }, { status: 400 });
     const db = await getDb();
@@ -68,6 +68,7 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, admin, con
       list: t.list,
       op,
       expectedVersion: typeof body?.expectedVersion === 'string' ? body.expectedVersion : '',
+      overrideReason: typeof body?.overrideReason === 'string' ? body.overrideReason : undefined,
       actor: { name: admin.adminName, adminId: admin.adminId },
       entryPoint: 'api/admin/ipos/[id]/lists/[list]',
       ipAddress: getClientIP(request),

@@ -1,0 +1,63 @@
+{
+ "docId": "kratikal-tech-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 72.58,
+   "page": 86,
+   "quote": "(A) Promoter 5 59,22,747 0 0 59,22,747 72.58"
+  },
+  "promoter_shares_pre": {
+   "value": 5922747,
+   "page": 86,
+   "quote": "(A) Promoter 5 59,22,747 0 0 59,22,747 72.58"
+  },
+  "public_pct_pre": {
+   "value": 27.42,
+   "page": 86,
+   "quote": "(B) Public 73 22,37,798 0 22,37,798 27.42"
+  },
+  "public_shares_pre": {
+   "value": 2237798,
+   "page": 86,
+   "quote": "(B) Public 73 22,37,798 0 22,37,798 27.42"
+  },
+  "promoter_pct_post": {
+   "value": 53.35,
+   "page": 87,
+   "quote": "Total – A 58,97,947 72.27 58,97,947 53.13"
+  },
+  "promoter_shares_post": {
+   "value": 5922747,
+   "page": 87,
+   "quote": "Total – B 24,800 0.31 24,800 0.22"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.86): (A) Promoter (5 holders, promoters and promoter group) 59,22,747 / 72.58%; (B) Public (73) 22,37,798 / 27.42%; total 81,60,545. Pre/post table (p.87): Total - A (promoters) 58,97,947 / 72.27% pre and 53.13% post; Total - B (promoter group) 24,800 / 0.31% pre and 0.22% post; these add to 59,22,747 pre (72.58%) and match p.86. Post-issue is one column. Promoter plus group post is the sum of the two subtotals: 53.13 + 0.22 = 53.35%, and 59,22,747 shares. The narrative on p.47 prints 53.36% for promoters and promoter group together (rounding difference of 0.01); the table sum is used. Caution: promoter_shares_post quote is the Promoter Group subtotal line; the value is the sum of both subtotal share counts (58,97,947 + 24,800).",
+ "peers": {
+  "page": 129,
+  "rows": [
+   {
+    "name": "AAA Technologies Limited",
+    "face_value": 10,
+    "closing_price": 89.16,
+    "pe": 55.38,
+    "eps_basic": 1.61,
+    "eps_diluted": 1.61,
+    "ronw_pct": 6.66,
+    "nav": 24.14
+   },
+   {
+    "name": "Accedere Limited",
+    "face_value": 10,
+    "closing_price": 60.34,
+    "pe": 44.04,
+    "eps_basic": 1.37,
+    "eps_diluted": 1.37,
+    "ronw_pct": 12.51,
+    "nav": 10.98
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of accounting ratios with listed industry peers' (text p129). Issuer row (Kratikal Tech, shown as 'Our Company') excluded. Closing prices are as on March 30, 2026. Column order in the source: face value, standalone/consolidated, closing price, revenue, EPS basic, EPS diluted, NAV, P/E, RoNW. Discrepancy: the printed industry highest P/E (56.30, p128) does not match the table's AAA Technologies P/E (55.38); the printed average 50.17 reconciles to 56.30 and 44.04, so the statistics appear to use a different AAA P/E. Printed statistics kept; table values used for pe."
+}

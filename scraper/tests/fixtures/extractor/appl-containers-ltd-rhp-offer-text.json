@@ -1,0 +1,213 @@
+{
+ "doc_type": "RHP",
+ "unit": "lakhs",
+ "fields": {
+  "about_company": {
+   "value": "We are a manufacturing company with a primary focus on container manufacturing, operating through our manufacturing facility located at Bhavnagar, Gujarat. In addition to our core manufacturing operations, we have recently introduced container leasing services in Fiscal 2026, offering flexible leasing options designed to meet the diverse requirements of clients. Further, through our Wholly Owned Subsidiary, Aawadkrupa Plastomech Private Limited, (acquired on August 14, 2025), we are also engaged in the design and manufacturing of plastic extrusion plants and rope making machinery.",
+   "page": 251,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "business_summary_read",
+    "passed": true,
+    "detail": "read"
+   },
+   "state": "VALUE",
+   "quote": "We are a manufacturing company with a primary focus on container manufacturing, operating through our manufacturing facility located at Bhavnagar, Gujarat. In addition to our core manufacturing operations, we have recently introduced container leasing services in Fiscal 2026, offering flexible leasing options designed to meet the diverse requirements of clients. Further, through our Wholly Owned Subsidiary, Aawadkrupa Plastomech Private Limited, (acquired on August 14, 2025), we are also engaged in the design and manufacturing of plastic extrusion plants and rope making machinery."
+  },
+  "competitive_strengths": {
+   "value": [
+    {
+     "text": "Experienced promoters and professional management with domain knowledge. We are led by experienced Promoters in the fabrication and manufacturing industry.",
+     "quote": "Experienced promoters and professional management with domain knowledge. We are led by experienced Promoters in the fabrication and manufacturing industry.",
+     "page": 259
+    },
+    {
+     "text": "Positioned to capitalize on high global and domestic demand. The global shipping container market continues to experience steady growth, driven by factors including expansion of international trade, the rapid rise of e-commerce and increasing cargo movement.",
+     "quote": "Positioned to capitalize on high global and domestic demand. The global shipping container market continues to experience steady growth, driven by factors including expansion of international trade, the rapid rise of e-commerce and increasing cargo movement.",
+     "page": 259
+    },
+    {
+     "text": "Strategically located manufacturing facility and manufacturing efficiency. Our Company has strategically located manufacturing facility located at Bhavnagar, Gujarat.",
+     "quote": "Strategically located manufacturing facility and manufacturing efficiency. Our Company has strategically located manufacturing facility located at Bhavnagar, Gujarat.",
+     "page": 261
+    },
+    {
+     "text": "Focus on product advancement and technology integration. Our Company’s manufacturing processes incorporate automation, quality control systems, and precision-based assembly techniques that ensure consistency and reliability across product batches.",
+     "quote": "Focus on product advancement and technology integration. Our Company’s manufacturing processes incorporate automation, quality control systems, and precision-based assembly techniques that ensure consistency and reliability across product batches.",
+     "page": 261
+    }
+   ],
+   "page": 259,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "strengths_section_read",
+    "passed": true,
+    "detail": "4 strengths"
+   },
+   "state": "VALUE"
+  },
+  "selling_shareholders": {
+   "value": [
+    {
+     "name": "Hasmukhbhai Meghjibhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 522500,
+     "amountInr": null,
+     "quote": "Hasmukhbhai Meghjibhai Viradiya Promoter Selling Shareholder Up to 5,22,500 Equity Shares of face value of ₹10 each aggregating 39.31 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Vallabhbhai Meghjibhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 255500,
+     "amountInr": null,
+     "quote": "Vallabhbhai Meghjibhai Viradiya Promoter Selling Shareholder Up to 2,55,500 Equity Shares of face value of ₹10 each aggregating 43.70 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Manishaben Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 367500,
+     "amountInr": null,
+     "quote": "Manishaben Viradiya Promoter Selling Shareholder Up to 3,67,500 Equity Shares of face value of ₹10 each aggregating 13.87 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Vaibhav Vallabhbhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 250500,
+     "amountInr": null,
+     "quote": "Vaibhav Vallabhbhai Viradiya Promoter Selling Shareholder Up to 2,50,500 Equity Shares of face value of ₹10 each aggregating 19.57 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Saritaben Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 250500,
+     "amountInr": null,
+     "quote": "Saritaben Viradiya Promoter Selling Shareholder Up to 2,50,500 Equity Shares of face value of ₹10 each aggregating 19.57 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Ektaben Vaibhavbhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 250500,
+     "amountInr": null,
+     "quote": "Ektaben Vaibhavbhai Viradiya Promoter Selling Shareholder Up to 2,50,500 Equity Shares of face value of ₹10 each aggregating 19.57 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Tejasbhai Vallabhbhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 250500,
+     "amountInr": null,
+     "quote": "Tejasbhai Vallabhbhai Viradiya Promoter Selling Shareholder Up to 2,50,500 Equity Shares of face value of ₹10 each aggregating 19.57 up to ₹ [●] lakhs",
+     "page": 0
+    },
+    {
+     "name": "Tirthraj Hasmukhbhai Viradiya",
+     "holderType": "PROMOTER",
+     "sharesOffered": 367500,
+     "amountInr": null,
+     "quote": "Tirthraj Hasmukhbhai Viradiya Promoter Selling Shareholder Up to 3,67,500 Equity Shares of face value of ₹10 each aggregating 11.93 up to ₹ [●] lakhs",
+     "page": 0
+    }
+   ],
+   "page": 0,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "offer_for_sale_table_read",
+    "passed": true,
+    "detail": "8 sellers"
+   },
+   "state": "VALUE"
+  },
+  "objects_of_offer": {
+   "value": [
+    {
+     "serial": 1,
+     "label": "Funding of incremental working capital requirements of the Company",
+     "printed_amount": 5500.0,
+     "printed_unit": "lakhs",
+     "amount_cr": 55.0,
+     "check": "priced",
+     "quote": "Funding of incremental working capital requirements of the Company 5,500.00"
+    },
+    {
+     "serial": 2,
+     "label": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding",
+     "printed_amount": null,
+     "printed_unit": "lakhs",
+     "amount_cr": null,
+     "check": "no_amount_printed",
+     "quote": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding"
+    },
+    {
+     "serial": 3,
+     "label": "1,600.00 borrowings availed by our Company",
+     "printed_amount": null,
+     "printed_unit": "lakhs",
+     "amount_cr": null,
+     "check": "no_amount_printed",
+     "quote": "1,600.00 borrowings availed by our Company"
+    },
+    {
+     "serial": 4,
+     "label": "General corporate purposes",
+     "printed_amount": null,
+     "printed_unit": "lakhs",
+     "amount_cr": null,
+     "check": "not_priced_yet",
+     "quote": "General corporate purposes (1) [●]"
+    }
+   ],
+   "page": 127,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "objects_f4_vs_net_proceeds",
+    "passed": true,
+    "detail": "priced objects 55.00 Cr; gross and net proceeds are unpriced ([bullet]), 3 object(s) unpriced: F4 not verifiable before the price is set"
+   },
+   "state": "VALUE"
+  },
+  "objects_table": {
+   "value": [
+    {
+     "serial": 1,
+     "label": "Funding of incremental working capital requirements of the Company",
+     "printed_amount": 5500.0,
+     "printed_unit": "lakhs",
+     "amount_cr": 55.0,
+     "check": "priced",
+     "quote": "Funding of incremental working capital requirements of the Company 5,500.00"
+    },
+    {
+     "serial": 2,
+     "label": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding borrowings availed by our Company",
+     "printed_amount": 1600.0,
+     "printed_unit": "lakhs",
+     "amount_cr": 16.0,
+     "check": "priced",
+     "quote": "Pre-payment or re-payment, in full or in part, of all or a portion of certain outstanding borrowings availed by our Company 1,600.00"
+    },
+    {
+     "serial": 3,
+     "label": "General corporate purposes",
+     "printed_amount": null,
+     "printed_unit": "lakhs",
+     "amount_cr": null,
+     "check": "not_priced_yet",
+     "quote": "General corporate purposes (1) [●]"
+    }
+   ],
+   "page": 127,
+   "source_doc": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a.pdf",
+   "check": {
+    "name": "objects_ruled_table_read",
+    "passed": true,
+    "detail": "3 objects"
+   },
+   "state": "VALUE"
+  }
+ }
+}

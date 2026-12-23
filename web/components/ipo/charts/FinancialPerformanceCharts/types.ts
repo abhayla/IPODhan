@@ -10,6 +10,8 @@
  * Matches `financialData` table schema (lines 356-413)
  */
 export interface FinancialDataFromDB {
+  /** The full fiscal year behind each period figure shown (`hideUnprovenPeriodFigures`). */
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'eps' | 'peRatio', number>>;
   id: string;
   ipoId: string;
 
@@ -77,6 +79,10 @@ export interface FinancialStatementView {
   opCashFlow: string | null;
   dscr: string | null;
   rentExpense: string | null;
+  /** The March (full year) or stub date the row's figures are for. */
+  periodEnd?: string | null;
+  /** Return on net worth as the offer document states it. */
+  ronw?: string | null;
 }
 
 /**

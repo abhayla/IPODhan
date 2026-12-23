@@ -14,10 +14,18 @@ vi.mock('@/lib/logger', () => {
   return { logger, default: logger, createLogger: vi.fn(() => logger) };
 });
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
+// The figure record is read and holds no final document: these cases are about the sanity check, not the gate.
+vi.mock('@ipodhan/shared/repositories/final-figure-evidence', () => {
+  const none = () => ({ documentTypes: [], receipts: [], adminHeld: new Set() });
+  return {
+    loadFigureEvidence: async () => none(),
+    loadFigureEvidenceFor: async (_db: unknown, ids: string[]) => new Map(ids.map((id) => [id, none()])),
+  };
+});
 
 const ipo = {
   id: '00000000-0000-4000-8000-000000002037', slug: 'atomberg-technologies-ltd', companyName: 'Atomberg',
-  status: 'LISTED', segment: 'MAINBOARD', listingExchanges: ['NSE'], offeringType: 'IPO', priceRangeMax: 127,
+  status: 'LISTED', listingDate: '2025-01-06', segment: 'MAINBOARD', listingExchanges: ['NSE'], offeringType: 'IPO', priceRangeMax: 127,
 };
 const stored = { id: 'f1', ipoId: ipo.id, eps: '-6756.84', netWorth: '21.60', profitFy2024: '90.06', totalIncomeFy2024: '227.86' };
 

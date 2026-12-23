@@ -1,0 +1,51 @@
+{
+ "docId": "atharva-poly-plast-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 81,
+   "quote": "(A) Promote 7 1,23,49 - - 1,23,49 100 1,23,49 - 1,23,49 100"
+  },
+  "promoter_shares_pre": {
+   "value": 12349998,
+   "page": 81,
+   "quote": "(A) Promote 7 1,23,49 - - 1,23,49 100 1,23,49 - 1,23,49 100"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 81,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 81,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 84)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] (page 84)"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.81): (A) Promoter & Promoter Group, 7 shareholders, 1,23,49,998 shares, 100%; (B) Public and (C) Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. The pre/post table on p.84 lists promoters Anujit Shivaji Darade (95,63,302 / 77.44%), Shivaji Kisan Darade (23,40,823 / 18.95%), Ashish Shivaji Darade (2,22,935 / 1.80%) with post-issue columns [●]; no promoter-group subtotal is printed there. Internal discrepancy: p.87 says promoters hold 1,23,49,995 shares, p.81 table prints 1,23,49,998. The p.84 quote in pre/post table is the same row style. Percent-of-post-issue sentence on p.87 is [●]%.",
+ "peers": {
+  "page": 106,
+  "rows": [
+   {
+    "name": "Master Components Limited",
+    "face_value": 10,
+    "closing_price": 350.0,
+    "pe": 39.16,
+    "eps_basic": 16.23,
+    "eps_diluted": 16.23,
+    "ronw_pct": 22.01,
+    "nav": 73.73
+   }
+  ]
+ },
+ "peerNotes": "Table 'Comparison of accounting ratios with listed industry peers' (text p106). Issuer row (Atharva Poly-Plast, closing price N/A and P/E [●]) excluded. The table has one peer, Master Components Limited, listed as 'Master Components' with a closing price of 350.00 on September 25, 2025. Discrepancy: 350.00 / 16.23 = 21.56, not the printed P/E 39.16; the printed P/E (also the printed highest and lowest on p105) is kept. The PAT margin column (15.31) is not in the schema and is omitted. No printed average. Table's EPS and NAV cells wrap across lines in the text layout; values taken as 16.23 and 73.73."
+}

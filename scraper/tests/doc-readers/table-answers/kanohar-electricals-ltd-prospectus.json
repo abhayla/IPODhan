@@ -1,0 +1,103 @@
+{
+ "docId": "kanohar-electricals-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 95.47,
+   "page": 126,
+   "quote": "(A) Promoter 2 71,067,43 0 0 71,067,4 95.47"
+  },
+  "promoter_shares_pre": {
+   "value": 71067435,
+   "page": 126,
+   "quote": "(A) Promoter 2 71,067,43 0 0 71,067,4 95.47"
+  },
+  "public_pct_pre": {
+   "value": 4.53,
+   "page": 126,
+   "quote": "(B) Public 59 3,372,565 0 0 3,372,56 4.53"
+  },
+  "public_shares_pre": {
+   "value": 3372565,
+   "page": 126,
+   "quote": "(B) Public 59 3,372,565 0 0 3,372,56 4.53"
+  },
+  "promoter_pct_post": {
+   "value": 74.64,
+   "page": 128,
+   "quote": "Grand Total = (A) + (B) 71,067,435 95.47 59,109,520 74.64"
+  },
+  "promoter_shares_post": {
+   "value": 59109520,
+   "page": 128,
+   "quote": "Grand Total = (A) + (B) 71,067,435 95.47 59,109,520 74.64"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.126): (A) Promoter (2 shareholders) 71,067,435 / 95.47%; (B) Public (59) 3,372,565 / 4.53%; total 74,440,000. Pre/post table (p.128): Promoters (Total (A), K Sons Family Trust) 69,039,435 / 92.75% pre and 57,081,520 / 72.08% post; Promoter Group (Total (B), Kanohar International Private Limited) 2,028,000 / 2.72% pre and 2,028,000 / 2.56% post. Their sum matches the capital table: 71,067,435 / 95.47% pre. Post-offer is one column (no price band), footnoted 'Subject to completion of the Offer and finalization of Allotment': promoter plus group post = Grand Total (A)+(B) 59,109,520 / 74.64%, as printed. Promoter-only post is 72.08%, not used. The pre-issue (A) subtotal in the capital table is read from the garbled-looking text layer and cross-checked against the printed Grand Total on p.128.",
+ "peers": {
+  "page": 158,
+  "rows": [
+   {
+    "name": "Hitachi Energy India Limited",
+    "face_value": 2,
+    "closing_price": 35360.0,
+    "pe": 159.55,
+    "eps_basic": 221.63,
+    "eps_diluted": 221.63,
+    "ronw_pct": 19.08,
+    "nav": 1161.56
+   },
+   {
+    "name": "Bharat Heavy Electricals Limited",
+    "face_value": 2,
+    "closing_price": 420.0,
+    "pe": 91.3,
+    "eps_basic": 4.6,
+    "eps_diluted": 4.6,
+    "ronw_pct": 6.13,
+    "nav": 74.99
+   },
+   {
+    "name": "Schneider Electric Infrastructure Limited",
+    "face_value": 2,
+    "closing_price": 1379.0,
+    "pe": 155.12,
+    "eps_basic": 8.89,
+    "eps_diluted": 8.89,
+    "ronw_pct": 28.98,
+    "nav": 30.67
+   },
+   {
+    "name": "CG Power and Industrial Solutions Limited",
+    "face_value": 2,
+    "closing_price": 886.0,
+    "pe": 114.77,
+    "eps_basic": 7.72,
+    "eps_diluted": 7.71,
+    "ronw_pct": 15.82,
+    "nav": 48.11
+   },
+   {
+    "name": "Transformers & Rectifiers (India) Limited",
+    "face_value": 1,
+    "closing_price": 292.0,
+    "pe": 32.19,
+    "eps_basic": 9.07,
+    "eps_diluted": 9.07,
+    "ronw_pct": 17.64,
+    "nav": 51.39
+   },
+   {
+    "name": "GE Vernova T&D India Limited",
+    "face_value": 2,
+    "closing_price": 4304.0,
+    "pe": 89.37,
+    "eps_basic": 48.16,
+    "eps_diluted": 48.16,
+    "ronw_pct": 45.85,
+    "nav": 42.87
+   }
+  ]
+ },
+ "peerNotes": "Table '8. Comparison of key accounting ratios with listed industry peers' (text p158). Issuer row (Kanohar Electricals) excluded. Peer P/E is on basic EPS per the table notes. Highest, lowest and average are from the Industry peer group P/E section on p156 (average 107.05 recomputes exactly from the six peers). The table's P/B, EV/Operating EBITDA columns are not part of this schema and were omitted."
+}

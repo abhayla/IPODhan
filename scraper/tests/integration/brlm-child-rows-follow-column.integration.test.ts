@@ -119,4 +119,48 @@ describe.skipIf(!DATABASE_URL)('LMC-1959-W2 BRLM child rows follow ipos.lead_man
     await repo.update(IPO, { leadManagers: ['Kotak Mahindra Capital Company Limited'] });
     expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
   });
+
+  const drift = async () => {
+    await db.delete(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+    await seedBrlm([
+      { name: 'Axis Capital Limited', key: 'axis capital', reg: 'INM000012029' },
+      { name: 'Old Firm Limited', key: 'old firm' },
+    ]);
+  };
+
+  it('a write that keeps the column rebuilds child rows that differ from it (E-lead-manager-child-drift)', async () => {
+    await drift();
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.updateReportingHolds(IPO, { leadManagers: ['Axis Capital Limited', 'ICICI Securities Limited'] } as never, { omitKept: () => ({}) });
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+    expect((await brlmRows()).find((r) => r.name === 'Axis Capital Limited')?.reg).toBe('INM000012029');
+  });
+
+  it('a write of another column also rebuilds drifted child rows', async () => {
+    await drift();
+    await new IPORepository(db as never, noRedis).update(IPO, { sector: 'Banking' });
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+  });
+
+  it('a spelling or letter-case correction reaches the kept child row, which keeps its SEBI number', async () => {
+    const repo = new IPORepository(db as never, noRedis);
+    await repo.update(IPO, { leadManagers: ['AXIS Capital Limited', 'ICICI Securities Limited'] });
+    expect(await names()).toEqual(['AXIS Capital Limited', 'ICICI Securities Limited']);
+    expect((await brlmRows()).find((r) => r.name === 'AXIS Capital Limited')?.reg).toBe('INM000012029');
+  });
+
+  it('a column with no list never deletes child rows on an unrelated write', async () => {
+    await db.execute(sql`UPDATE ipos SET lead_managers = NULL WHERE id = ${IPO}::uuid`);
+    await new IPORepository(db as never, noRedis).update(IPO, { sector: 'Banking' });
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+  });
+
+  it('syncLeadManagerRows rebuilds drifted rows without writing the ipos row (the no-change cycle)', async () => {
+    await drift();
+    const before = await db.execute(sql`SELECT updated_at FROM ipos WHERE id = ${IPO}::uuid`);
+    await new IPORepository(db as never, noRedis).syncLeadManagerRows(IPO);
+    expect(await names()).toEqual(['Axis Capital Limited', 'ICICI Securities Limited']);
+    const after = await db.execute(sql`SELECT updated_at FROM ipos WHERE id = ${IPO}::uuid`);
+    expect(after.rows).toEqual(before.rows);
+  });
 });

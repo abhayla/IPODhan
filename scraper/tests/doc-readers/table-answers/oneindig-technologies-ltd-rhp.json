@@ -1,0 +1,42 @@
+{
+ "docId": "oneindig-technologies-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 51.33,
+   "page": 69,
+   "quote": "(A) Promoters 3 41,29,36 - - 41,29,360 51.33"
+  },
+  "promoter_shares_pre": {
+   "value": 4129360,
+   "page": 69,
+   "quote": "(A) Promoters 3 41,29,36 - - 41,29,360 51.33"
+  },
+  "public_pct_pre": {
+   "value": 48.67,
+   "page": 69,
+   "quote": "(B) Public 58 39,14,80 - - 39,14,800 48.67"
+  },
+  "public_shares_pre": {
+   "value": 3914800,
+   "page": 69,
+   "quote": "(B) Public 58 39,14,80 - - 39,14,800 48.67"
+  },
+  "promoter_pct_post": {
+   "value": 37.8,
+   "page": 74,
+   "quote": "Promoter and Promoter Group 41,29,360 51.33 41,29,360 37.80"
+  },
+  "promoter_shares_post": {
+   "value": 4129360,
+   "page": 74,
+   "quote": "Promoter and Promoter Group 41,29,360 51.33 41,29,360 37.80"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.69): (A) Promoters (3 holders) 41,29,360 / 51.33%; (B) Public (58) 39,14,800 / 48.67%; total 80,44,160. Pre/post table (p.74, section 14): Sub Total (A) promoters Manoj Agrawal and Seema Agrawal 33,59,360 / 41.76% pre, 30.75% post; Sub Total (B) Promoter Group (MAT Commercials Linkages Private Limited) 7,70,000 / 9.57% pre, 7.05% post; Promoter and Promoter Group (A+B) 41,29,360 / 51.33% pre and 37.80% post. Post-IPO is one column, total 1,09,24,160 shares. The A+B row is used. Note: the capital table labels (A) as Promoters only; the pre/post table shows the promoter group is included in the 51.33% total.",
+ "peers": {
+  "page": 90,
+  "rows": []
+ },
+ "peerNotes": "No 'Comparison of accounting ratios with listed industry peers' table found. The industry P/E statistics are on p90 (Industry PE ratio: highest 19.19, lowest 8.60, industry composite 15.31), citing a peer set 'provided below under Comparison with listed industry peers'. That later section (p93-95) is a KPI comparison (revenue, EBITDA, ROCE, PAT, RoNW, EPS) for Zodiac Energy Limited, Solarium Green Energy Limited and Ganesh Green Bharat Limited; it carries no P/E, NAV, face value or closing price, so no peer rows were taken from it. Peer rows are therefore null. Peer names are in the KPI table only."
+}

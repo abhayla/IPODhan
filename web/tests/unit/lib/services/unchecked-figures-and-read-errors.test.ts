@@ -3,6 +3,15 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/db/index', async (original) => ({ ...(await original<object>()), db: {} }));
 vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
+vi.mock('@ipodhan/shared/repositories/return-proofs', () => ({ loadReturnProofs: () => Promise.resolve([]) }));
+// The figure record is read and holds no final document: these cases are about the sanity check, not the gate.
+vi.mock('@ipodhan/shared/repositories/final-figure-evidence', () => {
+  const none = () => ({ documentTypes: [], receipts: [], adminHeld: new Set() });
+  return {
+    loadFigureEvidence: async () => none(),
+    loadFigureEvidenceFor: async (_db: unknown, ids: string[]) => new Map(ids.map((id) => [id, none()])),
+  };
+});
 vi.mock('@ipodhan/shared/repositories/financial-statements-repository', () => ({
   FinancialStatementsRepository: class {
     listByIpo = () => Promise.reject(new Error('query failed', { cause: new Error('relation missing') }));
@@ -26,10 +35,10 @@ describe('statementsOf', () => {
 
 describe('realtime score', () => {
   /** The service reads, in order: ipos, financial_data, ipo_financials, subscriptions, listing. */
-  function scoreWith(financialRoe: string | null, enhancedRoe: string | null) {
+  function scoreWith(financialRoe: string | null, enhancedRoe: string | null, proven = true) {
     const results = [
-      [{ id: 'ipo-1', issueSize: null }],
-      [{ ipoId: 'ipo-1', roe: financialRoe }],
+      [{ id: 'ipo-1', issueSize: null, status: 'LISTED', listingDate: '2025-01-06' }],
+      [{ ipoId: 'ipo-1', roe: financialRoe, kpiPeriods: proven && financialRoe ? { roe: { fy: 2025, v: Number(financialRoe) } } : null }],
       enhancedRoe === null ? [] : [{ ipoId: 'ipo-1', roePercentage: enhancedRoe }],
       [],
       [],
@@ -59,5 +68,11 @@ describe('realtime score', () => {
 
     expect(score.breakdown.roe).toBe(25);
     expect(score.financialStrength).toBe(1);
+  });
+
+  it('does not score a ROE with no proven fiscal year', async () => {
+    const score = await scoreWith('25', null, false);
+
+    expect(score.breakdown.roe).toBeUndefined();
   });
 });

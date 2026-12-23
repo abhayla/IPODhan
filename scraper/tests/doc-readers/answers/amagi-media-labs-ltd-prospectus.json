@@ -70,6 +70,93 @@
       "value": "17:00",
       "page": 3,
       "quote": "The UPI mandate end time and date was at 5:00 p.m. on the Bid/Offer Closing Date."
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 49546221,
+      "page": 98,
+      "quote": "Offer                                                                              49,546,221 Equity Shares* of face value of ₹5 each aggregating to"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 22603878,
+      "page": 98,
+      "quote": "Fresh Issue                                                                   22,603,878 Equity Shares* of face value of ₹5 each aggregating to"
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 26942343,
+      "page": 98,
+      "quote": "Offer for Sale(1)                                                            26,942,343 Equity Shares* of face value of ₹5 each aggregating to"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 98,
+      "quote": "THE OFFER"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 37159666,
+      "page": 98,
+      "quote": "A) QIB Portion(2)(3)                                                               37,159,666 Equity Shares* of face value of ₹5 each aggregating to"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 22295799,
+      "page": 98,
+      "quote": "Anchor Investor Portion(3)                                       22,295,799 Equity Shares* of face value of ₹5 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 14863867,
+      "page": 98,
+      "quote": "Net QIB Portion (assuming Anchor Investor Portion is fully 14,863,867 Equity Shares* of face value of ₹5 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 7431933,
+      "page": 98,
+      "quote": "B)    Non-Institutional Portion(4)(5)                                              7,431,933 Equity Shares* of face value of ₹5 each aggregating to ₹"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 4954622,
+      "page": 98,
+      "quote": "Two-thirds of the Non-Institutional Portion available for allocation 4,954,622 Equity Shares* of face value of ₹5 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 2477311,
+      "page": 98,
+      "quote": "One-third of the Non-Institutional Portion available for allocation to 2,477,311 Equity Shares* of face value of ₹5 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 4954622,
+      "page": 98,
+      "quote": "C)    Retail Portion(4)                                                            4,954,622 Equity Shares* of face value of ₹5 each aggregating to ₹"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 193735066,
+      "page": 98,
+      "quote": "Equity Shares outstanding prior to the Offer (as on the date of this 193,735,066 Equity Shares* of face value of ₹5 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 216338944,
+      "page": 98,
+      "quote": "Equity Shares outstanding after the Offer                            216,338,944 Equity Shares* of face value of ₹5 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 98,
+      "quote": "SECTION III: INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

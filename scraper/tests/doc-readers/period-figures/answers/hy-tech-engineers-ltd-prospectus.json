@@ -1,0 +1,199 @@
+{
+ "docId": "hy-tech-engineers-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 49.67,
+   "unit": null,
+   "page": 120,
+   "quote": "8 Debt To Equity Ratio (h) % 24.39 42.99 49.67"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 42.99,
+   "unit": null,
+   "page": 120,
+   "quote": "8 Debt To Equity Ratio (h) % 24.39 42.99 49.67"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 24.39,
+   "unit": null,
+   "page": 120,
+   "quote": "8 Debt To Equity Ratio (h) % 24.39 42.99 49.67"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 9.84,
+   "unit": null,
+   "page": 120,
+   "quote": "13 NAV / Book Value After Bonus and In ₹ 14.61 12.12 9.84"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 12.12,
+   "unit": null,
+   "page": 120,
+   "quote": "13 NAV / Book Value After Bonus and In ₹ 14.61 12.12 9.84"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 14.61,
+   "unit": null,
+   "page": 120,
+   "quote": "13 NAV / Book Value After Bonus and In ₹ 14.61 12.12 9.84"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 818.43,
+   "unit": "millions",
+   "page": 67,
+   "quote": "b) Other Equity 20 802.51 594.85 818.43"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 594.85,
+   "unit": "millions",
+   "page": 67,
+   "quote": "b) Other Equity 20 802.51 594.85 818.43"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 802.51,
+   "unit": "millions",
+   "page": 67,
+   "quote": "b) Other Equity 20 802.51 594.85 818.43"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 15.24,
+   "unit": null,
+   "page": 120,
+   "quote": "10 ROCE (j) % 24.40 20.46 15.24"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 20.46,
+   "unit": null,
+   "page": 120,
+   "quote": "10 ROCE (j) % 24.40 20.46 15.24"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 24.4,
+   "unit": null,
+   "page": 120,
+   "quote": "10 ROCE (j) % 24.40 20.46 15.24"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 15.11,
+   "unit": null,
+   "page": 120,
+   "quote": "7 Return on Equity (ROE) (g) % 20.24 21.39 15.11"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 21.39,
+   "unit": null,
+   "page": 120,
+   "quote": "7 Return on Equity (ROE) (g) % 20.24 21.39 15.11"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 20.24,
+   "unit": null,
+   "page": 120,
+   "quote": "7 Return on Equity (ROE) (g) % 20.24 21.39 15.11"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 15.11,
+   "unit": null,
+   "page": 118,
+   "quote": "Fiscal 2024 15.11% 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 21.39,
+   "unit": null,
+   "page": 118,
+   "quote": "Fiscal 2025 21.39% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 20.24,
+   "unit": null,
+   "page": 118,
+   "quote": "Fiscal 2026 20.24% 3"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 1462.38,
+   "unit": "millions",
+   "page": 67,
+   "quote": "TOTAL (A + B ) 1,757.09 1,706.47 1,462.38"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 1706.47,
+   "unit": "millions",
+   "page": 67,
+   "quote": "TOTAL (A + B ) 1,757.09 1,706.47 1,462.38"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 1757.09,
+   "unit": "millions",
+   "page": 67,
+   "quote": "TOTAL (A + B ) 1,757.09 1,706.47 1,462.38"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 408.38,
+   "unit": "millions",
+   "page": 279,
+   "quote": "Total debt* 297.63 435.25 408.38"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 435.25,
+   "unit": "millions",
+   "page": 279,
+   "quote": "Total debt* 297.63 435.25 408.38"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 297.63,
+   "unit": "millions",
+   "page": 279,
+   "quote": "Total debt* 297.63 435.25 408.38"
+  }
+ ],
+ "leftOut": []
+}

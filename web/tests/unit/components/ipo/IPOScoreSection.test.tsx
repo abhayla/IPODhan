@@ -15,13 +15,11 @@ function makeDisplayScore(overrides: Partial<IPOScoreDisplayModel> = {}): IPOSco
   return {
     totalScore: 6.2,
     maxScore: 10,
-    confidencePercent: 70,
     components: [
       { label: 'Financial Strength', score: 1.5, maxScore: 3 },
-      { label: 'Valuation', score: 1.0, maxScore: 2 },
+      { label: 'Valuation (P/E)', score: 0.7, maxScore: 1 },
       { label: 'Subscription Demand', score: 1.2, maxScore: 2 },
-      { label: 'Market Performance', score: 1.0, maxScore: 2 },
-      { label: 'Fundamentals', score: 0.3, maxScore: 1 },
+      { label: 'Issue Size', score: 0.3, maxScore: 0.5 },
     ],
     calculatedAt: new Date('2026-09-01T10:00:00Z'),
     algorithmVersion: 'realtime-v1.0',
@@ -42,18 +40,19 @@ describe('IPOScoreSection', () => {
     // second time as SVG labels — assert presence via getAllByText, not
     // uniqueness, since both are legitimate renderings of the same data.
     expect(screen.getAllByText('1.5/3').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1/2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('0.7/1').length).toBeGreaterThan(0);
     expect(screen.getAllByText('1.2/2').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('0.3/1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('0.3/0.5').length).toBeGreaterThan(0);
   });
 
-  it('displays confidence as a percentage', () => {
-    render(<IPOScoreSection score={makeDisplayScore({ confidencePercent: 70 })} />);
-    expect(screen.getByText('70%')).toBeInTheDocument();
+  it('explains how the points become a score out of 10, with no confidence figure', () => {
+    render(<IPOScoreSection score={makeDisplayScore()} />);
+    expect(screen.getByText(/6\.5 points.*out of 10/)).toBeInTheDocument();
+    expect(screen.queryByText(/confidence/i)).not.toBeInTheDocument();
   });
 
-  it('says "Not available yet" when there is no current score', () => {
+  it('says the score is awaited when there is no current score', () => {
     render(<IPOScoreSection score={null} />);
-    expect(screen.getByText('Not available yet')).toBeInTheDocument();
+    expect(screen.getByText('Score awaited')).toBeInTheDocument();
   });
 });

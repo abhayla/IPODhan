@@ -28,6 +28,7 @@ import type {
 } from '../config/field-priority-matrix';
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { judgeByOwnersOrder } from './rank-order-live.js';
+import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
   allowsWebsiteSelfCorrection,
@@ -1972,6 +1973,29 @@ export class DataConsolidationService {
     });
   }
 
+  /**
+   * E-lead-manager-child-drift: equivalence ignores case and order, but `leadManagers` is printed as filed.
+   * A differing spelling is stored when it comes from the stored value's own source (never from a lower-ranked
+   * document) or from a source ranked above it; anyone else's differing case is not a correction.
+   */
+  private correctsLeadManagerList(
+    params: { fieldName: string; tableName: string; incomingSource: ScraperSource; incomingValue: any; listingExchanges?: readonly string[] | null; existingDocRef?: FieldDocumentRef | null; incomingDocRef?: FieldDocumentRef | null },
+    existingValue: unknown,
+    existingSource: ScraperSource | undefined,
+    ipoType: IpoTypeKey
+  ): boolean {
+    const { fieldName, tableName, incomingSource, incomingValue } = params;
+    if (fieldName !== 'leadManagers' || !existingSource || !Array.isArray(existingValue) || !Array.isArray(incomingValue)) return false;
+    if (valuesEqualForWrite(incomingValue, existingValue, fieldName)) return false;
+    if (incomingSource !== existingSource) {
+      const venue = params.listingExchanges ?? null;
+      const holder = getSourcePriority(fieldName, existingSource, tableName, ipoType, venue);
+      const incoming = getSourcePriority(fieldName, incomingSource, tableName, ipoType, venue);
+      return holder !== -1 && incoming !== -1 && incoming < holder;
+    }
+    return !params.existingDocRef || incomingDocumentOutranksStored(params.existingDocRef, params.incomingDocRef, fieldName, tableName) !== false;
+  }
+
   private async consolidateField(params: {
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
@@ -2618,7 +2642,10 @@ export class DataConsolidationService {
     }
 
     // Case 2: Values are equivalent - no conflict, no update needed
-    if (areEquivalent(normalizedIncoming, normalizedExisting)) {
+    if (
+      areEquivalent(normalizedIncoming, normalizedExisting) &&
+      !this.correctsLeadManagerList(params, existingValue, existingSource, ipoType)
+    ) {
       // T-286: the sources have converged on this field since a prior cycle
       // logged a disagreement -- auto-resolve that open conflict (if any) so
       // it doesn't sit unresolved forever. Best-effort/non-fatal: this is an
@@ -2663,6 +2690,23 @@ export class DataConsolidationService {
         chosenSource: existingSource!, // Keep existing source
         hadConflict: false,
       };
+    }
+
+    // E-lead-manager-child-drift: the same names, re-cased or re-ordered by a reading that may correct them.
+    if (areEquivalent(normalizedIncoming, normalizedExisting)) {
+      await this.trackFieldSource({
+        sink: params.provenanceSink,
+        incoming: params.incoming,
+        ipoId,
+        tableName,
+        rowKey,
+        fieldName,
+        value: incomingValue,
+        source: incomingSource,
+        previousValue: existingValue,
+        previousSource: existingSource,
+      });
+      return { fieldName, finalValue: incomingValue, chosenSource: incomingSource, hadConflict: false };
     }
 
     // #1256 (spec row 8, OD-83): `ipos.status` never moves down the ladder from a scraped

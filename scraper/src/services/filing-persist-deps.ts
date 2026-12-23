@@ -14,7 +14,12 @@
  * field-protection filter.
  */
 
+import { shareFactSwitches } from './filing-share-facts.js';
+import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
+import { textFactSwitches } from './filing-text-facts.js';
+import { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
+import { ShareholdingRepository } from '@ipodhan/shared/repositories/shareholding-repository';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
@@ -301,6 +306,7 @@ export function buildFilingPersistDeps(
     brlmTrackRecord: new BrlmTrackRecordRepository(db, redis),
     // OD-157: drops the provenance cache keys of the source records a replace retires.
     peerCompanies: new PeerCompanyRepository(db, redis),
+    shareholding: new ShareholdingRepository(db, redis),
     // #545 (C): an attempted-but-empty promoters/peers section records its reason here (OD-62).
     fieldExtractionFailures,
     secondSiteFetch: fetchChittorgarhDetailHtml,
@@ -308,6 +314,10 @@ export function buildFilingPersistDeps(
     fieldSources,
     ipoDetailsWriter: makeIpoDetailsWriter(),
     riskFactors: new IpoRiskFactorsRepository(db, redis),
+    reservation: new ReservationRepository(db),
+    shareFactSwitches: shareFactSwitches(),
+    sellingShareholders: new SellingShareholderRepository(db),
+    textFactSwitches: textFactSwitches(),
     documentFilingDateWriter: makeDocumentFilingDateWriter(new DocumentRepository(db, redis)),
     childRowConsolidator,
     rankOrderDeps: liveRankOrderDeps,

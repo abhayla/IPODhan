@@ -96,6 +96,7 @@ import {
   type KeptNewer,
   type LoggedMovedRow,
 } from './merge-moved-rows';
+import { planReturnedDocumentValues, blankReturnedDocumentValues, type ReturnedDocumentValues } from './unmerge-document-values';
 import { foldCompanySpelling } from '../utils/company-identity-fold';
 
 import { registrarIdForNameChange } from '../utils/registrar-matcher';
@@ -408,6 +409,8 @@ export interface UnmergeResult {
   refetched: { table: string; id: string }[];
   /** Survivor rows that pointed at a document which went back, reopened or removed; empty on a dry run. */
   released: { table: string; count: number }[];
+  /** Values the survivor read from a document that goes back (row E-id-unmerge-doc-values). */
+  documentValues: ReturnedDocumentValues;
   applied: boolean;
 }
 
@@ -466,6 +469,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
   if (typeof patch.verifierUrl === 'string') evidence.verifierUrl = { sourceUrl: patch.verifierUrl, fetchedAt: new Date() };
   return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance, winnerSource: claim?.winnerSource };
 }
+
+/** A writer's filter for the values it only kept from the row it read, run just before the SET. */
+export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
 
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
@@ -1824,7 +1830,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean } & RepositoryDoorOption & { claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
@@ -1846,7 +1852,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
-    doorOption?: RepositoryDoorOption & { claim?: WriteClaim }
+    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1879,6 +1885,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (newFieldRefused.length > 0) data = withoutRefused(data, newFieldRefused);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
+    let childRowsChanged = false;
     let ipo: IPO;
     try {
       ipo = await this.db.transaction(async (txRaw) => {
@@ -1976,13 +1983,24 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             return runInTx(current as IPO);
           }
         }
+        // E-kept-fields-write-back: after every check above (an admin hold must still report its drop),
+        // the columns the writer only carried over from its own read are left out of the SET.
+        if (doorOption?.omitKept) {
+          const changed = doorOption.omitKept(patch);
+          for (const key of Object.keys(patch)) if (!(key in changed)) delete patch[key];
+        }
         const [written] = await tx
           .update(ipos)
           .set({ ...(patch as Partial<IPOInsert>), updatedAt: new Date() })
           .where(eq(ipos.id, id))
           .returning();
-        // LMC-1959-W2: the BRLM child rows follow the column this write left behind.
-        if ('leadManagers' in patch) await syncBrlmChildRows(tx, id, (written as IPO).leadManagers);
+        // LMC-1959-W2: the BRLM child rows follow the column this write left behind. E-lead-manager-child-drift:
+        // also when this write left the column alone; a column with no list is left to the writes that clear it.
+        const lm = (written as IPO).leadManagers;
+        if ('leadManagers' in patch || (Array.isArray(lm) && lm.length > 0)) {
+          const synced = await syncBrlmChildRows(tx, id, lm);
+          childRowsChanged = synced.inserted + synced.deleted + synced.renamed > 0;
+        }
         return runInTx(written as IPO);
       });
     } catch (error) {
@@ -1994,8 +2012,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
-    if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
+    if ('leadManagers' in (data as Record<string, unknown>) || childRowsChanged) await this.deleteCache(getIntermediariesKey(id));
     return { ipo, dropped, gateDropped: [...(gateDropped ?? []), ...newFieldRefused] };
+  }
+
+  /** E-lead-manager-child-drift: rebuild drifted BRLM child rows on a cycle that writes no `ipos` column. */
+  async syncLeadManagerRows(id: string): Promise<void> {
+    const changed = await this.db.transaction(async (txRaw) => {
+      const tx = txRaw as unknown as NodePgDatabase<typeof schema>;
+      const [row] = await tx.select({ lm: ipos.leadManagers }).from(ipos).where(eq(ipos.id, id)).limit(1);
+      if (!Array.isArray(row?.lm) || row.lm.length === 0) return false;
+      const synced = await syncBrlmChildRows(tx, id, row.lm);
+      return synced.inserted + synced.deleted + synced.renamed > 0;
+    });
+    if (changed) await this.deleteCache(getIntermediariesKey(id));
   }
 
   /**
@@ -3445,6 +3475,19 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
       }
 
+      const returningDocumentIds = [
+        ...(rd?.movedRows ?? []).filter((m) => m.table === 'documents').map((m) => m.id),
+        ...repointedEntries.filter((r) => r.table === 'documents').flatMap((r) => r.repointedIds),
+        ...refetched.filter((r) => r.table === 'documents').map((r) => r.newId),
+      ];
+      // read before the first write: the restore moves provenance rows back with their tables
+      const documentValues = await planReturnedDocumentValues(tx as never, {
+        mergeId,
+        keepId,
+        returningDocumentIds,
+        carriedFields: fieldNames,
+      });
+
       const out: UnmergeResult = {
         mergeId,
         keepId,
@@ -3462,6 +3505,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         keptNewer,
         refetched: refetched.map((r) => ({ table: r.table, id: r.newId })),
         released: [],
+        documentValues: documentValues.report,
         applied: false,
       };
       if (!opts.apply) return out;
@@ -3673,6 +3717,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
       // after the plan rebuild above, which may re-plant the survivor's rows
       out.released = await releaseSurvivorDocumentPointers(tx as never, keepId, dropId, asBeforeMerge);
+      await blankReturnedDocumentValues(tx as never, keepId, documentValues, opts.planManifest);
       // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
       await tx
         .delete(ipoSlugRedirects)

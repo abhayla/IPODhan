@@ -1,0 +1,36 @@
+{
+ "docId": "vishwas-refoils-and-consumer-ltd-price-band-ad",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 84.34,
+   "page": 2,
+   "quote": "Sub-Total (A)"
+  },
+  "promoter_shares_pre": {
+   "value": 5638334,
+   "page": 2,
+   "quote": "Sub-Total (A)"
+  },
+  "public_pct_pre": {
+   "value": 15.66,
+   "page": 2,
+   "quote": "complement of 84.34"
+  },
+  "public_shares_pre": {
+   "value": null,
+   "reason": "not printed: price band advertisement has no shareholding table"
+  },
+  "promoter_pct_post": {
+   "value": 59.05,
+   "page": 2,
+   "quote": "Sub-Total (A)"
+  },
+  "promoter_shares_post": {
+   "value": 5638334,
+   "page": 2,
+   "quote": "Sub-Total (A)"
+  }
+ },
+ "shareholdingNotes": "Text layer checked on all 3 pages: no Capital Structure shareholding table and no Pre-/Post-Issue promoter table. Promoters named: Mandhiyani Deepak Daulatram and Honey Deepakkumar Mandhiyani. The full RHP (vishwas-refoils-and-consumer-ltd-rhp) is the source for these fields. | corrected after page check by the builder"
+}

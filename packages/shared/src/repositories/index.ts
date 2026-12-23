@@ -5,7 +5,7 @@
  */
 
 // Repository Classes
-export { IPORepository, type WriteClaim, writeIpoHiddenState, writeIpoListingDateIfNull, writeIpoPostponedAtBackfill, markIpoAnswersRoundDone } from './ipo-repository';
+export { IPORepository, type WriteClaim, type OmitKeptValues, writeIpoHiddenState, writeIpoListingDateIfNull, writeIpoPostponedAtBackfill, markIpoAnswersRoundDone } from './ipo-repository';
 export { SubscriptionRepository } from './subscription-repository';
 export { GMPRepository } from './gmp-repository';
 export { FinancialDataRepository } from './financial-data-repository';
@@ -69,6 +69,8 @@ export { IpoValuationRepository } from './ipo-valuation-repository';
 export type { IpoValuationRow, IpoValuationUpsert, PricingEvent } from './ipo-valuation-repository';
 
 export { PromotersRepository } from './promoters-repository';
+export { ShareholdingRepository } from './shareholding-repository';
+export type { ShareholdingRow } from './shareholding-repository';
 export type {
   PromoterRow,
   PromoterInsert,

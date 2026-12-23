@@ -132,7 +132,9 @@ for (const [c,d] of [['net_worth','C2'],['eps','C6'],['roe','—'],['debt_to_equ
   // pe_ratio moved out of this loop - see the observation below.
   ['promoter_holding_pre_issue','D8'],['promoter_holding_post_issue','D8'],['market_cap','A8'],
   ['pre_ipo_eps','C6'],['post_ipo_eps','C6'],['ronw','A10']])
-  add('financial_data',c,'D',['DOC','CG'],{doc:d,note:MC_RETIRED_NOTE,...D_FIN});
+  // OD-284: market cap is computed from the offer document's share count; Chittorgarh no longer supplies it.
+  if (c === 'market_cap') add('financial_data',c,'D',['DOC','—','—'],{doc:d,note:'OD-284: computed from the offer document share count x upper price; no website supplies it',only:'OD-284: computed from the offer document share count x upper price',...D_FIN});
+  else add('financial_data',c,'D',['DOC','CG'],{doc:d,note:MC_RETIRED_NOTE,...D_FIN});
 // OBSERVED 2026-09-08: a live CG detail page shows "PE Ratio" ONLY inside a "Recently Listed IPOs
 // in <sector>" table - other companies' ratios, not this IPO's. Matching that label anywhere on the
 // page would write a peer's P/E onto this IPO. CG is NOT a source for it.
