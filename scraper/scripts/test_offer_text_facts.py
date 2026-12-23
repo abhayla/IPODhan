@@ -61,3 +61,13 @@ def test_a_top_ten_only_cover_is_refused():
     lines[n]["words"] += [{"text": t, "x0": 500 + k, "x1": 501 + k, "bold": True} for k, t in enumerate(["TOP", "TEN"])]
     answer = _read(o.read_selling_shareholders, pages)
     assert answer["items"] == [] and answer["reason"] == "cover_lists_only_top_sellers"
+
+
+def test_a_table_headed_top_ten_selling_shareholders_is_refused():
+    pages = copy.deepcopy([p for p in _PAGES if p["index"] == 0])
+    lines = pages[0]["lines"]
+    n = next(i for i, l in enumerate(lines) if "DETAILS OF" in o._text(l).upper() and "SALE" in o._text(l).upper())
+    head = {"words": [{"text": t, "x0": 200 + 9 * k, "x1": 208 + 9 * k, "bold": True}
+                      for k, t in enumerate(["TOP", "TEN", "SELLING", "SHAREHOLDERS"])], "top": 0, "bottom": 1}
+    lines.insert(n + 1, head)
+    assert _read(o.read_selling_shareholders, pages)["reason"] == "cover_lists_only_top_sellers"

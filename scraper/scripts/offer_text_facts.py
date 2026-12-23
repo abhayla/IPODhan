@@ -66,7 +66,10 @@ _ABOUT_HEAD_RX = re.compile(
 _CHAPTER_RX = re.compile(r"^(?:section\s+[ivx]+\W+)?our\s+business(?:\s+overview)?$", re.I)
 _OVERVIEW_RX = re.compile(r"^\W*(?:business\s+|company\s+)?overview\W*$", re.I)
 # A paragraph on when the company was registered does not say what it does: the next one is taken.
-_HISTORY_RX = re.compile(r"^our\s+company\s+was\s+(?:originally\s+)?(?:incorporated|formed)\b", re.I)
+_HISTORY_RX = re.compile(r"^(?:(?:subsequently|thereafter|initially),?\s+)?our\s+company\s+was\s+(?:originally\s+)?"
+                         r"(?:incorporated|formed|converted)\b", re.I)
+# A holding company's first paragraph names only its own licence: the next one says where the business is.
+_HOLDING_RX = re.compile(r"^our\s+company\s+(?:generates|conducts)\b", re.I)
 _ABOUT_MIN, _ABOUT_MAX = 120, 1500
 
 
@@ -124,13 +127,14 @@ def _paragraphs(lines, page_of, first_page):
             # One paragraph is enough once it says something; a short opener takes the next one too.
             if _HISTORY_RX.match(kept[0]):
                 kept = []
-            elif length >= 300 or length + 200 > _ABOUT_MAX:
+            elif (length >= 500 and not _HOLDING_RX.match(t)) or length + 200 > _ABOUT_MAX:
                 break
         kept.append(t)
         previous, previous_page = line, page
         if len(_join(kept)) > _ABOUT_MAX:
             break
-    value = _join(kept)
+    # A pointer to another chapter is not about the company.
+    value = re.sub(r"\s*For\s+(?:further\s+)?details,.*$", "", _join(kept))
     if len(value) > _ABOUT_MAX:
         cut = max((m.end() for m in re.finditer(r"[.](?=\s+[A-Z])", value[:_ABOUT_MAX])), default=0)
         value = value[:cut]
@@ -144,14 +148,20 @@ def _paragraphs(lines, page_of, first_page):
 _STRENGTH_HEAD_RX = re.compile(
     r"^\W*(?:our\s+|key\s+|our\s+key\s+)?(?:competitive\s+)?strengths?\s*:?\s*$", re.I)
 _STRENGTH_END_RX = re.compile(
-    r"^\W*(?:our\s+)?(?:key\s+|business\s+|growth\s+)?strateg(?:y|ies)\b|"
+    r"^\W*(?:our\s+)?(?:(?:key|business|growth)\s+)*strateg(?:y|ies)\b|"
     r"^\W*(?:our\s+)?(?:business\s+(?:operations|model|verticals|process|overview)|operations|products?|"
     r"services|history|products\s+and\s+services)\s*:?$|^\W*description\s+of\s+our\b", re.I)
 _BULLET_RX = re.compile(r"^(?:[•▪●❖➢✓\-–◦\uf0b7\uf0a7\uf0d8\uf0fc]|o(?=\s)|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)])\s*")
 # A bold line that heads a table or a note is not a strength.
-_TABLE_LINE_RX = re.compile(r"particulars|^total\b|₹|%|\bfiscal\b|\brevenue\b.*\bamount\b|\bamount\b.*%|^notes?\b|"
-                            r"\b(\w{4,})\b.*\b\1\b.*\b\1\b|rating\s+agency|\bspecifications\b|\bended\b|\bname\s+of\b|"
-                            r"\b(?:january|february|march|april|june|july|august|september|october|november|december)\s+\d|\bas\s+(?:at|on|of)\b|(?:\d[\d,.]*\s+){2}|^\(|\(\d\)|\bs[r.]?\.?\s*no\b", re.I)
+_TABLE_LINE_RX = re.compile(r"particulars|^total\b|\brevenue\b.*\bamount\b|\bamount\b.*%|^notes?\b|bifurcation|"
+                            r"sub-products|product\s+category|\bmonths\s+period\b|"
+                            r"\b(\w{4,})\b\s+(?:\S+\s+)?\1\b\s+(?:\S+\s+)?\1\b|rating\s+agency|\bspecifications\b|\bended\b|\bname\s+of\b|"
+                            r"\b(?:january|february|march|april|june|july|august|september|october|november|december)\s+\d|"
+                            r"\bas\s+(?:at|on|of)\b|(?:\d[\d,.]*\s+){2}|^\(|\(\d\)|\bs[r.]?\.?\s*no\b", re.I)
+# Figures also appear in real headings ("profit of Rs. 759 million in Fiscal 2026"): these mark a table only
+# when the line is set off the headings' own left margin.
+_FIGURE_RX = re.compile(r"₹|%|\bfiscal\b", re.I)
+_MARGIN_SLACK = 1.5
 _STRENGTH_PAGES = 20
 _STRENGTH_MAX = 500
 
@@ -183,10 +193,14 @@ def _strength_items(page_texts, pos, lines_for_page):
         title = _join(heading).rstrip(":")
         # Prose must follow a heading (a table head has none). A sentence too long to quote, or full of
         # figures, leaves the heading on its own: the strength is never dropped from the list.
-        if len(title.split()) < 3 or not title[0].isupper() or not sentence or not sentence[0].isupper():
+        if len(title.split()) < 3 or not title[0].isupper() or not sentence or not (
+                sentence[0].isupper() or _BULLET_RX.match(sentence)):
             return
         title = title if re.search(r"[.!?]$", title) else title + "."
         value = "%s %s" % (title, sentence)
+        # A body that opens with its own bullet is a list of sub-points: the heading stands alone.
+        if _BULLET_RX.match(sentence):
+            value = title
         if len(value) > _STRENGTH_MAX or len(re.findall(r"\d[\d,.]*", sentence)) > 8:
             value = title
         if len(value) <= _STRENGTH_MAX and "[●]" not in value and all(x["text"] != value for x in items):
@@ -208,14 +222,22 @@ def _strength_items(page_texts, pos, lines_for_page):
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
             if bold and (_STRENGTH_END_RX.search(stripped) or (stripped.isupper() and len(stripped) < 60
-                                                             and not _TABLE_LINE_RX.search(stripped))):
+                                                             and len(re.findall(r"[A-Z]{2,}", stripped)) >= 2
+                                                             and not off_margin and not _TABLE_LINE_RX.search(stripped)
+                                                             and not _FIGURE_RX.search(stripped))):
                 close()
                 return items if 2 <= len(items) <= 15 else []
-            if bold and _TABLE_LINE_RX.search(stripped):
+            # Where the words start, not the number before them: "5." and "10." are set at different places.
+            left = (words or line["words"])[0]["x0"]
+            numbered = bool(marker and re.search(r"\d", marker.group()))
+            # Numbers are right-aligned ("5." against "10."), so a numbered list is held by its numbers.
+            off_margin = margin is None or (abs(left - margin) > _MARGIN_SLACK and not (bulleted and numbered))
+            if bold and (_TABLE_LINE_RX.search(stripped) or (off_margin and _FIGURE_RX.search(stripped)
+                                                             and not (heading and not body))):
                 continue
             wraps = bold and heading and not body
             # Headings of one list start at one margin; a bold table head is indented or centred.
-            if bold and not wraps and margin is not None and abs(line["words"][0]["x0"] - margin) > 12:
+            if bold and not wraps and margin is not None and off_margin:
                 continue
             if bold and bulleted and not marker and not wraps:
                 bold = False  # a sub-heading inside a numbered strength
@@ -225,7 +247,7 @@ def _strength_items(page_texts, pos, lines_for_page):
                     heading, body = [], []
                 if not heading:
                     heading_page = index
-                    margin = line["words"][0]["x0"] if margin is None else margin
+                    margin = left if margin is None else margin
                     if bulleted is None:
                         bulleted = bool(marker)
                 heading.append(stripped)
@@ -236,10 +258,11 @@ def _strength_items(page_texts, pos, lines_for_page):
 
 # --------------------------------------------------------------------------- selling shareholders
 
-_OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?offer\s+for\s+sale", re.I)
-_OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—]\s*n\.?\s*a\.?\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
-_OFS_END_RX = re.compile(r"^(?:[*^#]|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
-_COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s+(?:equity\s+)?shares", re.I)
+_OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
+                          r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
+_OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
+_OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
+_COUNT_RX = re.compile(r"^(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+|\d+|\[\s*[●•]\s*\])[\^*#]*\s*(?:equity\s+)?shares", re.I)
 _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\s+to\s+)?(?:₹|rs\.?|inr)?\s*"
                         r"(\d[\d,]*(?:\.\d+)?)[\^*#]*\s*(million|lakhs?|lacs?|crores?)", re.I)
 _UNIT_INR = {"million": 1e6, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7}
@@ -262,6 +285,10 @@ def read_selling_shareholders(page_texts, lines_for_page):
                 return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": index}
             if re.search(r"\btop\s+(?:ten|\d+)\b", following[:260], re.I):
                 return {"state": "UNREADABLE", "items": [], "reason": "cover_lists_only_top_sellers", "page": index}
+            # A column headed "top ten selling shareholders" or a footnote to the full list: partial.
+            if re.search(r"top\s+(?:ten|10)\s+selling|complete\s+list\s+of\s+(?:the\s+)?selling",
+                         _join(_text(x) for x in lines[n + 1:]), re.I):
+                return _unreadable("cover_lists_only_top_sellers", index)
             return _seller_table(lines[n + 1:], index)
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
 
@@ -290,14 +317,22 @@ def _seller_table(lines, page):
                 anchors.append(n)
                 count_x = w["x0"] if count_x is None else min(count_x, w["x0"])
                 break
+    if not anchors and any(re.fullmatch(r"not\s+applicable\.?|nil", _text(x), re.I) for x in body):
+        return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page}
     if not anchors:
         return _unreadable("seller_table_has_no_share_rows", page)
-    holder_xs = [w["x0"] for n in anchors for w in body[n]["words"]
+    holder_xs = [w["x0"] for x in body[anchors[0]:] for w in x["words"]
                  if w["x0"] < count_x and _HOLDER_WORD_RX.match(w["text"])]
     if not holder_xs:
         return _unreadable("seller_table_has_no_type_column", page)
-    name_hi, type_hi = min(holder_xs) - 3, count_x - 3
+    # A centred type cell can wrap "Selling" to the left of the word above it.
+    wrapped = [w["x0"] for x in body[anchors[0]:] for w in x["words"]
+               if w["x0"] < count_x and w["text"].lower() == "selling"]
+    name_hi, type_hi = min(holder_xs + wrapped) - 3, count_x - 3
     header = body[: anchors[0]]
+    # The cost-of-acquisition column is not part of the quantity: its figures would split an amount.
+    cost_x = min((w["x0"] for x in header for w in x["words"]
+                  if w["x0"] > count_x + 60 and re.match(r"weighted|waca", w["text"], re.I)), default=10_000)
     for line in header:
         # A name printed above its share line would be given to the row before it.
         if _HOLDER_RX.match(_column(line, name_hi, type_hi)):
@@ -307,11 +342,11 @@ def _seller_table(lines, page):
         band = body[start: anchors[i + 1] if i + 1 < len(anchors) else len(body)]
         name = _join(_column(x, 0, name_hi) for x in band)
         kind = _join(_column(x, name_hi, type_hi) for x in band)
-        rest = _join(_column(x, type_hi, 10_000) for x in band)
+        rest = _join(_column(x, type_hi, cost_x - 3) for x in band)
         holder = _HOLDER_RX.match(kind)
         count = _COUNT_RX.match(rest)
         amount = _AMOUNT_RX.search(rest)
-        if not holder or not count or len(name) < 3 or len(name) > 200 or re.search(r"\d|selling|shareholder", name, re.I):
+        if not holder or not count or len(name) < 3 or len(name) > 200 or re.search(r"\d[\d,]{3}|\d\.\d|selling|shareholder", name, re.I):
             return _unreadable("seller_row_not_read", page)
         shares = None if count.group(1).startswith("[") else int(count.group(1).replace(",", ""))
         rupees = None
