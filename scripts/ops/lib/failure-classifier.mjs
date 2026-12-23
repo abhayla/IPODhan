@@ -72,6 +72,12 @@ const RULES = [
     match: (l) => typeof l.msg === 'string' && l.msg.startsWith('Chittorgarh report 82: expected columns missing or renamed'),
   },
   {
+    // Row E-share-action-followups: a stopped bonus/split read leaves a new action unseen, so the page would compare
+    // prices across two share bases. Source-wide: no ipoId, keyed by what failed.
+    errorClass: 'corporate-action-read',
+    match: (l) => typeof l.msg === 'string' && l.msg.startsWith('Corporate action read') && l.level >= 50,
+  },
+  {
     // Scope per T-496 dod: level 40/50 lines carrying one of the named markers
     // (hardFailure / "persist failed" / "refused" / "spawn failed" / "report failed"),
     // or an explicit hardFailure:true. This deliberately excludes document-discovery
@@ -106,6 +112,13 @@ export function classifyLine(line) {
     time: line.time ?? null,
     raw: line,
   };
+}
+
+/** Which parts of the bonus/split read failed: an exchange, a database write, or the whole step. */
+function corporateActionParts(line) {
+  if (!Array.isArray(line.errors) || line.errors.length === 0) return 'step';
+  const part = (e) => (/bseindia/i.test(e) ? 'BSE' : /nseindia|\bNSE\b/i.test(e) ? 'NSE' : 'write');
+  return [...new Set(line.errors.map((e) => part(String(e))))].sort().join('|');
 }
 
 /**
@@ -158,6 +171,11 @@ export function extractFailures(parsedLines) {
       classified.ipoId = 'source:chittorgarh-report82';
       classified.docType = Array.isArray(l.missingColumns) && l.missingColumns.length ? [...l.missingColumns].sort().join('|') : '-';
       classified.company = 'Chittorgarh report 82';
+    }
+    if (classified.errorClass === 'corporate-action-read') {
+      classified.ipoId = 'source:corporate-actions';
+      classified.docType = corporateActionParts(l);
+      classified.company = 'Exchange corporate actions';
     }
     if (!classified.ipoId) continue;
 
