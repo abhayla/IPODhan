@@ -16,7 +16,8 @@ None logged yet.
 
 ### Added 22-23 Dec
 - D61 (OD-270): strengths and RHP About are verbatim with the label "As stated by the company in the offer document". Label not built.
-- Remaining blank mockup fields (market cap, P/E, price after listing, subscription detail, industry peers): plan `document-reading/mockup-rest-plan-2026-12-23.md` is NOT approved by Abhay. Its listing-price part is open as PR 2068 on a coordinator decision.
+- D74: Abhay approved (23 Dec 10:43 IST) the remaining PRs of `document-reading/mockup-rest-plan-2026-12-23.md`: subscription detail (row E-sub-detail), market cap and P/E (E-mockup-mcap-pe), share price after listing (E-mockup-after-listing), recently listed in the same industry (E-mockup-peers). Its first part, the listing price, is PR 2068.
+- D75 (OD-273): SME IPO pages show the offer for sale line when the split adds up.
 
 ## Gotchas
 - Never GMP on any public page or API (OD-172).
