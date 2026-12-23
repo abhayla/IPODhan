@@ -16,8 +16,9 @@ const MAX_LINES = 40;
 // CLOSED is "closed, not yet listed", which is the just-closed set.
 const LIVE = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
 
-const HEADER = /^DOCUMENT_GAPS ipos=\d+ refused=(\d+) missed=(\d+) unread=(\d+)\s*$/;
-const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread) (.+?): (.*)$/;
+// One `kind=count` per kind the list writer knows; the entries read must add up to them.
+const HEADER = /^DOCUMENT_GAPS ipos=\d+((?: [a-z_]+=\d+)+)\s*$/;
+const ENTRY = /^(\S+) \(([A-Z_]+)\) (refused|missed|unread|mismatch|newer_missing|unwitnessed) (.+?): (.*)$/;
 // Added to every line by the Actions log download.
 const stripLogPrefix = (line) => line.replace(/^\uFEFF?(\d{4}-\d\d-\d\dT[\d:.]+Z )?/, '').replace(/\r$/, '');
 
@@ -29,7 +30,7 @@ export function parseList(log) {
     const reason = lines.find((l) => /^(UNMEASURED|REFUSED|audit-document-value-gaps):/.test(l));
     return { problem: reason ?? 'no DOCUMENT_GAPS line in the log' };
   }
-  const expected = lines[at].match(HEADER).slice(1).reduce((sum, n) => sum + Number(n), 0);
+  const expected = [...lines[at].match(HEADER)[1].matchAll(/=(\d+)/g)].reduce((sum, m) => sum + Number(m[1]), 0);
   const entries = lines.slice(at + 1).flatMap((l) => {
     const m = l.match(ENTRY);
     return m ? [{ slug: m[1], status: m[2], kind: m[3], field: m[4], detail: m[5] }] : [];

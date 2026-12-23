@@ -110,3 +110,10 @@ test('an earlier run without a list is skipped, and a moved kind counts as new',
   assert.match(out.text, /0 new or grown/);
   assert.equal(newOrGrown(parseList(log([row('a-ltd', 'face_value')])).entries, parseList(log([row('a-ltd', 'face_value', { extracted_value: null })])).entries).length, 1);
 });
+
+test('the daily reader reads every kind the list writer prints', () => {
+  const rows = ['SECOND_SITE_MISMATCH', 'NEWER_DOCUMENT_MISSING', 'SECOND_SITE_UNWITNESSED']
+    .map((rule_id) => fail({ rule_id, field_name: rule_id.toLowerCase(), cause: 'why' }));
+  const parsed = parseList(formatGaps(classifyGaps(rows, [])));
+  assert.deepEqual(parsed.entries.map((e) => e.kind), ['mismatch', 'newer_missing', 'unwitnessed']);
+});
