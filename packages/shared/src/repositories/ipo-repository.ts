@@ -1893,7 +1893,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         }
         // A name an admin hold kept out must not move the link either.
         if (dropped.includes('registrar')) delete patch.registrarId;
-        if ('registrar' in patch && !filtered.hold.protectedFields.has('registrarId')) {
+        if (patch.registrar !== undefined && !filtered.hold.protectedFields.has('registrarId')) {
           await followRegistrarName(tx, id, patch);
         }
         const runInTx = async (row: IPO): Promise<IPO> => {

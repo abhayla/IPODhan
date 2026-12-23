@@ -64,6 +64,10 @@ describe('update() keeps registrar_id in step with the registrar name', () => {
     expect(await save({ registrar: STORED })).not.toHaveProperty('registrarId');
   });
 
+  it('leaves the link alone for a writer that sends no name (undefined is not written)', async () => {
+    expect(await save({ registrar: undefined, lotSize: 10 })).not.toHaveProperty('registrarId');
+  });
+
   it('does not move the link when an admin hold drops the name', async () => {
     const written = await save({ registrar: 'KFin Technologies Limited', registrarId: idOf('KFin'), lotSize: 10 }, ['registrar']);
     expect(written).not.toHaveProperty('registrarId');
