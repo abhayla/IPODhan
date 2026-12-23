@@ -54,20 +54,24 @@ const all = manifest.documents.filter((d) => (!only || only.has(d.id)) && Object
 const [shardIndex, shardCount] = (opt('shard') || '1/1').split('/').map(Number);
 const todo = shardDocuments(all, shardIndex, shardCount);
 
+if (opt('shard') && flag('update-baseline')) throw new Error('--update-baseline needs every document: run it without --shard');
+
 if (flag('fetch-only')) {
+  // Every manifest document, answered or not: adding answers later must not need a new cache.
+  const docs = manifest.documents;
   const failed = [];
   let i = 0;
   await Promise.all(Array.from({ length: 4 }, async () => {
-    while (i < todo.length) {
-      const entry = todo[i++];
+    while (i < docs.length) {
+      const entry = docs[i++];
       await fetchDocument(entry).catch((e) => failed.push(`${entry.id}: ${e.message}`));
     }
   }));
   // Drop files the manifest no longer names, so the CI cache does not grow with replaced documents.
-  const wanted = new Set(manifest.documents.map((d) => `${d.sha256}.pdf`));
-  for (const f of readdirSync(CACHE_DIR, { withFileTypes: true })) if (f.isFile() && !wanted.has(f.name)) rmSync(path.join(CACHE_DIR, f.name));
+  const wanted = new Set(docs.map((d) => `${d.sha256}.pdf`));
+  for (const f of readdirSync(CACHE_DIR, { withFileTypes: true })) if (f.isFile() && /^[0-9a-f]{64}\.pdf$/.test(f.name) && !wanted.has(f.name)) rmSync(path.join(CACHE_DIR, f.name));
   for (const f of failed) console.log(`DOWNLOAD FAIL ${f}`);
-  console.log(`${todo.length - failed.length}/${todo.length} documents cached`);
+  console.log(`${docs.length - failed.length}/${docs.length} documents cached`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `complete=${failed.length === 0}\n`);
   process.exit(0);
 }
@@ -140,6 +144,8 @@ if (flag('update-baseline')) {
   writeFileSync(baselinePath, JSON.stringify({ updatedAt: new Date().toISOString().slice(0, 10), documents: perDoc.length, fields }, null, 2) + '\n');
   console.log('baseline written');
 }
+// A share with a download failure goes red itself, so "Re-run failed jobs" downloads and reads it again.
+if (opt('shard') && downloadFailures.length) process.exitCode = 1;
 if (flag('check')) {
   // A document the reader could not process is reported first and never passes.
   if (notes.length) console.log(`INFRA FAIL: ${notes.length} document(s) could not be read; their fields below count as MISSED`);
