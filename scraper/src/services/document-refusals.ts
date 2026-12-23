@@ -47,6 +47,10 @@ const COMBINED_FIELDS: Readonly<Record<string, readonly Target[]>> = {
   bid_windows: [at('ipo_details', 'bidWindows')],
 };
 
+/** Fields whose refusals together make one combined column: it is not right while any of them is refused or missed. */
+const ALLOCATION_FIELDS = ['qib_pct', 'nii_pct', 'retail_pct'] as const;
+const ISSUE_SIZE_PARTS = ['ipo_details.freshIssue', 'ipo_details.ofsIssue'] as const;
+
 // The field's column, then any derived or combined one. An extractor field with no column is listed under its own name.
 function targetsOf(extractorField: string): Target[] {
   const own = FILING_CLEARABLE_COLUMNS.find((c) => c.extractorField === extractorField);
@@ -87,11 +91,30 @@ export async function recordDocumentRefusals(
     const open = await repository.findUnresolvedForIPO(context.ipoId);
     const refused = new Set(refusals.map((r) => `${r.tableName}.${r.fieldName}`));
     const closed = new Set<string>();
+    // A combined column this read did not write stays refused while one of its parts does: the draft
+    // would otherwise write its own total back (review 20261223-R-PR2138-2, W5).
+    const saved = new Set(written);
+    const partStillRefused = (key: string): boolean => {
+      if (saved.has(key)) return false;
+      if (key === 'ipos.issueSize') {
+        return ISSUE_SIZE_PARTS.some(
+          (part) => refused.has(part) || (!accepted.has(part) && open.some((o) => `${o.tableName}.${o.fieldName}` === part && REFUSAL_RULE.test(o.ruleId)))
+        );
+      }
+      if (key === 'ipo_details.allocationPct') {
+        return ALLOCATION_FIELDS.some((f) => {
+          const answer = (extraction.fields as Record<string, { state?: string } | undefined> | undefined)?.[f];
+          return answer !== undefined && answer.state !== 'VALUE';
+        });
+      }
+      return false;
+    };
     for (const row of open) {
       const key = `${row.tableName}.${row.fieldName}`;
       // A draft never closes what a final document was refused.
       if (!final && isFinalDocumentCause(row.cause)) continue;
       if (!REFUSAL_RULE.test(row.ruleId) || closed.has(key) || refused.has(key) || !accepted.has(key)) continue;
+      if (isFinalDocumentCause(row.cause) && partStillRefused(key)) continue;
       closed.add(key);
       await repository.markResolved(context.ipoId, row.tableName, row.fieldName, '');
     }

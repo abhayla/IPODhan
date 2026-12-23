@@ -3,7 +3,7 @@
 import { daysBetweenIso, judgeStoredLink, scoreLink, type IdentityRules, type LinkJudgement, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
 import { sql } from 'drizzle-orm';
 import { extractIsinFromDetailHtml, extractIssueSizeRupeesFromDetailHtml, parseTimelineDate, readTimelineDateTexts } from '../scrapers/chittorgarh-detail-fields.js';
-import { pageIdOfLink, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
+import { pageIdOfLink, windowsContradict, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { openDateUnwitnessedSql } from './open-date-witness.js';
 import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.js';
 import { UNSAFE_LINK_VERDICTS } from './unsafe-link-slugs.js';
@@ -127,7 +127,9 @@ export async function judgeLinkedChecks(deps: JudgeDeps): Promise<LinkedPageDeci
       const pageVerdict = page ? (j.verdict === 'FAIL' ? 'FAIL' : 'PASS') : null;
       await savePageVerdict(deps.db, d.row.id, pageId, pageVerdict, j.score);
     }
-    out.push(applyJudgement(d, j, sharesADate(d.row, page)));
+    const judged = applyJudgement(d, j, sharesADate(d.row, page));
+    // Dates that contradict the row outrank any score: this set is what the bulk list fills skip.
+    out.push(page && windowsContradict(d.row, page) ? { ...judged, verdict: 'LINK_SCORE_FAIL', reason: `the page dates contradict the row's; ${judged.reason}` } : judged);
   }
   return out;
 }
@@ -162,7 +164,8 @@ export async function judgeFetchedPage(
   // A hidden or non-IPO row has no list decision: the score alone speaks, as for the other fills.
   const listed = await listCheck();
   const verdict = listed ? applyJudgement(listed, j, sharesADate(row as unknown as StoredRow, page)).verdict : null;
-  const safe = j.safe && !(verdict && UNSAFE_LINK_VERDICTS.has(verdict));
-  if (!safe) logger.warn({ ipoId, pageId, verdict: verdict ?? j.verdict, score: j.score }, 'Page link judge: page not used for this IPO (OD-252)');
+  const contradicted = !!page && windowsContradict(row as unknown as StoredRow, page);
+  const safe = j.safe && !contradicted && !(verdict && UNSAFE_LINK_VERDICTS.has(verdict));
+  if (!safe) logger.warn({ ipoId, pageId, verdict: verdict ?? j.verdict, score: j.score, contradicted }, 'Page link judge: page not used for this IPO (OD-252)');
   return safe;
 }

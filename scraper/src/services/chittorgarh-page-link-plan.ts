@@ -159,6 +159,17 @@ export function windowAgreement(row: Pick<StoredRow, 'openDate' | 'closeDate'>, 
 }
 
 /**
+ * The page closed before this row opened, or opens after this row closed: it cannot be this row's bidding window,
+ * however the page was reached. A moved close date or a one-day drift leaves the windows overlapping.
+ */
+export function windowsContradict(
+  row: { openDate?: string | null; closeDate?: string | null },
+  page: { openDate?: string | null; closeDate?: string | null }
+): boolean {
+  return !!(row.openDate && page.closeDate && page.closeDate < row.openDate) || !!(row.closeDate && page.openDate && page.openDate > row.closeDate);
+}
+
+/**
  * `rows` = every stored IPO row in scope (linked and unlinked); `boundElsewhere` = page id -> ipo id
  * for every ACTIVE or SUPERSEDED CG_PAGE_ID source key. Only unlinked rows get a decision.
  */

@@ -19,7 +19,16 @@ export const STATEMENT_SERIES: Readonly<Record<StatementColumn, string>> = {
   opCashFlow: 'op_cash_flow_by_fy', dscr: 'dscr_by_fy', rentExpense: 'rent_by_fy',
 };
 
-const SHARE_OR_RATIO: ReadonlySet<string> = new Set(['epsBasic', 'epsDiluted', 'dscr']);
+/** Balance sheet totals and ratios the same year rows carry (`period_figures`). */
+export const BALANCE_COLUMNS = [
+  'totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves', 'nav', 'roe', 'ronw', 'roce', 'debtToEquity',
+] as const;
+export type BalanceColumn = (typeof BALANCE_COLUMNS)[number];
+
+/** Per share or a ratio: never unit-converted, and one misread does not condemn the table's unit. */
+const SHARE_OR_RATIO: ReadonlySet<string> = new Set(['epsBasic', 'epsDiluted', 'dscr', 'nav', 'roe', 'ronw', 'roce', 'debtToEquity']);
+/** A split or bonus restates these tenfold, so their size says nothing about a misread. */
+const PER_SHARE_RESTATED: ReadonlySet<string> = new Set(['epsBasic', 'nav']);
 
 const FY_SLOTS = [2022, 2023, 2024] as const;
 const FD_FY_PREFIX = { revenueFy: 'revenue', profitFy: 'pat', ebitdaFy: 'ebitda', totalIncomeFy: 'totalIncome' } as const;
@@ -48,7 +57,7 @@ export function printedOnlyByDraftCell(receipts: readonly TableReceipt[], rowKey
 
 export interface FinalFigure {
   rowKey: string;
-  column: StatementColumn;
+  column: StatementColumn | BalanceColumn;
   /** As this document printed it, in the row's unit. */
   incoming: number;
   /** The draft's figure in the same unit, or null when the draft printed none. */
@@ -62,7 +71,7 @@ export interface FinalFigure {
  * tenfold, and the RHP reader emits it only when a second place in the document agrees (prove_eps).
  */
 export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string> {
-  const gross = figures.filter((f) => f.column !== 'epsBasic' && f.draft !== null && isGrossDifference(f.draft, f.incoming));
+  const gross = figures.filter((f) => !PER_SHARE_RESTATED.has(f.column) && f.draft !== null && isGrossDifference(f.draft, f.incoming));
   const columns = new Set<string>(gross.map((f) => f.column));
   const wholeTable = [...columns].filter((c) => !SHARE_OR_RATIO.has(c)).length >= 2;
   const held = new Set(gross.map((f) => statementCell(f.rowKey, f.column)));
@@ -124,7 +133,8 @@ export function heldOnEarlierRead(
 
 /**
  * Blanks, in place, the cells of one statement row that must not be shown: a misread one, and, for a
- * final document, one only the draft printed. Admin-held columns are left as they are.
+ * final document, one only the draft printed, or one in a series this document was refused that no
+ * other document printed. Admin-held columns are left as they are, and so is a cell no record covers.
  */
 export function blankStatementCells(
   row: Record<string, unknown>,
@@ -135,19 +145,30 @@ export function blankStatementCells(
     given: ReadonlySet<string>;
     held: ReadonlySet<string>;
     adminHeld: ReadonlySet<string>;
+    /** Columns whose series this final document's reader refused. */
+    refused?: ReadonlySet<string>;
+    documentId?: string | null;
   }
-): StatementColumn[] {
-  const blanked = STATEMENT_COLUMNS.filter(
+): Array<StatementColumn | BalanceColumn> {
+  const refusedHere = (column: string): boolean => {
+    if (!rule.refused?.has(column)) return false;
+    const printers = rule.receipts.filter((r) => r.rowKey === rule.rowKey && r.fieldName === column);
+    return (
+      printers.length > 0 &&
+      printers.every((r) => r.document.docType === 'DRHP' || r.document.documentId === rule.documentId)
+    );
+  };
+  const blanked = [...STATEMENT_COLUMNS, ...BALANCE_COLUMNS].filter(
     (c) =>
       !rule.adminHeld.has(c) &&
       row[c] !== null &&
       row[c] !== undefined &&
       (rule.held.has(statementCell(rule.rowKey, c)) ||
-        (rule.finalRead && !rule.given.has(c) && printedOnlyByDraftCell(rule.receipts, rule.rowKey, c)))
+        (rule.finalRead && !rule.given.has(c) && (printedOnlyByDraftCell(rule.receipts, rule.rowKey, c) || refusedHere(c))))
   );
   for (const column of blanked) row[column] = null;
   return blanked;
 }
 
 export const hasNoStatementFigure = (row: Record<string, unknown>): boolean =>
-  STATEMENT_COLUMNS.every((c) => row[c] === null || row[c] === undefined);
+  [...STATEMENT_COLUMNS, ...BALANCE_COLUMNS].every((c) => row[c] === null || row[c] === undefined);

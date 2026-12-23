@@ -36,7 +36,7 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (group merge 4 re-opens the prospectus family, not the advert)', () => {
+  it('keeps today\'s floors exactly (the draft-value clearing bump re-opens no price band advert)', () => {
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24g');
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
       expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
