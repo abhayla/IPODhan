@@ -22,12 +22,14 @@ export function describeUnmigrated(entries, applied) {
 
 /** Reads the ledger of `connection` (a pg client config). An unreachable database returns null: the tests report that themselves. */
 export async function checkTestDbMigrated(connection) {
-  // Imported here: CI runs this module's self-test before `npm ci`.
-  const { default: pg } = await import('pg');
-  const client = new pg.Client({ ...connection, connectionTimeoutMillis: 5000 });
+  // Imported here so this module's importers load pg only when the check runs.
+  const { createUtcPool } = await import('./pg-utc.mjs');
+  const pool = createUtcPool({ ...connection, max: 1, connectionTimeoutMillis: 5000 });
+  let client;
   try {
-    await client.connect();
+    client = await pool.connect();
   } catch {
+    await pool.end();
     return null;
   }
   try {
@@ -37,6 +39,7 @@ export async function checkTestDbMigrated(connection) {
     const { rows } = await client.query('SELECT created_at FROM drizzle.__drizzle_migrations');
     return describeUnmigrated(entries, rows.map((r) => r.created_at));
   } finally {
-    await client.end();
+    client.release();
+    await pool.end();
   }
 }
