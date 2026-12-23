@@ -98,3 +98,13 @@ def test_a_bare_diluted_after_pe_is_a_pe_not_an_eps():
     basic_only_eps = map_columns(["Name of Company", "EPS (Basic)", "P/E", "Basic", "Diluted"])
     assert basic_only_eps["pe_diluted"] == 4
     assert "eps_diluted" not in basic_only_eps
+
+
+def test_a_longer_diluted_header_under_pe_stays_a_pe():
+    from peer_table_columns import map_columns
+
+    for header in ("Diluted for Fiscal 2026", "Diluted (Rs.)", "Diluted (x)"):
+        mapped = map_columns(["Name of Company", "P/E", "Basic", header])
+        assert mapped.get("pe_diluted") == 3 and "eps_diluted" not in mapped, header
+    explicit = map_columns(["Name of Company", "P/E", "Basic", "Diluted", "Diluted EPS"])
+    assert (explicit["pe_diluted"], explicit["eps_diluted"]) == (3, 4)

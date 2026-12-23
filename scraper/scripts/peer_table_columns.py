@@ -100,8 +100,6 @@ def _match_field(text, taken):
 # A sub-header that names only which half of a merged metric it is.
 _BASIC_OR_DILUTED = re.compile(r"^\s*\(?\s*(basic|dilut)", re.I)
 
-_BARE_DILUTED = re.compile(r"^\s*\(?\s*dilut[a-z ]*\)?[\s*#^]*$", re.I)
-
 # "Listed and unlisted Peers" is German Green Steel's RHP p181 (#545).
 _DIVIDER = re.compile(
     r"^\s*((?:un)?listed\s+(?:and\s+unlisted\s+)?peers?\s*:?|(?:(?:un)?listed\s+)?peer\s+group\s*:?)[\s*#^+@$]*$",
@@ -316,8 +314,9 @@ def map_columns(headers, data_rows=None):
             continue
 
         matched = _match_field(text, mapping)
-        # A bare "Diluted" under a P/E parent is that P/E's half, never diluted EPS.
-        if matched == EPS_DILUTED and last_metric in (PE, PE_BASIC) and _BARE_DILUTED.search(text):
+        # A "Diluted ..." child under a P/E parent is that P/E's half unless it says EPS.
+        if (matched == EPS_DILUTED and last_metric in (PE, PE_BASIC, PE_DILUTED)
+                and _BASIC_OR_DILUTED.search(text) and "EPS" not in "".join(text.split()).upper()):
             matched = None
 
         if matched is None:
