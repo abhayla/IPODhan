@@ -35,6 +35,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from json_safe import strip_nul_bytes  # noqa: E402
+from other_company_tables import without_other_companies  # noqa: E402
 
 # A money token: optional sign/paren, digit run with thousands commas, optional
 # decimals. Unlike the old 2-decimals-only form, this also matches whole-number
@@ -1459,6 +1460,9 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         "metricsFound": 0, "lowConfidence": True, "checks": [], "rejected": {},
         "status": "PARTIAL",
     }
+
+    # A subsidiary's or group company's table carries the same labels: it is emptied before any read.
+    page_texts = without_other_companies(page_texts)
 
     # 1. Parse EVERY candidate P&L page; keep the richest (most metrics, then most
     #    annual columns). This skips summary/index pages that carry the title but no

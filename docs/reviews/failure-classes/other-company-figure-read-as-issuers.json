@@ -1,0 +1,10 @@
+{
+  "class_id": "another company's figure read as the issuer's",
+  "feature": "every document figure reader (scraper/scripts/extract_financials_pdf.py, kpi_table.py, kpi_table_layout.py, financial_ratios.py via extract_filing.py): net worth, revenue, profit, EBITDA, EPS, ratios and balance-sheet totals",
+  "symptom": "an offer document prints a subsidiary's, associate's or group company's table under the same labels as the issuer's own; the reader took the first such row in the document, so the IPO page showed another company's net worth",
+  "first_seen": "2026-12-24 (row E-subsidiary-net-worth): Ujin Pharma (Altra Agro), TMC Transformers (ATSPL) and Anjali Labtech (Anjali Diamond Inc) net worth from the draft document; a run of the pre-#2043 reader over 79 documents also found Lalbaba Engineering and Paras Healthcare",
+  "fix_prs": "other_company_tables.without_other_companies empties another company's table before any figure reader sees the page; rows stored by the old reader are overwritten only by a re-read, a blank re-read keeps them",
+  "detection_check": "scraper/scripts/test_other_company_tables.py on real captured pages. No nightly audit yet compares stored net worth with other-company tables.",
+  "status": "guarded at read time; stored rows not counted by any scheduled check",
+  "spec_ref": ["§1.11"]
+}
