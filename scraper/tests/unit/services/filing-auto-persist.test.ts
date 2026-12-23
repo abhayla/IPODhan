@@ -2952,6 +2952,26 @@ describe('#771 r3 — re-read scope and never-read-first order', () => {
     expect(spawnedTypes(d)).toEqual(['RHP']);
   });
 
+  it('finalsOnly re-reads the prospectus before an older draft and leaves the draft for later', async () => {
+    const d = deps({
+      loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('r', 'RHP')]),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 1, phase: 'rereads', finalsOnly: true },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
+  it('a re-read takes the prospectus first even when the draft is listed first', async () => {
+    const d = deps({
+      loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('r', 'RHP')]),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 1, phase: 'rereads' },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
   it('no phase, one slot: the never-read document gets it even when listed second', async () => {
     const d = deps({ ...twoDocs(), spawnBudget: { remaining: 1 } });
     const r = await processPendingFilings(IPO, d);

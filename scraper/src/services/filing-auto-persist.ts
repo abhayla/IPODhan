@@ -1003,7 +1003,13 @@ export interface SpawnBudget {
    * with budget left). Unset = both, never-read first (direct callers/tests).
    */
   phase?: 'fresh' | 'rereads';
+  /** Re-reads only: spawn the final offer documents alone; drafts and adverts wait for a later pass. */
+  finalsOnly?: boolean;
 }
+
+/** Re-read order inside one IPO: the final offer documents before an advert or a draft. */
+const REREAD_TYPE_RANK: Readonly<Record<string, number>> = { PROSPECTUS: 0, RHP: 1, PRICE_BAND_AD: 2 };
+const rereadRank = (d: { type: string }): number => REREAD_TYPE_RANK[d.type] ?? 3;
 
 /** Default cap on python spawns per document cycle, across every IPO. */
 export const DEFAULT_MAX_SPAWNS_PER_CYCLE = 3;
@@ -2489,7 +2495,12 @@ export async function processPendingFilings(
   // re-read never takes a slot a never-read document could use this cycle.
   const phase = deps.spawnBudget?.phase;
   const freshPending = filingPending.filter((d) => isNeverRead(d));
-  const rereadPending = filingPending.filter((d) => !isNeverRead(d));
+  let rereadPending = filingPending.filter((d) => !isNeverRead(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
+  if (deps.spawnBudget?.finalsOnly) {
+    // A W-45 pair is read both or neither, so a final's advert comes with it.
+    const pairHasFinal = rereadPending.some((d) => pairGroupIds.has(d.id) && rereadRank(d) < 2);
+    rereadPending = rereadPending.filter((d) => rereadRank(d) < 2 || (pairHasFinal && pairGroupIds.has(d.id)));
+  }
   let filingOrdered = [...freshPending, ...rereadPending];
   if (phase === 'fresh') {
     filingOrdered = freshPending;
