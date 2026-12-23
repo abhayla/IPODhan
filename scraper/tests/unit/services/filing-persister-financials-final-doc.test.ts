@@ -155,3 +155,55 @@ describe('consolidation on (staging): the real consolidator, stored provenance w
     });
   }
 });
+
+/**
+ * The pre-write agreement check (MOD-6) withholds the whole table when revenue, PAT or basic EPS
+ * differ by more than 1%. A final document restates the draft (Oswal FY24 revenue 4929.53 -> 4877.51,
+ * 1.06%), so it must not be judged against the figures it replaces.
+ */
+describe('a final document that restates revenue, PAT and EPS', () => {
+  const restated = (revenue: number, pat: number, eps: number, ebitda: number) =>
+    ({
+      unit: 'MILLION',
+      fiscal_years: [2024],
+      fields: {
+        revenue_by_fy: f({ '2024': revenue }),
+        pat_by_fy: f({ '2024': pat }),
+        eps_basic_by_fy: f({ '2024': eps }),
+        ebitda_by_fy: f({ '2024': ebitda }),
+      },
+    }) as never;
+  const draftRow = () => ({ ...stored(2024, '394.80'), revenue: '4929.53', pat: '267.40', epsBasic: '10.00' });
+  const printed = (docType: string, documentId: string) =>
+    ['revenue', 'pat', 'epsBasic', 'ebitda'].map((fieldName) => ({
+      rowKey: '2024:RESTATED',
+      fieldName,
+      document: { documentId, docType, filingDate: null },
+    }));
+  const written = (deps: FilingPersisterDeps) =>
+    (deps.financialStatements.upsert as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => c[0]);
+
+  for (const [name, receipts] of [['with a draft receipt', printed('DRHP', 'drhp-1')], ['with no receipt', []]] as const) {
+    it(`the RHP replaces the draft ${name}`, async () => {
+      flags.ENABLE_CHILD_TABLE_CONSOLIDATION = false;
+      const s = makeDeps({ statements: [draftRow()], receipts: [...receipts] });
+      await persist(s.deps, restated(4877.51, 240, 8, 342.78), 'RHP', 'rhp-1');
+      expect(written(s.deps)).toEqual([expect.objectContaining({ revenue: '4877.51', pat: '240', epsBasic: '8', ebitda: '342.78' })]);
+    });
+  }
+
+  it('two reads of the same rank that disagree still write nothing (control)', async () => {
+    flags.ENABLE_CHILD_TABLE_CONSOLIDATION = false;
+    const s = makeDeps({ statements: [draftRow()], receipts: printed('RHP', 'rhp-0') });
+    await persist(s.deps, restated(4877.51, 240, 8, 342.78), 'RHP', 'rhp-1');
+    expect(written(s.deps)).toEqual([]);
+  });
+
+  it('a column a later document printed, but left blank, is not filled by the draft (control)', async () => {
+    flags.ENABLE_CHILD_TABLE_CONSOLIDATION = false;
+    const s = makeDeps({ statements: [{ ...stored(2024, '342.78'), ebitda: null }] as never, receipts: printed('RHP', 'rhp-1') });
+    const summary = await persist(s.deps, DRHP, 'DRHP', 'drhp-1');
+    expect((written(s.deps)[0] as { ebitda: unknown }).ebitda).toBeNull();
+    expect(summary.skipped_lower_priority_source.join()).toContain('financial_statements FY2024/RESTATED ebitda');
+  });
+});

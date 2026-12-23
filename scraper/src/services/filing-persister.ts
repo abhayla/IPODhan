@@ -2814,6 +2814,10 @@ export async function persistFilingExtraction(
   // Stored rows are judged on their own: this filing's revenue must not vouch for a cash flow stored
   // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
   const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
+  const statementRank = await financialRanker('financial_statements');
+  // A final document restates the draft, so the draft's figures do not vouch against it. An advert
+  // is not excused: its OCR misreads are what this check catches.
+  const restatesDraft = options.docType === 'RHP' || options.docType === 'PROSPECTUS';
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2849,10 +2853,15 @@ export async function persistFilingExtraction(
           const n = numOrNullNum(v);
           return n === null ? null : convertUnit(n, rowUnit, comparisonUnit);
         };
-        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(row.revenue));
-        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(row.pat));
+        const rowKey = financialStatementsRowKey(row.fiscalYear as number, row.basis as string) ?? '';
+        const judged = (col: string, v: unknown): unknown => {
+          const rank = statementRank(rowKey, col);
+          return restatesDraft && !rank.keepStored && rank.storedDocument?.docType === 'DRHP' ? null : v;
+        };
+        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue)));
+        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat)));
         // EPS is per-share — never unit-converted.
-        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(row.epsBasic));
+        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(judged('epsBasic', row.epsBasic)));
       }
       for (const [fy, v] of Object.entries(revenue)) put(incoming, 'revenue_by_fy', fy, v);
       for (const [fy, v] of Object.entries(pat)) put(incoming, 'pat_by_fy', fy, v);
@@ -2965,7 +2974,6 @@ export async function persistFilingExtraction(
     const statementProtected = new Set(
       STATEMENT_COLUMNS.filter((c) => !(c in statementWritable))
     );
-    const statementRank = await financialRanker('financial_statements');
     let n = 0;
     for (const fy of [...fyKeys].sort()) {
       const fiscalYear = Number(fy);
@@ -3007,6 +3015,9 @@ export async function persistFilingExtraction(
         STATEMENT_COLUMNS.map((c) => [c, statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', c)])
       );
       // A column a higher-ranked document printed keeps the stored value, as an admin-held one does.
+      for (const [c, r] of rowRank) {
+        if (prior && r.keepStored) skippedLowerPriority.push(`financial_statements FY${fiscalYear}/${basis} ${c} (${options.docType}: a later document printed it)`);
+      }
       const keptFromLater = (col: (typeof STATEMENT_COLUMNS)[number]) => !!prior && rowRank.get(col)!.keepStored;
       const perShare = (
         m: Record<string, number>,
@@ -4122,7 +4133,7 @@ export async function persistFilingExtraction(
         await deps.financialData.upsert({ ipoId, ...fdWritable } as never);
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
       }
-      bump(written, 'financial_data', 1);
+      if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }
   }
 
