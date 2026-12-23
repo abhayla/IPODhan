@@ -1,0 +1,151 @@
+{
+  "docId": "dasra-healthcare-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U86100RJ2024PLC093525",
+      "page": 1,
+      "quote": "CORPORATE IDENTITY NUMBER: U86100RJ2024PLC093525"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "This being the first public issue of Equity Shares of our Company, there has been no formal market for the Equity Shares. The face value of the Equity Shares is ₹ 10 each"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_ONLY",
+      "page": 1,
+      "quote": "NOT APPLICABLE AS THE ENTIRE ISSUE CONSTITUTES FRESH ISSUE OF EQUITY SHARES"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Built Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "Mark Corporate Advisors Private Limited"
+      ],
+      "page": 1,
+      "quote": "Mark Corporate Advisors Private Limited investorsgrievance@markcorporateadvisors.com"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 1,
+      "quote": "of the Equity Shares pursuant to letter dated December 19, 2025, For the purposes of the Issue, the Designated Stock Exchange shall be National Stock Exchange of India"
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-15",
+      "page": 1,
+      "quote": "ISSUE OPENS Tuesday, December 15, 2026 ^ ISSUE CLOSES Thursday, December 17, 2026 (1)"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-17",
+      "page": 1,
+      "quote": "ISSUE OPENS Tuesday, December 15, 2026 ^ ISSUE CLOSES Thursday, December 17, 2026 (1)"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "(1) UPI mandate end time and date shall be at 5:00 pm on the /Issue Closing Date"
+    },
+    "lot_size": {
+      "status": "STATED",
+      "value": 600,
+      "page": 8,
+      "quote": "Bid Lot 600 equity shares and in multiples of 600 equity shares thereafter"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 461.661,
+        "2025": 511.298,
+        "2026": 623.917
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "4,616.61",
+        "2025": "5,112.98",
+        "2026": "6,239.17"
+      },
+      "page": 263,
+      "quote": "Total income 3,603.26 6,239.17 5,112.98 4,616.61"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 106.223,
+        "2025": 112.903,
+        "2026": 152.242
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,062.23",
+        "2025": "1,129.03",
+        "2026": "1,522.42"
+      },
+      "page": 263,
+      "quote": "Restated Profit for the year attributable to 851.47 1,522.42 1,129.03 1,062.23"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 29.382,
+        "2025": 203.704,
+        "2026": 355.946
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "293.82",
+        "2025": "2,037.04",
+        "2026": "3,559.46"
+      },
+      "page": 298,
+      "quote": "Net worth 3,559.46 2,037.04 293.82"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "revenue_by_fy",
+      "reason": "the document prints two different FY2025 figures"
+    },
+    {
+      "field": "ebitda_by_fy",
+      "reason": "two different EBITDA definitions printed"
+    },
+    {
+      "field": "eps_basic_by_fy",
+      "reason": "FY2024 is printed as a dash"
+    },
+    {
+      "field": "price_band_floor",
+      "reason": "price band not printed"
+    },
+    {
+      "field": "price_band_cap",
+      "reason": "price band not printed"
+    }
+  ]
+}

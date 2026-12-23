@@ -25,4 +25,5 @@ A document the reader cannot process counts every expected field as MISSED, so a
 Amount fields are scored in rupees million. Lists (lead managers) are compared as sets of names: a dropped name is WRONG.
 
 ## Not in the set yet (hosts blocked in the build session, add when reachable)
-Mainboard price-band adverts (`listing.bseindia.com`) and NSE-hosted SME documents (`nsearchives.nseindia.com`).
+Mainboard price-band adverts (`listing.bseindia.com` resets the connection from the build session).
+NSE-hosted documents (`nsearchives.nseindia.com`) answer and are in the set.
