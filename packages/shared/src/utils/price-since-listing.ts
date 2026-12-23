@@ -1,8 +1,11 @@
+import { shareActionInForce } from './share-action';
+
 /**
  * Share price after listing (row E-mockup-after-listing), worked from the stored end-of-day rows of the exchange files.
  * Figures that span more than one day (since-listing range, change since issue, chart) are served only when the history
  * starts on a proven listing day and has no price break: a split, bonus or a missed day would mix two price scales.
- * The exchange files do NOT adjust the previous close for a split or bonus, so the size of the move is the only sign.
+ * The exchange files do NOT adjust the previous close for a split or bonus: those come from the corporate action data
+ * (`shareAction`), and the size of the move stays as the net for a missed day or an action not yet read.
  */
 export interface DailyClose {
   date: string;
@@ -34,6 +37,13 @@ export interface PriceSinceListing {
   changeSinceIssuePercent: number | null;
   /** At least two closes, oldest first; null otherwise. */
   chart: Array<{ date: string; close: number }> | null;
+  /** The bonus or split that put the shown price on another basis than the issue price. */
+  shareAction: ShareActionSinceListing | null;
+}
+
+export interface ShareActionSinceListing {
+  exDate: string;
+  note: string;
 }
 
 /** Rows read no later than this many days ago; older means the reading stopped or is still catching up. */
@@ -62,7 +72,7 @@ function broken(previous: Traded, row: Traded): boolean {
 
 export function priceSinceListing(
   rows: DailyClose[],
-  ipo: { listingDate: string | null; issuePrice: number | null; today: string }
+  ipo: { listingDate: string | null; issuePrice: number | null; today: string; shareAction?: ShareActionSinceListing | null }
 ): PriceSinceListing | null {
   if (!ipo.listingDate) return null;
   const own = rows.filter((r) => r.date >= ipo.listingDate!).sort((a, b) => a.date.localeCompare(b.date));
@@ -78,15 +88,20 @@ export function priceSinceListing(
   const fromListing = first.date === ipo.listingDate &&
     (first.exchange === 'BSE' ? first.prevClose === 0 : issue !== null && first.prevClose === issue);
   const hasBreak = traded.some((row, i) => i > 0 && broken(traded[i - 1], row));
-  const unbroken = fromListing && !hasBreak;
+  const action = ipo.shareAction && shareActionInForce(ipo.shareAction.exDate, last.date) ? ipo.shareAction : null;
+  const rebased = hasBreak || action !== null;
+  const unbroken = fromListing && !rebased;
 
-  const prev = Number(last.prevClose) > 0 && !jumped(Number(last.prevClose), last.close) ? Number(last.prevClose) : null;
+  // On the ex-date the previous close is still on the old basis.
+  const prev = action?.exDate !== last.date && Number(last.prevClose) > 0 && !jumped(Number(last.prevClose), last.close)
+    ? Number(last.prevClose)
+    : null;
   return {
     date: last.date,
     noTradeSince: readThrough > last.date,
     exchange: last.exchange,
     close: last.close,
-    issuePrice: hasBreak ? null : issue,
+    issuePrice: rebased ? null : issue,
     previousClose: prev,
     dayChange: prev === null ? null : round2(last.close - prev),
     dayChangePercent: prev === null ? null : round2(((last.close - prev) / prev) * 100),
@@ -96,5 +111,6 @@ export function priceSinceListing(
     sinceListing: unbroken ? { low: Math.min(...traded.map((r) => r.low)), high: Math.max(...traded.map((r) => r.high)) } : null,
     changeSinceIssuePercent: unbroken && issue !== null ? round2(((last.close - issue) / issue) * 100) : null,
     chart: unbroken && traded.length >= 2 ? traded.map((r) => ({ date: r.date, close: r.close })) : null,
+    shareAction: action,
   };
 }

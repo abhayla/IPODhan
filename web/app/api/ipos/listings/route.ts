@@ -197,6 +197,7 @@ export async function GET(request: NextRequest) {
         currentPriceBseAsOf: listingPerformance.currentPriceBseAsOf,
         currentPriceNseAsOf: listingPerformance.currentPriceNseAsOf,
         currentGainPercent: listingPerformance.currentGainPercent,
+        shareActionExDate: listingPerformance.shareActionExDate,
       })
       .from(ipos)
       .leftJoin(listingPerformance, eq(ipos.id, listingPerformance.ipoId))
@@ -264,6 +265,7 @@ export async function GET(request: NextRequest) {
           currentPriceBseAsOf: ipo.currentPriceBseAsOf,
           currentPriceNseAsOf: ipo.currentPriceNseAsOf,
           currentGainPercent: raw.currentGainPercent,
+          shareActionExDate: raw.shareActionExDate,
         },
         now,
       );

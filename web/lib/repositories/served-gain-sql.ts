@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { listingPerformance } from '@/lib/db';
 import { CURRENT_QUOTE_MAX_AGE_MS } from '@ipodhan/shared/utils/current-quote';
 
@@ -10,7 +11,7 @@ export function servedGainSql(now: Date) {
   const nowTs = now.toISOString();
   const fresh = (price: unknown, asOf: unknown) =>
     sql`(${price} > 0 AND ${asOf} IS NOT NULL AND ${asOf} <= ${nowTs}::timestamp + interval '5 minutes' AND ${asOf} >= ${nowTs}::timestamp - ${CURRENT_QUOTE_MAX_AGE_MS / 1000} * interval '1 second')`;
-  return sql`(CASE WHEN ${fresh(listingPerformance.currentPriceNse, listingPerformance.currentPriceNseAsOf)} OR ${fresh(listingPerformance.currentPriceBse, listingPerformance.currentPriceBseAsOf)} THEN ${listingPerformance.currentGainPercent} END)`;
+  return sql`(CASE WHEN ${fresh(listingPerformance.currentPriceNse, listingPerformance.currentPriceNseAsOf)} OR ${fresh(listingPerformance.currentPriceBse, listingPerformance.currentPriceBseAsOf)} THEN CASE WHEN ${listingPerformance.shareActionExDate} IS NULL OR ${listingPerformance.shareActionExDate} > ${istDayIso(now)}::date THEN ${listingPerformance.currentGainPercent} END END)`;
 }
 
 /** SQL twin of `servedListingDay`: the listing gain of an exchange-backed row, NULL otherwise. */

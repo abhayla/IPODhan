@@ -62,6 +62,8 @@ import { LIVE_WINDOW_DAYS, runListingDayPrices, selectListingDayCandidates } fro
 import { listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
 import { runDailyCloses } from './daily-close-step.js';
 import { dailyCloseWriter, loadDailyCloseCandidates } from '../services/daily-close-store.js';
+import { runShareActions } from './share-action-step.js';
+import { loadShareActionCandidates, shareActionDeps } from '../services/share-action-store.js';
 
 export interface ListingPerformanceUpdateResult {
   totalListedIPOs: number;
@@ -268,7 +270,9 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       }
     }
 
-    // After the writes above, so a listing row made this run gets its end-of-day block.
+    // After the writes above, so a listing row made this run gets its end-of-day block. Actions come first: the
+    // block is worked with them.
+    await readShareActions(redis);
     await readDailyCloses(redis);
 
     const duration = Date.now() - startTime;
@@ -336,6 +340,18 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');
     return 0;
+  }
+}
+
+/** Bonus issues and splits since listing. Non-fatal: an unread exchange is read again next cycle. */
+async function readShareActions(redis: ReturnType<typeof getRedisClient>): Promise<void> {
+  try {
+    const today = istDayIso();
+    const summary = await runShareActions(await loadShareActionCandidates(today), today, shareActionDeps(redis));
+    logger.info({ ...summary }, 'Corporate actions read from the exchanges');
+    if (summary.errors.length > 0) logger.error({ errors: summary.errors }, 'Corporate action reads or writes failed (non-fatal)');
+  } catch (error) {
+    logger.error({ errorChain: describeDbCause(error).chain }, 'Corporate action read failed (non-fatal)');
   }
 }
 

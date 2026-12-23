@@ -7,7 +7,7 @@ const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
 describe('servedCurrentQuotes (OD-246)', () => {
   it('serves a quote with a fresh as-of, NSE first as the headline', () => {
     const r = servedCurrentQuotes(
-      { currentPriceBse: 101, currentPriceNse: 100, currentPriceBseAsOf: hoursAgo(2), currentPriceNseAsOf: hoursAgo(1), currentGainPercent: '12.50' },
+      { currentPriceBse: 101, currentPriceNse: 100, currentPriceBseAsOf: hoursAgo(2), currentPriceNseAsOf: hoursAgo(1), currentGainPercent: '12.50' , shareActionExDate: null},
       now,
     );
     expect(r).toEqual({
@@ -22,14 +22,14 @@ describe('servedCurrentQuotes (OD-246)', () => {
   });
 
   it('blanks a quote that has no as-of (written by report 25 before the job owned it)', () => {
-    const r = servedCurrentQuotes({ currentPriceBse: 101, currentPriceNse: 100, currentGainPercent: '12.50' }, now);
+    const r = servedCurrentQuotes({ currentPriceBse: 101, currentPriceNse: 100, currentGainPercent: '12.50' , shareActionExDate: null}, now);
     expect(r).toEqual({ priceBse: null, priceNse: null, priceBseAsOf: null, priceNseAsOf: null, price: null, asOf: null, gainPercent: null });
   });
 
   it('blanks only the exchange whose as-of is older than the limit; the other still serves', () => {
     const old = new Date(now.getTime() - CURRENT_QUOTE_MAX_AGE_MS - 60_000);
     const r = servedCurrentQuotes(
-      { currentPriceBse: 101, currentPriceNse: 100, currentPriceBseAsOf: hoursAgo(3), currentPriceNseAsOf: old, currentGainPercent: 5 },
+      { currentPriceBse: 101, currentPriceNse: 100, currentPriceBseAsOf: hoursAgo(3), currentPriceNseAsOf: old, currentGainPercent: 5 , shareActionExDate: null},
       now,
     );
     expect(r.priceNse).toBeNull();
@@ -39,13 +39,13 @@ describe('servedCurrentQuotes (OD-246)', () => {
   });
 
   it('serves a Friday-close quote on Monday morning (weekend gap is inside the limit)', () => {
-    const r = servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: hoursAgo(66), currentGainPercent: 1 }, now);
+    const r = servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: hoursAgo(66), currentGainPercent: 1 , shareActionExDate: null}, now);
     expect(r.price).toBe(100);
   });
 
   it('refuses an as-of ahead of now and reads a UTC text timestamp', () => {
-    expect(servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: new Date(now.getTime() + 3_600_000) }, now).price).toBeNull();
-    expect(servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: '2026-12-18 08:30:00' }, now).asOf).toBe('2026-12-18T08:30:00.000Z');
+    expect(servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: new Date(now.getTime() + 3_600_000), shareActionExDate: null }, now).price).toBeNull();
+    expect(servedCurrentQuotes({ currentPriceNse: 100, currentPriceNseAsOf: '2026-12-18 08:30:00', shareActionExDate: null }, now).asOf).toBe('2026-12-18T08:30:00.000Z');
   });
 
   it('serves nothing for a missing row', () => {
@@ -67,7 +67,7 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
 describe('headline price picks the newer as-of (W2)', () => {
   const row = (nseH: number, bseH: number) => ({
     currentPriceNse: 100, currentPriceBse: 110,
-    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5',
+    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5', shareActionExDate: null,
   });
 
   it('takes BSE when its quote is newer than NSE', () => {

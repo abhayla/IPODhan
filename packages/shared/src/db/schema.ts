@@ -1061,6 +1061,11 @@ export const listingPerformance = pgTable('listing_performance', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
   lastUpdated: timestamp('last_updated').defaultNow().notNull(), // @deprecated Use updatedAt
+
+  // First bonus issue, split or consolidation after listing, from the exchange's corporate action data. From that
+  // date the price is not comparable with the issue price.
+  shareActionExDate: date('share_action_ex_date'),
+  shareActionNote: varchar('share_action_note', { length: 200 }),
 });
 
 // ==================== LISTING_DAILY_CLOSES (one row per IPO per day) ====================
