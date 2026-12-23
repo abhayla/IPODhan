@@ -1986,3 +1986,30 @@ describe('PR #1472 r1 — item 45 re-read order inside runDocumentCycle', () => 
     expect(calls.some((c) => c.id === 'out-1' && c.phase === 'fresh')).toBe(false);
   });
 });
+
+describe('E-rhp-missing-upcoming: the cycle offers final documents before the rest, in both re-read passes', () => {
+  it('visits every current IPO with finalsOnly first, then without it', async () => {
+    storedFileStateMock.mockReturnValue({ kind: 'present' });
+    const due = (id: string) => ({
+      id, companyName: id, slug: id, segment: 'MAINBOARD', status: 'OPEN', openDate: '2026-09-15', closeDate: '2026-09-18',
+      documentId: `${id}-rhp`, type: 'RHP', sha256: id.padEnd(64, '0'), recordedVersion: null,
+    });
+    dbExecuteMock.mockImplementation(async (q: unknown) =>
+      JSON.stringify(q).includes('recordedVersion')
+        ? { rows: [due('ipo-1'), due('ipo-2')] }
+        : { rows: [candidateRow('ipo-1'), candidateRow('ipo-2')] });
+    const visits: string[] = [];
+    processPendingFilingsMock.mockImplementation(async (ipo, deps) => {
+      const budget = deps?.spawnBudget as { phase?: string; finalsOnly?: boolean } | undefined;
+      if (budget?.phase === 'rereads') visits.push(`${ipo.id}:${budget.finalsOnly ? 'final' : 'all'}`);
+      return { ipoId: ipo.id, spawned: 0, failed: 0, skippedBudget: 0, rereadsDeferred: 0 } as never;
+    });
+
+    await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
+
+    // The reservation pass, then the top-up pass over the re-read IPOs the fresh pass left.
+    const onePass = ['ipo-1:final', 'ipo-2:final', 'ipo-1:all', 'ipo-2:all'];
+    expect(visits.slice(0, 4)).toEqual(onePass);
+    expect(visits.length === 4 || visits.slice(4).join() === onePass.join()).toBe(true);
+  });
+});

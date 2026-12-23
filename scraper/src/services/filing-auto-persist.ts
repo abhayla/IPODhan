@@ -2497,9 +2497,9 @@ export async function processPendingFilings(
   const freshPending = filingPending.filter((d) => isNeverRead(d));
   let rereadPending = filingPending.filter((d) => !isNeverRead(d)).sort((a, b) => rereadRank(a) - rereadRank(b));
   if (deps.spawnBudget?.finalsOnly) {
-    // A W-45 pair is read both or neither, so a final's advert comes with it.
-    const pairHasFinal = rereadPending.some((d) => pairGroupIds.has(d.id) && rereadRank(d) < 2);
-    rereadPending = rereadPending.filter((d) => rereadRank(d) < 2 || (pairHasFinal && pairGroupIds.has(d.id)));
+    // A due price-band ad comes with its RHP: only one call holding both runs the W-45 agreement check.
+    const hasRhp = rereadPending.some((d) => d.type === 'RHP');
+    rereadPending = rereadPending.filter((d) => rereadRank(d) < 2 || (hasRhp && d.type === 'PRICE_BAND_AD'));
   }
   let filingOrdered = [...freshPending, ...rereadPending];
   if (phase === 'fresh') {

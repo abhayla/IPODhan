@@ -2962,6 +2962,17 @@ describe('#771 r3 — re-read scope and never-read-first order', () => {
     expect(spawnedTypes(d)).toEqual(['RHP']);
   });
 
+  it('finalsOnly reads a due price-band ad straight after its RHP, so the two are checked against each other', async () => {
+    const docs = [completedAt('d', 'DRHP'), completedAt('a', 'PRICE_BAND_AD'), completedAt('r', 'RHP')];
+    const d = deps({
+      loadDocuments: vi.fn(async () => docs),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('a', 'PRICE_BAND_AD', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 3, phase: 'rereads', finalsOnly: true },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP', 'PRICE_BAND_AD']);
+  });
+
   it('a re-read takes the prospectus first even when the draft is listed first', async () => {
     const d = deps({
       loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('r', 'RHP')]),
