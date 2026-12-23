@@ -14,6 +14,7 @@
     "./repositories/field-sources-retirement": "./src/repositories/field-sources-retirement.ts",
     "./repositories/listing-performance-repository": "./src/repositories/listing-performance-repository.ts",
     "./repositories/field-source-overrides-repository": "./src/repositories/field-source-overrides-repository.ts",
+    "./repositories/return-proofs": "./src/repositories/return-proofs.ts",
     "./repositories/shareholding-repository": "./src/repositories/shareholding-repository.ts",
     "./cache": "./src/cache/index.ts",
     "./cache/cache-keys": "./src/cache/cache-keys.ts",
