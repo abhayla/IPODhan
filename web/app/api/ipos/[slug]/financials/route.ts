@@ -12,8 +12,7 @@ import { statementsOf } from '@/lib/services/financial-statements-read';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
-import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
+import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -136,17 +135,18 @@ export async function GET(
       'Financial data fetched successfully'
     );
 
-    const statements = gateStatements(ipo, await statementsOf(ipo.id, evidence.adminHeld), evidence);
+    const statements = gateStatements(
+      ipo,
+      hideNotApplicableRows(ipo, 'financial_statements', await statementsOf(ipo.id, evidence.adminHeld)),
+      evidence
+    );
 
     // Shared caches (CDN) hold the answer 5 minutes, so a corrected value is not kept there for days
     return NextResponse.json(
       {
         success: true,
         data: withReadTimeValuation(
-          hideUnprovenPeriodFigures(sanitizeFinancialRatios(gateFinancialData(ipo, financialData, evidence), {
-            priceCap: ipo.priceRangeMax,
-            statements,
-          }), statements),
+          printableFinancials(gateFinancialData(ipo, financialData, evidence), statements, ipo.priceRangeMax),
           await readTimeValuationFor(ipo)
         ),
         metadata: {

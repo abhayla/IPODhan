@@ -3,7 +3,8 @@
  * totals (`financial_statements`), behind a switch that is off until the coordinator turns it on.
  */
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
-import { isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
+import { hideUnprovenPeriodFigures, isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 
 export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUMENT_FINANCIAL_TABLES === 'true';
 
@@ -143,5 +144,36 @@ export function withDocumentRatios<T extends object | null | undefined>(
     debtToEquity: latest?.debtToEquity ?? null,
     preIpoEps: null,
     postIpoEps: null,
+  };
+}
+
+type RatioRow = Parameters<typeof sanitizeFinancialRatios>[0];
+
+/**
+ * A `financial_data` row as a reader sees it: the one resolution for the page, the score and the APIs.
+ * Pass the row already through `gateFinancialData` and the statements through `gateStatements`.
+ */
+export function printableFinancials<T extends NonNullable<RatioRow>>(
+  gated: T | null,
+  statements: readonly FinancialStatementRow[],
+  priceCap: number | null | undefined
+) {
+  const shown = hideUnprovenPeriodFigures(
+    withDocumentRatios(sanitizeFinancialRatios(gated, { priceCap, statements }), statements),
+    statements
+  );
+  // E-roe-tile-blank: a return the offer document states wins, whatever the switch says, unless an admin saved one.
+  const stated = withoutAdminFinal(statedReturns(statements), gated);
+  if (!shown || !stated) return shown;
+  const row = shown as { roe?: string | null; ronw?: string | null };
+  return {
+    ...shown,
+    roe: stated.roe?.toString() ?? row.roe ?? null,
+    ronw: stated.ronw?.toString() ?? row.ronw ?? null,
+    periodYears: {
+      ...shown.periodYears,
+      ...(stated.roe === null ? {} : { roe: stated.fiscalYear }),
+      ...(stated.ronw === null ? {} : { ronw: stated.fiscalYear }),
+    },
   };
 }

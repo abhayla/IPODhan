@@ -9,12 +9,12 @@
  */
 
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
-import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
+import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -177,17 +177,22 @@ export async function GET(
 
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const evidence = await figureEvidenceOf(ipoWithRelations);
-    const statements = gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id, evidence.adminHeld), evidence);
+    const statements = gateStatements(
+      ipoWithRelations,
+      hideNotApplicableRows(ipoWithRelations, 'financial_statements', await statementsOf(ipoWithRelations.id, evidence.adminHeld)),
+      evidence
+    );
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,
         registrarRelation,
       },
       financialData: withReadTimeValuation(
-        hideUnprovenPeriodFigures(sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
-          priceCap: ipoWithRelations.priceRangeMax,
+        printableFinancials(
+          gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence),
           statements,
-        }), statements),
+          ipoWithRelations.priceRangeMax
+        ),
         await readTimeValuationFor(ipoWithRelations)
       ),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
