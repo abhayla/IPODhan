@@ -58,11 +58,11 @@ export interface FinalFigure {
 /**
  * Cells of this final document that are misread by a unit or a digit. A column that is misread once is
  * not trusted for a year the draft cannot vouch for, and two misread amount columns condemn every
- * such amount: the table's unit was wrong. A per-share column the document itself proves is left out:
- * a share split or bonus restates it tenfold.
+ * such amount: the table's unit was wrong. Basic EPS is not judged: a share split or bonus restates it
+ * tenfold, and the RHP reader emits it only when a second place in the document agrees (prove_eps).
  */
-export function grosslyMisreadCells(figures: readonly FinalFigure[], proven: ReadonlySet<string> = new Set()): Set<string> {
-  const gross = figures.filter((f) => !proven.has(f.column) && f.draft !== null && isGrossDifference(f.draft, f.incoming));
+export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string> {
+  const gross = figures.filter((f) => f.column !== 'epsBasic' && f.draft !== null && isGrossDifference(f.draft, f.incoming));
   const columns = new Set<string>(gross.map((f) => f.column));
   const wholeTable = [...columns].filter((c) => !SHARE_OR_RATIO.has(c)).length >= 2;
   const held = new Set(gross.map((f) => statementCell(f.rowKey, f.column)));
@@ -71,19 +71,6 @@ export function grosslyMisreadCells(figures: readonly FinalFigure[], proven: Rea
     if (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column))) held.add(statementCell(f.rowKey, f.column));
   }
   return held;
-}
-
-/**
- * The earnings-per-share columns this document proves itself: its printed weighted average reproduced the
- * basic series (the reader's check), and the diluted series is no far cry from the basic one.
- */
-export function provenPerShareColumns(weightedAverageAgrees: boolean, figures: readonly FinalFigure[]): Set<string> {
-  if (!weightedAverageAgrees) return new Set();
-  const basic = new Map(figures.filter((f) => f.column === 'epsBasic').map((f) => [f.rowKey, f.incoming]));
-  const dilutedAgrees = figures
-    .filter((f) => f.column === 'epsDiluted')
-    .every((f) => basic.has(f.rowKey) && !isGrossDifference(basic.get(f.rowKey)!, f.incoming));
-  return new Set(dilutedAgrees ? ['epsBasic', 'epsDiluted'] : ['epsBasic']);
 }
 
 /** The `financial_data` columns that carry the same figure as a held statement cell. */

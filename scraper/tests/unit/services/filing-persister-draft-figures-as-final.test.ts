@@ -8,6 +8,8 @@
  * Spec basis: data-sourcing-pull-model.md §1 document type order (OD-30); an uncertain value is blank.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 vi.mock('../../../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -294,40 +296,30 @@ describe('a second read of a misread document', () => {
 describe('earnings per share restated after a share split or bonus', () => {
   const eps = ['120.00', '150.00', '180.00'];
   const rows = DRAFT_ROWS.map((r, i) => ({ ...r, epsBasic: eps[i], epsDiluted: eps[i] }));
-  const restated = (weighted?: unknown, diluted = series(12, 15, 18)) =>
-    extraction({
-      pat_by_fy: series(3391.31, 1447.87, 4276.11),
-      eps_basic_by_fy: series(12, 15, 18),
-      eps_diluted_by_fy: diluted,
-      ...(weighted === undefined ? {} : { eps_weighted_average: weighted }),
-    });
-  const read10 = async (x: never) => {
+  const read10 = async (fields: Record<string, unknown>) => {
     const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows), financial: [] });
-    await persist(s.deps, x, 'RHP');
+    await persist(s.deps, extraction({ pat_by_fy: series(3391.31, 1447.87, 4276.11), ...fields }), 'RHP');
     return s;
   };
   const written = (s: Awaited<ReturnType<typeof read10>>, name: string) => Object.values(s.column(name)).map((v) => (v === null ? null : Number(v)));
 
-  it('is kept when the document\'s weighted average agrees with its yearly figures', async () => {
-    const s = await read10(restated(f(16)));
+  it('keeps the tenfold lower basic EPS the RHP reader emits', async () => {
+    const s = await read10({ eps_basic_by_fy: series(12, 15, 18) });
     expect(written(s, 'epsBasic')).toEqual([12, 15, 18]);
-    expect(written(s, 'epsDiluted')).toEqual([12, 15, 18]);
     expect(Number(s.fd.eps)).toBe(18);
+    expect(written(s, 'epsDiluted')).toEqual([null, null, null]);
   });
 
-  it.each([
-    ['prints no weighted average', undefined],
-    ['prints one that disagrees', f(null, false)],
-  ])('is held blank when the document %s', async (_name, weighted) => {
-    const s = await read10(restated(weighted));
+  it('shows no EPS when the reader could prove none', async () => {
+    const s = await read10({ eps_basic_by_fy: f(null, false) });
     expect(written(s, 'epsBasic')).toEqual([null, null, null]);
-    expect(written(s, 'epsDiluted')).toEqual([null, null, null]);
   });
 
-  it('a diluted figure far from the proven basic one is still held', async () => {
-    const s = await read10(restated(f(16), series(1.2, 1.5, 1.8)));
-    expect(written(s, 'epsBasic')).toEqual([12, 15, 18]);
-    expect(written(s, 'epsDiluted')).toEqual([null, null, null]);
+  // The exemption above stands on this: the RHP reader emits an EPS only when a second place in the
+  // document agrees (prove_eps; its refusals are tested in test_financial_tables_doc_pr1a.py).
+  it('the RHP reader still passes every EPS it emits through prove_eps', () => {
+    const reader = readFileSync(fileURLToPath(new URL('../../../scripts/extract_filing.py', import.meta.url)), 'utf8');
+    expect(reader).toMatch(/if key == "eps":\s+values = prove_eps\(/);
   });
 });
 
