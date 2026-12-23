@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -2203,9 +2204,14 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push(`ipos.segment (${options.docType}: ${why})`);
       logger.info({ ipoId, docType: options.docType, documentId: options.documentId ?? null, why }, 'OD-129 listing sentence not claimed');
     } else {
-      iposCandidate.listingExchanges = listingSentence.exchanges;
-      // RC6 (spec row 41 `ipo_details.exchanges`: DOC first, "equals ipos.listing_exchanges").
-      listingExchangesClaimed = listingSentence.exchanges;
+      // An SME issue has one board: a two-exchange sentence is a misread and reaches no column or provenance row.
+      if ([existing.segment, listingSentence.board].some((seg) => violatesSmeSingleExchange(seg, listingSentence.exchanges))) {
+        skippedFailedCheck.push(`ipos.listingExchanges (${options.docType}: two exchanges named for an SME issue)`);
+      } else {
+        iposCandidate.listingExchanges = listingSentence.exchanges;
+        // RC6 (spec row 41 `ipo_details.exchanges`: DOC first, "equals ipos.listing_exchanges").
+        listingExchangesClaimed = listingSentence.exchanges;
+      }
       const segmentNa = segmentNotApplicable(
         (existing as { offeringType?: string | null }).offeringType ?? null,
         deps.fieldManifest ?? loadFieldManifest()

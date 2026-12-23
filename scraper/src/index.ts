@@ -91,6 +91,7 @@ import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js'
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
+import { fetchExchangeLists, runListedExchangeSync } from './services/listed-exchange-sync.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
 import { syncHolidayLists } from './services/holiday-list-sync.js';
 import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
@@ -399,6 +400,7 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
+const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
 
 /**
@@ -1270,6 +1272,16 @@ async function runDueStepCycle(
       readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
     })
   );
+
+  // (c4) Once a day: LISTED rows take a missing board and the NSE symbol from the exchanges' own lists.
+  if (await isCatchUpCadenceDue(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const synced = await runCycleStep('listed-exchange-sync', async () => {
+      const result = await runListedExchangeSync(db, redis, await fetchExchangeLists());
+      logger.info({ result }, 'Listed exchange sync complete');
+      return { success: result.failed.length === 0, errors: result.failed };
+    });
+    if (synced) await markCatchUpCadenceRan(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
 
   // (d) Chittorgarh list scrape (UPCOMING/OPEN) at every data-job slot (spec 2.1, OD-19; E-aggregator-cadence).
   // This is the step that CREATES a brand-new UPCOMING/OPEN row Chittorgarh lists before NSE/BSE do, so a daily
