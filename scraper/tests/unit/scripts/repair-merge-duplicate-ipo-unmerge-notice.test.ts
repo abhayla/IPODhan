@@ -16,6 +16,8 @@ const base = {
   drift: [],
   restoredRows: [{ table: 'gmp_records', count: 3 }],
   repointedBack: [],
+  restoredDeleted: [],
+  keptNewer: [],
   applied: true,
 };
 

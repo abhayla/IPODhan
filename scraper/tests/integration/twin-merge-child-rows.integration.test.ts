@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Pool } from 'pg';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { IPORepository } from '@ipodhan/shared';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { planIdentityTwins, type TwinRow } from '../../src/services/identity-twin-plan.js';
 import { applyTwinPairs } from '../../src/services/identity-twin-apply.js';
 
@@ -115,6 +116,77 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
     const id = (await pool.query(`SELECT id FROM ipo_merge_log WHERE drop_ipo_id = $1 AND unmerged_at IS NULL`, [NSE])).rows[0].id;
     await repo().unmergeDuplicate(id, { apply: true, unmergedBy: 'child.test' });
     expect(await snapshot()).toEqual(before);
+  });
+
+  const mergeId = async () =>
+    (await pool.query(`SELECT id FROM ipo_merge_log WHERE drop_ipo_id = $1 AND unmerged_at IS NULL`, [NSE])).rows[0].id as string;
+  const unmerge = async (opts: { partial?: boolean; forceFields?: string[] } = {}) =>
+    repo().unmergeDuplicate(await mergeId(), { apply: true, unmergedBy: 'child.test', ...opts });
+  const pages = async () =>
+    (await pool.query(`SELECT to_jsonb(p.*) AS r FROM document_pages p JOIN documents d ON d.id = p.document_id WHERE d.ipo_id = ANY($1::uuid[]) ORDER BY p.id`, [IDS])).rows.map((x) => x.r);
+  const listing = async (id: string) =>
+    (await pool.query(`SELECT id, listing_price, current_price, current_price_nse FROM listing_performance WHERE ipo_id = $1`, [id])).rows[0];
+  const refreshPrice = () =>
+    new ListingPerformanceRepository(db as never, redis).writeCurrentQuotes({ ipoId: AGG, now: new Date(), nse: { price: 300, asOf: new Date() } });
+
+  it('a price refresh on a filled listing row does not block the unmerge, and the newer price stays (W5)', async () => {
+    await seed();
+    await pool.query(`UPDATE listing_performance SET listing_price = NULL WHERE ipo_id = $1`, [AGG]);
+    const before = await snapshot();
+    await sweep();
+    expect((await listing(AGG)).listing_price).toBe('228.25');
+    await refreshPrice();
+
+    const r = await unmerge();
+    expect(r.applied).toBe(true);
+    expect(await listing(AGG)).toMatchObject({ listing_price: null, current_price_nse: '300.00', current_price: '300.00' });
+    expect(r.keptNewer.find((k) => k.table === 'listing_performance')?.columns).toContain('current_price_nse');
+    expect((await snapshot()).listing_performance.filter((x) => (x as { ipo_id: string }).ipo_id === NSE)).toEqual(
+      before.listing_performance.filter((x) => (x as { ipo_id: string }).ipo_id === NSE)
+    );
+  });
+
+  it('a filled column that was itself changed still refuses, and forcing it keeps the other newer values', async () => {
+    await seed();
+    await pool.query(`UPDATE listing_performance SET listing_price = NULL WHERE ipo_id = $1`, [AGG]);
+    await sweep();
+    await refreshPrice();
+    await pool.query(`UPDATE listing_performance SET listing_price = 230 WHERE ipo_id = $1`, [AGG]);
+    const key = `relaunch:listing_performance:${(await listing(AGG)).id}`;
+    await expect(unmerge()).rejects.toThrow(key);
+    await unmerge({ forceFields: [key] });
+    expect(await listing(AGG)).toMatchObject({ listing_price: null, current_price_nse: '300.00' });
+  });
+
+  it('restores moved and duplicate rows deleted after the merge, with their dependants (W6)', async () => {
+    await seed();
+    await pool.query(`INSERT INTO document_pages (document_id, page_number, text) SELECT id, 1, type::text FROM documents WHERE ipo_id = $1`, [NSE]);
+    const before = await snapshot();
+    const pagesBefore = await pages();
+    await sweep();
+    // the moved exchange RHP (its page goes by cascade) and the one subscription only the dropped row had
+    await pool.query(`DELETE FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG]);
+    await pool.query(`DELETE FROM subscriptions WHERE ipo_id = $1 AND total_subscription = 0.40`, [AGG]);
+
+    const r = await unmerge();
+    expect(await snapshot()).toEqual(before);
+    expect(await pages()).toEqual(pagesBefore);
+    expect(r.restoredDeleted).toEqual(expect.arrayContaining([{ table: 'documents', count: 1 }, { table: 'subscriptions', count: 1 }]));
+  });
+
+  it('reports a merge recorded without the moved rows as not fully restorable', async () => {
+    await seed();
+    await sweep();
+    const id = await mergeId();
+    await pool.query(`UPDATE ipo_merge_log SET restore_data = restore_data - 'movedRows' WHERE id = $1`, [id]);
+    await pool.query(`DELETE FROM subscriptions WHERE ipo_id = $1 AND total_subscription = 0.40`, [AGG]);
+
+    const listed = (await repo().listUnrestorableMerges()).find((m) => m.mergeId === id);
+    expect(listed?.lost).toEqual([{ table: 'subscriptions', count: 1 }]);
+    await expect(unmerge()).rejects.toThrow(/subscriptions: 1 moved row/);
+    const r = await unmerge({ partial: true });
+    expect(r.partial).toBe(true);
+    expect(await count('subscriptions', NSE)).toBe(2);
   });
 
   it('holds when the two sets disagree for one time and category, and writes nothing', async () => {
