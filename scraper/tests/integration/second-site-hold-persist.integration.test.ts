@@ -2,7 +2,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { and, eq, isNull } from 'drizzle-orm';
 // Relative imports, not the `@ipodhan/shared` alias (see rhp-promoters-peers-persist.integration.test.ts).
@@ -18,8 +17,11 @@ import { IpoIntermediariesRepository } from '../../../packages/shared/src/reposi
 import { filterProtectedFields } from '../../../packages/shared/src/admin/field-protection-checker';
 import { persistFilingExtraction, type FilingPersisterDeps } from '../../src/services/filing-persister.js';
 import { FEATURE_FLAGS } from '../../src/config/feature-flags.js';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL;
+const pool = createUtcPool({ ...resolveTestPoolTarget(), max: 3 });
 const IPO_ID = '00000000-0000-4000-8000-0000000d0c2a';
 const HTML = readFileSync(
   fileURLToPath(new URL('../fixtures/chittorgarh/chittorgarh-oswal-cables-financials-2026-12-23.html', import.meta.url)),
@@ -38,7 +40,6 @@ const DRHP = {
 const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
 
 describe.skipIf(!DATABASE_URL)('second-site hold on real Postgres', () => {
-  let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let failures: FieldExtractionFailuresRepository;
   const wasOn = FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD;
@@ -75,7 +76,6 @@ describe.skipIf(!DATABASE_URL)('second-site hold on real Postgres', () => {
   const clear = () => db.delete(schema.ipos).where(eq(schema.ipos.id, IPO_ID));
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 3, options: '-c timezone=UTC' });
     const { rows } = await pool.query('select current_database()');
     if (rows[0].current_database !== 'ipodhan_test') throw new Error(`Refusing: connected to ${rows[0].current_database}`);
     db = drizzle(pool, { schema });
