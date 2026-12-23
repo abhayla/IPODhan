@@ -123,6 +123,11 @@ export function getDocumentsKey(ipoId: string): string {
   return `documents:${ipoId}`;
 }
 
+/** Last day whose NSE corporate action file has been read. */
+export function getShareActionCursorKey(): string {
+  return 'listing:share-actions:nse-read-through';
+}
+
 /** End-of-day price history of a listed IPO. */
 export function getDailyClosesKey(ipoId: string): string {
   return `listing:closes:${ipoId}`;

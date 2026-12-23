@@ -1,0 +1,58 @@
+[
+ {
+  "scrip_code": 531878,
+  "short_name": "ANJANIFIN",
+  "Ex_date": "01 Jan 2025",
+  "Purpose": "E.G.M. ",
+  "RD_Date": "-",
+  "BCRD_FROM": "02 Jan 2025",
+  "BCRD_TO": "08 Jan 2025",
+  "ND_START_DATE": "02 Jan 2025",
+  "ND_END_DATE": "02 Jan 2025",
+  "payment_date": "",
+  "exdate": "20250101",
+  "long_name": "Anjani Finance Ltd"
+ },
+ {
+  "scrip_code": 544808,
+  "short_name": "AASTHA",
+  "Ex_date": "28 Sep 2026",
+  "Purpose": "Bonus issue 1:1",
+  "RD_Date": "28 Sep 2026",
+  "BCRD_FROM": "",
+  "BCRD_TO": "",
+  "ND_START_DATE": "28 Sep 2026",
+  "ND_END_DATE": "28 Sep 2026",
+  "payment_date": "",
+  "exdate": "20260928",
+  "long_name": "Aastha Spintex Ltd"
+ },
+ {
+  "scrip_code": 500530,
+  "short_name": "BOSCHLTD",
+  "Ex_date": "23 Dec 2026",
+  "Purpose": "Bonus issue 3:1",
+  "RD_Date": "23 Dec 2026",
+  "BCRD_FROM": "",
+  "BCRD_TO": "",
+  "ND_START_DATE": "23 Dec 2026",
+  "ND_END_DATE": "23 Dec 2026",
+  "payment_date": "",
+  "exdate": "20261223",
+  "long_name": "Bosch Ltd"
+ },
+ {
+  "scrip_code": 543372,
+  "short_name": "GETALONG",
+  "Ex_date": "02 Jan 2025",
+  "Purpose": "Stock  Split From Rs.10/- to Rs.1/-",
+  "RD_Date": "02 Jan 2025",
+  "BCRD_FROM": "",
+  "BCRD_TO": "",
+  "ND_START_DATE": "02 Jan 2025",
+  "ND_END_DATE": "02 Jan 2025",
+  "payment_date": "",
+  "exdate": "20250102",
+  "long_name": "Getalong Enterprise Ltd"
+ }
+]

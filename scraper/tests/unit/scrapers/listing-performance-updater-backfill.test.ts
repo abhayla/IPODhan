@@ -110,6 +110,7 @@ const existingRowIpo = {
 
 vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), listingDayWriter: () => vi.fn() }));
 vi.mock('../../../src/services/daily-close-store.js', () => ({ loadDailyCloseCandidates: vi.fn(async () => []), dailyCloseWriter: () => vi.fn() }));
+vi.mock('../../../src/services/share-action-store.js', () => ({ loadShareActionCandidates: vi.fn(async () => []), shareActionDeps: () => ({}) }));
 vi.mock('../../../src/services/page-link-gate.js', () => ({ makePageJudge: () => vi.fn(async () => true) }));
 
 vi.mock('../../../src/scrapers/chittorgarh-listing-scraper.js', () => ({
