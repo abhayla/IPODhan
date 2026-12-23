@@ -45,6 +45,12 @@ def test_reads_the_company_equity_isin(slug, isin, page):
     assert isin in answer["quote"]
 
 
+def test_reads_the_definitions_row_that_names_our_company():
+    # Krishna Buildspace DRHP, ISIN definitions row (pdftotext, one line).
+    row = "ISIN International Securities Identification Number of our Company being INE1L6W01015."
+    assert company_isin.read_company_isin([(5, row)])["isin"] == "INE1L6W01015"
+
+
 def test_a_debenture_isin_alone_yields_nothing():
     # Svatantra Microfin's RHP prints only its listed debenture's ISIN (type 08).
     assert company_isin.read_company_isin(pages("svatantra-microfin"))["isin"] is None
