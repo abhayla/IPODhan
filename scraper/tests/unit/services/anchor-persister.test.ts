@@ -264,20 +264,21 @@ describe('anchor-persister — a report whose arithmetic does not close writes N
 
   it('refuses when a NOT NULL date is missing rather than letting the insert throw', async () => {
     const bad = deepaAnchorFixture();
-    bad.lockInRemainingDate = null;
+    bad.bidDate = null;
     const { deps, persist } = makeDeps(bad);
     const summary = await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, deps);
     expect(persist).not.toHaveBeenCalled();
     expect(summary.refusedReason).toContain('required_dates_present');
   });
 
-  it('refuses a lock-in date that falls before the bid date', async () => {
-    const bad = deepaAnchorFixture();
-    bad.lockIn50PercentDate = new Date(Date.UTC(2026, 6, 1));
-    const { deps, persist } = makeDeps(bad);
+  it('writes the anchor book with no lock-in dates: they run from allotment and are computed at read', async () => {
+    const report = deepaAnchorFixture();
+    report.lockIn50PercentDate = null;
+    report.lockInRemainingDate = null;
+    const { deps, persist } = makeDeps(report);
     const summary = await persistAnchorReport(IPO_ID, { companyName: COMPANY, apply: true }, deps);
-    expect(persist).not.toHaveBeenCalled();
-    expect(summary.refusedReason).toContain('lock_in_after_bid');
+    expect(summary.refusedReason).toBeFalsy();
+    expect(persist).toHaveBeenCalledTimes(1);
   });
 
   it('reports a missing report instead of throwing', async () => {

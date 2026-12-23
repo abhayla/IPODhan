@@ -10,6 +10,7 @@
 import { db } from '@/lib/db';
 import { ipos, documents } from '@/lib/db';
 import { eq, and, ilike, sql } from 'drizzle-orm';
+import { publicDocuments, publicDocumentTitle } from '@/lib/db/public-documents';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 
 // ==================== TYPES ====================
@@ -138,11 +139,12 @@ export async function getSMEProspectusDocuments(
       const prospectusData = ipoMap.get(row.ipo.id)!;
 
       // Assign DRHP or RHP document
-      if (row.document) {
+      // A document hosted on a third-party IPO site is not offered to a reader.
+      if (row.document && publicDocuments([row.document]).length > 0) {
         if (row.document.type === 'DRHP') {
           prospectusData.drhpDocument = {
             id: row.document.id,
-            title: row.document.title,
+            title: publicDocumentTitle(row.document.title),
             url: row.document.url,
             fileSize: row.document.fileSize,
             uploadedAt: row.document.uploadedAt,
@@ -150,7 +152,7 @@ export async function getSMEProspectusDocuments(
         } else if (row.document.type === 'RHP') {
           prospectusData.rhpDocument = {
             id: row.document.id,
-            title: row.document.title,
+            title: publicDocumentTitle(row.document.title),
             url: row.document.url,
             fileSize: row.document.fileSize,
             uploadedAt: row.document.uploadedAt,
