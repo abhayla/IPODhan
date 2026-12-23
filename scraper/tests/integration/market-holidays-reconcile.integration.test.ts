@@ -287,4 +287,22 @@ describe.runIf(!!DATABASE_URL)('market_holidays reconcile to NSE (F-220/F-221, l
     expect(await sync(true)).toMatchObject({ changedYears: [], changed: 0, warnings: [] });
     await clear2027();
   });
+
+  it('a failure on the second year still drops the cache for the year already written', async () => {
+    await seedStaging();
+    await clear2027();
+    let changed = 0;
+    let transactions = 0;
+    const failSecond = {
+      execute: (q: unknown) => (db as any).execute(q),
+      transaction: (fn: any) => (++transactions === 2 ? Promise.reject(new Error('boom')) : (db as any).transaction(fn)),
+    };
+    await expect(
+      syncHolidayLists({
+        db: failSecond as never, todayIst: '2026-12-23', apply: true, fetchAnswer: async () => ({ ok: true, body: NSE_BODY }),
+        onChanged: async () => { changed += 1; }, warn: () => {}, log: () => {},
+      })
+    ).rejects.toThrow('boom');
+    expect(changed).toBe(1);
+  });
 });

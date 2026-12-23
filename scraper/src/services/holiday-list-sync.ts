@@ -6,8 +6,9 @@
  *
  *   live list that holds every notice date  -> the live list is the target
  *   live list that LACKS a notice date      -> disagreement: write nothing, tell the owner
- *   no live list, a notice date not stored  -> the notices are the target
- *   no live list, all notice dates stored   -> nothing to do (an added circular day is not retired)
+ *   live has no rows for the year           -> the notices are the target (next year)
+ *   NSE unreadable                          -> tell the owner the cause; only ADD missing notice days,
+ *                                              never retire (a stored circular day may be right)
  *   no notices, live list                   -> live is the target; a big plan still needs a person
  *   no notices, no live list                -> awaited: write nothing; a current year, or next year
  *                                              after NEXT_YEAR_LIST_DUE_MMDD, is told to the owner
@@ -43,14 +44,21 @@ export function chooseHolidayTarget(input: {
   year: number;
   todayIst: string;
   answer: NseFetchResult;
-  storedDates: readonly string[];
+  storedRows: readonly Holiday[];
 }): HolidayTarget {
-  const { year, todayIst, answer, storedDates } = input;
+  const { year, todayIst, answer, storedRows } = input;
   const notices = exchangeHolidays(year) as Holiday[] | null;
   const parsed = answer.ok
-    ? (interpretNseHolidayAnswer(answer.body, year) as { state: string; holidays?: Holiday[] })
+    ? (interpretNseHolidayAnswer(answer.body, year) as { state: string; holidays?: Holiday[]; cause?: string })
     : null;
   const live = parsed?.state === 'list' ? parsed.holidays! : null;
+  // "no rows for this year" is a good answer (NSE publishes the current year only); anything else is a failed read.
+  const readFailure = !answer.ok
+    ? (answer as { ok: false; cause: string }).cause
+    : parsed!.state === 'list' || parsed!.state === 'no-rows-for-year'
+      ? null
+      : (parsed!.cause ?? parsed!.state);
+  const unread = readFailure ? `NSE's live holiday list could not be read for ${year}: ${readFailure}.` : null;
   const nothing = (warning: string | null): HolidayTarget => ({ holidays: null, noticeBacked: false, warning });
 
   if (live && notices) {
@@ -64,14 +72,16 @@ export function chooseHolidayTarget(input: {
   }
   if (live) return { holidays: live, noticeBacked: false, warning: null };
   if (notices) {
-    const missing = compareYearToNse([...storedDates], notices).missing;
-    return missing.length > 0 ? { holidays: notices, noticeBacked: true, warning: null } : nothing(null);
+    if (!unread) return { holidays: notices, noticeBacked: true, warning: null };
+    const { missing, extra } = compareYearToNse(storedRows.map((r) => r.date), notices);
+    const kept = extra.length ? ` Stored ${year} date(s) not in the notices, kept until NSE can be read: ${extra.join(', ')}.` : '';
+    const union = [...notices, ...storedRows.filter((r) => extra.includes(r.date))].sort((a, b) => a.date.localeCompare(b.date));
+    return { holidays: missing.length > 0 ? union : null, noticeBacked: missing.length > 0, warning: unread + kept };
   }
   const currentYear = Number(todayIst.slice(0, 4));
   const due = year === currentYear || (year === currentYear + 1 && todayIst.slice(5) >= NEXT_YEAR_LIST_DUE_MMDD);
-  return nothing(
-    due ? `The ${year} trading-holiday list is missing: no exchange notice is recorded and NSE's live list has none.` : null
-  );
+  const missingList = due ? `The ${year} trading-holiday list is missing: no exchange notice is recorded and NSE's live list has none.` : null;
+  return nothing([unread, missingList].filter(Boolean).join(' ') || null);
 }
 
 type SyncDb = Parameters<typeof reconcileMarketHolidayYear>[0]['db'];
@@ -90,34 +100,31 @@ export async function syncHolidayLists(input: {
   const currentYear = Number(todayIst.slice(0, 4));
   const changedYears: number[] = [];
 
-  for (const year of [currentYear, currentYear + 1]) {
-    const storedDates = (await readTradingRowsForYear(db, year)).map((r) => r.date);
-    const target = chooseHolidayTarget({ year, todayIst, answer, storedDates });
-    if (target.warning) warn(target.warning, `holiday-list:${year}:${todayIst}`);
-    const notices = exchangeHolidays(year) as Holiday[] | null;
-    if (!target.holidays) {
-      // Disagreement or awaited: still name stored rows that differ from the notices.
-      if (notices && storedDates.length > 0) {
-        const { missing, extra } = compareYearToNse(storedDates, notices);
-        if (missing.length || extra.length) log(`${year}: stored differs from notices; missing ${missing.join(',') || '-'}; extra ${extra.join(',') || '-'}`);
-      }
-      continue;
-    }
+  try {
+    for (const year of [currentYear, currentYear + 1]) {
+      const storedRows = await readTradingRowsForYear(db, year);
+      const target = chooseHolidayTarget({ year, todayIst, answer, storedRows });
+      const key = `holiday-list:${year}:${todayIst}`;
+      if (target.warning) warn(target.warning, key);
+      if (!target.holidays) continue;
 
-    const run = (write: boolean, acceptPlan?: string) =>
-      reconcileMarketHolidayYear({ db, year, apply: write, holidays: target.holidays!, acceptPlan, log });
-    const plan = await run(false);
-    if (plan.actions.length === 0) continue;
-    const differs = `market_holidays ${year} differs from the exchange list by ${plan.actions.length} change(s)`;
-    if (!apply) {
-      warn(`${differs}. Writing is off (ENABLE_HOLIDAY_LIST_SYNC).`, `holiday-list:${year}:${todayIst}`);
-      continue;
+      const run = (write: boolean, acceptPlan?: string) =>
+        reconcileMarketHolidayYear({ db, year, apply: write, holidays: target.holidays!, acceptPlan, log });
+      const plan = await run(false);
+      if (plan.actions.length === 0) continue;
+      const differs = `market_holidays ${year} differs from the exchange list by ${plan.actions.length} change(s)`;
+      if (!apply) {
+        warn(`${differs}. Writing is off (ENABLE_HOLIDAY_LIST_SYNC).`, `${key}:differs`);
+        continue;
+      }
+      const done = await run(true, target.noticeBacked ? plan.planSha : undefined);
+      if (done.applied) changedYears.push(year);
+      else warn(`${differs} and was not written: ${done.cause}`, `${key}:differs`);
     }
-    const done = await run(true, target.noticeBacked ? plan.planSha : undefined);
-    if (done.applied) changedYears.push(year);
-    else warn(`${differs} and was not written: ${done.cause}`, `holiday-list:${year}:${todayIst}`);
+  } finally {
+    // Also when the second year throws: the first year's rows are stored and the 30-day cache is stale.
+    if (changedYears.length > 0) await input.onChanged();
   }
 
-  if (changedYears.length > 0) await input.onChanged();
   return { changedYears };
 }
