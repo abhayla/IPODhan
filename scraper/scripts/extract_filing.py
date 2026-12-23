@@ -2943,6 +2943,12 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # both are nulled with the reason instead.
     stated_nil = bool(COVER_NO_OFS_RX.search(blob)) or bool(COVER_OFS_NIL_RX.search(blob))
     entirely_fresh = stated_nil and not COVER_OFS_PRESENT_RX.search(blob)
+    # "Not applicable" beside "Offer for Sale" can be the FRESH cell of an offer-for-sale-only
+    # table (HD Fire), so the table's own type cell overrules the nil wording.
+    kind = _drhp_offer_row(blob)[0]
+    ofs_only = kind == "OFS_ONLY" and not COVER_NO_OFS_RX.search(blob)
+    if kind in ("OFS_ONLY", "FRESH_AND_OFS"):
+        entirely_fresh = False
     # W-147 round 2 / MAJOR-1: an UNCHECKED identity is not a passed identity.
     # Round 1 treated `arithmetic_ok is None` (price or share count unparseable —
     # e.g. a cover printing "AT A PRICE OF Rs [*]" beside a real aggregate) as
@@ -2953,7 +2959,20 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     uncheckable = arithmetic_ok is None
     nil_ofs = (True, "the cover states the entire issue is a fresh issue")
 
-    if not entirely_fresh:
+    if ofs_only:
+        nil_fresh = (True, "the cover's offer table states the offer is an offer for sale only")
+        emit.put("issue_structure", "OFS_ONLY", cover_page, "offer_type_named_on_cover", nil_fresh)
+        emit.put("fresh_issue_amount", 0.0, cover_page, "offer_type_named_on_cover", nil_fresh)
+        emit.put("ofs_shares", shares, cover_page, "cover_share_count_plausible",
+                 check_cover_share_count(shares))
+        for name in ("total_offer_amount_at_cap", "ofs_amount", "ofs_amount_at_cap"):
+            if doc_amount is None:
+                emit.null(name, "no aggregate amount reproduced by shares x price", cover_page)
+            else:
+                emit.put(name, doc_amount, cover_page, "cover_shares_x_price_equals_aggregate",
+                         _combine(arith_check,
+                                  check_cover_issue_size(amount, amount_unit, segment)))
+    elif not entirely_fresh:
         for name in _HEADLINE_MONEY_FIELDS + ("ofs_shares",):
             emit.null(name, "cover does not state the offer is entirely a fresh issue",
                       cover_page)
@@ -2989,9 +3008,10 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
     # At a single fixed price the floor and cap legs are the same share count, and
     # a book-built cover prints one count too (the per-price-point split is the
     # price band ad's table, not the cover's).
-    fresh_shares = shares if entirely_fresh else None
+    fresh_shares = shares if entirely_fresh else 0.0 if ofs_only else None
     fresh_check = share_check if entirely_fresh else (
-        False, "cover does not state the offer is entirely a fresh issue")
+        (True, "offer for sale only") if ofs_only else
+        (False, "cover does not state the offer is entirely a fresh issue"))
     emit.put("shares_at_floor", fresh_shares, cover_page, "cover_share_count_plausible",
              fresh_check)
     emit.put("shares_at_cap", fresh_shares, cover_page, "cover_share_count_plausible",

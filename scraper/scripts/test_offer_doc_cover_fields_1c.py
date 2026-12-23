@@ -121,3 +121,13 @@ def test_the_upi_cut_off_is_read_from_a_past_tense_prospectus_sentence():
     text = "**The UPI mandate end time and date was at 5:00 p.m. on the Bid/Offer Closing Date."
     fields = ef.run([(0, text)], "PROSPECTUS", "amagi")["fields"]
     assert _value(fields, "upi_cutoff_time") == "17:00"
+
+
+def test_an_offer_for_sale_only_cover_is_never_read_as_a_fresh_issue():
+    # HD Fire's cover table: type "Offer for Sale", fresh issue "Not applicable".
+    f = _fields("hd-fire")
+    assert _value(f, "issue_structure") == "OFS_ONLY"
+    assert _value(f, "fresh_issue_amount") == 0
+    assert _value(f, "ofs_shares") == 26284500
+    # The page captures carry no "in million" statement, so the amount may be blank here.
+    assert _value(f, "ofs_amount") in (None, pytest.approx(7121.32))
