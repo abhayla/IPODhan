@@ -1599,8 +1599,9 @@ export const anchorInvestors = pgTable(
     // LIC-sized IPO) can raise well over Rs 999.99 Cr from anchors alone.
     totalAmountRaised: numeric('total_amount_raised', { precision: 18, scale: 2 }).notNull(),
     anchorInvestorsCount: integer('anchor_investors_count').notNull(),
-    lockIn50PercentDate: date('lock_in_50_percent_date').notNull(),
-    lockInRemainingDate: date('lock_in_remaining_date').notNull(),
+    // Not a source of truth: the web computes both from ipos.allotment_date at read time.
+    lockIn50PercentDate: date('lock_in_50_percent_date'),
+    lockInRemainingDate: date('lock_in_remaining_date'),
     investorList: jsonb('investor_list').$type<IndividualInvestor[]>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

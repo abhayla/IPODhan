@@ -129,6 +129,10 @@ export function priceBandClaim(writes: ReadonlyArray<{ writeSource?: 'NSE' | 'BS
   return owner ? webClaim(owner, exchangeSiteUrl(owner), readAt) : webClaim('CHITTORGARH', pageUrl, readAt);
 }
 
+export function priceBandWriteOptions(caller: string, writes: ReadonlyArray<{ writeSource?: 'NSE' | 'BSE' }>, pageUrl: string | null, readAt: string) {
+  return { honourProtection: { source: caller }, door: 'ipo-repository.update:fill' as const, claim: priceBandClaim(writes, pageUrl, readAt) };
+}
+
 async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned: PriceDecision[], listPrice: number | null, page: PageBand, pageId: string, readAt: string, reads?: ExchangeReads): Promise<boolean> {
   const changed = await deps.db.transaction(async (tx) => {
     if (!rowsOf(await tx.execute(sql`SELECT id FROM ipos WHERE id = ${row.id} FOR UPDATE`))[0]) return false;
@@ -140,7 +144,7 @@ async function applyRow(deps: PriceBandPassDeps, row: PriceBandPassRow, planned:
     if (!again.every((d, i) => d.verdict === planned[i].verdict && d.reference === planned[i].reference) || writes.length === 0) return false;
     const patch: Record<string, number> = {};
     for (const w of writes) patch[w.field] = w.reference as number;
-    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, { honourProtection: { source: deps.caller }, claim: priceBandClaim(writes, cur.verifierUrl, readAt) });
+    const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, patch as never, priceBandWriteOptions(deps.caller, writes, cur.verifierUrl, readAt));
     if (dropped.length > 0) throw new HeldByAdminError(row.id, dropped);
     for (const w of writes) {
       const before = num(cur[w.field]);

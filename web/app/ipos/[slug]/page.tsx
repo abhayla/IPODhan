@@ -859,6 +859,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
               lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
+              lockInSplitApplies={(anchorInvestor as { lockInSplitApplies?: boolean } | null)?.lockInSplitApplies}
               investorList={anchorInvestor?.investorList || null}
             />
             )}

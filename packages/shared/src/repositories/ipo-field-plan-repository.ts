@@ -59,7 +59,7 @@
  */
 
 import { ipoIdNotHiddenSql } from '../services/scraper-write-block';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { randomUUID } from 'crypto';
@@ -172,6 +172,31 @@ function heldReadCurrentSql() {
   return sql`(CASE WHEN cause IS NOT NULL AND left(cause, ${FIELD_PLAN_HELD_READ_PREFIX.length}) = ${FIELD_PLAN_HELD_READ_PREFIX}
                THEN left(cause, strpos(cause, ']')) = ${FIELD_PLAN_HELD_READ_PREFIX}::text || coalesce(${heldReadKeySql()}, '') || ']'
                ELSE false END)`;
+}
+
+/**
+ * An admin hold is released (IPO unlocked, or OD-106 gave one field back): drop the held-read stamp so
+ * the field is read again now, not at the next stage change or document. A field that is still held
+ * keeps its stamp (OD-65: no extra read of a held field). Returns the rows un-stamped.
+ */
+export async function clearHeldReadStamps(
+  executor: { execute(query: SQL): Promise<unknown> },
+  ipoId: string,
+  only?: { tableName: string; fieldName: string; rowKey: string }
+): Promise<number> {
+  const result = await executor.execute(sql`
+    UPDATE ipo_field_plan AS p
+       SET cause = NULLIF(regexp_replace(p.cause, ${HELD_READ_STAMP_RE}::text, ''), ''), updated_at = now()
+     WHERE p.ipo_id = ${ipoId}::uuid
+       AND left(coalesce(p.cause, ''), ${FIELD_PLAN_HELD_READ_PREFIX.length}) = ${FIELD_PLAN_HELD_READ_PREFIX}
+       AND NOT EXISTS (
+             SELECT 1 FROM field_protection_metadata f
+              WHERE f.ipo_id = p.ipo_id AND f.is_protected AND f.field_name = p.field_name
+                AND f.table_name = CASE WHEN p.row_key = '' THEN p.table_name ELSE p.table_name || ':' || p.row_key END)
+       ${only ? sql`AND p.table_name = ${only.tableName} AND p.field_name = ${only.fieldName} AND p.row_key = ${only.rowKey}` : sql``}
+    RETURNING p.id
+  `);
+  return ((result as { rows?: unknown[] }).rows ?? []).length;
 }
 
 /**
