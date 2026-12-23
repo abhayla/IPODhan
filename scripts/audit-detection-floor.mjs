@@ -50,7 +50,7 @@ import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runLi
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
 import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
-import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
+import { parseIpowatchSitemapIndex, parseIpowatchIpoSitemap, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
 import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_TOLERANCE_RUPEES } from './lib/upcoming-source-drift-checks.mjs';
 import {
@@ -319,7 +319,7 @@ async function tableExists(name) {
 // classes: band, lot size, and issue size wrong. `data_conflicts` is a
 // SECONDARY signal only. A failed oracle fetch is UNVERIFIABLE, which pages
 // (blocker 1) — never a silent PASS.
-const IPOWATCH_LIST_URL = 'https://ipowatch.in/upcoming-ipo-list/';
+const IPOWATCH_SITEMAP_URL = 'https://ipowatch.in/sitemap.xml';
 // Identifies this as the nightly audit, not a scrape masquerading as a browser
 // — ipowatch is a courtesy oracle, not a scraper source, and the fetch volume
 // here is bounded (one page per matched live IPO), so there is no reason to
@@ -347,8 +347,7 @@ async function fetchIpowatchHtml(url) {
 }
 
 // Fetches ipowatch's own figures for the SAME companies our `ipoRows` name —
-// never the whole site. The list-index page (mainboard + SME tables) maps
-// company name -> detail-page URL; only detail pages for names we can match
+// never the whole site. The IPO sitemaps map company name -> detail-page URL; only detail pages for names we can match
 // against our own live IPOs are fetched, so this stays bounded to however
 // many IPOs are actually live tonight, not every IPO ipowatch tracks.
 //
@@ -357,9 +356,12 @@ async function fetchIpowatchHtml(url) {
 // silently contributing nulls: skipping means the company is simply not
 // compared this run (same as "not found"), not a false PASS on a broken parse.
 async function fetchOracleRows(ipoRows) {
-  const listHtml = await fetchIpowatchHtml(IPOWATCH_LIST_URL);
-  const index = parseIpowatchListIndex(listHtml);
-  if (index.length === 0) throw new Error('ipowatch list index returned zero rows — page shape likely changed');
+  const index = [];
+  for (const url of parseIpowatchSitemapIndex(await fetchIpowatchHtml(IPOWATCH_SITEMAP_URL))) {
+    await sleep(IPOWATCH_REQUEST_DELAY_MS);
+    index.push(...parseIpowatchIpoSitemap(await fetchIpowatchHtml(url)));
+  }
+  if (index.length === 0) throw new Error('ipowatch sitemaps name no IPO page — site shape likely changed');
 
   const indexByKey = new Map();
   for (const entry of index) {
