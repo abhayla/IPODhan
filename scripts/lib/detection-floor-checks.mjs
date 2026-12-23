@@ -631,6 +631,18 @@ export function checkToolAdminStamp(row) {
 // advertisement reader (prod: "Axis Bank Limited \u2022 Sponsor Banks : HDFC Bank Limited"). Letters, digits, spaces
 // and & ( ) , ' . / - are the only characters a bank name needs; a ":" always means a label.
 const BANK_ROLES = new Set(['SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK']);
+// E-c21 (parity with scraper/src/services/bank-name-shape.ts): only a bank on SEBI's registers is stored.
+let registeredBankKeys;
+const bankKey = (name) => name.toLowerCase().replace(/\((?:formerly[^)]*|sfb)\)/g, ' ').replace(/&/g, ' and ')
+  .replace(/\bco[\s-]*op(?:erative)?\b/g, 'coop').replace(/[.,'’]/g, ' ').replace(/\s+/g, ' ').trim()
+  .replace(/^the /, '').replace(/(?: (?:limited|ltd|plc|ag|n a|national association))+$/, '');
+function isRegisteredBank(name) {
+  if (!registeredBankKeys) {
+    const lists = JSON.parse(readFileSync(new URL('../../scraper/src/services/registered-issue-banks.json', import.meta.url), 'utf8'));
+    registeredBankKeys = new Set([lists.bankersToAnIssue, lists.upiIssuerBanks, lists.printedForms].flatMap((l) => l.names.map(bankKey)));
+  }
+  return registeredBankKeys.has(bankKey(name));
+}
 export function checkIntermediaryBankName(row) {
   if (!row || !BANK_ROLES.has(row.role) || typeof row.name !== 'string') return null;
   if (row.name.includes(':')) return `${row.role} name holds a ":" so it carries another role's label: "${row.name}"`;
@@ -655,6 +667,8 @@ export function checkIntermediaryBankName(row) {
   for (let i = 0; i + 1 < sides.length; i += 1) {
     if (endsInSuffix(sides[i]) && endsInSuffix(sides[i + 1])) return `${row.role} name joins two banks with " and ": "${row.name}"`;
   }
+  if (/\p{Ll}\p{Lu}/u.test(row.name.replace(/IndusInd|HongKong/g, ''))) return `${row.role} name has a capital inside a word, so it was misread: "${row.name}"`;
+  if (!isRegisteredBank(row.name)) return `${row.role} name is not a bank on SEBI's register: "${row.name}"`;
   return null;
 }
 
