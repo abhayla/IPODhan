@@ -572,7 +572,7 @@ export async function fetchBSEDetail(ipoNo: number): Promise<BSEDetailRow | null
 }
 
 /** Fetch + map the bid-demand subscription for one IPO; null if unavailable. */
-async function fetchBSESubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
+export async function fetchBSESubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
   const subJson = await retryWithExponentialBackoff(
     () => fetchBSEJson<unknown>(`Pubissues_GetBkbldgCatdem_ng/w?IPO_NO=${ipoNo}`),
     3,

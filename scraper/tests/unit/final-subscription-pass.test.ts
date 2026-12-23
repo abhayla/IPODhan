@@ -160,16 +160,57 @@ describe('runFinalSubscriptionPass', () => {
   });
 });
 
+// D54: the figure freezes at the exchange's final one after close, for SME and BSE-only IPOs too.
 describe('loadCandidates', () => {
-  it('never returns an SME IPO, so an empty SME answer cannot fail the live job', async () => {
-    const rows = [
-      { id: 'm', companyName: 'Main Ltd', symbol: 'MAIN', closeDate: '2026-12-07', segment: 'MAINBOARD' },
-      { id: 's', companyName: 'Small Ltd', symbol: 'SMALL', closeDate: '2026-12-07', segment: 'SME' },
-      { id: 'n', companyName: 'NoSym Ltd', symbol: null, closeDate: '2026-12-07', segment: 'MAINBOARD' },
-    ];
-    const db = { select: () => ({ from: () => ({ where: async () => rows }) }) };
+  const row = (id: string, segment: string, symbol: string | null, listingExchanges: string[] | null) =>
+    ({ id, companyName: `${id} Ltd`, symbol, closeDate: '2026-12-07', segment, listingExchanges });
+  const load = async (rows: unknown[], keys: Array<{ ipoId: string; keyValue: string }> = []) => {
+    const answers = [rows, keys];
+    let call = 0;
+    const db = { select: () => ({ from: () => ({ where: async () => answers[call++] }) }) };
     const deps = buildFinalSubscriptionPassDeps({ db: db as never, redis: {} as never, fetchFinal: vi.fn(), latestTotal: vi.fn(), persist: vi.fn(), isProtected: vi.fn() });
-    expect((await deps.loadCandidates('2026-12-05', '2026-12-07')).map((c) => c.id)).toEqual(['m']);
+    return deps.loadCandidates('2026-12-05', '2026-12-07');
+  };
+
+  it('reads mainboard from NSE as before, and an NSE SME too', async () => {
+    const got = await load([row('m', 'MAINBOARD', 'MAIN', ['NSE', 'BSE']), row('s', 'SME', 'SMALL', ['NSE']), row('n', 'MAINBOARD', null, null)]);
+    expect(got).toEqual([
+      { id: 'm', companyName: 'm Ltd', symbol: 'MAIN', closeDate: '2026-12-07' },
+      { id: 's', companyName: 's Ltd', symbol: 'SMALL', closeDate: '2026-12-07', unproven: true },
+    ]);
+  });
+
+  it('reads a BSE-only IPO from BSE by its BSE issue number', async () => {
+    const got = await load([row('b', 'SME', null, ['BSE'])], [{ ipoId: 'b', keyValue: '8163' }]);
+    expect(got).toEqual([{ id: 'b', companyName: 'b Ltd', symbol: '', closeDate: '2026-12-07', bseIpoNo: 8163, unproven: true }]);
+  });
+
+  it('skips when the exchange or the issue number is not certain', async () => {
+    const got = await load(
+      [row('nokey', 'SME', 'X', ['BSE']), row('two', 'SME', null, ['BSE']), row('unknown', 'SME', 'Y', null)],
+      [{ ipoId: 'two', keyValue: '1' }, { ipoId: 'two', keyValue: '2' }]
+    );
+    expect(got).toEqual([]);
+  });
+});
+
+describe('final pass for SME and BSE-only IPOs', () => {
+  const BSE_ONE: FinalPassCandidate = { id: 'ipo-b', companyName: 'Krishna Buildspace Limited', symbol: '', closeDate: '2026-12-07', bseIpoNo: 8163, unproven: true };
+
+  it('fetches by BSE issue number, compares with the BSE figure and writes it', async () => {
+    const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]) });
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    expect(deps.fetchFinal).toHaveBeenCalledWith(BSE_ONE);
+    expect(deps.latestTotal).toHaveBeenCalledWith(BSE_ONE);
+    expect(r.items[0].outcome).toBe('WRITTEN');
+  });
+
+  it('never fails the live job when the unproven source has no answer', async () => {
+    const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]), fetchFinal: vi.fn().mockResolvedValue(null) });
+    let r = await runFinalSubscriptionPass(deps, nextMorning);
+    for (let i = 1; i < FINAL_PASS_MAX_ATTEMPTS; i++) r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(r.items[0].outcome).toBe('NOT_AVAILABLE');
+    expect(r.errors).toEqual([]);
   });
 });
 
