@@ -21,6 +21,10 @@ const judge = (id: string, url: string, html: string) => makePageJudge(db as nev
 const SCRIP: BseScripRow = { scripCode: '939001', name: 'Midt Alpha Widgets Ltd', isin: 'INE939A01019', group: 'B', status: 'Active' };
 const NAME_ONLY: BseScripRow = { scripCode: '939009', name: 'Midt Gamma Widgets Ltd', isin: 'INE939G01019', group: 'B', status: 'Active' };
 const OTHER: BseScripRow = { scripCode: '939008', name: 'Midt Zeta Solar Infrastructure Technologies Ltd', isin: 'INE939Z01019', group: 'B', status: 'Active' };
+// OD-283: listed long before the 400-day window with no identity, and listed only on NSE.
+const OLD: BseScripRow = { scripCode: '939002', name: 'Midt Oldco Widgets Ltd', isin: 'INE939B01019', group: 'B', status: 'Active' };
+const NSE_ONLY = { symbol: 'MIDTNSE', name: 'Midt Nseco Widgets Limited', isin: 'INE939N01019', board: 'SME' as const, listingIso: '' };
+const lookbacks: number[] = [];
 const ids: Record<string, string> = {};
 const notices: string[] = [];
 
@@ -35,10 +39,13 @@ const run = () => runIdentityCycle({
   db, redis: null, now: new Date(), today: day(0), logger: { info: () => undefined },
   notify: async (title) => { notices.push(title); return true; },
   dailyDue: async () => true, markDailyRan: async () => undefined,
-  fetchReport: async () => [{ Company: '<a href="/ipo/midt-beta-ipo/939002/">Midt Beta Gadgets IPO</a>', '~Issue_Open_Date': `${day(6)}T00:00:00`, '~IssueCloseDate': `${day(8)}T00:00:00` },
+  fetchReport: async (lookbackDays: number) => (lookbacks.push(lookbackDays), [{ Company: '<a href="/ipo/midt-oldco-ipo/939011/">Midt Oldco Widgets IPO</a>', '~Issue_Open_Date': `${day(-440)}T00:00:00`, '~IssueCloseDate': `${day(-440)}T00:00:00`, '~isin': OLD.isin },
+    { Company: '<a href="/ipo/midt-nseco-ipo/939012/">Midt Nseco Widgets IPO</a>', '~Issue_Open_Date': `${day(-20)}T00:00:00`, '~IssueCloseDate': `${day(-20)}T00:00:00`, '~isin': NSE_ONLY.isin },
+    { Company: '<a href="/ipo/midt-beta-ipo/939002/">Midt Beta Gadgets IPO</a>', '~Issue_Open_Date': `${day(6)}T00:00:00`, '~IssueCloseDate': `${day(8)}T00:00:00` },
     // Another company's page, linked by mistake to midt-zeta: its ISIN must write nothing.
-    { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }],
-  fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER]]), byName: new Map(), ambiguousNames: new Map() }),
+    { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }]),
+  fetchNseMaster: async () => ({ rows: [NSE_ONLY, { ...NSE_ONLY, symbol: 'MIDTMAIN', isin: 'INE939M01019', name: 'Midt Mainco Limited', board: 'MAIN' as const }], bySymbol: new Map(), byName: new Map(), ambiguousNames: new Map() }),
+  fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER, OLD], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER], [OLD.isin, OLD]]), byName: new Map(), ambiguousNames: new Map() }),
 });
 
 beforeAll(async () => {
@@ -52,6 +59,8 @@ beforeAll(async () => {
   await add('midt-alpha', 'Midt Alpha Widgets Limited', 'LISTED', day(-20), day(-10), PAGE);
   await db.execute(sql`UPDATE ipos SET isin = ${SCRIP.isin} WHERE id = ${ids['midt-alpha']}`);
   await add('midt-zeta', 'Midt Zeta Infrastructure Solutions Limited', 'LISTED', day(-20), day(-10), 'https://www.chittorgarh.com/ipo/midt-zeta-ipo/939007/');
+  await add('midt-oldco', 'Midt Oldco Widgets Limited', 'LISTED', day(-440), day(-430), 'https://www.chittorgarh.com/ipo/midt-oldco-ipo/939011/');
+  await add('midt-nseco', 'Midt Nseco Widgets Limited', 'LISTED', day(-20), day(-10), 'https://www.chittorgarh.com/ipo/midt-nseco-ipo/939012/');
   await add('midt-gamma', 'Midt Gamma Widgets Limited', 'LISTED', day(-20), day(-10), null);
   await db.execute(sql`INSERT INTO audit_logs (admin_user, action_type, new_value, details, error_message)
     VALUES ('system', 'IDENTITY_HELD_FOR_REVIEW', 'midt-claim', ${JSON.stringify({ incoming: { companyName: 'Midt Claim' }, reason: 'two candidates', candidates: [] })}::jsonb, 'held')`);
@@ -80,6 +89,14 @@ describe('identity cycle on Postgres', () => {
 
     const zeta = rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-zeta']}`))[0];
     expect(zeta).toEqual({ isin: null, code: null });
+
+    // OD-283: a listed IPO with no identity does not age out, and the list is read back to its open date.
+    const oldco = rows<{ isin: string | null; code: string | null }>(await db.execute(sql`SELECT isin, bse_scrip_code AS code FROM ipos WHERE id = ${ids['midt-oldco']}`))[0];
+    expect(oldco).toEqual({ isin: OLD.isin, code: OLD.scripCode });
+    expect(lookbacks[0]).toBeGreaterThanOrEqual(440);
+    const nseco = rows<{ isin: string | null; code: string | null; source: string }>(await db.execute(sql`
+      SELECT i.isin, i.bse_scrip_code AS code, f.source::text AS source FROM ipos i JOIN field_sources f ON f.ipo_id = i.id AND f.field_name = 'isin' WHERE i.id = ${ids['midt-nseco']}`))[0];
+    expect(nseco).toEqual({ isin: NSE_ONLY.isin, code: null, source: 'NSE' });
 
     const kinds = rows<{ kind: string; n: number }>(await db.execute(sql`SELECT kind, count(*)::int AS n FROM identity_observations GROUP BY kind`));
     expect(kinds.find((k) => k.kind === 'EARLY_ROW')?.n).toBe(1);
