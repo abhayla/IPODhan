@@ -132,3 +132,6 @@ the fixture AND its `.meta.json` in one step, from either a local file (e.g.
 a path copied out of the scraper's `document-store`) or a live URL fetch.
 
 - `chittorgarh/eaaa-india-alternatives-key-stats-2026-12-16.html`: the key-stats `<ul>` copied byte for byte from https://www.chittorgarh.com/ipo/eaaa-india-alternatives-ipo/2061/ on 16 Dec 2026 (HTTP 200); Lot Size 9 Shares. Used by the OD-236 lot reader test.
+
+- `bse/bhavcopy-cm-20261218-trust-units.sample.csv`: header plus five unmodified lines (line endings normalised) of BSE's daily equity file https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_20261218_F_0000.CSV, read 23 Dec 2026 (HTTP 200).
+- `chittorgarh/report-82-trust-units-2026-12-23.json`: the trust-unit records of Chittorgarh report 82 read 23 Dec 2026 through `fetchReport82()`, unmodified (re-serialised).

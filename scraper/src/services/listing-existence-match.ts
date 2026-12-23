@@ -25,8 +25,8 @@ export const LISTING_CHECK_OFFERING_TYPES_SQL = "('IPO', 'REITS', 'INVITS')";
 export function isTrustUnits(c: Pick<ExistenceCandidate, 'company_name' | 'offering_type'>): boolean {
   if (c.offering_type === 'REITS' || c.offering_type === 'INVITS') return true;
   const n = c.company_name;
-  // A company's name ends in Ltd or Limited; a trust unit issuer's ("Nexus Select Trust") does not.
-  return /\b(reit|invit|(investment|infrastructure|infra|realty|real estate) trust)\b/i.test(n) || (/\btrust\b/i.test(n) && !/\b(ltd|limited)\b/i.test(n));
+  // A trust unit issuer's name ENDS in "Trust" ("Nexus Select Trust"); a company with the word inside its name does not.
+  return /\b(reit|invit|(investment|infrastructure|infra|realty|real estate) trust)\b/i.test(n) || /\btrust$/i.test(n.trim());
 }
 
 /** A placeholder ("NA", "-", "0") is not something an exchange list can be searched for. */
@@ -34,7 +34,7 @@ function hasUsableIdentifier(c: Pick<ExistenceCandidate, 'symbol' | 'isin' | 'bs
   const s = String(c.symbol ?? '').trim().toUpperCase();
   return /^IN[A-Z0-9]{10}$/.test(String(c.isin ?? '').trim().toUpperCase())
     || /^\d{6}$/.test(String(c.bse_scrip_code ?? '').trim())
-    || (/[A-Z0-9]{2}/.test(s) && !['NA', 'NIL', 'TBA', 'NULL'].includes(s));
+    || (/[A-Z0-9]{2}/.test(s) && !['NA', 'NIL', 'TBA', 'TBD', 'NONE', 'NULL'].includes(s));
 }
 
 /** "Sobo Films Holdings" is BSE's "SOBO Films Holding Ltd": the same name with a plural differing. */
@@ -52,7 +52,9 @@ export function bsePluralHit(c: Pick<ExistenceCandidate, 'company_name' | 'segme
 /** The one builder of the verdict's input, shared by the live job and the read-only reading. */
 export function existenceInput(c: ExistenceCandidate, nseRows: NseMasterRow[], nseIdx: NseIndex, bseIdx: BseIndex, up: { nseUp: boolean; bseUp: boolean }) {
   const nse = nseHitFor(c, nseRows, nseIdx);
-  const bse = bseHitFor(c, bseIdx) ?? bsePluralHit(c, [...bseIdx.name.values()].flat());
+  // An exact name held by several BSE rows is not settled by a plural spelling of one of them.
+  const exactAmbiguous = (bseIdx.name.get(normalizeCompanyName(c.company_name))?.length ?? 0) > 1;
+  const bse = bseHitFor(c, bseIdx) ?? (exactAmbiguous ? null : bsePluralHit(c, [...bseIdx.name.values()].flat()));
   return {
     ambiguous: isAmbiguous(c, nseIdx, bseIdx), companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse, bse, ...up,
     hasIdentifier: hasUsableIdentifier(c),

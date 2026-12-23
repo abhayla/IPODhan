@@ -61,6 +61,7 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
              EXISTS (SELECT 1 FROM field_protection_metadata p
                       WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
              (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope",
+             (i.offering_type IN ('REITS', 'INVITS') AND i.hidden_at IS NULL) AS "trustRow",
              ${openDateUnwitnessedSql(sql`i.id`)} AS "openDateUnwitnessed"
         FROM ipos i
        ORDER BY i.slug`)
@@ -79,6 +80,7 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     issueSize: typeof r.issueSize === 'number' ? r.issueSize : null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
     inScope: Boolean(r.inScope),
+    trustRow: Boolean(r.trustRow),
     openDateUnwitnessed: Boolean(r.openDateUnwitnessed),
   }));
 }

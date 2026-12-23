@@ -17,6 +17,8 @@ export interface IdentityCycleDeps {
   markDailyRan: () => Promise<void>;
   fetchReport: () => Promise<ReadonlyArray<Record<string, unknown>>>;
   fetchScripMaster: () => Promise<BseScripMaster>;
+  /** Defaults to the live read of BSE's daily file. */
+  fetchTrustUnits?: typeof import('../scrapers/bse-trust-units.js').fetchBseTrustUnits;
   readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
 }
 
