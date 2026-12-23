@@ -467,6 +467,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
   return { source: claim?.source ?? (patch.companyWebsite === undefined ? 'CHITTORGARH' : 'DRHP'), evidence, provenance: claim?.provenance, winnerSource: claim?.winnerSource };
 }
 
+/** A writer's filter for the values it only kept from the row it read, run just before the SET. */
+export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
+
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
     super(db, redis);
@@ -1824,7 +1827,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean } & RepositoryDoorOption & { claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
@@ -1846,7 +1849,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
-    doorOption?: RepositoryDoorOption & { claim?: WriteClaim }
+    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1975,6 +1978,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             const [current] = await tx.select().from(ipos).where(eq(ipos.id, id)).limit(1);
             return runInTx(current as IPO);
           }
+        }
+        // E-kept-fields-write-back: after every check above (an admin hold must still report its drop),
+        // the columns the writer only carried over from its own read are left out of the SET.
+        if (doorOption?.omitKept) {
+          const changed = doorOption.omitKept(patch);
+          for (const key of Object.keys(patch)) if (!(key in changed)) delete patch[key];
         }
         const [written] = await tx
           .update(ipos)
