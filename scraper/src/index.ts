@@ -1384,7 +1384,7 @@ async function runDueStepCycle(
   if (fillDue) {
     await runCycleStep('aggregator:NSE_MARKET_MAKER', async () => {
       const summary = await runMarketMakerFillJob(makeMarketMakerFillDeps(db, redis, logger));
-      if (summary.failed.length > 0 && summary.failed.length === summary.read) {
+      if (summary.systemicFailure) {
         return { success: false, errors: summary.failed.map((f) => `market maker fill: ${f.slug}: ${f.cause}`) };
       }
       return { success: true };
