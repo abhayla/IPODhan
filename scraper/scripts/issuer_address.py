@@ -121,7 +121,8 @@ def _city(address, state):
     m = PIN.search(address)
     head = re.split(r",", address[:m.start()])
     segs = [s.strip(" -–—,.") for s in head]
-    segs = [s for s in segs if s]
+    # "..., Mumbai, Maharashtra, India, 400067": the country is not the place before the PIN.
+    segs = [s for s in segs if s and s.lower() != "india"]
     if not segs:
         return None, "not_found"
     place = segs[-1]
@@ -129,6 +130,8 @@ def _city(address, state):
         place = segs[-2]
     parts = DIRECTION.split(place)
     place = parts[-1].strip()
+    if place.lower() == "india":
+        return None, "unresolved"
     if state and place.lower() == state.lower():
         return None, "is_the_state"
     # A place that carries the state name ("Pune Maharashtra") is a place and a state run
