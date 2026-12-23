@@ -117,15 +117,20 @@ describe('operating cash flow has to be in proportion to the company', () => {
 
   it('keeps a lender whose cash flow is several times its income, and compares across units', () => {
     const { rows } = sanitizeStatementRows(
-      [cr(2025, { revenue: '100.00', opCashFlow: '-850.00' }), { unit: 'MILLION', fiscalYear: 2024, opCashFlow: '-4000.00' }],
+      [cr(2025, { revenue: '100.00', opCashFlow: '-850.00' }), { unit: 'MILLION', fiscalYear: 2024, pat: '10.00', opCashFlow: '-4000.00' }],
       {}
     );
     expect(column(rows, 'opCashFlow')).toEqual(['-850.00', '-4000.00']);
   });
 
-  it('sizes against profit, or against other stored rows, when the rows carry no revenue', () => {
+  it('blanks a year that has no revenue or profit of its own, even beside years that do', () => {
+    const rows = [cr(2024, { opCashFlow: '640.00' }), cr(2025, { revenue: '2812.90', opCashFlow: '2.01' })];
+    expect(column(sanitizeStatementRows(rows, {}).rows, 'opCashFlow')).toEqual([null, '2.01']);
+  });
+
+  it('sizes against profit, or against another row for the same year, when the row carries no revenue', () => {
     expect(column(sanitizeStatementRows([cr(2025, { pat: '2.00', opCashFlow: '28.10' })], {}).rows, 'opCashFlow')).toEqual(['28.10']);
-    const sized = sanitizeStatementRows([cr(2025, { opCashFlow: '28.10' })], { scaleRows: [cr(2024, { revenue: '1188.49' })] });
+    const sized = sanitizeStatementRows([cr(2025, { opCashFlow: '28.10' })], { scaleRows: [cr(2025, { revenue: '1188.49' })] });
     expect(column(sized.rows, 'opCashFlow')).toEqual(['28.10']);
   });
 });

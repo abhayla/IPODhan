@@ -2794,9 +2794,9 @@ export async function persistFilingExtraction(
   // from a DIFFERENT filing already exist, this extraction is checked against
   // them — converted into a common unit first — and every disagreeing metric is
   // withheld, exactly as in paired mode.
-  // The stored rows are judged with what this filing read, so a later revenue can size an earlier cash flow.
-  const storedSanity = { ...sanity, scaleRows: incomingCheck.rows };
-  const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, storedSanity).rows;
+  // Stored rows are judged on their own: this filing's revenue must not vouch for a cash flow stored
+  // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
+  const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2912,7 +2912,7 @@ export async function persistFilingExtraction(
     // no unit mismatch and no carried-forward columns, so it could report rows
     // the apply would refuse. A dry run must exercise the same decisions.
     const storedStatements = await deps.financialStatements.listByIpo(ipoId);
-    const existingStatements = sanitizeStatementRows(storedStatements, storedSanity).rows;
+    const existingStatements = sanitizeStatementRows(storedStatements, sanity).rows;
 
     // financial_statements is admin-editable like the other tables, and until
     // now it was the ONE table this module wrote with no protection gate at all

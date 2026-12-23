@@ -802,6 +802,8 @@ describe('filing-persister — RHP', () => {
           fiscalYear: 2026,
           basis: 'RESTATED',
           unit: 'MILLION',
+          // The ad stored its own total income beside the cash flow.
+          totalIncome: '19277.25',
           opCashFlow: '-147.3',
           dscr: null,
         },
@@ -852,6 +854,17 @@ describe('filing-persister — RHP', () => {
     (s.deps.financialStatements as unknown as { listByIpo: ReturnType<typeof vi.fn> }).listByIpo =
       vi.fn(async () => [
         { ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', opCashFlow: '265870.00', dscr: null },
+      ]);
+    await persistFilingExtraction(IPO_ID, extractionFromOracle('RHP'), { docType: 'RHP', apply: true }, s.deps);
+    const fy2026 = s.finStmt.mock.calls.map((c) => c[0] as Record<string, unknown>).find((r) => r.fiscalYear === 2026)!;
+    expect(fy2026.opCashFlow).toBeNull();
+  });
+
+  it('does not let this filing\'s revenue vouch for a cash flow stored without one (skyways 640)', async () => {
+    const s = makeDeps();
+    (s.deps.financialStatements as unknown as { listByIpo: ReturnType<typeof vi.fn> }).listByIpo =
+      vi.fn(async () => [
+        { ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', opCashFlow: '640.00', dscr: null },
       ]);
     await persistFilingExtraction(IPO_ID, extractionFromOracle('RHP'), { docType: 'RHP', apply: true }, s.deps);
     const fy2026 = s.finStmt.mock.calls.map((c) => c[0] as Record<string, unknown>).find((r) => r.fiscalYear === 2026)!;

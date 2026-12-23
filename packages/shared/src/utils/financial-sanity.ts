@@ -104,8 +104,13 @@ function checkAcrossYears<T extends StatementFigures>(
   const income = largest(all, ['revenue', 'totalIncome']);
   const limit = income > 0 ? income * OCF_TO_INCOME_MAX : largest(all, ['pat']) * OCF_TO_PROFIT_MAX;
   const reason = limit === 0 ? 'cash_flow_with_nothing_to_size_it' : 'cash_flow_out_of_scale';
-  if (limit === 0 || largest(rows, ['opCashFlow']) > limit) {
-    for (const row of rows) drop(row, 'opCashFlow', reason);
+  const outOfScale = limit === 0 || largest(rows, ['opCashFlow']) > limit;
+  for (const row of rows) {
+    if (outOfScale) drop(row, 'opCashFlow', reason);
+    // A year with no revenue or profit of its own stays unproven beside years that have them.
+    else if (!all.some((r) => r.fiscalYear === row.fiscalYear && largest([r], ['revenue', 'totalIncome', 'pat']) > 0)) {
+      drop(row, 'opCashFlow', 'cash_flow_with_nothing_to_size_it');
+    }
   }
 }
 
