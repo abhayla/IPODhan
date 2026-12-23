@@ -1428,6 +1428,8 @@ describe('filing-persister — field protection on EVERY child table (MAJOR-4)',
 
   it('keeps an admin-protected financial_data.ronw out of the write', async () => {
     const s = makeDeps();
+    const stamp = vi.fn(async () => {});
+    (s.deps.financialData as { stampKpiPeriods?: unknown }).stampKpiPeriods = stamp;
     s.deps.protectionFilter = protectFields({ financial_data: ['ronw'] });
     const summary = await persistFilingExtraction(
       IPO_ID,
@@ -1443,6 +1445,8 @@ describe('filing-persister — field protection on EVERY child table (MAJOR-4)',
     expect(summary.skipped_protected).toContain('financial_data.ronw');
     const tracked = s.trackField.mock.calls.map((c) => (c[0] as Record<string, unknown>).fieldName);
     expect(tracked).not.toContain('ronw');
+    // A protected column keeps the admin's own stamp: the filing must not overwrite it with its figure.
+    expect(Object.keys((stamp.mock.calls[0] as unknown[])[1] as object)).not.toContain('ronw');
   });
 
   it('runs the gate for every table it writes, not just ipo_details', async () => {

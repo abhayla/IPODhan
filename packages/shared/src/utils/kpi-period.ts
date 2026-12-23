@@ -11,7 +11,8 @@ export const PERIOD_FIELDS = ['roe', 'ronw', 'preIpoEps', 'postIpoEps', 'eps', '
 export type PeriodField = (typeof PERIOD_FIELDS)[number];
 
 export interface KpiStamp {
-  fy: number;
+  /** null: an admin saved the value (OD-102, final), so it is shown with no year named. */
+  fy: number | null;
   v: number;
 }
 /** `checkedAt` (epoch ms) is when the page was last read for this row. */
@@ -50,7 +51,7 @@ export function provenYear(
   statements: readonly PeriodStatementRow[] = []
 ): number | null {
   const stamp = periods?.[field];
-  if (stamp && sameFigure(stamp.v, value)) return stamp.fy;
+  if (stamp && stamp.fy !== null && sameFigure(stamp.v, value)) return stamp.fy;
   const fullYears = statements.filter((r) => !r.periodEnd || r.periodEnd.slice(5, 7) === '03');
   if (fullYears.length === 0) return null;
   const latest = Math.max(...fullYears.map((r) => r.fiscalYear));
@@ -58,6 +59,12 @@ export function provenYear(
     .filter((r) => r.fiscalYear === latest)
     .flatMap((r) => (STATEMENT_COLUMNS[field] ?? []).map((c) => num(r[c])));
   return printed.some((p) => p !== null && sameFigure(p, value)) ? latest : null;
+}
+
+/** True when the stored value is the one an admin saved (OD-102): it is final and needs no year. */
+export function isAdminFinal(field: PeriodField, value: number, periods: KpiPeriods | null | undefined): boolean {
+  const stamp = periods?.[field];
+  return !!stamp && stamp.fy === null && sameFigure(stamp.v, value);
 }
 
 /** The row as a reader may see it: unproven period figures blanked, `periodYears` naming the year of the rest. */
@@ -72,9 +79,10 @@ export function hideUnprovenPeriodFigures<T extends object>(
   for (const field of PERIOD_FIELDS) {
     const value = num(row[field]);
     if (value === null) continue;
-    const year = provenYear(field, value, row.kpiPeriods as KpiPeriods | null, statements);
-    if (year === null) clean[field] = null;
-    else periodYears[field] = year;
+    const periods = row.kpiPeriods as KpiPeriods | null;
+    const year = provenYear(field, value, periods, statements);
+    if (year !== null) periodYears[field] = year;
+    else if (!isAdminFinal(field, value, periods)) clean[field] = null;
   }
   delete clean.kpiPeriods;
   return { ...clean, periodYears } as T & { periodYears: PeriodYears };

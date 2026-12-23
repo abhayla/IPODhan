@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { readChittorgarhKpiPeriods } from '../../../src/scrapers/chittorgarh-detail-financials.js';
 import { extractFinancialsFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields.js';
 import { kpiColumns } from '../../../src/scrapers/chittorgarh-kpi-column.js';
-import { decideKpiPeriods, runKpiPeriodFill, type KpiPeriodCandidate } from '../../../src/services/kpi-period-fill.js';
+import { decideKpiPeriods, runKpiPeriodFill, KPI_PERIOD_REREAD_MS, KPI_PERIOD_RETRY_MS, type KpiPeriodCandidate } from '../../../src/services/kpi-period-fill.js';
 
 const FIX = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../fixtures/chittorgarh');
 const read = (f: string) => readFileSync(nodePath.join(FIX, f), 'utf8');
@@ -76,5 +76,23 @@ describe('runKpiPeriodFill', () => {
     );
     expect(read).toEqual(['u/open', 'u/listed']);
     expect(summary).toMatchObject({ candidates: 4, read: 2, deferred: 1 });
+  });
+});
+
+describe('a page that cannot be read', () => {
+  it('is remembered, so it does not hold its place at the head of every cycle', async () => {
+    const saved: number[] = [];
+    const now = Date.parse('2026-12-23T01:00:00Z');
+    const summary = await runKpiPeriodFill({
+      loadCandidates: async () => [{ ipoId: 'a', slug: 'a', companyName: 'x', verifierUrl: 'u', live: false, stored: { roe: stored(1, null) }, periods: null }],
+      fetchHtml: async () => { throw new Error('404'); },
+      pageIsOwn: async () => true,
+      save: async (_c, _d, checkedAt) => { saved.push(checkedAt); return []; },
+      logger: { info: vi.fn(), warn: vi.fn() },
+      now: () => now,
+    });
+    expect(summary.failed).toHaveLength(1);
+    // Recorded as checked, and due again in two hours rather than twenty.
+    expect(saved).toEqual([now - KPI_PERIOD_REREAD_MS + KPI_PERIOD_RETRY_MS]);
   });
 });

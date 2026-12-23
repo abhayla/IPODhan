@@ -4478,7 +4478,8 @@ export async function persistFilingExtraction(
       if (apply && latestFy !== undefined) {
         const periods: KpiPeriods = {};
         for (const col of ['ronw', 'eps', 'peRatio'] as const) {
-          const v = fdFieldsOnly[col];
+          // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
+          const v = fdAllowed[col];
           if (v !== undefined && v !== null) periods[col] = { fy: latestFy, v: Number(v) };
         }
         await deps.financialData.stampKpiPeriods?.(ipoId, periods);

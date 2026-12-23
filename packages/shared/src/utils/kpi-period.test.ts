@@ -21,6 +21,14 @@ describe('hideUnprovenPeriodFigures', () => {
     expect(hideUnprovenPeriodFigures({ roe: '19.55', kpiPeriods: { roe: { fy: 2025, v: 35.45 } } })!.roe).toBeNull();
   });
 
+  it('shows an admin-saved value as final (OD-102), naming no year, and only that exact value', () => {
+    const kpiPeriods = { roe: { fy: null, v: 36.1 } };
+    const out = hideUnprovenPeriodFigures({ roe: '36.10', kpiPeriods })!;
+    expect(out.roe).toBe('36.10');
+    expect(out.periodYears).toEqual({});
+    expect(hideUnprovenPeriodFigures({ roe: '19.55', kpiPeriods })!.roe).toBeNull();
+  });
+
   it('accepts a figure the document statement rows print for the latest full year only', () => {
     const rows = [
       { fiscalYear: 2024, ronw: '20.00' },

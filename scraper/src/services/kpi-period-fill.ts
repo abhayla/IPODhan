@@ -9,7 +9,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import * as schema from '@ipodhan/shared/db/schema';
-import { PERIOD_FIELDS, provenYear, sameFigure, type KpiPeriods, type PeriodField } from '@ipodhan/shared/utils/kpi-period';
+import { PERIOD_FIELDS, isAdminFinal, provenYear, sameFigure, type KpiPeriods, type PeriodField } from '@ipodhan/shared/utils/kpi-period';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { readChittorgarhKpiPeriods, type KpiPeriodRead } from '../scrapers/chittorgarh-detail-financials.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
@@ -17,6 +17,8 @@ import { makePageJudge } from './page-link-gate.js';
 
 export const KPI_PERIOD_PAGES_PER_CYCLE = 25;
 export const KPI_PERIOD_REREAD_MS = 20 * 60 * 60 * 1000;
+/** A page that failed is asked again after this, behind the rows never read. */
+export const KPI_PERIOD_RETRY_MS = 2 * 60 * 60 * 1000;
 const COLUMN: Record<PeriodField, string> = {
   roe: 'roe', ronw: 'ronw', preIpoEps: 'pre_ipo_eps', postIpoEps: 'post_ipo_eps', eps: 'eps', peRatio: 'pe_ratio',
 };
@@ -91,7 +93,7 @@ export interface KpiPeriodFillSummary {
 const unprovenRow = (c: KpiPeriodCandidate): boolean =>
   PERIOD_FIELDS.some((f) => {
     const v = c.stored[f]?.value;
-    return v !== null && v !== undefined && provenYear(f, v, c.periods) === null;
+    return v !== null && v !== undefined && provenYear(f, v, c.periods) === null && !isAdminFinal(f, v, c.periods);
   });
 
 export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = KPI_PERIOD_PAGES_PER_CYCLE): Promise<KpiPeriodFillSummary> {
@@ -121,6 +123,12 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
     } catch (err) {
       s.failed.push({ slug: c.slug, cause: err instanceof Error ? err.message : String(err) });
       deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err }, 'kpi period fill: failed');
+      try {
+        // app-clock-ok: the same re-read memo, dated so the row is due again after the retry gap
+        await deps.save(c, { stamps: {}, replace: {} }, now - KPI_PERIOD_REREAD_MS + KPI_PERIOD_RETRY_MS);
+      } catch (saveErr) {
+        deps.logger.warn({ ipoId: c.ipoId, slug: c.slug, err: saveErr }, 'kpi period fill: the failed read could not be recorded');
+      }
     }
   }
   s.systemicFailure = s.read >= 3 && s.failed.length * 2 >= s.read;

@@ -20,6 +20,7 @@
 
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
+import { statementsOf } from '@/lib/services/financial-statements-read';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -106,10 +107,11 @@ async function fetchIPOComparisonData(
     ipoFinancialsRepo.findByIPO(ipo.id).catch(() => null),
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
+  const statements = await statementsOf(ipo.id);
   const financialData = hideUnprovenPeriodFigures(sanitizeFinancialRatios(
     hideNotApplicableRows(ipo, 'financial_data', rawFinancialData),
-    { priceCap: ipo.priceRangeMax }
-  ));
+    { priceCap: ipo.priceRangeMax, statements }
+  ), statements);
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);
 
   // Parse a numeric/string DB value to a finite number, else null (empty string

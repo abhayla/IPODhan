@@ -172,6 +172,7 @@ export async function GET(
     // Extract IPO data without relations for the ipo field
     const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
+    const statements = await statementsOf(ipoWithRelations.id);
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const response: IPODetailResponse = {
       ipo: {
@@ -180,8 +181,8 @@ export async function GET(
       },
       financialData: hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
         priceCap: ipoWithRelations.priceRangeMax,
-        statements: await statementsOf(ipoWithRelations.id),
-      })),
+        statements,
+      }), statements),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
