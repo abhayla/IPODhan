@@ -166,7 +166,7 @@ export interface IPODetailResponse {
   listingPerformance: ListingPerformance | null;
   peerCompanies: PeerCompany[];
   peers: IPOPeer[];
-  ipoScore: IPOScore | null; // Story 4.7
+  ipoScore: import('@/lib/services/ipo-current-score').CurrentScore | null; // Story 4.7
   anchorInvestor: AnchorInvestor | null; // Story 11.10: Anchor investor details
   metadata: {
     lastUpdated: string;

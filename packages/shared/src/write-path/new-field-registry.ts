@@ -77,14 +77,14 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
   }),
   entry({
     key: 'financials', specRows: [5, 7], shape: 'list', group: 'other', sources: DOCUMENTS,
-    storage: { financial_statements: ['fiscal_year', 'basis', 'unit', 'period_end', 'revenue', 'total_income', 'ebitda', 'pat', 'net_worth', 'total_assets', 'total_borrowing', 'reserves', 'eps_basic', 'eps_diluted', 'nav', 'ronw'] },
+    storage: { financial_statements: ['fiscal_year', 'basis', 'is_consolidated', 'unit', 'period_end', 'revenue', 'total_income', 'ebitda', 'pat', 'net_worth', 'total_assets', 'total_borrowing', 'total_liabilities', 'reserves', 'eps_basic', 'eps_diluted', 'nav', 'ronw'] },
     doorKeys: ['financialStatements'],
     schema: z.object({
-      fiscalYear: count, basis: z.enum(['RESTATED', 'STANDALONE']), unit: z.enum(['ABSOLUTE', 'THOUSAND', 'MILLION', 'LAKH', 'CRORE']), periodEnd: opt(day),
+      fiscalYear: count, basis: z.enum(['RESTATED', 'STANDALONE']), isConsolidated: opt(z.boolean()), unit: z.enum(['ABSOLUTE', 'THOUSAND', 'MILLION', 'LAKH', 'CRORE']), periodEnd: opt(day),
       revenue: opt(numeric), totalIncome: opt(numeric), ebitda: opt(numeric), pat: opt(numeric), netWorth: opt(numeric), totalAssets: opt(amount),
-      totalBorrowing: opt(amount), reserves: opt(numeric), epsBasic: opt(numeric), epsDiluted: opt(numeric), nav: opt(numeric), ronw: opt(numeric), weightedShares: opt(count),
+      totalBorrowing: opt(amount), totalLiabilities: opt(amount), reserves: opt(numeric), epsBasic: opt(numeric), epsDiluted: opt(numeric), nav: opt(numeric), ronw: opt(numeric), weightedShares: opt(count),
     }),
-    quotedKeys: ['revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth', 'totalAssets', 'totalBorrowing', 'reserves', 'epsBasic', 'epsDiluted', 'nav', 'ronw'],
+    quotedKeys: ['revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth', 'totalAssets', 'totalBorrowing', 'totalLiabilities', 'reserves', 'epsBasic', 'epsDiluted', 'nav', 'ronw'],
     check: check.checkFinancials,
   }),
   entry({

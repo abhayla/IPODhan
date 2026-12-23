@@ -51,9 +51,12 @@ import pdfplumber  # noqa: E402
 # (anchor-investors-scraper.ts), so the lock wait must leave enough of that
 # budget for the actual page-text extraction that follows.
 DEFAULT_ANCHOR_LOCK_WAIT_S = 20
-# The ruled-table fallback gives up this long after extraction starts, inside
-# the node caller's 120 s sidecar timeout.
-GRID_DEADLINE_S = 95
+# The node caller stops the sidecar at 120 s. A ruled letter must have read its
+# figures by the first limit, leaving the header-anchored route room when they
+# do not add up; only a letter that adds up goes on to the names.
+GRID_FIGURES_DEADLINE_S = 55
+GRID_DEADLINE_S = 105
+PROSE_MAX_EDGE_PX = 2400
 NAME_MAX_EDGE_PX = 6000
 
 
@@ -1339,6 +1342,10 @@ def extract(path, ocr=True):
         for p in pdf.pages:
             pages_words.append(p.extract_words(y_tolerance=1, x_tolerance=1.5))
             p.close()
+    if ocr and pages_words and not any(pages_words):
+        ruled = ruled_table_texts(path, len(pages_words), started)
+        if ruled:
+            return ruled
     bands = table_bands(pages_words)
     pages = [page_rows(w, bands) for w in pages_words]
 
@@ -1398,39 +1405,56 @@ def extract(path, ocr=True):
         render_rows(rows) if rows else (ocr_plain_text.get(i) or (_plain(w) if w else ""))
         for i, (rows, w) in enumerate(zip(pages, pages_words))
     ]
-    scanned_only = scanned and not any(pages_words)
-    if ocr and scanned_only and not has_readable_row(texts):
-        texts = add_ruled_table_rows(path, texts, started + GRID_DEADLINE_S)
     return texts
 
 
-def has_readable_row(texts):
-    """Does any rendered row carry a percentage? The parser reads no row without one."""
-    return any(line.startswith("# ") and "%" in line
-               for text in texts for line in text.split(NL))
+def ruled_table_texts(path, page_count, started):
+    """Page texts of a scanned letter rebuilt from its ruled tables, or None.
 
-
-def add_ruled_table_rows(path, texts, deadline):
-    """Append rows rebuilt from each page's ruled cells (`anchor_grid`)."""
+    None unless every figure reconciles (`anchor_grid.verified`). The text
+    outside the tables (date, allocation sentence) is read with them painted out.
+    """
     import ocr_pages
-    import anchor_grid
 
     if not ocr_pages.backend_available():
-        return texts
+        return None
+    import numpy as np
+    from PIL import ImageDraw
+    import anchor_grid
+
     engine = ocr_pages._rapidocr_engine()
-    rebuilt = list(texts)
-    for idx in range(len(texts)):
-        for _i, image, scale in ocr_pages.render_pages_scaled(path, [idx], OCR_DPI):
-            for _j, sharp, sharp_scale in ocr_pages.render_pages_scaled(
-                    path, [idx], anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX):
-                rows = anchor_grid.page_lines(image, sharp, scale, sharp_scale, engine,
-                                              repair_numeric_cell, deadline)
-                if rows is None:
-                    return texts
-                if rows:
-                    prose = [ln for ln in texts[idx].split(NL) if not ln.startswith("# ")]
-                    rebuilt[idx] = NL.join(prose + rows)
-    return rebuilt
+    deadline = started + GRID_DEADLINE_S
+    pages = [(i, anchor_grid.deskew(image), scale) for i, image, scale in
+             ocr_pages.render_pages_scaled(path, list(range(page_count)), OCR_DPI)]
+
+    def name_page(index):
+        _i, image, scale = next(iter(ocr_pages.render_pages_scaled(
+            path, [index], anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX)))
+        return anchor_grid.deskew(image), scale
+
+    rebuilt = anchor_grid.rebuild(pages, engine, repair_numeric_cell, name_page,
+                                  started + GRID_FIGURES_DEADLINE_S, deadline)
+    print("ruled tables: %s at %.0fs" % ("read" if rebuilt else "refused",
+                                       time.monotonic() - started),
+          file=sys.stderr)
+    if rebuilt is None:
+        return None
+    texts = []
+    for index, image, scale in pages:
+        if time.monotonic() > deadline:
+            return None
+        lines, boxes = rebuilt.get(index, ([], []))
+        prose = image.convert("RGB")
+        draw = ImageDraw.Draw(prose)
+        for box in boxes:
+            draw.rectangle([v * scale for v in box], fill=(255, 255, 255))
+        prose.thumbnail((PROSE_MAX_EDGE_PX, PROSE_MAX_EDGE_PX))
+        found, _elapsed = engine(np.asarray(prose)[:, :, ::-1].copy())
+        texts.append(NL.join([f[1] for f in anchor_grid.reading_order(found or [])] + lines))
+    every = [line for text in texts for line in text.split(NL) if line.startswith("# ")]
+    reason = anchor_grid.mismatch(every, NL.join(texts))
+    print("ruled tables: %s" % (reason or "verified"), file=sys.stderr)
+    return None if reason else texts
 
 
 def main():

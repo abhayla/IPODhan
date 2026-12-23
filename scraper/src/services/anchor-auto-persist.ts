@@ -180,7 +180,7 @@ export function classifyAnchorAutoOutcome(input: {
   // no change to the document at all, so they MUST stay retryable FAILED.
   // Marking those deterministic would send an ordinary lock collision to
   // MANUAL_REVIEW forever after two unlucky collisions.
-  const CONTENT_VERDICT_KINDS = new Set(['arithmetic', 'protected_field']);
+  const CONTENT_VERDICT_KINDS = new Set(['arithmetic', 'protected_field', 'field_check']);
   return {
     kind: 'failed',
     reason: `anchor: ${summary.refusedReason}`,
