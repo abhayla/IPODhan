@@ -50,7 +50,7 @@ async function main(): Promise<number> {
     console.log(`db=${dbName}`);
   }
 
-  const redis = !apply ? null : cacheBlocked ? createNoopRedisClient() : getRedisClient();
+  const redis = !apply ? null : cacheBlocked ? (createNoopRedisClient() as unknown as ReturnType<typeof getRedisClient>) : getRedisClient();
   const write = redis ? listingDayWriter(redis) : null;
   const planned: Array<{ row: ListingDayCandidate; price: ListingDayPrice }> = [];
   const summary = await runListingDayPrices(selectListingDayCandidates(rows, istDayIso(), null), {
