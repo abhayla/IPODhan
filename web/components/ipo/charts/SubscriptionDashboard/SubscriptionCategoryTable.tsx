@@ -1,4 +1,4 @@
-import { figureTimeIst } from '@/components/ipo-detail/FieldProvenanceLine';
+import { formatInIst } from '@/lib/utils/date-formatter';
 import { cn } from '@/lib/utils';
 import type { SubscriptionDataRaw } from '@/lib/utils/chart-data';
 
@@ -80,7 +80,7 @@ export function SubscriptionCategoryTable({
       {(older || (oneBook && bothExchanges)) && (
         <p className="mt-1.5 text-xs text-muted-foreground">
           {[
-            older ? `Category figures as at ${figureTimeIst(new Date(snapshot.timestamp))}` : null,
+            older ? `Category figures as at ${formatInIst(new Date(snapshot.timestamp), 'h:mm a, d MMM')}` : null,
             oneBook && bothExchanges ? `${oneBook} bids only` : null,
           ]
             .filter(Boolean)
