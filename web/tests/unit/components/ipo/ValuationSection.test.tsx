@@ -116,7 +116,7 @@ describe('ValuationSection', () => {
       Array.from(screen.getByText(label).closest('tr')!.querySelectorAll('td')).map((td) => td.textContent);
 
     it('marks the calculated cap figures, leaves the printed floor ones, and says what each comes from', () => {
-      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, peFiscalYear: 2026 }, 98);
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, peFiscalYear: 2026 }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} peFiscalYear={2026} />);
 
       expect(cells(/^Market capitalisation/)).toEqual(['Market capitalisation', '₹465 Cr', '₹490 Cr*']);
@@ -128,8 +128,15 @@ describe('ValuationSection', () => {
       expect(container.textContent).toContain('P/E: ₹98 ÷ diluted earnings per share for FY2026.');
     });
 
+    it('drops a printed floor market cap below the issue size', () => {
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: null }, 98, '4700000000.00');
+
+      expect(shown.mcapAtFloor).toBeNull();
+      expect(shown.mcapAtCap).toBe('4900000000');
+    });
+
     it('explains only the figure that is calculated', () => {
-      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: null }, 98);
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: null }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
 
       expect(container.textContent).toContain('Market cap: shares after the issue × ₹98.');
@@ -137,7 +144,7 @@ describe('ValuationSection', () => {
     });
 
     it('adds no mark or note when nothing shown is calculated', () => {
-      const shown = shownValuation(printed, { marketCapCr: null, peRatio: null }, 98);
+      const shown = shownValuation(printed, { marketCapCr: null, peRatio: null }, 98, null);
       const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
 
       expect(container.textContent).toContain('As published by the issuer in the price band advertisement · face value ₹2');
