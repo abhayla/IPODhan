@@ -174,7 +174,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
   }),
   entry({
     key: 'price_block', specRows: [26], shape: 'scalar', group: 'other', sources: EXCHANGES,
-    storage: { listing_performance: ['previous_close_price', 'day_low_price', 'day_high_price', 'day_volume', 'since_listing_low_price', 'since_listing_high_price'] },
+    storage: { listing_performance: ['previous_close_price', 'day_low_price', 'day_high_price', 'day_volume', 'since_listing_low_price', 'since_listing_high_price', 'share_action_ex_date', 'share_action_note'] },
     doorKeys: ['priceBlock'],
     schema: z.object({ previousClosePrice: opt(amount), dayLowPrice: opt(amount), dayHighPrice: opt(amount), dayVolume: opt(count), sinceListingLowPrice: opt(amount), sinceListingHighPrice: opt(amount) }),
     check: check.checkPriceBlock,

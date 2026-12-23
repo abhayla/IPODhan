@@ -363,10 +363,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const issuePriceForHistory = listingPerformance?.issuePrice ??
     (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
   let priceAfterListing: PriceSinceListing | null = null;
-  if (ipo.status === 'LISTED' && !listingNotConfirmed) {
+  // The bonus/split record lives on the listing row: without one, nothing says the prices are comparable.
+  if (ipo.status === 'LISTED' && !listingNotConfirmed && listingPerformance) {
     try {
       const closes = await new ListingPerformanceRepository(db, getRedisClient()).findDailyCloses(ipo.id);
-      priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso() });
+      const shareAction = listingPerformance.shareActionExDate
+        ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
+        : null;
+      priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso(), shareAction });
     } catch (error) {
       logger.warn({ slug: ipo.slug, err: error instanceof Error ? error.message : String(error) }, '[ipo-page] price-after-listing read failed');
     }
