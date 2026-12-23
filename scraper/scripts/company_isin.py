@@ -18,7 +18,7 @@ _NAMES_ITS_OWN = r"(?:equity shares? bears? (?:an )?isin(?: no\.?)?|isin|interna
 _OWN = [re.compile(p + _VALUE, re.I) for p in (
     r"\bour company[’'`]s " + _NAMES_ITS_OWN,
     r"\bisin[\"”]? international securities identification number"
-    r"(?:[,.]? in this case,? being| of the equity shares of our company being| of our company i\.e\.|, being| is)?",
+    r"(?:[,.]? in this case,? being| of the equity shares of our company being| of our company(?: i\.e\.| being)|, being| is)?",
     r"\binternational securities identification number,? in this case,? being",
 )]
 # "The company" can be a company the section is about, so these are refused near a group or subsidiary mention.
