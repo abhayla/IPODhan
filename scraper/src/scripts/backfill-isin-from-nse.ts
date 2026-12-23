@@ -13,6 +13,7 @@ const { Client } = pkg;
 import { db, getRedisClient, IPORepository } from '@ipodhan/shared';
 import logger from '../utils/logger.js';
 import { scrapeMultipleISINs, type NSEISINResult } from '../scrapers/nse-isin-scraper.js';
+import { nseIsinBackfillWriteOptions } from '../services/write-source-claims.js';
 
 interface IPOToUpdate {
   id: string;
@@ -75,6 +76,8 @@ async function backfillISINFromNSE() {
     }));
 
     const scrapeResults = await scrapeMultipleISINs(scrapeItems);
+    // app-clock-ok: gate-only read time of a hand-run script, never stored or ordered against a database time
+    const scrapedAt = new Date();
 
     // Step 3: Update database with results
     console.log('\n' + '═'.repeat(80));
@@ -103,7 +106,7 @@ async function backfillISINFromNSE() {
           const { dropped } = await ipoRepository.updateReportingHolds(
             ipo.id,
             { isin: scrapeResult.isin },
-            { honourProtection: { source: 'backfill-isin-from-nse' } }
+            nseIsinBackfillWriteOptions(ipo.symbol, scrapeResult.source, scrapedAt)
           );
           if (dropped.includes('isin')) {
             console.log(`⚠️  ${i + 1}/${iposToUpdate.length} ${ipo.companyName}`);

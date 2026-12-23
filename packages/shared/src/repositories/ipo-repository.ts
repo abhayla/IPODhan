@@ -5,12 +5,13 @@
  * Implements cache-aside pattern with Redis for optimized performance.
  */
 
-import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns } from 'drizzle-orm';
+import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
+  ipoDetails,
   financialData,
   documents,
   subscriptions,
@@ -37,6 +38,12 @@ import {
   getIPOSearchKey,
   getHistoricalIPOsKey,
   getSlugRedirectKey,
+  getLatestSubscriptionKey,
+  getLatestGMPKey,
+  getFinancialDataKey,
+  getDocumentsKey,
+  getListingPerformanceKey,
+  getPeerCompaniesKey,
   IPO_LIST_CACHE_PATTERNS,
 } from '../cache/cache-keys';
 import { EntityNotFoundError, DatabaseError, ProdWriteRefusedError, IdentityHeldForReviewError } from '../errors/repository-errors';
@@ -67,11 +74,14 @@ import {
   pkMatchSql,
   readPrimaryKeys,
   missingForUnmerge,
+  namesProvenWrong,
   type ChildRowDelta,
   uncheckableUniqueIndexRefusal,
   type MergeCapture,
   type NulledRef,
 } from './ipo-merge-restore';
+import { MOVABLE_CHILD_TABLES, applyChildMove, readChildMovePlans } from './merge-child-move';
+import { foldCompanySpelling } from '../utils/company-identity-fold';
 
 import { registrarIdForNameChange } from '../utils/registrar-matcher';
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
@@ -1871,6 +1881,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
+        // OD-254: a spelling a standing merge proved wrong is not a reading of this IPO's name, whoever sends it.
+        // Source order is untouched: any other name still ranks as before.
+        if (typeof patch.companyName === 'string' && patch.companyName) {
+          const incomingFold = foldCompanySpelling(sanitizeDisplayCompanyName(patch.companyName));
+          if ((await namesProvenWrong(tx as never, id)).some((n) => foldCompanySpelling(n) === incomingFold)) {
+            logger.info({ ipoId: id, source, refused: patch.companyName }, '[OD-254] name proven wrong by a merge: not written');
+            delete patch.companyName;
+            dropped = [...dropped, 'companyName'];
+          }
+        }
         // A name an admin hold kept out must not move the link either.
         if (dropped.includes('registrar')) delete patch.registrarId;
         if ('registrar' in patch && !filtered.hold.protectedFields.has('registrarId')) {
@@ -2010,6 +2030,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /**
+   * Keeps a filled `ipo_details.exchanges` equal to `ipos.listing_exchanges` (spec row 41), under the admin's hold,
+   * inside the caller's `ipos` write transaction. A row whose column is empty is left empty.
+   */
+  async mirrorListingExchangesToDetails(tx: NodePgDatabase<typeof schema>, id: string, exchanges: string[]): Promise<void> {
+    const filtered = await filterPatchUnderHold(tx, id, 'ipo_details', { exchanges }, { honourScraperLock: true });
+    if (!filtered.hold || filtered.dropped.length > 0) return;
+    await tx.update(ipoDetails).set({ exchanges, updatedAt: sql`now()` })
+      .where(and(eq(ipoDetails.ipoId, id), isNotNull(ipoDetails.exchanges)));
+  }
+
+  /**
    * Repair-tool entry point (OD-74 item 14 / OD-77): write ONLY `issueSize`. A fresh repair write
    * stamps `updatedAt` now (through `update()`); the tool's `--undo` passes `restoreUpdatedAt` to put
    * the row back to its exact before-image. Same write-ratchet rationale as `applyOfferTerms`: the
@@ -2047,6 +2078,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (dropped.length > 0) logger.info({ ipoId: id, dropped }, '[item 19] issue-size undo skipped: held by admin');
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     return { ipo, dropped };
+  }
+
+  /** OD-266: every per-IPO cache of a child row a merge can move, or an unmerge can move back. */
+  private async invalidateMovedChildCaches(ids: string[]): Promise<void> {
+    await this.invalidateCache(
+      ids.flatMap((id) => [getLatestSubscriptionKey(id), getLatestGMPKey(id), getFinancialDataKey(id), getDocumentsKey(id), getListingPerformanceKey(id), getPeerCompaniesKey(id), getIntermediariesKey(id)]),
+      ids.flatMap((id) => [`subscription:history:${id}:*`, `gmp:history:${id}:*`])
+    );
   }
 
   /** OD-253: the cached redirect targets of every old slug of an IPO, so no rename leaves a two-hop chain. */
@@ -2250,6 +2289,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       proof?: string;
       /** OD-254: the official name to put on the survivor, whose stored name is wrong. Never over an ADMIN value. */
       correctedName?: string;
+      /** OD-253: the dropped row is older, so the survivor takes its link and its own newer link redirects to it. */
+      takeOlderSlug?: boolean;
+      /** OD-266: the pair is proven one issue, so the dropped row's reader-facing child rows move to the survivor. */
+      moveChildRows?: boolean;
       /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
        * fills segment, offering_type or listing_exchanges. Missing on such a merge -> the merge is
@@ -2448,8 +2491,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const listRefusal = await adminListMergeRefusal(this.db as never, listRefusalArgs);
     if (listRefusal) throw new DatabaseError(`mergeDuplicateInto: refused — ${listRefusal}`, undefined);
 
-    const toDelete = counts.filter((x) => x.drop > 0 && !REPOINT_TABLES.has(x.table));
-    const toRepoint = counts.filter((x) => x.drop > 0 && REPOINT_TABLES.has(x.table));
+    const movable = opts.moveChildRows ? direct.filter((t) => MOVABLE_CHILD_TABLES.has(t)) : [];
+    if (movable.length > 0) {
+      if (relaunchOfPostponed) throw new DatabaseError('mergeDuplicateInto: refused — a relaunch merge never moves the old offer\'s child rows', undefined);
+      const clashes = [...(await readChildMovePlans(this.db as never, keepId, dropId, movable)).values()].flatMap((p) => p.contradictions);
+      if (clashes.length > 0) {
+        throw new DatabaseError(`mergeDuplicateInto: refused — the two rows' child data disagree: ${clashes.join('; ')} (OD-266)`, undefined);
+      }
+    }
+    const moves = (t: string) => REPOINT_TABLES.has(t) || movable.includes(t);
+    const toDelete = counts.filter((x) => x.drop > 0 && !moves(x.table));
+    const toRepoint = counts.filter((x) => x.drop > 0 && moves(x.table));
 
     const plan: MergeDuplicatePlan = {
       keep,
@@ -2461,8 +2513,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       directTableCount: direct.length,
     };
 
+    // OD-253: the link the IPO keeps, and the one that redirects to it.
+    const keepSlug = opts.takeOlderSlug ? drop.slug : keep.slug;
+    const retiredSlug = opts.takeOlderSlug ? keep.slug : drop.slug;
+
     if (!opts.apply) {
-      return { ...plan, applied: false, keepSlug: keep.slug, droppedSlug: drop.slug, provenanceWritten: [], childOutcome: [] };
+      return { ...plan, applied: false, keepSlug, droppedSlug: retiredSlug, provenanceWritten: [], childOutcome: [] };
     }
 
     // --- apply, all or nothing -----------------------------------------------------------------
@@ -2517,6 +2573,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // only correct while the survivor's column is still absent; if a concurrent writer filled it
       // in the meantime, applying the stale patch would overwrite that write. Refuse instead.
       const keepLocked = JSON.parse(keepRowText) as Record<string, unknown>;
+      // OD-253: both links were read before the lock; a rename since then would leave one of them unresolved.
+      if (opts.takeOlderSlug && (keepLocked.slug !== keep.slug || (JSON.parse(dropRowText) as { slug?: string }).slug !== drop.slug)) {
+        throw new DatabaseError('mergeDuplicateInto: a link changed after the plan was made — re-run the plan', undefined);
+      }
       const raced = patch.filter((p) => {
         const now = keepLocked[p.column];
         if (p.mode) {
@@ -2570,6 +2630,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         }
       }
       const dropFieldSources = fsRows.filter((r) => r.ipo_id === dropId).map((r) => r.row);
+
+      // OD-266: before the capture and the delete loop, so neither sees a row that moved.
+      const childMove = movable.length > 0 ? await applyChildMove(tx as never, keepId, dropId, movable) : { moved: [], filled: [] };
+      for (const m of childMove.moved) {
+        childOutcome.push({
+          table: m.table,
+          col: 'ipo_id',
+          kind: 'repoint',
+          repointedIds: m.repointedIds,
+          deletedOnConflictCount: m.deletedRows.length,
+          deletedOnConflictRows: m.deletedRows,
+          deletedCount: 0,
+        });
+      }
 
       // OD-92 (§2.3.3.3 "the rows themselves"): before the first delete, every row this merge
       // will remove (the direct scraper-derived children and everything their FK cascades take
@@ -2888,10 +2962,15 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         provenanceWritten.push({ fieldName: jsKey, source: p.source, previousSource });
       }
 
+      // OD-253: the dropped row is gone, so its (older) link is free for the survivor to take.
+      if (opts.takeOlderSlug) {
+        await tx.update(ipos).set({ slug: drop.slug, updatedAt: sql`now()` }).where(eq(ipos.id, keepId));
+      }
+
       // The old URL must keep resolving; a merge that 404s a live IPO page is a regression.
       const redirectRows = await tx
         .insert(ipoSlugRedirects)
-        .values({ oldSlug: drop.slug, ipoId: keepId, reason: 'DUPLICATE_MERGE' })
+        .values({ oldSlug: retiredSlug, ipoId: keepId, reason: 'DUPLICATE_MERGE' })
         .onConflictDoNothing({ target: ipoSlugRedirects.oldSlug })
         .returning({ id: ipoSlugRedirects.id });
 
@@ -2918,7 +2997,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                        'note', ${`emptied by this merge's relaunch clear (§2.9, #1298); restored by unmerge`}::text)), '[]'::jsonb)::text as extra
               from (select ${keepAfterText}::jsonb as after, ${keepRowText}::jsonb as before) a,
                    lateral jsonb_object_keys(a.after) k
-              where k <> 'updated_at'
+              where k not in ('updated_at', 'slug')
                 and (a.before -> k) is distinct from (a.after -> k)
                 and k <> all (array(select jsonb_array_elements(${appliedPatch}::jsonb) ->> 'column'))
             `)) as unknown as { rows: { extra: string }[] }
@@ -2933,7 +3012,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const r = JSON.parse(text) as { table_name?: string; row_key?: string | null; field_name?: string };
         return r.table_name === 'ipos' && (r.row_key ?? '') === '' && loggedFields.has(String(r.field_name));
       };
-      const loggedDelta = relaunchDelta
+      const loggedDelta = [...childMove.filled, ...relaunchDelta]
         .map((d) =>
           d.table !== 'field_sources'
             ? d
@@ -2967,11 +3046,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     });
 
     await this.invalidateCache(
-      [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug), ...(await this.slugRedirectCacheKeys(keepId, [drop.slug]))],
-      [...IPO_LIST_CACHE_PATTERNS]
+      [getIPOByIdKey(keepId), getIPOBySlugKey(keep.slug), getIPOByIdKey(dropId), getIPOBySlugKey(drop.slug), ...(await this.slugRedirectCacheKeys(keepId, [keep.slug, drop.slug]))],
+      [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${keep.slug}`, `ipo:detail:${drop.slug}`]
     );
+    if (movable.length > 0) await this.invalidateMovedChildCaches([keepId, dropId]);
 
-    return { ...plan, applied: true, keepSlug: keep.slug, droppedSlug: drop.slug, provenanceWritten, childOutcome, relaunchCleared };
+    return { ...plan, applied: true, keepSlug, droppedSlug: retiredSlug, provenanceWritten, childOutcome, relaunchCleared };
   }
 
   /**
@@ -3130,10 +3210,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           undefined
         );
       }
-      const lockedKeep = rows<{ n: number }>(
-        await tx.execute(sql`select count(*)::int as n from (select 1 from ipos where id = ${keepId} for update) x`)
-      )[0];
-      if (!lockedKeep || lockedKeep.n === 0) throw new DatabaseError(`unmergeDuplicate: survivor ${keepId} not found`, undefined);
+      const lockedKeep = rows<{ slug: string }>(await tx.execute(sql`select slug from ipos where id = ${keepId} for update`))[0];
+      if (!lockedKeep) throw new DatabaseError(`unmergeDuplicate: survivor ${keepId} not found`, undefined);
+      // OD-253: the survivor may hold the dropped row's link (taken at the merge, or by a later rename). It goes back
+      // to the dropped row, and the survivor returns to the link it had before the merge.
+      const giveSlugBack = lockedKeep.slug === log.dropSlug;
+      const ownSlug = String(keepBefore.slug ?? log.keepSlug);
+      const keepSlugAfter = giveSlugBack ? ownSlug : lockedKeep.slug;
       const drift = patchFields.length
         ? rows<{ c: string }>(
             await tx.execute(
@@ -3208,6 +3291,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       ];
       for (const d of deltaParts) restoreSets.push({ table: d.table, rowsExpr: d.del });
       const collisions: string[] = [];
+      if (giveSlugBack) {
+        const holder = rows<{ id: string }>(await tx.execute(sql`select id::text as id from ipos where slug = ${ownSlug} and id <> ${keepId}`))[0];
+        if (holder) collisions.push(`refused: the survivor's earlier link /${ownSlug} is now held by row ${holder.id}`);
+      }
       for (const d of deltaParts) {
         const back = rows<{ id: string }>(
           await tx.execute(sql`
@@ -3248,6 +3335,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             sql` and `
           );
           const setPk = pkByTable.get(set.table) ?? ['id'];
+          // The survivor leaves the dropped row's link before that row is re-inserted.
+          const movedFirst = giveSlugBack && set.table === 'ipos' && cols.join() === 'slug' ? sql` and t.id <> ${keepId}` : sql``;
           // A row the merge inserted is deleted by step 5 before anything is re-inserted, so it cannot
           // block a restore (the merge's plan rebuild re-plants rows under the same unique key, #1408).
           const removedFirst = deltaParts
@@ -3262,7 +3351,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               from jsonb_populate_recordset(null::${sql.identifier(set.table)}, ${set.rowsExpr}) r
               join ${sql.identifier(set.table)} t on ${match}
               where ${pkIdentitySql(sql`to_jsonb(t.*)`, setPk)} is distinct from ${pkIdentitySql(sql`to_jsonb(r.*)`, setPk)}
-              ${sql.join(removedFirst, sql``)}
+              ${sql.join(removedFirst, sql``)}${movedFirst}
             `)
           );
           for (const c of clash) collisions.push(`refused: ${set.table} ${u.name} collides with survivor row ${c.id}`);
@@ -3280,7 +3369,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         mergeId,
         keepId,
         dropId,
-        keepSlug: String(keepBefore.slug ?? log.keepSlug),
+        keepSlug: keepSlugAfter,
         dropSlug: log.dropSlug,
         keepStatus: String(keepBefore.status ?? ''),
         dropStatus: String((log.dropRow as Record<string, unknown>).status ?? ''),
@@ -3316,6 +3405,15 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         }
       };
 
+      // Read before anything here writes the survivor.
+      const untouchedSinceMerge = rd?.keepRowAfter
+        ? rows<{ same: boolean }>(
+            await tx.execute(sql`
+              select (select to_jsonb(i.*) from ipos i where i.id = ${keepId}) = ${keepAfterExpr} as same
+            `)
+          )[0]?.same === true
+        : false;
+      if (giveSlugBack) await tx.update(ipos).set({ slug: ownSlug }).where(eq(ipos.id, keepId));
       // 1. the removed ipos row, under its original id, read back whole
       await tx.insert(ipos).values(fromLogged(logExpr(sql`drop_row`), null) as never);
       await exactOrThrow(dropId, logExpr(sql`drop_row`), null, 'the removed ipos row');
@@ -3438,13 +3536,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
       // 7. the survivor: ONLY the carried columns go back to their pre-merge values. updated_at goes
       //    back too only when nothing wrote the row since the merge; otherwise the newer stamp stays.
-      const untouchedSinceMerge = rd?.keepRowAfter
-        ? rows<{ same: boolean }>(
-            await tx.execute(sql`
-              select (select to_jsonb(i.*) from ipos i where i.id = ${keepId}) = ${keepAfterExpr} as same
-            `)
-          )[0]?.same === true
-        : false;
       const restoreCols = [...patchFields, ...(untouchedSinceMerge ? ['updated_at'] : [])];
       if (restoreCols.length) {
         // #1402 (spec §2.8): restoring segment / offering_type / listing_exchanges goes through the
@@ -3458,20 +3549,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
         await exactOrThrow(keepId, keepBeforeExpr, restoreCols, 'the survivor');
       }
-      // 8. the merge's redirect goes, so the dropped slug serves its own row again
-      if (rd?.redirectId) {
-        await tx.delete(ipoSlugRedirects).where(eq(ipoSlugRedirects.id, rd.redirectId));
-      } else if (!rd) {
-        await tx
-          .delete(ipoSlugRedirects)
-          .where(
-            and(
-              eq(ipoSlugRedirects.oldSlug, log.dropSlug),
-              eq(ipoSlugRedirects.ipoId, keepId),
-              eq(ipoSlugRedirects.reason, 'DUPLICATE_MERGE')
-            )
-          );
-      }
+      // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
+      await tx
+        .delete(ipoSlugRedirects)
+        .where(and(eq(ipoSlugRedirects.ipoId, keepId), inArray(ipoSlugRedirects.oldSlug, [log.dropSlug, keepSlugAfter])));
       // 9. mark the entry so it cannot be unmerged twice
       await tx
         .update(ipoMergeLog)
@@ -3484,9 +3565,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (result.applied) {
       await this.invalidateCache(
         [getIPOByIdKey(result.keepId), getIPOBySlugKey(result.keepSlug), getIPOByIdKey(result.dropId), getIPOBySlugKey(result.dropSlug),
-          ...(await this.slugRedirectCacheKeys(result.keepId, [result.dropSlug]))],
+          ...(await this.slugRedirectCacheKeys(result.keepId, [result.keepSlug, result.dropSlug]))],
         [...IPO_LIST_CACHE_PATTERNS, `ipo:detail:${result.keepSlug}`, `ipo:detail:${result.dropSlug}`]
       );
+      await this.invalidateMovedChildCaches([result.keepId, result.dropId]);
     }
     return result;
   }

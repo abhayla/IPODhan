@@ -12,11 +12,10 @@
  *  D. identifier proof (OD-254(b)): the survivor's ISIN was written by an official source (not copied from the
  *     scrip master) AND BSE's scrip master lists that ISIN under the OTHER row's name, which is not the survivor's
  *     own name. A name match alone only nominates the pair: otherwise HOLD.
- *  E. the survivor is newer than the dropped row: HOLD, the older page link would be lost (OD-253).
- *  F. otherwise MERGE. The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
+ *  E. otherwise MERGE; a survivor newer than the dropped row takes the older row's link (OD-253). The survivor's dates (exchange-stated) win, so a one-day open or close gap is not a refusal here.
  */
 import { createHash } from 'node:crypto';
-import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
+import { foldCompanySpelling, isoDay } from '@ipodhan/shared/utils/company-identity-fold';
 import { survivorIsNewer, type TwinPair, type TwinPlan, type TwinRow } from './identity-twin-plan.js';
 
 export const TYPO_TWIN_MIN_SIMILARITY = 0.9;
@@ -60,14 +59,7 @@ export interface TypoTwinRow extends TwinRow {
   listingDate?: string | Date | null;
 }
 
-export function foldTypoName(name: string | null | undefined): string {
-  return String(name ?? '')
-    .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9 ]+/g, ' ')
-    .replace(/\b(limited|ltd|private|pvt|the)\b/g, ' ')
-    .replace(/[^a-z0-9]+/g, '');
-}
+export const foldTypoName = foldCompanySpelling;
 
 function editDistance(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -172,9 +164,6 @@ export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, numbe
           if ('held' in got) {
             verdict = 'HOLD';
             reason = `name match only, no identifier proof: ${got.held} (OD-254)`;
-          } else if (survivorIsNewer(keep, drop)) {
-            verdict = 'HOLD';
-            reason = `${keep.slug} is newer than ${drop.slug}, so the merge would drop the older page link (OD-253)`;
           } else {
             proven = got;
           }
@@ -186,6 +175,7 @@ export function planTypoTwins(rows: TypoTwinRow[], childValue: Map<string, numbe
         keepId: keep.id, keepSlug: keep.slug, dropId: drop.id, dropSlug: drop.slug, key, verdict, reason,
         ...(proven ? { proof: proven.proof } : {}),
         ...(proven ? { correctedName: proven.official } : {}),
+        ...(verdict === 'MERGE' && survivorIsNewer(keep, drop) ? { takeOlderSlug: true } : {}),
       });
     }
   }

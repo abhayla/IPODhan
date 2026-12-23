@@ -65,7 +65,10 @@ describe('E1687 isDiscoveryCandidate', () => {
 
 describe('E1687 CANDIDATE_IPOS_SQL', () => {
   it('(g) never_settled requires no documents row and no fetch-state row with a stage and a state other than WANTED or BLOCKED_ALL', () => {
-    expect(CANDIDATE_IPOS_SQL).toMatch(/NOT EXISTS \(SELECT 1 FROM documents dx WHERE dx\.ipo_id = i\.id\)/);
+    // E-offer-doc-official-copy: only an active row off a third-party site is a held document.
+    expect(CANDIDATE_IPOS_SQL).toMatch(
+      /NOT EXISTS \(SELECT 1 FROM documents dx WHERE dx\.ipo_id = i\.id\s+AND dx\.is_active IS NOT FALSE AND dx\.url !~\* '[^']+'\)/,
+    );
     expect(CANDIDATE_IPOS_SQL).toMatch(/sx\.attempted_at_stage IS NOT NULL/);
     expect(CANDIDATE_IPOS_SQL).toMatch(/sx\.state::text NOT IN \('WANTED', 'BLOCKED_ALL'\)/);
     expect(CANDIDATE_IPOS_SQL).toMatch(/\) AS never_settled/);
