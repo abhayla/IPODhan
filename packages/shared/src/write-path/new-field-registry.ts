@@ -91,7 +91,8 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     key: 'objectives', specRows: [6], shape: 'list', group: 'other', sources: DOCUMENTS,
     storage: { ipos: ['objectives'] }, doorKeys: ['objectives'],
     schema: z.object({ sno: count, description: z.string().trim().min(3).max(1000), amount: amount.nullable() }),
-    quotedKeys: ['amount'], check: check.checkObjectives,
+    // The amount is stored in crore; the quote shows it in the table's own unit.
+    quotedKeys: ['printedAmount'], check: check.checkObjectives,
   }),
   entry({
     key: 'shareholding', specRows: [8], shape: 'list', group: 'other', sources: DOCUMENTS,

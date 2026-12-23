@@ -45,8 +45,11 @@
  *
  * Document reading 4a bumped it to '@2026-12-24c': ratios and balance-sheet totals printed twice are
  * read (kpi_table.py, `period_figures`).
+ *
+ * Document reading PR 3b bumped it to '@2026-12-24d': About, strengths, objects quotes and selling
+ * shareholders are read from the offer document (offer_text_facts.py).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24d';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -106,6 +109,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // 4a: ratios and balance-sheet totals per period (prospectus family only).
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Document reading PR 3b: About, strengths, objects quotes and selling shareholders.
+  'extract_filing.py@2026-12-24d': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

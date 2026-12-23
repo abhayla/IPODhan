@@ -1,0 +1,142 @@
+/**
+ * Document reading PR 3b: About, strengths, objects and selling shareholders from the Appl Containers
+ * RHP (extract_filing.py's real output), through the gate and the persister, each behind its switch.
+ */
+import { describe, it, expect, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+vi.mock('../../../src/services/data-persister.js', () => ({ upsertIPO: vi.fn(async () => 'ipo-id') }));
+vi.mock('../../../src/utils/logger.js', () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+
+import { persistFilingExtraction, type FilingExtraction, type FilingPersisterDeps } from '../../../src/services/filing-persister';
+import { textFactSwitches, textFactsFromExtraction, type TextFactsInput } from '../../../src/services/filing-text-facts';
+
+const REAL = JSON.parse(
+  readFileSync(join(__dirname, '../../fixtures/extractor/appl-containers-ltd-rhp-offer-text.json'), 'utf-8')
+) as Pick<FilingExtraction, 'fields' | 'unit' | 'doc_type'>;
+
+const ALL_ON = { about: true, strengths: true, objectsQuoted: true, sellingShareholders: true };
+const ALL_OFF = { about: false, strengths: false, objectsQuoted: false, sellingShareholders: false };
+
+const input = (over: Partial<TextFactsInput> = {}): TextFactsInput => ({
+  fields: structuredClone(REAL.fields!),
+  docType: 'RHP',
+  context: { segment: 'MAINBOARD', issueSizeInr: 3_000_000_000, freshIssueInr: 2_000_000_000, ofsShares: 3_000_000 },
+  switches: ALL_ON,
+  today: '2026-12-23',
+  ...over,
+});
+const field = (fields: TextFactsInput['fields'], name: string) => fields[name] as unknown as { value: any; source_text?: string };
+
+describe('textFactSwitches', () => {
+  it('is off unless the variable is exactly "true"', () => {
+    expect(textFactSwitches({})).toEqual(ALL_OFF);
+    expect(textFactSwitches({ ENABLE_DOC_ABOUT: '1' }).about).toBe(false);
+    expect(textFactSwitches({ ENABLE_DOC_ABOUT: 'true' })).toEqual({ ...ALL_OFF, about: true });
+  });
+});
+
+describe('textFactsFromExtraction', () => {
+  it('passes the real About, strengths, sellers and objects', () => {
+    const facts = textFactsFromExtraction(input());
+    expect(facts.refused).toEqual(['objectives: a row has no amount read from its own line']);
+    expect(facts.about).toContain('container manufacturing');
+    expect(facts.strengths![0]).toMatch(/^Experienced promoters and professional management/);
+    expect(facts.sellers).toHaveLength(8);
+    expect(facts.sellers[0]).toMatchObject({
+      name: 'Hasmukhbhai Meghjibhai Viradiya', holderType: 'PROMOTER', sharesOffered: 522500, amountInr: null,
+    });
+  });
+
+  it('drops the real objects table: two of its rows were read without their amounts', () => {
+    expect(textFactsFromExtraction(input()).dropObjectives).toBe(true);
+  });
+
+  const priced = () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'objects_of_offer').value = [field(fields, 'objects_of_offer').value[0]];
+    return fields;
+  };
+
+  it('keeps a table whose every amount is in its row', () => {
+    expect(textFactsFromExtraction(input({ fields: priced() })).dropObjectives).toBe(false);
+  });
+
+  it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
+    const empty = { about: null, strengths: null, sellers: [], dropObjectives: false, refused: [] };
+    expect(textFactsFromExtraction(input({ switches: ALL_OFF }))).toEqual(empty);
+    expect(textFactsFromExtraction(input({ docType: 'PRICE_BAND_AD' }))).toEqual(empty);
+  });
+
+  it('does not use words read from a scanned page', () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'about_company').source_text = 'OCR';
+    expect(textFactsFromExtraction(input({ fields })).about).toBeNull();
+  });
+
+  it('refuses every seller when together they offer more than the offer for sale', () => {
+    const facts = textFactsFromExtraction(input({ context: { ofsShares: 1000 } , switches: { ...ALL_OFF, sellingShareholders: true } }));
+    expect(facts.sellers).toEqual([]);
+    expect(facts.refused.join()).toContain('selling_shareholders');
+  });
+
+  it('refuses every seller when one share count is not in its printed row', () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'selling_shareholders').value[0].sharesOffered = 5225000;
+    expect(textFactsFromExtraction(input({ fields })).sellers).toEqual([]);
+  });
+
+  it('drops the objects table when an amount is not the printed one, or above the fresh issue', () => {
+    const fields = priced();
+    field(fields, 'objects_of_offer').value[0].printed_amount = 550;
+    expect(textFactsFromExtraction(input({ fields })).dropObjectives).toBe(true);
+    expect(textFactsFromExtraction(input({ fields: priced(), context: { freshIssueInr: 100_000_000, ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
+    expect(textFactsFromExtraction(input({ fields: priced(), context: { ofsShares: 3_000_000 } })).dropObjectives).toBe(true);
+  });
+});
+
+function makeDeps(switches: typeof ALL_ON) {
+  const details = vi.fn(async (..._a: unknown[]) => undefined);
+  const sellers = vi.fn(async (..._a: unknown[]) => undefined);
+  const deps = {
+    ipoRepository: {
+      findById: vi.fn(async () => ({ id: 'ipo-id', companyName: 'Appl Containers Limited', segment: 'MAINBOARD', offeringType: 'IPO', status: 'UPCOMING' })),
+    },
+    financialStatements: { upsert: vi.fn(async (r: unknown) => r), listByIpo: vi.fn(async () => []) },
+    ipoValuation: { upsert: vi.fn(async (r: unknown) => r) },
+    promoters: { replacePromoters: vi.fn(async () => []), replaceAcquisitionRanges: vi.fn(async () => []) },
+    intermediaries: { replaceForIpo: vi.fn(async () => []) },
+    brlmTrackRecord: { upsert: vi.fn(async (r: unknown) => r) },
+    peerCompanies: { replaceForIpo: vi.fn(async () => []) },
+    financialData: { upsert: vi.fn(async (r: unknown) => r) },
+    fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn(async () => ({})) },
+    ipoDetailsWriter: { upsert: details },
+    sellingShareholders: { replaceForIpo: sellers },
+    textFactSwitches: switches,
+  } as unknown as FilingPersisterDeps;
+  return { deps, details, sellers };
+}
+
+const extraction = (): FilingExtraction => ({ ...structuredClone(REAL), extraction_status: 'OK', fiscal_years: [] }) as FilingExtraction;
+
+describe('persistFilingExtraction with the text switches', () => {
+  it('saves sellers and strengths when on', async () => {
+    const s = makeDeps(ALL_ON);
+    await persistFilingExtraction('ipo-id', extraction(), { docType: 'RHP', apply: true }, s.deps);
+    expect(s.sellers).toHaveBeenCalledTimes(1);
+    expect((s.sellers.mock.calls[0][1] as unknown[]).length).toBe(8);
+    expect(JSON.stringify(s.details.mock.calls)).toContain('Experienced promoters and professional management');
+  });
+
+  it('saves none of them when off', async () => {
+    const s = makeDeps(ALL_OFF);
+    await persistFilingExtraction('ipo-id', extraction(), { docType: 'RHP', apply: true }, s.deps);
+    expect(s.sellers).not.toHaveBeenCalled();
+    expect(JSON.stringify(s.details.mock.calls)).not.toContain('Experienced promoters');
+    expect(JSON.stringify(s.details.mock.calls)).not.toContain('container manufacturing');
+  });
+});

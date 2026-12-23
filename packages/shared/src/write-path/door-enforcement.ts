@@ -50,6 +50,8 @@ export const UNGROUPED_DOORS: readonly string[] = [
   // New-page-field value checks only (D56): refused under WRITE_GATE_ENFORCE_NEW_FIELDS, never by a group flag.
   'admin-field-write', 'admin-list-write', 'anchor-persister', 'consolidation.child-row', 'createPeerCompanies', 'createSubscriptionSnapshot',
   'issuer-contact-fill', 'listing-performance.writeDayPrices',
+  // Document text (About, strengths, objects quotes, sellers): the caller drops a refused value itself.
+  'filing-text-facts',
 ];
 
 /**

@@ -67,6 +67,8 @@ import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from
 import { periodFiguresFor, persistPeriodFigures } from './filing-period-figures.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
+import { textFactSwitches, textFactsFromExtraction, type TextFactSwitches } from './filing-text-facts.js';
+import type { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
@@ -82,6 +84,7 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -287,6 +290,9 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
+  /** Document reading PR 3b: the seller rows and the switches (absent = env, off by default). */
+  sellingShareholders?: Pick<SellingShareholderRepository, 'replaceForIpo'>;
+  textFactSwitches?: TextFactSwitches;
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -2005,7 +2011,21 @@ export async function persistFilingExtraction(
   const closeDate = str(extraction, mappedField('ipos', 'closeDate'));
   const allotmentDate = str(extraction, mappedField('ipos', 'allotmentDate'));
   const listingDate = str(extraction, mappedField('ipos', 'listingDate'));
-  const description = str(extraction, mappedField('ipos', 'companyDescription'));
+  const storedAmount = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const textFacts = textFactsFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    context: {
+      segment: existing.segment ?? null,
+      issueSizeInr: storedAmount(existing.issueSize),
+      freshIssueInr: freshMn === null || unit === null ? null : toRupees(freshMn, unit),
+      ofsShares: num(extraction, 'ofs_shares'),
+    },
+    switches: deps.textFactSwitches ?? textFactSwitches(),
+    today: istDayIso(),
+  });
+  // The advertisement's one paragraph stays the answer where it prints one.
+  const description = str(extraction, mappedField('ipos', 'companyDescription')) ?? textFacts.about;
   // W-82: `ipos.cin` exists (varchar(21), added by migration 0042/T-428 WP C-1)
   // and the extractor emits `cin` off the cover page. It rides in `iposCandidate`
   // so it goes through the SAME gates as every other ipos scalar: the
@@ -2159,7 +2179,7 @@ export async function persistFilingExtraction(
   // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
   // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
   // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = docObjectives(extraction);
+  const docObjs = textFacts.dropObjectives ? null : docObjectives(extraction);
   if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }
@@ -2532,6 +2552,7 @@ export async function persistFilingExtraction(
     mark(col, value);
   }
   mark('companyDescription', description);
+  mark('competitiveStrengths', textFacts.strengths);
   if (faceValue !== null) mark('faceValue', faceValue.toString());
   const lotMultiple = num(extraction, mappedField('ipo_details', 'lotMultiple'));
   if (lotMultiple !== null) mark('lotMultiple', Math.round(lotMultiple));
@@ -4167,6 +4188,16 @@ export async function persistFilingExtraction(
       }
     }
   }
+
+  if (textFacts.sellers.length > 0 && deps.sellingShareholders) {
+    if (options.docType === 'DRHP' && (await finalDocumentRead())) {
+      skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
+    } else if (await replaceAllowed('ipo_selling_shareholders', { sellingShareholders: true })) {
+      if (apply) await deps.sellingShareholders.replaceForIpo(ipoId, textFacts.sellers);
+      bump(written, 'ipo_selling_shareholders', textFacts.sellers.length);
+    }
+  }
+  for (const reason of textFacts.refused) skippedFailedCheck.push(`text facts: ${reason}`);
 
   // ----------------------------------------------------- 10. financial_data
   // The six-metric backfill's target table, folded in here so one command

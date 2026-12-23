@@ -160,12 +160,13 @@ def _parse_table(lines):
         label, tok = _split_amount(body)
         if serial_mode:
             if sm:
-                rows.append({"serial": int(sm.group(1)), "parts": [label], "tok": tok})
+                rows.append({"serial": int(sm.group(1)), "parts": [label], "tok": tok, "raw": [s]})
                 if first_page is None:
                     first_page = page
             elif rows:
                 lab, t = _split_amount(s)
                 rows[-1]["parts"].append(lab)
+                rows[-1]["raw"].append(s)
                 if rows[-1]["tok"] is None and t is not None:
                     rows[-1]["tok"] = t
             continue
@@ -173,12 +174,13 @@ def _parse_table(lines):
         # a lower-case or bracketed line wraps the previous row's label.
         if rows and (s[0].islower() or s[0] in "(&") and not _TOTAL_RX.match(s):
             rows[-1]["parts"].append(label)
+            rows[-1]["raw"].append(s)
             if rows[-1]["tok"] is None and tok is not None:
                 rows[-1]["tok"] = tok
             continue
         if _HEADER_RX.match(s) and tok is None and not rows:
             continue
-        rows.append({"serial": len(rows) + 1, "parts": [label], "tok": tok})
+        rows.append({"serial": len(rows) + 1, "parts": [label], "tok": tok, "raw": [s]})
         if first_page is None:
             first_page = page
     return rows, total, unit, first_page, ("nested_objects_table" if nested else None)
@@ -202,6 +204,7 @@ def _items(rows, unit):
             v = _num(tok)
             out.append({"serial": r["serial"], "label": label, "printed_amount": v,
                         "printed_unit": unit, "amount_cr": round(v * factor, 4), "check": "priced"})
+        out[-1]["quote"] = " ".join(r["raw"])
     return out
 
 
