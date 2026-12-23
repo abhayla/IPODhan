@@ -21,7 +21,13 @@ Never write an answer you cannot quote. Never use the reader's own output as the
 
 ## Scoring
 CORRECT, WRONG (a different value), MISSED (a stated value the reader did not give), FALSE_POSITIVE (a value where the document prints none).
-A document the reader cannot process counts every expected field as MISSED, so an outage never looks like a pass.
+A document the reader cannot process counts every expected field as MISSED, so it never looks like a pass.
+A document that cannot be downloaded is not scored: the run prints `DOWNLOAD FAIL`, gives no verdict and exits 2.
+
+## In CI
+One job fills a cache of the documents (files named by sha256), six jobs read one share each, and the job
+`Reader accuracy vs baseline` combines them. A push to `main` only refreshes the cache that all PRs restore.
+Run the workflow by hand with `offline: true` to prove it passes without downloads.
 Amount fields are scored in rupees million. Lists (lead managers) are compared as sets of names: a dropped name is WRONG.
 
 ## Not in the set yet (hosts blocked in the build session, add when reachable)

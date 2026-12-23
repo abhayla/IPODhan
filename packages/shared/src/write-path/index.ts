@@ -21,3 +21,5 @@ export * from './new-field-checks';
 export * from './new-field-registry';
 export * from './new-field-contract';
 export * from './new-field-gate';
+export * from './new-field-write';
+export * from './new-field-context-db';

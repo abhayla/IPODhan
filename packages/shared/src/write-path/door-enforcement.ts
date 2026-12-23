@@ -45,7 +45,12 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
  * doors (repair `apply*` tools, rating, a document-read hint or objective with no quote yet); `ipo-repository.create` is a count-only door for new rows.
  * The ratchet test fails if a new door appears in neither list.
  */
-export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update', 'ipo-repository.create'];
+export const UNGROUPED_DOORS: readonly string[] = [
+  'ipo-repository.update', 'ipo-repository.create',
+  // New-page-field value checks only (D56): refused under WRITE_GATE_ENFORCE_NEW_FIELDS, never by a group flag.
+  'admin-field-write', 'admin-list-write', 'anchor-persister', 'consolidation.child-row', 'createPeerCompanies', 'createSubscriptionSnapshot',
+  'issuer-contact-fill', 'listing-performance.writeDayPrices',
+];
 
 /**
  * The door a caller of `ipo-repository.update` / `updateReportingHolds` names so its write maps to a

@@ -2,7 +2,7 @@
 // while another PR workflow on the same head is unfinished or red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, waitForChecks } from '../wait-for-pr-checks.mjs';
+import { evaluate, checkOnce } from '../wait-for-pr-checks.mjs';
 import { GATE_FILES } from '../review-tiers.mjs';
 
 const run = (path, status, conclusion, id) => ({ id, workflow_id: path, path: `.github/workflows/${path}`, name: path, status, conclusion });
@@ -47,27 +47,33 @@ test('no secret scan run yet (runs not created) is a wait, never a pass', () => 
   assert.equal(evaluate(GREEN.filter((r) => !r.path.endsWith('secret-scan.yml'))).state, 'wait');
 });
 
-const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
+const noSleep = { sleep: async () => {}, log: () => {} };
 
-test('loop: waits for the slow run, then passes', async () => {
-  const seq = [AT_MERGE_2083, AT_MERGE_2083, GREEN];
-  let i = 0;
-  const r = await waitForChecks({ fetchRuns: async () => seq[Math.min(i++, 2)], ...clock(), log: () => {} });
-  assert.equal(r.state, 'pass');
-  assert.equal(i, 3);
-});
-
-test('loop: fails at the deadline, naming the unfinished run', async () => {
-  const r = await waitForChecks({ fetchRuns: async () => AT_MERGE_2083, ...clock(), log: () => {} });
+test('an unfinished check is not passed, after one reading and no waiting', async () => {
+  let reads = 0;
+  const r = await checkOnce({ fetchRuns: async () => { reads += 1; return AT_MERGE_2083; }, ...noSleep });
   assert.equal(r.state, 'fail');
-  assert.match(r.detail, /pr-gate/);
+  assert.match(r.detail, /NOT PASSED YET.*pr-gate/);
+  assert.equal(reads, 1);
 });
 
-test('loop: repeated API errors fail; a single one is retried', async () => {
+for (const late of ['queued', 'pending', 'waiting', 'requested']) {
+  test(`a late-starting check (${late}) is not passed`, async () => {
+    const r = await checkOnce({ fetchRuns: async () => withPrGate(late, null), ...noSleep });
+    assert.equal(r.state, 'fail');
+  });
+}
+
+test('red fails, all green passes', async () => {
+  assert.equal((await checkOnce({ fetchRuns: async () => withPrGate('completed', 'failure'), ...noSleep })).state, 'fail');
+  assert.equal((await checkOnce({ fetchRuns: async () => GREEN, ...noSleep })).state, 'pass');
+});
+
+test('repeated API errors fail; a single one is retried', async () => {
   let n = 0;
-  const once = await waitForChecks({ fetchRuns: async () => { if (n++ === 0) throw new Error('HTTP 502'); return GREEN; }, ...clock(), log: () => {} });
+  const once = await checkOnce({ fetchRuns: async () => { if (n++ === 0) throw new Error('HTTP 502'); return GREEN; }, ...noSleep });
   assert.equal(once.state, 'pass');
-  const always = await waitForChecks({ fetchRuns: async () => { throw new Error('HTTP 403'); }, ...clock(), log: () => {} });
+  const always = await checkOnce({ fetchRuns: async () => { throw new Error('HTTP 403'); }, ...noSleep });
   assert.equal(always.state, 'fail');
   assert.match(always.detail, /HTTP 403/);
 });

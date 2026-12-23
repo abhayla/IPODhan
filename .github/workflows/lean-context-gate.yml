@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# A newer push or body edit replaces the older run, so superseded runs do not hold runners.
+concurrency:
+  group: lean-context-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   audit:
     name: audit

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import path from 'path';
 import dotenv from 'dotenv';
 
@@ -18,6 +18,12 @@ export default defineConfig({
     environment: 'node',
     setupFiles: ['./vitest.integration.setup.ts'],
     include: ['tests/integration/**/*.test.ts'],
+    // No test run calls a live exchange. This manual NSE connectivity probe runs only when asked for:
+    // NSE_LIVE_PROBE=1 npx vitest run -c vitest.integration.config.ts nse-subscription
+    exclude: [
+      ...configDefaults.exclude,
+      ...(process.env.NSE_LIVE_PROBE === '1' ? [] : ['tests/integration/nse-subscription.integration.test.ts']),
+    ],
     testTimeout: 60000,
     // #451: same guard as vitest.config.ts — a target outside `include`
     // (e.g. a unit-test path run against this config by mistake) must fail

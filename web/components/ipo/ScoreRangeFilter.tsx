@@ -36,9 +36,9 @@ export function ScoreRangeFilter({
   // Preset ranges
   const presets = [
     { label: 'All', min: 0, max: 10 },
-    { label: 'Exceptional', min: 9, max: 10 },
-    { label: 'Strong+', min: 7.5, max: 10 },
-    { label: 'Good+', min: 6, max: 10 },
+    { label: '9+', min: 9, max: 10 },
+    { label: '7.5+', min: 7.5, max: 10 },
+    { label: '6+', min: 6, max: 10 },
   ];
 
   const handleMinChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -201,15 +201,15 @@ export function ScoreRangeFilter({
       <div className="mt-4 pt-4 border-t border-border">
         <div className="text-[10px] text-muted-foreground space-y-1">
           <div className="flex items-center justify-between">
-            <span>Exceptional (9.0-10.0)</span>
+            <span>9.0 to 10.0</span>
             <div className="w-12 h-1 bg-gradient-to-r from-green-500 to-emerald-500 rounded" />
           </div>
           <div className="flex items-center justify-between">
-            <span>Strong (7.5-8.9)</span>
+            <span>7.5 to 8.9</span>
             <div className="w-12 h-1 bg-gradient-to-r from-blue-500 to-green-500 rounded" />
           </div>
           <div className="flex items-center justify-between">
-            <span>Good (6.0-7.4)</span>
+            <span>6.0 to 7.4</span>
             <div className="w-12 h-1 bg-gradient-to-r from-yellow-500 to-blue-500 rounded" />
           </div>
         </div>
