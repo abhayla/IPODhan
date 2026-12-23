@@ -31,3 +31,35 @@ describe('filingEvidence', () => {
     expect(evaluateWrite({ door: 'd', source: 'DRHP', fields, evidence }).wouldRefuse).toBe(false);
   });
 });
+
+describe('filingEvidence for lists and long text (PR 1b)', () => {
+  const managers = ['Motilal Oswal Investment Advisors Limited', 'ICICI Securities Limited'];
+  const about = Array.from({ length: 12 }, (_, i) => `We are a maker of rubber part number ${i} for industrial customers in India.`).join('\n');
+  const doc = {
+    fields: {
+      lead_managers: { value: managers, page: 0 },
+      business_description: { value: about.replace(/\n/g, ' '), page: 1 },
+    },
+    page_texts: [
+      [0, `BOOK RUNNING LEAD MANAGERS\n${managers[0]}\nTelephone: 022 0000\nEmail: a@b.com\nAddress line\nAddress line two\n${managers[1]}\nTelephone: 022 1111`],
+      [1, `OUR BUSINESS\n${about}`],
+    ] as Array<[number, string | null]>,
+  };
+
+  it('quotes a list by one line per name from the same page', () => {
+    const evidence = filingEvidence(doc, { leadManagers: managers });
+    expect(evidence.leadManagers?.page).toBe(1);
+    expect(evaluateWrite({ door: 'd', source: 'RHP', fields: { leadManagers: managers }, evidence }).wouldRefuse).toBe(false);
+  });
+
+  it('gives no list evidence when one name is not printed', () => {
+    expect(filingEvidence(doc, { leadManagers: [...managers, 'Nobody Capital Limited'] }).leadManagers).toBeUndefined();
+  });
+
+  it('quotes a long text whole when the page prints it', () => {
+    const value = doc.fields.business_description.value;
+    const evidence = filingEvidence(doc, { companyDescription: value });
+    expect(evidence.companyDescription?.page).toBe(2);
+    expect(evaluateWrite({ door: 'd', source: 'RHP', fields: { companyDescription: value }, evidence }).wouldRefuse).toBe(false);
+  });
+});

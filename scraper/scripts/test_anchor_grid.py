@@ -68,11 +68,6 @@ def test_a_second_printed_line_follows_the_first():
     assert [f[1] for f in anchor_grid.reading_order(found)] == ["GROWTH", "FUND"]
 
 
-def test_rows_with_no_percentage_count_as_unreadable():
-    assert not anchor.has_readable_row(["# 1 | FUND | 1,000 | | 539.00", "100% of the portion"])
-    assert anchor.has_readable_row(["# 1 | FUND | 1,000 | 2.42% | 539.00"])
-
-
 @pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
 def test_real_scanned_letter_is_read_end_to_end():
     pages = anchor.extract(os.path.join(FIXTURES, "krishna-buildspace-anchor.pdf"))
@@ -86,12 +81,68 @@ def test_real_scanned_letter_is_read_end_to_end():
     ]
 
 
-def test_spaces_come_from_the_second_read_letters_from_the_first():
-    assert anchor_grid.respace("VIKASAINDIA EIFI", "VIKASA INDIA EIF I") == "VIKASA INDIA EIF I"
+def test_spaces_come_from_the_printed_gaps_and_a_lone_letter_keeps_its_place():
+    words = ["VIKASA", "INDIA", "EIF", "", "FUND"]
+    assert anchor_grid.spaced_as_printed("VIKASAINDIAEIFIFUND", words) == "VIKASA INDIA EIF I FUND"
 
 
-def test_two_reads_that_differ_in_a_letter_confirm_nothing():
-    assert anchor_grid.respace("VIKASAINDIAEIFI", "VIKASA INDIA EIF ") is None
+def test_a_misread_word_keeps_the_spaces_both_reads_agree_on():
+    assert anchor_grid.spaced_as_printed("FUND II", ["FUND", "H"]) == "FUND II"
+    assert anchor_grid.spaced_as_printed("FUNDII", ["FUND", "H"]) is None
+
+
+def test_a_gap_too_narrow_to_cut_counts_when_both_reads_leave_a_space():
+    words = ["ALTIVA", "LONG-SHORT FUND"]
+    assert anchor_grid.spaced_as_printed("ALTIVA LONG-SHORT FUND", words) == "ALTIVA LONG-SHORT FUND"
+
+
+@pytest.mark.parametrize("thin,words", [(True, 1), (False, 2)])
+def test_the_margin_beside_a_thin_letter_is_not_a_space(thin, words):
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    line = Image.new("L", (200, 60), 255)
+    draw = ImageDraw.Draw(line)
+    first = 4 if thin else 20
+    draw.rectangle([20, 10, 20 + first - 1, 49], fill=0)     # 40 px tall
+    draw.rectangle([20 + first + 15, 10, 20 + first + 34, 49], fill=0)  # 15 px gap
+    assert len(anchor_grid.printed_words(line)) == words
+
+
+@pytest.mark.parametrize("part", ["VINEY GROWTH FUN", "INEY GROWTH FUND"])
+def test_a_read_that_lost_a_letter_confirms_nothing(part):
+    assert not anchor_grid.confirms_part(part, "VINEY GROWTH FUND")
+
+
+def test_whole_words_of_the_cell_read_confirm_one_line():
+    assert anchor_grid.confirms_part("GROWTHFUND", "VINEY GROWTH FUND")
+
+
+def test_a_name_left_on_a_row_without_figures_refuses_the_letter():
+    table = [list(row) for row in CELLS["krishna-buildspace"]["tables"][0]]
+    table.append(["", "OPPORTUNITIES FUND", "", "", "", ""][:len(table[0])])
+    assert anchor_grid.table_rows(table, anchor.repair_numeric_cell) is None
+
+
+@pytest.mark.parametrize("ink,found", [(None, False), (225, True)])
+def test_rows_are_cut_only_where_the_page_draws_a_line(ink, found):
+    pytest.importorskip("cv2")
+    from PIL import Image, ImageDraw
+
+    page = Image.new("L", (400, 200), 250)
+    if ink:
+        ImageDraw.Draw(page).line([(0, 100), (399, 100)], fill=ink, width=2)
+    cut = anchor_grid.pale_rule(page, [0, 400], 90, 110, 1)
+    assert (cut is not None and abs(cut - 100) <= 2) is found
+
+
+@pytest.mark.parametrize("label,cut", [("TOTAL", 30.0), ("OPPORTUNITIES FUND", None)])
+def test_only_the_printed_total_is_cut_off_without_a_line(monkeypatch, label, cut):
+    from PIL import Image
+
+    monkeypatch.setattr(anchor_grid, "read_value", lambda *_: label)
+    page = Image.new("L", (100, 60), 255)
+    assert anchor_grid.total_line_cut(page, (50, 0, 90, 60), 28, 32, None, 0, 1) == cut
 
 
 def test_an_unconfirmed_name_refuses_the_table():
@@ -127,3 +178,114 @@ def test_a_cell_border_does_not_join_two_printed_lines():
     draw.rectangle([40, 20, 200, 40], fill=0)
     draw.rectangle([40, 60, 250, 80], fill=0)
     assert len(anchor_grid.text_lines(crop)) == 2
+
+
+with open(os.path.join(FIXTURES, "lines.json"), encoding="utf-8") as handle:
+    LINES = json.load(handle)
+
+
+@pytest.mark.parametrize("letter", sorted(LINES))
+def test_a_real_letter_adds_up_to_its_own_total(letter):
+    assert anchor_grid.mismatch(LINES[letter]["lines"]) is None
+
+
+@pytest.mark.parametrize("letter,investors,shares", [
+    ("appl-containers", 8, "11,23,500"),
+    ("anjali-labtech", 35, "61,22,447"),
+    ("sagar-defence", 70, "15,39,05,452"),
+])
+def test_real_letters_give_every_investor(letter, investors, shares):
+    rows = [line[2:].split(" | ") for line in LINES[letter]["lines"]]
+    total = next(i for i, r in enumerate(rows) if not r[0].strip() and not r[1].strip())
+    assert total == investors and rows[total][2] == shares
+
+
+def changed(index, column, value):
+    lines = list(LINES["appl-containers"]["lines"])
+    fields = lines[index][2:].split(" | ")
+    fields[column] = value
+    lines[index] = "# " + " | ".join(fields)
+    return lines
+
+
+@pytest.mark.parametrize("lines", [
+    LINES["appl-containers"]["lines"][1:],                  # first investor lost
+    LINES["appl-containers"]["lines"][:3] + LINES["appl-containers"]["lines"][4:],
+    LINES["appl-containers"]["lines"][:-1],                 # no total row
+    changed(1, 2, "1,83,169"),                              # one share misread
+    changed(1, 3, "16.80%"),                                # one percentage misread
+    changed(1, 5, "15,00,14,000"),                          # one amount misread
+    changed(1, 1, ""),                                      # one name missing
+])
+def test_anything_that_does_not_add_up_is_refused(lines):
+    assert not anchor_grid.verified(lines)
+
+
+def test_a_total_unlike_the_stated_allocation_is_refused():
+    lines = LINES["appl-containers"]["lines"]
+    assert anchor_grid.verified(lines, "allocation of 11,23,500 Equity Shares")
+    assert not anchor_grid.verified(lines, "allocation of 12,23,500 Equity Shares")
+
+
+def test_no_name_is_read_after_the_deadline():
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    crop = Image.new("L", (300, 60), 255)
+    ImageDraw.Draw(crop).rectangle([20, 20, 200, 40], fill=0)
+    assert anchor_grid.read_name(crop, None, "FUND", deadline=0) is None
+
+
+def test_the_amount_header_that_also_says_price_is_the_amount_column():
+    header = [["S. No.", "Name of the Anchor Investor", "No. of Equity Shares allocated",
+               "No. of Equity Shares Allocated as a % of Anchor Investor Portion",
+               "Bid Price / Anchor Investor Allocation Price",
+               "Total Amount Allocated at the Anchor Investor Allocation Price"]]
+    assert anchor_grid.column_roles(header) == {
+        "name": 1, "shares": 2, "percent": 3, "price": 4, "amount": 5}
+
+
+@pytest.mark.parametrize("text,two", [
+    ("37,098 61,22,447", True),
+    ("No. of Equity Shares Allocated 92,765", True),
+    ("92,765", False),
+    ("ICICI PRUDENTIAL LIFE CYCLE FUND 2036", False),
+])
+def test_a_cell_holding_two_rows_is_noticed(text, two):
+    assert anchor_grid.holds_two_rows(text) is two
+
+
+def test_a_mark_down_a_name_column_is_not_a_column_rule():
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    page = Image.new("L", (400, 200), 255)
+    draw = ImageDraw.Draw(page)
+    for top in (20, 70, 120, 170):
+        for x in range(40, 300, 16):
+            draw.rectangle([x, top, x + 9, top + 20], fill=0)
+    assert anchor_grid.cuts_column(page, [0, 50, 100, 150, 200], 0, 100, 400, 1)
+    assert not anchor_grid.cuts_column(page, [0, 50, 100, 150, 200], 0, 320, 400, 1)
+
+
+@pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
+@pytest.mark.parametrize("letter", ["anjali-labtech", "appl-containers"])
+def test_a_scanned_letter_keeps_every_name_whole(letter):
+    pages = anchor.extract(os.path.join(FIXTURES, letter + "-anchor.pdf"))
+    rows = [line for page in pages for line in page.split("\n") if line.startswith("# ")]
+    want = [line.split(" | ")[1:4] for line in LINES[letter]["lines"]]
+    assert [r.split(" | ")[1:4] for r in rows] == want
+
+
+@pytest.mark.parametrize("exact,words,printed", [
+    # Line reads and word reads taken from the Sagar Defence and Anjali Labtech letters.
+    ("SUBHKAM VENTURES (I) PRIVATE", ["SUBHKAM", "VENTURES", "()", "PRIVATE"],
+     "SUBHKAM VENTURES (I) PRIVATE"),
+    ("INVESTMENTS L.L.C.- (WANDA)", ["INVESTMENTS", "L.L.C.", "", "(WANDA)"],
+     "INVESTMENTS L.L.C. - (WANDA)"),
+    ("(SINGAPORE) PTE-ODI)", ["(SINGAPORE)", "PTE-ODI", ""], "(SINGAPORE) PTE-ODI)"),
+    # The letter does print this full stop apart, so it stays apart.
+    ("OPPORTUNITIES.", ["OPPORTUNITIES", ""], "OPPORTUNITIES ."),
+])
+def test_a_printed_gap_never_lands_inside_a_bracket(exact, words, printed):
+    assert anchor_grid.spaced_as_printed(exact, words) == printed

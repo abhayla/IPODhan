@@ -1,0 +1,46 @@
+name: Review gate re-run
+
+# Row E-ci-runner-queue. "Review lines" fails at once while another pull_request workflow is unfinished, instead of
+# holding a runner. When one of them finishes, this re-runs it if they are now all green. It runs main's code only
+# (workflow_run always uses the default branch) and can only re-run the strict gate, never pass it.
+# The list below must name every pull_request workflow except "Review gate"; review-rerun.test.mjs checks that.
+on:
+  workflow_run:
+    workflows:
+      - Document reader accuracy
+      - Docs gates
+      - Lean context gate
+      - PR Gate
+      - Secret Scan (CI backstop)
+    types: [completed]
+
+permissions:
+  actions: write # re-run the Review gate run
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: review-rerun-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Re-run Review lines if every check is green
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Re-run the gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: node scripts/ci/review-rerun.mjs

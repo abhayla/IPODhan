@@ -680,37 +680,37 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
           "NSE",
-          "BSE"
+          "BSE",
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
           "BSE",
+          "DOC",
           "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC",
           "NSE",
+          "DOC",
           "CHITTORGARH"
         ]
       },
       "capability": {
-        "DOC": {
-          "capable": true,
-          "reason": "sourced per docs/reviews/wp-c-extraction-contract.md §E7"
-        },
         "NSE": {
           "capable": true,
-          "reason": "sourced per docs/reviews/wp-c-extraction-contract.md §E7"
+          "reason": "OD-286: an exchange ISIN outranks the offer document; the document fills a blank."
         },
         "BSE": {
           "capable": true,
-          "reason": "sourced per docs/reviews/wp-c-extraction-contract.md §E7"
+          "reason": "OD-286: an exchange ISIN outranks the offer document; the document fills a blank."
+        },
+        "DOC": {
+          "capable": true,
+          "reason": "OD-286: an exchange ISIN outranks the offer document; the document fills a blank."
         },
         "CHITTORGARH": {
           "capable": true,
-          "reason": "sourced per docs/reviews/wp-c-extraction-contract.md §E7"
+          "reason": "OD-286: an exchange ISIN outranks the offer document; the document fills a blank."
         }
       },
       "na": [],

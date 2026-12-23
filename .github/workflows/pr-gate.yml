@@ -80,10 +80,13 @@ jobs:
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
       - name: "Required check waits for the other PR checks (E-proc-required-checks)"
-        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs scripts/ci/tests/review-rerun.test.mjs
 
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
+
+      - name: "Nightly document-gaps list (document reading PR 1b)"
+        run: node --test scripts/tests/document-value-gaps.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs
@@ -1494,6 +1497,7 @@ jobs:
           tests/integration/field-plan-walk-real-writer.integration.test.ts
           tests/integration/walk-child-row-column-1419.integration.test.ts
           tests/integration/walk-financial-data-writer-f233.integration.test.ts
+          tests/integration/issue-size-stale-snapshot.integration.test.ts
           tests/integration/field-plan-walk-verdict-writer.integration.test.ts
           tests/integration/field-plan-walk-reason-codes.integration.test.ts
           tests/integration/closed-ipo-job-plan-then-walk.integration.test.ts
@@ -1621,6 +1625,90 @@ jobs:
         run: >-
           npx vitest run -c vitest.integration.config.ts
           tests/integration/rhp-promoters-peers-persist.integration.test.ts
+
+  # E-ci-integration-tests-unrun: the web integration suite ran only in the manual ci.yml/test.yml, so six broken
+  # tests went unseen until a release. (The scraper's integration tests run in scraper-document-integration above.)
+  # "Review lines" waits for this whole workflow, so a failure here blocks the merge.
+  web-integration:
+    name: Web integration tests (Postgres + Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ipodhan_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether the scraper, the database, the API or the web app changed
+        id: filter
+        run: |
+          CHANGED="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          if echo "$CHANGED" | grep -qE '^(web/|scraper/|packages/|config/|scripts/(lib/|check-web-integration-baseline)|package(-lock)?\.json$|\.github/workflows/pr-gate\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        if: steps.filter.outputs.run == 'true'
+        run: npm ci
+
+      - name: Build the shared package
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ./packages/shared
+        run: npx tsc
+
+      - name: Replay the journal from empty
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ./web
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
+        run: npx drizzle-kit migrate
+
+      # The baseline check below is the gate, not this exit code: config/web-integration-baseline.json lists the
+      # files that were already failing (shrink-only). A crash that writes no report fails the check.
+      - name: Run web integration tests
+        if: steps.filter.outputs.run == 'true'
+        working-directory: ./web
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
+          REDIS_URL: redis://localhost:6379
+        run: npm run test:integration -- --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/web-integration.json"
+        continue-on-error: true
+
+      - name: No web integration file fails outside the baseline
+        if: steps.filter.outputs.run == 'true'
+        run: node scripts/check-web-integration-baseline.mjs --report="$RUNNER_TEMP/web-integration.json"
 
   # W-169 round 2: nothing in CI ran scripts/tests/deploy-linux.test.sh —
   # pr-gate's `gate` job only runs the two node self-tests under

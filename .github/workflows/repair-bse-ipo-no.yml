@@ -3,8 +3,9 @@ name: BSE IPO number resolve for rows with no BSE key (manual)
 # Runs scraper/scripts/link-bse-ipo-no.ts (E-bse-ipo-no-gap) inside the release a slot is serving, on the VPS
 # runner, against that slot's own database (web/.env.local DATABASE_URL). Manual only.
 #
-# apply=false (default) is a dry run: prints one verdict per judged row and the next chunk to run, writes nothing.
-# One run reads at most `cap` BSE records (1 a second, from the VPS: BSE serves Node fetch from there, F-140).
+# apply=false (default) is a dry run: prints a verdict or a SKIPPED line per stored row, writes nothing.
+# One run reads the whole number window (1 a second, from the VPS: BSE serves Node fetch from there, F-140), so two
+# records of one issue are judged together. If more than `cap` numbers are unread, nothing is linked.
 # apply=true needs expect_db to equal current_database(); the tool refuses otherwise. For slot=prod,
 # apply=true is refused unless this run is on a release/prod-* branch (same line as dedupe-ipo-intermediaries).
 on:
@@ -24,18 +25,18 @@ on:
         type: string
         default: ipodhan_staging
       from_no:
-        description: 'Highest BSE IPO_NO to read (empty = derived from the numbers stored rows hold)'
+        description: 'Widen the window up to this BSE IPO_NO (empty = derived; never narrows)'
         type: string
         default: ''
       to_no:
-        description: 'Lowest BSE IPO_NO to read (empty = derived)'
+        description: 'Widen the window down to this BSE IPO_NO (empty = derived; never narrows)'
         type: string
         default: ''
       cap:
         description: 'Most BSE records read in this run'
         type: choice
-        options: ['150', '100', '50']
-        default: '150'
+        options: ['1000', '2000']
+        default: '1000'
 
 concurrency:
   group: deploy-linux-${{ inputs.slot }}
@@ -48,7 +49,7 @@ jobs:
   bse-key:
     name: BSE key resolve (${{ inputs.slot }}, apply=${{ inputs.apply }})
     runs-on: [self-hosted, linux, ipodhan]
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Refuse a prod apply off a release branch
         if: inputs.slot == 'prod' && inputs.apply

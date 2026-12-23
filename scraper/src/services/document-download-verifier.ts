@@ -23,6 +23,8 @@
  */
 
 import { createHash } from 'node:crypto';
+import { proveIssuer } from './document-issuer-proof.js';
+import { readCins } from './document-identity-binding.js';
 import { extractPdfMembersFromZip, looksLikePdf, type ZipPdfMember } from './primary-source-discovery.js';
 import { classifyByTitle, isNseRatiosArchiveUrl } from './document-classifier.js';
 import type { DocumentType } from './document-types.js';
@@ -63,6 +65,9 @@ export type VerifyFailureReason =
   | 'zip_without_pdf'
   | 'not_a_pdf'
   | 'wrong_company'
+  // Not proven either way: nothing is stored, the link is listed and asked again next cycle.
+  | 'unproven_company'
+  | 'unreadable_cover'
   | 'unzipped_too_small'
   | 'unreadable_pdf';
 
@@ -74,8 +79,15 @@ export interface DownloadResponseMeta {
 }
 
 export interface VerifyOptions {
-  /** When given, the cover page must plausibly name this company (§3 step 4). */
+  /** When given, the cover page must PROVE it is this company's document (§3 step 4, `proveIssuer`). */
   expectedCompanyName?: string;
+  /** The IPO's stored CIN and NSE symbol: the other two ways a document proves itself. */
+  expectedCin?: string | null;
+  expectedSymbol?: string | null;
+  /** True when `coverText` came from OCR of a scanned page 1 (`document-cover-ocr.ts`). */
+  coverFromOcr?: boolean;
+  /** True when OCR ran and still read too little to judge (the caller's `judgeCoverText`). */
+  coverOcrUnreadable?: boolean;
   /**
    * Size ceiling override. Injectable so the F20 refusal can be exercised
    * without allocating 150 MB in a unit test, and so a future per-source cap
@@ -535,14 +547,30 @@ export function verifyDownload(
 
   if (options.expectedCompanyName) {
     const cover = (options.coverText ?? '').trim();
+    if (options.coverOcrUnreadable === true) {
+      return fail('unreadable_cover', `page 1 of ${meta.url} is unreadable even by OCR — not stored, will be asked again`);
+    }
     if (cover === '') {
       // Scanned or font-subsetted cover (matrix E4). Skipping is correct;
       // rejecting would drop legitimate newspaper-advertisement filings.
       coverCheck = 'skipped_no_text_layer';
-    } else if (!coverNamesCompany(cover, options.expectedCompanyName)) {
+    } else if (
+      !proveIssuer(cover, {
+        companyName: options.expectedCompanyName,
+        cin: options.expectedCin,
+        symbol: options.expectedSymbol,
+        url: meta.url,
+      })
+    ) {
+      // "Wrong" only on positive evidence: a text layer that prints another CIN, or names some
+      // other company and not ours. A garbled or OCR-read page is merely unproven.
+      const namesAnother =
+        options.coverFromOcr !== true &&
+        ((Boolean(options.expectedCin) && readCins(cover).length > 0) ||
+          (/\b(limited|ltd)\b/i.test(cover) && !coverNamesCompany(cover, options.expectedCompanyName)));
       return fail(
-        'wrong_company',
-        `cover page does not name "${options.expectedCompanyName}" — refusing to store ${meta.url}`
+        namesAnother ? 'wrong_company' : 'unproven_company',
+        `cover page does not prove it is "${options.expectedCompanyName}" (no CIN of the IPO, name not printed whole) — refusing to store ${meta.url}`
       );
     } else {
       coverCheck = 'passed';

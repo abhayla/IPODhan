@@ -7,6 +7,7 @@
 
 import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import {
@@ -52,6 +53,7 @@ import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
+import { withoutRefused } from '../write-path/new-field-write';
 import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
 import { fieldsToDrop, isDocumentClaim, type RepositoryDoorOption } from '../write-path/door-enforcement';
@@ -666,7 +668,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(subscriptions)
-              .where(eq(subscriptions.ipoId, ipo.id))
+              .where(and(eq(subscriptions.ipoId, ipo.id), readerVisibleSubscription()))
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
               .limit(10),
             this.db
@@ -1816,7 +1818,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * A sibling rather than a new `update()` return shape: `update()` has dozens of callers that read the
    * returned IPO, and only the writers that record provenance or count repairs need the dropped list.
    * Such a caller MUST NOT write a `field_sources` row (or count a repair) for a dropped field — the
-   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate refused
+   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate or the new-field check refused
    * (D50); the rest is an admin hold or an identifier another row holds.
    */
   async updateReportingHolds(
@@ -1872,6 +1874,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const gateDropped = gate.refused && doorOption?.door === 'ipo-repository.update:merge' ? fieldsToDrop(data as Record<string, unknown>, gate.issues) : null;
     if (gate.refused && !gateDropped) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
     if (gateDropped) data = Object.fromEntries(Object.entries(data).filter(([k]) => !gateDropped.includes(k))) as Partial<IPOInsert>;
+    // D56: under the new-field switch a bad new page field is left out; the rest of the write stands.
+    const newFieldRefused = gate.newFieldRefused ?? [];
+    if (newFieldRefused.length > 0) data = withoutRefused(data, newFieldRefused);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
@@ -1881,7 +1886,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const { updatedAt: _ignored, ...incoming } = data as Record<string, unknown>;
         const filtered = await filterPatchUnderHold(tx, id, 'ipos', incoming, { honourScraperLock: true });
         if (!filtered.hold) throw new EntityNotFoundError('IPO', id);
-        dropped = [...filtered.dropped, ...(gateDropped ?? [])];
+        dropped = [...filtered.dropped, ...(gateDropped ?? []), ...newFieldRefused];
         // #1233 round 2: the type slice as it stood under this write's row lock, for `inTx`.
         const [typeBefore] = inTx
           ? await tx
@@ -1990,7 +1995,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
-    return { ipo, dropped, gateDropped: gateDropped ?? [] };
+    return { ipo, dropped, gateDropped: [...(gateDropped ?? []), ...newFieldRefused] };
   }
 
   /**
@@ -3992,8 +3997,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // This requires a subquery to get the latest subscription
             orderByClause =
               sortOrder === 'asc'
-                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) ASC NULLS LAST`
-                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) DESC NULLS LAST`;
+                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) ASC NULLS LAST`
+                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) DESC NULLS LAST`;
           } else {
             // Default to listing_date desc
             orderByClause = desc(ipos.listingDate);
@@ -4006,7 +4011,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               listingClose: listingPerformance.listingPrice,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: listingPerformance.listingGainPercent,
-              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id})`,
+              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()})`,
             })
             .from(ipos)
             .leftJoin(

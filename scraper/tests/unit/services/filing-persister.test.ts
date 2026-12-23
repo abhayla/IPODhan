@@ -8,7 +8,7 @@
  * writing something the DOCUMENT does not say, not merely something the
  * extractor stopped saying.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { spawnSync } from 'node:child_process';
@@ -2736,5 +2736,106 @@ describe('filing-persister — #1420 re-read answer clear wiring (OD-153/158/160
     await persistFilingExtraction(IPO_ID, extractionFromOracle('PRICE_BAND_AD'), { docType: 'PRICE_BAND_AD', apply: false }, { ...s.deps, rereadAnswerDb: {} as never });
     await persistFilingExtraction(IPO_ID, extractionFromOracle('PRICE_BAND_AD'), { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
     expect(clearRereadAnswersMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PR 1b: in enforce, the documents door refuses one field, not the document', () => {
+  beforeEach(() => {
+    upsertIPOMock.mockClear();
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) process.env[`WRITE_GATE_ENFORCE_${g}`] = 'enforce';
+  });
+  afterEach(() => {
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) delete process.env[`WRITE_GATE_ENFORCE_${g}`];
+  });
+
+  const run = async (pageText: string) => {
+    const s = makeDeps();
+    const extraction = { ...extractionFromOracle('PRICE_BAND_AD'), page_texts: [[1, pageText]] as Array<[number, string]> };
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const scraped = upsertIPOMock.mock.calls.length ? (upsertIPOMock.mock.calls[0] as unknown as [unknown, Record<string, unknown>])[1] : null;
+    return { s, summary, scraped };
+  };
+
+  it('writes the quoted fields, leaves out the unquoted one, and still writes the rest of the document', async () => {
+    const { s, summary, scraped } = await run('Bids can be made for a minimum of 84 Equity Shares');
+    expect(scraped?.lotSize).toBe(84);
+    expect(scraped).not.toHaveProperty('faceValue');
+    expect(scraped).not.toHaveProperty('priceRangeMin');
+    expect(summary.ipos_fields).toEqual(['lotSize']);
+    expect((summary.receipt_fields ?? []).some((r) => r.tableName === 'ipos' && r.fieldName === 'faceValue')).toBe(false);
+    expect(summary.skipped_failed_check.join(' ')).toContain('ipos.faceValue');
+    expect(s.detailsUpsert).toHaveBeenCalled();
+  });
+
+  it('does not call the ipos write when every claimed field is refused, and still writes the rest', async () => {
+    const { s, scraped } = await run('nothing that prints a value');
+    expect(scraped).toBeNull();
+    expect(s.detailsUpsert).toHaveBeenCalled();
+  });
+});
+
+describe('PR 1b: a document value that fails the field rules is not saved', () => {
+  it('keeps an upside-down bid window out of the ipos write and still writes the rest', async () => {
+    upsertIPOMock.mockClear();
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    expect(summary.ipos_fields).not.toContain('openDate');
+    expect(summary.ipos_fields).not.toContain('closeDate');
+    expect(summary.ipos_fields).toContain('lotSize');
+    expect(summary.skipped_failed_check.join(' ')).toContain('CLOSE_BEFORE_OPEN');
+    // A dropped value leaves no receipt, so the field-plan walk cannot offer it again.
+    const receipted = (summary.receipt_fields ?? []).filter((r) => r.tableName === 'ipos').map((r) => r.fieldName);
+    expect(receipted).not.toContain('openDate');
+    expect(receipted).not.toContain('closeDate');
+    expect(receipted).toContain('lotSize');
+  });
+});
+
+describe('PR 1d: a refused document value is kept for the admin list', () => {
+  it('records a value the field rules refuse, with what was read', async () => {
+    const s = makeDeps();
+    const recordFailure = vi.fn(async (row: unknown) => row);
+    (s.deps as unknown as Record<string, unknown>).fieldExtractionFailures = {
+      recordFailure,
+      markResolved: vi.fn(async () => 0),
+      findUnresolvedForIPO: vi.fn(async () => []),
+    };
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const rows = recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(rows).toContainEqual(
+      expect.objectContaining({ tableName: 'ipos', fieldName: 'openDate', ruleId: 'FIELD_RULE:CLOSE_BEFORE_OPEN', extractedValue: '2026-09-09' })
+    );
+  });
+});
+
+describe('PR 1d: an issue size added up from its legs passes the documents door', () => {
+  beforeEach(() => {
+    upsertIPOMock.mockClear();
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) process.env[`WRITE_GATE_ENFORCE_${g}`] = 'enforce';
+  });
+  afterEach(() => {
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) delete process.env[`WRITE_GATE_ENFORCE_${g}`];
+  });
+
+  // The reader's own field names (the oracle's), so the evidence lookup cannot drift from them.
+  it('writes it when both printed legs are on the page', async () => {
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    delete extraction.fields.total_offer_amount_at_cap;
+    const fresh = extraction.fields.fresh_issue_amount.value as number;
+    const ofs = extraction.fields.ofs_amount_at_cap.value as number;
+    const print = (n: number) => n.toFixed(2);
+    (extraction as FilingExtraction & { page_texts: Array<[number, string]> }).page_texts = [
+      [1, `Fresh Issue of up to ${print(fresh)} million and an Offer for Sale of up to ${print(ofs)} million`],
+    ];
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, makeDeps().deps);
+    expect(summary.ipos_fields).toContain('issueSize');
   });
 });

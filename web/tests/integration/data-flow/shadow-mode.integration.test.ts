@@ -71,7 +71,8 @@ describe('Category 7.1: Shadow Mode Logging', () => {
       ipoId: testIPO[0].id,
       tableName: 'ipos',
       incomingData: { issueSize: 5000000000 },
-      source: 'NSE',
+      // The stored size comes from a source that prints one; an exchange never does (OD-263).
+      source: 'CHITTORGARH',
       existingData: testIPO[0],
       shadowMode: false,
     });
@@ -82,7 +83,7 @@ describe('Category 7.1: Shadow Mode Logging', () => {
       updatedAt: new Date(),
     });
 
-    console.log('  ✅ Initial value set: ₹500 Cr (NSE)');
+    console.log('  ✅ Initial value set: ₹500 Cr (Chittorgarh)');
 
     // Get fresh data
     const freshIPO = await db
@@ -112,8 +113,11 @@ describe('Category 7.1: Shadow Mode Logging', () => {
 
     // Shadow mode should return consolidated data
     expect(shadowResult.consolidatedData).toBeDefined();
-    expect(shadowResult.consolidatedData.issueSize).toBeDefined();
-    console.log(`  ✅ Consolidated data returned: ₹${(parseFloat(shadowResult.consolidatedData.issueSize) / 10000000).toFixed(0)} Cr`);
+    // The exchange figure is a disagreeing reading only (OD-263): the data names no issue size, so no
+    // caller writes its own copy back. The stored size stays in the field result.
+    expect(shadowResult.consolidatedData).not.toHaveProperty('issueSize');
+    const sizeResult = shadowResult.fieldResults.find((f) => f.fieldName === 'issueSize');
+    expect(Number(sizeResult?.finalValue)).toBe(5000000000);
 
     // CRITICAL: Database value should remain UNCHANGED
     const unchangedIPO = await db
@@ -124,7 +128,7 @@ describe('Category 7.1: Shadow Mode Logging', () => {
 
     const unchangedValue = parseFloat(unchangedIPO[0].issueSize || '0');
     expect(unchangedValue).toBe(initialValue);
-    console.log(`  ✅ Database unchanged: ₹${(unchangedValue / 10000000).toFixed(0)} Cr (still NSE value)`);
+    console.log(`  ✅ Database unchanged: ₹${(unchangedValue / 10000000).toFixed(0)} Cr (still the stored value)`);
 
     // ARCHITECTURAL FINDING: Shadow mode does NOT persist conflicts to database
     // Conflicts are detected in-memory only for inspection

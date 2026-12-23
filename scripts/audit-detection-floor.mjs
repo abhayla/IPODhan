@@ -1511,7 +1511,7 @@ async function checkD_coverNameRefusals() {
     rows.length === 0 ? 'PASS' : 'FAIL',
     `${rows.length} refusal(s) on the last run of each document` +
       (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map(describeCoverRefusal).join('; ')}` : '') +
-      (rows.length ? ' | read each URL: a real cover with a spelling variant is a false refusal (fix coverNamesCompany); a different company is a correct refusal' : '')
+      (rows.length ? ' | read each URL: a real cover that was refused is a false refusal (fix proveIssuer); a different company is a correct refusal' : '')
   );
 }
 

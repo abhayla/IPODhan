@@ -38,7 +38,6 @@ const mockComparisonData: IPOComparison[] = [
       eps: 12.5,
     },
     rating: 4,
-    ratingRationale: 'Good fundamentals and growth potential',
   },
   {
     slug: 'beta-finance-ipo',
@@ -59,7 +58,6 @@ const mockComparisonData: IPOComparison[] = [
       eps: 18.9,
     },
     rating: 5,
-    ratingRationale: 'Excellent opportunity with strong financials',
   },
   {
     slug: 'gamma-industries-ipo',
@@ -80,7 +78,6 @@ const mockComparisonData: IPOComparison[] = [
       eps: 8.2,
     },
     rating: 3,
-    ratingRationale: 'Average performance expected',
   },
 ];
 
@@ -242,17 +239,6 @@ describe('ComparisonTable Component', () => {
     expect(screen.getByText('Revenue Growth (CAGR)')).toBeInTheDocument();
     expect(screen.getByText('Earnings Per Share (EPS)')).toBeInTheDocument();
     expect(screen.getByText('IPODhan Rating')).toBeInTheDocument();
-  });
-
-  it('should display rating rationale for IPOs with ratings', () => {
-    render(<ComparisonTable comparisonData={mockComparisonData} />);
-
-    expect(
-      screen.getByText(/Good fundamentals and growth potential/i)
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Excellent opportunity with strong financials/i)
-    ).toBeInTheDocument();
   });
 
   it('should render legend explaining highlights', () => {

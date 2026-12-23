@@ -26,6 +26,7 @@ import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
 import { auditLogs, ipos, offeringTypeEnum } from '../db/schema';
 import { IPORepository, IPO_CREATED_BY_ADMIN_ACTION } from '../repositories/ipo-repository';
+import { sameKeyValue } from '../repositories/ipo-source-keys';
 import { resolveIpoRow } from '../repositories/ipo-identity';
 import { withHoldOrigin } from '../repositories/hold-origin';
 import {
@@ -358,7 +359,7 @@ async function whyBound(
   if (id.symbol && rowSymbol === id.symbol.toUpperCase()) return `the symbol ${id.symbol} you gave is on it`;
   if (id.keys.length > 0) {
     const onRow = await findSourceKeysForIpo(tx as never, row.id);
-    const shared = id.keys.find((k) => onRow.some((r) => r.source === k.source && r.keyType === k.keyType && r.keyValue === k.keyValue));
+    const shared = id.keys.find((k) => onRow.some((r) => r.source === k.source && r.keyType === k.keyType && sameKeyValue(k.keyType, r.keyValue, k.keyValue)));
     if (shared) return `the ${shared.keyType} ${shared.keyValue} you gave is already bound to it`;
   }
   return 'its name or an identifier you gave matches it';

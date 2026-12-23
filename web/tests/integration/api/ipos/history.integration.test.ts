@@ -363,9 +363,7 @@ describe('GET /api/ipos/history', () => {
   });
 
   describe('Caching', () => {
-    // retry: other integration files share and flush this Redis, so the key can be gone between the request and the
-    // check (failed once, passed once in CI with no code change; E-ci-integration-db).
-    it('should cache responses', { retry: 2 }, async () => {
+    it('should cache responses', async () => {
       const url = 'http://localhost:3000/api/ipos/history?year=2024';
 
       // First request
@@ -374,7 +372,7 @@ describe('GET /api/ipos/history', () => {
       const data1 = await response1.json();
 
       // Check cache
-      const cachedKeys = await redis.keys('ipos:history:*:2024:All:All:listing_date:desc:1:20');
+      const cachedKeys = await redis.keys('ipos:history:*:2024:All:All:listing_date:desc:1:20*:sql');
       expect(cachedKeys).toHaveLength(1);
 
       // Second request should hit cache
