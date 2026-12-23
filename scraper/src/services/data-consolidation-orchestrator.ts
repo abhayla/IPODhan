@@ -28,7 +28,7 @@ import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } fr
 import logger from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
-import { computeIpoIdentitySlug } from './data-persister.js';
+import { computeIpoIdentitySlug, isProvenanceValueStoredAsDecided } from './data-persister.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -583,12 +583,13 @@ export class DataConsolidationOrchestrator {
         heldFields = dropped.filter((f) => !gateDropped.includes(f) && !identifierFields.has(f));
         const { refused } = await this.consolidationService.commitDeferredProvenance(
           consolidationResult.deferredProvenance,
-          (write) => !dropped.includes(write.fieldName)
+          // A guard above can keep the stored offeringType; a source is filed only for the value it gave.
+          (write) => !dropped.includes(write.fieldName) && isProvenanceValueStoredAsDecided(write, consolidatedIPOData as Record<string, unknown>)
         );
         if (refused.length > 0) {
           logger.info(
             { slug, source, ipoId: existingIPO.id, fields: refused.map((w) => w.fieldName) },
-            '[DataConsolidation] OD-131 - field not written by the repository, so no field_sources row'
+            '[DataConsolidation] OD-131 - decided value not written, so no field_sources row'
           );
         }
 
