@@ -90,6 +90,9 @@ import {
 import type { IPOScore } from '@/lib/db/types';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
+import { ShareholdingRepository } from '@ipodhan/shared/repositories/shareholding-repository';
+import { isCompleteShareholding, ShareholdingSection } from '@/components/ipo/ShareholdingSection';
+import { isShareholdingBlockEnabled } from '@/lib/config/feature-flags';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
 import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
@@ -409,6 +412,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     riskFactorRows,
     financialStatementRows,
     brlmTrackRecordRows,
+    shareholdingRows,
     minApplicationRows,
     fieldProvenance,
   ] = await Promise.all([
@@ -427,6 +431,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(async () => hideNotApplicableRows(ipo, 'ipo_risk_factors', await new IpoRiskFactorsRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'financial_statements', await new FinancialStatementsRepository(db, redis).listByIpo(ipo.id)), []),
     safeLoad(async () => hideNotApplicableRows(ipo, 'brlm_track_record', await new BrlmTrackRecordRepository(db, redis).listBySourceIpo(ipo.id)), []),
+    isShareholdingBlockEnabled() ? safeLoad(() => new ShareholdingRepository(db, redis).listByIpo(ipo.id), []) : Promise.resolve([]),
     // Empty on any failure: an SME page then shows its minimum application blank, never 1 lot.
     safeLoad(() => new RegulatoryLimitsRepository(db, redis).listByRule('min_application'), []),
     // Empty on any failure: a page that cannot say where a number came from
@@ -951,6 +956,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </div>
             )}
 
+            {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
+
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && !isFrozen && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
@@ -962,8 +969,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 )}
                 {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && (
                   <PromoterHoldingSection
-                    promoterHoldingPreIssue={financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
-                    promoterHoldingPostIssue={financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
+                    promoterHoldingPreIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
+                    promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
                     promoters={promoterRows}
                     acquisitionRanges={acquisitionRangeRows}
                     preIpoPlacement={ipoDetails?.preIpoPlacement ?? null}
