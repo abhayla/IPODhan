@@ -109,6 +109,18 @@ describe('source rows use their own values (review R-2028-1)', () => {
     const out = checkSourceRow({ ...base, fields: { financials: { status: 'STATED', items } } });
     expect('flags' in out && out.flags?.map((f) => f.code)).toEqual(['WRITE_CHECK']);
   });
+  it('stores consolidated or standalone and total liabilities, and checks the balance sheet (E-W-basis-liabilities)', () => {
+    const run = (extra: Record<string, unknown>) => {
+      const items = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', netWorth: 60, totalAssets: 100, quote: '100 60 40 30', page: 9, ...extra }];
+      return checkSourceRow({ ...base, fields: { financials: { status: 'STATED', items } } });
+    };
+    const flags = (extra: Record<string, unknown>) => { const out = run(extra); return 'ok' in out && out.ok ? ((out as { flags?: { message: string }[] }).flags?.map((f) => f.message) ?? []) : out; };
+    expect(flags({ isConsolidated: true, totalLiabilities: 40 })).toEqual([]);
+    // Short of assets is allowed (non-controlling interest); over assets is not.
+    expect(flags({ totalLiabilities: 30 })).toEqual([]);
+    expect(JSON.stringify(flags({ totalLiabilities: 100 }))).toContain('liabilities 100 + net worth 60 above assets 100');
+    expect(JSON.stringify(run({ basis: 'STANDALONE', isConsolidated: true }))).toContain('standalone row marked consolidated');
+  });
   it('the company website ranks the documents above the exchange pages (spec row 14)', () => {
     expect(rankTiers(SEED_RANK_RULES, 'NSE_MAINBOARD', 'company_website').map((t) => t.join('+'))).toEqual(['CORRIGENDUM+ADDENDUM', 'RHP', 'DRHP', 'NSE', 'BSE', 'CHITTORGARH', 'LEGACY']);
   });
