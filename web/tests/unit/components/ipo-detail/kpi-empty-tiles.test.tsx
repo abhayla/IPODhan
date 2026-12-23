@@ -52,3 +52,17 @@ describe('returns the offer document states (E-roe-tile-blank)', () => {
     expect(screen.queryByText(/Return on Net Worth/)).toBeNull();
   });
 });
+
+// E-pe-tooltip-ofs: an offer for sale issues no new shares, so no wording may say every IPO dilutes.
+describe('KPI wording holds for an offer for sale', () => {
+  it('does not claim that new shares are always issued', () => {
+    const { container } = render(
+      <KPIHighlightSection financialData={{ ...EMPTY, preIpoEps: 5, postIpoEps: 5, peRatio: 17.91 }} ipoData={ipoData} />
+    );
+    const text = `${container.textContent} ${Array.from(container.querySelectorAll('[title],[aria-label]'))
+      .map((n) => `${n.getAttribute('title')} ${n.getAttribute('aria-label')}`)
+      .join(' ')}`;
+    expect(text).not.toContain('account for dilution from new shares issued');
+    expect(text).toContain('An offer for sale on its own issues no new shares.');
+  });
+});

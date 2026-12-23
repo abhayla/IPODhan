@@ -26,6 +26,34 @@ export interface IssueValuation {
   faceValueMultipleCap: string | null;
   /** Set when `mcapAtCap` and `peAtCap` are our calculation at this price, not printed figures. */
   capCalculated?: { priceCap: number | null };
+  /** Set when the market cap or P/E row differs from `pricingEvent`'s row. */
+  mcapFrom?: string;
+  peFrom?: string;
+}
+
+const DOCUMENT_NAMES: Record<string, string> = {
+  PROSPECTUS: 'the prospectus',
+  PRICE_BAND_AD: 'the price band advertisement',
+};
+
+/** Who printed the figures on the card that are not ours. Names a document only where it is known. */
+function sourceCaption(valuation: IssueValuation, floorMcap: boolean, floorPe: boolean): string {
+  const main = DOCUMENT_NAMES[valuation.pricingEvent];
+  const others = new Map<string, string[]>();
+  const note = (shown: boolean, from: string | undefined, figure: string) => {
+    if (!shown || !from || from === valuation.pricingEvent) return;
+    others.set(from, [...(others.get(from) ?? []), figure]);
+  };
+  note(floorMcap, valuation.mcapFrom, 'market cap');
+  note(floorPe, valuation.peFrom, 'P/E');
+
+  const exceptions = Array.from(others, ([from, figures]) => {
+    const name = DOCUMENT_NAMES[from];
+    if (!name) return '';
+    const verb = figures.length > 1 ? 'are' : 'is';
+    return `; ${figures.join(' and ')} at the floor price ${verb} from ${name}`;
+  }).join('');
+  return `As published by the issuer${main ? ` in ${main}` : ''}${exceptions}`;
 }
 
 function num(v: string | number | null | undefined): number | null {
@@ -128,10 +156,7 @@ export function ValuationSection({
         Valuation at the price band
       </h3>
       <p className="mb-2.5 text-xs text-muted-foreground">
-        As published by the issuer
-        {valuation.pricingEvent === 'PROSPECTUS'
-          ? ' in the prospectus'
-          : ' in the price band advertisement'}
+        {sourceCaption(valuation, num(valuation.mcapAtFloor) !== null, num(valuation.peAtFloor) !== null)}
         {mcapCalculated || peCalculated ? ', except figures marked *' : ''}
         {fv !== null ? ` · face value ₹${fv}` : ''}
       </p>
