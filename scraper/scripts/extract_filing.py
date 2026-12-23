@@ -35,6 +35,7 @@ import cover_share_split  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
+from lm_combined_record import read_combined  # noqa: E402 — stdlib only (D88)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
@@ -2367,14 +2368,17 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("registrar_sebi_reg", registrar_reg, page_for(ei), "registrar_reg_number_found",
              (registrar_reg is not None, "%s" % registrar_reg))
 
-    tr_rows, tr_check, tr_page, total_issues, closed_below, sole = read_track_record(lines)
-    tr_page = page_for(tr_page)
+    tr_rows, tr_check, at_line, total_issues, closed_below, sole = read_track_record(lines)
+    tr_page = page_for(at_line)
     emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total", tr_check)
     trec = check_track_record(total_issues, closed_below)
     emit.put("brlm_issues_3y_total", total_issues, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_closed_below_total", closed_below, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_sole_manager_sentence", True if sole else None, tr_page,
              "brlm_sentence_names_one_manager", (True, "sole" if sole else "not stated"))
+    combined = None if sole or not trec[0] else read_combined(lines, at_line, total_issues, closed_below)
+    emit.put("brlm_combined_record", combined, tr_page, "brlm_sentence_names_several_managers",
+             (True, "period read" if combined else "no combined figure"))
 
     # Listed-peer comparison table. A peer row is a company name followed by the
     # full 10-column accounting-ratio set; the issuer's own row is excluded by the

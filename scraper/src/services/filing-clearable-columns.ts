@@ -77,6 +77,7 @@ const ONE_TO_ONE: ReadonlyArray<readonly [ClearableTable, string, string]> = [
   ['ipo_details', 'niiSharesOffered', 'rsv_nii'],
   ['ipo_details', 'retailSharesOffered', 'rsv_retail'],
   ['ipo_details', 'employeeSharesOffered', 'rsv_employee'],
+  ['ipo_details', 'leadManagersCombinedRecord', 'brlm_combined_record'],
   ['financial_data', 'currentRatio', 'current_ratio'],
   ['financial_data', 'inventoryTurnover', 'inventory_turnover'],
   ['financial_data', 'peRatio', 'pe_at_cap'],

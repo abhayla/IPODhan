@@ -106,6 +106,7 @@ import {
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import type { ReservationRepository } from '../repositories/reservation-repository.js';
+import { combinedRecordFromExtraction, combinedRecordSwitch } from './filing-lm-combined.js';
 import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
@@ -2701,6 +2702,16 @@ export async function persistFilingExtraction(
   if (preIpo !== null && (options.docType === 'PRICE_BAND_AD' || FEATURE_FLAGS.ENABLE_DOC_PRE_IPO_PLACEMENT)) {
     mark('preIpoPlacement', preIpo);
   }
+
+  const combined = combinedRecordFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    heldLeadManagers: existing.leadManagers ?? null,
+    enabled: combinedRecordSwitch(),
+    today: istDayIso(),
+  });
+  if (combined.record) mark('leadManagersCombinedRecord', combined.record);
+  for (const reason of combined.refused) skippedFailedCheck.push(`combined track record: ${reason}`);
 
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');

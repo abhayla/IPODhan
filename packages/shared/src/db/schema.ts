@@ -1462,6 +1462,9 @@ export const ipoDetails = pgTable(
     initiationOfRefundsDate: date('initiation_of_refunds_date'),
     creditOfSharesDate: date('credit_of_shares_date'),
     leadManagers: text('lead_managers').array(),
+    // E-lm-combined-track-record (D88): the one figure an advert prints for ALL its lead managers
+    // together: {issues, closedBelow, period, quote, page}. Per-manager rows are in brlm_track_record.
+    leadManagersCombinedRecord: jsonb('lead_managers_combined_record'),
     exchanges: text('exchanges').array(),
     companyDescription: text('company_description'),
     dataSource: varchar('data_source', { length: 50 }).notNull(),
