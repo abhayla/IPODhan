@@ -330,6 +330,7 @@ def test_a_plain_failed_tuple_is_missed_even_with_a_value():
 # here or in NEVER_REFUSES, so a refusal is never added without this test.
 REFUSING_ARGS = {
     "check_allocation": ((40.0, 30.0, 40.0), (0, 1, 2)),
+    "check_cash_flow_scale": (({2025: 100.0}, {2025: 1.0}, None), (0, 1)),
     "check_category_sum": (([1.0, 2.0], 5.0), (0, 1)),
     "check_cin": (("NOT-A-CIN",), (0,)),
     "check_cover_arithmetic": ((1000.0, 10.0, 1.0, "crores"), (0, 1, 2, 3)),

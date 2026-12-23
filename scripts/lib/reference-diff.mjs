@@ -205,6 +205,45 @@ export function compareRow(ref, site, details, issuePrice = null) {
   return out;
 }
 
+/**
+ * Standing SME split reading (E-sme-net-split-check), beside the field verdicts and never one of them.
+ * PR 2077's rule: report 82 prints each SME leg without the market maker (reserved) part. A single leg IS
+ * the whole figure, so a stored value equal to the list's figure is net; with two legs the list states
+ * neither full figure. A stored pair equal to both list figures is net too. A reserved part inside the
+ * comparison's rounding cannot be told apart and is not judged.
+ */
+export function smeSplit(ref, details) {
+  const reserved = ref.firmReservationCr ?? 0;
+  if (ref.segment !== 'SME' || details === undefined || !(reserved > 0)) return null;
+  const stored = { freshIssueCr: rupeesToCrore(details?.freshIssue), ofsIssueCr: rupeesToCrore(details?.ofsIssue) };
+  const stated = ['freshIssueCr', 'ofsIssueCr'].filter((f) => ref[f] > 0);
+  if (stated.length === 0) return null;
+  const isNet = (f) => stored[f] !== null && sameCrore(ref[f], stored[f]) && !sameCrore(ref[f] + reserved, stored[f]);
+  const twoLeg = stated.length === 2;
+  const storedNet = twoLeg && !stated.every(isNet) ? [] : stated.filter(isNet);
+  const blankTwoLeg = twoLeg && stated.some((f) => stored[f] === null);
+  return storedNet.length || blankTwoLeg ? { storedNet, blankTwoLeg } : null;
+}
+
+/** The SME split counts of one run, by identity. Kept out of `results[].fields`, so never a failing item. */
+export function summarizeSmeSplit(results) {
+  const id = (r) => r.refSlug ?? r.name;
+  return {
+    storedNet: results.flatMap((r) => (r.smeSplit?.storedNet ?? []).map((f) => `${f} | ${id(r)}`)).sort(),
+    blankTwoLeg: results.filter((r) => r.smeSplit?.blankTwoLeg).map(id).sort(),
+  };
+}
+
+/**
+ * Net legs stored since the accepted run. A baseline written before this count existed holds no list and
+ * makes nothing NEW: an unchanged value is not a regression. Blank two-leg splits are counted only.
+ */
+export function newStoredNetLegs(current, baseline) {
+  const before = baseline?.smeSplit?.storedNet;
+  if (!Array.isArray(before)) return [];
+  return (current?.smeSplit?.storedNet ?? []).filter((k) => !before.includes(k));
+}
+
 /** Invariants over EVERY site row, matched to the reference or not. */
 export function siteInvariants(siteRows) {
   const out = [];

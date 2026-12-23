@@ -1,0 +1,72 @@
+/** Database side of the listing-day prices: the candidate rows and the one write both the live step and the repair use. */
+import { sql } from 'drizzle-orm';
+import type Redis from 'ioredis';
+import { db } from '@ipodhan/shared/db';
+import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
+import type { ListingDayCandidate, ListingDayPrice } from '../scrapers/listing-day-price-step.js';
+import { sqlRows } from './identity-db.js';
+import { webClaim } from './write-source-claims.js';
+
+export const LISTING_DAY_TOOL = 'listing-day-price';
+
+export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
+  const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
+    SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.offering_type::text AS "offeringType",
+           i.listing_date::text AS "listingDate", NULLIF(i.isin, '') AS isin, NULLIF(i.bse_scrip_code, '') AS "bseScripCode",
+           NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
+             CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
+           i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
+           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen"
+      FROM ipos i
+      LEFT JOIN ipo_details d ON d.ipo_id = i.id
+      LEFT JOIN listing_performance p ON p.ipo_id = i.id
+     WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
+     ORDER BY i.listing_date DESC, i.id`));
+  return rows as unknown as ListingDayCandidate[];
+}
+
+/** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
+export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date()) {
+  return async (c: ListingDayCandidate, price: ListingDayPrice): Promise<void> => {
+    const at = readAt();
+    await new ListingPerformanceRepository(db, redis).upsert({
+      ipoId: c.id,
+      symbol: c.symbol,
+      companyName: c.companyName,
+      listingDate: c.listingDate,
+      listingPrice: price.open,
+      // Omitted when unknown, so a stored issue price is never blanked.
+      ...(price.issuePrice === null ? {} : { issuePrice: price.issuePrice }),
+      listingGainPercent: price.gainPercent === null ? null : price.gainPercent.toFixed(2),
+      listingOpenPrice: price.open.toFixed(2),
+      listingHighPrice: price.high.toFixed(2),
+      listingLowPrice: price.low.toFixed(2),
+      listingClosePrice: price.close.toFixed(2),
+      dataSource: 'SCRAPER',
+    });
+    const stamp = (repo: FieldSourcesRepository, tableName: string, fieldName: string, value: string, previous: string | null) =>
+      repo.trackFieldUpdate({
+        ipoId: c.id, tableName, fieldName, source: price.exchange, confidence: 95, previousValue: previous, incomingValue: value,
+        dataLineage: { tool: LISTING_DAY_TOOL, url: price.url }, updatedBy: LISTING_DAY_TOOL,
+      });
+    await stamp(new FieldSourcesRepository(db, redis), 'listing_performance', 'listingPrice', price.open.toFixed(2),
+      c.storedListingPrice === null ? null : String(c.storedListingPrice));
+    if (!c.isin) {
+      await db.transaction(async (tx) => {
+        // Blank at write time, and one ISIN belongs to one IPO row (as the identity key fill).
+        const free = sqlRows(await tx.execute(sql`
+          SELECT 1 FROM ipos i WHERE i.id = ${c.id}::uuid AND COALESCE(i.isin, '') = ''
+             AND NOT EXISTS (SELECT 1 FROM ipos o WHERE o.id <> i.id AND o.offering_type = 'IPO' AND o.isin = ${price.isin})
+             FOR NO KEY UPDATE`));
+        if (free.length === 0) return;
+        const { dropped } = await new IPORepository(tx, redis).updateReportingHolds(c.id, { isin: price.isin } as never, {
+          honourProtection: { source: LISTING_DAY_TOOL }, claim: webClaim(price.exchange, price.url, at),
+        });
+        if (!dropped.includes('isin')) await stamp(new FieldSourcesRepository(tx, redis), 'ipos', 'isin', price.isin, null);
+      });
+    }
+    await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
+    await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+  };
+}

@@ -25,7 +25,7 @@ const readerValue = (cell) => (cell && cell.state === 'VALUE' ? cell.value : cel
 
 // The reader reports money in the unit the document prints (extraction.unit); answers are in rupees million.
 const AMOUNT_FIELDS = new Set(['fresh_issue_amount', 'ofs_amount']);
-const TO_MILLIONS = { million: 1, millions: 1, crore: 10, crores: 10, lakh: 0.1, lakhs: 0.1, rupee: 1e-6, rupees: 1e-6 };
+const TO_MILLIONS = { million: 1, millions: 1, crore: 10, crores: 10, lakh: 0.1, lakhs: 0.1, thousand: 0.001, thousands: 0.001, rupee: 1e-6, rupees: 1e-6 };
 
 export function readerAmountInMillions(value, unit) {
   const factor = TO_MILLIONS[String(unit ?? '').trim().toLowerCase()];
@@ -33,11 +33,34 @@ export function readerAmountInMillions(value, unit) {
   return factor === undefined || Number.isNaN(n) ? undefined : n * factor;
 }
 
+// Amount answers carry {value, printed, unit}; the reader emits a plain number, so score on the million-rupee value.
+// A yearly series is also an object, so only the amount shape is flattened.
+export const flattenAmounts = (fields) =>
+  Object.fromEntries(Object.entries(fields).map(([k, c]) => [k, c.value && typeof c.value === 'object' && !Array.isArray(c.value) && 'printed' in c.value ? { ...c, value: c.value.value } : c]));
+
+// Yearly series ({ "2025": 6354.66 }). Money is compared in rupees million, per-share figures as printed. A value
+// for a year the document does not have, or a differing value, is WRONG; a year simply left out is MISSED.
+const PER_SHARE_SERIES = new Set(['eps_basic_by_fy']);
+function scoreSeries(field, expected, got, unit) {
+  if (!got || typeof got !== 'object' || Object.keys(got).length === 0) return 'MISSED';
+  for (const [year, raw] of Object.entries(got)) {
+    if (!(year in expected)) return 'WRONG';
+    const n = PER_SHARE_SERIES.has(field) ? Number(raw) : readerAmountInMillions(raw, unit);
+    // 0.01: the reader and the answer each round once.
+    if (n === undefined || !(Math.abs(n - expected[year]) <= Math.max(0.01, Math.abs(expected[year]) * 1e-6))) return 'WRONG';
+  }
+  return Object.keys(expected).every((year) => year in got) ? 'CORRECT' : 'MISSED';
+}
+
 export function scoreDocument(answers, readerFields, readerUnit) {
   const out = {};
   for (const [field, exp] of Object.entries(answers)) {
     const cell = readerFields?.[field];
     let got = readerValue(cell);
+    if (field.endsWith('_by_fy') && exp.status === 'STATED') {
+      out[field] = scoreSeries(field, exp.value, got, readerUnit);
+      continue;
+    }
     // An amount in an unknown unit can never score CORRECT: it becomes an impossible value, hence WRONG.
     if (AMOUNT_FIELDS.has(field) && got !== null && got !== undefined) got = readerAmountInMillions(got, readerUnit) ?? Symbol('unit-unknown').toString();
     const has = got !== null && got !== undefined && !(Array.isArray(got) && got.length === 0);

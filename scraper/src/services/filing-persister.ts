@@ -68,6 +68,7 @@ import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-liv
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
@@ -4071,7 +4072,10 @@ export async function persistFilingExtraction(
   if (fdFields > 0) {
     // financial_data is the table the admin editor protects field-by-field
     // (ronw, eps, marketCap ...), so an admin correction must survive a filing.
-    const { ipoId: _fdIpoId, ...fdFieldsOnly } = fd as Record<string, unknown>;
+    const { ipoId: _fdIpoId, ...fdRead } = fd as Record<string, unknown>;
+    // A figure its column cannot hold is left out here too, so no receipt claims it was saved.
+    const { fitted: fdFieldsOnly, dropped } = fitNumericColumns(schema.financialData, fdRead);
+    for (const d of dropped) skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
     // F-241: financial_data is one row per IPO, so its record is keyed '' like ipos/ipo_details.
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdWritable = await filterFields('financial_data', fdFieldsOnly);

@@ -108,6 +108,7 @@ const existingRowIpo = {
   issueSize: '10.00',
 };
 
+vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), listingDayWriter: () => vi.fn() }));
 vi.mock('../../../src/services/page-link-gate.js', () => ({ makePageJudge: () => vi.fn(async () => true) }));
 
 vi.mock('../../../src/scrapers/chittorgarh-listing-scraper.js', () => ({

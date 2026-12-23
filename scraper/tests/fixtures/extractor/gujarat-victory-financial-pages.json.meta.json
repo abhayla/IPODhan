@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1796878102364.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "e15709fc60e04c6db12183fb2a346a7d4f1d7152ae4c9c17e53a984222fa04b2",
+  "company": "Gujarat Victory Forgings Limited",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [54, 83, 86, 136, 138]."
+}

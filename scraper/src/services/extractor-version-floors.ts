@@ -40,7 +40,7 @@
  * "Number of shares used in computing earnings per share" as EPS (Oswal Cables DRHP p285), and the
  * writer now drops impossible figures, so stored prospectus-family documents must be read again.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-23';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-23b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -90,6 +90,9 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-14': ['RHP', 'DRHP', 'PROSPECTUS'],
   // E-doc-eps-share-count: the EPS row choice in the restated P&L (the advert has its own EPS reader).
   'extract_filing.py@2026-12-23': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-DOC-pr1a: the financial table reader and the advert's cash flow check changed, so stored
+  // documents are read again. "b" sorts above the EPS share count fix (PR 2037), which took 2026-12-23.
+  'extract_filing.py@2026-12-23b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
