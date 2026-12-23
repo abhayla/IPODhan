@@ -162,6 +162,74 @@ describe('a value the final document was refused', () => {
   });
 });
 
+/** The record `Emitter.refuse` / a failed `put` writes (extract_filing.py). */
+const readerRefused = (refused_value: unknown) => ({
+  value: null, page: null, state: 'REFUSED', refused_value, check: { name: 'rule', passed: false, detail: 'rejected' },
+});
+
+const detailWrites = (s: ReturnType<typeof makeDeps>, column: string) =>
+  s.detailsUpsert.mock.calls.flatMap((c) => (c as unknown[]).filter((a) => (a as Record<string, unknown>)?.[column] !== undefined));
+
+describe('a value the reader itself refused', () => {
+  it('face value and compliance officer: recorded, and the draft writes neither, in either table', async () => {
+    const s = makeDeps();
+    await persist(s, extraction({ face_value: readerRefused(7), compliance_officer: readerRefused('Page 12') }), 'RHP');
+    expect(s.open()).toEqual(expect.arrayContaining([
+      `ipos.faceValue:${REFUSED}`, `ipo_details.faceValue:${REFUSED}`, `ipo_details.complianceOfficer:${REFUSED}`,
+    ]));
+    await persist(s, extraction({ face_value: f(10), compliance_officer: f('A Person') }), 'DRHP');
+    expect(written('faceValue')).toEqual([]);
+    expect(detailWrites(s, 'faceValue')).toEqual([]);
+    expect(detailWrites(s, 'complianceOfficer')).toEqual([]);
+  });
+
+  it('a miss is not a refusal (control)', async () => {
+    const s = makeDeps();
+    await persist(s, extraction({ face_value: { value: null, state: 'MISSED', check: { passed: false } } }), 'RHP');
+    expect(s.open()).toEqual([]);
+  });
+});
+
+describe('every leg and copy of a refused figure', () => {
+  const blockedAfter = async (rhp: never, draft: never, column: string) => {
+    const s = makeDeps();
+    await persist(s, rhp, 'RHP');
+    await persist(s, draft, 'DRHP');
+    expect(detailWrites(s, column)).toEqual([]);
+  };
+  const draftLegs = extraction({ fresh_issue_amount: f(100), ofs_amount: f(50) });
+
+  it.each(['freshIssue', 'ofsIssue'])('no usable unit: the draft does not write %s', async (column) => {
+    await blockedAfter({ ...(extraction({ fresh_issue_amount: f(100), ofs_amount: f(50) }) as object), unit: null } as never, draftLegs, column);
+  });
+
+  it.each(['freshIssue', 'ofsIssue'])('fresh/OFS check failed with OFS as a share count: the draft does not write %s', async (column) => {
+    await blockedAfter(extraction({ fresh_issue_amount: f(100), ofs_shares: f(5000000), total_offer_amount_at_cap: f(101), price_band_cap: f(200) }), draftLegs, column);
+  });
+
+  it('a refused face value is not copied into ipo_details by the same document', async () => {
+    const s = makeDeps();
+    await persist(s, extraction({ face_value: f(0) }), 'RHP');
+    expect(detailWrites(s, 'faceValue')).toEqual([]);
+  });
+
+  it('issue type: a conflicting final cover is recorded and the draft is blocked', async () => {
+    await blockedAfter(
+      extraction({ issue_price_type: f('FIXED_PRICE'), book_building_regulation: f('6(1)') }),
+      extraction({ issue_price_type: f('BOOK_BUILDING') }),
+      'issueType'
+    );
+  });
+
+  it('company website: a refused final host is recorded and the draft does not write it', async () => {
+    const s = makeDeps();
+    await persist(s, extraction({ company_website: f('http://localhost') }), 'RHP');
+    expect(s.open()).toContain(`ipos.companyWebsite:${REFUSED}`);
+    const summary = await persist(s, extraction({ company_website: f('https://example.com') }), 'DRHP');
+    expect(summary.ipos_fields).not.toContain('companyWebsite');
+  });
+});
+
 describe('a draft list table a final document clears', () => {
   const draftOnly = [{ rowKey: 'x', fieldName: 'waca', document: { documentId: 'DRHP-1', docType: 'DRHP', filingDate: null } }];
 

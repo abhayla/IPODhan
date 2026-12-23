@@ -70,7 +70,7 @@ import {
   hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
-import { FINAL_DOCUMENT_REFUSED, refusedByFinalDocument, printableValue, type FinalRefusal } from './final-document-refusals.js';
+import { FINAL_DOCUMENT_REFUSED, refusedByFinalDocument, refusedByReader, printableValue, type FinalRefusal } from './final-document-refusals.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
@@ -89,7 +89,7 @@ import logger from '../utils/logger.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
-import { mappedField } from './filing-clearable-columns.js';
+import { mappedField, FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { financialStatementsRowKey, ipoDetailsRowKey, ipoValuationRowKey } from './child-row-keys.js';
@@ -1958,6 +1958,10 @@ export async function persistFilingExtraction(
   const finalRefused: FinalRefusal[] = [];
   const refuse = (tableName: FinalRefusal['tableName'], fieldName: string, value: unknown, why: string): void => {
     finalRefused.push({ tableName, fieldName, value: printableValue(value), why });
+    // The `ipo_details` copy of the same figure is refused with it.
+    if (tableName === 'ipos' && (fieldName === 'faceValue' || fieldName === 'companyDescription')) {
+      finalRefused.push({ tableName: 'ipo_details', fieldName, value: printableValue(value), why });
+    }
   };
   // A read failure fails the document (it is retried): a draft must not write what it could not check.
   const finalRefusals =
@@ -2163,9 +2167,12 @@ export async function persistFilingExtraction(
   if (issueSizeRupees !== null && !withholdDerivedTotal) iposCandidate.issueSize = issueSizeRupees;
   else if (offerTotalMn !== null) refuse('ipos', 'issueSize', offerTotalMn, 'the offer total was withheld (unit or fresh/OFS check)');
   if (cin !== null && cinForWrite === null) refuse('ipos', 'cin', cin, 'not a 21-character CIN');
-  if (!reconciliation.ok) {
-    if (freshMn !== null) refuse('ipo_details', 'freshIssue', freshMn, `fresh/OFS check failed: ${reconciliation.reason}`);
-    if (ofsAtCapMn !== null) refuse('ipo_details', 'ofsIssue', ofsAtCapMn, `fresh/OFS check failed: ${reconciliation.reason}`);
+  // Both legs are withheld together (F-51); with no usable unit neither is written.
+  const ofsRead = ofsAtCapMn ?? ofsSharesCount;
+  if (freshMn !== null || ofsRead !== null) {
+    const why = !reconciliation.ok ? `fresh/OFS check failed: ${reconciliation.reason}` : unit === null ? 'no usable unit' : null;
+    if (why !== null && (freshMn !== null || !reconciliation.ok)) refuse('ipo_details', 'freshIssue', freshMn, why);
+    if (why !== null && (ofsRead !== null || !reconciliation.ok)) refuse('ipo_details', 'ofsIssue', ofsRead, why);
   }
   if (floor !== null) iposCandidate.priceRangeMin = floor;
   if (cap !== null) iposCandidate.priceRangeMax = cap;
@@ -2484,7 +2491,10 @@ export async function persistFilingExtraction(
       skippedNoColumn.push(`company_website: OD-96, ${options.docType} is outside the field's document family`);
     } else {
       const website = normalizeCompanyUrl(docWebsite);
-      if (website === null) {
+      if (finalRefusals.has('ipos.companyWebsite')) {
+        skippedLowerPriority.push("ipos.companyWebsite (the final document's value was refused)");
+      } else if (website === null) {
+        refuse('ipos', 'companyWebsite', docWebsite, 'E7 host refused');
         skippedFailedCheck.push('company_website: E7 host refused (not a public https issuer host)');
       } else {
         // F-241 (OD-91, OD-161): the record holds the in-family, E7-passing website in the shape the
@@ -2623,6 +2633,7 @@ export async function persistFilingExtraction(
       `ipo_details.issueType: the cover reads FIXED_PRICE but the filing cites SEBI ICDR ` +
         `Regulation ${regulation}, which applies only to a book-built offer`
     );
+    refuse('ipo_details', 'issueType', priceTypeForWrite, `conflicts with SEBI ICDR Regulation ${regulation}`);
   } else if (priceTypeForWrite) {
     // W-147: the cover wording is the PRIMARY signal - an SME cover names its
     // own process in words ("Fixed Price Issue" / "100% Book Built Issue").
@@ -2678,6 +2689,9 @@ export async function persistFilingExtraction(
   // BEFORE the #1016 E-1 filter below, so a refused field still gets a receipt recording what
   // the document printed — the same treatment an OCR-losing field gets a few lines down — even
   // though it is never written or tracked.
+  // A refused value leaves no receipt and is not written: this document's own, or a draft's after a final one.
+  for (const r of finalRefused) if (r.tableName === 'ipo_details') delete details[r.fieldName];
+  dropFinalRefused('ipo_details', details);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -2754,7 +2768,6 @@ export async function persistFilingExtraction(
   // must not have it overwritten by the next filing run. The raw Drizzle
   // upsert cannot see field_protection_metadata, so the payload is filtered
   // BEFORE it reaches the writer, exactly as the orchestrators do for `ipos`.
-  dropFinalRefused('ipo_details', details);
   const detailsWritable =
     Object.keys(details).length > 0 ? await filterFields('ipo_details', details) : {};
   if (options.docType === 'DRHP' && Object.keys(detailsWritable).length > 0) {
@@ -4414,8 +4427,14 @@ export async function persistFilingExtraction(
   }
   if (apply && isFinalDocumentType(options.docType) && deps.fieldExtractionFailures) {
     const failures = deps.fieldExtractionFailures;
+    // A column this document did supply from another field is not refused.
+    const given = new Set(receiptFields.map((r) => `${r.tableName}.${r.fieldName}`));
+    const byKey = new Map<string, FinalRefusal>();
+    for (const r of [...refusedByReader(extraction.fields ?? {}, FILING_CLEARABLE_COLUMNS), ...finalRefused]) {
+      if (!given.has(`${r.tableName}.${r.fieldName}`)) byKey.set(`${r.tableName}.${r.fieldName}`, r);
+    }
     try {
-      for (const r of finalRefused) {
+      for (const r of byKey.values()) {
         await failures.recordFailure({
           ipoId,
           tableName: r.tableName,
@@ -4429,10 +4448,8 @@ export async function persistFilingExtraction(
           cause: `${options.docType} ${r.fieldName}: ${r.why}`,
         });
       }
-      const refusedNow = new Set(finalRefused.map((r) => `${r.tableName}.${r.fieldName}`));
-      const given = new Set(receiptFields.map((r) => `${r.tableName}.${r.fieldName}`));
       for (const key of refusedByFinalDocument(await failures.findUnresolvedForIPO(ipoId))) {
-        if (refusedNow.has(key) || !given.has(key)) continue;
+        if (byKey.has(key) || !given.has(key)) continue;
         const [tableName, fieldName] = key.split('.');
         await failures.markResolved(ipoId, tableName, fieldName, '');
       }
@@ -4443,7 +4460,7 @@ export async function persistFilingExtraction(
         {
           event: 'final-refusal-record-failed',
           ipoId,
-          refused: finalRefused.map((r) => `${r.tableName}.${r.fieldName}`),
+          refused: [...byKey.keys()],
           causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown',
           causeCode: inner?.code ?? (error as { code?: string } | undefined)?.code ?? null,
         },
