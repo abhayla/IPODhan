@@ -67,14 +67,30 @@ type Draft = Record<string, string>;
 interface Failure {
   at: string;
   reason: string;
+  op: Record<string, unknown>;
 }
 
-function FailureLine({ failure, at }: { failure: Failure | null; at: string }) {
+/** OD-108: a save refused by a value check offers to keep the row with a written reason. */
+function FailureLine({ failure, at, busy, onKeep }: { failure: Failure | null; at: string; busy: boolean; onKeep: (f: Failure, why: string) => void }) {
+  const [why, setWhy] = useState('');
   if (!failure || failure.at !== at) return null;
   return (
-    <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-800">
-      {notSavedText(failure.reason)}
-    </p>
+    <div className="space-y-2">
+      <p role="alert" className="rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-800">
+        {notSavedText(failure.reason)}
+      </p>
+      {failure.reason.includes('written reason') && (
+        <div className="flex flex-col gap-2">
+          <label className="block text-sm font-medium">
+            Why keep it? (required)
+            <input className="mt-1 block min-h-[44px] w-full rounded-md border border-red-300 px-3 py-2 text-base" value={why} onChange={(e) => setWhy(e.target.value)} />
+          </label>
+          <button type="button" disabled={busy || why.trim().length < 3} onClick={() => onKeep(failure, why.trim())} className="min-h-[44px] rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 disabled:opacity-50">
+            Save with reason
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -166,7 +182,7 @@ export function ListEditor({ ipoId, list, onSaved }: { ipoId: string; list: List
   }, [load]);
 
   /** `at` is the row key the save is for, or 'add'; a refusal is shown there (#1348). */
-  const save = async (op: Record<string, unknown>, at: string): Promise<boolean> => {
+  const save = async (op: Record<string, unknown>, at: string, overrideReason?: string): Promise<boolean> => {
     setBusy(true);
     setMessage(null);
     setFailure(null);
@@ -177,20 +193,20 @@ export function ListEditor({ ipoId, list, onSaved }: { ipoId: string; list: List
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ op, expectedVersion: version }),
+          body: JSON.stringify({ op, expectedVersion: version, overrideReason }),
         });
       } catch {
-        setFailure({ at, reason: NETWORK_FAILURE_REASON });
+        setFailure({ at, op, reason: NETWORK_FAILURE_REASON });
         return false;
       }
       const body = await readJsonBody(res);
       if (res.status === 409) {
-        setFailure({ at, reason: typeof body.reason === 'string' ? body.reason : 'someone else changed this list. It has been reloaded; make your change again.' });
+        setFailure({ at, op, reason: typeof body.reason === 'string' ? body.reason : 'someone else changed this list. It has been reloaded; make your change again.' });
         await load();
         return false;
       }
       if (!res.ok || body.success === false) {
-        setFailure({ at, reason: adminFailureReason(res.status, body) });
+        setFailure({ at, op, reason: adminFailureReason(res.status, body) });
         return false;
       }
       await load();
@@ -199,6 +215,13 @@ export function ListEditor({ ipoId, list, onSaved }: { ipoId: string; list: List
       return true;
     } finally {
       setBusy(false);
+    }
+  };
+
+  const keep = async (f: Failure, why: string) => {
+    if (await save(f.op, f.at, why)) {
+      setEditing(null);
+      setAdding(false);
     }
   };
 
@@ -215,7 +238,7 @@ export function ListEditor({ ipoId, list, onSaved }: { ipoId: string; list: List
         {(rows ?? []).map((r) => (
           <li key={r.key} className="flex flex-col gap-2 rounded-md border border-gray-200 p-3" data-testid="list-row">
             <span className="text-sm text-gray-900">{r.label}</span>
-            <FailureLine failure={failure} at={r.key} />
+            <FailureLine failure={failure} at={r.key} busy={busy} onKeep={keep} />
             {editing === r.key ? (
               <RowForm
                 list={list}
@@ -268,7 +291,7 @@ export function ListEditor({ ipoId, list, onSaved }: { ipoId: string; list: List
           </li>
         ))}
       </ul>
-      <FailureLine failure={failure} at="add" />
+      <FailureLine failure={failure} at="add" busy={busy} onKeep={keep} />
       {adding ? (
         <RowForm
           list={list}

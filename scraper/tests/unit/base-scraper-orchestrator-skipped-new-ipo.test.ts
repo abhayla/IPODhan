@@ -177,4 +177,19 @@ describe('E-A36c: a skipped NEW IPO is not created by the persister fallback', (
     expect(upsertIPOMock).toHaveBeenCalledTimes(1);
     expect(result.iposUpdated).toBe(1);
   }, 60000);
+
+  it('an EXISTING row whose re-read failed is counted as failed and gets no fallback write (E-kept-fields-write-back)', async () => {
+    mockFindBySlug.mockResolvedValue({ id: 'ipo-existing-id', companyName: 'Acme Industries Limited', status: 'UPCOMING' });
+    mockFindByNormalizedName.mockResolvedValue({ id: 'ipo-existing-id', companyName: 'Acme Industries Limited', status: 'UPCOMING' });
+    mockFilterProtectedFields.mockImplementation(async (_i: string, _t: string, d: unknown) => ({ filtered: d }));
+    mockConsolidatedUpsert.mockResolvedValue({
+      ipoId: '', isNew: false, skipped: true, locked: true,
+      skipReason: 'ERROR: ROW_REREAD_FAILED: ipo ipo-existing-id not written, its row could not be re-read (timeout)',
+    });
+    const result = await runOnce();
+    expect(upsertIPOMock).not.toHaveBeenCalled();
+    expect(result.iposUpdated).toBe(0);
+    expect(result.iposFailed).toBe(1);
+    expect(result.errors.join(' ')).toContain('ROW_REREAD_FAILED');
+  }, 60000);
 });

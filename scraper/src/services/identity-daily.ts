@@ -7,6 +7,7 @@ import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/sh
 import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
 import { indexBseScrips, type BseScripMaster, type BseScripRow } from '../scrapers/bse-scrip-master.js';
 import { fetchBseTrustUnits } from '../scrapers/bse-trust-units.js';
+import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { isTrustUnits } from './listing-existence-match.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
@@ -15,7 +16,7 @@ import { planLinkedPageChecks } from './linked-page-check.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { ownListIsin } from './page-link-judge.js';
 import { saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
-import { bseKeyFillWriteOptions } from './write-source-claims.js';
+import { exchangeKeyFillWriteOptions } from './write-source-claims.js';
 
 export const BSE_FILL_TOOL = 'identity-bse-key-fill';
 /** An exchange or cover name proves a key only when it is the same name. */
@@ -31,6 +32,22 @@ export interface KeyRowLite {
   bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean; offeringType?: string;
 }
 
+/** One exchange's own record of a security. An NSE-only issue has no BSE scrip code (OD-283). */
+export type KeyScrip = Pick<BseScripRow, 'scripCode' | 'name' | 'isin' | 'sourceUrl'> & { exchange?: 'NSE' };
+
+const NSE_LIST_URL = {
+  MAIN: 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv',
+  SME: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv',
+  TRUST: undefined,
+} as const;
+
+/** NSE's listed security with the list page's ISIN. Never by name: the ISIN is what the two readings share. */
+export function nseScripFor(rows: readonly NseMasterRow[], listIsin: string | null): KeyScrip | null {
+  if (!listIsin) return null;
+  const hits = rows.filter((r) => r.isin === listIsin.toUpperCase());
+  return hits.length === 1 ? { scripCode: '', name: hits[0].name, isin: hits[0].isin, sourceUrl: NSE_LIST_URL[hits[0].board], exchange: 'NSE' } : null;
+}
+
 /** The one active scrip that is this IPO's company: by the row's ISIN (else the list page's), else one near-exact name. */
 export function scripFor(row: Pick<KeyRowLite, 'name' | 'isin'>, master: BseScripMaster, listIsin: string | null = null): BseScripRow | null {
   const isin = row.isin ?? listIsin;
@@ -41,8 +58,10 @@ export function scripFor(row: Pick<KeyRowLite, 'name' | 'isin'>, master: BseScri
 }
 
 /** The row and the scrip name the same issue. Only a trust unit may be named by its scheme alone, near-exactly. */
-function sameIssue(rowName: string, scrip: BseScripRow): boolean {
-  if (nameSimilarity(rowName, scrip.name) >= DEFAULT_IDENTITY_RULES['link.name_min']) return true;
+function sameIssue(rowName: string, scrip: KeyScrip & { group?: string }): boolean {
+  // "Pine Labs (Pine Labs One)": a bracketed alias is not part of the company's name on the exchange.
+  const names = [rowName, rowName.replace(/\([^)]*\)/g, ' ').trim()];
+  if (names.some((n) => nameSimilarity(n, scrip.name) >= DEFAULT_IDENTITY_RULES['link.name_min'])) return true;
   const scheme = scrip.group === 'IF' ? SCHEME_OF_TRUST.exec(rowName)?.[1] : undefined;
   return !!scheme && nameSimilarity(scheme, scrip.name) >= SAME_NAME;
 }
@@ -51,27 +70,46 @@ function sameIssue(rowName: string, scrip: BseScripRow): boolean {
  * Pure: the blanks this scrip may fill. A name alone never joins two records (OD-69): the scrip's ISIN must also be
  * the row's stored ISIN or the linked list page's, and the two names must be the same company.
  */
-export function planKeyFill(row: KeyRowLite, scrip: BseScripRow | null, listIsin: string | null): { bseScripCode?: string; isin?: string } {
-  if (!scrip || !scrip.scripCode || !scrip.isin) return {};
+export function planKeyFill(row: KeyRowLite, scrip: (KeyScrip & { group?: string }) | null, listIsin: string | null): { bseScripCode?: string; isin?: string } {
+  if (!scrip || !scrip.isin || (!scrip.scripCode && scrip.exchange !== 'NSE')) return {};
   if (![row.isin, listIsin].some((i) => i?.toUpperCase() === scrip.isin)) return {};
   if (!sameIssue(row.name, scrip)) return {};
   if (listIsin && listIsin.toUpperCase() !== scrip.isin) return {};
   if (row.isin && row.isin.toUpperCase() !== scrip.isin) return {};
   return {
-    ...(row.bseScripCode ? {} : { bseScripCode: scrip.scripCode }),
+    ...(row.bseScripCode || !scrip.scripCode ? {} : { bseScripCode: scrip.scripCode }),
     ...(row.isin ? {} : { isin: scrip.isin }),
   };
 }
 
-async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`, types = "('IPO')"): Promise<KeyRowLite[]> {
-  const days = Math.ceil(rules['fill.recent_days']);
+/** OD-283: recent rows, and any listed row that still has no identity at all. */
+function keyFillWindow(rules: IdentityRules) {
+  return sql`(COALESCE(i.listing_date, i.open_date) >= current_date - ${Math.ceil(rules['fill.recent_days'])}::int
+    OR (COALESCE(i.isin, '') = '' AND COALESCE(i.bse_scrip_code, '') = ''
+        AND COALESCE(i.listing_date, i.open_date) >= current_date - ${Math.ceil(rules['fill.unidentified_days'])}::int))`;
+}
+
+/** A floor on the list read-back, so January to March still reads the previous calendar year. */
+const MIN_REPORT_LOOKBACK_DAYS = 120;
+
+/** How far back the list report must be read to hold the page of every listed row still missing its ISIN. */
+export async function keyFillReportLookbackDays(db: IdentityDb, rules: IdentityRules, today: string): Promise<number> {
+  const [row] = sqlRows<{ oldest: string | null }>(await db.execute(sql`
+    SELECT min(COALESCE(i.open_date, i.listing_date))::text AS oldest FROM ipos i
+     WHERE i.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND i.hidden_at IS NULL AND i.status = 'LISTED'
+       AND COALESCE(i.isin, '') = '' AND ${keyFillWindow(rules)}`));
+  const age = row?.oldest ? Math.ceil((Date.parse(today) - Date.parse(row.oldest)) / 86_400_000) + 1 : 0;
+  return Math.max(MIN_REPORT_LOOKBACK_DAYS, age);
+}
+
+async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`, types = "('IPO')", window = sql`COALESCE(i.listing_date, i.open_date) >= current_date - ${Math.ceil(rules['fill.recent_days'])}::int`): Promise<KeyRowLite[]> {
   return sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS name, i.status::text AS status, i.isin, i.bse_scrip_code AS "bseScripCode",
            i.cin, i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", i.offering_type::text AS "offeringType", ${scraperWriteBlockSqlColumns()}
       FROM ipos i
      WHERE i.offering_type IN ${sql.raw(types)} AND i.hidden_at IS NULL
        AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '' OR COALESCE(i.cin, '') = '')
-       AND COALESCE(i.listing_date, i.open_date) >= current_date - ${days}::int
+       AND ${window}
        AND ${extraWhere}
      ORDER BY COALESCE(i.listing_date, i.open_date) DESC`)).map((r) => ({
     id: String(r.id), slug: String(r.slug), name: String(r.name), status: String(r.status), isin: (r.isin as string) || null,
@@ -104,13 +142,14 @@ export interface KeyFillResult {
   sourceError?: string;
 }
 
-/** P2.5: BSE scrip code and ISIN of recent listed IPOs from BSE's scrip master. Fills blanks only; admin holds win. */
+/** P2.5: BSE scrip code and ISIN of listed IPOs from BSE's scrip master, else the ISIN from NSE's equity list (OD-283). Fills blanks only; admin holds win. */
 export async function runBseKeyFill(
   db: IdentityDb, redis: Redis | null, rules: IdentityRules, master: BseScripMaster, pages: readonly ReportPage[], today: string,
-  fetchTrustUnits: typeof fetchBseTrustUnits = fetchBseTrustUnits
+  fetchTrustUnits: typeof fetchBseTrustUnits = fetchBseTrustUnits,
+  nseRows: readonly NseMasterRow[] = []
 ): Promise<KeyFillResult> {
   const listIsins = await ownListIsins(db, rules, pages);
-  const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`, KEY_FILL_TYPES_SQL)).filter((r) => !r.blocked);
+  const rows = (await recentKeyRows(db, rules, sql`i.status = 'LISTED' AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '')`, KEY_FILL_TYPES_SQL, keyFillWindow(rules))).filter((r) => !r.blocked);
   const out: KeyFillResult = { candidates: rows.length, filled: [], failed: [], refused: [], unproven: [] };
   const recorded = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'KEY_UNPROVEN'`)).map((r) => r.key));
   // app-clock-ok: read time of the scrip master for the gate's provenance, never ordered against a database time
@@ -130,11 +169,13 @@ export async function runBseKeyFill(
   }
   for (const row of rows) {
     const listIsin = listIsins.get(row.id) ?? null;
-    const scrip = scripFor(row, isTrust(row) ? trustMaster : master, listIsin);
+    const scrip: (KeyScrip & { group?: string }) | null = scripFor(row, isTrust(row) ? trustMaster : master, listIsin)
+      ?? (isTrust(row) ? null : nseScripFor(nseRows, listIsin));
     const patch = planKeyFill(row, scrip, listIsin);
     if (Object.keys(patch).length === 0) {
       // A scrip that looks like this IPO but has no second reading is held and recorded once, never written.
-      if (scrip && (!row.bseScripCode || !row.isin)) {
+      // An NSE-only issue with its ISIN is complete: there is no BSE code to prove.
+      if (scrip && (!row.bseScripCode || !row.isin) && !(scrip.exchange === 'NSE' && row.isin)) {
         out.unproven.push(row.slug);
         if (!recorded.has(row.id)) await saveObservation(db, { kind: 'KEY_UNPROVEN', claimKey: row.id, ipoId: row.id, observedOn: today, payload: { slug: row.slug, scrip, listIsin } });
       }
@@ -145,7 +186,7 @@ export async function runBseKeyFill(
         // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
         const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
           SELECT isin, bse_scrip_code AS code,
-                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode})) AS taken
+                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode || null})) AS taken
             FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
         if (!cur) return [];
         if (cur.taken) { out.refused.push(row.slug); return []; }
@@ -153,12 +194,13 @@ export async function runBseKeyFill(
         if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
         if (patch.isin && !cur.isin) blank.isin = patch.isin;
         if (Object.keys(blank).length === 0) return [];
-        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, bseKeyFillWriteOptions(BSE_FILL_TOOL, scrip!.sourceUrl, readAt));
+        const exchange = scrip!.exchange ?? 'BSE';
+        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, exchangeKeyFillWriteOptions(BSE_FILL_TOOL, exchange, scrip!.sourceUrl, readAt));
         const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
         for (const fieldName of stored) {
           const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
-            ipoId: row.id, tableName: 'ipos', fieldName, source: 'BSE', confidence: 95, previousValue: null, incomingValue: blank[fieldName],
-            dataLineage: { tool: BSE_FILL_TOOL, method: scrip!.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: 'OD-248' }, updatedBy: BSE_FILL_TOOL,
+            ipoId: row.id, tableName: 'ipos', fieldName, source: exchange, confidence: 95, previousValue: null, incomingValue: blank[fieldName],
+            dataLineage: { tool: BSE_FILL_TOOL, method: exchange === 'NSE' ? 'NSE_EQUITY_LIST' : scrip!.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: exchange === 'NSE' ? 'OD-283' : 'OD-248' }, updatedBy: BSE_FILL_TOOL,
           });
           if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
         }

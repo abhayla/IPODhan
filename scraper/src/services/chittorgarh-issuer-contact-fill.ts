@@ -128,7 +128,7 @@ export async function runIssuerContactFillJob(
         else if ('refused' in r) s.refused.push({ slug: c.slug, column: col, reason: r.refused });
       }
       // D56: address, phone and email are new page fields; one that fails its check is not stored.
-      const gate = gateNewFieldWrite({ door: 'issuer-contact-fill', source: 'CHITTORGARH', ipoId: c.id, values });
+      const gate = gateNewFieldWrite({ door: 'issuer-contact-fill', source: 'CHITTORGARH', ipoId: c.id, values, context: { companyName: c.companyName } });
       for (const f of gate.findings) if (gate.refused.includes(f.field)) s.refused.push({ slug: c.slug, column: f.field as IssuerContactColumn, reason: f.message });
       const passed = withoutRefused(values, gate.refused);
       const wrote = Object.keys(passed).length > 0 ? await deps.fillIfNull(c.id, passed) : [];

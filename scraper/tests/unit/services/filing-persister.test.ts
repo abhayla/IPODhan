@@ -2843,3 +2843,22 @@ describe('PR 1d: an issue size added up from its legs passes the documents door'
     expect(summary.ipos_fields).toContain('issueSize');
   });
 });
+
+describe('E-mockup-mcap-pe: shares after the issue from the price band advert', () => {
+  const run = async (field: Record<string, unknown>) => {
+    const s = makeDeps();
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    (extraction.fields as Record<string, unknown>).post_offer_shares_at_cap = field;
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    return s.detailsUpsert.mock.calls[0][1] as Record<string, unknown>;
+  };
+  // Adroit Industries' advert: 4,48,08,340 shares x the cap of Rs 134 = the printed Rs 6,004.32 million.
+  it('stores the proven at-cap count in ipo_details.shares_post_issue', async () => {
+    const row = await run({ value: 44808340, page: 1, check: { passed: true, detail: 'proven' } });
+    expect(row.sharesPostIssue).toBe(44808340);
+  });
+  it('stores nothing when the advert row did not prove it', async () => {
+    const row = await run({ value: null, page: null, check: { passed: true, detail: 'market_cap_row_not_proven' } });
+    expect(row.sharesPostIssue).toBeUndefined();
+  });
+});
