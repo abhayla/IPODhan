@@ -210,6 +210,38 @@ describe('Category 6.1: Currency Normalization', () => {
     expect(final.issueSize === null ? null : Number(final.issueSize)).toBe(stored);
   });
 
+  test('a later exchange update leaves a stored issue size alone (OD-263)', async () => {
+    const [row] = await db.insert(ipos).values({
+      id: uuidv4(),
+      slug: 'exchange-keeps-stored-size',
+      companyName: 'Exchange Keeps Stored Size',
+      segment: 'MAINBOARD',
+      status: 'UPCOMING',
+      offeringType: 'IPO',
+      issueSize: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).returning();
+    testIPOs.push(row.id);
+
+    // Each update reads the row fresh first, as the scraper does.
+    for (const [source, issueSize] of [['CHITTORGARH', 5000000000], ['NSE', 4000000000], ['BSE', 4000000000]] as const) {
+      const [existing] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+      const result = await consolidationService.consolidateIPOData({
+        ipoId: row.id,
+        tableName: 'ipos',
+        incomingData: { issueSize },
+        source,
+        existingData: existing,
+        shadowMode: false,
+      });
+      await ipoRepository.update(row.id, { ...result.consolidatedData, updatedAt: new Date() });
+    }
+
+    const [final] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+    expect(Number(final.issueSize)).toBe(5000000000);
+  });
+
   test('Context-aware currency conversion', () => {
     console.log('\n  Testing: Context-aware currency conversion...');
 
