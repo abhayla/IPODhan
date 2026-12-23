@@ -107,17 +107,18 @@ export function statedReturns(rows: readonly FinancialStatementRow[]): StatedRet
   return { roe, ronw, fiscalYear: latest.fiscalYear, basis };
 }
 
+const adminHolds = (stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown }, field: 'roe' | 'ronw'): boolean =>
+  stored[field] !== null && stored[field] !== undefined &&
+  isAdminFinal(field, Number(stored[field]), stored.kpiPeriods as KpiPeriods | null);
+
 /** An admin's saved ROE or RoNW is final (OD-102): the document's figure does not replace it. */
 export function withoutAdminFinal(
   stated: StatedReturns | null,
   stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown } | null | undefined
 ): StatedReturns | null {
   if (!stated || !stored) return stated;
-  const final = (field: 'roe' | 'ronw'): boolean =>
-    stored[field] !== null && stored[field] !== undefined &&
-    isAdminFinal(field, Number(stored[field]), stored.kpiPeriods as KpiPeriods | null);
-  const roe = final('roe') ? null : stated.roe;
-  const ronw = final('ronw') ? null : stated.ronw;
+  const roe = adminHolds(stored, 'roe') ? null : stated.roe;
+  const ronw = adminHolds(stored, 'ronw') ? null : stated.ronw;
   return roe === null && ronw === null ? null : { ...stated, roe, ronw };
 }
 
@@ -136,10 +137,12 @@ export function withDocumentRatios<T extends object | null | undefined>(
 ): T {
   if (!documentFinancialTablesOn() || !financialData) return financialData;
   const latest = latestFullYear(rows);
+  const stored = financialData as { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown };
+  const computed = (field: 'roe' | 'ronw') => (adminHolds(stored, field) ? stored[field] : (latest?.[field] ?? null));
   return {
     ...financialData,
-    roe: latest?.roe ?? null,
-    ronw: latest?.ronw ?? null,
+    roe: computed('roe'),
+    ronw: computed('ronw'),
     debtToEquity: latest?.debtToEquity ?? null,
     preIpoEps: null,
     postIpoEps: null,

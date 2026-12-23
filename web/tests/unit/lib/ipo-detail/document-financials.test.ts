@@ -45,6 +45,22 @@ describe('a year that holds only document ratios', () => {
   });
 });
 
+describe('an admin return with the document tables on (OD-102)', () => {
+  const saved = { roe: { fy: null, v: 21.5 }, ronw: { fy: null, v: 17 } };
+
+  it('keeps the admin ROE and RoNW over the computed ones, and over a missing one', () => {
+    ON();
+    const data = { roe: '21.50', ronw: '17.00', debtToEquity: '1', kpiPeriods: saved };
+    expect(withDocumentRatios(data, [row({ roe: '18.5' })])).toMatchObject({ roe: '21.50', ronw: '17.00' });
+  });
+
+  it('still replaces a return the admin stamp no longer matches', () => {
+    ON();
+    const data = { roe: '30', ronw: '17', kpiPeriods: saved };
+    expect(withDocumentRatios(data, [row({ roe: '18.5', ronw: '9' })])).toMatchObject({ roe: '18.5', ronw: '17' });
+  });
+});
+
 describe('returns the offer document states (E-roe-tile-blank)', () => {
   it('reads ROE and RoNW of the latest full year with its basis, with the tables switch off', () => {
     expect(
