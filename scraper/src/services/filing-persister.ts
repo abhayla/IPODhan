@@ -64,10 +64,12 @@ import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/reposito
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
+import { periodFiguresFor, persistPeriodFigures } from './filing-period-figures.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
+import { recordDocumentRefusals, type DocumentRefusal } from './document-refusals.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -293,7 +295,8 @@ export interface FilingPersisterDeps {
    * where a later read that supplies rows resolves it. Optional: absent means no reason
    * row is written (the pre-#545 behaviour), never a thrown persist.
    */
-  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved'>;
+  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved'> &
+    Partial<Pick<FieldExtractionFailuresRepository, 'findUnresolvedForIPO'>>;
   financialData: FinancialDataRepository;
   fieldSources: FieldSourcesRepository;
   ipoDetailsWriter: IpoDetailsWriter;
@@ -1176,6 +1179,7 @@ export async function persistFilingExtraction(
 
   const written: Record<string, number> = {};
   const skippedFailedCheck: string[] = [];
+  const refusals: DocumentRefusal[] = [];
   /** See `PersistFilingSummary.unresolved_child_rows`. */
   const unresolvedChildRows: string[] = [];
   const skippedNoColumn: string[] = [];
@@ -2027,6 +2031,7 @@ export async function persistFilingExtraction(
     heldBack.set(mappedField('ipos', 'priceRangeMax'), `persister hold-back: ${why} (OD-160)`);
   }
   if (cin !== null && cinForWrite === null) {
+    refusals.push({ tableName: 'ipos', fieldName: 'cin', ruleId: 'DOC_HOLD:CIN_FORMAT', value: cin, cause: 'not a 21-character CIN' });
     skippedFailedCheck.push(`ipos.cin: '${cin}' is not a 21-character CIN`);
     heldBack.set(mappedField('ipos', 'cin'), `persister hold-back: '${cin}' is not a 21-character CIN (OD-160)`);
   }
@@ -2077,6 +2082,9 @@ export async function persistFilingExtraction(
     reason: reconciliation.reason,
   };
   if (!reconciliation.ok) {
+    for (const [fieldName, value] of [['freshIssue', inRupees(freshMn)], ['ofsIssue', reconciliation.ofsRupeesResolved]] as const) {
+      if (value !== null) refusals.push({ tableName: 'ipo_details', fieldName, ruleId: 'DOC_HOLD:FRESH_OFS_TOTAL', value, cause: reconciliation.reason ?? 'fresh and offer for sale do not add up' });
+    }
     heldBack.set(mappedField('ipo_details', 'freshIssue'), `persister hold-back: fresh/OFS reconciliation failed (F-51, OD-160) - ${reconciliation.reason}`);
     skippedFailedCheck.push(
       `ipo_details.freshIssue + ipo_details.ofsIssue: withheld TOGETHER (F-51) - ${reconciliation.reason}`
@@ -2226,8 +2234,9 @@ export async function persistFilingExtraction(
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   );
   for (const [col, code] of ruleDrops) {
-    delete iposCandidate[col];
     const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
+    delete iposCandidate[col];
     skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
 
@@ -2364,6 +2373,7 @@ export async function persistFilingExtraction(
         // A refused value leaves no receipt either: the field-plan walk would offer it again.
         const receipted = receiptFields.findIndex((r) => r.tableName === 'ipos' && r.fieldName === col);
         if (receipted !== -1) receiptFields.splice(receipted, 1);
+        refusals.push({ tableName: 'ipos', fieldName: col, ruleId: `WRITE_GATE:${code}`, value: scraped[col], cause: 'the write check could not confirm the value from the document' });
         const stored = col === 'openDate' ? toIsoOrUndefined(existing.openDate) : col === 'closeDate' ? toIsoOrUndefined(existing.closeDate) : rowSeed[col];
         if (stored === undefined) delete scraped[col];
         else scraped[col] = stored;
@@ -3288,6 +3298,23 @@ export async function persistFilingExtraction(
       writtenYears.add(fiscalYear);
       n += 1;
     }
+    // 4a: ratios and balance-sheet totals the document prints twice, on the same year rows.
+    const periodFigures = withholdAll ? null : trusted(extraction, 'period_figures');
+    // A year this document printed is never removed as draft-only.
+    for (const r of periodFiguresFor(periodFigures, basis)) fyKeys.add(String(r.fiscalYear));
+    n += await persistPeriodFigures(periodFigures, {
+      ipoId,
+      docType: options.docType,
+      basis,
+      apply,
+      listByIpo: (id) => deps.financialStatements.listByIpo(id),
+      upsert: (row) => deps.financialStatements.upsert(row as never),
+      rank: statementRank,
+      writable: (columns) => filterFields('financial_statements', columns),
+      receipts: (rowKey, row, fields) => childReceipts('financial_statements', rowKey, row, fields),
+      skipped: skippedLowerPriority,
+      convert: convertUnit,
+    });
     if (n > 0) {
       bump(written, 'financial_statements', n);
       await trackField('financial_statements', 'rows');
@@ -4322,6 +4349,13 @@ export async function persistFilingExtraction(
         '[FilingPersister] #1420 re-read answer clear failed; stored values kept, the document stays persisted'
       );
     }
+  }
+  if (apply) {
+    await recordDocumentRefusals(
+      deps.fieldExtractionFailures, extraction, refusals,
+      { ipoId, documentId: options.documentId, sourceSha: options.sourceSha, docType: options.docType, source },
+      iposFields.map((f) => `ipos.${f}`)
+    );
   }
   logger.info(
     { ipoId, docType: options.docType, apply, written },

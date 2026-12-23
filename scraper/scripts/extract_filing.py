@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import memory_guard  # noqa: E402 — light (no heavy deps), safe to import first
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
+import kpi_table  # noqa: E402 — pure-python (document reading 4a)
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import company_isin  # noqa: E402 — pure-python, stdlib only
@@ -3233,6 +3234,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # A single-year header is not a statement period (restated statements carry
     # at least two fiscal years, check_min_two_fiscal_years): the period is unknown
     # and the ratio is a named miss, never a stale year's value.
+    # Document reading 4a: ratios and balance-sheet totals per period, each kept only when the
+    # document prints the same figure twice (kpi_table.py).
+    figures, _refused = kpi_table.period_rows(page_texts)
+    figures = [f for f in figures if f["cells"]]
+    emit.put("period_figures", figures or None,
+             next(iter(figures[0]["cells"].values()))["page"] if figures else None,
+             "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
     latest_period = (max(fiscal_years), 3, 31) if len(fiscal_years) >= 2 else None
     pnl_page = pnl.get("pnlPage")
     stored_basis = financial_ratios.statement_basis(

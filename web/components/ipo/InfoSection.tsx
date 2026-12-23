@@ -8,6 +8,7 @@ import { formatIPODate, getAccessibleDate, getISODate } from '@/lib/utils/date-f
 import { DATE_AWAITED, dateCanStillArrive } from '@/lib/utils/date-awaited';
 import { ISINDisplay } from './ISINDisplay';
 import { RegistrarLogo } from '@/components/registrars/RegistrarLogo';
+import { blankLabels, type BlankLabels } from '@/lib/ipo-detail/blank-label';
 import { formatDistance } from 'date-fns';
 import { useEffect, useState } from 'react';
 
@@ -38,6 +39,8 @@ interface InfoSectionProps {
     } | null;
   };
   ipoDetails?: IpoDetails | null;
+  /** What an empty value says (blank-label.ts); defaults to the status alone. */
+  blank?: BlankLabels;
 }
 
 /**
@@ -45,7 +48,8 @@ interface InfoSectionProps {
  * Includes dates, price range, lot size, face value, exchanges, and lead managers
  * Story 4.12: Added extended timeline dates with countdown/elapsed time
  */
-export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
+export function InfoSection({ ipo, ipoDetails, blank }: InfoSectionProps) {
+  const empty = blank ?? blankLabels(ipo.status, new Set());
   // "Today" / "in 3 days" depends on the clock and the zone, which differ between the server render
   // and the browser (React #418, issue #1347). Both sides render without it; it appears after mount.
   const [now, setNow] = useState<Date | null>(null);
@@ -194,7 +198,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               value={
                 ipo.listingExchanges && ipo.listingExchanges.length > 0
                   ? ipo.listingExchanges.join(', ')
-                  : 'To be declared'
+                  : empty.exchanges
               }
             />
             {/* Registrar with Logo (Story 5.8) */}
@@ -225,7 +229,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
                   </>
                 ) : (
                   <span className="text-sm font-bold transition-colors duration-200 group-hover:text-primary">
-                    {ipo.registrar || 'To be declared'}
+                    {ipo.registrar || empty.registrar}
                   </span>
                 )}
               </div>
@@ -235,7 +239,7 @@ export function InfoSection({ ipo, ipoDetails }: InfoSectionProps) {
               value={
                 ipo.leadManagers && ipo.leadManagers.length > 0
                   ? ipo.leadManagers.join(', ')
-                  : 'To be declared'
+                  : empty.leadManagers
               }
             />
 

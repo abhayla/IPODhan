@@ -24,6 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
+import { freshIpoRow } from './fresh-ipo-row.js';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
@@ -293,7 +294,7 @@ export class DataConsolidationOrchestrator {
       // (not just in the secondary backfill scripts) for the key-first tiers
       // to actually fire on production writes.
       const normalizedName = normalizeCompanyNameForMatching(scrapedIPO.companyName);
-      const existingIPO: IPO | null = preResolvedIPO !== undefined
+      const resolvedIPO: IPO | null = preResolvedIPO !== undefined
         ? preResolvedIPO
         : await resolveIpoRow(this.ipoRepository, {
             companyName: scrapedIPO.companyName,
@@ -314,6 +315,8 @@ export class DataConsolidationOrchestrator {
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;
+      // Kept values are written back with the update, so they must come from the row as stored now.
+      const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
@@ -819,7 +822,7 @@ export class DataConsolidationOrchestrator {
 
     // Extract final values from consolidation result
     for (const fieldResult of result.fieldResults) {
-      consolidated[fieldResult.fieldName] = fieldResult.finalValue;
+      if (!fieldResult.notAWrite) consolidated[fieldResult.fieldName] = fieldResult.finalValue;
     }
 
     // W-177 round 2 (CRITICAL-1): a field can be missing from `consolidated`
@@ -843,7 +846,7 @@ export class DataConsolidationOrchestrator {
     // (b) — never fall back to the raw scrape for it.
     const rejectedFields = new Set<string>();
     for (const fieldResult of result.fieldResults) {
-      if (fieldResult.rejectedSources?.some((r) => r.source === source)) {
+      if (fieldResult.notAWrite || fieldResult.rejectedSources?.some((r) => r.source === source)) {
         rejectedFields.add(fieldResult.fieldName);
       }
     }
