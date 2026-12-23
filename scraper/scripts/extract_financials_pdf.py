@@ -691,11 +691,17 @@ def prove_eps(page_texts, series, source_page):
     """The EPS series a second place in the document agrees with, or {}.
 
     `series` is the P&L reading {year: value}. The Basis for Issue Price table is the second place;
-    when it differs from the P&L row it wins only if another EPS row prints the same figures."""
+    when it differs from the P&L row it wins only if another EPS row prints the same figures. A
+    text with no such section at all (a partial read) takes another EPS row that agrees."""
     if not series:
         return {}
     basis, page = _basis_eps(page_texts)
     years = sorted((int(y) for y in series), reverse=True)
+    if not basis and not any(_BASIS_HEADING.search(t or "") for _i, t in page_texts):
+        printed = {int(y): v for y, v in series.items()}
+        row = [printed[y] for y in years]
+        if any(_row_elsewhere(page_texts, r, {source_page}) for r in (row, row[::-1])):
+            return printed
     if not basis or any(y not in basis for y in years):
         return {}
     proven = {y: basis[y] for y in years}
