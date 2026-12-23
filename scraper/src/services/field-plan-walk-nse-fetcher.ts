@@ -90,22 +90,24 @@ export const NSE_DETAIL_ONLY_FIELDS: ReadonlyMap<string, NseDetailField> = new M
   ['ipo_details.subCategoriesUpi', 'subCategoriesUpi'], // "Sub-Categories applicable for UPI"
 ]);
 
+/**
+ * Printed only for a LISTED symbol, in ipo-detail `metaInfo.listingDate` (MONEYVIEW capture); the
+ * boards never carry it (#1228). Read like the detail-only fields; an open issue has none yet.
+ */
+const NSE_LISTED_DETAIL_FIELDS: ReadonlyMap<string, NseDetailField> = new Map([['ipos.listingDate', 'listingDate']]);
+
 export const NSE_SERVEABLE_FIELDS: ReadonlyMap<string, string> = new Map<string, string>([
   ['ipos.symbol', 'symbol'],
   ['ipos.companyName', 'companyName'],
   ['ipos.openDate', 'openDate'],
   ['ipos.closeDate', 'closeDate'],
-  // NOT ipos.listingDate (#1228 review r1): NSE's real ipo-current-issue and
-  // all-upcoming-issues payloads carry no listing date
-  // (docs/design/probes/nse-payload.out.json), so mapping it would only ever
-  // answer NOT_AVAILABLE_YET. Field 7 comes from CHITTORGARH (and documents);
-  // the NSE gap stays in the #884 baseline.
   ['ipos.priceRangeMin', 'priceRangeMin'],
   ['ipos.priceRangeMax', 'priceRangeMax'],
   ['ipos.lotSize', 'lotSize'],
   ['ipos.isin', 'isin'],
   // Item 43: ipo-detail-only fields (value = the detail field that carries them).
   ...NSE_DETAIL_ONLY_FIELDS,
+  ...NSE_LISTED_DETAIL_FIELDS,
 ]);
 
 export interface NseFetcherDeps {
@@ -288,7 +290,7 @@ export function buildNseFetcher(deps: NseFetcherDeps, state: NseFieldFetcherStat
 
     // Item 43: a field only ipo-detail prints is read from it for every IPO with an ACTIVE NSE key,
     // on or off the boards; the board is never consulted for it (it carries none of these).
-    const detailOnly = NSE_DETAIL_ONLY_FIELDS.get(key);
+    const detailOnly = NSE_DETAIL_ONLY_FIELDS.get(key) ?? NSE_LISTED_DETAIL_FIELDS.get(key);
     if (detailOnly) {
       return answerFromDetail(await state.detailFor(deps, ipoId), detailOnly, tableName === 'ipos' ? camelFieldName : null, null);
     }

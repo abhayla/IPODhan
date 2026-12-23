@@ -13,12 +13,9 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { DataTable, ColumnDef, renderFunctions } from '@/components/shared/DataTable';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
-import { useAdminSession } from '@/hooks/useAdminSession';
+import { PerformanceCompanyCell } from './PerformanceCompanyCell';
 import { formatInIst } from '@/lib/utils/date-formatter';
 
 // ==================== TYPES ====================
@@ -39,58 +36,9 @@ export interface PerformanceData {
   /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
   currentPriceAsOf: string | null;
   profitLoss: number | null; // Calculated: ((currentPrice - issuePrice) / issuePrice) × 100
-}
-
-// ==================== EXPANDABLE COMPANY CELL ====================
-
-/**
- * Expandable Company Name Cell
- * Shows company name with expandable links for IPO Detail and Stock Quotes (AC#7, AC#8)
- */
-function ExpandableCompanyCell({ companyName, slug }: { companyName: string; slug: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const { isAdmin } = useAdminSession();
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center gap-1">
-      <button
-        onClick={() => setExpanded(!expanded)}
-        className="flex items-center gap-1 text-left hover:text-primary transition-colors font-medium"
-        aria-expanded={expanded}
-        aria-label={`${expanded ? 'Collapse' : 'Expand'} links for ${companyName}`}
-      >
-        {companyName}
-        {expanded ? (
-          <ChevronDown className="h-4 w-4 flex-shrink-0" />
-        ) : (
-          <ChevronRight className="h-4 w-4 flex-shrink-0" />
-        )}
-      </button>
-      <AdminRowEditLink slug={slug} isAdmin={isAdmin} className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100" />
-      </div>
-      {expanded && (
-        <div className="pl-5 space-y-1 text-sm">
-          <Link
-            href={`/ipos/${slug}`}
-            className="text-blue-600 hover:underline block"
-            aria-label={`View IPO details for ${companyName}`}
-          >
-            IPO Detail →
-          </Link>
-          <a
-            href={`https://www.nseindia.com/get-quotes/equity?symbol=${slug.toUpperCase()}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-600 hover:underline block"
-            aria-label={`View stock quotes for ${companyName} on NSE`}
-          >
-            Stock Quotes (NSE) ↗
-          </a>
-        </div>
-      )}
-    </div>
-  );
+  /** Both are needed to decide whether a quote link is safe to show. */
+  symbol: string | null;
+  listingExchanges: string[] | null;
 }
 
 // ==================== COLUMN DEFINITIONS ====================
@@ -114,7 +62,7 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
     searchable: false, // Column search NOT enabled for performance tracker
     align: 'left',
     minWidth: '200px',
-    render: (value, row) => <ExpandableCompanyCell companyName={value} slug={row.slug} />,
+    render: (value, row) => <PerformanceCompanyCell companyName={value} row={row} />,
   },
   {
     key: 'listedOn',
@@ -205,6 +153,8 @@ interface HistoricalIPOApiRow {
   currentPriceLive: number | null;
   currentPriceAsOf?: string | null;
   currentGainLive: number | null;
+  symbol?: string | null;
+  listingExchanges?: string[] | null;
 }
 
 interface HistoricalIPOApiResponse {
@@ -255,6 +205,8 @@ async function fetchSMEPerformanceData(year: string): Promise<PerformanceData[]>
         currentPrice: row.currentPriceLive,
         currentPriceAsOf: row.currentPriceAsOf ?? null,
         profitLoss: row.currentGainLive,
+        symbol: row.symbol ?? null,
+        listingExchanges: row.listingExchanges ?? null,
       };
     });
 }

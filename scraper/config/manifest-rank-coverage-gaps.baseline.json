@@ -138,8 +138,6 @@
     "ipos.company_website CHITTORGARH NO_MAPPING",
     "ipos.isin BSE NO_MAPPING",
     "ipos.lead_managers CHITTORGARH NO_MAPPING",
-    "ipos.listing_date BSE NO_MAPPING",
-    "ipos.listing_date NSE NO_MAPPING",
     "ipos.listing_exchanges NSE NO_MAPPING",
     "ipos.offering_type BSE NO_MAPPING",
     "ipos.offering_type CHITTORGARH NO_MAPPING",
