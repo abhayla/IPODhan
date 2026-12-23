@@ -179,11 +179,11 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
 
     // Step 3: which IPOs already have a record (for the created/updated split).
     const existingPerformanceRecords = await db.query.listingPerformance.findMany({
-      columns: { ipoId: true, dataSource: true, listingPrice: true, listingOpenPrice: true },
+      columns: { ipoId: true, dataSource: true, listingPrice: true, listingOpenPrice: true, listingGainPercent: true },
     });
     const existingIPOIds = new Set(existingPerformanceRecords.map((r) => r.ipoId));
     const storedByIpo = new Map(
-      existingPerformanceRecords.map((r) => [r.ipoId, { dataSource: r.dataSource ?? null, listingPrice: r.listingPrice ?? null, listingOpenPrice: r.listingOpenPrice ?? null }])
+      existingPerformanceRecords.map((r) => [r.ipoId, { dataSource: r.dataSource ?? null, listingPrice: r.listingPrice ?? null, listingOpenPrice: r.listingOpenPrice ?? null, listingGainPercent: r.listingGainPercent ?? null }])
     );
     existingRecords = existingPerformanceRecords.length;
 
@@ -326,6 +326,7 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
     const summary = await runListingDayPrices(candidates, { fetchFile: fetchDailyFile, write: listingDayWriter(redis) });
     logger.info({ ...summary }, 'Listing day prices read from the exchange daily files');
     if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Listing day price writes failed (non-fatal)');
+    if (summary.fileErrors.length > 0) logger.warn({ fileErrors: summary.fileErrors }, 'Exchange daily file reads failed (retried next cycle)');
     return summary.written.length;
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');

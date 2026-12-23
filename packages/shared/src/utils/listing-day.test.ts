@@ -32,3 +32,16 @@ describe('keepExchangeListingDay', () => {
     expect(keepExchangeListingDay(exchange, next)).toEqual(next);
   });
 });
+
+// Dove Soft: opened 110.30 before any issue price was sourced, so the gain was left blank.
+describe('keepExchangeListingDay: an issue price that arrives later', () => {
+  const noGain = { listingPrice: 110.3, listingGainPercent: null, listingOpenPrice: '110.30' };
+  it('fills the blank issue price and works the gain from the stored open', () => {
+    expect(keepExchangeListingDay(noGain, { ipoId: 'x', listingPrice: 110.3, issuePrice: 110 })).toEqual({
+      ipoId: 'x', issuePrice: 110, listingGainPercent: '0.27',
+    });
+  });
+  it('never replaces the issue price of a row that already has a gain', () => {
+    expect(keepExchangeListingDay(exchange, { ipoId: 'x', issuePrice: 185 })).toEqual({ ipoId: 'x' });
+  });
+});

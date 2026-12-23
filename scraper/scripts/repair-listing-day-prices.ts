@@ -59,7 +59,7 @@ async function main(): Promise<number> {
       if (write) await write(row, price);
       planned.push({ row, price });
       const was = row.storedListingPrice === null ? 'blank' : String(row.storedListingPrice);
-      console.log(`${row.slug} ${was} -> ${price.open} (close ${price.close}, gain ${price.gainPercent}%, ${price.exchange}${row.isin ? '' : `, ISIN ${price.isin}`})`);
+      console.log(`${row.slug} ${was} -> ${price.open} (close ${price.close}, gain ${price.gainPercent === null ? 'blank (no issue price)' : `${price.gainPercent}%`}, ${price.exchange}${row.isin ? '' : `, ISIN ${price.isin}`})`);
     },
   });
   if (redis && !cacheBlocked && planned.length > 0) await invalidateHistoryCache(redis);

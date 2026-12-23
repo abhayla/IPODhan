@@ -202,3 +202,17 @@ describe('a row whose listing price came from an exchange daily file (listing pr
     expect(plan.skipped[0].reason).toBe('kept-exchange-or-admin-price');
   });
 });
+
+describe('planListingPerformanceUpdates: issue price for an exchange-backed row with no gain', () => {
+  const stored = new Map([
+    ['ipo-1', { dataSource: 'SCRAPER', listingPrice: 110.3, listingOpenPrice: '110.30', listingGainPercent: null }],
+  ]);
+  it('passes on only the issue price the report states, keeping the open', () => {
+    const plan = planListingPerformanceUpdates([ipo()], [cgRow({ issuePrice: 110, listingClose: 104.8 })], stored);
+    expect(plan.records.map((r) => r.record)).toEqual([{ ipoId: 'ipo-1', listingPrice: 110.3, issuePrice: 110 }]);
+  });
+  it('passes on nothing when the report states no issue price (never the band cap)', () => {
+    const plan = planListingPerformanceUpdates([ipo()], [cgRow({ issuePrice: null })], stored);
+    expect(plan.records).toHaveLength(0);
+  });
+});

@@ -7,6 +7,8 @@
  * previous close of a new listing (every one of 95 BSE and 75 NSE listed rows matched by ISIN or symbol, 23 Dec 2026).
  * The second test is what stops a wrong stored listing date from publishing a later day's open.
  */
+import { listingGain } from '@ipodhan/shared/utils/listing-day';
+
 export type Exchange = 'NSE' | 'BSE';
 
 export interface DailyRow {
@@ -34,6 +36,7 @@ export interface ListingDayIpo {
   isin: string | null;
   bseScripCode: string | null;
   symbol: string | null;
+  /** Sourced or fixed price only, never the cap of a band: an IPO can be priced below its cap. */
   issuePrice: number | null;
   listingExchanges: readonly string[] | null;
   designatedExchange: string | null;
@@ -44,7 +47,9 @@ export type ListingDayNone = 'no-row' | 'not-first-day' | 'own-file-unread' | 'n
 export type ListingDayDecision =
   | {
       kind: 'price'; exchange: Exchange; url: string; isin: string;
-      open: number; high: number; low: number; close: number; gainPercent: number;
+      open: number; high: number; low: number; close: number;
+      /** Both null while no issue price is known: the gain stays blank rather than worked from a guess. */
+      issuePrice: number | null; gainPercent: number | null;
     }
   | { kind: 'none'; reason: ListingDayNone };
 
@@ -74,8 +79,9 @@ export function parseDailyFile(text: string, exchange: Exchange): DailyRow[] | n
 const upper = (v: string | null | undefined): string => (v ?? '').trim().toUpperCase();
 const paise = (v: number): number => Math.round(v * 100);
 
-function isFirstDay(row: DailyRow, issuePrice: number): boolean {
-  return row.exchange === 'BSE' ? row.prevClose === 0 : paise(row.prevClose) === paise(issuePrice);
+function isFirstDay(row: DailyRow, issuePrice: number | null): boolean {
+  if (row.exchange === 'BSE') return row.prevClose === 0;
+  return issuePrice !== null && paise(row.prevClose) === paise(issuePrice);
 }
 
 /** RHP's designated exchange, else the only listing exchange, else BSE (as `chooseRuleSet` does for a mainboard). */
@@ -94,24 +100,31 @@ function findRow(ipo: ListingDayIpo, isin: string, rows: DailyRow[]): DailyRow |
 }
 
 /** The ISIN to look for: stored, else read off the BSE scrip-code row, else off a first-day NSE symbol row. */
-function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>, issuePrice: number): string {
+function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): string {
   if (upper(ipo.isin)) return upper(ipo.isin);
   if (files.BSE.state === 'ok') {
     const byCode = findRow(ipo, '', files.BSE.rows);
     if (byCode) return byCode.isin;
   }
   if (files.NSE.state === 'ok' && upper(ipo.symbol)) {
-    const bySymbol = files.NSE.rows.filter((r) => r.date === ipo.listingDate && upper(r.symbol) === upper(ipo.symbol) && isFirstDay(r, issuePrice));
+    const bySymbol = files.NSE.rows.filter((r) => r.date === ipo.listingDate && upper(r.symbol) === upper(ipo.symbol) && isFirstDay(r, ipo.issuePrice));
     if (bySymbol.length === 1) return bySymbol[0].isin;
   }
   return '';
 }
 
+/** NSE's previous close on a first day is the issue price; BSE's previous close 0 for the same ISIN proves the day. */
+function statedIssuePrice(ipo: ListingDayIpo, isin: string, files: Record<Exchange, DailyFileRead>): number | null {
+  if (files.NSE.state !== 'ok' || files.BSE.state !== 'ok') return null;
+  const bse = findRow(ipo, isin, files.BSE.rows);
+  const nse = findRow(ipo, isin, files.NSE.rows);
+  return bse?.prevClose === 0 && nse && nse.prevClose > 0 ? nse.prevClose : null;
+}
+
 export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayDecision {
   const none = (reason: ListingDayNone): ListingDayDecision => ({ kind: 'none', reason });
-  const issue = ipo.issuePrice;
-  if (!issue || issue <= 0) return none('no-issue-price');
-  const isin = resolveIsin(ipo, files, issue);
+  const isin = resolveIsin(ipo, files);
+  const issue = statedIssuePrice(ipo, isin, files) ?? (ipo.issuePrice && ipo.issuePrice > 0 ? ipo.issuePrice : null);
   const [own, other] = exchangeOrder(ipo);
   // A failed or missing read of an exchange the IPO lists on is unknown, never "not traded there" (OD-145).
   const listsOn = (e: Exchange) => !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(e);
@@ -124,12 +137,12 @@ export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, Dai
     }
     const row = findRow(ipo, isin, file.rows);
     if (!row || !(row.open > 0) || !(row.close > 0)) continue;
-    if (!isFirstDay(row, issue)) { reason = 'not-first-day'; continue; }
-    const gainPercent = Math.round(((row.open - issue) / issue) * 10000) / 100;
-    if (gainPercent < -95 || gainPercent > 900) return none('implausible-gain');
+    if (!isFirstDay(row, issue)) { reason = exchange === 'NSE' && issue === null ? 'no-issue-price' : 'not-first-day'; continue; }
+    const gainPercent = issue === null ? null : listingGain(row.open, issue);
+    if (issue !== null && gainPercent === null) return none('implausible-gain');
     return {
       kind: 'price', exchange, url: file.url, isin: row.isin,
-      open: row.open, high: row.high, low: row.low, close: row.close, gainPercent,
+      open: row.open, high: row.high, low: row.low, close: row.close, issuePrice: issue, gainPercent,
     };
   }
   return none(reason);

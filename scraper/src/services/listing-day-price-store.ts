@@ -14,7 +14,8 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
   const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.offering_type::text AS "offeringType",
            i.listing_date::text AS "listingDate", NULLIF(i.isin, '') AS isin, NULLIF(i.bse_scrip_code, '') AS "bseScripCode",
-           NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price, i.price_range_max)::float8 AS "issuePrice",
+           NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
+             CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
            p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen"
       FROM ipos i
@@ -35,8 +36,9 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
       companyName: c.companyName,
       listingDate: c.listingDate,
       listingPrice: price.open,
-      issuePrice: c.issuePrice,
-      listingGainPercent: price.gainPercent.toFixed(2),
+      // Omitted when unknown, so a stored issue price is never blanked.
+      ...(price.issuePrice === null ? {} : { issuePrice: price.issuePrice }),
+      listingGainPercent: price.gainPercent === null ? null : price.gainPercent.toFixed(2),
       listingOpenPrice: price.open.toFixed(2),
       listingHighPrice: price.high.toFixed(2),
       listingLowPrice: price.low.toFixed(2),

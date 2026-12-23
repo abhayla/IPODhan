@@ -100,3 +100,19 @@ describe('fetchDailyFile', () => {
     expect(await fetchDailyFile('BSE', '2026-12-17', async () => { throw new Error('socket'); })).toMatchObject({ state: 'failed', reason: expect.stringContaining('socket') });
   });
 });
+
+// Dove Soft, BSE SME, listed 8 Oct 2026: band cap 111, issue price 110, opened 110.30 (BSE daily file).
+describe('issue price not yet sourced', () => {
+  const dove = { ...base, listingDate: '2026-10-08', isin: 'INE0NXJ01016', symbol: 'DSL', listingExchanges: ['BSE'] };
+  const bseOnly = (): Record<Exchange, DailyFileRead> => ({ BSE: read('BSE', '20261008'), NSE: { state: 'absent' } });
+  it('stores the open with no gain, never a gain worked from the band cap', () => {
+    expect(decideListingDay(dove, bseOnly())).toMatchObject({ kind: 'price', open: 110.3, issuePrice: null, gainPercent: null });
+  });
+  it('works the gain from the sourced issue price (111 would have read a loss)', () => {
+    expect(decideListingDay({ ...dove, issuePrice: 110 }, bseOnly())).toMatchObject({ issuePrice: 110, gainPercent: 0.27 });
+  });
+  it('takes the issue price NSE states as the previous close over a wrong stored one', () => {
+    // Fibe: BSE proves the first day (previous close 0), NSE states 179; a stored 185 is wrong.
+    expect(decideListingDay({ ...fibe, issuePrice: 185 }, files('20261217'))).toMatchObject({ issuePrice: 179, gainPercent: -2.18 });
+  });
+});
