@@ -66,4 +66,18 @@ describe('ValuationSection', () => {
       expect(screen.queryByText('Total offer shares')).not.toBeInTheDocument();
     });
   });
+
+  it('shows no peer average P/E, even when one is handed to it', () => {
+    // Sagar Defence: an average of 4 of 6 parsed peers read 156.36x; the advert prints 109.75.
+    const props = {
+      valuation: { pricingEvent: 'PRICE_BAND_AD', priceFloor: '93', priceCap: '98', ronwWeighted3y: '16.29' },
+      faceValue: 2,
+      peerAveragePe: 156.36,
+    } as unknown as Parameters<typeof ValuationSection>[0];
+    render(<ValuationSection {...props} />);
+
+    expect(screen.getByText('16.29%')).toBeInTheDocument();
+    expect(screen.queryByText('Peer average P/E')).not.toBeInTheDocument();
+    expect(screen.queryByText('156.36x')).not.toBeInTheDocument();
+  });
 });
