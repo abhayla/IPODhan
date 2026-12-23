@@ -10,6 +10,9 @@ export default defineConfig({
     setupFiles: ['./vitest.integration.setup.ts', './vitest.setup.ts'],
     include: ['tests/integration/**/*.integration.test.{ts,tsx}'],
     exclude: ['tests/unit/**', 'tests/e2e/**', 'node_modules/**', '.next/**'],
+    // Every file shares one Postgres and one Redis, and several flush Redis: run files one at a time so a
+    // gate on every PR cannot fail on which file got there first (the scraper config does the same, #252).
+    fileParallelism: false,
     testTimeout: 30000, // 30 seconds for integration tests
     hookTimeout: 30000,
     // #832: these three are REQUIRED deploy keys (scripts/assert-env-keys.sh

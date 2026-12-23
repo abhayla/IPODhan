@@ -502,11 +502,6 @@ export function ComparisonTable({
                           <TrendingUp className="h-3 w-3" />
                         )}
                       </div>
-                      {ipo.ratingRationale && (
-                        <span className="text-xs text-muted-foreground max-w-[180px] line-clamp-2">
-                          {ipo.ratingRationale}
-                        </span>
-                      )}
                     </div>
                   ) : (
                     'Not Rated'

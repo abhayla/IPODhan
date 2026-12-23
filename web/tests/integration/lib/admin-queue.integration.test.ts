@@ -73,6 +73,7 @@ describe('admin queue on ipodhan_test (OD-136 order)', () => {
     await plan(ids.up, 'ipos', 'price_range_max', 'NOT_AVAILABLE_YET', 'NOT_PUBLISHED_YET');
     await plan(ids.up, 'ipos', 'lot_size', 'CHECK_FAILED', null);
     await plan(ids.up, 'ipos', 'company_website', 'EXHAUSTED', null);
+    await plan(ids.up, 'ipos', 'bse_scrip_code', 'EXHAUSTED', null); // not on the public page: group 2
     await plan(ids.up, 'ipos', 'isin', 'SUPPLIED', null); // has a value: not in the queue
     await plan(ids.up, 'ipos', 'face_value', 'NOT_AVAILABLE_YET', null); // admin-held below: handled
     await conflict(ids.up, 'issueSize', 'CHITTORGARH', '3000000000', 'BSE', '2600624600');
@@ -108,10 +109,11 @@ describe('admin queue on ipodhan_test (OD-136 order)', () => {
       '1:cl:missing:listingDate:no reason recorded', // CLOSED lists 09-29: nearest date first
       '1:cl:conflict:registrar:the values mean th', // OD-59 ruled row: still shown, after missing
       '1:up:conflict:issueSize:disagreement',
+      '1:up:missing:companyWebsite:no reason recorded', // the public page shows the website (PR 2045)
       '1:up:missing:lotSize:no reason recorded',
       '1:up:missing:priceRangeMax:NOT_PUBLISHED_YET',
       '1:up:conflict:lotSize:a source changed i',
-      '2:up:missing:companyWebsite:no reason recorded',
+      '2:up:missing:bseScripCode:no reason recorded',
       '3:l2:0/1/0/1',
       '3:l1:0/1/0/0',
       '3:l3:0/0/1/0', // no plan rows: reached only through the field check (population c)

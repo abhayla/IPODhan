@@ -15,6 +15,9 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 
+// The score is computed by its own service (tests/unit/lib/services/ipo-current-score.test.ts).
+vi.mock('@/lib/services/ipo-current-score', () => ({ loadCurrentScores: vi.fn(async () => new Map()) }));
+
 // Mock Redis client
 const mockRedis = {
   get: vi.fn(),

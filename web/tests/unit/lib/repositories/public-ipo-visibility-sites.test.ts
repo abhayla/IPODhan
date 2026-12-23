@@ -41,7 +41,6 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/repositories/admin-queue-repository.ts': 'admin data-quality queue; hidden rows stay visible to admins',
   'web/lib/repositories/admin-queue-page-repository.ts': 'admin queue page (OD-136); hidden rows stay visible to admins',
   'packages/shared/src/services/scraper-write-block.ts': 'the hidden/lock predicate module itself (builds the filters, reads no reader rows)',
-  'web/lib/repositories/ipo-score-realtime-repository.ts': 'reads one row by id after the caller resolved a visible slug',
   'web/lib/services/ipo-scoring-realtime.ts': 'reads one row by id after the caller resolved a visible slug',
   'web/lib/services/conflict-resolution.ts': 'admin conflict tooling',
   'web/lib/services/status-updater-service.ts': 'status job (writes lifecycle status, not a reader surface)',

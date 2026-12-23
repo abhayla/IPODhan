@@ -13,7 +13,7 @@
  * that scale.
  */
 
-import type { IPOVerdict, ConfidenceLevel } from '@/lib/db/types';
+import type { ConfidenceLevel } from '@/lib/db/types';
 
 /**
  * Score range types for filtering
@@ -59,63 +59,6 @@ export function getScoreBorderClass(score: number): string {
   if (score >= 5.1) return 'border-yellow-300 dark:border-yellow-700';
   if (score >= 2.6) return 'border-orange-300 dark:border-orange-700';
   return 'border-red-300 dark:border-red-700';
-}
-
-/**
- * Verdict color scheme
- * APPLY: green, CONSIDER: yellow, SKIP: red
- */
-export function getVerdictColor(verdict: IPOVerdict): string {
-  switch (verdict) {
-    case 'APPLY':
-      return 'green';
-    case 'CONSIDER':
-      return 'yellow';
-    case 'SKIP':
-      return 'red';
-  }
-}
-
-/**
- * Get Tailwind CSS classes for verdict badge background
- */
-export function getVerdictBgClass(verdict: IPOVerdict): string {
-  switch (verdict) {
-    case 'APPLY':
-      return 'bg-green-100 dark:bg-green-900/20';
-    case 'CONSIDER':
-      return 'bg-yellow-100 dark:bg-yellow-900/20';
-    case 'SKIP':
-      return 'bg-red-100 dark:bg-red-900/20';
-  }
-}
-
-/**
- * Get Tailwind CSS classes for verdict badge text
- */
-export function getVerdictTextClass(verdict: IPOVerdict): string {
-  switch (verdict) {
-    case 'APPLY':
-      return 'text-green-700 dark:text-green-300';
-    case 'CONSIDER':
-      return 'text-yellow-700 dark:text-yellow-300';
-    case 'SKIP':
-      return 'text-red-700 dark:text-red-300';
-  }
-}
-
-/**
- * Get Tailwind CSS classes for verdict badge border
- */
-export function getVerdictBorderClass(verdict: IPOVerdict): string {
-  switch (verdict) {
-    case 'APPLY':
-      return 'border-green-300 dark:border-green-700';
-    case 'CONSIDER':
-      return 'border-yellow-300 dark:border-yellow-700';
-    case 'SKIP':
-      return 'border-red-300 dark:border-red-700';
-  }
 }
 
 /**
@@ -197,14 +140,4 @@ export function formatComponentScore(score: number): string {
  */
 export function getScorePercentage(score: number, maxScore: number = 100): number {
   return Math.round((score / maxScore) * 100);
-}
-
-/**
- * Get score performance category (0-10 scale — see file header)
- */
-export function getScoreCategory(score: number): string {
-  if (score <= 2.5) return 'Poor';
-  if (score <= 5) return 'Below Average';
-  if (score <= 7.5) return 'Good';
-  return 'Excellent';
 }

@@ -7,7 +7,7 @@
  * - Subscription demand scoring (overall, QIB)
  * - Market performance evaluation (listing gains only; no GMP since OD-172)
  * - Company fundamentals (issue size, age)
- * - Score aggregation and rating assignment
+ * - Score aggregation
  * - Confidence calculation based on data completeness
  *
  * @module tests/unit/ipo-scoring-realtime
@@ -453,7 +453,7 @@ describe('IPOScoringService', () => {
       const testService = new IPOScoringService(mockDb as any);
 
       // Mock fetchIPOData to return exceptional data
-      testService['fetchIPOData'] = vi.fn().mockResolvedValue({
+      testService['fetchBundles'] = vi.fn(async () => new Map([['test-ipo-id', {
         ipo: mockIPOData,
         financial: mockFinancialData,
         enhancedFinancial: {
@@ -469,12 +469,11 @@ describe('IPOScoringService', () => {
           ...mockListingPerformance,
           listingGainPercent: 55, // 55% listing gain
         },
-      });
+      } as never]]));
 
       const score = await testService.calculateScore('test-ipo-id');
 
       expect(score.total).toBeGreaterThanOrEqual(8.5); // Should be near exceptional
-      expect(score.rating).toContain('Exceptional');
       expect(score.confidence).toBeGreaterThan(90);
     });
 
@@ -490,7 +489,7 @@ describe('IPOScoringService', () => {
       const testService = new IPOScoringService(mockDb as any);
 
       // Mock fetchIPOData to return poor data
-      testService['fetchIPOData'] = vi.fn().mockResolvedValue({
+      testService['fetchBundles'] = vi.fn(async () => new Map([['test-ipo-id', {
         ipo: mockIPOData,
         financial: {
           ...mockFinancialData,
@@ -512,13 +511,12 @@ describe('IPOScoringService', () => {
           ...mockListingPerformance,
           listingGainPercent: -10, // Negative listing
         },
-      });
+      } as never]]));
 
       const score = await testService.calculateScore('test-ipo-id');
 
       // Score should be low but may not be under 3.0 due to fundamentals component
       expect(score.total).toBeLessThan(5.0);
-      expect(score.rating).toMatch(/Poor|Below Average|Average/);
     });
   });
 
@@ -549,29 +547,6 @@ describe('IPOScoringService', () => {
       const confidence = service['calculateConfidence'](data);
 
       expect(confidence).toBeLessThan(20);
-    });
-  });
-
-  describe('Rating Labels', () => {
-    it('should assign correct rating labels', () => {
-      expect(service['getRatingLabel'](9.5)).toBe('Exceptional (Invest)');
-      expect(service['getRatingLabel'](8.0)).toBe('Strong (Consider)');
-      expect(service['getRatingLabel'](6.5)).toBe('Good (Moderate)');
-      expect(service['getRatingLabel'](5.0)).toBe('Average (Neutral)');
-      expect(service['getRatingLabel'](3.5)).toBe('Below Average (Caution)');
-      expect(service['getRatingLabel'](2.0)).toBe('Poor (Avoid)');
-    });
-  });
-
-  describe('Score Interpretation', () => {
-    it('should provide appropriate interpretation for each rating level', () => {
-      const exceptional = service.getScoreInterpretation(9.5);
-      expect(exceptional).toContain('Exceptional');
-      expect(exceptional).toContain('Highly recommended');
-
-      const poor = service.getScoreInterpretation(2.0);
-      expect(poor).toContain('Poor');
-      expect(poor).toContain('Not recommended');
     });
   });
 });
