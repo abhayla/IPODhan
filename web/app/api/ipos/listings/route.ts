@@ -22,7 +22,8 @@ import { eq, and, gte, lte, desc, asc, sql, inArray, notInArray } from 'drizzle-
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
-import { servedGainSql } from '@/lib/repositories/served-gain-sql';
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { servedGainSql, servedListingGainSql } from '@/lib/repositories/served-gain-sql';
 import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
 // Validation schemas
@@ -132,7 +133,7 @@ export async function GET(request: NextRequest) {
         orderByClause = sortOrder(ipos.listingDate);
         break;
       case 'listingDayGain':
-        orderByClause = sortOrder(listingPerformance.listingGainPercent);
+        orderByClause = sql`${servedListingGainSql()} ${sql.raw(validatedParams.sortOrder === 'asc' ? 'ASC' : 'DESC')} NULLS LAST`;
         break;
       case 'currentGain':
         // The gain a reader sees is the stored gain only while a fresh quote is served; sort on
@@ -187,6 +188,8 @@ export async function GET(request: NextRequest) {
 
         // Listing performance fields
         listingPrice: listingPerformance.listingPrice,
+        listingOpenPrice: listingPerformance.listingOpenPrice,
+        listingClosePrice: listingPerformance.listingClosePrice,
         listingGainPercent: listingPerformance.listingGainPercent,
         currentPrice: listingPerformance.currentPrice,
         currentPriceBSE: listingPerformance.currentPriceBse,
@@ -241,7 +244,7 @@ export async function GET(request: NextRequest) {
       const naIpos = new Set(notApplicableColumns(raw, 'ipos'));
       const naListing = new Set(notApplicableColumns(raw, 'listing_performance'));
       const ipo = {
-        ...raw,
+        ...servedListingDay(raw),
         openDate: naIpos.has('openDate') ? null : raw.openDate,
         closeDate: naIpos.has('closeDate') ? null : raw.closeDate,
         listingDate: naIpos.has('listingDate') ? null : raw.listingDate,
@@ -249,7 +252,7 @@ export async function GET(request: NextRequest) {
         issueSize: naIpos.has('issueSize') ? null : raw.issueSize,
         lotSize: naIpos.has('lotSize') ? null : raw.lotSize,
         allotmentDate: naIpos.has('allotmentDate') ? null : raw.allotmentDate,
-        listingPrice: naListing.has('listingPrice') ? null : raw.listingPrice,
+        listingPrice: naListing.has('listingPrice') ? null : servedListingDay(raw).listingPrice,
         currentPriceBSE: naListing.has('currentPriceBse') ? null : raw.currentPriceBSE,
         currentPriceNSE: naListing.has('currentPriceNse') ? null : raw.currentPriceNSE,
       };
@@ -286,7 +289,9 @@ export async function GET(request: NextRequest) {
         subscriptionRetail: subscription?.retailSubscription ? Number(subscription.retailSubscription) : null,
 
         // Listing performance
-        listingDayClosePrice: ipo.listingPrice || null,
+        // Listing price = the opening price on listing day; the close is shown beside it.
+        listingPrice: ipo.listingPrice ? Number(ipo.listingPrice) : null,
+        listingDayClosePrice: ipo.listingClosePrice ? Number(ipo.listingClosePrice) : null,
         listingDayGainPercent: ipo.listingGainPercent ? Number(ipo.listingGainPercent) : null,
         // OD-246: a quote is served only with a fresh exchange as-of, which is served with it.
         currentPriceBSE: quotes.priceBse,
@@ -295,17 +300,14 @@ export async function GET(request: NextRequest) {
         currentPriceBSEAsOf: quotes.priceBseAsOf,
         currentPriceNSEAsOf: quotes.priceNseAsOf,
         currentGainPercent: quotes.gainPercent,
-        // Calculate market cap estimate: issueSize * (currentPrice / issuePrice)
-        marketCap: ipo.issueSize && ipo.issuePrice && (quotes.priceBse ?? quotes.priceNse)
-          ? Number(ipo.issueSize) * ((quotes.priceBse ?? quotes.priceNse)! / Number(ipo.issuePrice))
-          : null,
+        // Blank until market cap is computed from shares after issue: issue size x price is not market cap.
+        marketCap: null,
       };
     });
 
     // Calculate stats
-    const avgListingGain = data.length > 0
-      ? data.reduce((sum, ipo) => sum + (ipo.listingDayGainPercent || 0), 0) / data.length
-      : null;
+    const gains = data.flatMap((ipo) => (ipo.listingDayGainPercent === null ? [] : [ipo.listingDayGainPercent]));
+    const avgListingGain = gains.length > 0 ? gains.reduce((sum, g) => sum + g, 0) / gains.length : null;
 
     const totalGainers = data.filter((ipo) => (ipo.listingDayGainPercent || 0) > 0).length;
     const totalLosers = data.filter((ipo) => (ipo.listingDayGainPercent || 0) < 0).length;

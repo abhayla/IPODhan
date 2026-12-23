@@ -60,6 +60,9 @@ export interface ListingPerformancePlan {
 export interface StoredListingPrice {
   dataSource: string | null;
   listingPrice: number | string | null;
+  /** Set only from an exchange daily file (or an admin): the listing price is then the opening price. */
+  listingOpenPrice?: number | string | null;
+  listingGainPercent?: number | string | null;
 }
 
 /**
@@ -68,6 +71,7 @@ export interface StoredListingPrice {
  */
 export function holdsExchangeOrAdminListingPrice(row: StoredListingPrice | undefined): boolean {
   if (!row) return false;
+  if (Number(row.listingOpenPrice) > 0) return true;
   if (row.dataSource !== 'NSE_PAST_API' && row.dataSource !== 'MANUAL') return false;
   return Number(row.listingPrice) > 0;
 }
@@ -127,7 +131,10 @@ export function planListingPerformanceUpdates(
     }
     // Owner rule 2026-12-13: a website may fill a blank and correct its own figure, never
     // replace one that came from an exchange or an admin.
-    if (holdsExchangeOrAdminListingPrice(stored.get(ipo.id))) {
+    const held = stored.get(ipo.id);
+    // An exchange open with no gain yet still waits for its issue price; the report may state it.
+    const awaitsIssuePrice = Number(held?.listingOpenPrice) > 0 && held?.listingGainPercent === null && held.dataSource !== 'MANUAL';
+    if (holdsExchangeOrAdminListingPrice(held) && !awaitsIssuePrice) {
       skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'kept-exchange-or-admin-price' });
       continue;
     }
@@ -151,6 +158,17 @@ export function planListingPerformanceUpdates(
     if (!match) {
       const reason: SkipReason = dateMismatch ? 'listing-date-mismatch' : 'no-listing-source-match';
       skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason });
+      continue;
+    }
+
+    if (awaitsIssuePrice) {
+      // Only the issue price the report itself states, never the band cap; the repository works the gain.
+      if (match.row.issuePrice && match.row.issuePrice > 0) {
+        const record = { ipoId: ipo.id, listingPrice: Number(held!.listingOpenPrice), issuePrice: match.row.issuePrice };
+        records.push({ ipo, matchMethod: match.method, record });
+      } else {
+        skipped.push({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'kept-exchange-or-admin-price' });
+      }
       continue;
     }
 

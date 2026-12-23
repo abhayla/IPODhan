@@ -33,6 +33,7 @@ import json
 import os
 import re
 import sys
+import time
 
 # Round 4: import (and thereby pin BLAS/OMP thread env vars) BEFORE pdfplumber
 # and, later at runtime, before the OCR route's lazy numpy/cv2 imports inside
@@ -50,6 +51,10 @@ import pdfplumber  # noqa: E402
 # (anchor-investors-scraper.ts), so the lock wait must leave enough of that
 # budget for the actual page-text extraction that follows.
 DEFAULT_ANCHOR_LOCK_WAIT_S = 20
+# The ruled-table fallback gives up this long after extraction starts, inside
+# the node caller's 120 s sidecar timeout.
+GRID_DEADLINE_S = 95
+NAME_MAX_EDGE_PX = 6000
 
 
 def _anchor_lock_wait_s():
@@ -1313,6 +1318,7 @@ class PasswordProtectedError(Exception):
 
 
 def extract(path, ocr=True):
+    started = time.monotonic()
     pages_words = []
     try:
         pdf_ctx = pdfplumber.open(path)
@@ -1388,10 +1394,43 @@ def extract(path, ocr=True):
                     if not rebuilt_rows_missing_a_share_cell(retried):
                         pages[idx] = retried
 
-    return [
+    texts = [
         render_rows(rows) if rows else (ocr_plain_text.get(i) or (_plain(w) if w else ""))
         for i, (rows, w) in enumerate(zip(pages, pages_words))
     ]
+    scanned_only = scanned and not any(pages_words)
+    if ocr and scanned_only and not has_readable_row(texts):
+        texts = add_ruled_table_rows(path, texts, started + GRID_DEADLINE_S)
+    return texts
+
+
+def has_readable_row(texts):
+    """Does any rendered row carry a percentage? The parser reads no row without one."""
+    return any(line.startswith("# ") and "%" in line
+               for text in texts for line in text.split(NL))
+
+
+def add_ruled_table_rows(path, texts, deadline):
+    """Append rows rebuilt from each page's ruled cells (`anchor_grid`)."""
+    import ocr_pages
+    import anchor_grid
+
+    if not ocr_pages.backend_available():
+        return texts
+    engine = ocr_pages._rapidocr_engine()
+    rebuilt = list(texts)
+    for idx in range(len(texts)):
+        for _i, image, scale in ocr_pages.render_pages_scaled(path, [idx], OCR_DPI):
+            for _j, sharp, sharp_scale in ocr_pages.render_pages_scaled(
+                    path, [idx], anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX):
+                rows = anchor_grid.page_lines(image, sharp, scale, sharp_scale, engine,
+                                              repair_numeric_cell, deadline)
+                if rows is None:
+                    return texts
+                if rows:
+                    prose = [ln for ln in texts[idx].split(NL) if not ln.startswith("# ")]
+                    rebuilt[idx] = NL.join(prose + rows)
+    return rebuilt
 
 
 def main():

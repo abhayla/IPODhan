@@ -110,6 +110,9 @@ jobs:
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs
+
+      - name: Listing price is the opening price (substance check)
+        run: node --test scripts/tests/substance-listing-price.test.mjs
       - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
         # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
         run: node --test scripts/tests/readings-gmp-guard.test.mjs
