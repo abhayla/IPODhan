@@ -68,7 +68,10 @@ WEBSITE = re.compile(r"\b((?:https?://)?(?:www\.)[a-z0-9\-]+(?:\.[a-z0-9\-]+)+(?
 PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*No\.?)?|Mobile\s*No\.?|Phone)\s*[:.]?\s*([+0-9][0-9 ()+\-–/]{7,30}\d)", re.I)
 
 BRLM_HEADING = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+)?LEAD\s+MANAGERS?\b(?!.*REGISTRAR)", re.I)
-BRLM_COVER_HEADING = re.compile(r"^\s*BOOK\s+RUNNING\s+LEAD\s+MANAGERS?\b", re.I)
+# A heading, not a sentence that happens to start with the same words: Oswal Cables DRHP p.1 begins a line
+# "Book Running Lead Manager, in accordance with ...", which hid the real table on p.2.
+BRLM_COVER_HEADING = re.compile(r"^\s*(?i:BOOK\s+RUNNING\s+LEAD\s+MANAGERS?)\b"
+                                r"(?![,;.]|\s+(?!to\s+the\s+(?i:offer|issue)\s*(?:$|(?i:registrar)))[a-z])")
 REGISTRAR_COVER_HEADING = re.compile(r"^\s*(?:REGISTRAR\s+TO\s+THE\s+(?:OFFER|ISSUE)\b|Name\s+of\s+(?:the\s+)?Registrar\b)", re.I)
 COVER_SECTION_END = re.compile(r"^\s*(?:BID\s*/\s*(?:OFFER|ISSUE)|ANCHOR|ISSUE\s+PROGRAMME|OFFER\s+PROGRAMME|BID/\s*OFFER)", re.I)
 TWO_COLUMN_HEADING = re.compile(r"LEAD\s+MANAGER.*REGISTRAR", re.I)
@@ -97,6 +100,12 @@ DEF_ROW_END = re.compile(r"(?i:" + _SUFFIX_WORD + r")" + _MARK + r"*\)?\s*\.(?=\
 DEF_ROW_END_AT_EOT = re.compile(r"(?i:" + _SUFFIX_WORD + r")\.?" + _MARK + r"*\)?\s*$")
 DEF_TAIL_OK = re.compile(r"^[\s*#$†‡.,;)]*$")
 DEF_TERM_TAIL = re.compile(r"^\s*(?:or\s+)?[“\"][^”\"]{1,40}[”\"]\s*")
+# A banker description that closes the row ("..., SEBI registered Category-I Merchant Banker.", Shriram Food
+# DRHP p.10) is not part of the list. Never across a firm suffix, so a second name is never cut with it.
+DEF_BANKER_NOTE = re.compile(r",\s*(?:an?\s+)?SEBI[\s-]+registered\s+(?:(?!Limited|Ltd|LLP|Merchant\s+Banker|\band\b|&)[^.])*?Merchant\s+Bankers?(?=\s*\.)", re.I)
+# A "name" holding these is row prose ("SEBI registered merchant banker and Beta ..."). "Merchant Banker" alone
+# is not enough: a firm's name can carry it.
+DEF_NAME_HAS_PROSE = re.compile(r"\bSEBI\b|\bMerchant\s+Bankers?\s*(?:,|&|and\b)", re.I)
 
 BARE_SUFFIX_LINE = re.compile(r"^\s*(?:Private\s+)?Limited\s+(?:Tel|E-?mail|Website|Contact)", re.I)
 GENERIC_ONLY_NAME = re.compile(
@@ -331,6 +340,7 @@ def _definition_rows(page_texts):
             blob = DEF_TERM_TAIL.sub("", blob)
             blob = re.sub(r"\s+", " ", blob)
             blob = re.sub(r"\((?:formerly|earlier)[^)]*\)", " ", blob, flags=re.I)
+            blob = DEF_BANKER_NOTE.sub("", blob)
             # the row ends at its sentence: a firm suffix in any case and style, then a full stop
             # (or the end of the row's text, when a footnote line or the next row closed it)
             end = DEF_ROW_END.search(blob)
@@ -352,6 +362,8 @@ def _definition_rows(page_texts):
                 if not ended:
                     out["brlm_fail"] = ("lead_managers_row_overrun", idx)
                 elif not DEF_TAIL_OK.match(listed[found[-1].end():]):
+                    out["brlm_fail"] = ("lead_managers_row_unparsed_tail", idx)
+                elif any(DEF_NAME_HAS_PROSE.search(n) for n in names):
                     out["brlm_fail"] = ("lead_managers_row_unparsed_tail", idx)
                 elif len({_canon_firm(n) for n in names}) != len(names):
                     out["brlm_fail"] = ("lead_managers_duplicate_in_row", idx)
