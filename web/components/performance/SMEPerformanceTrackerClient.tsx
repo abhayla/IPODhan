@@ -29,9 +29,11 @@ export interface PerformanceData {
   companyName: string;
   slug: string;
   listedOn: string | null;
-  issuePrice: number;
-  listingDayClose: number;
-  listingDayGain: number; // Calculated: ((listingDayClose - issuePrice) / issuePrice) × 100
+  issuePrice: number | null;
+  /** The opening price on listing day: the figure the gain is measured from. */
+  listingPrice: number | null;
+  listingDayClose: number | null;
+  listingDayGain: number; // Calculated: ((listingPrice - issuePrice) / issuePrice) × 100
   currentPrice: number | null;
   /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
   currentPriceAsOf: string | null;
@@ -44,15 +46,16 @@ export interface PerformanceData {
 // ==================== COLUMN DEFINITIONS ====================
 
 /**
- * Define 7 columns for Performance Tracker (AC#2)
+ * Define 8 columns for Performance Tracker (AC#2)
  * Columns:
  * 1. Company Name (with expandable IPO Detail and Stock Quotes links)
  * 2. Listed On (date format)
  * 3. Issue Price (₹) - right-aligned
- * 4. Listing Day Close (₹) - right-aligned
+ * 4. Listing Price (₹, the opening price the gain is measured from)
  * 5. Listing Day Gain (%) - right-aligned, color-coded
- * 6. Current Price (₹) - right-aligned
- * 7. Profit/Loss (%) - right-aligned, color-coded
+ * 6. Listing Day Close (₹) - right-aligned
+ * 7. Current Price (₹) - right-aligned
+ * 8. Profit/Loss (%) - right-aligned, color-coded
  */
 const performanceColumns: ColumnDef<PerformanceData>[] = [
   {
@@ -85,8 +88,8 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
     },
   },
   {
-    key: 'listingDayClose',
-    header: 'Listing Day Close',
+    key: 'listingPrice',
+    header: 'Listing Price',
     sortable: true,
     searchable: false,
     align: 'right',
@@ -103,6 +106,18 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
     searchable: false,
     align: 'right',
     render: (value) => renderFunctions.percentWithColor(value), // AC#6, AC#17: color coding and 2 decimal precision
+  },
+  {
+    key: 'listingDayClose',
+    header: 'Listing Day Close',
+    sortable: true,
+    searchable: false,
+    align: 'right',
+    render: (value) => {
+      // AC#18: Rupee symbol (₹) displayed correctly
+      if (value === null || value === undefined) return '-';
+      return `₹${value.toFixed(2)}`;
+    },
   },
   {
     key: 'currentPrice',
@@ -148,6 +163,7 @@ interface HistoricalIPOApiRow {
   segment: 'MAINBOARD' | 'SME' | null;
   listingDate: string | null;
   issuePrice: string | number | null;
+  listingPrice: string | number | null;
   listingClose: string | number | null;
   listingGainPercent: number | null;
   currentPriceLive: number | null;
@@ -192,14 +208,15 @@ async function fetchSMEPerformanceData(year: string): Promise<PerformanceData[]>
     // listingGainPercent means "no performance data yet" — exclude it.
     .filter((row) => row.segment === 'SME' && row.listingGainPercent !== null)
     .map((row) => {
-      const issuePrice = toNumber(row.issuePrice) ?? 0;
-      const listingDayClose = toNumber(row.listingClose) ?? 0;
+      const issuePrice = toNumber(row.issuePrice);
+      const listingDayClose = toNumber(row.listingClose);
       return {
         id: row.id,
         companyName: row.companyName,
         slug: row.slug,
         listedOn: row.listingDate,
         issuePrice,
+        listingPrice: toNumber(row.listingPrice),
         listingDayClose,
         listingDayGain: row.listingGainPercent as number,
         currentPrice: row.currentPriceLive,

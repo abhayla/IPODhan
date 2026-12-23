@@ -77,6 +77,19 @@ describe('getMainboardPerformanceData', () => {
     });
   });
 
+  it('serves an unknown issue price or day close as blank, never as 0', async () => {
+    mockFindHistorical.mockResolvedValue({
+      data: [{ id: 'adm-1', companyName: 'Admin Priced Ltd', slug: 'admin-priced-ltd', segment: 'MAINBOARD', listingDate: '2026-12-17',
+        issuePrice: null, listingPrice: 198, listingClose: null, listingGainPercent: 10.61 }],
+      meta: { page: 1, limit: 100, total: 1, hasNext: false },
+    });
+    mockFindByIPOIds.mockResolvedValue([]);
+
+    const result = await getMainboardPerformanceData('2026');
+
+    expect(result?.[0]).toMatchObject({ listingPrice: 198, issuePrice: null, listingDayClose: null });
+  });
+
   it('F4: returns undefined (never throws, never a false-empty []) when the repository errors', async () => {
     // T-302C checker F4: `[]` must mean "genuinely zero rows". Returning `[]`
     // on error made the client treat a transient DB/Redis failure as

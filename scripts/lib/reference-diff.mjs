@@ -141,6 +141,48 @@ export function matchSiteRow(ref, index) {
   return null;
 }
 
+const PAGE_MATCH_MAX_DAYS = 180;
+const compact = (s) => String(s ?? '').replace(/[^a-z0-9]+/g, '');
+const nameKeys = (name) => compact(nameKey(name ?? ''));
+const slugCore = (slug) => compact(String(slug ?? '').toLowerCase().replace(/-(ipo|ltd|limited)$/g, ''));
+const dayGap = (a, b) => (a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS : null);
+
+export const referencePageUrl = (ref) => (ref.refSlug && ref.refId ? `https://www.chittorgarh.com/ipo/${ref.refSlug}/${ref.refId}/` : null);
+
+/**
+ * The public API does not publish the page link a row was built from (PR 2067), so each site row's page is taken from
+ * the reference row of the same issue. Matched by name or slug with the spaces removed ("Eco Fuel" / "Ecofuel"), or by
+ * ISIN and open date. Every site row is matched on its own, so two rows of one issue get the same page and are reported.
+ */
+export function attachReferencePages(siteRows, refs) {
+  const byKey = new Map();
+  const byIsin = new Map();
+  const put = (map, key, ref) => { if (key) map.set(key, [...(map.get(key) ?? []), ref]); };
+  for (const ref of refs) {
+    if (!referencePageUrl(ref)) continue;
+    for (const key of new Set([nameKeys(ref.name), nameKeys(ref.compareName), slugCore(ref.refSlug)])) put(byKey, key, ref);
+    put(byIsin, ref.isin, ref);
+  }
+  return siteRows.map((row) => {
+    if (row.verifierUrl) return row;
+    const open = isoDate(row.openDate);
+    const named = [...(byKey.get(nameKeys(row.companyName)) ?? []), ...(byKey.get(slugCore(row.slug)) ?? [])]
+      .filter((ref) => (dayGap(ref.openDate, open) ?? 0) <= PAGE_MATCH_MAX_DAYS);
+    const sameIsin = (byIsin.get(normalizeIsin(row.isin)) ?? []).filter((ref) => (dayGap(ref.openDate, open) ?? Infinity) <= 1);
+    const candidates = named.length > 0 ? named : sameIsin;
+    const best = candidates.sort((a, b) => (dayGap(a.openDate, open) ?? 0) - (dayGap(b.openDate, open) ?? 0))[0];
+    return best ? { ...row, verifierUrl: referencePageUrl(best) } : row;
+  });
+}
+
+const KPI_JUDGED_FLOOR = 0.8;
+
+/** A KPI check that judged almost nothing proves nothing: it must fail, not pass silently. */
+export function kpiCoverageShortfall({ total, judged }) {
+  if (total === 0 || judged >= total * KPI_JUDGED_FLOOR) return null;
+  return `KPI check judged ${judged} of ${total} CLOSED/LISTED pages, under ${KPI_JUDGED_FLOOR * 100}%`;
+}
+
 function verdict(refValue, siteValue, same) {
   if (refValue === null || refValue === undefined) return 'blank_on_reference';
   if (siteValue === null || siteValue === undefined) return 'blank_on_site';

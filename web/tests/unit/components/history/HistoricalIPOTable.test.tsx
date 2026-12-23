@@ -42,7 +42,8 @@ const mockIPOs: HistoricalIPO[] = [
     listingDate: '2024-01-15',
     listingOpen: 120,
     listingHigh: 130,
-    listingClose: 125,
+    listingPrice: 125,
+    listingClose: 140,
     listingGainPercent: 25.0,
     subscriptionOverall: 15.5,
     year: 2024,
@@ -79,7 +80,8 @@ const mockIPOs: HistoricalIPO[] = [
     listingDate: '2024-02-10',
     listingOpen: 190,
     listingHigh: 195,
-    listingClose: 185,
+    listingPrice: 185,
+    listingClose: 190,
     listingGainPercent: -7.5,
     subscriptionOverall: 8.2,
     year: 2024,
@@ -150,7 +152,9 @@ describe('HistoricalIPOTable', () => {
     renderWithProvider(<HistoricalIPOTable ipos={mockIPOs} />);
 
     expect(screen.getByText(/₹100/)).toBeDefined();
+    // The column is the listing price (the open the gain is measured from), never the day's close.
     expect(screen.getByText(/₹125/)).toBeDefined();
+    expect(screen.queryByText(/₹140/)).toBeNull();
   });
 
   it('formats subscription values correctly', () => {

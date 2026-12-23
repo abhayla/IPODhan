@@ -33,7 +33,9 @@ const formatCurrency = (amount: number) => {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
+    // Paise are part of a listing price: ₹175.10 is never shown as ₹175.
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
 };
 
@@ -197,7 +199,7 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
                 {ipo.issuePrice !== null && ipo.issuePrice !== undefined ? formatCurrency(ipo.issuePrice) : '—'}
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {ipo.listingClose !== null && ipo.listingClose !== undefined ? formatCurrency(ipo.listingClose) : '—'}
+                {ipo.listingPrice !== null && ipo.listingPrice !== undefined ? formatCurrency(ipo.listingPrice) : '—'}
               </TableCell>
               {hasCurrent && (
                 <>

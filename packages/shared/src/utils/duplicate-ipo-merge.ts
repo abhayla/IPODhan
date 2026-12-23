@@ -10,6 +10,7 @@
  */
 
 import { foldCompanyIdentity, OPEN_DATE_TOLERANCE_DAYS, isoDay, daysBetween } from './company-identity-fold';
+import { resolveRegistrarId, type RegistrarLookupRow } from './registrar-matcher';
 
 export { OPEN_DATE_TOLERANCE_DAYS };
 
@@ -268,6 +269,37 @@ export function planCarryFields(
 }
 
 /**
+ * `registrar` and `registrar_id` are one fact (the page prints the name and links the firm), so a merge never takes
+ * them from two places. A carried name brings the firm it resolves to, or no link; a link is carried on its own only
+ * where the survivor's name resolves to that firm, or the survivor names none.
+ */
+export function pairRegistrarCarry(
+  patch: CarryFieldPatch[],
+  keep: { registrar?: unknown; registrarId?: unknown },
+  registrars: RegistrarLookupRow[],
+  droppedId: string
+): CarryFieldPatch[] {
+  const name = patch.find((p) => p.column === 'registrar');
+  if (!name) {
+    const kept = typeof keep.registrar === 'string' ? keep.registrar.trim() : '';
+    return patch.filter((p) => p.column !== 'registrar_id' || !kept || resolveRegistrarId(kept, registrars) === p.value);
+  }
+  const rest = patch.filter((p) => p.column !== 'registrar_id');
+  const stored = (keep.registrarId ?? null) as string | null;
+  const linked = resolveRegistrarId(String(name.value), registrars);
+  if (linked === stored) return rest;
+  rest.push({
+    column: 'registrar_id',
+    value: linked,
+    source: name.source,
+    confidence: name.confidence,
+    note: `follows the registrar name carried from the merged duplicate row ${droppedId}`,
+    ...(stored === null ? {} : { mode: linked === null ? ('blank' as const) : ('override' as const) }),
+  });
+  return rest;
+}
+
+/**
  * MAJOR-2 (PR #433 review): the predecessor script
  * (`git show 9709f987:scripts/merge-duplicate-ipo.mjs`, lines ~319 onward)
  * re-queried after commit — dropped row gone, survivor carries the patched
@@ -377,8 +409,9 @@ export function verifyMergeReadback(input: MergeReadbackInput): MergeReadbackChe
     // committed (2026-09-16 staging dedupe: gulflloyds, hrhygieneproducts). Read by the column
     // name exactly as `p.column` names it — that is what the row actually has.
     const actual = input.survivor ? input.survivor[p.column] : undefined;
-    const pass =
-      input.survivor != null && actual !== null && actual !== undefined && valuesAgreeByMeaning(actual, p.value);
+    // a 'blank' entry wants the column empty; every other one wants the carried value there
+    const empty = actual === null || actual === undefined;
+    const pass = input.survivor != null && (p.mode === 'blank' ? empty : !empty && valuesAgreeByMeaning(actual, p.value));
     checks.push({
       name: `carried field ${p.column}`,
       pass,

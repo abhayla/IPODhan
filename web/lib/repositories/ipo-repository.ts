@@ -458,7 +458,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .where(eq(subscriptions.ipoId, ipo.id))
               // #358: timestamp ties (bulk-scraped rows at the same instant)
               // reshuffled which 10 rows this "latest" limit returned; id breaks ties.
-              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id))
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id))
               .limit(10),
             this.db
               .select()
@@ -1167,6 +1167,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const results = await this.db
             .select({
               ipo: PUBLIC_IPO_COLUMNS,
+              // The listing price (the open) the gain is measured from.
+              listingPrice: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingPrice} END)`,
               // The day's close (shown as such), only from a row an exchange file backs.
               listingClose: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingClosePrice} END)`,
               issuePrice: listingPerformance.issuePrice,
@@ -1191,6 +1193,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
             return {
               ...row.ipo,
+              listingPrice: row.listingPrice === null ? null : Number(row.listingPrice),
               listingClose: row.listingClose === null ? null : Number(row.listingClose),
               issuePrice: row.issuePrice,
               listingGainPercent: row.listingGainPercent
@@ -1994,7 +1997,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .where(inArray(subscriptions.ipoId, ipoIds))
               // #358: the map below keeps the first row per ipoId ("latest wins");
               // timestamp ties reshuffled which row was "first" between requests.
-              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id));
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id));
           }
 
           // Create maps for quick lookup

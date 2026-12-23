@@ -262,4 +262,25 @@ describe('SMEPerformanceTrackerClient', () => {
     expect(source).not.toMatch(/mockData/i);
     expect(source).not.toMatch(/demonstration data/i);
   });
+
+  it('shows the listing price the gain is measured from, with the day close as its own column', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        data: [{ id: 'lp-1', companyName: 'Open And Close Ltd', slug: 'open-and-close-ltd', segment: 'SME', listingDate: '2026-12-17',
+          issuePrice: '179.00', listingPrice: 175.1, listingClose: 193.5, listingGainPercent: -2.18, currentPriceLive: null, currentGainLive: null }],
+      }),
+    });
+
+    render(<SMEPerformanceTrackerClient initialYear="2026" />);
+
+    await waitFor(() => expect(screen.getByText('Open And Close Ltd')).toBeInTheDocument());
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
+    const at = (label: string) => headers.findIndex((h) => h.includes(label));
+    expect(at('Listing Price')).toBeGreaterThan(-1);
+    expect(at('Listing Day Gain')).toBe(at('Listing Price') + 1);
+    expect(at('Listing Day Close')).toBeGreaterThan(at('Listing Day Gain'));
+    expect(screen.getByText('₹175.10')).toBeInTheDocument();
+    expect(screen.getByText('₹193.50')).toBeInTheDocument();
+  }, 15000);
 });

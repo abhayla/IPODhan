@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -99,7 +99,7 @@ async function fetchHistoryList(base, now) {
 
 // OD-240: returns { page } (null when the page prints no KPI table) or { error } when it could not be read at all.
 async function readKpiPage(url) {
-  if (!/^https:\/\/www\.chittorgarh\.com\//.test(url)) return { error: 'verifierUrl is not a chittorgarh.com page' };
+  if (!/^https:\/\/www\.chittorgarh\.com\//.test(url)) return { error: 'page link is not a chittorgarh.com page' };
   try {
     const res = await fetch(url, { headers: { 'User-Agent': REF_HEADERS['User-Agent'] }, signal: AbortSignal.timeout(30000) });
     if (!res.ok) return { error: `HTTP ${res.status}` };
@@ -133,7 +133,7 @@ async function main() {
   const refs = parsedRefs.filter((r) => r.openDate);
   console.log(`Announced with no open date yet (${undated.length}, not expected on site): ${undated.map((r) => r.name).join('; ') || 'none'}`);
 
-  const siteRows = await fetchSiteList(base);
+  const siteRows = attachReferencePages(await fetchSiteList(base), parsedRefs);
   const index = indexSiteRows(siteRows);
   const invariants = siteInvariants(siteRows);
   // B22: report 82 carries no listing price, so a missing one is a site-side invariant by slug (A38: 98 blank for weeks).
@@ -169,7 +169,7 @@ async function main() {
       addressReads.push({ slug: site.slug, status: site.status, companyAddress: body.ipoDetails?.companyAddress ?? null, companyPincode: body.ipoDetails?.companyPincode ?? null });
       if (site.status === 'CLOSED' || site.status === 'LISTED') {
         // OD-240: the stored KPI against the Chittorgarh page of the same IPO (a failed page read is not judged, never a pass).
-        const pageUrl = body.ipo?.verifierUrl;
+        const pageUrl = site.verifierUrl;
         const read = pageUrl ? await readKpiPage(pageUrl) : { page: null };
         if (pageUrl) await sleep(350);
         if (read.error) kpiUnread.push({ check: 'kpi_page_unread', slug: site.slug, detail: `${site.status}: Chittorgarh page not read (${read.error}); its KPI was not judged` });
@@ -200,7 +200,8 @@ async function main() {
   invariants.push(...kpiStaleRows(kpiReads));
   // Signal-ownership R1/R6: a page that could not be read is named with its cause, never a silent pass.
   invariants.push(...kpiUnread);
-  console.log(`KPI check: ${kpiReads.length - kpiUnread.length - kpiNoTable.length} of ${kpiReads.length} CLOSED/LISTED pages judged, ${kpiUnread.length} unread, ${kpiNoTable.length} print no KPI table${kpiNoTable.length ? ` (${kpiNoTable.join('; ')})` : ''}`);
+  const kpiJudged = kpiReads.length - kpiUnread.length - kpiNoTable.length;
+  console.log(`KPI check: ${kpiJudged} of ${kpiReads.length} CLOSED/LISTED pages judged, ${kpiUnread.length} unread, ${kpiNoTable.length} print no KPI table${kpiNoTable.length ? ` (${kpiNoTable.join('; ')})` : ''}`);
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
@@ -232,6 +233,11 @@ async function main() {
   for (const v of invariants) console.log(`  ${v.check} ${v.slug}: ${v.detail}`);
   console.log(`\nSME net legs stored (the list figure without the market maker part) (${report.smeSplit.storedNet.length}): ${report.smeSplit.storedNet.join('; ') || 'none'}`);
   console.log(`SME two-leg splits blank on site (counted only, the list cannot state them) (${report.smeSplit.blankTwoLeg.length}): ${report.smeSplit.blankTwoLeg.join('; ') || 'none'}`);
+  const kpiShort = kpiCoverageShortfall({ total: kpiReads.length, judged: kpiJudged });
+  if (kpiShort) {
+    console.error(`\nCOVERAGE FAIL: ${kpiShort}`);
+    process.exit(2);
+  }
   let baselineNew = 0;
   let worseCount = 0;
   const baselinePath = arg('baseline', null);

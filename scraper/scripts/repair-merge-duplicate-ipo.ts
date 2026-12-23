@@ -48,9 +48,9 @@ import { DatabaseError, ProdWriteRefusedError } from '@ipodhan/shared/errors/rep
 import {
   buildCarryFieldInputs,
   buildProvenanceMap,
+  pairRegistrarCarry,
   planCarryFields,
   verifyMergeReadback,
-  type CarryFieldPatch,
   type MergeReadbackCheck,
   type ProvenanceRow,
 } from '@ipodhan/shared/utils/duplicate-ipo-merge';
@@ -96,6 +96,8 @@ export function unmergeNotice(r: UnmergeResult): { title: string; body: string }
       `statuses: ${r.keepSlug}=${r.keepStatus}, ${r.dropSlug}=${r.dropStatus}. ` +
       `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.` +
       (r.restoredDeleted.length ? ` put back after a later delete: ${r.restoredDeleted.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
+      (r.refetched.length ? ` fetched again since the merge, moved back: ${r.refetched.map((t) => `${t.table} ${t.id}`).join(', ')}.` : '') +
+      (r.released.length ? ` survivor rows released from returned documents: ${r.released.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
       (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : ''),
   };
 }
@@ -157,6 +159,8 @@ export async function runUnmerge(mergeId: string): Promise<number> {
   r.restoredRows.forEach((t) => console.log(`  re-insert ${t.table}: ${t.count}`));
   r.repointedBack.forEach((t) => console.log(`  moved back ${t.table}: ${t.count} of ${t.logged} logged`));
   r.restoredDeleted.forEach((t) => console.log(`  deleted since the merge, put back ${t.table}: ${t.count}`));
+  r.refetched.forEach((t) => console.log(`  fetched again since the merge, moves back with the restored IPO: ${t.table} ${t.id}`));
+  r.released.forEach((t) => console.log(`  survivor rows that pointed at a returned document, reopened or removed: ${t.table} ${t.count}`));
   r.keptNewer.forEach((k) => console.log(`  written since the merge, stays on the survivor: ${k.table} ${k.id}: ${k.columns.join(', ')}`));
   if (r.applied) {
     const notice = unmergeNotice(r);
@@ -294,7 +298,10 @@ export async function reverifyFromBackup(backupPath: string): Promise<number> {
     }));
   const dropProv = buildProvenanceMap(dropProvRows, dropId);
 
-  const patch: CarryFieldPatch[] = planCarryFields(buildCarryFieldInputs(keep, drop, dropProv), dropId);
+  const registrarRows = (await db.execute(sql`select id, name, short_name as "shortName" from registrars`)) as unknown as {
+    rows: Parameters<typeof pairRegistrarCarry>[2];
+  };
+  const patch = pairRegistrarCarry(planCarryFields(buildCarryFieldInputs(keep, drop, dropProv), dropId), keep, registrarRows.rows, dropId);
 
   const readback = await readbackFromDb({ keepId, dropId, droppedSlug, patch });
   readback.forEach((c) => console.log(`VERIFY: ${c.pass ? 'PASS' : 'FAIL'} — ${c.name}: ${c.detail}`));

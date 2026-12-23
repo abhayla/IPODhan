@@ -87,6 +87,8 @@ import {
   lostMovedMessage,
   lostMovedRows,
   missingMovedRows,
+  refetchedMovedRows,
+  releaseSurvivorDocumentPointers,
   movedRowsJson,
   restoreFill,
   type KeptNewer,
@@ -247,6 +249,7 @@ import {
   buildCarryFieldInputs,
   columnToCamelCase,
   planCarryFields,
+  pairRegistrarCarry,
   planDescendantTables,
   buildProvenanceMap,
   REPOINT_TABLES,
@@ -399,6 +402,10 @@ export interface UnmergeResult {
   restoredDeleted: { table: string; count: number }[];
   /** Values written to a filled survivor row after the merge: they stay on the survivor. */
   keptNewer: KeptNewer[];
+  /** Moved rows the survivor fetched again since the merge: the new row goes back to the dropped IPO. */
+  refetched: { table: string; id: string }[];
+  /** Survivor rows that pointed at a document which went back, reopened or removed; empty on a dry run. */
+  released: { table: string; count: number }[];
   applied: boolean;
 }
 
@@ -660,7 +667,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .select()
               .from(subscriptions)
               .where(eq(subscriptions.ipoId, ipo.id))
-              .orderBy(desc(subscriptions.timestamp))
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
               .limit(10),
             this.db
               .select()
@@ -2446,7 +2453,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const isDoc = opts.isRelaunchDocumentField;
         patch = patch.filter((p) => {
           const f = columnToCamelCase(p.column);
-          return ['cin', 'symbol', 'isin', 'companyName'].includes(f) || !isDoc('ipos', f);
+          return ['cin', 'symbol', 'isin', 'companyName'].includes(f) || !isDoc('ipos', f === 'registrarId' ? 'registrar' : f);
         });
       }
     }
@@ -2492,6 +2499,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         patch.push({ column: 'company_name', value: opts.correctedName, source: 'BSE', confidence: 95, note: opts.proof ?? 'official list name (OD-254)', mode: 'override' });
       }
     }
+
+    // Row E-registrar-id-merge: the registrar's name and link move together.
+    const registrarRows = await this.db
+      .select({ id: registrars.id, name: registrars.name, shortName: registrars.shortName })
+      .from(registrars);
+    patch = pairRegistrarCarry(patch, keep, registrarRows, dropId);
 
     // #1294 item 4 (§9.2 items 8 and 28(b), clarified 2026-10-01): the merge deletes the dropped row's
     // child lists and may carry lead managers onto the survivor. An admin-owned list is never deleted
@@ -2597,7 +2610,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         if (p.mode) {
           // an override or blank replaces a value the plan read; it is stale when that value moved since (OD-233)
           const planned = (keep as unknown as Record<string, unknown>)[columnToCamelCase(p.column)];
-          if (p.column === 'company_name') return now !== planned;
+          if (p.column === 'company_name' || p.column === 'registrar_id') return (now ?? null) !== (planned ?? null);
           return Number(now ?? NaN) !== Number(planned ?? NaN) && !(now == null && planned == null);
         }
         return p.source !== 'ADMIN' && now !== null && now !== undefined;
@@ -2872,6 +2885,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               confidence: prov ? prov.confidence : 90,
               note: `relaunch refill from the merged newer record ${dropId} (§2.9, #1298)`,
             } as (typeof patch)[number]);
+          }
+          if (patch.some((p) => p.column === 'registrar' || p.column === 'registrar_id')) {
+            const [cleared] = await tx.select({ registrar: ipos.registrar, registrarId: ipos.registrarId }).from(ipos).where(eq(ipos.id, keepId));
+            patch.splice(0, patch.length, ...pairRegistrarCarry(patch, cleared, registrarRows, dropId));
           }
         }
       }
@@ -3336,8 +3353,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       ];
       for (const d of deltaParts) restoreSets.push({ table: d.table, rowsExpr: d.del });
       // Rows an OD-266 merge moved or dropped that no longer exist: they come back from the log with their dependants.
+      // One the survivor has since fetched again under the same link is not re-inserted: the new row goes back instead.
       const gone = await missingMovedRows(tx as never, rd?.movedRows ?? []);
-      const goneSets = gone.flatMap(({ index, row }) =>
+      const refetched = await refetchedMovedRows(tx as never, gone, mergeId, keepId);
+      const newIdOf = new Map(refetched.map((r) => [r.oldId, r.newId]));
+      const absent = gone.filter((g) => !newIdOf.has(g.row.id));
+      const goneSets = absent.flatMap(({ index, row }) =>
         row.rows.map((t, j) => ({
           table: t.table,
           rowsExpr: logExpr(sql`restore_data->'movedRows'->${index}::int->'rows'->${j}::int->'rows'`),
@@ -3432,8 +3453,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         drift: allDrift,
         restoredRows: (rd?.deletedRows ?? []).map((t) => ({ table: t.table, count: t.rows.length })),
         repointedBack: [],
-        restoredDeleted: countByTable(gone.filter((g) => !g.row.duplicate).map((g) => g.row.table)),
+        restoredDeleted: countByTable(absent.filter((g) => !g.row.duplicate).map((g) => g.row.table)),
         keptNewer,
+        refetched: refetched.map((r) => ({ table: r.table, id: r.newId })),
+        released: [],
         applied: false,
       };
       if (!opts.apply) return out;
@@ -3493,12 +3516,19 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
         restored.set(set.table, [...(restored.get(set.table) ?? []), ...inserted.map((x) => x.id)]);
       }
-      // 2. every deleted row, parent tables first (the order the log was written in)
+      for (const r of refetched) {
+        await tx.execute(sql`update ${sql.identifier(r.table)} set ipo_id = ${dropId} where id::text = ${r.newId} and ipo_id = ${keepId}`);
+      }
+      // 2. every deleted row, parent tables first (the order the log was written in). A reference to a re-fetched
+      //    row follows its new id; where the re-read already wrote the same record for it, the newer one stays.
       for (const [i, t] of (rd?.deletedRows ?? []).entries()) {
+        let logged = logExpr(sql`restore_data->'deletedRows'->${i}::int->'rows'`);
+        for (const r of refetched) logged = sql`replace((${logged})::text, ${r.oldId}::text, ${r.newId}::text)::jsonb`;
         await tx.execute(sql`
           insert into ${sql.identifier(t.table)}
-          select * from jsonb_populate_recordset(null::${sql.identifier(t.table)}, ${logExpr(sql`restore_data->'deletedRows'->${i}::int->'rows'`)}) r
+          select * from jsonb_populate_recordset(null::${sql.identifier(t.table)}, ${logged}) r
           ${notRestored(t.table)}
+          ${refetched.length ? sql`on conflict do nothing` : sql``}
         `);
       }
       // A pre-OD-92 entry (--partial): the dropped side's provenance is the one child set logged whole.
@@ -3509,11 +3539,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         `);
       }
       // 3. references a SET NULL cascade cleared
+      const asBeforeMerge = (rd?.deletedRows ?? []).flatMap((t) => t.rows.map((r) => String(r.id)));
       for (const n of [...(rd?.nulledRefs ?? []), ...gone.flatMap((g) => g.row.nulledRefs)]) {
-        await tx.execute(sql`
-          update ${sql.identifier(n.table)} t set ${sql.identifier(n.col)} = ${n.value}
-          where (to_jsonb(t.*) ->> 'id') = ${n.id} and t.${sql.identifier(n.col)} is null
-        `);
+        const back = rows<{ id: string }>(
+          await tx.execute(sql`
+            update ${sql.identifier(n.table)} t set ${sql.identifier(n.col)} = ${newIdOf.get(n.value) ?? n.value}
+            where (to_jsonb(t.*) ->> 'id') = ${n.id} and t.${sql.identifier(n.col)} is null
+            returning to_jsonb(t.*) ->> 'id' as id
+          `)
+        );
+        asBeforeMerge.push(...back.map((r) => r.id));
       }
       // 4. person-created rows back to the dropped IPO; conflict-deleted twins re-inserted
       for (const [i, r] of repointedEntries.entries()) {
@@ -3631,6 +3666,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         );
         await exactOrThrow(keepId, keepBeforeExpr, restoreCols, 'the survivor');
       }
+      // after the plan rebuild above, which may re-plant the survivor's rows
+      out.released = await releaseSurvivorDocumentPointers(tx as never, keepId, dropId, asBeforeMerge);
       // 8. no redirect may sit on a link that now serves its own row: the merge's, and a later rename's
       await tx
         .delete(ipoSlugRedirects)
