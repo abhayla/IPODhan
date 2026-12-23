@@ -104,7 +104,9 @@ export async function reconcileMarketHolidayYear(input: {
   db: ExecuteLike;
   year: number;
   apply: boolean;
-  answer: NseFetchResult;
+  answer?: NseFetchResult;
+  /** An already-read list (holiday-list-sync.ts: exchange notices or a parsed NSE answer), used instead of `answer`. */
+  holidays?: Array<{ date: string; description: string }>;
   log?: (line: string) => void;
   /** The sha256 the dry run printed; required by --apply for a big plan. */
   acceptPlan?: string;
@@ -114,44 +116,48 @@ export async function reconcileMarketHolidayYear(input: {
   const log = input.log ?? ((l: string) => console.log(l));
   const { db, year, apply } = input;
 
-  if (input.answer.ok === false) {
-    const { cause } = input.answer as { ok: false; cause: string };
-    log(`NSE answer: fetch-failed — ${cause}. Nothing changed.`);
-    return { exitCode: 3, state: 'fetch-failed', cause, actions: [], applied: false, nseDates: [] };
-  }
-  const answer = interpretNseHolidayAnswer((input.answer as { ok: true; body: string }).body, year) as
-    | { state: 'list'; holidays: Array<{ date: string; description: string; weekday: string }> }
-    | { state: 'malformed'; cause: string }
-    | { state: 'no-rows-for-year'; yearsPresent: number[] }
-    | { state: 'unparseable-rows'; rows: unknown[] }
-    | { state: 'implausibly_short'; cause: string };
+  let holidays = input.holidays;
+  if (!holidays) {
+    if (input.answer!.ok === false) {
+      const { cause } = input.answer! as { ok: false; cause: string };
+      log(`NSE answer: fetch-failed — ${cause}. Nothing changed.`);
+      return { exitCode: 3, state: 'fetch-failed', cause, actions: [], applied: false, nseDates: [] };
+    }
+    const answer = interpretNseHolidayAnswer((input.answer! as { ok: true; body: string }).body, year) as
+      | { state: 'list'; holidays: Array<{ date: string; description: string; weekday: string }> }
+      | { state: 'malformed'; cause: string }
+      | { state: 'no-rows-for-year'; yearsPresent: number[] }
+      | { state: 'unparseable-rows'; rows: unknown[] }
+      | { state: 'implausibly_short'; cause: string };
 
-  if (answer.state === 'malformed') {
-    log(`NSE answer: malformed — ${answer.cause}. Nothing changed.`);
-    return { exitCode: 3, state: 'malformed', cause: answer.cause, actions: [], applied: false, nseDates: [] };
-  }
-  if (answer.state === 'no-rows-for-year') {
-    const cause = `NSE lists no CM trading holiday dated ${year} (years present: ${answer.yearsPresent.join(', ') || 'none'}); a year NSE has not published is not "no holidays".`;
-    log(`NSE answer: no-rows-for-year — ${cause} Nothing changed for ${year}.`);
-    return { exitCode: 4, state: 'no-rows-for-year', cause, actions: [], applied: false, nseDates: [] };
-  }
-  if (answer.state === 'unparseable-rows') {
-    const cause = `${answer.rows.length} CM row(s) for ${year} have a date that does not parse: ${JSON.stringify(answer.rows)}`;
-    log(`NSE answer: unparseable-rows — ${cause}. Nothing changed for ${year}.`);
-    return { exitCode: 5, state: 'unparseable-rows', cause, actions: [], applied: false, nseDates: [] };
+    if (answer.state === 'malformed') {
+      log(`NSE answer: malformed — ${answer.cause}. Nothing changed.`);
+      return { exitCode: 3, state: 'malformed', cause: answer.cause, actions: [], applied: false, nseDates: [] };
+    }
+    if (answer.state === 'no-rows-for-year') {
+      const cause = `NSE lists no CM trading holiday dated ${year} (years present: ${answer.yearsPresent.join(', ') || 'none'}); a year NSE has not published is not "no holidays".`;
+      log(`NSE answer: no-rows-for-year — ${cause} Nothing changed for ${year}.`);
+      return { exitCode: 4, state: 'no-rows-for-year', cause, actions: [], applied: false, nseDates: [] };
+    }
+    if (answer.state === 'unparseable-rows') {
+      const cause = `${answer.rows.length} CM row(s) for ${year} have a date that does not parse: ${JSON.stringify(answer.rows)}`;
+      log(`NSE answer: unparseable-rows — ${cause}. Nothing changed for ${year}.`);
+      return { exitCode: 5, state: 'unparseable-rows', cause, actions: [], applied: false, nseDates: [] };
+    }
+
+    if (answer.state === 'implausibly_short') {
+      log(`NSE answer: implausibly_short — ${answer.cause}. Nothing changed for ${year}.`);
+      return { exitCode: 6, state: 'implausibly_short', cause: answer.cause, actions: [], applied: false, nseDates: [] };
+    }
+    holidays = answer.holidays.map((h) => ({ date: h.date, description: h.description }));
+    log(`NSE answer: list — ${answer.holidays.length} CM trading holiday(s) for ${year}:`);
+    for (const h of answer.holidays) log(`  ${h.date} (${h.weekday}) ${h.description}`);
   }
 
-  if (answer.state === 'implausibly_short') {
-    log(`NSE answer: implausibly_short — ${answer.cause}. Nothing changed for ${year}.`);
-    return { exitCode: 6, state: 'implausibly_short', cause: answer.cause, actions: [], applied: false, nseDates: [] };
-  }
-
-  const nseDates = answer.holidays.map((h) => h.date);
-  log(`NSE answer: list — ${answer.holidays.length} CM trading holiday(s) for ${year}:`);
-  for (const h of answer.holidays) log(`  ${h.date} (${h.weekday}) ${h.description}`);
+  const nseDates = holidays.map((h) => h.date);
 
   const existing = await readTradingRowsForYear(db, year);
-  const actions = planHolidayReconcile(existing, answer.holidays) as HolidayAction[];
+  const actions = planHolidayReconcile(existing, holidays) as HolidayAction[];
   log(`Stored: ${existing.length} TRADING row(s) dated ${year}. Plan: ${actions.length} action(s).`);
   for (const a of actions) log(`  ${formatHolidayAction(a)}`);
 
@@ -174,16 +180,16 @@ export async function reconcileMarketHolidayYear(input: {
     const after = await readTradingRowsForYear(tx, year);
     const diff = compareYearToNse(
       after.map((r) => r.date),
-      answer.holidays
+      holidays
     );
     const notBoth = after.filter((r) => r.exchange !== 'BOTH');
-    if (diff.missing.length > 0 || diff.extra.length > 0 || after.length !== answer.holidays.length || notBoth.length > 0) {
+    if (diff.missing.length > 0 || diff.extra.length > 0 || after.length !== holidays.length || notBoth.length > 0) {
       throw new Error(
-        `re-read after apply does not equal NSE's ${year} list (missing ${diff.missing.join(',') || '-'}; extra ${diff.extra.join(',') || '-'}; rows ${after.length} vs ${answer.holidays.length}; non-BOTH ${notBoth.length}) — rolled back`
+        `re-read after apply does not equal NSE's ${year} list (missing ${diff.missing.join(',') || '-'}; extra ${diff.extra.join(',') || '-'}; rows ${after.length} vs ${holidays.length}; non-BOTH ${notBoth.length}) — rolled back`
       );
     }
   });
-  log(`Applied ${actions.length} action(s) in one transaction; ${year} now equals NSE's list (${answer.holidays.length} rows).`);
+  log(`Applied ${actions.length} action(s) in one transaction; ${year} now equals NSE's list (${holidays.length} rows).`);
   return { exitCode: 0, state: 'list', actions, applied: true, nseDates, planSha: sha };
 }
 

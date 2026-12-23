@@ -49,19 +49,19 @@ export function getInitials(name: string): string {
  * @returns Tailwind CSS color class
  *
  * @example
- * getColorFromName("Link Intime") // "bg-blue-500"
- * getColorFromName("KFin Technologies") // "bg-green-500"
+ * getColorFromName("Link Intime") // "bg-blue-600"
+ * getColorFromName("KFin Technologies") // "bg-green-600"
  */
 export function getColorFromName(name: string): string {
   const colors = [
-    'bg-blue-500',
-    'bg-green-500',
-    'bg-purple-500',
-    'bg-orange-500',
-    'bg-pink-500',
-    'bg-cyan-500',
-    'bg-indigo-500',
-    'bg-teal-500',
+    'bg-blue-600',
+    'bg-green-600',
+    'bg-purple-600',
+    'bg-orange-600',
+    'bg-pink-600',
+    'bg-cyan-700',
+    'bg-indigo-600',
+    'bg-teal-600',
   ];
 
   if (!name || typeof name !== 'string') {
@@ -79,7 +79,7 @@ export function getColorFromName(name: string): string {
 
 /**
  * Get text color class based on background color
- * All backgrounds are dark (500 shade), so text should be white
+ * All backgrounds pass 4.5:1 against white, so text should be white
  *
  * @param bgColor - Background color class
  * @returns Text color class

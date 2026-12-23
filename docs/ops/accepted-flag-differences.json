@@ -1,5 +1,12 @@
 [
   {
+    "flag": "ENABLE_HOLIDAY_LIST_SYNC",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Prod runs it OFF; staging runs it ON by the slot default. The check and its warnings run either way; only the write is gated. Enabling is a server settings change, or a one-time run of repair-market-holidays-from-nse.ts.",
+    "tracker": "E-holiday-list-wrong"
+  },
+  {
     "flag": "ENABLE_CHILD_TABLE_CONSOLIDATION",
     "staging": "on",
     "prod": "off",

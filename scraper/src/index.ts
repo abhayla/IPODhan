@@ -92,6 +92,9 @@ import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
+import { syncHolidayLists } from './services/holiday-list-sync.js';
+import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
+import { fetchNseHolidayMaster } from '../../scripts/lib/nse-holiday-calendar.mjs';
 import { ownerNotice } from './services/identity-cycle-types.js';
 import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
@@ -396,6 +399,7 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
+const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -1234,6 +1238,21 @@ async function runDueStepCycle(
         await clearAttemptGap(redis, CLOSED_ROW_RECONCILE_JOB);
       }
     }
+  }
+
+  // Trading-holiday list against the exchanges, once a day. Before the steps that judge working days.
+  if (await isCatchUpCadenceDue(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const holidaysOk = await runCycleStep('reference:HOLIDAY_LIST', async () => {
+      await syncHolidayLists({
+        db, todayIst: istDayIso(now), apply: FEATURE_FLAGS.ENABLE_HOLIDAY_LIST_SYNC,
+        fetchAnswer: () => fetchNseHolidayMaster(),
+        onChanged: () => new MarketHolidayRepository(db, redis).invalidateHolidayCache(),
+        warn: (title, dedupeKey) => { logger.warn({ step: 'reference:HOLIDAY_LIST' }, title); notifyOwner('P2', title, { type: 'holiday-list', dedupeKey }); },
+        log: (line) => logger.info({ step: 'reference:HOLIDAY_LIST' }, line),
+      });
+      return { success: true };
+    });
+    if (holidaysOk) await markCatchUpCadenceRan(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
   }
 
   // (c3) M-ID identity step: held claims every wake (OD-256); once a day the BSE number/ISIN fill, the key lookup

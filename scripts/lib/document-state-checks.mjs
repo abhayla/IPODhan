@@ -876,8 +876,14 @@ export function checkExtractionStatusDeclared(row, declared) {
 export const NEVER_SETTLED_MIN_DAYS_AFTER_LISTING = LISTED_ROTATION_WINDOW_DAYS;
 
 /**
+ * A link to one of these is not a document we hold. Mirrors THIRD_PARTY_URL_PATTERN in
+ * packages/shared/src/utils/third-party-hosts.ts (a test holds the two equal).
+ */
+export const THIRD_PARTY_URL_PATTERN = '^[a-z]+://([^/?#]*[.@])?(chittorgarh|moneycontrol|investorgain|ipowatch)[.][a-z.]+(:[0-9]+)?([/?#]|$)';
+
+/**
  * FAIL - never_settled_keyed_listed (E1687, A53 group 3). A visible LISTED IPO past the live window that holds an
- * exchange key (bse_ipo_no, or a non-blank symbol) but has NO documents row and NO concluded fetch outcome
+ * exchange key (bse_ipo_no, or a non-blank symbol unless the row is BSE-only) but has NO held documents row and NO concluded fetch outcome
  * (attempted_at_stage set and a state other than WANTED / BLOCKED_ALL). The discovery cycle admits these rows
  * (isDiscoveryCandidate); one still standing after the backlog should have drained means the cycle is not
  * reaching it. Rows with no exchange key are a different class (key resolution) and are not read here.
@@ -887,7 +893,9 @@ export function checkNeverSettledKeyedListed(row) {
   if (status !== 'LISTED') return null;
   const days = Number(row.daysSinceListing);
   if (!Number.isFinite(days) || days <= NEVER_SETTLED_MIN_DAYS_AFTER_LISTING) return null;
-  const keyed = row.bseIpoNo != null || String(row.symbol ?? '').trim() !== '';
+  const exchanges = row.listingExchanges ?? [];
+  const nseKey = (exchanges.length === 0 || exchanges.includes('NSE')) && String(row.symbol ?? '').trim() !== '';
+  const keyed = row.bseIpoNo != null || nseKey;
   if (!keyed) return null;
   if ((row.documentsRowCount ?? 0) > 0 || (row.settledStateRowCount ?? 0) > 0) return null;
   return `${row.companyName ?? row.slug} (${row.slug ?? 'no-slug'}) is LISTED ${days.toFixed(0)}d ago with an exchange key, no document and no concluded fetch outcome (never_settled_keyed_listed)`;

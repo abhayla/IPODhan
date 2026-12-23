@@ -20,6 +20,7 @@
  * alert thresholds cover documents like any other source.
  */
 
+import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
 import { DocumentRepository, DocumentFetchStateRepository, IPORepository, IpoPipelineStepsRepository, IpoFieldPlanRepository } from '@ipodhan/shared';
@@ -1121,9 +1122,11 @@ export const CANDIDATE_IPOS_SQL = `
                 AND r.doc_type = 'RHP'
                 AND r.state IN (${heldStatesSqlList()})
            ) AS has_rhp_on_file,
-           -- E1687: no document and no SETTLED fetch outcome. A rotation stamp (WANTED, attempts 0, no stage), a
+           -- E1687: no document and no SETTLED fetch outcome. A retired row, or a link to a third-party IPO
+           -- site (never shown to a reader, E-offer-doc-official-copy), is not a document we hold. A rotation stamp (WANTED, attempts 0, no stage), a
            -- chain_incomplete visit (WANTED, no stage) and an all-sources failure (BLOCKED_ALL) do not settle a row.
-           (NOT EXISTS (SELECT 1 FROM documents dx WHERE dx.ipo_id = i.id)
+           (NOT EXISTS (SELECT 1 FROM documents dx WHERE dx.ipo_id = i.id
+                          AND dx.is_active IS NOT FALSE AND dx.url !~* '${THIRD_PARTY_URL_PATTERN}')
             AND NOT EXISTS (
               SELECT 1 FROM document_fetch_state sx
                WHERE sx.ipo_id = i.id
@@ -1198,6 +1201,7 @@ export async function loadCandidateIpos(deps: {
         neverSettled: r.never_settled === true,
         bseIpoNo: r.bse_ipo_no === null || r.bse_ipo_no === undefined ? null : Number(r.bse_ipo_no),
         symbol: (r.symbol as string | null) ?? null,
+        listingExchanges: (r.listing_exchanges as string[] | null) ?? null,
       });
     })
     .map((r) => ({
