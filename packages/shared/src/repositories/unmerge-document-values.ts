@@ -12,6 +12,7 @@ import * as schema from '../db/schema';
 import { LIST_HOLD_FIELD } from '../services/admin-list-hold';
 import { syncBrlmChildRows } from '../services/brlm-child-row-sync';
 import type { PlanManifest } from '../services/plan-invalidating-rebuild';
+import { ROW_SET_TABLES, planReturnedRowSets, applyReturnedRowSets, type RowSetPlan } from './unmerge-row-sets';
 
 type Exec = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
 const rowsOf = <T>(r: unknown): T[] => ((r as { rows?: T[] }).rows ?? []) as T[];
@@ -57,7 +58,11 @@ const listTables = (): Record<string, { table: PgTable; rowKey: ReturnType<typeo
   ipo_intermediaries: { table: schema.ipoIntermediaries, rowKey: sql`t.role::text || ':' || t.normalized_name` },
   ipo_risk_factors: { table: schema.ipoRiskFactors, rowKey: sql`t.heading_hash` },
   promoter_acquisition_ranges: { table: schema.promoterAcquisitionRanges, rowKey: sql`t.period::text` },
+  ipo_shareholding: { table: schema.ipoShareholding, rowKey: sql`t.holder_class` },
 });
+
+/** Every table the unmerge looks into; unmerge-document-coverage.integration.test.ts holds it to the persisters. */
+export const UNMERGE_DOCUMENT_TABLES: readonly string[] = [...Object.keys(oneRowTables()), ...Object.keys(listTables()), ...ROW_SET_TABLES];
 
 /** Tables the field walk refills from a document's receipts; every other table is written only by reading a document. */
 const WALK_REFILLED = new Set(['ipos', 'ipo_details']);
@@ -79,6 +84,8 @@ export interface DocumentValuePlan {
   report: ReturnedDocumentValues;
   /** Lists with no per-row record: every row goes. */
   wholeLists: string[];
+  /** Rows with no `field_sources` record, proven by document receipts (unmerge-row-sets.ts). */
+  rowSets: RowSetPlan[];
 }
 
 export async function planReturnedDocumentValues(
@@ -120,6 +127,8 @@ export async function planReturnedDocumentValues(
   );
   for (const s of sources) {
     const ref = { tableName: s.table_name, rowKey: s.row_key, fieldName: s.field_name };
+    // one set from one anchor report, its counts NOT NULL: it goes or stays whole (unmerge-row-sets.ts)
+    if (s.table_name === 'anchor_investors') continue;
     // a carried column is put back to its pre-merge value by the unmerge itself
     if (s.table_name === 'ipos' && carriedFields.includes(s.field_name)) continue;
     if (!s.returned) {
@@ -160,6 +169,12 @@ export async function planReturnedDocumentValues(
     if (n.n > 0) report.sourceUnknown.push({ tableName: name, rowKey: '', fieldName: '*' });
   }
 
+  const rowSets = await planReturnedRowSets(tx, { mergeId, keepId, returningDocumentIds: ids });
+  const wholeSet = (tableName: string) => ({ tableName, rowKey: '', fieldName: 'rows' });
+  report.blanked.push(...rowSets.plans.map((p) => wholeSet(p.table)));
+  report.setByHand.push(...rowSets.setByHand.map(wholeSet));
+  report.sourceUnknown.push(...rowSets.sourceUnknown.map(wholeSet));
+
   const reread = [...new Set(report.blanked.map((v) => v.tableName).filter((t) => !WALK_REFILLED.has(t)))];
   if (reread.length) {
     report.rereadDocumentIds = rowsOf<{ id: string }>(
@@ -171,7 +186,8 @@ export async function planReturnedDocumentValues(
          order by 1`)
     ).map((r) => r.id);
   }
-  return { report, wholeLists };
+  report.rereadDocumentIds = [...new Set([...report.rereadDocumentIds, ...rowSets.rereadDocumentIds])].sort();
+  return { report, wholeLists, rowSets: rowSets.plans };
 }
 
 /** Writes the plan, inside the unmerge transaction. */
@@ -179,15 +195,21 @@ export async function blankReturnedDocumentValues(
   tx: Exec,
   keepId: string,
   plan: DocumentValuePlan,
-  planManifest: PlanManifest | undefined
+  planManifest: PlanManifest | undefined,
+  dropId: string
 ): Promise<void> {
-  const { report, wholeLists } = plan;
+  const { report, wholeLists, rowSets } = plan;
+  await applyReturnedRowSets(tx, keepId, dropId, rowSets);
   const iposSet: Record<string, unknown> = {};
   for (const v of report.blanked) {
+    // row sets are already written (applyReturnedRowSets); their record and plan rows are released below
+    const rowSet = (ROW_SET_TABLES as readonly string[]).includes(v.tableName);
     const oneRow = oneRowTables()[v.tableName];
     const list = listTables()[v.tableName];
     const table = sql.identifier(v.tableName);
-    if (v.tableName === 'ipos') {
+    if (rowSet) {
+      await tx.execute(sql`delete from field_sources where ipo_id = ${keepId} and table_name = ${v.tableName}`);
+    } else if (v.tableName === 'ipos') {
       iposSet[v.fieldName] = null;
       if (v.fieldName === 'registrar') iposSet.registrarId = null;
     } else if (oneRow) {
@@ -205,7 +227,7 @@ export async function blankReturnedDocumentValues(
     }
     await tx.execute(sql`
       delete from field_sources where ipo_id = ${keepId} and table_name = ${v.tableName} and row_key = ${v.rowKey} and field_name = ${v.fieldName}`);
-    const wholeTable = !oneRow && v.rowKey === '';
+    const wholeTable = rowSet || (!oneRow && v.rowKey === '');
     await tx.execute(sql`
       update ipo_field_plan set state = 'PENDING', next_due_at = now(), reason_code = null, cause = 'unmerge: its document went back to the restored IPO',
         chosen_source = null, chosen_rank = null, chosen_document_id = null, chosen_document_type = null, chosen_sha256 = null,
