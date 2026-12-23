@@ -94,8 +94,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   if (!candidate.source || !String(candidate.source).trim()) {
     issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
   }
-  const webApi = isWebApiSource(candidate.source);
   const provenance = candidate.provenance ?? currentFetchProvenance();
+  const webApi = isWebApiSource(provenance?.readFrom ?? candidate.source);
   for (const [field, value] of Object.entries(candidate.fields)) {
     if (value === undefined || BOOKKEEPING_FIELDS.has(field)) continue;
     if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
