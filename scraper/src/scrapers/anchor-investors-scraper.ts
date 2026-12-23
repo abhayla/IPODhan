@@ -60,8 +60,8 @@ export interface AnchorInvestorData {
   totalSharesOffered: number;
   totalAmountRaised: number; // in Crores
   anchorInvestorsCount: number;
-  lockIn50PercentDate: Date | null; // 30 days from bid date
-  lockInRemainingDate: Date | null; // 90 days from bid date
+  lockIn50PercentDate: Date | null; // always null: computed at read from the allotment date
+  lockInRemainingDate: Date | null; // always null, as above
   investorList: AnchorInvestor[];
 
   // T-434 round 4 (MAJOR-2): the letter'''s OWN printed totals, carried through
@@ -338,8 +338,10 @@ export async function scrapeAnchorInvestorsDetailed(
       totalSharesOffered: report.totalShares,
       totalAmountRaised: report.totalAmountRupees / RUPEES_PER_CRORE,
       anchorInvestorsCount: report.rows.length,
-      lockIn50PercentDate: bidDate ? addDays(bidDate, 30) : null,
-      lockInRemainingDate: bidDate ? addDays(bidDate, 90) : null,
+      // Never counted from the letter: lock-in runs from allotment and is computed at read time
+      // (@ipodhan/shared/utils/anchor-lock-in).
+      lockIn50PercentDate: null,
+      lockInRemainingDate: null,
       printedTotalShares: report.printedTotalShares,
       printedTotalAmountRaised:
         report.printedTotalAmountRupees === null

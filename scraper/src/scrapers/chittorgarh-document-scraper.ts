@@ -79,7 +79,7 @@ export function detectProspectusDocType(
  * type (retype-misclassified-documents falls back to the title when the file name names no type).
  */
 export function chittorgarhDocumentTitle(docType: ProspectusDocType, companyName: string): string {
-  return `${docType} — ${companyName} (Chittorgarh)`;
+  return `${docType} — ${companyName}`;
 }
 
 export type ProspectusTypeResolution =

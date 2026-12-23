@@ -8,6 +8,7 @@
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { toPublicIpo } from '@/lib/db/public-ipo-view';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -384,7 +385,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 23: the cached row is shared by readers and admins; hiding is applied on the way
     // out, so a reader call never returns a hidden row and an admin call (includeHidden) does.
     const row = await this.findBySlugIncludingHidden(slug);
-    return row && !options.includeHidden && isIpoHidden(row) ? null : row;
+    if (!row || (!options.includeHidden && isIpoHidden(row))) return null;
+    return toPublicIpo(row);
   }
 
   private async findBySlugIncludingHidden(slug: string): Promise<IPOWithRelations | null> {
