@@ -1,0 +1,7 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_VERITASFIN.zip",
+  "capturedAt": "2026-12-23",
+  "company": "Veritas Finance",
+  "sha256": "c04af9eff74a655dbdcf84a764116884b01282f6bd0ebd111e0528f20de75934",
+  "how": "page 1 text of the stored document, via extractCoverText (pdf-parse)"
+}
