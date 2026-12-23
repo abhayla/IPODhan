@@ -820,6 +820,7 @@ export function mergeListingExchangesForSource(
     storedSource: storedSource ?? undefined,
     incoming,
     incomingSource: source,
+    segment,
   });
   if (od129.kind === 'DOCUMENT_WRITES') return od129.value as ('NSE' | 'BSE')[];
   if (od129.kind !== 'NO_DOCUMENT') return existing;

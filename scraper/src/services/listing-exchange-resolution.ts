@@ -215,7 +215,7 @@ export const OD129_DOCUMENT_HOLDS_REASON = OUTCOME_CODE.OD129_DOCUMENT_LISTING_H
 export const OD129_DOCUMENT_DISAGREES_REASON = OUTCOME_CODE.OD129_DOCUMENT_LISTING_DISAGREES;
 
 /** Sources whose stored listing set a feed may not widen: the document path and the admin. */
-function holdsListingSet(source: string | undefined): boolean {
+export function holdsListingSet(source: string | undefined): boolean {
   return source === 'ADMIN' || (source !== undefined && DOCUMENT_PATH_SOURCES.has(source));
 }
 
@@ -236,6 +236,7 @@ export function decideListingExchangesOd129(input: {
   storedSource: string | undefined;
   incoming: readonly string[];
   incomingSource: string;
+  segment?: string | null;
 }): ListingExchangesOd129Decision {
   const stored = [...new Set(input.stored)].sort();
   const incoming = [...new Set(input.incoming)].sort();
@@ -243,6 +244,10 @@ export function decideListingExchangesOd129(input: {
   const same = stored.length === incoming.length && stored.every((x, i) => x === incoming[i]);
 
   if (DOCUMENT_PATH_SOURCES.has(input.incomingSource)) {
+    // A document read as naming two boards for an SME issue is wrong: keep the stored set and queue it.
+    if (!same && violatesSmeSingleExchange(input.segment, incoming)) {
+      return { kind: 'DOCUMENT_DISAGREES', value: stored, reason: OUTCOME_CODE.OD129_DOCUMENT_LISTING_DISAGREES };
+    }
     // The admin's set is never replaced by a document; a disagreement is queued.
     if (input.storedSource === 'ADMIN' && !same) {
       return { kind: 'DOCUMENT_DISAGREES', value: stored, reason: OUTCOME_CODE.OD129_DOCUMENT_LISTING_DISAGREES };

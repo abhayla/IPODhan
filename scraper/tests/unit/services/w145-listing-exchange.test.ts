@@ -507,6 +507,19 @@ describe('OD-129 (#938): the offer document decides listingExchanges; the feeds 
     expect(tracked).toMatchObject({ source: 'DRHP', value: ['BSE'] });
   });
 
+  it('a document naming both boards does not widen an SME row: kept, and queued for the admin', async () => {
+    const result = await service.consolidateIPOData({
+      ipoId: 'w145',
+      tableName: 'ipos',
+      incomingData: { listingExchanges: toListingExchangesForSource('BOTH', 'DRHP') },
+      source: 'DRHP',
+      existingData: { listingExchanges: ['BSE'], segment: 'SME' } as any,
+    });
+
+    expect(result.consolidatedData.listingExchanges).toEqual(['BSE']);
+    expect(result.fieldResults.find((f) => f.fieldName === 'listingExchanges')?.conflictReason).toBe(OD129_DOCUMENT_DISAGREES_REASON);
+  });
+
   it('after the document, an NSE self-assertion does NOT re-add NSE: kept, and the disagreement goes to the admin queue', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
       fieldSourceRow('listingExchanges', 'DRHP', ['BSE']),

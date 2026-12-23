@@ -38,7 +38,7 @@ describe('decideVenues on the five suspect rows and the class', () => {
   });
 
   it('Twinkle Papers: on neither exchange, so no exchange is shown', () => {
-    expect(decide(row('Twinkle Papers', 'SME', { symbol: 'TWINKLE' }))).toEqual({ action: 'SET', value: [], reason: 'ON_NEITHER_EXCHANGE' });
+    expect(decide(row('Twinkle Papers', 'SME', { symbol: 'TWINKLE' }))).toEqual({ action: 'SET', value: [], reason: 'FOUND_ON_NEITHER_LIST' });
   });
 
   it('National Stock Exchange of India (mainboard) is not listed on NSE', () => {
@@ -56,6 +56,17 @@ describe('decideVenues on the five suspect rows and the class', () => {
 
   it('a mainboard row is never narrowed to NSE on BSE absence alone', () => {
     expect(decideVenues({ segment: 'MAINBOARD', stored: both, onNse: true, onBse: false })).toEqual({ action: 'KEEP', reason: 'UNPROVEN' });
+  });
+
+  it('a set an offer document or the admin holds is not touched (OD-129)', () => {
+    for (const storedSource of ['DRHP', 'ADMIN']) {
+      expect(decideVenues({ segment: 'SME', stored: both, onNse: false, onBse: true, storedSource })).toEqual({ action: 'KEEP', reason: 'DOCUMENT_HELD' });
+    }
+  });
+
+  it('a BSE name shared by two scrips counts as present, never as absent', () => {
+    const twins = indexBseScrips([scrip('1', 'Farm Peace Ltd', 'INE000000001'), scrip('2', 'Farm Peace Ltd', 'INE000000002')]);
+    expect(venuePresence(row('Farm Peace Ltd', 'SME'), nse, twins).onBse).toBe(true);
   });
 
   it('a single-exchange row is not judged', () => {

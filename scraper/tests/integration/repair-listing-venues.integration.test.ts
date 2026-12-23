@@ -45,4 +45,17 @@ describe.skipIf(!process.env.DATABASE_URL)('listing venue repair on real Postgre
     expect(await state('xlv-neither')).toEqual([{ stored: [], details: [], source: null }]);
     expect(await mine()).toEqual([]);
   });
+
+  it.each([
+    ['ipos', 'listingExchanges', 'xlv-held-ipos'],
+    ['ipo_details', 'exchanges', 'xlv-held-details'],
+  ])('changes nothing when the admin holds %s.%s', async (table, field, slug) => {
+    const id = await seed(slug, '["NSE","BSE"]');
+    await q(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected) VALUES (${id}, ${table}, ${field}, true)`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by)
+      VALUES (${id}, 'ipos', '', 'listingExchanges', 'ADMIN', 100, 'seed')`);
+    const row = (await mine()).find((r) => r.slug === slug)!;
+    expect(await applyListingVenueRepair(db as never, redis as never, row, ['BSE'])).toBe('HELD');
+    expect(await state(slug)).toEqual([{ stored: ['NSE', 'BSE'], details: ['NSE', 'BSE'], source: 'ADMIN' }]);
+  });
 });

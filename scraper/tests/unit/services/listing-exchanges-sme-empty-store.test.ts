@@ -8,6 +8,10 @@ describe('mergeListingExchangesForSource: an SME issue never takes two exchanges
     expect(mergeListingExchangesForSource(null, 'CHITTORGARH', 'BOTH', 'SME')).toEqual([]);
   });
 
+  it('a document claiming both boards does not widen an SME row either', () => {
+    expect(mergeListingExchangesForSource(['BSE'], 'DRHP', 'BOTH', 'SME')).toEqual(['BSE']);
+  });
+
   it('a mainboard issue still takes both, and an SME issue still takes its one', () => {
     expect(mergeListingExchangesForSource([], 'CHITTORGARH', 'BOTH', 'MAINBOARD')).toEqual(['NSE', 'BSE']);
     expect(mergeListingExchangesForSource([], 'CHITTORGARH', 'BSE', 'SME')).toEqual(['BSE']);

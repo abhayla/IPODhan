@@ -27,7 +27,10 @@ async function loadMasters() {
     if (n < 100) throw new Error(`NSE ${board} master has ${n} rows; refusing to judge absence from a partial list`);
   }
   const nse = indexNseMasterRows([...equity.rows, ...(await fetchNseTrustMasterRows())]);
-  return { nse, bse: await fetchBseScripMaster() };
+  const bse = await fetchBseScripMaster();
+  // About 5,000 active scrips; a short list would read as "not listed on BSE".
+  if (bse.rows.length < 3000) throw new Error(`BSE scrip list has ${bse.rows.length} rows; refusing to judge absence from a partial list`);
+  return { nse, bse };
 }
 
 async function main(): Promise<number> {
@@ -44,11 +47,11 @@ async function main(): Promise<number> {
   const counts: Record<string, number> = {};
   const todo = rows.flatMap((row) => {
     const presence = venuePresence(row, nse, bse);
-    const decision = decideVenues({ segment: row.segment, stored: row.stored, ...presence });
+    const decision = decideVenues({ segment: row.segment, stored: row.stored, storedSource: row.storedSource, ...presence });
     counts[decision.reason] = (counts[decision.reason] ?? 0) + 1;
     if (decision.reason !== 'BOTH_LIST_IT') {
       const next = decision.action === 'SET' ? `[${decision.value.join(',')}]` : 'kept';
-      console.log(`${row.slug} [${row.segment}] [${row.stored.join(',')}] -> ${next} (${decision.reason}, onNse=${presence.onNse} onBse=${presence.onBse})`);
+      console.log(`${row.slug} [${row.segment}] [${row.stored.join(',')}] -> ${next} (${decision.reason}, source=${row.storedSource ?? 'none'}, onNse=${presence.onNse} onBse=${presence.onBse})`);
     }
     return decision.action === 'SET' ? [{ row, value: decision.value }] : [];
   });
