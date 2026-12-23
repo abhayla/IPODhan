@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-23",
-  "documents": 52,
+  "documents": 55,
   "fields": {
     "DRHP.cin": {
       "expected": 17,
@@ -11,10 +11,10 @@
     },
     "DRHP.face_value": {
       "expected": 17,
-      "correct": 5,
+      "correct": 15,
       "wrong": 0,
-      "missed": 12,
-      "score": 0.294
+      "missed": 2,
+      "score": 0.882
     },
     "DRHP.issue_structure": {
       "expected": 15,
@@ -74,10 +74,10 @@
     },
     "DRHP.lead_managers": {
       "expected": 8,
-      "correct": 0,
-      "wrong": 2,
+      "correct": 1,
+      "wrong": 1,
       "missed": 6,
-      "score": 0
+      "score": 0.125
     },
     "DRHP.net_worth_by_fy": {
       "expected": 3,
@@ -87,39 +87,39 @@
       "score": 0.667
     },
     "RHP.cin": {
-      "expected": 16,
-      "correct": 16,
+      "expected": 18,
+      "correct": 18,
       "wrong": 0,
       "missed": 0,
       "score": 1
     },
     "RHP.face_value": {
-      "expected": 16,
-      "correct": 13,
+      "expected": 18,
+      "correct": 17,
       "wrong": 0,
-      "missed": 3,
-      "score": 0.813
+      "missed": 1,
+      "score": 0.944
     },
     "RHP.issue_structure": {
-      "expected": 16,
-      "correct": 9,
+      "expected": 18,
+      "correct": 11,
       "wrong": 0,
       "missed": 7,
-      "score": 0.563
+      "score": 0.611
     },
     "RHP.issue_price_type": {
-      "expected": 16,
-      "correct": 16,
+      "expected": 18,
+      "correct": 18,
       "wrong": 0,
       "missed": 0,
       "score": 1
     },
     "RHP.designated_stock_exchange": {
-      "expected": 16,
-      "correct": 14,
+      "expected": 18,
+      "correct": 16,
       "wrong": 0,
       "missed": 2,
-      "score": 0.875
+      "score": 0.889
     },
     "RHP.fresh_issue_amount": {
       "expected": 15,
@@ -136,39 +136,39 @@
       "score": 1
     },
     "RHP.price_band_floor": {
-      "expected": 12,
-      "correct": 11,
-      "wrong": 0,
-      "missed": 1,
-      "score": 0.917
-    },
-    "RHP.price_band_cap": {
-      "expected": 12,
-      "correct": 11,
-      "wrong": 0,
-      "missed": 1,
-      "score": 0.917
-    },
-    "RHP.open_date": {
-      "expected": 12,
-      "correct": 0,
-      "wrong": 0,
-      "missed": 12,
-      "score": 0
-    },
-    "RHP.close_date": {
-      "expected": 13,
-      "correct": 0,
-      "wrong": 0,
-      "missed": 13,
-      "score": 0
-    },
-    "RHP.upi_cutoff_time": {
       "expected": 13,
       "correct": 12,
       "wrong": 0,
       "missed": 1,
       "score": 0.923
+    },
+    "RHP.price_band_cap": {
+      "expected": 13,
+      "correct": 12,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.923
+    },
+    "RHP.open_date": {
+      "expected": 14,
+      "correct": 11,
+      "wrong": 0,
+      "missed": 3,
+      "score": 0.786
+    },
+    "RHP.close_date": {
+      "expected": 15,
+      "correct": 13,
+      "wrong": 0,
+      "missed": 2,
+      "score": 0.867
+    },
+    "RHP.upi_cutoff_time": {
+      "expected": 15,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.933
     },
     "RHP.qib_pct": {
       "expected": 5,
@@ -192,85 +192,85 @@
       "score": 1
     },
     "RHP.revenue_by_fy": {
-      "expected": 10,
-      "correct": 8,
+      "expected": 11,
+      "correct": 9,
       "wrong": 0,
       "missed": 2,
-      "score": 0.8
+      "score": 0.818
     },
     "RHP.total_income_by_fy": {
-      "expected": 9,
-      "correct": 7,
+      "expected": 11,
+      "correct": 8,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.778
+      "missed": 3,
+      "score": 0.727
     },
     "RHP.ebitda_by_fy": {
-      "expected": 9,
-      "correct": 6,
+      "expected": 10,
+      "correct": 7,
       "wrong": 0,
       "missed": 3,
-      "score": 0.667
+      "score": 0.7
     },
     "RHP.net_worth_by_fy": {
-      "expected": 6,
+      "expected": 8,
       "correct": 4,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.667
+      "missed": 4,
+      "score": 0.5
     },
     "RHP.eps_basic_by_fy": {
-      "expected": 8,
+      "expected": 9,
       "correct": 3,
       "wrong": 0,
-      "missed": 5,
-      "score": 0.375
+      "missed": 6,
+      "score": 0.333
     },
     "RHP.lead_managers": {
-      "expected": 13,
-      "correct": 5,
+      "expected": 15,
+      "correct": 7,
       "wrong": 0,
       "missed": 8,
-      "score": 0.385
+      "score": 0.467
     },
     "RHP.pat_by_fy": {
-      "expected": 8,
-      "correct": 5,
+      "expected": 10,
+      "correct": 7,
       "wrong": 0,
       "missed": 3,
-      "score": 0.625
+      "score": 0.7
     },
     "RHP.lot_size": {
-      "expected": 4,
+      "expected": 5,
       "correct": 4,
       "wrong": 0,
-      "missed": 0,
-      "score": 1
+      "missed": 1,
+      "score": 0.8
     },
     "PROSPECTUS.cin": {
-      "expected": 16,
-      "correct": 16,
+      "expected": 17,
+      "correct": 17,
       "wrong": 0,
       "missed": 0,
       "score": 1
     },
     "PROSPECTUS.face_value": {
-      "expected": 16,
-      "correct": 2,
+      "expected": 17,
+      "correct": 17,
       "wrong": 0,
-      "missed": 14,
-      "score": 0.125
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.issue_structure": {
-      "expected": 16,
-      "correct": 0,
+      "expected": 17,
+      "correct": 4,
       "wrong": 0,
-      "missed": 16,
-      "score": 0
+      "missed": 13,
+      "score": 0.235
     },
     "PROSPECTUS.issue_price_type": {
-      "expected": 16,
-      "correct": 16,
+      "expected": 17,
+      "correct": 17,
       "wrong": 0,
       "missed": 0,
       "score": 1
@@ -283,116 +283,116 @@
       "score": 0.75
     },
     "PROSPECTUS.fresh_issue_amount": {
-      "expected": 11,
-      "correct": 1,
+      "expected": 12,
+      "correct": 2,
       "wrong": 0,
       "missed": 10,
-      "score": 0.091
+      "score": 0.167
     },
     "PROSPECTUS.ofs_amount": {
       "expected": 13,
-      "correct": 3,
+      "correct": 4,
       "wrong": 0,
-      "missed": 10,
-      "score": 0.231
+      "missed": 9,
+      "score": 0.308
     },
     "PROSPECTUS.open_date": {
-      "expected": 16,
-      "correct": 0,
+      "expected": 17,
+      "correct": 17,
       "wrong": 0,
-      "missed": 16,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.close_date": {
-      "expected": 15,
-      "correct": 0,
+      "expected": 16,
+      "correct": 16,
       "wrong": 0,
-      "missed": 15,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.upi_cutoff_time": {
       "expected": 6,
-      "correct": 0,
+      "correct": 6,
       "wrong": 0,
-      "missed": 6,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.lead_managers": {
-      "expected": 10,
+      "expected": 11,
       "correct": 3,
-      "wrong": 2,
-      "missed": 5,
-      "score": 0.3
+      "wrong": 1,
+      "missed": 7,
+      "score": 0.273
     },
     "PROSPECTUS.qib_pct": {
       "expected": 12,
-      "correct": 0,
+      "correct": 12,
       "wrong": 0,
-      "missed": 12,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.nii_pct": {
       "expected": 12,
-      "correct": 0,
+      "correct": 12,
       "wrong": 0,
-      "missed": 12,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.retail_pct": {
       "expected": 12,
-      "correct": 0,
+      "correct": 12,
       "wrong": 0,
-      "missed": 12,
-      "score": 0
+      "missed": 0,
+      "score": 1
     },
     "PROSPECTUS.price_band_floor": {
-      "expected": 15,
-      "correct": 2,
+      "expected": 16,
+      "correct": 15,
       "wrong": 0,
-      "missed": 13,
-      "score": 0.133
+      "missed": 1,
+      "score": 0.938
     },
     "PROSPECTUS.price_band_cap": {
-      "expected": 15,
-      "correct": 2,
+      "expected": 16,
+      "correct": 15,
       "wrong": 0,
-      "missed": 13,
-      "score": 0.133
+      "missed": 1,
+      "score": 0.938
     },
     "PROSPECTUS.pat_by_fy": {
-      "expected": 7,
+      "expected": 8,
       "correct": 6,
       "wrong": 0,
-      "missed": 1,
-      "score": 0.857
+      "missed": 2,
+      "score": 0.75
     },
     "PROSPECTUS.revenue_by_fy": {
-      "expected": 9,
-      "correct": 8,
-      "wrong": 0,
-      "missed": 1,
-      "score": 0.889
-    },
-    "PROSPECTUS.total_income_by_fy": {
       "expected": 10,
       "correct": 8,
       "wrong": 0,
       "missed": 2,
       "score": 0.8
     },
+    "PROSPECTUS.total_income_by_fy": {
+      "expected": 11,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 3,
+      "score": 0.727
+    },
     "PROSPECTUS.ebitda_by_fy": {
-      "expected": 9,
+      "expected": 10,
       "correct": 7,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.778
+      "missed": 3,
+      "score": 0.7
     },
     "PROSPECTUS.net_worth_by_fy": {
-      "expected": 9,
+      "expected": 10,
       "correct": 7,
       "wrong": 0,
-      "missed": 2,
-      "score": 0.778
+      "missed": 3,
+      "score": 0.7
     },
     "PROSPECTUS.eps_basic_by_fy": {
       "expected": 8,
@@ -402,11 +402,11 @@
       "score": 0.875
     },
     "PROSPECTUS.lot_size": {
-      "expected": 2,
-      "correct": 0,
+      "expected": 3,
+      "correct": 2,
       "wrong": 0,
-      "missed": 2,
-      "score": 0
+      "missed": 1,
+      "score": 0.667
     },
     "PRICE_BAND_AD.cin": {
       "expected": 2,
