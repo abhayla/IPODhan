@@ -704,6 +704,12 @@ def total_line_cut(image, box, upper_end, lower_start, engine, left, scale):
     return (upper_end + lower_start) / 2 / scale
 
 
+def _each(engine, fn, items):
+    """`fn` over `items`, side by side when the engine can (`anchor_cell_reader`)."""
+    together = getattr(engine, "each", None)
+    return together(fn, items) if together else [fn(item) for item in items]
+
+
 def read_tables(image, scale, engine, rules_pass, deadline, columns=None):
     """[(xs, ys, cells)] of one upright page, or None when time runs out.
 
@@ -723,11 +729,26 @@ def read_tables(image, scale, engine, rules_pass, deadline, columns=None):
             if not cuts_column(image, ys, columns[-1], x, right, scale):
                 columns.append(x)
         xs = columns + [xs[-1]]
+        read = {}
+
+        def value(box):
+            return None if time.monotonic() > deadline else read_value(image.crop(box), engine)
+
+        def values(boxes):
+            missing = [box for box in boxes if box not in read]
+            if missing:
+                read.update(zip(missing, _each(engine, value, missing)))
+            return [read[box] for box in boxes]
+
+        image.load()
+        values([box for row_boxes in cell_boxes(xs, ys, scale) for box in row_boxes])
         while r < len(ys) - 1:
             if time.monotonic() > deadline:
                 return None
             boxes = cell_boxes(xs, ys[r:r + 2], scale)[0]
-            row = [read_value(image.crop(box), engine) for box in boxes]
+            row = values(boxes)
+            if None in row:
+                return None
             merged = next((box for box, text in zip(boxes, row) if holds_two_rows(text)), None)
             spans = line_spans(image.crop(merged)) if merged else []
             if len(spans) > 1:
@@ -779,15 +800,16 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
     else:
         return None
 
-    out, sharp = {}, {}
+    out = {}
+    with_tables = sorted({table[0] for table in kept})
+    sharp = dict(zip(with_tables, _each(engine, name_page, with_tables)))
     for index, image, scale, xs, ys, cells, before in kept:
-        if index not in sharp:
-            sharp[index] = name_page(index)
         name_image, name_scale = sharp[index]
         boxes = cell_boxes(xs, ys, name_scale)
         small = cell_boxes(xs, ys, scale)
 
-        def name_of(r, c, _text):
+        def name_of(wanted):
+            r, c, text = wanted
             if time.monotonic() > deadline:
                 return None
             # A word running past the cell's edge means the crop holds only
@@ -796,15 +818,23 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
                 if 0 < edge < len(xs) - 1:
                     around = cell_boxes([xs[edge - 1], xs[edge + 1]], ys[r:r + 2], scale)[0][0]
                     if straddles(image, around, xs[edge] * scale - around[0]):
-                        print("ruled tables: name %r runs past its cell" % _text, file=sys.stderr)
+                        print("ruled tables: name %r runs past its cell" % text, file=sys.stderr)
                         return None
             name = agreed_name(name_image.crop(boxes[r][c]), image.crop(small[r][c]),
                                engine, deadline)
             if name is None:
-                print("ruled tables: name %r not confirmed" % _text, file=sys.stderr)
+                print("ruled tables: name %r not confirmed" % text, file=sys.stderr)
             return name
 
-        named = table_rows(cells, repair, name_of, carried=before)
+        # Which cells hold names is `table_rows`' decision, so ask it first, then
+        # read them together.
+        wanted = []
+        table_rows(cells, repair, lambda r, c, text: wanted.append((r, c, text)) or text,
+                   carried=before)
+        name_image.load()
+        image.load()
+        names = dict(zip([w[:2] for w in wanted], _each(engine, name_of, wanted)))
+        named = table_rows(cells, repair, lambda r, c, _text: names[(r, c)], carried=before)
         if named is None:
             return None
         page_lines, page_boxes = out.setdefault(index, ([], []))
