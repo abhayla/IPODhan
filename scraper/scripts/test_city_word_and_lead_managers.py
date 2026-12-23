@@ -30,6 +30,7 @@ def test_a_country_or_state_word_is_never_the_city(address, state):
 @pytest.mark.parametrize("address,state,city", [
     ("Kandivali West, Mumbai, Maharashtra, India, 400067", "Maharashtra", "Mumbai"),
     ("Kandivali West, Mumbai, Maharashtra, Bharat 400067", "Maharashtra", "Mumbai"),
+    ("College Square, Cuttack, Orissa 753001", "Odisha", "Cuttack"),
     ("Sector 17, Chandigarh 160017", None, "Chandigarh"),
     ("Okhla, New Delhi, Delhi 110020", "Delhi", "New Delhi"),
 ])

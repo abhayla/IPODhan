@@ -139,7 +139,8 @@ def _city(address, state):
     if not segs:
         return None, "not_found"
     place = segs[-1]
-    if state and place.lower() == state.lower() and len(segs) > 1:
+    # "Cuttack, Orissa": the old or long spelling is still the state before the PIN.
+    if state and _CANON_STATE.get(place.lower(), place).lower() == state.lower() and len(segs) > 1:
         place = segs[-2]
     parts = DIRECTION.split(place)
     place = parts[-1].strip()
