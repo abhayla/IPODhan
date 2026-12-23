@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -34,7 +35,7 @@ async function cleanup() {
 
 describe.skipIf(!DATABASE_URL)('an exchange update from a stale row copy keeps the stored values (ipodhan_test)', () => {
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL });
     db = drizzle(pool, { schema });
     const { FEATURE_FLAGS } = await import('../../src/config/feature-flags');
     const flags = FEATURE_FLAGS as Record<string, unknown>;
