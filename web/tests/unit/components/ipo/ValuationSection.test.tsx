@@ -30,7 +30,7 @@ describe('ValuationSection', () => {
     };
 
     it('shows the fresh, offer-for-sale and total share legs with their values', () => {
-      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={valuation} faceValue={10} />);
 
       expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
       expect(screen.getByText('Offer for sale shares')).toBeInTheDocument();
@@ -44,7 +44,7 @@ describe('ValuationSection', () => {
     });
 
     it('no longer footnotes that the total offer share count is unstored', () => {
-      render(<ValuationSection valuation={valuation} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={valuation} faceValue={10} />);
 
       expect(screen.queryByText(/will be shown once stored/)).not.toBeInTheDocument();
     });
@@ -58,7 +58,7 @@ describe('ValuationSection', () => {
         totalSharesAtFloor: null,
         totalSharesAtCap: null,
       };
-      render(<ValuationSection valuation={legacy} faceValue={10} peerAveragePe={null} />);
+      render(<ValuationSection valuation={legacy} faceValue={10} />);
 
       expect(screen.getByText('Fresh issue shares')).toBeInTheDocument();
       expect(screen.getByText('1,48,80,952')).toBeInTheDocument();

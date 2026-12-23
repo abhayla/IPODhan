@@ -448,15 +448,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     valuationRows.find((v) => v.pricingEvent === 'PRICE_BAND_AD') ??
     null;
 
-  // Peer-average P/E, for reading the issue's own P/E against its comparables.
-  const peerPeValues = (peerCompanies ?? [])
-    .map((p) => toNum(p.peRatio as string | number | null))
-    .filter((n): n is number => n !== null && n > 0);
-  const peerAveragePe =
-    peerPeValues.length > 0
-      ? peerPeValues.reduce((a, b) => a + b, 0) / peerPeValues.length
-      : null;
-
   // RHP filing date — the date the prospectus was filed, not when we fetched it.
   const rhpFilingDate =
     (documents ?? []).find((d) => d.type === 'RHP' && d.filingDate)?.filingDate ?? null;
@@ -955,7 +946,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   <ValuationSection
                     valuation={valuation}
                     faceValue={ipo.faceValue ?? null}
-                    peerAveragePe={peerAveragePe}
                   />
                 )}
                 {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && (
