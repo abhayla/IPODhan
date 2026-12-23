@@ -105,6 +105,86 @@
       "value": "17:00",
       "page": 2,
       "quote": "UPI mandate end time and date shall be at 5:00 p.m. on the Bid/Offer Closing Date."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 899.33,
+        "2025": 1179.73,
+        "2026": 1312.64
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "899.33",
+        "2025": "1,179.73",
+        "2026": "1,312.64"
+      },
+      "page": 74,
+      "quote": "Revenue From Operations 388.89 1,312.64 1,179.73 899.33"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 967.74,
+        "2025": 1236.17,
+        "2026": 1371.43
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "967.74",
+        "2025": "1,236.17",
+        "2026": "1,371.43"
+      },
+      "page": 74,
+      "quote": "Total Income 403.93 1,371.43 1,236.17 967.74"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 357.95,
+        "2025": 551.35,
+        "2026": 577.53
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "357.95",
+        "2025": "551.35",
+        "2026": "577.53"
+      },
+      "page": 166,
+      "quote": "EBITDA(7) ₹ million 212.19 577.53 551.35 357.95"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 120.04,
+        "2025": 220.88,
+        "2026": 216.73
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "120.04",
+        "2025": "220.88",
+        "2026": "216.73"
+      },
+      "page": 74,
+      "quote": "Restated Profit/(loss) after tax 95.75 216.73 220.88 120.04"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 2.01,
+        "2025": 3.47,
+        "2026": 3.4
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "2.01",
+        "2025": "3.47",
+        "2026": "3.40"
+      },
+      "page": 74,
+      "quote": "Basic EPS 1.46 3.40 3.47 2.01"
     }
   },
   "leftOut": [

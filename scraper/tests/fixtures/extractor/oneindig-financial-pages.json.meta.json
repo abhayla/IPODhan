@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP%20&%20GID_290720261025.zip",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "911a84348cf3e42a7c647c71528f0082f74a99d491840a53efd06a16d0da0485",
+  "company": "Oneindig Technologies Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [46, 197]."
+}

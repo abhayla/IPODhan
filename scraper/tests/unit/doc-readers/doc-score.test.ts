@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error plain ESM module shared with the CLI runner
-import { valuesMatch, scoreDocument, aggregate, gate, readerAmountInMillions } from '../../doc-readers/doc-score.mjs';
+import { valuesMatch, scoreDocument, aggregate, gate, readerAmountInMillions, flattenAmounts } from '../../doc-readers/doc-score.mjs';
 
 const cell = (value: unknown) => ({ value, state: value === null ? 'MISSED' : 'VALUE' });
 
@@ -57,5 +57,45 @@ describe('document reader scoring (D32)', () => {
     expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, undefined).fresh_issue_amount).toBe('WRONG');
     expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, 'lakhs').fresh_issue_amount).toBe('WRONG');
     expect(scoreDocument(answers, { fresh_issue_amount: cell(3000) }, 'crores').fresh_issue_amount).toBe('WRONG');
+  });
+});
+
+describe('yearly financial series (PR1 document reading)', () => {
+  const answers = {
+    revenue_by_fy: { status: 'STATED', value: { '2025': 6354.66, '2024': 4929.53 } },
+    eps_basic_by_fy: { status: 'STATED', value: { '2025': 1.58, '2024': 1.41 } },
+  };
+  const cell = (value: unknown) => ({ state: 'VALUE', value });
+
+  it('scores a series in another unit as correct after converting to million', () => {
+    const out = scoreDocument(answers, { revenue_by_fy: cell({ '2025': 63546.6, '2024': 49295.3 }), eps_basic_by_fy: cell({ '2025': 1.58, '2024': 1.41 }) }, 'lakhs');
+    expect(out).toEqual({ revenue_by_fy: 'CORRECT', eps_basic_by_fy: 'CORRECT' });
+  });
+
+  it('converts a table printed in thousands', () => {
+    const out = scoreDocument({ revenue_by_fy: answers.revenue_by_fy }, { revenue_by_fy: cell({ '2025': 6354660, '2024': 4929530 }) }, 'thousands');
+    expect(out.revenue_by_fy).toBe('CORRECT');
+  });
+
+  it('scores the share count read as EPS, a wrong unit, and an invented year as wrong', () => {
+    expect(scoreDocument(answers, { eps_basic_by_fy: cell({ '2025': 189000000, '2024': 189000000 }) }, 'millions').eps_basic_by_fy).toBe('WRONG');
+    expect(scoreDocument(answers, { revenue_by_fy: cell({ '2025': 6354.66, '2024': 4929.53 }) }, 'lakhs').revenue_by_fy).toBe('WRONG');
+    expect(scoreDocument(answers, { revenue_by_fy: cell({ '2025': 6354.66, '2024': 4929.53, '2023': 1 }) }, 'millions').revenue_by_fy).toBe('WRONG');
+  });
+
+  it('scores a series with a year left out as missed, not wrong', () => {
+    expect(scoreDocument(answers, { revenue_by_fy: cell({ '2025': 6354.66 }) }, 'millions').revenue_by_fy).toBe('MISSED');
+    expect(scoreDocument(answers, {}, 'millions').revenue_by_fy).toBe('MISSED');
+  });
+});
+
+describe('flattening amount answers', () => {
+  it('turns an amount answer into its number and leaves a yearly series as it is', () => {
+    const out = flattenAmounts({
+      ofs_amount: { status: 'STATED', value: { value: 100, printed: '1,000', unit: 'lakh' } },
+      revenue_by_fy: { status: 'STATED', value: { '2025': 6354.66 } },
+    });
+    expect(out.ofs_amount.value).toBe(100);
+    expect(out.revenue_by_fy.value).toEqual({ '2025': 6354.66 });
   });
 });

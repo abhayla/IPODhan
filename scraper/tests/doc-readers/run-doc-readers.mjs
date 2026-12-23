@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { CACHE_DIR, fetchDocument } from './doc-fetch.mjs';
-import { scoreDocument, aggregate, gate } from './doc-score.mjs';
+import { scoreDocument, aggregate, gate, flattenAmounts } from './doc-score.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reader = path.resolve(here, '../../scripts/extract_filing.py');
@@ -44,9 +44,6 @@ function runReader(pdf, docType, timeoutMs = 45 * 60_000) {
     });
   });
 }
-
-// Amount answers carry {value, printed, unit}; the reader emits a plain number, so score on the million-rupee value.
-const flattenAmounts = (fields) => Object.fromEntries(Object.entries(fields).map(([k, c]) => [k, c.value && typeof c.value === 'object' && !Array.isArray(c.value) ? { ...c, value: c.value.value } : c]));
 
 const todo = manifest.documents.filter((d) => (!only || only.has(d.id)) && Object.keys(answersFor(d.id)?.fields || {}).length > 0);
 const perDoc = [];

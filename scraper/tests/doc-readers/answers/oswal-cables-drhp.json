@@ -1,0 +1,104 @@
+{
+  "docId": "oswal-cables-drhp",
+  "docType": "DRHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 3373.72,
+        "2024": 4929.53,
+        "2025": 6354.66
+      },
+      "unit": "million",
+      "printed": {
+        "2023": "3,373.72",
+        "2024": "4,929.53",
+        "2025": "6,354.66"
+      },
+      "page": 32,
+      "quote": "Revenue from operations 6,354.66 4,929.53 3,373.72"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 3382.8,
+        "2024": 5044.56,
+        "2025": 6388.96
+      },
+      "unit": "million",
+      "printed": {
+        "2023": "3,382.80",
+        "2024": "5,044.56",
+        "2025": "6,388.96"
+      },
+      "page": 285,
+      "quote": "Total Income 6,388.96 5,044.56 3,382.80"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 261.69,
+        "2024": 394.8,
+        "2025": 586.69
+      },
+      "unit": "million",
+      "printed": {
+        "2023": "261.69",
+        "2024": "394.80",
+        "2025": "586.69"
+      },
+      "page": 133,
+      "quote": "EBITDA(2) ₹ In Million 586.69 394.80 261.69"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 111.95,
+        "2024": 267.4,
+        "2025": 297.72
+      },
+      "unit": "million",
+      "printed": {
+        "2023": "111.95",
+        "2024": "267.40",
+        "2025": "297.72"
+      },
+      "page": 133,
+      "quote": "PAT(4) ₹ In Million 297.72 267.40 111.95"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 521.05,
+        "2024": 789.52,
+        "2025": 1085.8
+      },
+      "unit": "million",
+      "printed": {
+        "2023": "521.05",
+        "2024": "789.52",
+        "2025": "1,085.80"
+      },
+      "page": 32,
+      "quote": "Net Worth 1,085.80 789.52 521.05"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 0.59,
+        "2024": 1.41,
+        "2025": 1.58
+      },
+      "unit": "rupee",
+      "printed": {
+        "2023": "0.59",
+        "2024": "1.41",
+        "2025": "1.58"
+      },
+      "page": 32,
+      "quote": "- Basic & Diluted equity per share (in ₹) 1.58 1.41 0.59"
+    }
+  },
+  "leftOut": []
+}

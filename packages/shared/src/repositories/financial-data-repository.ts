@@ -6,6 +6,8 @@
  */
 
 import { filterPatchUnderHold } from '../services/field-hold';
+import { logger } from '../logger';
+import { fitNumericColumns } from '../utils/numeric-fit';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -61,6 +63,11 @@ export class FinancialDataRepository
    * Create or update financial data for an IPO
    */
   async upsert(data: FinancialDataInsert): Promise<FinancialData> {
+    const { fitted, dropped } = fitNumericColumns(financialData, data);
+    if (dropped.length > 0) {
+      logger.warn({ ipoId: data.ipoId, dropped }, 'financial_data: figure too large for its column, not saved');
+    }
+    data = fitted;
     try {
       // §9.2 item 19: the conflict-update never replaces an admin-held financial_data field; the
       // hold is re-read under the ipos row lock inside this transaction (field-hold.ts).
