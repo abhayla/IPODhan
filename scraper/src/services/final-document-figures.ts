@@ -1,0 +1,153 @@
+/**
+ * The financial figures of an IPO with a final offer document (RHP, prospectus).
+ *
+ * A figure only the draft printed is not shown as final, and a final figure about 10x or 100x from the
+ * draft's is a unit or digit misread: both are blank, never a guess (spec §1 document type order, OD-30).
+ */
+import type { TableReceipt } from './financial-document-rank.js';
+
+export const STATEMENT_COLUMNS = [
+  'revenue', 'totalIncome', 'ebitda', 'pat', 'netWorth',
+  'epsBasic', 'epsDiluted', 'opCashFlow', 'dscr', 'rentExpense',
+] as const;
+export type StatementColumn = (typeof STATEMENT_COLUMNS)[number];
+
+/** The extractor series behind each statement column. */
+export const STATEMENT_SERIES: Readonly<Record<StatementColumn, string>> = {
+  revenue: 'revenue_by_fy', totalIncome: 'total_income_by_fy', ebitda: 'ebitda_by_fy', pat: 'pat_by_fy',
+  netWorth: 'net_worth_by_fy', epsBasic: 'eps_basic_by_fy', epsDiluted: 'eps_diluted_by_fy',
+  opCashFlow: 'op_cash_flow_by_fy', dscr: 'dscr_by_fy', rentExpense: 'rent_by_fy',
+};
+
+const SHARE_OR_RATIO: ReadonlySet<string> = new Set(['epsBasic', 'epsDiluted', 'dscr']);
+
+const FY_SLOTS = [2022, 2023, 2024] as const;
+const FD_FY_PREFIX = { revenueFy: 'revenue', profitFy: 'pat', ebitdaFy: 'ebitda', totalIncomeFy: 'totalIncome' } as const;
+/** `financial_data` columns read off the statements; offer terms (market cap, holdings) are not. */
+export const FINANCIAL_DATA_STATEMENT_COLUMNS: readonly string[] = [
+  ...Object.keys(FD_FY_PREFIX).flatMap((p) => FY_SLOTS.map((y) => `${p}${y}`)),
+  'netWorth', 'eps', 'ronw', 'currentRatio', 'quickRatio', 'inventoryTurnover',
+];
+
+/** A restated figure moves by per cent; a lakh, million or crore slip moves it tenfold or more. */
+const GROSS_RATIO = 8;
+
+export function isGrossDifference(reference: number, incoming: number): boolean {
+  const a = Math.abs(reference);
+  const b = Math.abs(incoming);
+  return a > 0 && b > 0 && Math.max(a / b, b / a) >= GROSS_RATIO;
+}
+
+export const statementCell = (rowKey: string, column: string): string => `${rowKey}|${column}`;
+
+/** Every document on record as printing this cell is a draft; no record at all says nothing. */
+export function printedOnlyByDraftCell(receipts: readonly TableReceipt[], rowKey: string, column: string): boolean {
+  const printed = receipts.filter((r) => r.rowKey === rowKey && r.fieldName === column);
+  return printed.length > 0 && printed.every((r) => r.document.docType === 'DRHP');
+}
+
+export interface FinalFigure {
+  rowKey: string;
+  column: StatementColumn;
+  /** As this document printed it, in the row's unit. */
+  incoming: number;
+  /** The draft's figure in the same unit, or null when the draft printed none. */
+  draft: number | null;
+}
+
+/**
+ * Cells of this final document that are misread by a unit or a digit. A column that is misread once is
+ * not trusted for a year the draft cannot vouch for, and two misread amount columns condemn every
+ * such amount: the table's unit was wrong. Basic EPS is not judged: a share split or bonus restates it
+ * tenfold, and the RHP reader emits it only when a second place in the document agrees (prove_eps).
+ */
+export function grosslyMisreadCells(figures: readonly FinalFigure[]): Set<string> {
+  const gross = figures.filter((f) => f.column !== 'epsBasic' && f.draft !== null && isGrossDifference(f.draft, f.incoming));
+  const columns = new Set<string>(gross.map((f) => f.column));
+  const wholeTable = [...columns].filter((c) => !SHARE_OR_RATIO.has(c)).length >= 2;
+  const held = new Set(gross.map((f) => statementCell(f.rowKey, f.column)));
+  for (const f of figures) {
+    if (f.draft !== null) continue;
+    if (columns.has(f.column) || (wholeTable && !SHARE_OR_RATIO.has(f.column))) held.add(statementCell(f.rowKey, f.column));
+  }
+  return held;
+}
+
+/** The `financial_data` columns that carry the same figure as a held statement cell. */
+export function heldFinancialDataColumns(held: ReadonlySet<string>, latestFy: number | undefined, basis: string): string[] {
+  const has = (fy: number, column: string) => held.has(statementCell(`${fy}:${basis}`, column));
+  const out: string[] = [];
+  for (const fy of FY_SLOTS) {
+    for (const [prefix, column] of Object.entries(FD_FY_PREFIX)) if (has(fy, column)) out.push(`${prefix}${fy}`);
+  }
+  if (latestFy !== undefined && has(latestFy, 'netWorth')) out.push('netWorth');
+  if (latestFy !== undefined && has(latestFy, 'epsBasic')) out.push('eps');
+  return out;
+}
+
+/** `financial_data` columns only a draft printed and this final document did not give. */
+export function draftOnlyFinancialDataColumns(
+  receipts: readonly TableReceipt[],
+  givenByThisDocument: ReadonlySet<string>
+): string[] {
+  return FINANCIAL_DATA_STATEMENT_COLUMNS.filter(
+    (c) => !givenByThisDocument.has(c) && printedOnlyByDraftCell(receipts, '', c)
+  );
+}
+
+/** The draft's figure for one cell in the row's unit, from its record; null when it left none. */
+export function draftFigure(
+  receipts: readonly TableReceipt[],
+  rowKey: string,
+  column: string,
+  toRowUnit: (value: number, draftUnit: string | null) => number
+): number | null {
+  const of = (name: string) =>
+    receipts.find((r) => r.rowKey === rowKey && r.fieldName === name && r.document.docType === 'DRHP')?.value;
+  const printed = of(column);
+  if (printed === null || printed === undefined || printed === '' || !Number.isFinite(Number(printed))) return null;
+  return SHARE_OR_RATIO.has(column) ? Number(printed) : toRowUnit(Number(printed), of('unit') ?? null);
+}
+
+/** This document printed the figure before and the cell was left blank: it was held then, and stays held. */
+export function heldOnEarlierRead(
+  receipts: readonly TableReceipt[],
+  documentId: string | null | undefined,
+  rowKey: string,
+  column: string,
+  incoming: number
+): boolean {
+  return receipts.some(
+    (r) => r.rowKey === rowKey && r.fieldName === column && r.document.documentId === documentId && Number(r.value) === incoming
+  );
+}
+
+/**
+ * Blanks, in place, the cells of one statement row that must not be shown: a misread one, and, for a
+ * final document, one only the draft printed. Admin-held columns are left as they are.
+ */
+export function blankStatementCells(
+  row: Record<string, unknown>,
+  rule: {
+    rowKey: string;
+    finalRead: boolean;
+    receipts: readonly TableReceipt[];
+    given: ReadonlySet<string>;
+    held: ReadonlySet<string>;
+    adminHeld: ReadonlySet<string>;
+  }
+): StatementColumn[] {
+  const blanked = STATEMENT_COLUMNS.filter(
+    (c) =>
+      !rule.adminHeld.has(c) &&
+      row[c] !== null &&
+      row[c] !== undefined &&
+      (rule.held.has(statementCell(rule.rowKey, c)) ||
+        (rule.finalRead && !rule.given.has(c) && printedOnlyByDraftCell(rule.receipts, rule.rowKey, c)))
+  );
+  for (const column of blanked) row[column] = null;
+  return blanked;
+}
+
+export const hasNoStatementFigure = (row: Record<string, unknown>): boolean =>
+  STATEMENT_COLUMNS.every((c) => row[c] === null || row[c] === undefined);

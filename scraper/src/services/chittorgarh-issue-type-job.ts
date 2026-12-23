@@ -110,7 +110,7 @@ export interface IssueTypeJobResult extends IssueTypeFillSummary {
  */
 export const REPORT82_MIN_ROWS = 50;
 
-export async function fetchReport82(opts: { requireAllYears?: boolean; lookbackDays?: number } = {}): Promise<ReadonlyArray<Record<string, unknown>>> {
+export async function fetchReport82(opts: { requireAllYears?: boolean; lookbackDays?: number; onFailedYears?: (years: number[]) => void } = {}): Promise<ReadonlyArray<Record<string, unknown>>> {
   // Year-boundary safe: January to March also reads the previous calendar year.
   const data = await fetchReport82Merged(new Date(), undefined, { lookbackDays: opts.lookbackDays });
   if ((data as { error?: unknown }).error) {
@@ -120,6 +120,7 @@ export async function fetchReport82(opts: { requireAllYears?: boolean; lookbackD
   if (opts.requireAllYears && failedYears.length > 0) {
     throw new Error(`Chittorgarh report 82: prior-year read failed for ${failedYears.join(', ')}; a list missing those years is not judged against`);
   }
+  if (failedYears.length > 0) opts.onFailedYears?.(failedYears);
   // The report's own record type is a fixed-key shape; the collector reads it
   // as an open bag of columns, so this widens through `unknown` deliberately.
   return (data.reportTableData ?? []) as unknown as ReadonlyArray<Record<string, unknown>>;

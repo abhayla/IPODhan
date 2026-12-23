@@ -113,6 +113,12 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
+   * E-DOC-pr2: blank a document financial figure that disagrees with the second-site table (upcoming and open
+   * IPOs). Default OFF in every slot: mismatches are only listed until that list is checked against documents.
+   */
+  ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
+
+  /**
    * OD-187: the daily closed-row reconcile (`scheduler/closed-row-reconcile.ts`): page link, and the
    * later steps added to it, for rows of every status. It is the root fix for values that were
    * otherwise correct only after a hand-started tool.
@@ -759,6 +765,7 @@ export function getFeatureStatus(): Record<string, boolean | number | string[]> 
     // above. All three are logged together so a reader never has to guess
     // which of the three gates a quiet cycle came from.
     CHILD_TABLE_CONSOLIDATION: FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION,
+    SECOND_SITE_HOLD: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
     FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST,
     SME_FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_SME_FILING_AUTO_PERSIST,
     // Item 17: logged here so a quiet 22:00 is readable as "flag off" rather

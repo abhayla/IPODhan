@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-23",
-  "documents": 52,
+  "documents": 53,
   "fields": {
     "DRHP.cin": {
       "expected": 17,
@@ -472,8 +472,8 @@
       "score": 1
     },
     "DRHP.ebitda_by_fy": {
-      "expected": 1,
-      "correct": 1,
+      "expected": 2,
+      "correct": 2,
       "wrong": 0,
       "missed": 0,
       "score": 1

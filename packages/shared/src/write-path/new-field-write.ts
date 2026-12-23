@@ -2,7 +2,7 @@ import { logger } from '../logger';
 import { istDayIso } from '../utils/ist-day';
 import type { NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
-import { isBlankClaim, newFieldsEnforced, newValueIssues, NEW_FIELD_ENFORCE_FLAG } from './new-field-rules';
+import { firstSighting, isBlankClaim, newFieldsEnforced, newValueIssues, NEW_FIELD_ENFORCE_FLAG } from './new-field-rules';
 import type { SourceType } from './source-row';
 import { countContractCheck } from './write-gate';
 
@@ -32,9 +32,6 @@ export interface NewFieldWriteVerdict {
   refused: string[];
 }
 
-const MAX_LOGGED = 1000;
-const logged = new Set<string>();
-
 /**
  * The check a writer of the new page fields runs before it stores them. Always logs and counts per
  * field; names fields to leave out only when the switch is on. Never throws: a failed check lets the
@@ -58,9 +55,7 @@ export function gateNewFieldWrite(input: NewFieldWrite): NewFieldWriteVerdict {
         if (refuses) bad.add(field);
         findings.push({ field, code: issue.code, message: issue.message });
         counted.push({ field: spec.key, code: issue.code });
-        const id = `${input.door}|${input.ipoId}|${spec.key}|${issue.code}`;
-        if (!logged.has(id) && logged.size < MAX_LOGGED) {
-          logged.add(id);
+        if (firstSighting(`${input.door}|${input.ipoId}|${spec.key}|${issue.code}`)) {
           logger.warn({ door: input.door, source: input.source, ipoId: input.ipoId, field: spec.key, code: issue.code, detail: issue.message, refused: enforced && refuses }, '[new-field gate] value fails its check');
         }
       }

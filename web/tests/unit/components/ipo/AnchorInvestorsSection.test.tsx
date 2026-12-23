@@ -450,3 +450,15 @@ describe('AnchorInvestorsSection - Formatting Functions', () => {
     expect(screen.getAllByText('Awaited')).toHaveLength(2);
   });
 });
+
+describe('AnchorInvestorsSection - an incomplete list says so', () => {
+  it('says how many of the investors it shows', () => {
+    render(<AnchorInvestorsSection {...mockAnchorData} anchorInvestorsCount={mockInvestorList.length + 1} />);
+    expect(screen.getByText(new RegExp(`incomplete: it shows ${mockInvestorList.length} of the ${mockInvestorList.length + 1}`))).toBeTruthy();
+  });
+
+  it('says nothing when every investor is listed', () => {
+    render(<AnchorInvestorsSection {...mockAnchorData} anchorInvestorsCount={mockInvestorList.length} />);
+    expect(screen.queryByText(/incomplete/)).toBeNull();
+  });
+});
