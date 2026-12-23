@@ -10,13 +10,21 @@ import re
 _ISIN = r"INE[0-9A-Z]{8}[0-9]"
 _ANY_ISIN = re.compile(r"(?<![0-9A-Z])(%s)(?![0-9A-Z])" % _ISIN)
 
-# The company speaking about itself. Read from real offer documents (tests/fixtures/company-isin).
-_OWN = [re.compile(p % _ISIN, re.I) for p in (
-    r"\b(?:our|the) company[’'`]s (?:equity shares? bears? (?:an )?isin(?: no\.?)?"
-    r"|isin|international securities identification number(?: \(isin\))?)(?: is)? ?:? ?(%s)\b",
-    # The definitions row.
+# Sentences read from real offer documents (tests/fixtures/company-isin). The ISIN may be quoted.
+_VALUE = r' ?:? ?[\"“]?(%s)\b' % _ISIN
+_NAMES_ITS_OWN = r"(?:equity shares? bears? (?:an )?isin(?: no\.?)?|isin|international securities identification number" \
+    r"(?: \([\"“]?isin[\"”]?\))?)(?: is)?"
+# "Our company", and the ISIN definitions row, can only mean the issuer.
+_OWN = [re.compile(p + _VALUE, re.I) for p in (
+    r"\bour company[’'`]s " + _NAMES_ITS_OWN,
     r"\bisin[\"”]? international securities identification number"
-    r"(?:[,.]? in this case,? being| of the equity shares of our company being| is)? ?:? ?(%s)\b",
+    r"(?:[,.]? in this case,? being| of the equity shares of our company being| of our company i\.e\.|, being| is)?",
+    r"\binternational securities identification number,? in this case,? being",
+)]
+# "The company" can be a company the section is about, so these are refused near a group or subsidiary mention.
+_OWN_IF_NOT_SOMEONE_ELSE = [re.compile(p + _VALUE, re.I) for p in (
+    r"\bthe company[’'`]s " + _NAMES_ITS_OWN,
+    r"\bthe isin of the company is",
 )]
 
 _SOMEONE_ELSE = re.compile(r"group compan|subsidiar|associate compan|joint venture|peer compan", re.I)
@@ -58,11 +66,14 @@ def read_company_isin(page_texts):
 
 
 def _own_statement(flat, index):
-    for pattern in _OWN:
-        for match in pattern.finditer(flat):
-            before = flat[max(0, match.start() - _LOOKBACK):match.start()]
-            if _equity(match.group(1).upper()) and not _SOMEONE_ELSE.search(before):
-                return {"isin": match.group(1).upper(), "page": index, "quote": match.group(0), "reason": None}
+    for patterns, guarded in ((_OWN, False), (_OWN_IF_NOT_SOMEONE_ELSE, True)):
+        for pattern in patterns:
+            for match in pattern.finditer(flat):
+                before = flat[max(0, match.start() - _LOOKBACK):match.start()]
+                if guarded and _SOMEONE_ELSE.search(before):
+                    continue
+                if _equity(match.group(1).upper()):
+                    return {"isin": match.group(1).upper(), "page": index, "quote": match.group(0), "reason": None}
     return None
 
 

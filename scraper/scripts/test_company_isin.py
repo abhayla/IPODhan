@@ -32,10 +32,16 @@ def pages(slug):
     ("apar-advertisers", "INE24BT01017", 5),
     # Prints a preference-share ISIN (INE1C2104016) beside the equity one.
     ("sillverton-industries", "INE1C2101020", 13),
+    # Listed IPOs whose stored ISIN is the answer: quoted value, "(“ISIN”) is", a definitions row
+    # that follows the "Group Companies" row.
+    ("a-j-packaging-ltd", "INE0HTK01014", None),
+    ("meta-tech-ventures", "INE2IXS01013", None),
+    ("dasra-healthcare-ltd", "INE0XR701016", None),
 ])
 def test_reads_the_company_equity_isin(slug, isin, page):
     answer = company_isin.read_company_isin(pages(slug))
-    assert (answer["isin"], answer["page"]) == (isin, page)
+    assert answer["isin"] == isin
+    assert page is None or answer["page"] == page
     assert isin in answer["quote"]
 
 
