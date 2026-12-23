@@ -15,7 +15,8 @@
 import { getDb } from '@/lib/db';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
-import { desc, inArray } from 'drizzle-orm';
+import { and, desc, inArray } from 'drizzle-orm';
+import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
@@ -154,7 +155,7 @@ export class IPOScoringService {
       this.db
         .selectDistinctOn([subscriptions.ipoId])
         .from(subscriptions)
-        .where(inArray(subscriptions.ipoId, ipoIds))
+        .where(and(inArray(subscriptions.ipoId, ipoIds), readerVisibleSubscription()))
         .orderBy(subscriptions.ipoId, desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
       this.db.select().from(listingPerformance).where(inArray(listingPerformance.ipoId, ipoIds)),
     ]);

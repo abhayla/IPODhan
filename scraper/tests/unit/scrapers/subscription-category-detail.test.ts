@@ -97,6 +97,7 @@ describe('subscription category detail reaches the stored row', () => {
     const written: any[] = [];
     const repo = {
       findLatest: async () => null,
+      findIssueContext: async () => null,
       createSnapshot: async (data: any) => {
         written.push(data);
         return { id: 'snap-1' };

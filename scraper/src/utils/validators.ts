@@ -298,6 +298,8 @@ export const ScrapedSubscriptionSchema = z.object({
   // (NSE /api/ipo-current-issue, or the BSE API). A partial figure must never
   // be published as the whole-market number - see data-persister.ts.
   coverage: z.enum(['CONSOLIDATED', 'EXCHANGE_ONLY']).optional(),
+  // SME only: the reserved shares the exchange counts inside NII. Read by the writer, never stored here.
+  marketMakerShares: z.number().int().positive().optional(),
   // The source sent no time of its own, so `timestamp` is when we fetched it.
   fetchTimed: z.boolean().optional(),
   timestamp: z.string().refine(

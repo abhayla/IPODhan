@@ -12,6 +12,7 @@ import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { generateSlug, sanitizeCompanyName, coercePositiveOrNull, sanitizeIpoDates, sanitizeRegistrar, sanitizeLeadManagers, sanitizeIpoWriteFields, mergedDateSet } from '../utils/validators.js';
 import { isDateSequenceCoherent } from './ipo-date-plausibility.js';
+import { applySubscriptionReadingRules } from './subscription-reading-rules.js';
 import { shouldPersistSubscriptionSnapshot, recordSuppressionOutcome, type SuppressionCounterStore } from './subscription-coverage-registry.js';
 import { validateLotSize } from '../utils/lot-size-validator.js';
 // W-14: the SAME per-source rule set, re-run once on the MERGED record at the
@@ -2772,6 +2773,18 @@ export async function createSubscriptionSnapshot(
   options: { source?: string; redis?: SuppressionCounterStore | null } = {}
 ): Promise<string | null> {
   const startTime = Date.now();
+
+  // Before any guard: a one-exchange book of a two-exchange IPO is not stored, and an SME's market
+  // maker comes out of NII (subscription-reading-rules.ts).
+  const context = await subscriptionRepository.findIssueContext(ipoId);
+  if (context) {
+    const ruled = applySubscriptionReadingRules(scrapedSubscription, resolveSubscriptionScope(scrapedSubscription, options), context);
+    if ('refused' in ruled) {
+      logger.warn({ ipoId, source: options.source, reason: ruled.refused }, 'subscription snapshot refused');
+      return null;
+    }
+    scrapedSubscription = ruled.store;
+  }
 
   // T-266/T-299: never let a snapshot REDUCE the figure already persisted for
   // this IPO, unless it is explicitly whole-market and share-count-backed.
