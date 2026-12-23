@@ -43,6 +43,14 @@ export interface FinancialStatementRow {
   totalLiabilities?: string | null;
   /** Set for a part-year period (e.g. 2026-08-31). */
   periodEnd?: string | null;
+  totalAssets?: string | null;
+  totalBorrowing?: string | null;
+  reserves?: string | null;
+  nav?: string | null;
+  ronw?: string | null;
+  roe?: string | null;
+  roce?: string | null;
+  debtToEquity?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -10,6 +10,7 @@
   ],
   "columns": [
     "financial_statements.basis",
+    "financial_statements.debttoequity",
     "financial_statements.ebitda",
     "financial_statements.epsbasic",
     "financial_statements.epsdiluted",
@@ -21,6 +22,8 @@
     "financial_statements.periodend",
     "financial_statements.reserves",
     "financial_statements.revenue",
+    "financial_statements.roce",
+    "financial_statements.roe",
     "financial_statements.ronw",
     "financial_statements.totalassets",
     "financial_statements.totalborrowing",
