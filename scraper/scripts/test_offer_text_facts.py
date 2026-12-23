@@ -71,3 +71,15 @@ def test_a_table_headed_top_ten_selling_shareholders_is_refused():
                       for k, t in enumerate(["TOP", "TEN", "SELLING", "SHAREHOLDERS"])], "top": 0, "bottom": 1}
     lines.insert(n + 1, head)
     assert _read(o.read_selling_shareholders, pages)["reason"] == "cover_lists_only_top_sellers"
+
+
+def _line(text, x0=72, bold=True, top=0):
+    words = [{"text": t, "x0": x0 + 40 * k, "x1": x0 + 40 * k + 30, "bold": bold} for k, t in enumerate(text.split())]
+    return {"words": words, "top": top, "bottom": top + 10}
+
+
+def test_a_capitals_heading_right_under_the_strengths_heading_does_not_crash():
+    lines = [_line("OUR COMPETITIVE STRENGTHS"), _line("EXPERIENCED PROMOTER TEAM", top=20),
+             _line("Our promoters have run the business for years.", bold=False, top=40)]
+    answer = o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda i: lines)
+    assert answer["items"] == []

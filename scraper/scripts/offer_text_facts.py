@@ -218,6 +218,11 @@ def _strength_items(page_texts, pos, lines_for_page):
             stripped = t[marker.end():] if marker else t
             words = [w for w in line["words"] if not _BULLET_RX.fullmatch(w["text"])]
             bold = _is_bold({"words": words})
+            # Where the words start, not the number before them: "5." and "10." are set at different places.
+            left = (words or line["words"])[0]["x0"]
+            numbered = bool(marker and re.search(r"\d", marker.group()))
+            # Numbers are right-aligned ("5." against "10."), so a numbered list is held by its numbers.
+            off_margin = margin is None or (abs(left - margin) > _MARGIN_SLACK and not (bulleted and numbered))
             # The next section's heading ends the list, whether or not the print set it in bold.
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
@@ -227,11 +232,6 @@ def _strength_items(page_texts, pos, lines_for_page):
                                                              and not _FIGURE_RX.search(stripped))):
                 close()
                 return items if 2 <= len(items) <= 15 else []
-            # Where the words start, not the number before them: "5." and "10." are set at different places.
-            left = (words or line["words"])[0]["x0"]
-            numbered = bool(marker and re.search(r"\d", marker.group()))
-            # Numbers are right-aligned ("5." against "10."), so a numbered list is held by its numbers.
-            off_margin = margin is None or (abs(left - margin) > _MARGIN_SLACK and not (bulleted and numbered))
             if bold and (_TABLE_LINE_RX.search(stripped) or (off_margin and _FIGURE_RX.search(stripped)
                                                              and not (heading and not body))):
                 continue

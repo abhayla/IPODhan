@@ -73,7 +73,7 @@ describe('textFactsFromExtraction', () => {
   });
 
   it('gives nothing with the switches off, and nothing from the price band advertisement', () => {
-    const empty = { about: null, strengths: null, sellers: [], dropObjectives: false, refused: [] };
+    const empty = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, refused: [] };
     expect(textFactsFromExtraction(input({ switches: ALL_OFF }))).toEqual(empty);
     expect(textFactsFromExtraction(input({ docType: 'PRICE_BAND_AD' }))).toEqual(empty);
   });
@@ -82,6 +82,19 @@ describe('textFactsFromExtraction', () => {
     const fields = structuredClone(REAL.fields!);
     field(fields, 'about_company').source_text = 'OCR';
     expect(textFactsFromExtraction(input({ fields })).about).toBeNull();
+  });
+
+  it('refuses every seller when the offer for sale size is not read', () => {
+    const facts = textFactsFromExtraction(input({ context: { freshIssueInr: 2_000_000_000 } }));
+    expect(facts.sellers).toEqual([]);
+  });
+
+  it('asks for an older seller list to be cleared when a final document gives none, not when a draft does', () => {
+    const fields = structuredClone(REAL.fields!);
+    field(fields, 'selling_shareholders').value = null;
+    expect(textFactsFromExtraction(input({ fields })).clearSellers).toBe(true);
+    expect(textFactsFromExtraction(input({ fields, docType: 'DRHP' })).clearSellers).toBe(false);
+    expect(textFactsFromExtraction(input({ fields, switches: ALL_OFF })).clearSellers).toBe(false);
   });
 
   it('refuses every seller when together they offer more than the offer for sale', () => {
@@ -127,7 +140,12 @@ function makeDeps(switches: typeof ALL_ON) {
   return { deps, details, sellers };
 }
 
-const extraction = (): FilingExtraction => ({ ...structuredClone(REAL), extraction_status: 'OK', fiscal_years: [] }) as FilingExtraction;
+const extraction = (): FilingExtraction => {
+  const real = structuredClone(REAL);
+  // The cover's offer for sale, which the sellers are held against (the trimmed fixture keeps four fields).
+  real.fields!.ofs_shares = { value: 2515000, page: 1, check: { name: 'ofs_shares', passed: true } } as never;
+  return { ...real, extraction_status: 'OK', fiscal_years: [] } as FilingExtraction;
+};
 
 describe('persistFilingExtraction with the text switches', () => {
   it('saves sellers and strengths when on', async () => {

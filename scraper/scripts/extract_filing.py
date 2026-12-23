@@ -3026,23 +3026,31 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
 
 def _emit_offer_text_facts(page_texts, emit, lines_for_page):
     """The company's own summary, its strengths and who is selling (document reading PR 3b)."""
-    about = offer_text_facts.read_about(page_texts, lines_for_page)
-    if about["value"]:
+    def read(name, reader):
+        # One reader failing on an odd layout must not lose the price, dates and financials of the document.
+        try:
+            return reader(page_texts, lines_for_page)
+        except Exception as exc:  # noqa: BLE001 - the cause is kept in the null's reason
+            emit.null(name, "reader_error: %s: %s" % (type(exc).__name__, exc))
+            return None
+
+    about = read("about_company", offer_text_facts.read_about)
+    if about and about["value"]:
         emit.put("about_company", about["value"], about["page"], "business_summary_read", (True, "read"))
         emit.fields["about_company"]["quote"] = about["quote"]
-    else:
+    elif about:
         emit.null("about_company", about["reason"])
-    strengths = offer_text_facts.read_strengths(page_texts, lines_for_page)
-    if strengths["items"]:
+    strengths = read("competitive_strengths", offer_text_facts.read_strengths)
+    if strengths and strengths["items"]:
         emit.put("competitive_strengths", strengths["items"], strengths["page"], "strengths_section_read",
                  (True, "%d strengths" % len(strengths["items"])))
-    else:
+    elif strengths:
         emit.null("competitive_strengths", strengths["reason"])
-    sellers = offer_text_facts.read_selling_shareholders(page_texts, lines_for_page)
-    if sellers["state"] == "TABLE":
+    sellers = read("selling_shareholders", offer_text_facts.read_selling_shareholders)
+    if sellers and sellers["state"] == "TABLE":
         emit.put("selling_shareholders", sellers["items"], sellers["page"], "offer_for_sale_table_read",
                  (True, "%d sellers" % len(sellers["items"])))
-    else:
+    elif sellers:
         emit.null("selling_shareholders", sellers["reason"], sellers["page"])
 
 

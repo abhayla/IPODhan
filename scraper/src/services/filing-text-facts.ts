@@ -34,6 +34,8 @@ export interface TextFacts {
   about: string | null;
   strengths: string[] | null;
   sellers: SellingShareholderRow[];
+  /** A final document was read and no seller list can be shown from it: an older list is now stale. */
+  clearSellers: boolean;
   /** True when the objects table failed its quoted check and must not be saved. */
   dropObjectives: boolean;
   refused: string[];
@@ -50,7 +52,7 @@ export interface TextFactsInput {
 type Item = Record<string, unknown>;
 
 export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
-  const out: TextFacts = { about: null, strengths: null, sellers: [], dropObjectives: false, refused: [] };
+  const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, refused: [] };
   // The readers run on offer documents only; the advertisement keeps its own readers.
   if (input.docType === 'PRICE_BAND_AD') return out;
 
@@ -84,7 +86,24 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
   const strengths = input.switches.strengths ? items('competitive_strengths') : null;
   if (strengths) cells.competitive_strengths = listCell(strengths);
   const sellers = input.switches.sellingShareholders ? items('selling_shareholders') : null;
-  if (sellers) cells.selling_shareholders = listCell(sellers);
+  // Sellers are shown only when their total can be held against the offer for sale.
+  const inShares = sellers?.some((r) => typeof r.sharesOffered === 'number') ?? false;
+  const rupees = sellers?.reduce((sum, r) => sum + (typeof r.amountInr === 'number' ? r.amountInr : 0), 0) ?? 0;
+  const { ofsShares, ofsIssueInr } = input.context;
+  if (sellers && (inShares ? ofsShares == null : ofsIssueInr == null)) {
+    out.refused.push('selling_shareholders: the offer for sale size is not read, the total cannot be checked');
+  } else if (sellers && !inShares && rupees > ofsIssueInr! * 1.005) {
+    out.refused.push('selling_shareholders: the sellers add up to more than the offer for sale');
+  } else if (sellers) {
+    cells.selling_shareholders = listCell(sellers);
+  }
+  const finishSellers = () => {
+    out.clearSellers =
+      input.switches.sellingShareholders &&
+      input.docType !== 'DRHP' &&
+      input.fields.selling_shareholders !== undefined &&
+      out.sellers.length === 0;
+  };
   const objects = input.switches.objectsQuoted ? items('objects_of_offer') : null;
   if (objects && input.context.freshIssueInr == null) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
@@ -107,7 +126,10 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       }))
     );
   }
-  if (Object.keys(cells).length === 0) return out;
+  if (Object.keys(cells).length === 0) {
+    finishSellers();
+    return out;
+  }
 
   const verdicts = gateNewFields({
     door: 'filing-text-facts',
@@ -139,5 +161,6 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     else out.refused.push('selling_shareholders: two rows carry the same name');
   }
   if (cells.objectives && !passed('objectives')) out.dropObjectives = true;
+  finishSellers();
   return out;
 }

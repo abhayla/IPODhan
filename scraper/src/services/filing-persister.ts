@@ -2020,6 +2020,7 @@ export async function persistFilingExtraction(
       issueSizeInr: storedAmount(existing.issueSize),
       freshIssueInr: freshMn === null || unit === null ? null : toRupees(freshMn, unit),
       ofsShares: num(extraction, 'ofs_shares'),
+      ofsIssueInr: ofsAtCapMn === null || unit === null ? null : toRupees(ofsAtCapMn, unit),
     },
     switches: deps.textFactSwitches ?? textFactSwitches(),
     today: istDayIso(),
@@ -4189,7 +4190,7 @@ export async function persistFilingExtraction(
     }
   }
 
-  if (textFacts.sellers.length > 0 && deps.sellingShareholders) {
+  if ((textFacts.sellers.length > 0 || textFacts.clearSellers) && deps.sellingShareholders) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_selling_shareholders (a final document is on file)');
     } else if (await replaceAllowed('ipo_selling_shareholders', { sellingShareholders: true })) {
