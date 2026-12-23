@@ -2099,3 +2099,8 @@ export function findTypoTwinPairs(rows) {
   }
   return pairs;
 }
+
+/** The slug GET /api/ipos/<slug> resolved to: the route answers `{ ipo, ... }` with no `data` wrapper. */
+export function detailBodySlug(body) {
+  return body?.ipo?.slug ?? null;
+}
