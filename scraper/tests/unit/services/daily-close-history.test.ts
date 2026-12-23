@@ -63,8 +63,32 @@ describe('runDailyCloses', () => {
     expect(never.summary.noTradeFound).toEqual(['fibe']);
   });
 
+  // Real NSE lines: Bajaj Finance changed ISIN on its split, and the previous close stayed unadjusted.
+  const bajaj = (date: string, isin: string, close: number, prevClose: number): DailyFileRead => ({
+    state: 'ok', url: date,
+    rows: [{ exchange: 'NSE', date, isin, scripCode: '317', symbol: 'BAJFINANCE', series: 'EQ', open: close, high: close, low: close, close, prevClose, volume: 1 }],
+  });
+
+  it('follows a share to its new ISIN after a split instead of calling it untraded', async () => {
+    const { saved } = await run(
+      { ...fibe, isin: 'INE296A01024', bseScripCode: null, listingExchanges: ['NSE'], listingDate: '2025-06-13' },
+      '2025-06-16',
+      { 'NSE 2025-06-13': bajaj('2025-06-13', 'INE296A01024', 9331, 9368.5), 'NSE 2025-06-16': bajaj('2025-06-16', 'INE296A01032', 938, 9331) }
+    );
+    expect(saved.map((r) => r.close)).toEqual([9331, 938]);
+  });
+
+  it('a share never found does not use up the day budget of the others', async () => {
+    const never = { ...fibe, id: 'x', slug: 'x', isin: 'INE000000000', bseScripCode: null, listingDate: '2025-12-18' };
+    const older = { ...fibe, listingDate: '2025-12-17', lastDate: '2025-12-17' };
+    const summary = await runDailyCloses([never, older], '2026-12-22', {
+      fetchFile: fromFixtures(), save: async () => {},
+    });
+    expect(summary.days).toBe(DAYS_PER_RUN);
+  });
+
   it('reads no more than its share of days in one run', async () => {
-    const { summary } = await run({ ...fibe, listingDate: '2025-12-17' }, '2026-12-22');
+    const { summary } = await run({ ...fibe, listingDate: '2025-12-17', lastDate: '2025-12-17' }, '2026-12-22');
     expect(summary.days).toBe(DAYS_PER_RUN);
   });
 });
@@ -75,7 +99,7 @@ describe('priceSinceListing', () => {
   it('Fibe: day change, day range and since-listing range equal the two file rows', async () => {
     const { saved } = await run(fibe, '2026-12-18');
     expect(priceSinceListing(saved, ipo)).toEqual({
-      date: '2026-12-18', noTradeSince: false, exchange: 'BSE', close: 190.7, previousClose: 193,
+      date: '2026-12-18', noTradeSince: false, exchange: 'BSE', close: 190.7, issuePrice: 179, previousClose: 193,
       dayChange: -2.3, dayChangePercent: -1.19, dayLow: 187.85, dayHigh: 196.7, volume: 537201,
       sinceListing: { low: 175.1, high: 196.7 }, changeSinceIssuePercent: 6.54,
       chart: [{ date: '2026-12-17', close: 193 }, { date: '2026-12-18', close: 190.7 }],
@@ -97,6 +121,20 @@ describe('priceSinceListing', () => {
         close: second.close, sinceListing: null, changeSinceIssuePercent: null, chart: null,
       });
     }
+  });
+
+  it('a real 1:1 bonus (Reliance, BSE, 28 Oct 2024) is not shown as a fall, and the old-basis issue price goes', () => {
+    const bonus = priceSinceListing(
+      [
+        { date: '2024-10-25', exchange: 'BSE', high: 2687.7, low: 2645, close: 2655.45, prevClose: 2679.95, volume: 735248 },
+        { date: '2024-10-28', exchange: 'BSE', high: 1353.15, low: 1322, close: 1334.3, prevClose: 2655.45, volume: 384134 },
+      ],
+      { listingDate: '2024-10-25', issuePrice: 179, today: '2024-10-29' }
+    );
+    expect(bonus).toMatchObject({
+      close: 1334.3, dayChange: null, dayChangePercent: null, issuePrice: null,
+      sinceListing: null, changeSinceIssuePercent: null, chart: null,
+    });
   });
 
   it('history that does not start on a proven listing day shows only the last day', () => {

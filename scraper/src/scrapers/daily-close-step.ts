@@ -48,11 +48,16 @@ function toClose(row: DailyRow): DailyClose {
   };
 }
 
+/** An Indian ISIN's first nine characters name the issuer and security type; a split changes only what follows. */
+const EQUITY_STEM = 9;
+
 /** The most traded row of this security on the day: the T+0 settlement series shares the ISIN. */
 function dayRow(c: DailyCloseCandidate, rows: DailyRow[], day: string): DailyRow | undefined {
-  return rows
-    .filter((r) => r.date === day && r.series !== 'T0' && r.close > 0 && isSecurity(r, (c.isin ?? '').trim().toUpperCase(), c.bseScripCode))
-    .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
+  const isin = (c.isin ?? '').trim().toUpperCase();
+  const traded = rows.filter((r) => r.date === day && r.series !== 'T0' && r.close > 0);
+  let own = traded.filter((r) => isSecurity(r, isin, c.bseScripCode));
+  if (own.length === 0 && /^INE.{9}$/.test(isin)) own = traded.filter((r) => r.isin.startsWith(isin.slice(0, EQUITY_STEM)));
+  return own.sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
 }
 
 type DayResult = { kind: 'row'; row: DailyClose } | { kind: 'holiday' } | { kind: 'unknown' };
@@ -97,19 +102,29 @@ export async function runDailyCloses(candidates: DailyCloseCandidate[], today: s
   for (const c of newestFirst) {
     try {
       const pending: DailyClose[] = [];
+      const claimed: string[] = [];
+      let cutOff = false;
       for (let day = c.lastDate ? addDay(c.lastDate) : c.listingDate; day <= today; day = addDay(day)) {
-        if (!days.has(day) && days.size >= DAYS_PER_RUN) break;
-        days.add(day);
+        if (!days.has(day)) {
+          if (days.size >= DAYS_PER_RUN) {
+            cutOff = true;
+            break;
+          }
+          days.add(day);
+          claimed.push(day);
+        }
         const result = await readDay(c, day, (e) => read(e, day));
         if (result.kind === 'unknown') break;
         if (result.kind === 'row') pending.push(result.row);
         if (!c.lastDate && pending.length >= MAX_UNTRADED_START && pending.every((r) => r.close === null)) break;
       }
-      if (pending.length === 0) continue;
       if (!c.lastDate && pending.every((r) => r.close === null)) {
-        summary.noTradeFound.push(c.slug);
+        // A share never found gives its days back, so it cannot keep older listings from starting.
+        for (const day of claimed) days.delete(day);
+        if (pending.length > 0 && !cutOff) summary.noTradeFound.push(c.slug);
         continue;
       }
+      if (pending.length === 0) continue;
       await deps.save(c, pending);
       summary.written += pending.length;
     } catch (error) {

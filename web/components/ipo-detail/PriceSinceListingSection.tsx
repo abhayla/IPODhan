@@ -9,7 +9,6 @@ import type { PriceSinceListing } from '@ipodhan/shared/utils/price-since-listin
 
 interface Props {
   price: PriceSinceListing;
-  issuePrice: number | null;
 }
 
 const rupees = (v: number): string =>
@@ -59,8 +58,8 @@ function PriceChart({ points, issuePrice }: { points: NonNullable<PriceSinceList
   );
 }
 
-export function PriceSinceListingSection({ price, issuePrice }: Props) {
-  const { dayChange, dayChangePercent, changeSinceIssuePercent: sinceIssue, sinceListing } = price;
+export function PriceSinceListingSection({ price }: Props) {
+  const { issuePrice, dayChange, dayChangePercent, changeSinceIssuePercent: sinceIssue, sinceListing } = price;
   return (
     <Card data-testid="price-since-listing">
       <CardHeader>

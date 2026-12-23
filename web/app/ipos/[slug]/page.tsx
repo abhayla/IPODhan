@@ -716,7 +716,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             )}
 
             {/* 3b. Share price after listing (listed only) */}
-            {priceAfterListing && <PriceSinceListingSection price={priceAfterListing} issuePrice={issuePriceForHistory} />}
+            {priceAfterListing && <PriceSinceListingSection price={priceAfterListing} />}
 
             {ipo.status === 'LISTED' &&
              listingPerformance &&

@@ -2,6 +2,7 @@
  * Share price after listing (row E-mockup-after-listing), worked from the stored end-of-day rows of the exchange files.
  * Figures that span more than one day (since-listing range, change since issue, chart) are served only when the history
  * starts on a proven listing day and has no price break: a split, bonus or a missed day would mix two price scales.
+ * The exchange files do NOT adjust the previous close for a split or bonus, so the size of the move is the only sign.
  */
 export interface DailyClose {
   date: string;
@@ -21,6 +22,8 @@ export interface PriceSinceListing {
   noTradeSince: boolean;
   exchange: 'NSE' | 'BSE';
   close: number;
+  /** Null once the price series has a break: it is on another share basis than the last price. */
+  issuePrice: number | null;
   previousClose: number | null;
   dayChange: number | null;
   dayChangePercent: number | null;
@@ -35,8 +38,11 @@ export interface PriceSinceListing {
 
 /** Rows read no later than this many days ago; older means the reading stopped or is still catching up. */
 export const DAILY_CLOSE_MAX_AGE_DAYS = 7;
-/** A one-day move beyond this is a corporate action or a gap, not a price move. */
-const BREAK_MOVE = 0.5;
+/**
+ * A move beyond the usual 20% daily band is taken as a split, bonus or gap. The half point allows circuit rounding.
+ * A bonus smaller than 1:4 stays under it and cannot be told from a price move.
+ */
+const BREAK_MOVE = 0.205;
 /** NSE and BSE state the previous close to the paisa; 1% allows their rounding. */
 const BREAK_PREV_CLOSE = 0.01;
 
@@ -45,8 +51,10 @@ type Traded = DailyClose & { high: number; low: number; close: number };
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 const dayNumber = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
 
+const jumped = (from: number, to: number): boolean => Math.abs(to / from - 1) > BREAK_MOVE;
+
 function broken(previous: Traded, row: Traded): boolean {
-  if (Math.abs(row.close / previous.close - 1) > BREAK_MOVE) return true;
+  if (jumped(previous.close, row.close)) return true;
   // Each exchange's previous close is its own, so it is compared only within one exchange.
   if (row.exchange !== previous.exchange || !(Number(row.prevClose) > 0)) return false;
   return Math.abs(Number(row.prevClose) / previous.close - 1) > BREAK_PREV_CLOSE;
@@ -69,14 +77,16 @@ export function priceSinceListing(
   // BSE states previous close 0 on a first day, NSE the issue price.
   const fromListing = first.date === ipo.listingDate &&
     (first.exchange === 'BSE' ? first.prevClose === 0 : issue !== null && first.prevClose === issue);
-  const unbroken = fromListing && traded.every((row, i) => i === 0 || !broken(traded[i - 1], row));
+  const hasBreak = traded.some((row, i) => i > 0 && broken(traded[i - 1], row));
+  const unbroken = fromListing && !hasBreak;
 
-  const prev = Number(last.prevClose) > 0 && Math.abs(last.close / Number(last.prevClose) - 1) <= BREAK_MOVE ? Number(last.prevClose) : null;
+  const prev = Number(last.prevClose) > 0 && !jumped(Number(last.prevClose), last.close) ? Number(last.prevClose) : null;
   return {
     date: last.date,
     noTradeSince: readThrough > last.date,
     exchange: last.exchange,
     close: last.close,
+    issuePrice: hasBreak ? null : issue,
     previousClose: prev,
     dayChange: prev === null ? null : round2(last.close - prev),
     dayChangePercent: prev === null ? null : round2(((last.close - prev) / prev) * 100),
