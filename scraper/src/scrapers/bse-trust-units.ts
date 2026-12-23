@@ -22,12 +22,18 @@ export interface BseTrustUnits {
 export const bseBhavcopyUrl = (isoDay: string): string =>
   `https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_${isoDay.replace(/-/g, '')}_F_0000.CSV`;
 
+/** Where the four columns sit in the header line, or null for anything that is not the daily file. */
+function columnsOf(header: string): number[] | null {
+  const columns = header.split(',').map((c) => c.trim());
+  const at = ['FinInstrmId', 'ISIN', 'SctySrs', 'FinInstrmNm'].map((c) => columns.indexOf(c));
+  return at.includes(-1) ? null : at;
+}
+
 /** The trust-unit lines of one daily file; [] for anything that is not that file. */
 export function parseBseTrustUnits(body: string, sourceUrl: string): BseScripRow[] {
   const [header = '', ...lines] = body.split(/\r?\n/);
-  const columns = header.split(',').map((c) => c.trim());
-  const at = ['FinInstrmId', 'ISIN', 'SctySrs', 'FinInstrmNm'].map((c) => columns.indexOf(c));
-  if (at.includes(-1)) return [];
+  const at = columnsOf(header);
+  if (!at) return [];
   const out: BseScripRow[] = [];
   for (const line of lines) {
     const cells = line.split(',');
@@ -56,10 +62,13 @@ export async function fetchBseTrustUnits(
     const url = bseBhavcopyUrl(day.toISOString().slice(0, 10));
     try {
       const res = await get(url, { headers: { 'User-Agent': UA, Referer: 'https://www.bseindia.com/' }, signal: AbortSignal.timeout(20_000) });
-      // A weekend or holiday has no file (HTTP 404): an answer, not a failure.
-      if (res.status === 404) { inARow = 0; lastError = `HTTP 404 from ${url}`; continue; }
+      // A weekend, a holiday or a day not yet published has no file: BSE answers 200 with its home page (or 404).
+      const noFile = () => { inARow = 0; lastError = `no daily file at ${url}`; };
+      if (res.status === 404) { noFile(); continue; }
       if (!res.ok) { failed(`HTTP ${res.status} from ${url}`); continue; }
-      const units = parseBseTrustUnits(await res.text(), url);
+      const body = await res.text();
+      if (!columnsOf(body.split(/\r?\n/, 1)[0])) { noFile(); continue; }
+      const units = parseBseTrustUnits(body, url);
       if (units.length === 0) { failed(`no trust unit line in ${url}`); continue; }
       filesRead++;
       inARow = 0;

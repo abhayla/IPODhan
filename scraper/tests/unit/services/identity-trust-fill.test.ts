@@ -26,7 +26,9 @@ describe('BSE trust units from the daily equity file', () => {
     expect(parseBseTrustUnits(`${header}\n${celestia.replace('544752', '')}`, 'u')).toEqual([]);
   });
 
-  const HOLIDAY = async () => new Response('<!DOCTYPE html>', { status: 404 });
+  // BSE's real answer for a day with no file: HTTP 200 and its home page (fixtures/PROVENANCE.md).
+  const NO_FILE = fs.readFileSync(path.join(__dirname, '../../fixtures/bse/bhavcopy-cm-20261220-no-file.html'), 'utf8');
+  const HOLIDAY = async () => new Response(NO_FILE, { headers: { 'content-type': 'text/html' } });
   it('walks back day by day, past days with no file, and stops once every wanted ISIN is found', async () => {
     const asked: string[] = [];
     const found = await fetchBseTrustUnits('2026-12-21', new Set(['INE19RO25039']), {
@@ -36,11 +38,22 @@ describe('BSE trust units from the daily equity file', () => {
     expect(found.units.map((u) => u.scripCode)).toContain('544752');
     expect(found.problem).toBeNull();
   });
+  it('on a Monday before the file is out, walks past Monday and the weekend to Friday', async () => {
+    const found = await fetchBseTrustUnits('2026-12-21', new Set(['INE19RO25039']), { fetch: async (url) => (String(url).includes('20261218') ? new Response(CSV) : HOLIDAY()) });
+    expect(found.problem).toBeNull();
+    expect(found.units.map((u) => u.scripCode)).toContain('544752');
+  });
+  it('a 404 is also a day with no file', async () => {
+    let n = 0;
+    const found = await fetchBseTrustUnits('2026-12-21', new Set(['INE19RO25039']), { fetch: async () => (n++ < 4 ? new Response('', { status: 404 }) : new Response(CSV)) });
+    expect(found.problem).toBeNull();
+  });
   it('a unit that did not trade in the window is simply not found', async () => {
     let n = 0;
     const found = await fetchBseTrustUnits('2026-12-18', new Set(['INE000000000']), { days: 3, fetch: async () => (n++ === 0 ? new Response(CSV) : HOLIDAY()) });
     expect(n).toBe(3);
     expect(found.units).toHaveLength(4);
+    // Not a failure: the day is done and the row stays blank.
     expect(found.problem).toBeNull();
   });
   it('says so when a read failed and a wanted unit is still missing, keeping what was read', async () => {
@@ -48,6 +61,10 @@ describe('BSE trust units from the daily equity file', () => {
     const found = await fetchBseTrustUnits('2026-12-18', new Set(['INE000000000']), { days: 3, fetch: async () => { if (n++ === 0) return new Response(CSV); throw new Error('timed out'); } });
     expect(found.units).toHaveLength(4);
     expect(found.problem).toMatch(/2 daily file read\(s\) failed.*timed out/);
+  });
+  it('a daily file with no trust line in it is a failure', async () => {
+    const header = CSV.split('\n')[0];
+    await expect(fetchBseTrustUnits('2026-12-18', new Set(['INE19RO25039']), { days: 1, fetch: async () => new Response(header) })).rejects.toThrow(/no trust unit line/);
   });
   it('ends the walk after three failures in a row', async () => {
     let n = 0;

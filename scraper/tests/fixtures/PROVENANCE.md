@@ -135,3 +135,4 @@ a path copied out of the scraper's `document-store`) or a live URL fetch.
 
 - `bse/bhavcopy-cm-20261218-trust-units.sample.csv`: header plus five unmodified lines (line endings normalised) of BSE's daily equity file https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_20261218_F_0000.CSV, read 23 Dec 2026 (HTTP 200).
 - `chittorgarh/report-82-trust-units-2026-12-23.json`: the trust-unit records of Chittorgarh report 82 read 23 Dec 2026 through `fetchReport82()`, unmodified (re-serialised).
+- `bse/bhavcopy-cm-20261220-no-file.html`: BSE's unmodified answer (HTTP 200, text/html) for the daily file of a Sunday, read 23 Dec 2026.
