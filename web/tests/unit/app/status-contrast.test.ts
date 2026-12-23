@@ -86,8 +86,13 @@ describe('status colours contrast (WCAG AA 4.5:1)', () => {
     }
   });
 
-  it('dark admin surfaces keep the light grey text they had', () => {
-    const block = css.match(/\.bg-gray-800,\s*\.bg-gray-900\s*\{[^}]*--text-color-gray-400:\s*(#[0-9a-fA-F]{6})/);
-    expect(block?.[1]).toBe('#8a96aa');
-  });
+  // the admin login page is dark through a gradient and a half-opaque card, not a solid bg class
+  it.each(['.bg-gray-700', '.bg-gray-800', '.bg-gray-900', '.bg-gray-800\\/50', '.from-gray-900'])(
+    '%s keeps the light grey text it had',
+    (selector) => {
+      const block = css.match(/([^{}]*)\{\s*--text-color-gray-400:\s*#8a96aa;/);
+      const selectors = block?.[1].replace(/\/\*[\s\S]*?\*\//g, '').split(',').map((x) => x.trim());
+      expect(selectors).toContain(selector);
+    }
+  );
 });

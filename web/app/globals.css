@@ -58,8 +58,11 @@
 }
 
 /* The darker grey above would vanish on the dark admin panels; they keep the light one. */
+.bg-gray-700,
 .bg-gray-800,
-.bg-gray-900 {
+.bg-gray-900,
+.bg-gray-800\/50,
+.from-gray-900 {
   --text-color-gray-400: #8a96aa;
 }
 
