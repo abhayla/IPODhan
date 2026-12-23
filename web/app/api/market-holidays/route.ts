@@ -11,7 +11,7 @@ import { z } from 'zod';
  * Story 5.4: Market Holidays Calendar
  *
  * Query Parameters:
- * - year: Year to filter (2024-2026) (optional)
+ * - year: Year to filter (2024 to next year) (optional)
  * - exchange: Exchange filter - 'ALL', 'NSE', or 'BSE' (optional, default: 'ALL')
  * - upcoming: Boolean to show only upcoming holidays (optional, default: false)
  *
@@ -24,6 +24,8 @@ import { z } from 'zod';
  * Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=600
  */
 
+import { FIRST_HOLIDAY_YEAR, lastHolidayYear } from '@/lib/utils/holiday-years';
+
 // Schema for query parameter validation
 const querySchema = z.object({
   year: z
@@ -33,9 +35,9 @@ const querySchema = z.object({
       (val) => {
         if (!val) return true;
         const year = parseInt(val);
-        return !isNaN(year) && year >= 2024 && year <= 2026;
+        return !isNaN(year) && year >= FIRST_HOLIDAY_YEAR && year <= lastHolidayYear();
       },
-      { message: 'Year must be between 2024 and 2026' }
+      { message: `Year must be from ${FIRST_HOLIDAY_YEAR} to next year` }
     ),
   exchange: z
     .enum(['ALL', 'NSE', 'BSE'])
