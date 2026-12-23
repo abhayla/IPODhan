@@ -498,11 +498,13 @@ export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: stri
   }
   if (total === undefined) return null;
 
+  const timestamp = (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString();
+
   return {
     ...figures,
     ipoCompanyName: companyName,
     totalSubscription: total,
-    timestamp: (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString(),
+    timestamp,
   };
 }
 

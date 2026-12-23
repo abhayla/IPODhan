@@ -157,7 +157,7 @@ export function transformActiveCategorySubscription(
   }
 
   const exchangeTime = parseNseIstTimestamp(String(payload?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
-  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString();
+  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
 
   if (!sawUsableRow) {
     logger.warn(

@@ -117,7 +117,7 @@
   {
     "file": "scraper/src/scripts/scrape-coolcaps.ts",
     "code": "TS2339",
-    "message": "Property 'symbol' does not exist on type '{ ipoCompanyName: string; qibSubscription: number; niiSubscription: number; retailSubscription: number; totalSubscription: number; timestamp: string; ipoSymbol?: string; employeeSubscription?: number; ... 7 more ...; coverage?: \"CONSOLIDATED\" | \"EXCHANGE_ONLY\"; }'."
+    "message": "Property 'symbol' does not exist on type '{ ipoCompanyName: string; totalSubscription: number; timestamp: string; ipoSymbol?: string; qibSubscription?: number; niiSubscription?: number; retailSubscription?: number; employeeSubscription?: number; ... 19 more ...; coverage?: \"CONSOLIDATED\" | \"EXCHANGE_ONLY\"; }'."
   },
   {
     "file": "scraper/src/scripts/scrape-coolcaps.ts",
