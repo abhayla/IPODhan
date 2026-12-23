@@ -9,8 +9,10 @@
  *  B. same segment and offering type; both open dates set and equal, otherwise HOLD (the same
  *     refusal as checkMergeEligibility, duplicate-ipo-merge.ts).
  *  C00. a survivor tie (equal completeness AND equal child data) is a HOLD: no clear survivor.
- *  C0. the row that would be dropped must hold no child data (subscriptions, GMP-era rows), and the
- *     child count must have been read: otherwise HOLD (OD-209, nothing is taken off the page).
+ *  C0. the child count must have been read. A dropped row that holds child data (subscriptions) merges only when
+ *     both close dates are set and equal too: its rows then move to the survivor (OD-266). Otherwise HOLD.
+ *     Rows that contradict each other are refused by mergeDuplicateInto.
+ *     A survivor newer than the dropped row takes the older row's link (OD-253).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
  *     overrides a size, so it never writes an ADMIN value (the merge is refused by
  *     checkMergeEligibility and that refusal is reported, not forced).
@@ -30,6 +32,7 @@ export interface TwinRow {
   segment: string | null;
   offeringType: string | null;
   openDate: string | Date | null;
+  closeDate?: string | Date | null;
   issueSize: string | null;
   /** scraperWriteBlocked(row): hidden (OD-116) or scraper-locked. Computed by the caller. */
   writeBlocked: boolean;
@@ -54,6 +57,10 @@ export interface TwinPair {
   proof?: string;
   /** OD-254: the official list's name, when the surviving row's stored name is wrong. */
   correctedName?: string;
+  /** OD-253: the dropped row is older, so the survivor takes its link. */
+  takeOlderSlug?: boolean;
+  /** OD-266: same bid dates on a shared CIN or ISIN, so child rows move to the survivor. */
+  moveChildRows?: boolean;
 }
 
 export interface TwinPlan {
@@ -98,6 +105,12 @@ function rowProblem(r: TwinRow): string | null {
   return null;
 }
 
+/** OD-266: open dates are already equal when this is asked; the close dates must be too. */
+function sameBidDates(a: TwinRow, b: TwinRow): boolean {
+  const x = isoDay(a.closeDate);
+  return !!x && x === isoDay(b.closeDate);
+}
+
 function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number> | null): { verdict: TwinVerdict; reason: string } {
   const bad = rowProblem(keep) ?? rowProblem(drop);
   if (bad) return { verdict: 'NOT_TWINS', reason: bad };
@@ -126,13 +139,10 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
     return { verdict: 'HOLD', reason: `child data of ${drop.slug} was not read, so nothing is merged (OD-209)` };
   }
   const dropChildren = childValue.get(drop.id) ?? 0;
-  if (dropChildren > 0) {
-    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-209)` };
+  if (dropChildren > 0 && !sameBidDates(keep, drop)) {
+    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions) and the two close dates are not both set and equal, so they are not moved (OD-266)` };
   }
-  if (survivorIsNewer(keep, drop)) {
-    return { verdict: 'HOLD', reason: `${keep.slug} is newer than ${drop.slug}, so the merge would drop the older page link (OD-253)` };
-  }
-  return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, dropped row has no child data' };
+  return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, child data, if any, moves to the survivor' };
 }
 
 /**
@@ -186,6 +196,8 @@ export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, numbe
         key: (keyOfRow.get(other.id) ?? [])[0] ?? '',
         verdict: d.verdict,
         reason: d.reason,
+        ...(d.verdict === 'MERGE' && survivorIsNewer(survivor, other) ? { takeOlderSlug: true } : {}),
+        ...(d.verdict === 'MERGE' && sameBidDates(survivor, other) ? { moveChildRows: true } : {}),
       });
     }
   }
