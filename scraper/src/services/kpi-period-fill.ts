@@ -5,6 +5,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -129,14 +130,14 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
 
 /** Live wiring: database, admin holds, provenance and cache. The decisions are above. */
 export function makeKpiPeriodFillDeps(args: {
-  db: { execute: (q: unknown) => Promise<{ rows: Array<Record<string, unknown>> }>; transaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T> };
+  db: NodePgDatabase<typeof schema>;
   filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
   redis: Redis;
   fetchHtml: (url: string) => Promise<string>;
   logger: KpiPeriodFillDeps['logger'];
 }): KpiPeriodFillDeps {
   const { db } = args;
-  const fieldSources = new FieldSourcesRepository(db as never, args.redis);
+  const fieldSources = new FieldSourcesRepository(db, args.redis);
   return {
     async loadCandidates() {
       const res = await db.execute(
@@ -150,7 +151,7 @@ export function makeKpiPeriodFillDeps(args: {
               and coalesce(f.roe, f.ronw, f.pre_ipo_eps, f.post_ipo_eps, f.eps, f.pe_ratio) is not null
             order by coalesce(i.listing_date, i.open_date) desc nulls last`
       );
-      return res.rows.map((r) => {
+      return (res.rows as Array<Record<string, unknown>>).map((r) => {
         const sources = (r.sources ?? {}) as Record<string, string>;
         return {
           ipoId: String(r.id), slug: String(r.slug), companyName: String(r.companyName), verifierUrl: String(r.verifierUrl),

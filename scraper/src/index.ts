@@ -1436,7 +1436,7 @@ async function runDueStepCycle(
   await runCycleStep('aggregator:CHITTORGARH_KPI_PERIOD', async () => {
     const summary = await runKpiPeriodFill(
       makeKpiPeriodFillDeps({
-        db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
+        db, filterPatchUnderHold: filterPatchUnderHold as never,
         redis, fetchHtml: fetchChittorgarhDetailHtml, logger,
       })
     );
