@@ -63,6 +63,19 @@ TWO_WORD_CITIES = {"new delhi", "navi mumbai", "greater noida", "sri city", "pim
                    "vasai virar", "hubli dharwad", "nava raipur", "gandhi nagar", "greater hyderabad"}
 
 
+COUNTRY_WORDS = {"india", "bharat", "republic of india"}
+# Union territories that are also the name of their city.
+CITY_AND_STATE = {"delhi", "chandigarh", "puducherry"}
+
+
+def is_country_or_state_word(place):
+    """The one test every document reader uses before it calls a word a city."""
+    word = re.sub(r"\s+", " ", place or "").strip(" -–—,.").lower()
+    if word in COUNTRY_WORDS:
+        return True
+    return word not in CITY_AND_STATE and (word in _CANON_STATE)
+
+
 def _canon(address):
     return re.sub(r"[^a-z0-9]", "", address.lower())
 
@@ -122,18 +135,19 @@ def _city(address, state):
     head = re.split(r",", address[:m.start()])
     segs = [s.strip(" -–—,.") for s in head]
     # "..., Mumbai, Maharashtra, India, 400067": the country is not the place before the PIN.
-    segs = [s for s in segs if s and s.lower() != "india"]
+    segs = [s for s in segs if s and s.lower() not in COUNTRY_WORDS]
     if not segs:
         return None, "not_found"
     place = segs[-1]
-    if state and place.lower() == state.lower() and len(segs) > 1:
+    # "Cuttack, Orissa": the old or long spelling is still the state before the PIN.
+    if state and _CANON_STATE.get(place.lower(), place).lower() == state.lower() and len(segs) > 1:
         place = segs[-2]
     parts = DIRECTION.split(place)
     place = parts[-1].strip()
-    if place.lower() == "india":
-        return None, "unresolved"
     if state and place.lower() == state.lower():
         return None, "is_the_state"
+    if is_country_or_state_word(place):
+        return None, "unresolved"
     # A place that carries the state name ("Pune Maharashtra") is a place and a state run
     # together; only the capital "New Delhi" legitimately contains its state's name.
     if state and re.search(r"\b%s\b" % re.escape(state), place, re.I) and place.lower() != "new delhi":

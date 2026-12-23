@@ -600,7 +600,10 @@ describe('extract_filing — Deepa Jewellers RHP (captured page text)', () => {
   it('E5: the objects of the offer are read from the RHP with the printed amounts', (ctx) => {
     if (!pythonAvailable) return ctx.skip();
     const field = out.fields.objects_of_offer;
-    expect(field.value).toEqual(DEEPA.RHP.objects_of_offer);
+    const rows = field.value as ({ quote: string } & Record<string, unknown>)[];
+    expect(rows.map(({ quote: _quote, ...row }) => row)).toEqual(DEEPA.RHP.objects_of_offer);
+    // E-DOC-pr3b: each row quotes its printed line, amount included.
+    expect(rows[0].quote).toContain('2,150.00');
     expect(field.page).toBe(104);
     expect(field.check.name).toBe('objects_f4_vs_net_proceeds');
     // The general-corporate-purposes row is [•] at RHP stage, so the check

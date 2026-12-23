@@ -13,31 +13,75 @@ still carries each row on one line, name first, figures after it:
 A long name wraps DOWN onto the next short lines, and the basis column
 ("Consolidated" / "Standalone") wraps too, leaving a lone "d" behind.
 
-What this reader returns is deliberately narrow: each company's NAME. The
-figures are not assigned to columns here, because in text the columns are only
-whitespace, and a figure put in the wrong column is worse than an absent one
-(the persister writes a null, never a guess). The name is the identity the
-peer_companies row needs; the table path still supplies figures wherever a
-table exists.
+In text the columns are only whitespace, and a figure put in the wrong column
+is worse than an absent one (the persister writes a null, never a guess). So a
+row keeps only its NAME unless the section's header IS ruled and the row prints
+exactly one figure for every titled column of it (Lumino prospectus p161, PNGS
+Reva p150); the figures are then taken in the header's own order.
 """
 
 import re
 
 from peer_row_groups import group_of, split_issuer_and_peers
-from peer_table_columns import divider_listed_status, is_divider_row
+from peer_table_columns import (
+    FACE_VALUE,
+    NAME,
+    divider_listed_status,
+    is_divider_row,
+    is_placeholder,
+    map_columns,
+    reconstruct_headers,
+)
 
 _VALUE_TOKEN = re.compile(
-    r"^(?:[(\-+]?[\d,]*\d(?:\.\d+)?%?\)?[*#]*|\[[●•.]?\][*#]*|n\.?a\.?[*#]*|-|nil)$", re.I
+    r"^(?:[(\-+]?[\d,]*\d(?:\.\d+)?%?\)?[*#^@]*|\[[●•.]?\][*#^@]*|n\.?a\.?[*#^@]*|-|nil)$", re.I
 )
 # The basis column, and the fragment it leaves when it wraps ("Consolidate" / "d").
 _BASIS_WORD = re.compile(r"^(?:consolidated?|standalone)$", re.I)
 _LONE_LETTER = re.compile(r"\s+[a-z]$")
 _MIN_VALUES = 3
 _TAIL_MAX = 40
+_NOTE_START = re.compile(r"^\s*(?:[*#^@$]|notes?\b|source\b)", re.I)
+
+
+_FACE_VALUES = {1, 2, 4, 5, 10, 100}
+
+
+def _figure_slots(header_table):
+    """One entry per titled value column of a ruled header, in printed order:
+    the field it maps to, or None for a column we do not store."""
+    if not header_table:
+        return []
+    headers = reconstruct_headers(header_table, len(header_table))
+    columns = map_columns(headers)
+    by_index = {i: f for f, i in columns.items()}
+    name_at = columns.get(NAME, 0)
+    return [by_index.get(i) for i, h in enumerate(headers) if i != name_at and any(c.isalnum() for c in h)]
+
+
+def _figures(tokens, slots):
+    """``{field: printed text}`` when every slot has its one figure, else {}."""
+    if len(tokens) != len(slots):
+        return {}
+    record = {}
+    for field, token in zip(slots, tokens):
+        if field is None:
+            continue
+        value = token.rstrip("*#^@")
+        record[field] = None if is_placeholder(value) else value
+    face = record.get(FACE_VALUE)
+    # A face value that is not one is the sign the order slipped.
+    if face is not None:
+        try:
+            if float(face.replace(",", "")) not in _FACE_VALUES:
+                return {}
+        except ValueError:
+            return {}
+    return record
 
 
 def _row_split(line):
-    """``(name, value_count)`` for a company row, or None for any other line."""
+    """``(name, figure_tokens)`` for a company row, or None for any other line."""
     tokens = line.split()
     for start in range(len(tokens)):
         if not _VALUE_TOKEN.match(tokens[start]):
@@ -52,7 +96,7 @@ def _row_split(line):
         name = " ".join(name_tokens)
         if not any(ch.isalpha() for ch in name):
             return None
-        return name, values
+        return name, rest
     return None
 
 
@@ -61,6 +105,7 @@ def _is_tail(line):
     return (
         bool(text)
         and len(text) <= _TAIL_MAX
+        and not _NOTE_START.match(text)
         and not any(ch.isdigit() for ch in text)
         and not is_divider_row([text])
     )
@@ -71,10 +116,12 @@ def _clean(name):
     return name.rstrip("*# ").strip()
 
 
-def parse_peer_text_rows(lines, issuer_name=None):
+def parse_peer_text_rows(lines, issuer_name=None, header_table=None):
     """Return ``{"issuer": record|None, "peers": [record, ...]}`` from the text
-    lines of a located peer section. Records carry only ``name``."""
-    rows = []  # [name, group] - group None above every divider
+    lines of a located peer section. `header_table` is the section's ruled
+    header, when pdfplumber found one."""
+    slots = _figure_slots(header_table)
+    rows = []  # [name, group, figures] - group None above every divider
     group = None
     any_divider = False
     extending = False
@@ -90,7 +137,9 @@ def parse_peer_text_rows(lines, issuer_name=None):
         split = _row_split(line)
         if split is not None:
             name = _LONE_LETTER.sub("", split[0])
-            rows.append([name, group])
+            if _NOTE_START.match(name):
+                break
+            rows.append([name, group, _figures(split[1], slots) if slots else {}])
             extending = True
             continue
         if extending and _is_tail(line):
@@ -100,6 +149,6 @@ def parse_peer_text_rows(lines, issuer_name=None):
             continue
         extending = False
 
-    records = [({"name": _clean(name)}, grp) for name, grp in rows if _clean(name)]
+    records = [(dict(figures, name=_clean(name)), grp) for name, grp, figures in rows if _clean(name)]
     issuer, peers = split_issuer_and_peers(records, any_divider, issuer_name)
     return {"issuer": issuer, "peers": peers}

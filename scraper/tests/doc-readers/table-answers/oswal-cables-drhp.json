@@ -1,0 +1,91 @@
+{
+ "docId": "oswal-cables-drhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 105,
+   "quote": "Total – C (A+B) 189,000,000 100.00 [•] [●]"
+  },
+  "promoter_shares_pre": {
+   "value": 189000000,
+   "page": 105,
+   "quote": "Total – C (A+B) 189,000,000 100.00 [•] [●]"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 95,
+   "quote": "(B) Public Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 95,
+   "quote": "(B) Public Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] / [•] (pages 99, 104, 105)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] / [•] (pages 104, 105)"
+  }
+ },
+ "shareholdingNotes": "Draft RHP (DRHP). Capital Structure table (p.95): (A) Promoters and promoter group (8 holders) 189,000,000 / 100%; (B) Public and (C) Non-Public printed as Nil, so public pre-issue is recorded as 0. Pre-offer detail (p.104-105, section 11 (vii)): Total - A (promoters Puneet Talera and Gaurav Talera) 128,016,000 / 67.74%; Total - B (promoter group) 60,984,000 / 32.26%; Total - C (A+B) 189,000,000 / 100.00%. Post-offer columns are [●] / [•] throughout, so post-issue is not printed. The 'Total - C (A+B)' label in the source is the promoter-plus-group total, not a non-promoter category. Figures are DRHP draft values.",
+ "peers": {
+  "page": 132,
+  "rows": [
+   {
+    "name": "Dynamic Cables Limited",
+    "face_value": 10,
+    "closing_price": 398.05,
+    "pe": 14.58,
+    "eps_basic": 27.31,
+    "eps_diluted": 27.31,
+    "ronw_pct": 17.34,
+    "nav": 154.31
+   },
+   {
+    "name": "Universal Cables Limited",
+    "face_value": 10,
+    "closing_price": 717.9,
+    "pe": 27.87,
+    "eps_basic": 25.76,
+    "eps_diluted": 25.76,
+    "ronw_pct": 5.04,
+    "nav": 510.73
+   },
+   {
+    "name": "Diamond Power Infrastructure Limited",
+    "face_value": 1,
+    "closing_price": 150.8,
+    "pe": 232.0,
+    "eps_basic": 0.65,
+    "eps_diluted": 0.65,
+    "ronw_pct": -3.93,
+    "nav": -16.67
+   },
+   {
+    "name": "Apar Industries Limited",
+    "face_value": 10,
+    "closing_price": 8360.5,
+    "pe": 40.89,
+    "eps_basic": 204.47,
+    "eps_diluted": 204.47,
+    "ronw_pct": 18.24,
+    "nav": 1121.17
+   },
+   {
+    "name": "KEI Industries Limited",
+    "face_value": 2,
+    "closing_price": 4049.3,
+    "pe": 53.53,
+    "eps_basic": 75.65,
+    "eps_diluted": 75.65,
+    "ronw_pct": 12.04,
+    "nav": 605.5
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Key Accounting Ratios with Listed Industry Peers' (text p132). Issuer row (Oswal Cables) excluded. The table prints EPS as one column (basic and diluted), so both are set to that value. Diamond Power is listed in the table but the document excludes it from the industry P/E statistics as an outlier (note iii, p132). Highest 53.53, lowest 14.58 (p131) are the peer-set values. Printed average 34.05 does not match the arithmetic mean of the four non-excluded peers (34.22) or of all five (73.77); printed value kept. Closing prices as on September 26, 2025. Diamond Power nav -16.67 and RoNW -3.93 are bracketed negatives in the source."
+}

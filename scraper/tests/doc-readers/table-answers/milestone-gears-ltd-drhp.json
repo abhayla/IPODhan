@@ -1,0 +1,35 @@
+{
+ "docId": "milestone-gears-ltd-drhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 91.66,
+   "page": 112,
+   "quote": "(A) Promoter 6 82,497,0 - - 82,497,0 91.66"
+  },
+  "promoter_shares_pre": {
+   "value": 82497000,
+   "page": 112,
+   "quote": "(A) Promoter 6 82,497,0 - - 82,497,0 91.66"
+  },
+  "public_pct_pre": {
+   "value": 8.34,
+   "page": 112,
+   "quote": "(B) Public 1 7,503,00 - - 7,503,00 8.34"
+  },
+  "public_shares_pre": {
+   "value": 7503000,
+   "page": 112,
+   "quote": "(B) Public 1 7,503,00 - - 7,503,00 8.34"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] / [•] (pages 105 and 108)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-issue columns are [●] / [•] (pages 105 and 108)"
+  }
+ },
+ "shareholdingNotes": "Draft RHP (DRHP). Capital Structure table (p.112): (A) Promoter (6 holders, promoters plus promoter group) 82,497,000 / 91.66%; (B) Public (1) 7,503,000 / 8.34%; total 90,000,000. Pre-offer detail: promoters collectively hold 67,490,400 / 74.99% (p.105) and promoter group holds 15,006,600 / 16.67% (p.108); 67,490,400 + 15,006,600 = 82,497,000 = 91.66%, matching the capital table. Post-offer columns are [●] / [•] everywhere, so not printed. The Sub-total (B) 7,507,500 / 8.34% and Sub-total (C) 7,503,000 / 8.34% rows on p.108 are other shareholder categories and were not used."
+}

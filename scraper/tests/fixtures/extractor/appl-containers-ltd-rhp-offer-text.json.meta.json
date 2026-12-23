@@ -1,0 +1,9 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/dec-2026/1796980920845.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (appl-containers-rhp)",
+  "sha256": "7846b01501029d41cd566520694556c4e39842700612526358b5a90f355d139a",
+  "capturedAt": "2026-12-23",
+  "ipoId": "appl-containers",
+  "company": "Appl Containers",
+  "note": "E-DOC-pr3b. The four offer-text fields of extract_filing.py's real output on this RHP (--no-ocr)."
+}

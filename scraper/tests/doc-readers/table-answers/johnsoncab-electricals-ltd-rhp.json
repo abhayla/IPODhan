@@ -1,0 +1,73 @@
+{
+ "docId": "johnsoncab-electricals-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 112,
+   "quote": "(A) Promoter 9 77,70,000 - - 77,70,000 100 77,70,000 - 77,70,000 100"
+  },
+  "promoter_shares_pre": {
+   "value": 7770000,
+   "page": 112,
+   "quote": "(A) Promoter 9 77,70,000 - - 77,70,000 100 77,70,000 - 77,70,000 100"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 112,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 112,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": 73.5,
+   "page": 120,
+   "quote": "Total A + B 77,70,000 100 % 77,70,000 73.50% 77,70,000 73.50%"
+  },
+  "promoter_shares_post": {
+   "value": 7770000,
+   "page": 120,
+   "quote": "Total A + B 77,70,000 100 % 77,70,000 73.50% 77,70,000 73.50%"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.112): (A) Promoter & Promoter Group 77,70,000 / 100% (9 shareholders); (B) Public and (C) Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. Pre/post table (p.120) prints Promoter (A) 76,61,500 / 98.60% and Promoter Group (B) 1,08,500 / 1.40% pre-issue; these add to 77,70,000 / 100%, matching the capital structure table. Post-issue is printed at two prices: At Floor Price and At Cap Price; per the upper-end rule the cap-price column is used: Total A+B 77,70,000 / 73.50% (Total A 72.48%, Total B 1.03%). Floor-price figures are the same 73.50%.",
+ "peers": {
+  "page": 173,
+  "rows": [
+   {
+    "name": "Prime Cable Industries Limited",
+    "face_value": 5,
+    "closing_price": 170.0,
+    "pe": 25.45,
+    "eps_basic": 6.68,
+    "eps_diluted": null,
+    "ronw_pct": 20.14,
+    "nav": 33.17
+   },
+   {
+    "name": "JD Cables Ltd",
+    "face_value": 10,
+    "closing_price": 162.6,
+    "pe": 11.56,
+    "eps_basic": 14.07,
+    "eps_diluted": null,
+    "ronw_pct": 21.7,
+    "nav": 64.82
+   },
+   {
+    "name": "Susan Electricals India Ltd",
+    "face_value": 10,
+    "closing_price": 217.0,
+    "pe": 18.14,
+    "eps_basic": 11.96,
+    "eps_diluted": null,
+    "ronw_pct": 47.42,
+    "nav": 24.68
+   }
+  ]
+ },
+ "peerNotes": "Table '5) Comparison of Accounting Ratios with Listed Industry Peers' (text p173). Issuer row (Johnsoncab Electricals, CMP and P/E [●]) excluded. The table gives basic EPS only, so eps_diluted is null. Closing prices are as on October 23, 2026 (NSE). Average is the printed 'Industry Composite' 18.38 (p171), which reconciles to the three peer P/E values. The document prints no highest or lowest P/E, so those are null (table values are 25.45 and 11.56)."
+}

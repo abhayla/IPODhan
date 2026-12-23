@@ -103,4 +103,28 @@ describe.skipIf(!DATABASE_URL)('OD-245: a reader change makes an IPO with exhaus
     await set('SUPPLIED', null, null);
     expect(await unreachable()).toBe(false);
   }, 60000);
+
+  it('writer-refused pick (OD-290): selected, claimed, and gone once the walk rewrites the cause', async () => {
+    const lane = await import('../../src/scheduler/closed-ipo-reader-lane.js');
+    const { IpoFieldPlanRepository } = await import('@ipodhan/shared/repositories/ipo-field-plan-repository');
+    const repo = new IpoFieldPlanRepository(db as never, { get: async () => null, set: async () => 'OK', del: async () => 0 } as never);
+    const ids = async (on = true) => (await lane.selectWriterRefusedPicks(db as never, 100000, on)).map((c) => c.id);
+    const gapKeys = { 'ipo_details.initiation_of_refunds_date': ['v1|child|cc1|s1'] };
+    const refused = '[gap-key:v1|child|cc0|s1] rank1:CHITTORGARH:WRITE_REFUSED:CHILD_TABLE_CONSOLIDATION_DISABLED [gap:WRITER_CANNOT_ACCEPT]';
+    const park = (cause: string, closedDaysAgo = 10, attempts = 0) =>
+      db.execute(sql`
+        WITH c AS (UPDATE ipos SET close_date = CURRENT_DATE - ${closedDaysAgo}::int WHERE id = ${IPO}::uuid)
+        UPDATE ipo_field_plan SET cause = ${cause}, attempts = ${attempts}::int, claimed_at = NULL, claim_token = NULL WHERE ipo_id = ${IPO}::uuid`);
+    await seed({ state: 'CHECK_FAILED', jobAgoMs: DAY / 2, rowAgoMs: DAY / 2 }); // the job already attempted it
+    await park(refused);
+    expect(await ids()).toContain(IPO);
+    expect(await ids(false)).not.toContain(IPO); // the writer would refuse again
+    expect((await repo.claimNextDueField({ ipoId: IPO, gapKeys }))?.fieldName).toBe('initiation_of_refunds_date');
+    await park('rank1:CHITTORGARH:CHECK_FAILED:HTTP 503'); // what a re-ask leaves: the refusal is gone
+    expect(await ids()).not.toContain(IPO);
+    for (const [cause, days, attempts] of [[refused, 90, 0], [refused, 10, 5], [`[held-read:x] ${refused}`, 10, 0]] as const) {
+      await park(cause, days, attempts);
+      expect(await ids()).not.toContain(IPO);
+    }
+  }, 60000);
 });

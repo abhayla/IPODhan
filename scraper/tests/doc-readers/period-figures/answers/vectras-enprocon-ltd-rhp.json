@@ -1,0 +1,239 @@
+{
+ "docId": "vectras-enprocon-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.34,
+   "unit": null,
+   "page": 106,
+   "quote": "10. Debt to Equity Ratio (in Times) 0.67 0.59 0.53 0.34"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.53,
+   "unit": null,
+   "page": 106,
+   "quote": "10. Debt to Equity Ratio (in Times) 0.67 0.59 0.53 0.34"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.59,
+   "unit": null,
+   "page": 106,
+   "quote": "10. Debt to Equity Ratio (in Times) 0.67 0.59 0.53 0.34"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-09-30",
+   "value": 0.67,
+   "unit": null,
+   "page": 106,
+   "quote": "10. Debt to Equity Ratio (in Times) 0.67 0.59 0.53 0.34"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 8.1,
+   "unit": null,
+   "page": 256,
+   "quote": "(iii Net Asset Value Per Share (In ₹) 31.23 25.17 14.88 8.10"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 14.88,
+   "unit": null,
+   "page": 256,
+   "quote": "(iii Net Asset Value Per Share (In ₹) 31.23 25.17 14.88 8.10"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 25.17,
+   "unit": null,
+   "page": 256,
+   "quote": "(iii Net Asset Value Per Share (In ₹) 31.23 25.17 14.88 8.10"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-09-30",
+   "value": 31.23,
+   "unit": null,
+   "page": 256,
+   "quote": "(iii Net Asset Value Per Share (In ₹) 31.23 25.17 14.88 8.10"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 964.92,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "(b) Reserves and surplus 3,185.20 2,274.95 1,981.69 964.92"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 1981.69,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "(b) Reserves and surplus 3,185.20 2,274.95 1,981.69 964.92"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 2274.95,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "(b) Reserves and surplus 3,185.20 2,274.95 1,981.69 964.92"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-09-30",
+   "value": 3185.2,
+   "unit": "lakhs",
+   "page": 57,
+   "quote": "(b) Reserves and surplus 3,185.20 2,274.95 1,981.69 964.92"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 79.27,
+   "unit": null,
+   "page": 106,
+   "quote": "9. Return on Capital Employed (In %) 19.69 48.37 56.09 79.27"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 56.09,
+   "unit": null,
+   "page": 106,
+   "quote": "9. Return on Capital Employed (In %) 19.69 48.37 56.09 79.27"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 48.37,
+   "unit": null,
+   "page": 106,
+   "quote": "9. Return on Capital Employed (In %) 19.69 48.37 56.09 79.27"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-09-30",
+   "value": 19.69,
+   "unit": null,
+   "page": 106,
+   "quote": "9. Return on Capital Employed (In %) 19.69 48.37 56.09 79.27"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 93.02,
+   "unit": null,
+   "page": 106,
+   "quote": "8. Return on Equity (RoE) (In %) 21.52 51.39 59.00 93.02"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 59.0,
+   "unit": null,
+   "page": 106,
+   "quote": "8. Return on Equity (RoE) (In %) 21.52 51.39 59.00 93.02"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 51.39,
+   "unit": null,
+   "page": 106,
+   "quote": "8. Return on Equity (RoE) (In %) 21.52 51.39 59.00 93.02"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-09-30",
+   "value": 21.52,
+   "unit": null,
+   "page": 106,
+   "quote": "8. Return on Equity (RoE) (In %) 21.52 51.39 59.00 93.02"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 93.02,
+   "unit": null,
+   "page": 104,
+   "quote": "For the financial year ended March 31, 2024 93.02 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 59.0,
+   "unit": null,
+   "page": 104,
+   "quote": "For the financial year ended March 31, 2025 59.00 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 51.39,
+   "unit": null,
+   "page": 104,
+   "quote": "For the financial year ended March 31, 2026 51.39 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-09-30",
+   "value": 21.52,
+   "unit": null,
+   "page": 104,
+   "quote": "Six months period ended September 30, 2026* 21.52"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-09-30",
+   "value": 3136.12,
+   "unit": "lakhs",
+   "page": 278,
+   "quote": "Total Debt 3,136.12 3,136.12"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-09-30",
+   "value": 9090.84,
+   "unit": "lakhs",
+   "page": 56,
+   "quote": "TOTAL 9,090.84 7,493.52 4,649.54 2,147.36"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 7493.52,
+   "unit": "lakhs",
+   "page": 56,
+   "quote": "TOTAL 9,090.84 7,493.52 4,649.54 2,147.36"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 4649.54,
+   "unit": "lakhs",
+   "page": 56,
+   "quote": "TOTAL 9,090.84 7,493.52 4,649.54 2,147.36"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 2147.36,
+   "unit": "lakhs",
+   "page": 56,
+   "quote": "TOTAL 9,090.84 7,493.52 4,649.54 2,147.36"
+  }
+ ],
+ "leftOut": []
+}
