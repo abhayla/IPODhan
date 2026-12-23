@@ -2512,6 +2512,27 @@ function readCgFixture(name) {
   return readFileSync(join(CHITTORGARH_ISSUE_SIZE_FIXTURES_DIR, name), 'utf8');
 }
 
+// 23 Dec 2026 (E-fl-upcoming-drift): Chittorgarh redesigned the detail page and all 9 live pages read as
+// unparseable, so the check was blind. Real stat block captured from the live page that day.
+test('parseChittorgarhIssueSizeDetail: reads the redesigned "Issue Size" stat (Transline, Rs 429.07 Cr)', () => {
+  const parsed = parseChittorgarhIssueSizeDetail(readCgFixture('transline-technologies-stat.html'));
+  assert.deepEqual(parsed, { shares: 16191500, amountRupees: 4290700000, unit: 'Cr' });
+});
+
+test('parseChittorgarhIssueSizeDetail: a redesigned stat with no rupee figure is null, never a neighbour figure', () => {
+  const html = readCgFixture('transline-technologies-stat.html').replace('₹<!-- -->429.07<!-- --> Cr', '[●]')
+    + '<li><span class="ipo-stat__label">Market Cap</span><span class="ipo-stat__value">₹<!-- -->2,376.39<!-- --> Cr</span></li>';
+  assert.equal(parseChittorgarhIssueSizeDetail(html), null);
+});
+
+test('evaluateUpcomingSourceDrift names the pages it could not read', () => {
+  const out = evaluateUpcomingSourceDrift({
+    ipoRows: [{ slug: 'a', companyName: 'A', normalizedKey: 'a', issueSize: 1 }, { slug: 'b', companyName: 'B', normalizedKey: 'b', issueSize: 1 }],
+    pageResultsByKey: new Map([['a', { ok: false, reason: 'unparseable' }], ['b', { ok: false, reason: 'unreachable' }]]),
+  });
+  assert.deepEqual(out.unreadable, ['a (unparseable)', 'b (unreachable)']);
+});
+
 test('(upcoming_source_drift) parses the real Nityas Gems & Jewellery detail page (108 Cr)', () => {
   const parsed = parseChittorgarhIssueSizeDetail(readCgFixture('nityas-gems-jewellery-detail.html'));
   assert.ok(parsed);
