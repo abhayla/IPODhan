@@ -120,7 +120,7 @@ const QueryParamsSchema = z.object({
     }),
   sector: z.string().optional(),
   search: z.string().optional(),
-  scoreRange: z.string().optional(), // Story 4.7: Filter by score range (e.g., "76-100", "all")
+  scoreRange: z.string().optional(), // Story 4.7: 0-10 score bounds (e.g. "7.5-10") or "all"
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   sortBy: SortFieldSchema.default('createdAt'),

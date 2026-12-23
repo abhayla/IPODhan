@@ -10,6 +10,7 @@
  * date with no provenance row, and a date an exchange stated before the issue's close moved later.
  */
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
+import { report82ListingDate } from '../utils/report82-listing-date.js';
 
 export const DATES_CATCH_UP_TOOL = 'repair-open-close-dates-from-report82';
 /** Websites the scraper no longer reads; none of them is BSE, NSE or the IPO's own document. */
@@ -101,7 +102,7 @@ export function collectWindowsByPageId(records: ReadonlyArray<Record<string, unk
     const href = /href\s*=\s*['"]([^'"]+)['"]/i.exec(String(r.Company ?? ''))?.[1];
     const id = chittorgarhPageId(href);
     if (!id) continue;
-    const w: ListWindow = { openDate: isoDay(r['~Issue_Open_Date']), closeDate: isoDay(r['~IssueCloseDate']), listingDate: isoDay(r['~ListingDate']) };
+    const w: ListWindow = { openDate: isoDay(r['~Issue_Open_Date']), closeDate: isoDay(r['~IssueCloseDate']), listingDate: report82ListingDate(r) ?? null };
     const seen = out.get(id);
     if (seen === undefined) out.set(id, w);
     else if (seen !== 'AMBIGUOUS' && (seen.openDate !== w.openDate || seen.closeDate !== w.closeDate || (seen.listingDate ?? null) !== (w.listingDate ?? null))) out.set(id, 'AMBIGUOUS');

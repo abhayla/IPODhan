@@ -9,12 +9,13 @@
  * persistence path behind ENABLE_FILING_EXTRACTION.
  */
 
-import { and, inArray, eq, gte } from 'drizzle-orm';
+import { and, inArray, eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
-import { documentFetchState, documentFieldReceipts, documents, financialStatements } from '../db/schema';
-import { RETURNS_READER_SINCE, type ReturnProof } from '../utils/stated-returns';
+import { financialStatements } from '../db/schema';
+import type { ReturnProof } from '../utils/stated-returns';
+import { loadReturnProofs } from './return-proofs';
 import type * as schema from '../db/schema';
 import { CacheTTL } from '../cache/cache-keys';
 import { DatabaseError } from '../errors/repository-errors';
@@ -144,25 +145,8 @@ export class FinancialStatementsRepository extends BaseRepository {
    */
   async listReturnProofs(ipoId: string): Promise<ReturnProof[]> {
     try {
-      return await this.db
-        .select({
-          rowKey: documentFieldReceipts.rowKey,
-          fieldName: documentFieldReceipts.fieldName,
-          value: documentFieldReceipts.value,
-        })
-        .from(documentFieldReceipts)
-        .innerJoin(documents, eq(documents.id, documentFieldReceipts.documentId))
-        .innerJoin(documentFetchState, eq(documentFetchState.documentId, documents.id))
-        .where(
-          and(
-            eq(documents.ipoId, ipoId),
-            eq(documents.isActive, true),
-            eq(documents.extractionStatus, 'COMPLETED'),
-            eq(documentFieldReceipts.tableName, 'financial_statements'),
-            inArray(documentFieldReceipts.fieldName, ['roe', 'ronw']),
-            gte(documentFetchState.extractorVersion, RETURNS_READER_SINCE)
-          )
-        );
+      const proofs = await loadReturnProofs(this.db, [ipoId]);
+      return proofs.map(({ rowKey, fieldName, value }) => ({ rowKey, fieldName, value }));
     } catch (error) {
       throw new DatabaseError(`Failed to list return proofs for IPO: ${ipoId}`, undefined, error);
     }

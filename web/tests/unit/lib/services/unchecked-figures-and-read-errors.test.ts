@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 vi.mock('@/lib/db/index', async (original) => ({ ...(await original<object>()), db: {} }));
 vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
+vi.mock('@ipodhan/shared/repositories/return-proofs', () => ({ loadReturnProofs: () => Promise.resolve([]) }));
 vi.mock('@ipodhan/shared/repositories/financial-statements-repository', () => ({
   FinancialStatementsRepository: class {
     listByIpo = () => Promise.reject(new Error('query failed', { cause: new Error('relation missing') }));

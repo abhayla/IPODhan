@@ -98,8 +98,22 @@ export function unmergeNotice(r: UnmergeResult): { title: string; body: string }
       (r.restoredDeleted.length ? ` put back after a later delete: ${r.restoredDeleted.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
       (r.refetched.length ? ` fetched again since the merge, moved back: ${r.refetched.map((t) => `${t.table} ${t.id}`).join(', ')}.` : '') +
       (r.released.length ? ` survivor rows released from returned documents: ${r.released.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
-      (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : ''),
+      (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : '') +
+      documentValueLines(r).map((line) => ` ${line}.`).join(''),
   };
+}
+
+/** What the unmerge did with values the survivor read from a returned document; also printed on a dry run. */
+export function documentValueLines({ documentValues: v }: UnmergeResult): string[] {
+  const list = (refs: UnmergeResult['documentValues']['blanked']) =>
+    refs.map((r) => `${r.tableName}${r.rowKey ? `[${r.rowKey}]` : ''}.${r.fieldName}`).join(', ');
+  return [
+    v.blanked.length ? `blanked and asked again, read from a returned document: ${list(v.blanked)}` : '',
+    v.setByHand.length ? `set by hand, left on the survivor: ${list(v.setByHand)}` : '',
+    v.sourceUnknown.length ? `CHECK BY HAND, source document not recorded: ${list(v.sourceUnknown)}` : '',
+    v.cannotBlank.length ? `CHECK BY HAND, read from a returned document but cannot be emptied: ${list(v.cannotBlank)}` : '',
+    v.rereadDocumentIds.length ? `survivor documents queued to be read again: ${v.rereadDocumentIds.join(', ')}` : '',
+  ].filter(Boolean);
 }
 
 /**
@@ -162,6 +176,7 @@ export async function runUnmerge(mergeId: string): Promise<number> {
   r.refetched.forEach((t) => console.log(`  fetched again since the merge, moves back with the restored IPO: ${t.table} ${t.id}`));
   r.released.forEach((t) => console.log(`  survivor rows that pointed at a returned document, reopened or removed: ${t.table} ${t.count}`));
   r.keptNewer.forEach((k) => console.log(`  written since the merge, stays on the survivor: ${k.table} ${k.id}: ${k.columns.join(', ')}`));
+  documentValueLines(r).forEach((line) => console.log(`  ${line}`));
   if (r.applied) {
     const notice = unmergeNotice(r);
     if (notice) {

@@ -2,29 +2,27 @@
 
 import React, { useEffect, useRef, useMemo } from 'react';
 import * as d3 from 'd3';
+import { SCORE_MAX_POINTS } from '@/lib/services/score-points';
 
 /**
  * ScoreBreakdown - Phase 2: Data Intelligence Surface
  *
- * D3.js radar chart visualizing IPO's 5-component scoring breakdown.
+ * D3.js radar chart of the four scored parts of an IPO's score (OD-291).
  * Exposes the hidden real-time scoring system as the hero feature.
  *
  * Components visualized:
  * 1. Financial Strength (0-3)
- * 2. Valuation (0-2)
+ * 2. Valuation (0-1)
  * 3. Subscription Demand (0-2)
- * 4. Market Performance (0-2)
- * 5. Fundamentals (0-1)
+ * 4. Issue Size (0-0.5)
  */
 
 export interface ScoreBreakdownData {
   financialStrength: number;  // 0-3
-  valuation: number;          // 0-2
+  valuation: number;          // 0-1
   subscriptionDemand: number; // 0-2
-  marketPerformance: number;  // 0-2
-  fundamentals: number;       // 0-1
+  fundamentals: number;       // 0-0.5 (issue size)
   total: number;              // 0-10
-  confidence: number;         // 0-100
 }
 
 interface ScoreBreakdownProps {
@@ -50,38 +48,14 @@ export function ScoreBreakdown({
   const svgRef = useRef<SVGSVGElement>(null);
 
   // Transform scoring data to radar chart format
-  const radarData: RadarDataPoint[] = useMemo(() => [
-    {
-      axis: 'Financial',
-      value: data.financialStrength,
-      max: 3,
-      percentage: (data.financialStrength / 3) * 100
-    },
-    {
-      axis: 'Valuation',
-      value: data.valuation,
-      max: 2,
-      percentage: (data.valuation / 2) * 100
-    },
-    {
-      axis: 'Subscription',
-      value: data.subscriptionDemand,
-      max: 2,
-      percentage: (data.subscriptionDemand / 2) * 100
-    },
-    {
-      axis: 'Market',
-      value: data.marketPerformance,
-      max: 2,
-      percentage: (data.marketPerformance / 2) * 100
-    },
-    {
-      axis: 'Fundamentals',
-      value: data.fundamentals,
-      max: 1,
-      percentage: (data.fundamentals / 1) * 100
-    }
-  ], [data]);
+  const radarData: RadarDataPoint[] = useMemo(() => (
+    [
+      ['Financial', data.financialStrength, SCORE_MAX_POINTS.financialStrength],
+      ['Valuation', data.valuation, SCORE_MAX_POINTS.valuation],
+      ['Subscription', data.subscriptionDemand, SCORE_MAX_POINTS.subscriptionDemand],
+      ['Issue size', data.fundamentals, SCORE_MAX_POINTS.fundamentals],
+    ] as const
+  ).map(([axis, value, max]) => ({ axis, value, max, percentage: (value / max) * 100 })), [data]);
 
   useEffect(() => {
     if (!svgRef.current) return;
@@ -236,9 +210,6 @@ export function ScoreBreakdown({
           <div className="text-4xl font-bold text-primary font-serif">
             {data.total.toFixed(1)}
           </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {data.confidence}% confidence
-          </div>
         </div>
 
         {/* Radar Chart */}
@@ -251,7 +222,7 @@ export function ScoreBreakdown({
 
         {/* Legend */}
         <div className="text-xs text-muted-foreground text-center mt-3 max-w-[280px]">
-          5-component real-time scoring • Updates every hour
+          Points on each part; the total above is out of 10
         </div>
       </div>
     </div>

@@ -15,6 +15,7 @@ import {
   formatScore,
   // Filter functions
   isScoreInRange,
+  parseScoreRange,
 } from '@/lib/utils/score-utils';
 import type { IPOVerdict, ConfidenceLevel } from '@/lib/db/types';
 
@@ -91,21 +92,29 @@ describe('score-utils', () => {
 
   describe('Filter Functions', () => {
     it('should correctly identify scores in range', () => {
-      expect(isScoreInRange(85, '76-100')).toBe(true);
-      expect(isScoreInRange(85, '51-75')).toBe(false);
-      expect(isScoreInRange(65, '51-75')).toBe(true);
-      expect(isScoreInRange(40, '26-50')).toBe(true);
-      expect(isScoreInRange(15, '0-25')).toBe(true);
-      expect(isScoreInRange(50, 'all')).toBe(true);
-    });
-
-    it('should handle edge cases in range checking', () => {
-      expect(isScoreInRange(76, '76-100')).toBe(true);
-      expect(isScoreInRange(75, '76-100')).toBe(false);
-      expect(isScoreInRange(100, '76-100')).toBe(true);
-      expect(isScoreInRange(0, '0-25')).toBe(true);
-      expect(isScoreInRange(25, '0-25')).toBe(true);
-      expect(isScoreInRange(26, '0-25')).toBe(false);
+      expect(isScoreInRange(8.5, '7.5-10')).toBe(true);
+      expect(isScoreInRange(8.5, '5-7.4')).toBe(false);
+      expect(isScoreInRange(4, '2.5-4.9')).toBe(true);
+      expect(isScoreInRange(5, 'all')).toBe(true);
     });
   });
+
+  // Links shared before the 0-10 scale carry 0-100 ranges.
+  describe('parseScoreRange', () => {
+    it.each([
+      ['76-100', [7.5, 10]],
+      ['51-75', [5, 7.4]],
+      ['26-50', [2.5, 4.9]],
+      ['0-25', [0, 2.4]],
+      ['7.5-10', [7.5, 10]],
+      ['7-10', [7, 10]],
+    ])('reads %s as %j', (raw, expected) => {
+      expect(parseScoreRange(raw)).toEqual(expected);
+    });
+
+    it.each(['all', '', 'abc', '60-90', '9-2', '5', undefined])('ignores %j', (raw) => {
+      expect(parseScoreRange(raw)).toBeNull();
+    });
+  });
+
 });

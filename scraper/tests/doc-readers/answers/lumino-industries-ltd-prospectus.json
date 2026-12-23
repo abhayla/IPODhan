@@ -184,6 +184,87 @@
       },
       "page": 62,
       "quote": "Basic and Diluted earnings per share (in ₹) 6.57 5.11 3.56"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 60975609,
+      "page": 91,
+      "quote": "Fresh Issue(1)                                                 60,975,609* Equity Shares of face value of ₹5 each"
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 24390242,
+      "page": 91,
+      "quote": "Offer for Sale(2)                                             24,390,242* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_employee": {
+      "status": "STATED",
+      "value": 1219512,
+      "page": 91,
+      "quote": "Employee Reservation Portion(3)                                1,219,512* Equity Shares of face value of ₹5 each aggregating"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 42073169,
+      "page": 91,
+      "quote": "A.   QIB Category (4)                                              42,073,169* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 25243901,
+      "page": 91,
+      "quote": "Anchor Investor Portion(5)                              25,243,901* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 16829268,
+      "page": 91,
+      "quote": "Net QIB Category (assuming Anchor Investor Portion is 16,829,268* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 12621951,
+      "page": 91,
+      "quote": "B.   Non-Institutional Category(6)                                 12,621,951* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 8414634,
+      "page": 91,
+      "quote": "Two-thirds available for allocation to Bidders with a Bid 8,414,634* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 4207317,
+      "page": 91,
+      "quote": "One-third available for allocation to Bidders with a Bid 4,207,317* Equity Shares of face value of ₹5 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 29451219,
+      "page": 91,
+      "quote": "C.   Retail Category                                               29,451,219* Equity Shares of face value of ₹5 each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 243578096,
+      "page": 91,
+      "quote": "Equity Shares outstanding prior to the Offer (as on the date of 243,578,096 Equity Shares of face value of ₹5 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 304553705,
+      "page": 91,
+      "quote": "Equity Shares outstanding after the Offer                       304,553,705* Equity Shares of face value of ₹5 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 91,
+      "quote": "SECTION III – INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

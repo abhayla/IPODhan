@@ -7,10 +7,8 @@
  * `/api/ipos/[slug]/score` and IPOScoreSection use (see
  * lib/adapters/ipo-score-display-adapter.ts) — a stored `ipo_scores` row
  * (0-100 raw) must be converted via `adaptStoredScore(...).totalScore`
- * before it reaches these functions. isScoreInRange/ScoreRange/
- * getScoreRangeLabel/getScorePercentage/formatComponentScore are unrelated:
- * they filter the RAW 0-100 `ipo_scores.totalScore` column and are left on
- * that scale.
+ * before it reaches these functions. ScoreRange and parseScoreRange are on the
+ * same 0-10 scale.
  */
 
 import type { ConfidenceLevel } from '@/lib/db/types';
@@ -18,7 +16,24 @@ import type { ConfidenceLevel } from '@/lib/db/types';
 /**
  * Score range types for filtering
  */
-export type ScoreRange = '0-25' | '26-50' | '51-75' | '76-100' | 'all';
+export type ScoreRange = '0-2.4' | '2.5-4.9' | '5-7.4' | '7.5-10' | 'all';
+
+/** Ranges from links shared while the filter was on 0-100. */
+const LEGACY_RANGES: Record<string, ScoreRange> = {
+  '0-25': '0-2.4',
+  '26-50': '2.5-4.9',
+  '51-75': '5-7.4',
+  '76-100': '7.5-10',
+};
+
+/** The 0-10 bounds a `scoreRange` parameter asks for, or null when it asks for no filter. */
+export function parseScoreRange(raw: string | null | undefined): [number, number] | null {
+  const match = /^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/.exec(LEGACY_RANGES[raw ?? ''] ?? raw ?? '');
+  if (!match) return null;
+  const min = Number(match[1]);
+  const max = Number(match[2]);
+  return min <= max && max <= 10 ? [min, max] : null;
+}
 
 /**
  * Score color scheme based on total score (0-10 scale — see file header)
@@ -107,10 +122,8 @@ export function getConfidenceClass(confidence: ConfidenceLevel): string {
  * Check if score falls within a range
  */
 export function isScoreInRange(score: number, range: ScoreRange): boolean {
-  if (range === 'all') return true;
-
-  const [min, max] = range.split('-').map(Number);
-  return score >= min && score <= max;
+  const bounds = parseScoreRange(range);
+  return !bounds || (score >= bounds[0] && score <= bounds[1]);
 }
 
 /**

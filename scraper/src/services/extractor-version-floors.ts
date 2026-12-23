@@ -77,8 +77,11 @@
  * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
  * a price-band advert's percent line or split figure is no longer read as money
  * (E-listed-figures-far-too-small).
+ *
+ * Group merge 7 takes '@2026-12-24k' (group merge 6 has '24j'): E-DOC-pr3, E-bse-market-maker-doc (PR 2128) read the share counts of the
+ * offer document's issue table. They are stored only while their switches are on.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24j';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24k';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -156,6 +159,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
   'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 7: PR 2128's share counts come from the issue table of the prospectus family.
+  'extract_filing.py@2026-12-24k': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

@@ -1555,7 +1555,7 @@ jobs:
           tests/integration/merge-repoint-conflict.integration.test.ts
           tests/integration/typo-twin-field-rule.integration.test.ts
           tests/integration/twin-merge-proof-and-slug-rename.integration.test.ts
-          tests/integration/twin-merge-holds.integration.test.ts tests/integration/twin-merge-child-rows.integration.test.ts tests/integration/twin-merge-registrar.integration.test.ts
+          tests/integration/twin-merge-holds.integration.test.ts tests/integration/twin-merge-child-rows.integration.test.ts tests/integration/twin-merge-registrar.integration.test.ts tests/integration/unmerge-returned-document-values.integration.test.ts
           tests/integration/nse-scraper.integration.test.ts
           tests/integration/identity-matching-od68.integration.test.ts
           tests/integration/source-record-keys-od85.integration.test.ts
@@ -1621,6 +1621,8 @@ jobs:
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
           tests/integration/exchange-override-od106.integration.test.ts
+          tests/integration/filing-persister-kpi-stamp.integration.test.ts
+          tests/integration/listing-date-first-trading-day.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
       # consolidation ON (the file's default). Production runs it OFF, so run it OFF too.
       - name: Document peer persist proof with child consolidation OFF (production mode, #1166)

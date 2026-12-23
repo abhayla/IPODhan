@@ -106,6 +106,96 @@
       "value": "17:00",
       "page": 2,
       "quote": "The UPI mandate end time and date shall be at 5:00 p.m. on Bid/ Offer Closing Day."
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 5392200,
+      "page": 88,
+      "quote": "Up to 53,92,200* Equity Shares of face value of ₹10/- each fully paid"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 4314000,
+      "page": 88,
+      "quote": "(i) Fresh Issue                     Up to 43,14,000 Equity Shares aggregating up to ₹[●] Lakhs."
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 1078200,
+      "page": 88,
+      "quote": "(ii) Offer for Sale                 Up to 10,78,200 Equity Shares aggregating up to ₹[●] Lakhs."
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 390000,
+      "page": 88,
+      "quote": "Up to 3,90,000 Equity Shares of face value of ₹10/- each fully-paid up"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 88,
+      "quote": "THE OFFER"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 2451600,
+      "page": 88,
+      "quote": "(A) QIB Portion (4)(6)                            Not more than 24,51,600 Equity Shares aggregating up to ₹[●] Lakhs."
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 1225800,
+      "page": 88,
+      "quote": "(1) Anchor Investor Portion(5)                     Up to 12,25,800 Equity Shares aggregating to ₹[●] Lakhs"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 1225800,
+      "page": 88,
+      "quote": "(1) Anchor Investor Portion(5)                     Up to 12,25,800 Equity Shares aggregating to ₹[●] Lakhs"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 772200,
+      "page": 88,
+      "quote": "(B) Non-Institutional Portion (4)                 Not less than 7,72,200 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 514800,
+      "page": 88,
+      "quote": "reserved for applicants with an application   Up to 5,14,800 Equity Shares aggregating to ₹[●] Lakhs"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 257400,
+      "page": 88,
+      "quote": "Up to 2,57,400 Equity Shares aggregating to ₹[●] Lakhs"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 1778400,
+      "page": 88,
+      "quote": "(C) Individual Investor Portion (4)               Not less than 17,78,400 Equity Shares aggregating up to ₹ [●] Lakhs"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 15673500,
+      "page": 88,
+      "quote": "Equity shares outstanding prior to the Offer        1,56,73,500 Equity Shares of face value of ₹10/- each fully paid-up"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 19987500,
+      "page": 88,
+      "quote": "Up to 1,99,87,500 Equity Shares of face value of ₹10/- each fully paid-"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 88,
+      "quote": "SECTION III – INTRODUCTION"
     }
   },
   "leftOut": []

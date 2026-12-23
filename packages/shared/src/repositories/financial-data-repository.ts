@@ -4,7 +4,7 @@
  * Handles financial data access with upsert operations.
  * Implements caching for frequently accessed financial metrics.
  */
-import type { KpiPeriods } from '../utils/kpi-period';
+import type { KpiStamp, PeriodField, PeriodStamps } from '../utils/kpi-period';
 
 import { filterPatchUnderHold } from '../services/field-hold';
 import { logger } from '../logger';
@@ -60,14 +60,27 @@ export class FinancialDataRepository
     );
   }
 
-  /** Merge fiscal-year stamps into `kpi_periods`; a row that does not exist is left missing. */
-  async stampKpiPeriods(ipoId: string, periods: KpiPeriods): Promise<void> {
-    if (Object.keys(periods).length === 0) return;
+  /**
+   * Merge fiscal-year stamps into `kpi_periods`; a row that does not exist is left missing.
+   *
+   * A stamp is taken only when it names the value the column holds, and never over a matching stamp that is admin-saved
+   * or names a later year: either would hide or relabel a correct figure (E-kpi-persister-stamp-blanks).
+   */
+  async stampKpiPeriods(ipoId: string, periods: PeriodStamps): Promise<void> {
+    const entries = Object.entries(periods) as Array<[PeriodField, KpiStamp]>;
+    if (entries.length === 0) return;
+    const current = sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb)`;
+    const merged = entries.reduce((acc, [field, stamp]) => {
+      const column = financialData[field];
+      const name = sql`${field}::text`;
+      const namesStoredValue = sql`abs(${column} - ${stamp.v}::numeric) < 0.005`;
+      const keepExisting = sql`coalesce(abs((${current} -> ${name} ->> 'v')::numeric - ${column}) < 0.005
+        and coalesce((${current} -> ${name} ->> 'fy')::int > ${stamp.fy}::int, true), false)`;
+      return sql`${acc} || case when ${namesStoredValue} and not ${keepExisting}
+        then jsonb_build_object(${name}, ${JSON.stringify(stamp)}::jsonb) else '{}'::jsonb end`;
+    }, current);
     try {
-      await this.db
-        .update(financialData)
-        .set({ kpiPeriods: sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb) || ${JSON.stringify(periods)}::jsonb` })
-        .where(eq(financialData.ipoId, ipoId));
+      await this.db.update(financialData).set({ kpiPeriods: merged }).where(eq(financialData.ipoId, ipoId));
       await this.deleteCache(getFinancialDataKey(ipoId));
     } catch (error) {
       throw new DatabaseError('Failed to stamp financial data periods', undefined, error);
