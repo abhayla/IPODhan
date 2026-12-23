@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 import { getTableColumns } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { UNMERGE_DOCUMENT_TABLES, planReturnedDocumentValues } from '@ipodhan/shared/repositories/unmerge-document-values';
+import { unmergeDocumentTables, planReturnedDocumentValues } from '@ipodhan/shared/repositories/unmerge-document-values';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 
 /**
@@ -87,7 +87,7 @@ describe('every document write is covered by the unmerge', () => {
     const named = [...persisters.matchAll(/(?:trackField|childReceipts|receipt|replaceAllowed|filterFields)\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
     const written = [...named, ...Object.values(WRITE_DOORS).filter((t): t is string => t !== null), 'ipos', 'anchor_investors'];
     // `documents`: the row itself goes back with the unmerge
-    expect([...new Set(written)].filter((t) => t !== 'documents' && !UNMERGE_DOCUMENT_TABLES.includes(t)).sort()).toEqual([]);
+    expect([...new Set(written)].filter((t) => t !== 'documents' && !unmergeDocumentTables().includes(t)).sort()).toEqual([]);
   });
 
   it.skipIf(!DATABASE_URL)('empties every recorded column of the one-row tables', async () => {

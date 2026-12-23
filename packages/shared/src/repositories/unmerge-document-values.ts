@@ -62,7 +62,7 @@ const listTables = (): Record<string, { table: PgTable; rowKey: ReturnType<typeo
 });
 
 /** Every table the unmerge looks into; unmerge-document-coverage.integration.test.ts holds it to the persisters. */
-export const UNMERGE_DOCUMENT_TABLES: readonly string[] = [...Object.keys(oneRowTables()), ...Object.keys(listTables()), ...ROW_SET_TABLES];
+export const unmergeDocumentTables = (): string[] => [...Object.keys(oneRowTables()), ...Object.keys(listTables()), ...ROW_SET_TABLES];
 
 /** Tables the field walk refills from a document's receipts; every other table is written only by reading a document. */
 const WALK_REFILLED = new Set(['ipos', 'ipo_details']);
