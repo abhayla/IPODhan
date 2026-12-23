@@ -133,6 +133,33 @@ function summaryLine(key: string, counter: ShadowCounter): void {
   logger.info({ door, source, ...counter }, '[write-gate shadow] would-refuse counts (log only, nothing blocked)');
 }
 
+// The counts alone cannot say whether a refusal is right, so each one is listed by IPO, field and check.
+// No values: a refused value is read from the stored row or the source when it is judged.
+const MAX_LISTED_REFUSALS = 1000;
+const listedRefusals = new Set<string>();
+let listingCapped = false;
+
+function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): void {
+  const ipoId = candidate.ipoId ?? null;
+  const company = ipoId === null && typeof candidate.fields.companyName === 'string' ? candidate.fields.companyName : null;
+  const refused: { field: string | null; check: GateIssueCode }[] = [];
+  for (const issue of issues) {
+    const field = issue.field ?? null;
+    const key = `${candidate.door}|${candidate.source}|${ipoId ?? company}|${field}|${issue.code}`;
+    if (listedRefusals.has(key)) continue;
+    if (listedRefusals.size >= MAX_LISTED_REFUSALS) {
+      if (!listingCapped) logger.info({ listed: MAX_LISTED_REFUSALS }, '[write-gate shadow] more refusals not listed (counts stay complete)');
+      listingCapped = true;
+      break;
+    }
+    listedRefusals.add(key);
+    refused.push({ field, check: issue.code });
+  }
+  if (refused.length > 0) {
+    logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, company, refused }, '[write-gate shadow] would refuse (log only, nothing blocked)');
+  }
+}
+
 let gateErrors = 0;
 
 function warnGateError(door: string | undefined, error: unknown): void {
@@ -167,6 +194,7 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     if (verdict.wouldRefuse) {
       counter.wouldRefuse += 1;
       for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
+      listRefusals(candidate, verdict.issues);
     }
     for (const issue of verdict.contractIssues ?? []) {
       counter.contractByCode ??= {};
@@ -243,6 +271,8 @@ export function getShadowCounters(): Record<string, ShadowCounter> {
 
 export function resetShadowCounters(): void {
   counters.clear();
+  listedRefusals.clear();
+  listingCapped = false;
   gateErrors = 0;
 }
 

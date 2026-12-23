@@ -15,7 +15,7 @@ import { planLinkedPageChecks } from './linked-page-check.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { ownListIsin } from './page-link-judge.js';
 import { saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
-import { webClaim } from './write-source-claims.js';
+import { bseKeyFillWriteOptions } from './write-source-claims.js';
 
 export const BSE_FILL_TOOL = 'identity-bse-key-fill';
 /** An exchange or cover name proves a key only when it is the same name. */
@@ -153,9 +153,7 @@ export async function runBseKeyFill(
         if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
         if (patch.isin && !cur.isin) blank.isin = patch.isin;
         if (Object.keys(blank).length === 0) return [];
-        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, {
-          honourProtection: { source: BSE_FILL_TOOL }, claim: webClaim('BSE', scrip!.sourceUrl ?? 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
-        });
+        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, bseKeyFillWriteOptions(scrip!.sourceUrl, readAt));
         const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
         for (const fieldName of stored) {
           const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({

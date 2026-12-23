@@ -223,3 +223,52 @@ describe('gateWrite: enforce switches (D50)', () => {
     expect(getShadowGateErrorCount()).toBeGreaterThan(0);
   });
 });
+
+// E-W12-gate-log-fields: the counts alone never said which field or IPO would be refused. The shapes are the
+// three document doors production counted on 23 Dec (run 51234828828), with IPO 'Anubhav Plast' values.
+describe('every would-be refusal is logged by door, IPO, field and check', () => {
+  const lines = () => vi.mocked(logger.info).mock.calls.filter((c) => c[1] === '[write-gate shadow] would refuse (log only, nothing blocked)').map((c) => c[0]);
+  beforeEach(() => {
+    resetShadowCounters();
+    vi.mocked(logger.info).mockClear();
+  });
+
+  it('names the field and check for each refused column, with the IPO id and the door, and no value', () => {
+    shadowGate({ door: 'ipo-repository.update:merge-document', source: 'DRHP', ipoId: 'ipo-1', fields: { faceValue: 10, lotSize: 1200, updatedAt: new Date() } });
+    expect(lines()).toEqual([
+      {
+        door: 'ipo-repository.update:merge-document', source: 'DRHP', ipoId: 'ipo-1', company: null,
+        refused: [{ field: 'faceValue', check: 'STATED_QUOTE_MISSING' }, { field: 'lotSize', check: 'STATED_QUOTE_MISSING' }],
+      },
+    ]);
+    expect(JSON.stringify(lines())).not.toContain('1200');
+  });
+
+  it('names the company when the door has no id (whole-record upsert)', () => {
+    shadowGate({ door: 'data-persister.upsertIPO:document', source: 'DRHP', fields: { companyName: 'Anubhav Plast Limited', faceValue: 10 }, onlyFields: ['faceValue'] });
+    expect(lines()).toEqual([expect.objectContaining({ ipoId: null, company: 'Anubhav Plast Limited', refused: [{ field: 'faceValue', check: 'STATED_QUOTE_MISSING' }] })]);
+  });
+
+  it('logs nothing for a write that passes, and one line only for the same refusal repeated in a run', () => {
+    shadowGate(good);
+    const bad = { door: 'd', source: 'DRHP', ipoId: 'ipo-1', fields: { faceValue: 10 } };
+    shadowGate(bad);
+    shadowGate(bad);
+    expect(lines()).toHaveLength(1);
+    shadowGate({ ...bad, ipoId: 'ipo-2' });
+    expect(lines()).toHaveLength(2);
+    expect(getShadowCounters()['d|DRHP']).toMatchObject({ writes: 3, wouldRefuse: 3 });
+  });
+
+  it('names a write with no source', () => {
+    shadowGate({ ...good, source: '' });
+    expect(lines()).toEqual([expect.objectContaining({ refused: [{ field: null, check: 'GATE_SOURCE_MISSING' }] })]);
+  });
+
+  it('stops listing after 1000 distinct refusals and says so once, while still counting', () => {
+    for (let i = 0; i < 1002; i++) shadowGate({ door: 'd', source: 'DRHP', ipoId: `ipo-${i}`, fields: { faceValue: 10 } });
+    expect(lines()).toHaveLength(1000);
+    expect(vi.mocked(logger.info).mock.calls.filter((c) => c[1] === '[write-gate shadow] more refusals not listed (counts stay complete)')).toHaveLength(1);
+    expect(getShadowCounters()['d|DRHP'].wouldRefuse).toBe(1002);
+  });
+});
