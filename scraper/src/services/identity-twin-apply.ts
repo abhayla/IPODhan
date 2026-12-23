@@ -89,7 +89,7 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
       if (p.verdict === 'HOLD') deps.notify(`IPO merge held: /${p.dropSlug} and /${p.keepSlug}`, `${p.key}: ${p.reason}`);
       continue;
     }
-    const own = { ...base, ...(p.proof ? { proof: p.proof } : {}), ...(p.correctedName ? { correctedName: p.correctedName } : {}) };
+    const own = { ...base, ...(p.proof ? { proof: p.proof } : {}), ...(p.correctedName ? { correctedName: p.correctedName } : {}), ...(p.takeOlderSlug ? { takeOlderSlug: true } : {}) };
     let dry: unknown;
     try {
       dry = await deps.repo.mergeDuplicateInto(p.keepId, p.dropId, { ...own, apply: false });
@@ -127,7 +127,8 @@ export async function applyTwinPairs(pairs: TwinPair[], deps: TwinApplyDeps): Pr
         mergedBy: deps.mergedBy,
       });
       deps.notify(
-        `IPO merged: /${p.dropSlug} into /${p.keepSlug}`,
+        // OD-253: named as the retired link into the one that stays.
+        p.takeOlderSlug ? `IPO merged: /${p.keepSlug} into /${p.dropSlug}` : `IPO merged: /${p.dropSlug} into /${p.keepSlug}`,
         `${deps.mergedNote ? deps.mergedNote(p) : `Same ${p.key}, same open date, issue sizes agree (no size override).`} Logged in ipo_merge_log. Undo: repair-merge-duplicate-ipo.ts --unmerge.`
       );
       out.push({ keepSlug: p.keepSlug, dropSlug: p.dropSlug, result: 'MERGED', detail: 'merged' });

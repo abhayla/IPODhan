@@ -292,12 +292,11 @@ describe('OD-209 survivor tie and reader-facing deletes', () => {
 });
 
 describe('OD-253: the survivor keeps the older page link', () => {
-  it('HOLDs when the more complete row is the newer one', () => {
+  it('merges when the more complete row is the newer one, taking the older link', () => {
     const p = plan([
       row({ id: 'old', createdAt: new Date('2026-08-01T00:00:00Z') }),
       row({ id: 'new', lotSize: 10, createdAt: new Date('2026-09-01T00:00:00Z') }),
     ]);
-    expect(p.pairs[0]).toMatchObject({ keepId: 'new', dropId: 'old', verdict: 'HOLD' });
-    expect(p.pairs[0].reason).toContain('older page link');
+    expect(p.pairs[0]).toMatchObject({ keepId: 'new', dropId: 'old', verdict: 'MERGE', takeOlderSlug: true });
   });
 });

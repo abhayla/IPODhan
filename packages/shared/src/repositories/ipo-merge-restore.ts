@@ -177,6 +177,21 @@ export function restoreOrder(captured: Map<string, Map<string, string>>, edges: 
     .filter((t) => t.rows.length > 0);
 }
 
+/**
+ * OD-254: the spellings a merge that still stands proved wrong for this IPO (the survivor's name before the official
+ * list name was put on it). The merge log is their one home, so an unmerge takes the refusal back with it.
+ */
+export async function namesProvenWrong(tx: Exec, ipoId: string): Promise<string[]> {
+  return rowsOf<{ name: string | null }>(
+    await tx.execute(sql`
+      select m.survivor_patch -> 'keepRowBefore' ->> 'company_name' as name from ipo_merge_log m
+      where m.keep_ipo_id = ${ipoId} and m.unmerged_at is null
+        and exists (select 1 from jsonb_array_elements(coalesce(m.survivor_patch -> 'patch', '[]'::jsonb)) p
+                    where p ->> 'column' = 'company_name' and p ->> 'mode' = 'override')
+    `)
+  ).flatMap((r) => (r.name ? [r.name] : []));
+}
+
 /** What a merge log entry cannot restore; empty for an OD-92 (format 3) entry. */
 export function missingForUnmerge(log: {
   restoreData: unknown;

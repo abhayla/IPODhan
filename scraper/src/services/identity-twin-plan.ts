@@ -11,6 +11,7 @@
  *  C00. a survivor tie (equal completeness AND equal child data) is a HOLD: no clear survivor.
  *  C0. the row that would be dropped must hold no child data (subscriptions, GMP-era rows), and the
  *     child count must have been read: otherwise HOLD (OD-209, nothing is taken off the page).
+ *     A survivor newer than the dropped row takes the older row's link (OD-253).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
  *     overrides a size, so it never writes an ADMIN value (the merge is refused by
  *     checkMergeEligibility and that refusal is reported, not forced).
@@ -54,6 +55,8 @@ export interface TwinPair {
   proof?: string;
   /** OD-254: the official list's name, when the surviving row's stored name is wrong. */
   correctedName?: string;
+  /** OD-253: the dropped row is older, so the survivor takes its link. */
+  takeOlderSlug?: boolean;
 }
 
 export interface TwinPlan {
@@ -129,9 +132,6 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
   if (dropChildren > 0) {
     return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions); a merge would take them off the page (OD-209)` };
   }
-  if (survivorIsNewer(keep, drop)) {
-    return { verdict: 'HOLD', reason: `${keep.slug} is newer than ${drop.slug}, so the merge would drop the older page link (OD-253)` };
-  }
   return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, dropped row has no child data' };
 }
 
@@ -186,6 +186,7 @@ export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, numbe
         key: (keyOfRow.get(other.id) ?? [])[0] ?? '',
         verdict: d.verdict,
         reason: d.reason,
+        ...(d.verdict === 'MERGE' && survivorIsNewer(survivor, other) ? { takeOlderSlug: true } : {}),
       });
     }
   }
