@@ -29,6 +29,7 @@ import { readReport82ForLinkCheck, unsafeSetForTool } from './lib/unsafe-link-fo
 import { report82Years } from './repair-issue-size-from-report82.js';
 import { parseChittorgarhDate } from '../src/scrapers/chittorgarh-scraper.js';
 import { upsertIPO } from '../src/services/data-persister.js';
+import { withReadAttribution, CHITTORGARH_REPORT_82_URL } from '../src/services/write-source-claims.js';
 import {
   classifyStuckClosed,
   listCoversRow,
@@ -150,7 +151,8 @@ async function applyListed(row: DbRow, listingDate: string, dbName: string): Pro
   // A52: only status and listing_date are claimed as ADMIN; the rest of the record is context (OD-66), so a wrong
   // stored value is never re-stamped as an ADMIN value.
   const record = toScraped(row, listingDate);
-  await upsertIPO(repo, record, 'ADMIN', pre, listedClaimContextFields(record as unknown as Record<string, unknown>));
+  await withReadAttribution('CHITTORGARH', CHITTORGARH_REPORT_82_URL, () =>
+    upsertIPO(repo, record, 'ADMIN', pre, listedClaimContextFields(record as unknown as Record<string, unknown>)));
   await (db as any).insert(schema.auditLogs).values({
     adminUser: HIDDEN_BY,
     actionType: 'IPO Listing Reconciled',

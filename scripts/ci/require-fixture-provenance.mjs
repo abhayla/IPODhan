@@ -93,19 +93,18 @@ export function diffAgainstBaseline(failingFiles, baselineFiles) {
 }
 
 /**
- * Round 3 review, MAJOR 1: a skip count that only prints (never compared to
- * anything committed) is invisible in a job reviewers read only red/green —
- * the exact hole the file-list ratchet above exists to close for the
- * `pageType: true` escape hatch. `recorded` is the count last committed via
- * `--update`; `current` is this run's count. Grown = FAIL, same-or-shrunk =
- * PASS (a plain number decrease is fine without --update, unlike the file
- * list, because there is no per-item identity to go stale).
+ * Round 3 review, MAJOR 1: a skip that only prints (never compared to anything
+ * committed) is invisible in a job reviewers read only red/green. `recorded` is
+ * the list of skipped fixtures last committed via `--update`; `current` is this
+ * run's. Names, not a count: two PRs that each raised a stored count 149 -> 150
+ * merged cleanly and turned main red (23 Dec, PRs 2031 and 2036).
  */
-export function checkSkipRatchet(recorded, current) {
-  return { ok: current <= recorded, recorded, current };
+export function checkSkipList(recorded, current) {
+  const { newFiles: added, staleFiles: stale } = diffAgainstBaseline(current, recorded);
+  return { ok: added.length === 0 && stale.length === 0, added, stale };
 }
 
-export function writeBaseline(baselinePath, failingFiles, identitySkipCount, filenameCheckSkipCount) {
+export function writeBaseline(baselinePath, failingFiles, identitySkipped, filenameCheckSkipped) {
   const files = [...failingFiles].sort();
   writeFileSync(
     baselinePath,
@@ -119,17 +118,16 @@ export function writeBaseline(baselinePath, failingFiles, identitySkipCount, fil
           '(the gate FAILS on a stale entry, forcing the shrink to be committed rather than ' +
           'silently going stale). NEVER hand-add a new entry — route a new fixture through ' +
           'scripts/create-fixture-from-capture.mjs instead. ' +
-          '`identitySkipCount` (round 3 review, MAJOR 1) is a second ratchet: the total ' +
-          'number of fixtures skipping the identity check entirely (pageType:true, no ' +
-          'extractable title/h1, or an unsupported fixture type) may only shrink or hold, ' +
-          'never grow, without a committed --update. `filenameCheckSkipCount` is the same ' +
-          'ratchet for the narrower meta.identitySkipReason escape (meta.company is still ' +
-          'checked; only the filename comparison is skipped).',
+          '`identitySkipped` is a second ratchet: every fixture skipping the identity check ' +
+          'entirely (pageType:true, no extractable title/h1, or an unsupported fixture type), ' +
+          'by name. `filenameCheckSkipped` is the same for the narrower meta.identitySkipReason ' +
+          'escape (meta.company is still checked; only the filename comparison is skipped). ' +
+          'Merge conflict here: take either side, then run --update. No stored counts: two PRs ' +
+          'that change a count by the same amount merge cleanly into a wrong number.',
         generated_by: 'scripts/ci/require-fixture-provenance.mjs --update',
-        count: files.length,
         files,
-        identitySkipCount,
-        filenameCheckSkipCount,
+        identitySkipped: [...identitySkipped].sort(),
+        filenameCheckSkipped: [...filenameCheckSkipped].sort(),
       },
       null,
       2
@@ -149,19 +147,19 @@ function main() {
   const failing = [];
   const skipTally = new Map();
   let identityCheckedCount = 0;
-  let identitySkipCount = 0;
-  let filenameCheckSkipCount = 0;
+  const identitySkipped = [];
+  const filenameCheckSkipped = [];
 
   for (const f of fixtures) {
     const result = checkFixture(root, f, normalizeCompanyNameForMatching);
     if (result.status === 'fail') failing.push({ file: f, reasons: result.reasons });
     if (result.identityChecked) identityCheckedCount++;
     if (result.identitySkipReason) {
-      identitySkipCount++;
+      identitySkipped.push(f);
       skipTally.set(result.identitySkipReason, (skipTally.get(result.identitySkipReason) || 0) + 1);
     }
     if (result.filenameCheckSkipReason) {
-      filenameCheckSkipCount++;
+      filenameCheckSkipped.push(f);
       const key = `filename-check skipped (declared): ${result.filenameCheckSkipReason}`;
       skipTally.set(key, (skipTally.get(key) || 0) + 1);
     }
@@ -170,9 +168,9 @@ function main() {
   const failingFiles = failing.map((f) => f.file);
 
   if (update) {
-    const count = writeBaseline(baselinePath, failingFiles, identitySkipCount, filenameCheckSkipCount);
+    const count = writeBaseline(baselinePath, failingFiles, identitySkipped, filenameCheckSkipped);
     console.log(`Baseline regenerated: ${count} entries (was ${baselineFiles.length}).`);
-    console.log(`Skip ratchet recorded: identitySkipCount=${identitySkipCount}, filenameCheckSkipCount=${filenameCheckSkipCount}.`);
+    console.log(`Skip lists recorded: ${identitySkipped.length} identity, ${filenameCheckSkipped.length} filename-check.`);
     process.exit(0);
   }
 
@@ -222,27 +220,19 @@ function main() {
     );
   }
 
-  // Round 3 review, MAJOR 1: the skip counts above are printed but were
-  // never compared to anything committed — pageType:true could silently
-  // grow the escape hatch, exit 0, with only a summary line moving from
-  // "54 skipped" to "55 skipped" for a reviewer who reads only red/green.
-  const identityRatchet = checkSkipRatchet(baseline.identitySkipCount ?? 0, identitySkipCount);
-  const filenameRatchet = checkSkipRatchet(baseline.filenameCheckSkipCount ?? 0, filenameCheckSkipCount);
-  if (!identityRatchet.ok) {
+  // Round 3 review, MAJOR 1: pageType:true must not silently grow the escape
+  // hatch. The message says how to commit a deliberate change.
+  for (const [label, key, current] of [
+    ['identity-check', 'identitySkipped', identitySkipped],
+    ['filename-check', 'filenameCheckSkipped', filenameCheckSkipped],
+  ]) {
+    const { ok, added, stale } = checkSkipList(baseline[key] ?? [], current);
+    if (ok) continue;
     hasFailure = true;
-    console.error(
-      `\nFAIL: identity-check skip count grew (${identityRatchet.current} > committed ${identityRatchet.recorded}). ` +
-        `A NEW pageType:true / titleless / unsupported-type fixture was added without --update. ` +
-        `If this growth is legitimate, run --update and commit the regenerated ${BASELINE_PATH_REL} deliberately.`
-    );
-  }
-  if (!filenameRatchet.ok) {
-    hasFailure = true;
-    console.error(
-      `\nFAIL: filename-check skip count grew (${filenameRatchet.current} > committed ${filenameRatchet.recorded}). ` +
-        `A NEW meta.identitySkipReason was added without --update. If this growth is legitimate, ` +
-        `run --update and commit the regenerated ${BASELINE_PATH_REL} deliberately.`
-    );
+    console.error(`\nFAIL: the ${label} skip list in ${BASELINE_PATH_REL} does not match this checkout.`);
+    for (const f of added) console.error(`  NEW SKIP: ${f}`);
+    for (const f of stale) console.error(`  STALE SKIP: ${f}`);
+    console.error('If each change is deliberate, run `node scripts/ci/require-fixture-provenance.mjs --update` and commit it.');
   }
 
   if (hasFailure) process.exit(1);

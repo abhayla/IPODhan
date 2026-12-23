@@ -21,6 +21,7 @@ import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/sh
 import logger from '../utils/logger.js';
 import { REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
 import { requireSkipSlugs } from './unsafe-link-slugs.js';
+import { webClaim, CHITTORGARH_REPORT_82_URL } from './write-source-claims.js';
 import {
   CATCH_UP_TOOL, REPORT82_TOTAL_COL, T452_REPAIR_NOTE_PREFIX, chittorgarhPageIdOf, collectIssueTotalsByPageId, decideIssueSizeCatchUp,
   type CatchUpVerdict,
@@ -75,6 +76,10 @@ async function loadRows(db: Db, today: string, includeListed: boolean): Promise<
   );
 }
 
+export function issueSizeReport82WriteOptions(readAt: string) {
+  return { door: 'ipo-repository.update:fill' as const, claim: webClaim('CHITTORGARH', CHITTORGARH_REPORT_82_URL, readAt) };
+}
+
 async function applyRow(deps: IssueSizePassDeps, row: IssueSizePassRow, reference: number, pageId: string, readAt: string): Promise<boolean> {
   const changed = await deps.db.transaction(async (tx) => {
     const cur = rowsOf<{ issueSize: string | null }>(await tx.execute(sql`SELECT issue_size::text AS "issueSize" FROM ipos WHERE id = ${row.id} FOR UPDATE`))[0];
@@ -85,7 +90,7 @@ async function applyRow(deps: IssueSizePassDeps, row: IssueSizePassRow, referenc
     )[0];
     const again = decideIssueSizeCatchUp({ stored: Number(cur.issueSize), source: fsNow?.source ?? null, lineage: fsNow?.lineage, hasPageId: true, reference, recorrect: true });
     if (again.verdict !== 'WRITE' || (fsNow?.source ?? null) !== row.source) return false;
-    assertNotHeld(await new IPORepository(tx, NO_CACHE).applyIssueSizeRepair(row.id, String(reference)), row.id);
+    assertNotHeld(await new IPORepository(tx, NO_CACHE).applyIssueSizeRepair(row.id, String(reference), undefined, issueSizeReport82WriteOptions(readAt)), row.id);
     // app-clock-ok: readAt is a lineage note, not an ordering timestamp
     const lineage = { tool: CATCH_UP_TOOL, caller: deps.caller, od: 'OD-187', method: 'CHITTORGARH_REPORT_82', field: REPORT82_TOTAL_COL, pageId, readAt, replacedSource: row.source };
     if (row.source === 'ADMIN') {

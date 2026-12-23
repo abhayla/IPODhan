@@ -33,6 +33,7 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
   'backfill-lot-size-from-chittorgarh': 'fill-jobs',
   'lone-leg-repair.clear': 'fill-jobs',
   'market-maker-fill': 'fill-jobs',
+  'ipo-repository.update:fill': 'fill-jobs',
   'ipo-repository.update:merge': 'main-merge',
   'ipo-repository.update:status': 'status',
   'ipo-repository.update:admin': 'admin',
@@ -40,8 +41,8 @@ export const DOOR_GROUP_BY_DOOR: Readonly<Record<string, DoorGroup>> = {
 
 /**
  * Doors that exist in code but are not in a group yet. They stay shadow whatever the flags say.
- * `ipo-repository.update` is the default door of a caller that names none of the three below
- * (repair `apply*` tools, rating, document hints); `ipo-repository.create` is a count-only door for new rows.
+ * `ipo-repository.update` is the default door of a caller that names none of the `RepositoryDoorOption`
+ * doors (repair `apply*` tools, rating, a document-read hint or objective with no quote yet); `ipo-repository.create` is a count-only door for new rows.
  * The ratchet test fails if a new door appears in neither list.
  */
 export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update', 'ipo-repository.create'];
@@ -49,10 +50,11 @@ export const UNGROUPED_DOORS: readonly string[] = ['ipo-repository.update', 'ipo
 /**
  * The door a caller of `ipo-repository.update` / `updateReportingHolds` names so its write maps to a
  * group: `:merge` = a web/API consolidation write, `:merge-document` = the same write carrying a
- * document claim, `:status` = status and date passes, `:admin` = a write made on an admin's behalf. Omitted = the ungrouped `ipo-repository.update`.
+ * document claim, `:fill` = a job that fills values from a web page or API, `:status` = status and date
+ * passes, `:admin` = a write made on an admin's behalf. Omitted = the ungrouped `ipo-repository.update`.
  */
 export interface RepositoryDoorOption {
-  door?: 'ipo-repository.update:merge' | 'ipo-repository.update:merge-document' | 'ipo-repository.update:status' | 'ipo-repository.update:admin';
+  door?: 'ipo-repository.update:merge' | 'ipo-repository.update:merge-document' | 'ipo-repository.update:fill' | 'ipo-repository.update:status' | 'ipo-repository.update:admin';
 }
 
 /**
