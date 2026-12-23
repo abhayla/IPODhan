@@ -121,3 +121,22 @@ describe('bse-ipo-no-link pass (integration)', () => {
     expect(await bseNoOf(id)).toBeNull();
   });
 });
+
+describe('bse-ipo-no-link pass: ACTIVE key whose number never reached the row', () => {
+  afterAll(cleanup);
+
+  it('fills ipos.bse_ipo_no from the key without reading BSE, and leaves a row showing another number alone', async () => {
+    const empty = await insertRow(`Fill Probe ${RUN} Limited`, '2026-11-10', '2026-11-12');
+    const other = await insertRow(`Differs Probe ${RUN} Limited`, '2026-11-10', '2026-11-12', { bseIpoNo: 990008 });
+    for (const [ipoId, no] of [[empty, '990006'], [other, '990007']] as const) {
+      await db.insert(ipoSourceKeys).values({ ipoId, source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: no, bindingValue: no, state: 'ACTIVE', boundVia: 'CREATE', boundBy: MARK } as never);
+    }
+    const slugs = new Set((await db.select({ slug: ipos.slug }).from(ipos).where(inArray(ipos.id, [empty, other]))).map((r) => r.slug));
+    const res = await runBseKeyPass({ db: db as never, today: '2026-12-14', apply: true, mode: 'repair', numbers: [], fetchDetail: async () => null, paceMs: 0, boundBy: MARK, onlySlugs: slugs });
+    expect(res.counts).toEqual({ COLUMN_FILL: 1, KEY_COLUMN_DIFFERS: 1 });
+    expect(res.filledSlugs).toHaveLength(1);
+    expect(res.linked).toBe(0);
+    expect(await bseNoOf(empty)).toBe(990006);
+    expect(await bseNoOf(other)).toBe(990008);
+  });
+});
