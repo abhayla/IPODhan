@@ -267,6 +267,47 @@ describe('field-plan walk -- the owner\'s source order (D26-D30, D63)', () => {
   });
 });
 
+describe('field-plan walk -- report mode logs both values of a difference (OD-263 trial)', () => {
+  beforeEach(() => {
+    process.env.ENABLE_RANK_TABLE_ORDER = 'report';
+  });
+  afterEach(() => {
+    delete process.env.ENABLE_RANK_TABLE_ORDER;
+    vi.restoreAllMocks();
+  });
+  const bseListed = {
+    loadContext: async () => ({ segment: 'MAINBOARD' as const, listingExchanges: ['BSE', 'NSE'], designatedExchange: 'BSE', bookBuilt: true }),
+    loadRules: async () => SEED_RANK_RULES,
+  };
+  const run = async (nse: number, bse: number) => {
+    const info = vi.spyOn(logger, 'info');
+    const repo = makeRepo([planRow({ fieldName: 'lot_size', rank1Source: 'NSE', rank2Source: 'BSE' })]);
+    const answering = (value: number) => async () => ({ ...(await (supplied as any)()), value });
+    await walkFieldPlanForIPO(
+      IPO_ID,
+      deps({ fieldPlanRepository: repo as any, rankOrderDeps: bseListed, sourceFetchers: { NSE: answering(nse), BSE: answering(bse) } as any }),
+      openBudget()
+    );
+    return { repo, lines: info.mock.calls.filter((c) => String(c[1]).startsWith('[rank-order report]')) };
+  };
+
+  it('names the field, both values and both sources, and still writes the current order', async () => {
+    const { repo, lines } = await run(100, 200);
+    expect(repo.recorded[0].chosen.source).toBe('NSE');
+    expect(lines).toHaveLength(1);
+    expect(lines[0][1]).toBe("[rank-order report] the owner's walk order would store another value (nothing changed)");
+    expect(lines[0][0]).toMatchObject({
+      field: 'ipos.lot_size',
+      shown: { source: 'NSE', value: '100' },
+      ownersOrder: { source: 'BSE', value: '200' },
+    });
+  });
+
+  it('logs nothing when the sources agree', async () => {
+    expect((await run(100, 100)).lines).toHaveLength(0);
+  });
+});
+
 describe('field-plan walk -- the SUPPLIED path', () => {
   it('records SUPPLIED with rank-1 evidence and writes through the IPO path exactly once', async () => {
     const repo = makeRepo([planRow()]);

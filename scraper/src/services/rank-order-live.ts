@@ -107,27 +107,56 @@ export async function judgeByOwnersOrder(
 
 /**
  * The order the field-by-field walk asks a field's sources in (D63). Changed only when the switch is on; report
- * logs what would change. Done at walk time, so switching off needs no plan rewrite.
+ * compares the answers afterwards (reportWalkValues). Done at walk time, so switching off needs no plan rewrite.
  */
 export async function orderWalkRanks<T extends string>(
   input: { ipoId: string; fieldName: string; ranks: readonly T[] },
   deps: RankOrderDeps = liveRankOrderDeps,
   env: Record<string, string | undefined> = process.env,
 ): Promise<T[]> {
-  const mode = rankOrderMode(env);
   const asIs = [...input.ranks];
-  if (mode === 'off') return asIs;
+  // Report mode asks in the manifest order; reportWalkValues compares the answers afterwards.
+  if (rankOrderMode(env) !== 'on') return asIs;
   try {
     const [snapshot, ctx] = [await deps.loadRules(), await deps.loadContext(input.ipoId)];
-    const ordered = orderPlanSources(snapshot, ctx, input.fieldName, asIs) as T[];
-    if (mode === 'on') return ordered;
-    if (ordered.join() !== asIs.join()) {
-      logger.info({ ipoId: input.ipoId, field: input.fieldName, asked: asIs.join(), ownersOrder: ordered.join() }, '[rank-order report] the walk would ask in another order');
-    }
+    return orderPlanSources(snapshot, ctx, input.fieldName, asIs) as T[];
   } catch (error) {
     logger.error({ ipoId: input.ipoId, field: input.fieldName, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot order the walk; keeping the manifest order');
   }
   return asIs;
+}
+
+/** "10", "10.00" and 10 are one value; anything else is compared as written. */
+function comparable(value: unknown): string {
+  const text = typeof value === 'string' ? value.trim() : JSON.stringify(value ?? null);
+  return text !== '' && Number.isFinite(Number(text)) ? String(Number(text)) : text;
+}
+
+/**
+ * Report mode only: every ranked source has answered, so name the value the owner's order would take when it differs
+ * from the one the current order takes. These are the answers before the write checks. Logs, never writes.
+ */
+export async function reportWalkValues(
+  input: { ipoId: string; table: string; fieldName: string; supplied: readonly { source: string; value: unknown }[] },
+  deps: RankOrderDeps = liveRankOrderDeps,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  const shown = input.supplied[0];
+  if (rankOrderMode(env) !== 'report' || !shown) return;
+  if (input.supplied.every((a) => comparable(a.value) === comparable(shown.value))) return;
+  try {
+    const [snapshot, ctx] = [await deps.loadRules(), await deps.loadContext(input.ipoId)];
+    const [first] = orderPlanSources(snapshot, ctx, input.fieldName, input.supplied.map((a) => a.source));
+    const taken = input.supplied.find((a) => a.source === first);
+    if (!taken || comparable(taken.value) === comparable(shown.value)) return;
+    const brief = (a: { source: string; value: unknown }) => ({ source: a.source, value: comparable(a.value).slice(0, 200) });
+    logger.info(
+      { ipoId: input.ipoId, field: `${input.table}.${input.fieldName}`, shown: brief(shown), ownersOrder: brief(taken), answers: input.supplied.map(brief) },
+      '[rank-order report] the owner\'s walk order would store another value (nothing changed)'
+    );
+  } catch (error) {
+    logger.error({ ipoId: input.ipoId, field: input.fieldName, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] cannot compare the walk answers');
+  }
 }
 
 /**
