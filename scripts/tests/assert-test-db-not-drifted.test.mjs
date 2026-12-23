@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveDatabaseUrl, decideOutcome, OVERRIDE_ENV_VAR } from '../assert-test-db-not-drifted.mjs';
-import { describeUnmigrated } from '../lib/test-db-journal.mjs';
+import { describeUnmigrated } from '../lib/migrated-test-db.mjs';
 
 test('#558 resolveDatabaseUrl prefers an explicit DATABASE_URL env var over the .env.test file', () => {
   const result = resolveDatabaseUrl(

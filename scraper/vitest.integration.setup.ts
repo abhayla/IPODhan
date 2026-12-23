@@ -23,7 +23,7 @@
  * sanctioned target" (issue #690).
  */
 import { assertSafeIntegrationTargets, resolveTestPoolTarget } from './tests/helpers/db-safety-guard';
-import { checkTestDbMigrated } from '../scripts/lib/test-db-journal.mjs';
+import { checkTestDbMigrated } from '../scripts/lib/migrated-test-db.mjs';
 
 assertSafeIntegrationTargets('vitest.integration.setup.ts (global guard)');
 
