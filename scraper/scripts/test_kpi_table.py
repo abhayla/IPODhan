@@ -78,3 +78,26 @@ def test_liabilities_above_assets_drop_both_for_that_year():
 def test_money_without_a_stated_unit_is_not_read():
     bare = BALANCE.replace("(Rs in lakhs)\n", "")
     assert rows(bare, bare) == []
+
+
+# Appl Containers RHP p154: negative net worth makes FY2024 returns meaningless; FY2025 RoE -3646.43% is
+# outside what any page should print.
+DEEP = """Particulars March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) -3646.43% -64.71%
+NAV per Equity Share 19.63 -21.91
+Return on Net Worth (%) 211.60% -95.66%"""
+
+
+def test_returns_on_negative_net_worth_or_beyond_sane_bounds_stay_blank():
+    out = rows(DEEP, DEEP)
+    by_period = {r["periodEnd"]: r for r in out}
+    assert "roe" not in by_period["2025-03-31"] and by_period["2025-03-31"]["ronw"] == 211.6
+    assert "roe" not in by_period["2024-03-31"] and "ronw" not in by_period["2024-03-31"]
+    assert by_period["2024-03-31"]["nav"] == -21.91
+
+
+# Oneindig RHP p227: the figure before the bonus issue is not the current one.
+def test_a_pre_bonus_net_asset_value_is_not_read():
+    page = """Particulars March 31, 2026 March 31, 2025
+Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
+    assert rows(page, page) == []

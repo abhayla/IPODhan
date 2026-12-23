@@ -179,7 +179,7 @@ def _rows(page_texts):
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
-                if not m:
+                if not m or (key == "nav" and _PRE_BONUS.search(line)):
                     continue
                 # The statutory (Schedule III) ratio table defines ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses; mixing the two would refuse or misstate both.
@@ -239,6 +239,19 @@ def read_period_figures(page_texts):
 _BELOW_ASSETS = ("totalLiabilities", "totalBorrowing", "reserves")
 
 
+# Same ranges the shared financial checks allow; a return on negative net worth means nothing.
+_RATIO_BOUNDS = {"roe": (-100, 300), "ronw": (-100, 300), "roce": (-100, 300), "debtToEquity": (0, 1000)}
+_PRE_BONUS = re.compile(r"(?:pre|before)[\s-]*bonus", re.I)
+
+
+def _plausible(cells):
+    negative_worth = "nav" in cells and cells["nav"]["value"] <= 0
+    for key, (low, high) in _RATIO_BOUNDS.items():
+        if key in cells and (negative_worth or not low <= cells[key]["value"] <= high):
+            del cells[key]
+    return cells
+
+
 def _fits_balance_sheet(cells):
     assets = cells.get("totalAssets")
     if assets:
@@ -259,9 +272,9 @@ def period_rows(page_texts):
     for period, sets in by_period.items():
         basis = next((b for b in ("consolidated", "standalone") if b in sets), None)
         by_period[period] = (basis, {**sets.get(None, {}), **sets.get(basis, {})})
-    by_period = {p: (b, _fits_balance_sheet(c)) for p, (b, c) in by_period.items()}
+    by_period = {p: (b, _plausible(_fits_balance_sheet(c))) for p, (b, c) in by_period.items()}
     rows = []
-    for period in sorted(by_period, reverse=True):
+    for period in sorted((p for p in by_period if by_period[p][1]), reverse=True):
         basis, cells = by_period[period]
         year, month, day = period
         row = {
