@@ -68,6 +68,9 @@ import { logger } from '@/lib/logger';
 import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
+import { PriceSinceListingSection } from '@/components/ipo-detail/PriceSinceListingSection';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
+import { priceSinceListing, type PriceSinceListing } from '@ipodhan/shared/utils/price-since-listing';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
 import { sebiRegistrarContact } from '@/lib/registrars/sebi-registrar-contacts';
@@ -354,6 +357,18 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   }
   // OD-234: shown in place of the Listed chip and the listing facts.
   const listingDateShown = listingNotConfirmed ? null : ipo.listingDate;
+
+  const issuePriceForHistory = listingPerformance?.issuePrice ??
+    (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
+  let priceAfterListing: PriceSinceListing | null = null;
+  if (ipo.status === 'LISTED' && !listingNotConfirmed) {
+    try {
+      const closes = await new ListingPerformanceRepository(db, getRedisClient()).findDailyCloses(ipo.id);
+      priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso() });
+    } catch (error) {
+      logger.warn({ slug: ipo.slug, err: error instanceof Error ? error.message : String(error) }, '[ipo-page] price-after-listing read failed');
+    }
+  }
 
   // OD-61 (owner, 2026-09-18): the reader NEVER sees a cross-source
   // disagreement. T-328 used to read `data_conflicts` here and mark the price
@@ -701,6 +716,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             )}
 
             {/* 3b. Share price after listing (listed only) */}
+            {priceAfterListing && <PriceSinceListingSection price={priceAfterListing} issuePrice={issuePriceForHistory} />}
+
             {ipo.status === 'LISTED' &&
              listingPerformance &&
              listingPerformance.issuePrice !== null &&
@@ -721,7 +738,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 listingHighPrice={toNum(listingPerformance.listingHighPrice)}
                 listingLowPrice={toNum(listingPerformance.listingLowPrice)}
                 listingClosePrice={toNum(listingPerformance.listingClosePrice)}
-                lastTradedPrice={toNum(listingPerformance.lastTradedPrice)}
               />
               <FieldProvenanceLine provenance={provenanceFor('listingDetails')} />
               </>

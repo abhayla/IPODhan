@@ -60,6 +60,8 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fetchDailyFile } from './exchange-daily-file.js';
 import { LIVE_WINDOW_DAYS, runListingDayPrices, selectListingDayCandidates } from './listing-day-price-step.js';
 import { listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
+import { runDailyCloses } from './daily-close-step.js';
+import { dailyCloseWriter, loadDailyCloseCandidates } from '../services/daily-close-store.js';
 
 export interface ListingPerformanceUpdateResult {
   totalListedIPOs: number;
@@ -266,6 +268,9 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       }
     }
 
+    // After the writes above, so a listing row made this run gets its end-of-day block.
+    await readDailyCloses(redis);
+
     const duration = Date.now() - startTime;
 
     const result: ListingPerformanceUpdateResult = {
@@ -331,6 +336,22 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');
     return 0;
+  }
+}
+
+/** The share price history of listed IPOs. Non-fatal: the listing figures above are already written. */
+async function readDailyCloses(redis: ReturnType<typeof getRedisClient>): Promise<void> {
+  try {
+    const today = istDayIso();
+    const summary = await runDailyCloses(await loadDailyCloseCandidates(today), today, {
+      fetchFile: fetchDailyFile,
+      save: dailyCloseWriter(redis, today),
+    });
+    logger.info({ ...summary }, 'Daily closes read from the exchange daily files');
+    if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Daily close writes failed (non-fatal)');
+    if (summary.fileErrors.length > 0) logger.warn({ fileErrors: summary.fileErrors }, 'Exchange daily file reads failed (retried next cycle)');
+  } catch (error) {
+    logger.error({ errorChain: describeDbCause(error).chain }, 'Daily close read failed (non-fatal)');
   }
 }
 

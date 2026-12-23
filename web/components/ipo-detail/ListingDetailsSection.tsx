@@ -28,7 +28,6 @@ interface ListingDetailsSectionProps {
   listingHighPrice?: number | null;
   listingLowPrice?: number | null;
   listingClosePrice?: number | null;
-  lastTradedPrice?: number | null;
 }
 
 /**
@@ -77,15 +76,13 @@ export function ListingDetailsSection({
   listingOpenPrice,
   listingHighPrice,
   listingLowPrice,
-  listingClosePrice,
-  lastTradedPrice
+  listingClosePrice
 }: ListingDetailsSectionProps) {
   const ohlc = [
     { label: 'Open', value: listingOpenPrice },
     { label: 'High', value: listingHighPrice },
     { label: 'Low', value: listingLowPrice },
     { label: 'Close', value: listingClosePrice },
-    { label: 'Last Traded', value: lastTradedPrice },
   ].filter((r) => r.value !== undefined && r.value !== null) as {
     label: string;
     value: number;
