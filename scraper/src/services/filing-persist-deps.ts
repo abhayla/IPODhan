@@ -14,6 +14,7 @@
  * field-protection filter.
  */
 
+import { ShareholdingRepository } from './shareholding-persist.js';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
@@ -300,6 +301,7 @@ export function buildFilingPersistDeps(
     brlmTrackRecord: new BrlmTrackRecordRepository(db, redis),
     // OD-157: drops the provenance cache keys of the source records a replace retires.
     peerCompanies: new PeerCompanyRepository(db, redis),
+    shareholding: new ShareholdingRepository(db),
     // #545 (C): an attempted-but-empty promoters/peers section records its reason here (OD-62).
     fieldExtractionFailures,
     financialData: new FinancialDataRepository(db, redis),

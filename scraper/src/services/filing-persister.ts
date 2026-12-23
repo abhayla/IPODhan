@@ -70,6 +70,7 @@ import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-liv
 import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
+import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
@@ -285,6 +286,8 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
+  /** Spec row 8. Absent in a caller that does not store shareholding. */
+  shareholding?: { replaceForIpo(ipoId: string, rows: readonly ShareholdingRow[]): Promise<void> };
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -3972,6 +3975,30 @@ export async function persistFilingExtraction(
     if (n > 0) bump(written, 'brlm_track_record', n);
   } else if (trackRows.length > 0) {
     skippedFailedCheck.push('brlm_track_record: no trusted as-of date (rhp_filing_date)');
+  }
+
+  // ------------------------------------------------------ 8b. ipo_shareholding
+  const holding = list<ShareholdingRow>(extraction, 'shareholding');
+  const holdingAction = await listTableAction('ipo_shareholding', holding.length, ['shareholding']);
+  if (holdingAction === 'clear-draft') {
+    await clearDraftRows('ipo_shareholding', async () => deps.shareholding?.replaceForIpo(ipoId, []));
+  }
+  if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
+    const issues = shareholdingIssues(holding);
+    if (issues.length > 0) {
+      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
+      for (const row of holding) {
+        childReceipts('ipo_shareholding', row.holderClass, row as unknown as Record<string, unknown>, [
+          'sharesPre', 'pctPre', 'sharesPost', 'pctPost',
+        ]);
+      }
+      if (apply) {
+        await deps.shareholding.replaceForIpo(ipoId, holding);
+        await trackField('ipo_shareholding', 'rows');
+      }
+      bump(written, 'ipo_shareholding', holding.length);
+    }
   }
 
   // ------------------------------------------------------ 9. peer_companies

@@ -1,0 +1,63 @@
+{
+ "docId": "lcc-projects-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 100,
+   "page": 93,
+   "quote": "(A) Promoter & 8 272,0 - - 272,000,000 100.00"
+  },
+  "promoter_shares_pre": {
+   "value": 272000000,
+   "page": 93,
+   "quote": "(A) Promoter & 8 272,0 - - 272,000,000 100.00"
+  },
+  "public_pct_pre": {
+   "value": 0,
+   "page": 93,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "public_shares_pre": {
+   "value": 0,
+   "page": 93,
+   "quote": "(B) Public - - - - - - - - - - - - - - - - - - - - - - - -"
+  },
+  "promoter_pct_post": {
+   "value": 89.9,
+   "page": 96,
+   "quote": "Sub-total (B) 4,89,59,992 18.00 4,89,59,992.00 16.85 4,89,59,992.00 16.90"
+  },
+  "promoter_shares_post": {
+   "value": 260415000,
+   "page": 96,
+   "quote": "Sub-total (A) 22,30,40,008 82.00 21,14,55,008 72.77 21,14,55,008 73.00"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.93): (A) Promoter & Promoter Group (8 holders) 272,000,000 / 100.00%; Public and Non-Public printed as dashes (nil), so public pre-issue is recorded as 0. Pre/post table (p.96): Promoters Sub-total (A) 22,30,40,008 / 82.00% pre; Promoter Group Sub-total (B) 4,89,59,992 / 18.00% pre; total 27,20,00,000. Post-offer is shown at the lower band (Rs 139) and upper band (Rs 146); upper end used: Sub-total (A) 21,14,55,008 / 73.00% and Sub-total (B) 4,89,59,992 / 16.90%. Promoter plus promoter group post-offer is the sum: 26,04,15,000 shares and 89.90% (73.00 + 16.90); the sum is computed, not printed as one figure. Post-offer total at the upper band is 28,96,71,232 shares.",
+ "peers": {
+  "page": 118,
+  "rows": [
+   {
+    "name": "Vishnu Prakash R Punglia Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": null,
+    "eps_basic": -12.04,
+    "eps_diluted": -12.04,
+    "ronw_pct": null,
+    "nav": 50.54
+   },
+   {
+    "name": "Enviro Infra Engineers Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 19.14,
+    "eps_basic": 10.42,
+    "eps_diluted": 10.41,
+    "ronw_pct": 15.28,
+    "nav": 70.23
+   }
+  ]
+ },
+ "peerNotes": "Table 'F. Comparison of Accounting Ratios with listed industry peers' (text p118). Issuer row (LCC Projects) excluded. Table prints no closing price column, so closing_price is null. Vishnu Prakash P/E and RoNW are 'NA' in the source, so null. Basic EPS (-12.04) is bracketed negative in the source. Printed P/E statistics (p117): highest 19.14, lowest 'N.A.' (null), average 19.14; only one peer has a P/E, so the lowest and average reflect that single value."
+}
