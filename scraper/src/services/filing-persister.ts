@@ -23,7 +23,7 @@
  */
 
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
-import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
@@ -67,6 +67,7 @@ import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
+import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -2113,6 +2114,9 @@ export async function persistFilingExtraction(
     scraped.listingExchange = exchanges[0];
   }
 
+  // What the row already says, before any claim: a claim the write gate refuses falls back to it.
+  const rowSeed = { ...scraped };
+
   // Every `ipos` column this filing wants to write, gathered BEFORE the write so
   // the admin-protection gate can drop individual columns. Round 7 sent these
   // straight into `scraped`: upsertIPO applies the field-priority matrix but NOT
@@ -2205,6 +2209,19 @@ export async function persistFilingExtraction(
         logger.info({ ipoId, docType: options.docType, documentId: options.documentId ?? null, why: segmentNa }, '#1233 board not claimed');
       }
     }
+  }
+
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    delete iposCandidate[col];
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
 
   // W-147: drop any headline column a price band advertisement already owns,
@@ -2324,6 +2341,30 @@ export async function persistFilingExtraction(
     }
   }
 
+  // W7 (D24): shadow count. D50, once the documents door is in enforce: a refused field is not written and its
+  // stored value stays; the rest of this document is written. Only an issue naming no field refuses the document.
+  let evidence: Record<string, FieldEvidence> = {};
+  if (apply && iposFields.length > 0) {
+    evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
+    const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
+    if (documentGate.refused) {
+      if (documentGate.issues.some((i) => !i.field)) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
+      for (const { field, code } of documentGate.issues) {
+        const col = field as string;
+        const at = iposFields.indexOf(col);
+        if (at === -1) continue;
+        iposFields.splice(at, 1);
+        // A refused value leaves no receipt either: the field-plan walk would offer it again.
+        const receipted = receiptFields.findIndex((r) => r.tableName === 'ipos' && r.fieldName === col);
+        if (receipted !== -1) receiptFields.splice(receipted, 1);
+        const stored = col === 'openDate' ? toIsoOrUndefined(existing.openDate) : col === 'closeDate' ? toIsoOrUndefined(existing.closeDate) : rowSeed[col];
+        if (stored === undefined) delete scraped[col];
+        else scraped[col] = stored;
+        skippedFailedCheck.push(`ipos.${col}: write gate refused (${code}), stored value kept`);
+      }
+    }
+  }
+
   let planRebuildNote: string | undefined;
   if (iposFields.length > 0) {
     if (apply) {
@@ -2354,10 +2395,6 @@ export async function persistFilingExtraction(
       // board back with it; nothing here catches it.
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
-      // W7 (D24): shadow count; D50: refuses (nothing written for this document) once the documents door is in enforce.
-      const evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
-      const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
-      if (documentGate.refused) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
@@ -2456,8 +2493,8 @@ export async function persistFilingExtraction(
     details[col] = v;
   };
 
-  mark('basisOfAllotmentDate', allotmentDate);
-  mark('initiationOfRefundsDate', str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate')));
+  if (!ruleDrops.has('allotmentDate')) mark('basisOfAllotmentDate', allotmentDate);
+  if (!ruleDrops.has('initiationOfRefundsDate')) mark('initiationOfRefundsDate', refundRead);
   mark('creditOfSharesDate', str(extraction, mappedField('ipo_details', 'creditOfSharesDate')));
   mark('upiCutoffTime', str(extraction, mappedField('ipo_details', 'upiCutoffTime')));
   mark('designatedExchange', str(extraction, mappedField('ipo_details', 'designatedExchange')));
