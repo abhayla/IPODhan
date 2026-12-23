@@ -153,7 +153,7 @@ export async function runBseKeyFill(
         if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
         if (patch.isin && !cur.isin) blank.isin = patch.isin;
         if (Object.keys(blank).length === 0) return [];
-        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, bseKeyFillWriteOptions(scrip!.sourceUrl, readAt));
+        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, bseKeyFillWriteOptions(BSE_FILL_TOOL, scrip!.sourceUrl, readAt));
         const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
         for (const fieldName of stored) {
           const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({

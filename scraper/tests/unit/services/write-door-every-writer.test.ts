@@ -14,6 +14,7 @@ import { issueSizeReport82WriteOptions } from '../../../src/services/issue-size-
 import fs from 'node:fs';
 import path from 'node:path';
 import { bseKeyFillWriteOptions, nseIsinBackfillWriteOptions, webClaim, withReadAttribution, CHITTORGARH_REPORT_82_URL } from '../../../src/services/write-source-claims.js';
+import { BSE_FILL_TOOL } from '../../../src/services/identity-daily.js';
 import { parseBseTrustUnits } from '../../../src/scrapers/bse-trust-units.js';
 
 /**
@@ -119,8 +120,8 @@ describe('the two ISIN writers name the fill door and pass the gate', () => {
   it('daily BSE key fill: ISIN and scrip code from the file BSE served', () => {
     const url = 'https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_20261218_F_0000.CSV';
     const unit = parseBseTrustUnits(CSV, url).find((u) => u.scripCode === '544752')!;
-    const options = bseKeyFillWriteOptions(unit.sourceUrl, new Date('2026-12-23T03:00:00.000Z'));
-    expect(options.honourProtection.source).toBe('identity-daily-bse-fill');
+    const options = bseKeyFillWriteOptions(BSE_FILL_TOOL, unit.sourceUrl, new Date('2026-12-23T03:00:00.000Z'));
+    expect(options.honourProtection.source).toBe('identity-bse-key-fill');
     expect(judge({ isin: unit.isin, bseScripCode: unit.scripCode }, options)).toMatchObject({ door: 'ipo-repository.update:fill', group: 'fill-jobs', source: 'BSE', issues: [] });
   });
 

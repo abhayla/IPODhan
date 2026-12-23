@@ -18,9 +18,9 @@ export function webClaim(source: string, sourceUrl: string | null | undefined, f
 }
 
 /** P2.5 daily BSE key fill: the fill door, with the BSE file the scrip code and ISIN were read from. */
-export function bseKeyFillWriteOptions(sourceUrl: string | undefined, readAt: Date) {
+export function bseKeyFillWriteOptions(tool: string, sourceUrl: string | undefined, readAt: Date) {
   return {
-    honourProtection: { source: 'identity-daily-bse-fill' },
+    honourProtection: { source: tool },
     door: 'ipo-repository.update:fill' as const,
     claim: webClaim('BSE', sourceUrl ?? 'https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w', readAt),
   };
