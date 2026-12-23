@@ -6,12 +6,12 @@
 //   2. share of merges of main into PR branches that conflicted (replayed with git merge-tree).
 //   3. share of PR Gate and Document reader job minutes spent while the PR was a draft.
 // Limits: median under 45 minutes, conflicts under 10%, drafts under 20%. Exit 1 when any line is FAIL.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 export const LIMITS = { medianMinutes: 45, conflictShare: 0.1, draftShare: 0.2 };
 const REPO = 'abhayla/IPODhan';
-const TEST_WORKFLOWS = ['PR Gate', 'Document reader accuracy'];
 
 export function median(values) {
   const s = [...values].sort((a, b) => a - b);
@@ -46,6 +46,11 @@ export function report({ waits, mergesTotal, mergesConflicted, minutesTotal, min
 
 const gh = (path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
 
+const ghAsync = async (path) => JSON.parse((await promisify(execFile)('gh', ['api', path], { maxBuffer: 64 * 1024 * 1024 })).stdout);
+
+/** Jobs of one run; a PR run never has more than one page. */
+const jobsOf = async (run) => (await ghAsync(`repos/${REPO}/actions/runs/${run.id}/jobs?filter=all&per_page=100`)).jobs;
+
 /** Pages until a short page, or until `done(page)` says the rest is out of the window. */
 function pages(path, pick = (r) => r, done = () => false) {
   const out = [];
@@ -57,7 +62,7 @@ function pages(path, pick = (r) => r, done = () => false) {
   throw new Error(`more than 2000 results for ${path}; use a shorter --hours`);
 }
 
-function collect(now, hours) {
+async function collect(now, hours) {
   const since = now - hours * 3_600_000;
   const inWindow = (iso) => iso && Date.parse(iso) >= since && Date.parse(iso) <= now;
   const prs = pages(`repos/${REPO}/pulls?state=all&sort=updated&direction=desc`, (r) => r, (p) => Date.parse(p.at(-1).updated_at) < since);
@@ -88,39 +93,41 @@ function collect(now, hours) {
   }
 
   const byBranch = new Map(prs.map((p) => [p.head.ref, p]).reverse());
-  const created = `${new Date(since).toISOString().slice(0, 19)}Z..${new Date(now).toISOString().slice(0, 19)}Z`;
   // One query per hour: the runs list stops at 1000 results.
   const runs = [];
   for (let from = since; from < now; from += 3_600_000) {
     const slice = `${new Date(from).toISOString().slice(0, 19)}Z..${new Date(Math.min(now, from + 3_599_000)).toISOString().slice(0, 19)}Z`;
     runs.push(...pages(`repos/${REPO}/actions/runs?event=pull_request&created=${slice}`, (r) => r.workflow_runs));
   }
-  if (!runs.length) console.error(`no pull_request runs in ${created}`);
+  if (!runs.length) console.error('no pull_request runs in the window');
 
   let minutesTotal = 0;
   let minutesDraft = 0;
-  for (const run of runs.filter((r) => TEST_WORKFLOWS.some((w) => r.path.endsWith(w === 'PR Gate' ? 'pr-gate.yml' : 'doc-reader-accuracy.yml')))) {
-    const pr = byBranch.get(run.head_branch);
-    if (!pr) continue;
-    const draft = draftAt(events.get(pr.number) ?? [], run.created_at, pr.draft);
-    for (const job of pages(`repos/${REPO}/actions/runs/${run.id}/jobs?filter=all`, (r) => r.jobs)) {
-      if (!job.runner_name || job.conclusion === 'skipped') continue;
-      const minutes = Math.max(0, (Date.parse(job.completed_at ?? new Date(now).toISOString()) - Date.parse(job.started_at)) / 60_000);
-      minutesTotal += minutes;
-      if (draft) minutesDraft += minutes;
-    }
+  const tests = runs.filter((r) => /(pr-gate|doc-reader-accuracy)\.yml$/.test(r.path) && byBranch.has(r.head_branch));
+  // Eight at a time: one run at a time took over 10 minutes for a busy day.
+  for (let i = 0; i < tests.length; i += 8) {
+    await Promise.all(tests.slice(i, i + 8).map(async (run) => {
+      const pr = byBranch.get(run.head_branch);
+      const draft = draftAt(events.get(pr.number) ?? [], run.created_at, pr.draft);
+      for (const job of await jobsOf(run)) {
+        if (!job.runner_name || job.conclusion === 'skipped') continue;
+        const minutes = Math.max(0, (Date.parse(job.completed_at ?? new Date(now).toISOString()) - Date.parse(job.started_at)) / 60_000);
+        minutesTotal += minutes;
+        if (draft) minutesDraft += minutes;
+      }
+    }));
   }
   return { waits, mergesTotal, mergesConflicted, minutesTotal, minutesDraft };
 }
 
-function main() {
+async function main() {
   const opt = (n, d) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : d);
   const now = Date.parse(opt('--now', new Date().toISOString()));
   const hours = Number(opt('--hours', '24'));
   if (!Number.isFinite(now) || !(hours > 0)) throw new Error('--now must be a date and --hours a positive number');
-  const lines = report(collect(now, hours));
+  const lines = report(await collect(now, hours));
   console.log(`Merge health, last ${hours} h\n${lines.join('\n')}`);
   if (lines.some((l) => l.startsWith('FAIL'))) process.exitCode = 1;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
