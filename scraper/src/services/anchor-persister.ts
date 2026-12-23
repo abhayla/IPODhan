@@ -23,6 +23,7 @@
  * which is worse for a reader than an absent anchor table.
  */
 
+import { gateNewFieldWrite } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { AnchorInvestorData } from '../scrapers/anchor-investors-scraper.js';
 import { createAnchorInvestors } from './data-persister.js';
@@ -131,7 +132,8 @@ export type AnchorRefusalKind =
   | 'arithmetic'
   | 'blank_names'
   | 'name_quality'
-  | 'protected_field';
+  | 'protected_field'
+  | 'field_check';
 
 export interface AnchorPersistSummary {
   written: number;
@@ -546,6 +548,13 @@ export async function persistAnchorReport(
     amountCrore: data.totalAmountRaised,
     count: data.anchorInvestorsCount,
   };
+
+  // D56: the investor list passes the anchor check (row shape, percentages within 100).
+  const newFieldGate = gateNewFieldWrite({ door: 'anchor-persister', source: 'ANCHOR_ALLOCATION_REPORT', ipoId, values: { anchorInvestors: publishableRows } });
+  if (newFieldGate.refused.length > 0) {
+    const reason = `anchor write refused: ${newFieldGate.findings.map((f) => f.message).join('; ')}`;
+    return { ...empty, checks, notCheckable, lowConfidenceNames, skippedBlankNames, refusedReason: reason, refusedKind: 'field_check' };
+  }
 
   // Admin field protection. Whole-row semantics: createAnchorInvestors rewrites
   // every column of the single anchor row, so a protected field cannot survive a

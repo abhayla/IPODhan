@@ -16,11 +16,11 @@ test.describe('Score Range Filtering', () => {
     await page.waitForSelector('[data-testid="filter-bar"]', { timeout: 10000 });
 
     // Look for score range filter (it should have "All Scores" or similar options)
-    const scoreFilter = page.locator('text=/All Scores|Excellent|Good|Fair|Poor/i').first();
+    const scoreFilter = page.locator('text=/All Scores/i').first();
     await expect(scoreFilter).toBeVisible({ timeout: 5000 });
   });
 
-  test('should filter IPOs by excellent score range', async ({ page }) => {
+  test('should filter IPOs by the top score range', async ({ page }) => {
     // Open filter if on mobile
     const filterToggle = page.locator('button:has-text("Filters")');
     if (await filterToggle.isVisible()) {
@@ -29,15 +29,15 @@ test.describe('Score Range Filtering', () => {
 
     // Find and click score range filter
     // This may need adjustment based on actual UI structure
-    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /All Scores|Excellent/ }).first();
+    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /All Scores|7.5 to 10/ }).first();
 
     if (await scoreFilterTrigger.isVisible()) {
       await scoreFilterTrigger.click();
 
-      // Select "Excellent (76-100)"
-      const excellentOption = page.locator('[role="option"]').filter({ hasText: /Excellent.*76-100/i });
-      if (await excellentOption.count() > 0) {
-        await excellentOption.first().click();
+      // Select "7.5 to 10"
+      const topOption = page.locator('[role="option"]').filter({ hasText: /7.5 to 10/ });
+      if (await topOption.count() > 0) {
+        await topOption.first().click();
 
         // Wait for URL to update with filter param
         await page.waitForTimeout(500);
@@ -51,20 +51,19 @@ test.describe('Score Range Filtering', () => {
 
   test('should update URL with scoreRange parameter', async ({ page }) => {
     // Navigate directly with filter
-    await page.goto('/dashboard?scoreRange=76-100');
+    await page.goto('/dashboard?scoreRange=7.5-10');
     await page.waitForLoadState('networkidle');
 
     // URL should contain the filter
-    expect(page.url()).toContain('scoreRange=76-100');
+    expect(page.url()).toContain('scoreRange=7.5-10');
 
-    // IPOs should be loaded
-    const ipoCards = page.locator('[data-testid="ipo-card"]');
-    await expect(ipoCards.first()).toBeVisible({ timeout: 10000 });
+    // The list may be empty: an IPO without a current score matches no range.
+    await expect(page.locator('[data-testid="filter-bar"]')).toBeVisible({ timeout: 10000 });
   });
 
   test('should clear score filter when "All Scores" selected', async ({ page }) => {
     // Start with a filter
-    await page.goto('/dashboard?scoreRange=76-100');
+    await page.goto('/dashboard?scoreRange=7.5-10');
     await page.waitForLoadState('networkidle');
 
     // Open filter
@@ -74,7 +73,7 @@ test.describe('Score Range Filtering', () => {
     }
 
     // Click score filter
-    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /Excellent/ }).first();
+    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /7.5 to 10/ }).first();
 
     if (await scoreFilterTrigger.isVisible()) {
       await scoreFilterTrigger.click();
@@ -98,13 +97,13 @@ test.describe('Score Range Filtering', () => {
 
   test('should work with other filters combined', async ({ page }) => {
     // Apply multiple filters
-    await page.goto('/dashboard?status=OPEN&category=MAINBOARD&scoreRange=51-75');
+    await page.goto('/dashboard?status=OPEN&category=MAINBOARD&scoreRange=5-7.4');
     await page.waitForLoadState('networkidle');
 
     // All filters should be present in URL
     expect(page.url()).toContain('status=OPEN');
     expect(page.url()).toContain('category=MAINBOARD');
-    expect(page.url()).toContain('scoreRange=51-75');
+    expect(page.url()).toContain('scoreRange=5-7.4');
 
     // Page should load without errors
     const ipoCards = page.locator('[data-testid="ipo-card"]');

@@ -40,8 +40,10 @@ describe('Category 6.1: Currency Normalization', () => {
 
   afterAll(async () => {
     // Cleanup test IPOs
+    for (const id of testIPOs) {
+      await db.delete(ipos).where(eq(ipos.id, id));
+    }
     if (testIPOs.length > 0) {
-      await db.delete(ipos).where(eq(ipos.id, testIPOs[0]));
       console.log(`\n✨ Cleanup: Removed ${testIPOs.length} test IPO(s)`);
     }
   });
@@ -96,26 +98,26 @@ describe('Category 6.1: Currency Normalization', () => {
 
     testIPOs.push(testIPO[0].id);
 
-    // NSE provides: "₹500 Cr" - but we need to pass normalized number
+    // Two sources that print an issue size (the exchanges do not, OD-263; see the next test).
     // The consolidation service expects normalized data, not raw scraper strings
-    const nseNormalized = normalizeCurrency('500 Cr', 'issue_size');
+    const firstNormalized = normalizeCurrency('500 Cr', 'issue_size');
 
-    const nseResult = await consolidationService.consolidateIPOData({
+    const firstResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
-      incomingData: { issueSize: nseNormalized },
-      source: 'NSE',
+      incomingData: { issueSize: firstNormalized },
+      source: 'DRHP',
       existingData: testIPO[0],
       shadowMode: false,
     });
 
-    // Persist NSE data
+    // Persist the first reading
     await ipoRepository.update(testIPO[0].id, {
-      ...nseResult.consolidatedData,
+      ...firstResult.consolidatedData,
       updatedAt: new Date(),
     });
 
-    console.log(`  📊 NSE: "500 Cr" → ${nseNormalized} → persisted`);
+    console.log(`  📊 DRHP: "500 Cr" → ${firstNormalized} → persisted`);
 
     // Get fresh data
     const freshIPO = await db
@@ -124,35 +126,35 @@ describe('Category 6.1: Currency Normalization', () => {
       .where(eq(ipos.id, testIPO[0].id))
       .limit(1);
 
-    // BSE provides: "500 Crores" (same value, different format)
-    const bseNormalized = normalizeCurrency('500 Crores', 'issue_size');
+    // Chittorgarh provides: "500 Crores" (same value, different format)
+    const secondNormalized = normalizeCurrency('500 Crores', 'issue_size');
 
-    const bseResult = await consolidationService.consolidateIPOData({
+    const secondResult = await consolidationService.consolidateIPOData({
       ipoId: testIPO[0].id,
       tableName: 'ipos',
-      incomingData: { issueSize: bseNormalized },
-      source: 'BSE',
+      incomingData: { issueSize: secondNormalized },
+      source: 'CHITTORGARH',
       existingData: freshIPO[0],
       shadowMode: false,
     });
 
-    // Persist BSE data
+    // Persist the second reading
     await ipoRepository.update(testIPO[0].id, {
-      ...bseResult.consolidatedData,
+      ...secondResult.consolidatedData,
       updatedAt: new Date(),
     });
 
-    console.log(`  📊 BSE: "500 Crores" → ${bseNormalized} → persisted`);
+    console.log(`  📊 Chittorgarh: "500 Crores" → ${secondNormalized} → persisted`);
 
     // Should detect as EQUIVALENT (no conflict or INFO-level conflict)
     // The consolidation service might still log it, but it won't be a WARNING/CRITICAL
-    expect(bseResult.conflictsDetected).toBeLessThanOrEqual(1);
+    expect(secondResult.conflictsDetected).toBeLessThanOrEqual(1);
 
-    if (bseResult.conflictsDetected > 0) {
+    if (secondResult.conflictsDetected > 0) {
       // If a conflict was detected, verify it's low severity (equivalent values)
-      expect(bseResult.conflictsBySeverity.CRITICAL).toBe(0);
-      expect(bseResult.conflictsBySeverity.WARNING).toBe(0);
-      console.log(`  ✅ Equivalent values: ${bseResult.conflictsDetected} INFO-level conflict logged`);
+      expect(secondResult.conflictsBySeverity.CRITICAL).toBe(0);
+      expect(secondResult.conflictsBySeverity.WARNING).toBe(0);
+      console.log(`  ✅ Equivalent values: ${secondResult.conflictsDetected} INFO-level conflict logged`);
     } else {
       console.log('  ✅ Equivalent values: No conflicts detected');
     }
@@ -172,6 +174,72 @@ describe('Category 6.1: Currency Normalization', () => {
     console.log('     - Different formats detected as equivalent');
     console.log('     - No false conflict warnings');
     console.log('     - Value correctly normalized in database');
+  });
+
+  test.each([
+    ['IPO', null],
+    ['RIGHTS', 5000000000],
+  ] as const)('an exchange issue size for a %s is stored as %s (OD-263)', async (offeringType, stored) => {
+    const [row] = await db.insert(ipos).values({
+      id: uuidv4(),
+      slug: `exchange-issue-size-${offeringType.toLowerCase()}`,
+      companyName: `Exchange Issue Size ${offeringType}`,
+      segment: 'MAINBOARD',
+      status: 'UPCOMING',
+      offeringType,
+      issueSize: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).returning();
+    testIPOs.push(row.id);
+
+    for (const source of ['NSE', 'BSE'] as const) {
+      const [existing] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+      const result = await consolidationService.consolidateIPOData({
+        ipoId: row.id,
+        tableName: 'ipos',
+        incomingData: { issueSize: normalizeCurrency('500 Cr', 'issue_size') },
+        source,
+        existingData: existing,
+        shadowMode: false,
+      });
+      await ipoRepository.update(row.id, { ...result.consolidatedData, updatedAt: new Date() });
+    }
+
+    const [final] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+    expect(final.issueSize === null ? null : Number(final.issueSize)).toBe(stored);
+  });
+
+  test('a later exchange update leaves a stored issue size alone (OD-263)', async () => {
+    const [row] = await db.insert(ipos).values({
+      id: uuidv4(),
+      slug: 'exchange-keeps-stored-size',
+      companyName: 'Exchange Keeps Stored Size',
+      segment: 'MAINBOARD',
+      status: 'UPCOMING',
+      offeringType: 'IPO',
+      issueSize: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).returning();
+    testIPOs.push(row.id);
+
+    // Each update reads the row fresh first, as the scraper does.
+    for (const [source, issueSize] of [['CHITTORGARH', 5000000000], ['NSE', 4000000000], ['BSE', 4000000000]] as const) {
+      const [existing] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+      const result = await consolidationService.consolidateIPOData({
+        ipoId: row.id,
+        tableName: 'ipos',
+        incomingData: { issueSize },
+        source,
+        existingData: existing,
+        shadowMode: false,
+      });
+      await ipoRepository.update(row.id, { ...result.consolidatedData, updatedAt: new Date() });
+    }
+
+    const [final] = await db.select().from(ipos).where(eq(ipos.id, row.id)).limit(1);
+    expect(Number(final.issueSize)).toBe(5000000000);
   });
 
   test('Context-aware currency conversion', () => {
