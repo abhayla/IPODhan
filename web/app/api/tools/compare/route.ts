@@ -154,7 +154,6 @@ async function fetchIPOComparisonData(
         }
       : null,
     rating: ipo.rating ?? null,
-    ratingRationale: ipo.ratingRationale ?? null,
   };
 
   return comparison;
