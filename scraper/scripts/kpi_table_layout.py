@@ -10,7 +10,6 @@ and one page never counts the same printed row twice.
 """
 import collections
 import re
-import statistics
 import sys
 
 import financial_ratios
@@ -120,7 +119,7 @@ def build_rows(words):
     """Words whose vertical centres lie within half a word height are one printed row."""
     if not words:
         return []
-    height = statistics.median(w[3] - w[2] for w in words) or 1.0
+    height = sorted(w[3] - w[2] for w in words)[len(words) // 2] or 1.0
     groups = []
     for w in sorted(words, key=lambda w: (w[2] + w[3]) / 2):
         centre = (w[2] + w[3]) / 2
