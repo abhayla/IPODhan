@@ -12,6 +12,7 @@ export interface NewFieldContext {
   priceMax?: number | null;
   issueSizeInr?: number | null;
   freshIssueInr?: number | null;
+  ofsIssueInr?: number | null;
   /** Shares offered to the public, including fresh and OFS. */
   offerShares?: number | null;
   freshShares?: number | null;
@@ -46,6 +47,7 @@ export function newFieldContext(values: Readonly<Record<string, unknown>>): NewF
     lotSize: num(first('lot_size')),
     issueSizeInr: num(first('issue_size')),
     freshIssueInr: num(first('fresh_issue')),
+    ofsIssueInr: num(first('ofs_issue')),
     offerShares: num(shares.total),
     freshShares: num(shares.fresh),
     ofsShares: num(shares.ofs),
@@ -87,7 +89,8 @@ export const checkSubscription: NewFieldCheck = (rows: any[], ctx) => {
       if (!near(r.times, times, Math.max(0.01, times * 0.005))) out.push(reject(f, 'TIMES_NOT_BIDS_OVER_OFFERED', `${r.category}: ${r.times}x but bids / offered = ${times.toFixed(2)}x`));
     }
     const before = ctx.previousTimes?.[r.category];
-    if (before != null && r.times < before) out.push(reject(f, 'FIGURE_WENT_DOWN', `${r.category}: ${r.times}x is below the previous ${before}x`));
+    // Kept and listed, never refused: exchanges revise a figure down, and among exchange readings the newest wins (OD-268).
+    if (before != null && r.times < before) out.push(flag(f, 'FIGURE_WENT_DOWN', `${r.category}: ${r.times}x is below the previous ${before}x`));
     if (ctx.segment === 'SME' && r.category === 'EMPLOYEE') out.push(flag(f, 'SME_CATEGORY_UNUSUAL', 'employee row on an SME issue'));
   }
   return out;
@@ -130,7 +133,12 @@ export const checkFinancials: NewFieldCheck = (rows: any[]) => {
   const out = duplicates(f, rows.map((r) => `${r.fiscalYear}|${r.basis}`));
   if (new Set(rows.map((r) => r.unit)).size > 1) out.push(reject(f, 'MIXED_UNITS', 'one table, more than one unit'));
   for (const r of rows) {
-    // The balance identity of D62 needs total liabilities, which are not stored; this is the part we can test.
+    // D62 balance identity. Liabilities plus net worth may fall short of assets (non-controlling
+    // interest, reserves that net worth leaves out), but can never pass them.
+    if (r.totalAssets != null && r.totalLiabilities != null && r.netWorth != null && r.totalLiabilities + r.netWorth > r.totalAssets * 1.005) {
+      out.push(flag(f, 'BALANCE_SHEET_OVER', `FY${r.fiscalYear}: liabilities ${r.totalLiabilities} + net worth ${r.netWorth} above assets ${r.totalAssets}`));
+    }
+    if (r.isConsolidated === true && r.basis === 'STANDALONE') out.push(reject(f, 'BASIS_CONTRADICTS', `FY${r.fiscalYear}: standalone row marked consolidated`));
     if (r.totalAssets != null && r.netWorth != null && r.netWorth > r.totalAssets) out.push(flag(f, 'NET_WORTH_ABOVE_ASSETS', `FY${r.fiscalYear}: net worth ${r.netWorth} above assets ${r.totalAssets}`));
     // D62: EPS = PAT / weighted shares within 5%, when the filing states the share count.
     if (r.epsBasic != null && r.pat != null && r.weightedShares) {
@@ -145,7 +153,9 @@ export const checkFinancials: NewFieldCheck = (rows: any[]) => {
 export const checkObjectives: NewFieldCheck = (rows: any[], ctx) => {
   if (ctx.freshIssueInr == null) return [];
   const rupees = sum(rows.map((r) => r.amount)) * 1e7; // amounts are stored in crores
-  return rupees > ctx.freshIssueInr * 1.005 ? [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${ctx.freshIssueInr}`)] : [];
+  // An SME fresh issue is often stored net of the market maker portion; issue size less OFS is the whole fresh part.
+  const fresh = Math.max(ctx.freshIssueInr, ctx.issueSizeInr != null && ctx.ofsIssueInr != null ? ctx.issueSizeInr - ctx.ofsIssueInr : 0);
+  return rupees > fresh * 1.005 ? [reject('objectives', 'OBJECTS_ABOVE_FRESH', `objects total ${rupees} is above the fresh issue ${fresh}`)] : [];
 };
 
 export const checkShareholding: NewFieldCheck = (rows: any[]) => {
@@ -211,7 +221,8 @@ export const checkEmployeeDiscount: NewFieldCheck = (v: number, ctx) =>
 
 export const checkAnchor: NewFieldCheck = (rows: any[]) => {
   const pct = sum(rows.map((r) => r.percentOfIssue));
-  return pct > 100.05 ? [reject('anchor_investors', 'ANCHOR_PCT_ABOVE_100', `percentages sum to ${pct}`)] : [];
+  // Each row is printed to two decimals, so the sum may round up by 0.005 a row.
+  return pct > 100 + Math.max(0.05, rows.length * 0.005) + 1e-9 ? [reject('anchor_investors', 'ANCHOR_PCT_ABOVE_100', `percentages sum to ${pct}`)] : [];
 };
 
 export const checkSellingShareholders: NewFieldCheck = (rows: any[], ctx) => {

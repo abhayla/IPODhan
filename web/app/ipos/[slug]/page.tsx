@@ -83,13 +83,6 @@ import { cache } from 'react';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
-import { IPOScoreRealtimeRepository } from '@/lib/repositories/ipo-score-realtime-repository';
-import {
-  adaptStoredScore,
-  adaptRealtimeScore,
-  type IPOScoreDisplayModel,
-} from '@/lib/adapters/ipo-score-display-adapter';
-import type { IPOScore } from '@/lib/db/types';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
@@ -120,7 +113,6 @@ import {
   toJsonLdScript,
 } from '@/lib/seo/structured-data';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
-import { SCORE_ALGORITHM_VERSION, isCurrentScoreVersion } from '@/lib/services/score-algorithm-version';
 
 // ==================== CONSTANTS ====================
 
@@ -211,34 +203,6 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       title: 'IPO Details | IPODhan',
       description: 'View comprehensive IPO information on IPODhan.',
     };
-  }
-}
-
-/**
- * Resolve the IPO score for display (T-489): prefer a stored editorial
- * `ipo_scores` row (future manual overrides) and otherwise fall back to the
- * realtime financial-data score — via the repository directly, never the
- * `/api/ipos/[slug]/score` HTTP route (CLAUDE.md: Server Components use
- * repositories directly). Never throws — a scoring failure renders the
- * existing "Score Pending" empty state rather than breaking the page.
- */
-async function getScoreDisplayModel(
-  ipoId: string,
-  storedScore: IPOScore | null,
-  db: ConstructorParameters<typeof IPOScoreRealtimeRepository>[0],
-  redis: ConstructorParameters<typeof IPOScoreRealtimeRepository>[1]
-): Promise<IPOScoreDisplayModel | null> {
-  if (storedScore && isCurrentScoreVersion(storedScore.algorithmVersion)) {
-    return adaptStoredScore(storedScore);
-  }
-
-  try {
-    const scoreRepo = new IPOScoreRealtimeRepository(db, redis);
-    const realtime = await scoreRepo.getOrCalculateScore(ipoId);
-    return adaptRealtimeScore(realtime, new Date(), SCORE_ALGORITHM_VERSION);
-  } catch (error) {
-    console.error(`[IPOScoreSection] Failed to calculate realtime score for ${ipoId}:`, error);
-    return null;
   }
 }
 
@@ -402,7 +366,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // A41: everything below depends only on the IPO row, so it is awaited together, not one after another.
   const [
     admin,
-    scoreDisplay,
     sectorAverageGain,
     valuationRows,
     promoterRows,
@@ -416,9 +379,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     openFailures,
   ] = await Promise.all([
     adminLookup,
-    // T-489: one score display model regardless of source (stored editorial
-    // row vs. realtime financial-data score) — see getScoreDisplayModel above.
-    getScoreDisplayModel(ipo.id, ipoWithRelations.ipoScore ?? null, db, redis),
     // Sector average for listed IPOs (Story 6.3)
     ipo.status === 'LISTED' && ipo.sector ? getSectorAverage(ipo.sector) : Promise.resolve(null),
     // §9.2 item 18 / §1.11: every child table the page reads directly hides the fields the IPO's
@@ -903,6 +863,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     closeDate={ipo.closeDate ? new Date(ipo.closeDate) : null}
                     status={ipo.status}
                     bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
+                    isSme={ipo.segment === 'SME'}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>

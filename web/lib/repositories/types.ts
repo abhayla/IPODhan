@@ -23,7 +23,8 @@ import type {
   ipoDemandGraph,
 } from '../db';
 // Import IPO type and helper from db/types (Story 7.10, 4.7)
-import type { IPO, NewIPO, IPOScore } from '../db/types';
+import type { IPO, NewIPO } from '../db/types';
+import type { CurrentScore } from '@/lib/services/ipo-current-score';
 import { DEFAULT_HISTORICAL_FIELDS, mockIPO } from '../db/types';
 
 // ====================ENTITY TYPES ====================
@@ -89,7 +90,7 @@ export type IPOWithRelations = IPO & {
   listingPerformance?: ListingPerformance | null;
   peerCompanies?: PeerCompany[];
   registrarRelation?: Registrar | null;
-  ipoScore?: IPOScore | null;
+  ipoScore?: CurrentScore | null;
   anchorInvestor?: AnchorInvestor | null;
   ipoDemandGraph?: IPODemandGraph[];
 };
