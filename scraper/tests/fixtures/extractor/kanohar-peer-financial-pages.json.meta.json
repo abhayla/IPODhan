@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1769583962398.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "0d186e245557252af6fdc2be75ee6408246d73b6b66ca99838841ebf068f5349",
+  "company": "Kanohar Electricals Limited",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [84, 239, 375]."
+}

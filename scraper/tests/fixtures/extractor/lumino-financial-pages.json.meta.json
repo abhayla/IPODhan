@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/sep-2026/1788760904072.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "3d011705cd7f825a585d5e62e11663b6aae554cedf4ccc67cd72953f1a4ffa23",
+  "company": "lumino",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [94]."
+}

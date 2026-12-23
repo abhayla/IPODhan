@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2026/1793186546562.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "076e581b4c4461161f3129b794fd01c302e8024453e44e14b007fd13d983e979",
+  "company": "Paras Healthcare Limited",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [371, 460]."
+}

@@ -13,7 +13,7 @@
       "status": "STATED",
       "value": 10,
       "page": 1,
-      "quote": "The face value of the Equity Shares is \u20b9 10/- each."
+      "quote": "The face value of the Equity Shares is ₹ 10/- each."
     },
     "issue_structure": {
       "status": "STATED",
@@ -39,7 +39,7 @@
       "status": "STATED",
       "value": "BSE",
       "page": 1,
-      "quote": "the Designated Stock Exchange will be BSE Limited (\u201cBSE\u201d)."
+      "quote": "the Designated Stock Exchange will be BSE Limited (“BSE”)."
     },
     "nii_pct": {
       "status": "STATED",
@@ -57,7 +57,7 @@
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "\u20b9 [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)"
+      "quote": "₹ [●] LAKHS (“THE ISSUE”)"
     },
     "price_band_floor": {
       "status": "NOT_PRINTED",
@@ -94,6 +94,70 @@
       "value": "17:00",
       "page": 1,
       "quote": "The UPI mandate and time and date shall be at 5:00 p.m. on Bid/Issue Closing day."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 193.199,
+        "2024": 436.412,
+        "2025": 460.142
+      },
+      "unit": "lakh",
+      "printed": {
+        "2023": "1,931.99",
+        "2024": "4,364.12",
+        "2025": "4,601.42"
+      },
+      "page": 47,
+      "quote": "Revenue from operations 18 5,746.25 4,601.42 4,364.12 1,931.99"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 193.225,
+        "2024": 436.971,
+        "2025": 461.386
+      },
+      "unit": "lakh",
+      "printed": {
+        "2023": "1,932.25",
+        "2024": "4,369.71",
+        "2025": "4,613.86"
+      },
+      "page": 47,
+      "quote": "Total Income 5,755.55 4,613.86 4,369.71 1,932.25"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 1.083,
+        "2024": 29.505,
+        "2025": 41.661
+      },
+      "unit": "lakh",
+      "printed": {
+        "2023": "10.83",
+        "2024": "295.05",
+        "2025": "416.61"
+      },
+      "page": 47,
+      "quote": "Profit for the Year 616.40 416.61 295.05 10.83"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2023": 0.84,
+        "2024": 9.16,
+        "2025": 5.22
+      },
+      "unit": "rupee",
+      "printed": {
+        "2023": "0.84",
+        "2024": "9.16",
+        "2025": "5.22"
+      },
+      "page": 47,
+      "quote": "Basic / Diluted (in ₹) 28 7.66 5.22 9.16 0.84"
     }
   },
   "leftOut": [

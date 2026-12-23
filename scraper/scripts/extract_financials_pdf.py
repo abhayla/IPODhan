@@ -43,7 +43,9 @@ from json_safe import strip_nul_bytes  # noqa: E402
 # TRAILING N tokens (N = column count), so a permissive token regex is safe here.
 MONEY = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?")
 # Annual column years — both "March 31, 2024" (SME) and "31 March 2024" (mainboard).
-MARCH = re.compile(r"(?:March\s+31,?\s*|31\s+March\s+)(20\d{2})", re.I)
+# "31st March 2026" is the same column as "31 March 2026" (Augmont p83: without the
+# ordinal the real summary was not a candidate and a subsidiary annexure was read).
+MARCH = re.compile(r"(?:March\s+31(?:st)?,?\s*|31(?:st)?\s+March,?\s+)(20\d{2})", re.I)
 # Interim (nine-month / stub) column period-ends — used to count leading interim
 # columns so they are read and then DROPPED (we only keep annual fiscal years).
 # The year is captured (optionally) so _count_interim_columns can dedupe
@@ -54,7 +56,15 @@ MARCH = re.compile(r"(?:March\s+31,?\s*|31\s+March\s+)(20\d{2})", re.I)
 DEC_INTERIM = re.compile(r"(?:December\s+31,?\s*|31\s+December\s+)(20\d{2})?", re.I)
 
 
-def _count_interim_columns(header):
+# A period that ends in any month but March is not a fiscal year (Oneindig p46 heads
+# its stub column "January 31, 2026", which MARCH_LOOSE read as FY2026).
+_OTHER_MONTHS = r"(?:January|February|April|May|June|July|August|September|October|November)"
+OTHER_STUB = re.compile(
+    r"(?:%s\s+\d{1,2}(?:st|nd|rd|th)?,?|\b\d{1,2}(?:st|nd|rd|th)?\s+%s,?)\s*(20\d{2})?"
+    % (_OTHER_MONTHS, _OTHER_MONTHS), re.I)
+
+
+def _count_interim_columns(header, window=""):
     """How many leading interim (nine-month / stub) columns a header names.
 
     W-128: dedupes by the captured YEAR when one is present — a header can
@@ -82,6 +92,13 @@ def _count_interim_columns(header):
                 years.add(nxt.group(1))
             else:
                 bare += 1
+    # Non-December stubs are read only from the column header block itself: prose
+    # higher up the page often names such a date without it being a column.
+    for m in OTHER_STUB.finditer(window):
+        if m.group(1):
+            years.add("other-" + m.group(1))
+        else:
+            bare += 1
     if years:
         return len(years)
     return 1 if bare else 0
@@ -129,6 +146,7 @@ def _year_header_years(header):
     "FY YY-YY" / bare "YYYY-YY" range forms, and "FY YYYY" / "Fiscal YYYY".
     Never guesses: a header matching none of these forms yields [].
     """
+    header = OTHER_STUB.sub(" ", header)
     years = []
 
     def add(y):
@@ -158,7 +176,7 @@ def _year_header_years(header):
 # amount even if it happened to precede the real row.
 PNL_METRICS = [
     (re.compile(r"revenue\s+from\s+operations", re.I), "revenue"),
-    (re.compile(r"total\s+income", re.I), "totalIncome"),
+    (re.compile(r"total\s+income(?!\s*[-–]?\s*tax)", re.I), "totalIncome"),
     (re.compile(r"\bPAT\b(?!\s*Margin)|(profit|loss)[\s/()]*(for\s+the\s+(period|year)|after\s+tax)", re.I),
      "profit"),
     # EPS: either the explicit "Basic EPS / Basic earnings per share" label, OR a
@@ -187,7 +205,7 @@ OTHER_METRICS = [
     # not the amount. Only the amount label is net worth: any return / ratio /
     # times / per-share / debt / percent shape on the line is refused.
     (re.compile(r"^(?!.*(?:\breturn\b|\bRoNW\b|%|\bratio\b|\btimes\b|\bper\b|"
-                r"\bdebt\b|\bto\s+net\s*worth\b)).*?net\s*worth", re.I), "netWorth"),
+                r"\bdebt\b|\bto\s+net\s*worth\b|\bcapital\s+employed\b|\bopening\b|\baverage\b|\btangible\b|\badjusted\b|net\s*worth\s*\+|\+\s*(?:total\s+)?net\s*worth)).*?net\s*worth", re.I), "netWorth"),
 ]
 
 # ---------------------------------------------------------------- item 8b ---
@@ -267,11 +285,14 @@ def _normalize_numbers(line):
     single token. Intra-digit splits without a comma ("2 09" for 209) are NOT
     repaired (ambiguous); they only affect non-target rows.
     """
+    # "4 ,089" on a line shows its cells were split, so a lone "7 59.66" beside it is one too
+    # (Augmont p82, profit after tax).
+    split_cells = bool(re.search(r"\d\s+,\d", line))
     line = re.sub(r"\(\s+", "(", line)            # "( 23)"  -> "(23)"
     line = re.sub(r"\s+\)", ")", line)            # "(23 )"  -> "(23)"
     line = re.sub(r"(\d)\s+,(\d)", r"\1,\2", line)  # "4 ,089" -> "4,089"
     line = re.sub(r"(\d),\s+(\d)", r"\1,\2", line)  # "4, 089" -> "4,089"
-    return _repair_split_digits(line)
+    return _repair_split_digits(line, split_cells)
 
 
 # W-33 root cause. On some prospectus annexure pages pdfplumber inserts a space
@@ -289,10 +310,18 @@ def _normalize_numbers(line):
 SPLIT_DIGIT = re.compile(r"(?<![\d.,])(\d)\s+(?=[\d,]*\.\d)")
 
 
-def _repair_split_digits(line):
-    if len(SPLIT_DIGIT.findall(line)) < 2:
-        return line
-    return SPLIT_DIGIT.sub(r"\1", line)
+# One split cell on a line that shows split cells: join it only when a decimal value stands just
+# before it. A digit after the label is a note number ("Revenue from operations 2 1,090.52", HD Fire).
+SPLIT_DIGIT_AFTER_VALUE = re.compile(r"(\.\d+\)?\s+)(\d)\s+(?=[\d,]*\.\d)")
+
+
+def _repair_split_digits(line, split_cells=False):
+    found = len(SPLIT_DIGIT.findall(line))
+    if found >= 2:
+        return SPLIT_DIGIT.sub(r"\1", line)
+    if found == 1 and split_cells:
+        return SPLIT_DIGIT_AFTER_VALUE.sub(r"\1\2", line)
+    return line
 
 
 def money_values(line):
@@ -316,7 +345,8 @@ def money_values(line):
 # rupee sign as a glyph. Matching "in <unit>" literally missed those and silently
 # fell through to the "lakhs" default on a document that says million.
 UNIT_PHRASE = re.compile(
-    r"in\s+(?:(?:₹|`|rs\.?|inr|rupees?|indian\s+rupees)\s*)?(lakh|cror|million)", re.I)
+    r"in\s+(?:(?:₹|`|rs\.?|inr|rupees?|indian\s+rupees)\s*)?['‘’]?"
+    r"(lakh|cror|million|thousand|000['’]?s?\b)", re.I)
 
 
 def detect_unit_detail(text):
@@ -325,11 +355,13 @@ def detect_unit_detail(text):
     Returns the matched phrase so the caller can report WHICH statement it used
     (W-35) instead of an unattributable unit.
     """
-    m = UNIT_PHRASE.search(text or "")
+    # A unit stated for a share count ("shares in lakhs") is not the money unit.
+    m = next((u for u in UNIT_PHRASE.finditer(text or "")
+              if not re.search(r"\b(?:shares|number)\b[^\n,;]{0,15}$", text[:u.start()], re.I)), None)
     if not m:
         return None, None
     stem = m.group(1).lower()
-    unit = {"lakh": "lakhs", "cror": "crores", "million": "millions"}[stem]
+    unit = {"lakh": "lakhs", "cror": "crores", "million": "millions"}.get(stem, "thousands")
     return unit, m.group(0).strip()
 
 
@@ -431,7 +463,7 @@ def _parse_pnl_page(text):
     # total income) and would otherwise outscore and displace the KPI table
     # entirely, rather than merely filling its gaps.
     is_kpi_table = bool(re.search(r"key\s+performance\s+indicators", text, re.I))
-    if not (is_kpi_table or re.search(r"statement\s+of\s+profit\s+and\s+loss", text, re.I)):
+    if not (is_kpi_table or re.search(r"(statement|information)\s+of\s+profit\s+and\s+loss", text, re.I)):
         return None
 
     lines = text.split("\n")
@@ -455,7 +487,7 @@ def _parse_pnl_page(text):
     # header. A prose sentence naming an unrelated fiscal year much higher up
     # the page ("... as required for FY 2018-19") must never inject a phantom
     # column into a table it has nothing to do with.
-    window = lines[max(0, data_start - 8):data_start]
+    window = _repair_wrapped_header(lines[max(0, data_start - 8):data_start])
     stacked = _stacked_header_columns(window)
     if stacked == "UNRESOLVED":
         # Item 46 round 2 (OD-165, fail closed): a stacked header whose period
@@ -477,10 +509,13 @@ def _parse_pnl_page(text):
         return None
     annual_years = _year_header_years(year_header)
     annual_years.sort(reverse=True)
-    if not annual_years:
+    # Fail closed: a restated table carries at least two fiscal years, so one parsed
+    # year means the header was misread and every row would be mis-aligned
+    # (Gujarat Victory p137 put a part-year figure under FY2024).
+    if len(annual_years) < 2:
         return None
 
-    interim = _count_interim_columns(header)
+    interim = _count_interim_columns(header, "\n".join(window))
     column_fy = ([None] * interim) + annual_years
     return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
 
@@ -535,7 +570,158 @@ def _stacked_header_columns(window):
     return None
 
 
-_SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\s+operations", re.I)
+# A row that only mentions the metric is not the metric: "Contribution to revenue
+# from operations of top 1 / 3 / 5 / 10 customers" was read as revenue (Kratikal).
+_NOT_THE_METRIC_ROW = re.compile(
+    r"\bcontribution\b|\btop\s*\d|\bcustomers?\b|\bsuppliers?\b|\bpercentage\b|"
+    r"\bconcentration\b|\bgrowth\b|%\s*of\b", re.I)
+
+# Two header layouts where pdfplumber breaks a date across lines.
+_YEARS_WITH_MARCH = re.compile(r"^\s*20\d{2}(?:\s+March,?\s*20\d{2})+\s*$", re.I)
+_DAY_THEN_YEARS = re.compile(r"^\s*(30|31),?\s+((?:20\d{2}\s*){2,})$")
+_BARE_STUB_MONTH = re.compile(r"\b(June|September|December)\s+(?=March)", re.I)
+
+
+def _repair_wrapped_header(window):
+    """"31st March, As at 31st As at 31st / 2026 March, 2025 March, 2024" and
+    "ended June March 31, March 31, / 30, 2026 2026 2025" rewritten so each column
+    keeps its own period end (Kratikal p56, Gujarat Victory p84)."""
+    out = list(window)
+    ordinal = any(re.search(r"\b31st\b", ln) for ln in out)
+    for i, ln in enumerate(out):
+        if ordinal and _YEARS_WITH_MARCH.match(ln):
+            out[i] = " ".join("31 March %s" % y for y in re.findall(r"20\d{2}", ln))
+        day = _DAY_THEN_YEARS.match(ln)
+        if day and i and _BARE_STUB_MONTH.search(out[i - 1]):
+            out[i - 1] = _BARE_STUB_MONTH.sub(
+                lambda m: "%s %s, " % (m.group(1), day.group(1)), out[i - 1], count=1)
+            out[i] = day.group(2)
+    return out
+
+
+_COMPANY_SUFFIX = re.compile(r"\b(?:Limited|Ltd\.?)(?![a-z])", re.I)
+
+
+def _in_peer_table(lines, i):
+    """A row under a heading that names two or more companies has one column per COMPANY, not
+    per year (LCC Projects: "Net Worth 8,884.11 6,299.50 12,327.07" is three companies)."""
+    return any(len(_COMPANY_SUFFIX.findall(ln)) >= 2 and len(ln.split()) < 20
+               for ln in lines[max(0, i - 40):i])
+
+
+_HEADER_YEAR = re.compile(r"\bFY\s?'?(\d{2})\b|\b(20[12]\d)\b")
+
+
+def _in_other_table(lines, i, columns):
+    """A row whose own table header is not this statement's: it names a company beside its years
+    (a peer in an industry report: Kanohar read Hitachi Energy's EBITDA), or lists the years in the
+    opposite order, so mapping by the statement's columns would swap them."""
+    years = [y for y in columns if y is not None]
+    for ln in reversed(lines[max(0, i - 40):i]):
+        found = [int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(ln)]
+        if len(set(found)) < 2 or len(ln.split()) > 14:
+            continue
+        if _COMPANY_SUFFIX.search(ln):
+            return True
+        if len(years) < 2:
+            return False
+        ascending = found[0] < found[1]
+        return ascending != (years[0] < years[1])
+    return False
+
+
+# A P&L row is one reading of EPS, and a scanned row can split a figure and lose a cell (Wiscon read
+# 2.37 / 3.56 / 1 for 13.56 / 2.37 / -28.51) or print the pre-bonus figure (Paptech 711.92 for 7.05).
+# An EPS series is emitted only when a second place in the same document agrees; else it is blank.
+_BASIS_HEADING = re.compile(r"BASIS\s+(?:FOR|OF)\s+(?:THE\s+)?(?:ISSUE|OFFER)\s+PRICE")
+_EPS_WORDS = re.compile(r"earnings?\s*(?:/\s*\(?loss\)?\s*)?per|\bEPS\b", re.I)
+_EPS_TABLE_END = re.compile(
+    r"P\s*/\s*E\b|price\s*/?\s*earning|return\s+on|net\s+asset|\bRoNW\b|industry", re.I)
+_EPS_YEAR_ROW = re.compile(
+    r"^\s*(?:\d{1,2}\.\s+)?(?:(?:for\s+the\s+)?(?:financial\s+|fiscal\s+)?year(?:\s+ended)?\s*,?\s*)?"
+    r"(?:(?:march\s*31|31(?:st)?\s*march)\s*,?\s*|fiscal\s*|FY\s*)?"
+    r"(20\d\d)(?:\s*-\s*(\d\d))?(?:\s*\([A-Za-z ]+\))?[*^#\s)]*\s(\(\s*-?[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)", re.I)
+_DECIMAL = re.compile(r"\(\s*[\d,]*\.\d+\s*\)|-?(?<![\d.])[\d,]*\.\d+")
+_EPS_TOLERANCE = 0.015
+
+
+def _signed(token):
+    number = float(token.strip("() ").replace(",", ""))
+    return -number if token.startswith("(") else number
+
+
+def _basis_eps(page_texts):
+    """({year: basic EPS}, page) from the Basis for Issue Price table, which restates for bonus issues."""
+    texts = dict(page_texts)
+    for index, text in page_texts:
+        if not _BASIS_HEADING.search(text or ""):
+            continue
+        lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        # The section names EPS in its preamble first (Atharva); the table is under a later mention.
+        for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
+            found = {}
+            for ln in lines[start + 1:start + 16]:
+                row = _EPS_YEAR_ROW.match(ln)
+                if row:
+                    year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
+                    found.setdefault(year, _signed(row.group(3)))
+                elif found and _EPS_TABLE_END.search(ln):
+                    break
+            if len(found) >= 2:
+                return found, index
+    return {}, None
+
+
+def _row_elsewhere(page_texts, values, skip):
+    """True when an EPS row outside the pages in `skip` prints these figures side by side."""
+    for index, text in page_texts:
+        if index in skip or not _EPS_WORDS.search(text or ""):
+            continue
+        for ln in (text or "").split("\n"):
+            if not re.search(r"\bbasic\b|\bdiluted\b|\bEPS\b|earnings", ln, re.I):
+                continue
+            row = [_signed(t) for t in _DECIMAL.findall(ln)]
+            for at in range(len(row) - len(values) + 1):
+                if all(abs(a - b) <= _EPS_TOLERANCE for a, b in zip(row[at:], values)):
+                    return True
+    return False
+
+
+def prove_eps(page_texts, series, source_page):
+    """The EPS series a second place in the document agrees with, or {}.
+
+    `series` is the P&L reading {year: value}. The Basis for Issue Price table is the second place;
+    when it differs from the P&L row it wins only if another EPS row prints the same figures. A
+    text with no such section at all (a partial read) takes another EPS row that agrees."""
+    if not series:
+        return {}
+    basis, page = _basis_eps(page_texts)
+    years = sorted((int(y) for y in series), reverse=True)
+    if not basis and not any(_BASIS_HEADING.search(t or "") for _i, t in page_texts):
+        printed = {int(y): v for y, v in series.items()}
+        row = [printed[y] for y in years]
+        if any(_row_elsewhere(page_texts, r, {source_page}) for r in (row, row[::-1])):
+            return printed
+    if not basis or any(y not in basis for y in years):
+        return {}
+    proven = {y: basis[y] for y in years}
+    if all(abs(proven[int(y)] - v) <= _EPS_TOLERANCE for y, v in series.items()):
+        return proven
+    values = [proven[y] for y in years]
+    skip = {page, page + 1, page + 2, page + 3, source_page}
+    if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
+        return proven
+    return {}
+
+
+def _too_small_for_profit(net_worth, profit):
+    """A net worth under half of a year's profit is another entity's or another table's figure
+    (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""
+    return any(p > 0 and net_worth[y] < p / 2 for y, p in (profit or {}).items() if y in net_worth)
+
+
+# The label often wraps before "Operations" (GSP Crop p98). "Continuing and discontinued" is the total.
+_SEGMENT_PROFIT = re.compile(r"\b(?:dis)?continu(?:ing|ed)\b(?!\s+and\b)", re.I)
 
 
 # Anchored at the start of the line (after an optional list marker): an EPS row or
@@ -575,6 +761,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
     metrics = {}
+    quotes = {}
     share_count = _share_count_lines(lines)
     for i, raw_ln in enumerate(lines):
         ln = _rejoin_split_initial(raw_ln)
@@ -582,6 +769,10 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
             if key in metrics or (key == "eps" and i in share_count):
                 continue
             if rx.search(ln):
+                if key != "eps" and _NOT_THE_METRIC_ROW.search(ln):
+                    break
+                if key == "profit" and re.search(r"\bbefore\b", ln, re.I):
+                    break
                 if key == "profit" and _SEGMENT_PROFIT.search(ln):
                     # Item 46 round 2: a statement with discontinued operations
                     # prints "Profit for the period/year from continuing
@@ -593,6 +784,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                     break
                 if mapped:
                     metrics[key] = mapped
+                    quotes[key] = raw_ln.strip()
                 break
     if not metrics:
         return None
@@ -603,6 +795,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
         "unitPhrase": phrase,
         "years": annual_years,
         "metrics": metrics,
+        "quotes": quotes,
         "align": align,
         "score": len(metrics),
         "isKpiTable": is_kpi_table,
@@ -803,7 +996,8 @@ PNL_KEYS = ("revenue", "totalIncome", "profit", "eps")
 NET_WORTH_MIN_RATIO = 1.0 / 100
 NET_WORTH_MAX_RATIO = 50.0
 
-UNIT_TO_RUPEES = {"lakhs": 100_000.0, "crores": 10_000_000.0, "millions": 1_000_000.0}
+UNIT_TO_RUPEES = {"thousands": 1_000.0, "lakhs": 100_000.0, "crores": 10_000_000.0,
+                  "millions": 1_000_000.0}
 ONE_CRORE_RUPEES = 10_000_000.0
 
 
@@ -940,6 +1134,14 @@ def check_unit_matches_magnitude(metrics, unit, issue_size_rupees):
 # blending in a mis-aligned page: on disagreement > 1%, the P&L-sourced fill is
 # rejected outright (the KPI values themselves are never touched).
 # --------------------------------------------------------------------------- #
+def _in_unit(key, series, from_unit, to_unit):
+    """A money series restated in `to_unit`; EPS is rupees per share and never scaled."""
+    if key == "eps" or from_unit == to_unit:
+        return series
+    factor = UNIT_TO_RUPEES[from_unit] / UNIT_TO_RUPEES[to_unit]
+    return {y: round(v * factor, 6) for y, v in series.items()}
+
+
 PNL_FILL_KEYS = ("totalIncome", "eps")
 CROSS_CHECK_KEYS = ("revenue", "profit")
 
@@ -959,8 +1161,11 @@ def _fill_missing_from_pnl_page(kpi_metrics, best, candidates):
         return kpi_metrics, None
     pnl = max(others, key=lambda c: (c["score"], len(c["years"])))
 
+    # Each table is in its own page's unit; compare and fill in the chosen one.
+    other = {k: (_in_unit(k, v, pnl["unit"], best["unit"]) if pnl["unitStated"] else v)
+             for k, v in pnl["metrics"].items()}
     a = {k: v for k, v in kpi_metrics.items() if k in CROSS_CHECK_KEYS}
-    b = {k: v for k, v in pnl["metrics"].items() if k in CROSS_CHECK_KEYS}
+    b = {k: v for k, v in other.items() if k in CROSS_CHECK_KEYS}
     agree_ok, agree_detail, _agree_offenders = check_cross_document_agreement(
         a, b, tol=0.01, label_a="KPI table", label_b="restated P&L page")
 
@@ -976,7 +1181,7 @@ def _fill_missing_from_pnl_page(kpi_metrics, best, candidates):
 
     merged = dict(kpi_metrics)
     for k in contributed:
-        merged[k] = pnl["metrics"][k]
+        merged[k] = other[k]
     if a and b:
         return merged, ("kpi_vs_pnl_agreement", True, agree_detail, [])
     # MINOR-1: nothing was actually cross-checked (no overlapping revenue/PAT
@@ -1119,19 +1324,32 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     result["pnlPage"] = best["page"]
     result["annualYears"] = best["years"]
     result["metrics"] = dict(best["metrics"])
+    # The page and the printed row each series was read from.
+    result["metricPages"] = {k: best["page"] for k in best["metrics"]}
+    result["metricQuotes"] = dict(best["quotes"])
     align = best["align"]
 
     # 2. EBITDA + Net Worth searched doc-wide, aligned to the chosen page's columns.
     for _i, t in page_texts:
-        for ln in t.split("\n"):
+        page_unit = detect_unit_detail(t)[0]
+        page_lines = t.split("\n")
+        for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
-                if key in result["metrics"]:
+                if (key in result["metrics"] or _in_peer_table(page_lines, n)
+                        or _in_other_table(page_lines, n, best["years"])):
                     continue
                 m = rx.search(ln)
                 if m and _is_clean_data_row(ln, m.end()):
                     mapped = align(ln)
                     if mapped:
+                        if page_unit and best["unitStated"]:
+                            mapped = _in_unit(key, mapped, page_unit, best["unit"])
+                        if key == "netWorth" and _too_small_for_profit(
+                                mapped, result["metrics"].get("profit")):
+                            continue
                         result["metrics"][key] = mapped
+                        result["metricPages"][key] = _i
+                        result["metricQuotes"][key] = ln.strip()
         if all(k2 in result["metrics"] for _, k2 in OTHER_METRICS):
             break
 
@@ -1151,6 +1369,8 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
                     mapped = align(ln)
                     if mapped:
                         result["metrics"][key] = mapped
+                        result["metricPages"][key] = bs_page
+                        result["metricQuotes"][key] = ln.strip()
         result["balanceSheetPage"] = bs_page
 
     # 2.5. W-133: the KPI/summary table often has no EPS or Total income row —
@@ -1158,7 +1378,20 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     #      P&L), never overwriting a KPI-table value already present.
     result["metrics"], pnl_fill_check = _fill_missing_from_pnl_page(
         result["metrics"], best, candidates)
+    for k in result["metrics"]:
+        if k not in result["metricPages"]:
+            src = max((c for c in candidates if c is not best and k in c["metrics"]),
+                      key=lambda c: (c["score"], len(c["years"])))
+            result["metricPages"][k] = src["page"]
+            result["metricQuotes"][k] = src["quotes"].get(k)
     extra_checks = [pnl_fill_check] if pnl_fill_check else None
+
+    # The database holds million, lakh or crore only: a "Rs in thousands" table is
+    # restated in lakhs, never stored under another unit's name (Technocrats).
+    if result["unit"] == "thousands":
+        result["metrics"] = {k: _in_unit(k, v, "thousands", "lakhs")
+                             for k, v in result["metrics"].items()}
+        result["unit"] = "lakhs"
 
     # 3. Plausibility gate (W-33): a metric that fails a named check is DROPPED,
     #    so the consumer sees null-with-a-reason rather than a confident wrong
