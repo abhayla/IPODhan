@@ -27,6 +27,17 @@ describe('D20: fields lock 7 days after listing', () => {
     expect(hits('BSE', { registrar: 'x' })).toEqual([{ field: 'registrar', kind: 'CHANGE' }]);
     expect(hits('ADMIN', { registrar: 'x', issueSize: 1 })).toEqual([]);
   });
+  it('ignores jsonb key order', () => {
+    const stored = { ...listed, objectives: [{ sno: 1, description: 'x' }] };
+    expect(hits('DRHP', { objectives: [{ description: 'x', sno: 1 }] }, stored)).toEqual([]);
+  });
+  it('judges listingExchange by whether it adds an exchange', () => {
+    const stored = { ...listed, listingExchanges: ['NSE', 'BSE'] };
+    expect(hits('DRHP', { listingExchange: 'BOTH' }, stored)).toEqual([]);
+    expect(hits('DRHP', { listingExchange: 'BSE' }, stored)).toEqual([]);
+    expect(hits('DRHP', { listingExchanges: ['BSE', 'NSE'] }, stored)).toEqual([]);
+    expect(hits('DRHP', { listingExchange: 'BSE' }, { ...listed, listingExchanges: ['NSE'] })).toEqual([{ field: 'listingExchange', kind: 'CHANGE' }]);
+  });
   it('never locks market price or bookkeeping columns', () => {
     expect(hits('CHITTORGARH', { currentPrice: '12.00', lastScrapedAt: new Date(), updatedAt: new Date() })).toEqual([]);
   });
@@ -39,6 +50,16 @@ describe('D20 in the write gate is log only', () => {
     const out = gateWrite(candidate, { WRITE_GATE_ENFORCE_MAIN_MERGE: 'enforce' });
     expect(out.refused).toBe(false);
     expect(info.mock.calls.some(([o, m]) => String(m).includes('after-listing lock') && (o as unknown as { locked: unknown }).locked)).toBe(true);
+    info.mockRestore();
+  });
+  it('lists a hit once, with the stored row id when the door names none', () => {
+    const info = vi.spyOn(logger, 'info');
+    const c = { ...candidate, source: 'DRHP', fields: { sector: 'IT' }, winnerCompare: { stored: { ...listed, id: 'row-1', listingDate: '2020-01-01' } } };
+    shadowGate(c);
+    shadowGate(c);
+    const lines = info.mock.calls.filter(([, m]) => String(m).includes('after-listing lock'));
+    expect(lines).toHaveLength(1);
+    expect((lines[0][0] as unknown as { ipoId: string }).ipoId).toBe('row-1');
     info.mockRestore();
   });
   it('carries the hits on the verdict without setting wouldRefuse', () => {

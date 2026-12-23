@@ -9,7 +9,7 @@ export const LOCK_DAYS_AFTER_LISTING = 7;
 // An allow-list, so market price, identity keys and bookkeeping columns are never judged.
 const LOCKED_FIELDS: ReadonlySet<string> = new Set([
   'companyName', 'companyWebsite', 'companyDescription', 'segment', 'offeringType', 'sector',
-  'listingExchanges', 'registrar', 'leadManagers', 'objectives', 'issueSize', 'priceRangeMin',
+  'listingExchange', 'listingExchanges', 'registrar', 'leadManagers', 'objectives', 'issueSize', 'priceRangeMin',
   'priceRangeMax', 'lotSize', 'faceValue', 'status', 'openDate', 'closeDate', 'allotmentDate',
   'listingDate', 'listingPriceHistorical',
 ]);
@@ -35,14 +35,24 @@ export interface ListingLockInput {
 
 const blank = (v: unknown) => v === null || v === undefined || (Array.isArray(v) ? v.length === 0 : String(v).trim() === '');
 
-// "100.00" and 100 are the same stored figure.
+// "100.00" and 100 are the same stored figure; jsonb does not keep object key order.
 const comparable = (v: unknown): string => {
   if (Array.isArray(v)) return JSON.stringify(v.map(comparable));
   if (v instanceof Date) return v.toISOString().slice(0, 10);
-  if (v !== null && typeof v === 'object') return JSON.stringify(v);
+  if (v !== null && typeof v === 'object') {
+    return JSON.stringify(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, x === null ? null : comparable(x)]));
+  }
   const s = String(v).trim();
   return s !== '' && Number.isFinite(Number(s)) ? String(Number(s)) : s;
 };
+
+// Some doors claim `listingExchange` ('NSE' | 'BSE' | 'BOTH') for the stored `listingExchanges` list.
+// A source naming one of two stored exchanges removes nothing, so only an added exchange is a change.
+function addsExchange(claim: unknown, held: unknown): boolean {
+  const names = (v: unknown) => (Array.isArray(v) ? v : [v]).flatMap((x) => (x === 'BOTH' ? ['NSE', 'BSE'] : [String(x)]));
+  const have = new Set(names(held));
+  return names(claim).some((x) => !have.has(x));
+}
 
 function lockedOn(listingDate: unknown, today: string): boolean {
   if (typeof listingDate !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(listingDate)) return false;
@@ -60,9 +70,10 @@ export function afterListingLockHits({ source, fields, stored, today }: ListingL
     // An empty value is silence, not a change (D15).
     if (!LOCKED_FIELDS.has(field) || blank(value)) continue;
     if (exchange && EXCHANGE_MAY_CHANGE.has(field)) continue;
-    const held = stored[field];
+    const isExchange = field === 'listingExchange' || field === 'listingExchanges';
+    const held = stored[isExchange ? 'listingExchanges' : field];
     if (blank(held)) hits.push({ field, kind: 'FILL' });
-    else if (comparable(held) !== comparable(value)) hits.push({ field, kind: 'CHANGE' });
+    else if (isExchange ? addsExchange(value, held) : comparable(held) !== comparable(value)) hits.push({ field, kind: 'CHANGE' });
   }
   return hits;
 }

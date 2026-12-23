@@ -175,6 +175,21 @@ function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): 
   }
 }
 
+// Same cap and once-per-process rule as the refusals, so a repeating job cannot flood the log.
+const listedLockHits = new Set<string>();
+
+function listLockHits(candidate: CandidateWrite, hits: readonly ListingLockHit[]): void {
+  const storedId = candidate.winnerCompare?.stored?.id;
+  const ipoId = candidate.ipoId ?? (typeof storedId === 'string' ? storedId : null);
+  const locked = hits.filter((h) => {
+    const key = `${candidate.door}|${candidate.source}|${ipoId}|${h.field}|${h.kind}`;
+    if (listedLockHits.has(key) || listedLockHits.size >= MAX_LISTED_REFUSALS) return false;
+    listedLockHits.add(key);
+    return true;
+  });
+  if (locked.length) logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, locked }, '[write-gate shadow] after-listing lock would refuse (log only, nothing blocked)');
+}
+
 let gateErrors = 0;
 
 function warnGateError(door: string | undefined, error: unknown): void {
@@ -215,10 +230,8 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
       counter.contractByCode ??= {};
       counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
     }
-    if (verdict.lockHits) {
-      // Each hit is listed with its IPO, so the count can be resolved to identities before enforcing.
-      logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId: candidate.ipoId ?? null, locked: verdict.lockHits }, '[write-gate shadow] after-listing lock would refuse (log only, nothing blocked)');
-    }
+    // Listed by IPO and field, so the count can be resolved to identities before enforcing.
+    if (verdict.lockHits) listLockHits(candidate, verdict.lockHits);
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
     if (candidate.winnerCompare && !candidate.skipWinnerCompare) {
