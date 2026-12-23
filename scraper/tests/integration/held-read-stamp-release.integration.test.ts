@@ -1,17 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
-import * as schema from '../../../packages/shared/src/db/schema';
+import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { clearHeldReadStamps } from '../../../packages/shared/src/repositories/ipo-field-plan-repository';
 
 /** E-W12-unlock-held-stamp: the real SQL against real tables. Runs only against `ipodhan_test`. */
-const DATABASE_URL = process.env.DATABASE_URL;
 const IPO_ID = '00000000-0000-4000-8000-00000000c1ea';
 
-describe.skipIf(!DATABASE_URL)('clearHeldReadStamps (ipodhan_test)', () => {
-  let pool: Pool;
-  let db: ReturnType<typeof drizzle<typeof schema>>;
+describe.skipIf(!process.env.DATABASE_URL)('clearHeldReadStamps (ipodhan_test)', () => {
+  let db: Awaited<ReturnType<typeof getTestDb>>;
 
   async function cleanup() {
     await db.execute(sql`DELETE FROM ipo_field_plan WHERE ipo_id = ${IPO_ID}::uuid`);
@@ -29,13 +25,9 @@ describe.skipIf(!DATABASE_URL)('clearHeldReadStamps (ipodhan_test)', () => {
     ((await db.execute(sql`SELECT field_name, cause FROM ipo_field_plan WHERE ipo_id = ${IPO_ID}::uuid`)).rows as Array<{ field_name: string; cause: string | null }>)
       .map((r) => [r.field_name, r.cause]));
 
-  beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
-    const current = (await pool.query('select current_database()')).rows[0].current_database as string;
-    if (current !== 'ipodhan_test') throw new Error(`Refusing to run: connected to '${current}', not 'ipodhan_test'.`);
-    db = drizzle(pool, { schema });
-  });
-  afterAll(async () => { if (db) await cleanup(); await pool?.end(); });
+  // getTestDb refuses anything but ipodhan_test.
+  beforeAll(async () => { db = await getTestDb(); });
+  afterAll(async () => { if (db) await cleanup(); await cleanupTestDb(); });
   beforeEach(async () => {
     await cleanup();
     await db.execute(sql`
