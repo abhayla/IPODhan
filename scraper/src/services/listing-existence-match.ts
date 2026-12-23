@@ -15,7 +15,49 @@ export const MIN_BSE_ROWS = 1000;
 
 export interface ExistenceCandidate {
   slug: string; company_name: string; symbol: string | null; isin: string | null; bse_scrip_code: string | null;
-  segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
+  offering_type: string; segment: string | null; open_date: string | null; close_date: string | null; listing_date: string | null; listing_date_source: string | null;
+}
+
+/** The kinds the daily read covers (OD-264). Also the SQL filter of the job and of the read-only reading. */
+export const LISTING_CHECK_OFFERING_TYPES_SQL = "('IPO', 'REITS', 'INVITS')";
+
+/** SM REITs are stored as offering_type IPO on some slots, so the trust's own legal name counts too. */
+export function isTrustUnits(c: Pick<ExistenceCandidate, 'company_name' | 'offering_type'>): boolean {
+  if (c.offering_type === 'REITS' || c.offering_type === 'INVITS') return true;
+  const n = c.company_name;
+  // A company's name ends in Ltd or Limited; a trust unit issuer's ("Nexus Select Trust") does not.
+  return /\b(reit|invit|(investment|infrastructure|infra|realty|real estate) trust)\b/i.test(n) || (/\btrust\b/i.test(n) && !/\b(ltd|limited)\b/i.test(n));
+}
+
+/** A placeholder ("NA", "-", "0") is not something an exchange list can be searched for. */
+function hasUsableIdentifier(c: Pick<ExistenceCandidate, 'symbol' | 'isin' | 'bse_scrip_code'>): boolean {
+  const s = String(c.symbol ?? '').trim().toUpperCase();
+  return /^IN[A-Z0-9]{10}$/.test(String(c.isin ?? '').trim().toUpperCase())
+    || /^\d{6}$/.test(String(c.bse_scrip_code ?? '').trim())
+    || (/[A-Z0-9]{2}/.test(s) && !['NA', 'NIL', 'TBA', 'NULL'].includes(s));
+}
+
+/** "Sobo Films Holdings" is BSE's "SOBO Films Holding Ltd": the same name with a plural differing. */
+const pluralKey = (name: string): string => normalizeCompanyName(name.replace(/([A-Za-z]{3,})s\b/gi, '$1'));
+
+const SME_GROUPS: ReadonlySet<string> = new Set(['M', 'MT']);
+
+/** The one BSE row whose name differs only by a plural and sits on the IPO's own board, else null. */
+export function bsePluralHit(c: Pick<ExistenceCandidate, 'company_name' | 'segment'>, rows: BseScripRow[]) {
+  const key = pluralKey(c.company_name);
+  const hits = rows.filter((r) => pluralKey(r.name) === key && SME_GROUPS.has(r.group) === (c.segment === 'SME'));
+  return hits.length === 1 ? { by: 'name' as const, name: hits[0].name, code: hits[0].scripCode, group: hits[0].group } : null;
+}
+
+/** The one builder of the verdict's input, shared by the live job and the read-only reading. */
+export function existenceInput(c: ExistenceCandidate, nseRows: NseMasterRow[], nseIdx: NseIndex, bseIdx: BseIndex, up: { nseUp: boolean; bseUp: boolean }) {
+  const nse = nseHitFor(c, nseRows, nseIdx);
+  const bse = bseHitFor(c, bseIdx) ?? bsePluralHit(c, [...bseIdx.name.values()].flat());
+  return {
+    ambiguous: isAmbiguous(c, nseIdx, bseIdx), companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse, bse, ...up,
+    hasIdentifier: hasUsableIdentifier(c),
+    trustUnits: isTrustUnits(c),
+  };
 }
 
 export const byKey = <T>(rows: T[], keyOf: (r: T) => string): Map<string, T[]> => {

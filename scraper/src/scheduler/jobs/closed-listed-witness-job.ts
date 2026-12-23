@@ -15,9 +15,8 @@ import { EXCHANGE_LISTED_OUTCOME, isExchangeListedWitness } from '@ipodhan/share
 import logger from '../../utils/logger.js';
 import { fetchNseEquityMasters, type NseMasterRow } from '../../scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../../scrapers/bse-scrip-master.js';
-import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, isAmbiguous, type ExistenceCandidate } from '../../services/listing-existence-match.js';
-import { hitConflict, type ListingExistenceInput } from '../../services/listing-existence-verdict.js';
-import { normalizeCompanyName } from '../../scrapers/exchange-segment-oracle.js';
+import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, isAmbiguous, bsePluralHit, type ExistenceCandidate } from '../../services/listing-existence-match.js';
+import { hitConflict } from '../../services/listing-existence-verdict.js';
 
 export type ClosedListedCandidate = ExistenceCandidate & { id: string };
 
@@ -33,18 +32,6 @@ const candidatesSql = () => sql`
      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
                       WHERE w->>'outcome' = ${EXCHANGE_LISTED_OUTCOME})
    ORDER BY i.listing_date DESC`;
-
-/** "Sobo Films Holdings" is BSE's "SOBO Films Holding Ltd": the same name with a plural differing. */
-const pluralKey = (name: string): string => normalizeCompanyName(name.replace(/([A-Za-z]{3,})s\b/gi, '$1'));
-
-const SME_GROUPS: ReadonlySet<string> = new Set(['M', 'MT']);
-
-/** The one BSE row whose name differs only by a plural and sits on the IPO's own board, else null. */
-function bsePluralHit(c: ClosedListedCandidate, rows: BseScripRow[]) {
-  const key = pluralKey(c.company_name);
-  const hits = rows.filter((r) => pluralKey(r.name) === key && SME_GROUPS.has(r.group) === (c.segment === 'SME'));
-  return hits.length === 1 ? { by: 'name' as const, name: hits[0].name } : null;
-}
 
 export interface ClosedListedWitnessDeps {
   loadCandidates?: () => Promise<ClosedListedCandidate[]>;
@@ -89,7 +76,7 @@ export async function runClosedListedWitnessJob(deps: ClosedListedWitnessDeps = 
   const at = (deps.now ?? new Date()).toISOString();
 
   for (const c of rows) {
-    const input: ListingExistenceInput = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: null, bse: null, nseUp: true, bseUp: true };
+    const input = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date };
     const hits = isAmbiguous(c, nseIdx, bseIdx)
       ? []
       : ([['NSE', nseHitFor(c, nseRows, nseIdx)], ['BSE', bseHitFor(c, bseIdx) ?? bsePluralHit(c, bseRows)]] as const).filter(([, h]) => h !== null && hitConflict(input, h) === null);

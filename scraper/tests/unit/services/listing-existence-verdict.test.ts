@@ -9,6 +9,8 @@ const base: ListingExistenceInput = {
   bse: null,
   nseUp: true,
   bseUp: true,
+  hasIdentifier: true,
+  trustUnits: false,
 };
 
 describe('listingExistenceVerdict', () => {
