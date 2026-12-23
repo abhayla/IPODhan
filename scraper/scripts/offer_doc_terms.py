@@ -44,7 +44,7 @@ REGULATION_RX = re.compile(
     r"|pursuant\s+to|under)\s+Regulations?\s+(\d+\s*\(\s*\d+\s*\))", re.I)
 
 UPI_RX = re.compile(
-    r"UPI\s+mandate\s+end\s+time(?:\s+and\s+date)?\s+shall\s+be\s+(?:at\s+)?"
+    r"UPI\s+mandate\s+end\s+time(?:\s+and\s+date)?\s+(?:shall\s+be|was)\s+(?:at\s+)?"
     r"(\d{1,2})[.:](\d{2})\s*(a\.?\s?m|p\.?\s?m)\.?", re.I)
 
 _PORTION = (r"(?:not\s+(?:more|less)\s+than|at\s+least)\s+(\d+(?:\.\d+)?)\s*%\s+of\s+the\s+"

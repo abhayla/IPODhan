@@ -114,3 +114,10 @@ def test_a_label_whose_spaces_the_scan_lost_is_left_out():
     rows, _anchor = ef.bid_windows(lines)
     assert rows == [{"activity": "Submission of Electronic Applications (Syndicate Non-Retail)",
                      "window": "Only between 10.00 a.m. and up to 3.00 p.m. IST"}]
+
+
+def test_the_upi_cut_off_is_read_from_a_past_tense_prospectus_sentence():
+    # Printed on the cover of the Amagi Media Labs prospectus.
+    text = "**The UPI mandate end time and date was at 5:00 p.m. on the Bid/Offer Closing Date."
+    fields = ef.run([(0, text)], "PROSPECTUS", "amagi")["fields"]
+    assert _value(fields, "upi_cutoff_time") == "17:00"
