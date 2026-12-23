@@ -96,6 +96,7 @@ export function unmergeNotice(r: UnmergeResult): { title: string; body: string }
       `statuses: ${r.keepSlug}=${r.keepStatus}, ${r.dropSlug}=${r.dropStatus}. ` +
       `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.` +
       (r.restoredDeleted.length ? ` put back after a later delete: ${r.restoredDeleted.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
+      (r.refetched.length ? ` fetched again since the merge, moved back: ${r.refetched.map((t) => `${t.table} ${t.id}`).join(', ')}.` : '') +
       (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : ''),
   };
 }
@@ -157,6 +158,7 @@ export async function runUnmerge(mergeId: string): Promise<number> {
   r.restoredRows.forEach((t) => console.log(`  re-insert ${t.table}: ${t.count}`));
   r.repointedBack.forEach((t) => console.log(`  moved back ${t.table}: ${t.count} of ${t.logged} logged`));
   r.restoredDeleted.forEach((t) => console.log(`  deleted since the merge, put back ${t.table}: ${t.count}`));
+  r.refetched.forEach((t) => console.log(`  fetched again since the merge, moves back with the restored IPO: ${t.table} ${t.id}`));
   r.keptNewer.forEach((k) => console.log(`  written since the merge, stays on the survivor: ${k.table} ${k.id}: ${k.columns.join(', ')}`));
   if (r.applied) {
     const notice = unmergeNotice(r);

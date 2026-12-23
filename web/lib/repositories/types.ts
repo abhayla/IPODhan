@@ -259,6 +259,8 @@ export interface IListingPerformanceRepository {
 export type HistoricalIPO = IPO & {
   listingOpen?: number | null;
   listingHigh?: number | null;
+  /** The opening price on listing day; `listingGainPercent` is measured from it. */
+  listingPrice?: number | null;
   listingClose?: number | null;
   issuePrice?: number | null;
   listingGainPercent?: number | null;

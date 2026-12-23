@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepExchangeListingDay, servedListingDay } from './listing-day';
+import { adminListingFigures, keepExchangeListingDay, servedListingDay } from './listing-day';
 
 // Fibe, listed 17 Dec 2026. Stored by the aggregator: its day-1 CLOSE as the listing price. BSE's file: open 175.10.
 const aggregator = { listingPrice: 193, listingGainPercent: '7.82', listingOpenPrice: null, listingClosePrice: null, issuePrice: 179 };
@@ -43,5 +43,19 @@ describe('keepExchangeListingDay: an issue price that arrives later', () => {
   });
   it('never replaces the issue price of a row that already has a gain', () => {
     expect(keepExchangeListingDay(exchange, { ipoId: 'x', issuePrice: 185 })).toEqual({ ipoId: 'x' });
+  });
+});
+
+// W1/W2: the admin types the listing price; it is the opening price, and the gain follows that figure.
+describe('adminListingFigures', () => {
+  it('makes the typed figure the opening price and works the gain from it', () => {
+    expect(adminListingFigures(198, 179)).toEqual({ listingPrice: 198, listingOpenPrice: '198.00', listingGainPercent: '10.61' });
+  });
+  it('leaves the gain blank when no issue price is known or the figure is not believable', () => {
+    expect(adminListingFigures('198', null).listingGainPercent).toBeNull();
+    expect(adminListingFigures(5000, 100).listingGainPercent).toBeNull();
+  });
+  it('blanks all three when the admin empties the price', () => {
+    expect(adminListingFigures(null, 179)).toEqual({ listingPrice: null, listingOpenPrice: null, listingGainPercent: null });
   });
 });
