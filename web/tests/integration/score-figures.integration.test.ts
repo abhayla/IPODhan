@@ -3,11 +3,12 @@
  * subscriptions), loaded in a fixed number of queries. Runs on ipodhan_test only.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { loadCurrentScore, loadCurrentScores } from '@/lib/services/ipo-current-score';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const ID = '00000000-0000-4000-9291-000000000001';
@@ -19,7 +20,7 @@ describe.skipIf(!DATABASE_URL)('score inputs read from the rows the page shows',
   const cleanup = () => db.execute(sql`DELETE FROM ipos WHERE id IN (${ID}::uuid, ${BARE}::uuid)`);
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL, max: 2 });
     const { rows } = await pool.query('select current_database() as d');
     if (rows[0].d !== 'ipodhan_test') throw new Error(`Refusing to run against ${rows[0].d}`);
     db = drizzle(pool, { schema });
