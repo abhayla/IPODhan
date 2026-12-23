@@ -692,15 +692,6 @@ export function extractBidDate(text: string): Date | null {
 }
 
 /**
- * Add days to a date
- */
-function addDays(date: Date, days: number): Date {
-  const result = new Date(date);
-  result.setUTCDate(result.getUTCDate() + days);
-  return result;
-}
-
-/**
  * Batch scrape anchor investors for multiple IPOs
  *
  * @param db - Database instance
