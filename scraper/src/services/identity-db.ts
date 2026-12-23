@@ -38,9 +38,17 @@ export async function saveObservation(db: IdentityDb, o: { kind: string; claimKe
     VALUES (${o.kind}, ${o.claimKey}, ${o.ipoId}, ${o.observedOn}, ${JSON.stringify(o.payload)}::jsonb)`);
 }
 
-/** No exchange identifier at all (OD-252): the Chittorgarh page is the row's only source. An ISIN read from Chittorgarh is not a second source. */
+/**
+ * No exchange identifier at all (OD-252): the Chittorgarh page is the row's only source. An ISIN read from
+ * Chittorgarh is not a second source, unless one of the IPO's own offer documents printed the same ISIN.
+ */
 export function hasSecondSourceSql(ipoAlias: string) {
   const a = sql.raw(ipoAlias);
   return sql`(COALESCE(${a}.symbol, '') <> '' OR COALESCE(${a}.bse_scrip_code, '') <> '' OR ${a}.bse_ipo_no IS NOT NULL
-    OR (COALESCE(${a}.isin, '') <> '' AND NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = ${a}.id AND f.table_name = 'ipos' AND f.field_name = 'isin' AND f.row_key = '' AND f.source::text = 'CHITTORGARH')))`;
+    OR (COALESCE(${a}.isin, '') <> '' AND (
+      NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = ${a}.id AND f.table_name = 'ipos' AND f.field_name = 'isin' AND f.row_key = '' AND f.source::text = 'CHITTORGARH')
+      OR EXISTS (SELECT 1 FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+                  WHERE d.ipo_id = ${a}.id AND d.is_active IS NOT FALSE AND d.type::text IN ('DRHP', 'RHP', 'PROSPECTUS')
+                    AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'isin' AND r.source_text = 'TEXT'
+                    AND upper(r.value) = upper(${a}.isin)))))`;
 }

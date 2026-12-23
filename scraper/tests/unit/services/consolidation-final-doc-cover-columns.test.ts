@@ -63,8 +63,48 @@ describe('consolidation: the RHP value over the DRHP value in a cover column (A1
     expect(await consolidate('registrar', DRAFT, FINAL, null)).toBe(FINAL);
   });
 
+  it('the RHP ISIN replaces the ISIN the DRHP stored (E-isin-draft-kept)', async () => {
+    expect(await consolidate('isin', 'INE455K01017', 'INE2HP101027', { docType: 'DRHP', documentId: '7c5561ff' })).toBe('INE2HP101027');
+  });
+
   it.each(['leadManagers', 'objectives'])('%s is replaced when the stored provenance names the DRHP', async (field) => {
     expect(await consolidate(field, ['A'], ['B'], { docType: 'DRHP', documentId: '7c5561ff' })).toEqual(['B']);
+  });
+});
+
+describe('consolidation: a lead manager list corrected only in case or order (E-lead-manager-child-drift)', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const stored = ['Axis Capital Limited', 'ICICI Securities Limited'];
+  const recased = ['AXIS Capital Limited', 'ICICI Securities Limited'];
+  const reordered = ['ICICI Securities Limited', 'Axis Capital Limited'];
+
+  it.each([recased, reordered])('the RHP read replaces the DRHP list %j', async (...incoming) => {
+    expect(await consolidate('leadManagers', stored, incoming, { docType: 'DRHP', documentId: '7c5561ff' })).toEqual(incoming);
+  });
+
+  it('the draft never re-spells a list the RHP stored', async () => {
+    sources.findByIPOId.mockResolvedValue([
+      { tableName: 'ipos', rowKey: '', fieldName: 'leadManagers', source: 'DRHP', dataLineage: { docType: 'RHP', documentId: 'r' }, updatedAt: new Date('2026-12-17T04:10:09Z') },
+    ]);
+    const service = new DataConsolidationService(sources as unknown as FieldSourcesRepository, conflicts as unknown as DataConflictsRepository);
+    const result = await service.consolidateIPOData({
+      ipoId: '809bb20e-a1ad-44e9-9e94-6ebfa972453a', tableName: 'ipos', incomingData: { leadManagers: recased },
+      existingData: { leadManagers: stored }, source: 'DRHP', incomingLineage: { docType: 'DRHP', documentId: 'd' },
+    });
+    expect(result.consolidatedData.leadManagers).toEqual(stored);
+  });
+
+  it('a lower-ranked source repeating the list in another case changes nothing', async () => {
+    sources.findByIPOId.mockResolvedValue([
+      { tableName: 'ipos', rowKey: '', fieldName: 'leadManagers', source: 'DRHP', dataLineage: null, updatedAt: new Date('2026-12-17T04:10:09Z') },
+    ]);
+    const service = new DataConsolidationService(sources as unknown as FieldSourcesRepository, conflicts as unknown as DataConflictsRepository);
+    const result = await service.consolidateIPOData({
+      ipoId: '809bb20e-a1ad-44e9-9e94-6ebfa972453a', tableName: 'ipos', incomingData: { leadManagers: recased },
+      existingData: { leadManagers: stored }, source: 'BSE',
+    });
+    expect(result.consolidatedData.leadManagers).toEqual(stored);
+    expect(conflicts.upsertConflict).not.toHaveBeenCalled();
   });
 });
 

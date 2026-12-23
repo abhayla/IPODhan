@@ -2192,6 +2192,8 @@ async function upsertIPOInScope(
                 noop: true,
                 fieldsUpdated: consolidationResult.fieldsUpdated ?? 0,
               }, '[DataConsolidation] No field actually changed — skipping ipos row update + cache invalidation');
+              // E-lead-manager-child-drift: the child rows can differ from a column that did not change.
+              await (ipoRepository as { syncLeadManagerRows?: (id: string) => Promise<void> }).syncLeadManagerRows?.(existingIPO.id);
             } else {
               // Update IPO with consolidated data. §9.2 item 19: the fields an admin hold dropped
               // inside the write transaction are reported back so no provenance claims them (OD-131).

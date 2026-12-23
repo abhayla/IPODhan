@@ -1882,6 +1882,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (newFieldRefused.length > 0) data = withoutRefused(data, newFieldRefused);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
+    let childRowsChanged = false;
     let ipo: IPO;
     try {
       ipo = await this.db.transaction(async (txRaw) => {
@@ -1990,8 +1991,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           .set({ ...(patch as Partial<IPOInsert>), updatedAt: new Date() })
           .where(eq(ipos.id, id))
           .returning();
-        // LMC-1959-W2: the BRLM child rows follow the column this write left behind.
-        if ('leadManagers' in patch) await syncBrlmChildRows(tx, id, (written as IPO).leadManagers);
+        // LMC-1959-W2: the BRLM child rows follow the column this write left behind. E-lead-manager-child-drift:
+        // also when this write left the column alone; a column with no list is left to the writes that clear it.
+        const lm = (written as IPO).leadManagers;
+        if ('leadManagers' in patch || (Array.isArray(lm) && lm.length > 0)) {
+          const synced = await syncBrlmChildRows(tx, id, lm);
+          childRowsChanged = synced.inserted + synced.deleted + synced.renamed > 0;
+        }
         return runInTx(written as IPO);
       });
     } catch (error) {
@@ -2003,8 +2009,20 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
-    if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
+    if ('leadManagers' in (data as Record<string, unknown>) || childRowsChanged) await this.deleteCache(getIntermediariesKey(id));
     return { ipo, dropped, gateDropped: [...(gateDropped ?? []), ...newFieldRefused] };
+  }
+
+  /** E-lead-manager-child-drift: rebuild drifted BRLM child rows on a cycle that writes no `ipos` column. */
+  async syncLeadManagerRows(id: string): Promise<void> {
+    const changed = await this.db.transaction(async (txRaw) => {
+      const tx = txRaw as unknown as NodePgDatabase<typeof schema>;
+      const [row] = await tx.select({ lm: ipos.leadManagers }).from(ipos).where(eq(ipos.id, id)).limit(1);
+      if (!Array.isArray(row?.lm) || row.lm.length === 0) return false;
+      const synced = await syncBrlmChildRows(tx, id, row.lm);
+      return synced.inserted + synced.deleted + synced.renamed > 0;
+    });
+    if (changed) await this.deleteCache(getIntermediariesKey(id));
   }
 
   /**

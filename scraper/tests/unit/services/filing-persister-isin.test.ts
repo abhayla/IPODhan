@@ -97,3 +97,54 @@ describe('filing-persister: the ISIN an offer document states', () => {
     expect(writtenIsin()).toBeUndefined();
   });
 });
+
+describe('filing-persister: a final document against an ISIN read from a draft (E-isin-draft-kept)', () => {
+  const DRAFT_ISIN = 'INE455K01017';
+  beforeEach(() => upsertIPOMock.mockClear());
+
+  const from = (source: string, docType: string | null) => {
+    const s = makeDeps(DRAFT_ISIN);
+    (s.deps.fieldSources.findByField as ReturnType<typeof vi.fn>).mockImplementation(async (_id: string, _t: string, field: string) =>
+      field === 'isin' ? { source, dataLineage: docType ? { docType, documentId: 'doc-0' } : null } : null);
+    return s;
+  };
+
+  it('the RHP replaces the ISIN the DRHP printed', async () => {
+    const s = from('DRHP', 'DRHP');
+    const summary = await run(s, extraction(ISIN));
+    expect(writtenIsin()).toBe(ISIN);
+    expect(summary.ipos_fields).toContain('isin');
+    expect(s.listForAdmin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an exchange ISIN', 'NSE', null],
+    ['an ISIN a final document wrote', 'DRHP', 'PROSPECTUS'],
+    ['a document ISIN whose document is unknown', 'DRHP', null],
+  ])('keeps %s', async (_what, source, docType) => {
+    const s = from(source, docType);
+    await run(s, extraction(ISIN));
+    expect(writtenIsin()).toBeUndefined();
+    expect(s.listForAdmin).toHaveBeenCalled();
+  });
+
+  it('a second draft never replaces the first draft ISIN', async () => {
+    const s = from('DRHP', 'DRHP');
+    await persistFilingExtraction(IPO_ID, extraction(ISIN), { docType: 'DRHP', apply: true, documentId: 'doc-1' }, s.deps);
+    expect(writtenIsin()).toBeUndefined();
+  });
+});
+
+describe('filing-persister: the document agrees with the stored ISIN (E-isin-draft-kept)', () => {
+  it('files the receipt that makes the document the second source, and writes nothing', async () => {
+    upsertIPOMock.mockClear();
+    const summary = await run(makeDeps(ISIN), extraction(ISIN));
+    expect(writtenIsin()).toBeUndefined();
+    expect(summary.receipt_fields).toContainEqual(expect.objectContaining({ tableName: 'ipos', fieldName: 'isin', value: ISIN }));
+  });
+
+  it('files no receipt for an agreeing ISIN read by OCR', async () => {
+    const summary = await run(makeDeps(ISIN), extraction(ISIN, [442]));
+    expect(summary.receipt_fields.some((f) => f.fieldName === 'isin')).toBe(false);
+  });
+});
