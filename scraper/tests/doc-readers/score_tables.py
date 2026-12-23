@@ -1,7 +1,10 @@
 """Score the shareholding and peer readers cell by cell against table-answers/.
 
-    node doc-fetch.mjs            # downloads the documents to $DOC_DIR
-    python3 score_tables.py       # prints the misses; exit 1 on a wrong cell or under 90% read
+    node run-doc-readers.mjs --fetch-only                  # downloads the documents, named by sha256
+    mkdir -p /tmp/tables && node table-gate.mjs --list | xargs -P 4 -I{} python3 score_tables.py --out /tmp/tables {}
+    node table-gate.mjs --check /tmp/tables                # the fail rules live there
+
+Without --out it prints the misses and each table's totals for the ids given (all answered documents by default).
 
 The answers were read blind from each document's pages; a value the reader
 gives that differs from them, or that they do not carry, counts as WRONG.
@@ -13,6 +16,8 @@ import logging
 import os
 import re
 import sys
+import tempfile
+import time
 
 import pdfplumber
 
@@ -22,8 +27,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "..", "scripts"))
 from peer_companies import extract_peer_companies  # noqa: E402
 from shareholding_tables import extract_shareholding  # noqa: E402
 
-DOC_DIR = os.environ.get("DOC_DIR", "/tmp/ipodhan-doc-testset")
-MIN_READ = 0.90
+DOC_DIR = os.environ.get("DOC_TESTSET_CACHE") or os.path.join(tempfile.gettempdir(), "ipodhan-doc-testset")
 SHARE_CELLS = {
     "promoter_pct_pre": (0, "pctPre"), "promoter_pct_post": (0, "pctPost"),
     "promoter_shares_pre": (0, "sharesPre"), "promoter_shares_post": (0, "sharesPost"),
@@ -115,39 +119,49 @@ def judge(label, want, got, tally, out):
         out.append("%s WRONG expected %s got %s" % (label, want, got))
 
 
-def main(only=()):
+def score_document(answer, entry):
+    """One document's cell counts for both tables, plus the lines naming what was missed or wrong."""
+    tables = {t: {"correct": 0, "missed": 0, "wrong": 0} for t in ("shareholding", "peers")}
+    misses = []
+    pdf = os.path.join(DOC_DIR, entry["sha256"] + ".pdf")
+    if not os.path.exists(pdf):
+        raise FileNotFoundError("not downloaded")
+    document = Document(pdf)
+    if "shareholding" in answer:
+        score_shareholding(answer["shareholding"], document, tables["shareholding"], misses)
+    if "peers" in answer:
+        score_peers(answer["peers"], document, entry["company"], tables["peers"], misses)
+    document.pdf.close()
+    return {"docId": entry["id"], "tables": tables, "misses": misses}
+
+
+def main(argv):
     logging.disable(logging.CRITICAL)
+    out_dir = None
+    if "--out" in argv:
+        at = argv.index("--out")
+        out_dir = argv[at + 1]
+        argv = argv[:at] + argv[at + 2:]
     with open(os.path.join(HERE, "manifest.json"), encoding="utf-8") as fh:
         manifest = {d["id"]: d for d in json.load(fh)["documents"]}
-    totals = {t: {"correct": 0, "missed": 0, "wrong": 0} for t in ("shareholding", "peers")}
-    for path in sorted(glob.glob(os.path.join(HERE, "table-answers", "*.json"))):
-        with open(path, encoding="utf-8") as fh:
-            answer = json.load(fh)
-        doc_id = answer["docId"]
-        if only and doc_id not in only:
-            continue
-        pdf = os.path.join(DOC_DIR, doc_id + ".pdf")
-        if not os.path.exists(pdf):
-            print(doc_id, "NOT DOWNLOADED")
-            return 1
-        document = Document(pdf)
-        out = []
-        if "shareholding" in answer:
-            score_shareholding(answer["shareholding"], document, totals["shareholding"], out)
-        if "peers" in answer:
-            score_peers(answer["peers"], document, manifest[doc_id]["company"], totals["peers"], out)
-        document.pdf.close()
-        if out:
-            print(doc_id, "|", "; ".join(out[:8]), flush=True)
+    ids = argv or sorted(os.path.basename(p)[:-5] for p in glob.glob(os.path.join(HERE, "table-answers", "*.json")))
     status = 0
-    for table, t in totals.items():
-        cells = sum(t.values())
-        read = t["correct"] / cells if cells else 0.0
-        print("%s: %d correct, %d missed, %d wrong of %d cells (%.1f%% read)" % (table, t["correct"], t["missed"], t["wrong"], cells, 100 * read))
-        if not only and (t["wrong"] or read < MIN_READ):
+    for doc_id in ids:
+        started = time.time()
+        try:
+            with open(os.path.join(HERE, "table-answers", doc_id + ".json"), encoding="utf-8") as fh:
+                report = score_document(json.load(fh), manifest[doc_id])
+        except Exception as error:  # a document that cannot be scored is reported and never passes
+            report = {"docId": doc_id, "error": "%s: %s" % (type(error).__name__, error)}
             status = 1
+        print("%s %ds %s" % (doc_id, time.time() - started, json.dumps(report.get("tables") or report["error"])), flush=True)
+        for line in report.get("misses", []):
+            print("  " + line)
+        if out_dir:
+            with open(os.path.join(out_dir, doc_id + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(report, fh)
     return status
 
 
 if __name__ == "__main__":
-    sys.exit(main(set(sys.argv[1:])))
+    sys.exit(main(sys.argv[1:]))
