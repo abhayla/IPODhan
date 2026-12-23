@@ -67,7 +67,7 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
 describe('headline price picks the newer as-of (W2)', () => {
   const row = (nseH: number, bseH: number) => ({
     currentPriceNse: 100, currentPriceBse: 110,
-    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5',
+    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5', shareActionExDate: null,
   });
 
   it('takes BSE when its quote is newer than NSE', () => {
