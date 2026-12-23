@@ -5,7 +5,7 @@
 -- pre-existing narrower column, so the journal marks 0007 "applied" while the
 -- live column disagrees. The app writes 'realtime-v1.0' (13 chars), which
 -- overflows a varchar(10) column and 500s every /api/ipos/<slug>/score call
--- (web/lib/repositories/ipo-score-realtime-repository.ts, web/app/api/ipos/[slug]/score/route.ts).
+-- (the realtime score writer, since removed, and the /score route).
 -- Widening (not narrowing) is always safe and idempotent regardless of
 -- whether the live column is already varchar(50) or still varchar(10).
 --
