@@ -52,6 +52,7 @@ const row = (fiscalYear: number, revenue: string | null, pat: string | null, ext
   opCashFlow: null,
   dscr: null,
   rentExpense: null,
+  totalAssets: null,
   ...extra,
 });
 const DRAFT_ROWS = [row(2023, '125966.10', '3391.31'), row(2024, '66604.88', '1447.87'), row(2025, '135944.79', '4276.11')];
@@ -79,7 +80,8 @@ function makeDeps(opts: { rows?: Row[]; statements?: Receipt[]; financial?: Rece
     ipoRepository: { findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'Fixture Ltd', status: 'UPCOMING', registrar: null })) },
     financialStatements: {
       upsert: vi.fn(async (r: Row) => {
-        table.set(r.fiscalYear, { ...r });
+        // As the repository does: only the columns given are changed.
+        table.set(r.fiscalYear, { ...table.get(r.fiscalYear), ...r });
         return r;
       }),
       listByIpo: vi.fn(async () => [...table.values()].map((r) => ({ ...r }))),
@@ -344,5 +346,31 @@ describe('with child table consolidation on, as production runs', () => {
     };
     await persist(s.deps, read(10), 'RHP');
     expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: null });
+  });
+});
+
+describe('balance-sheet figures the final document prints on the same year rows', () => {
+  const periods = (...years: number[]) =>
+    f(years.map((fiscalYear) => ({ fiscalYear, periodEnd: `${fiscalYear}-03-31`, partYear: false, isConsolidated: false, totalAssets: 500 })));
+
+  it('survive the blanking of the draft figures beside them', async () => {
+    const s = makeDeps();
+    await persist(s.deps, extraction({ revenue_by_fy: f(null, false), pat_by_fy: f(null, false), period_figures: periods(2025) }), 'RHP');
+    expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: null });
+    expect(Number(s.table.get(2025)?.totalAssets)).toBeGreaterThan(0);
+  });
+
+  it('keep an older year the document printed only there', async () => {
+    const rows = [row(2022, '100000.00', '2000.00'), ...DRAFT_ROWS];
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    await persist(s.deps, extraction({ revenue_by_fy: series(125966.1, 66604.88, 135944.79), period_figures: periods(2022) }), 'RHP');
+    expect(s.table.get(2022)).toMatchObject({ revenue: null });
+    expect(Number(s.table.get(2022)?.totalAssets)).toBeGreaterThan(0);
+  });
+
+  it('are not written back by a draft read after the final document', async () => {
+    const s = makeDeps({ rows: [], statements: [], financial: [], finalRead: true });
+    await persist(s.deps, extraction({ revenue_by_fy: f(null, false), period_figures: periods(2025) }), 'DRHP');
+    expect([...s.table.keys()]).toEqual([]);
   });
 });

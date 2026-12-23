@@ -3324,9 +3324,10 @@ export async function persistFilingExtraction(
       n += 1;
     }
     // 4a: ratios and balance-sheet totals the document prints twice, on the same year rows.
-    const periodFigures = withholdAll ? null : trusted(extraction, 'period_figures');
+    // A draft read after the final document writes none of them either.
+    const periodFigures = withholdAll || (await draftAfterFinal()) ? null : trusted(extraction, 'period_figures');
     // A year this document printed is never removed as draft-only.
-    for (const r of periodFiguresFor(periodFigures, basis)) fyKeys.add(String(r.fiscalYear));
+    for (const r of periodFiguresFor(periodFigures, basis)) printedYears.add(String(r.fiscalYear));
     n += await persistPeriodFigures(periodFigures, {
       ipoId,
       docType: options.docType,
@@ -3353,7 +3354,8 @@ export async function persistFilingExtraction(
     const emptied: Array<{ basis: 'RESTATED' | 'STANDALONE'; fiscalYear: number }> = [];
     const writtenYears = [...writtenRows].map((k) => Number(k.split(':')[0]));
     const oldestRestated = new Set(writtenYears).size >= 3 ? Math.min(...writtenYears) : null;
-    for (const stored of rowsBefore) {
+    // Read again: the rows may have gained balance-sheet figures above, which a stale copy would undo.
+    for (const stored of await deps.financialStatements.listByIpo(ipoId)) {
       if (writtenRows.has(`${stored.fiscalYear}:${stored.basis}`)) continue;
       const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...row } = stored as typeof stored & Record<string, unknown>;
       const rowKey = financialStatementsRowKey(stored.fiscalYear, stored.basis) ?? '';
