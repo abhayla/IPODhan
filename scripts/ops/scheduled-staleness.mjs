@@ -10,6 +10,7 @@
 // Watched nightly workflows (their cron lives in the workflow file). maxAgeHours: 26 for a nightly job.
 export const WATCHED = [
   { file: 'floor-reading.yml', maxAgeHours: 26 },
+  { file: 'document-gaps-reading.yml', maxAgeHours: 26 },
   { file: 'bse-reference-read.yml', maxAgeHours: 26 },
   { file: 'reference-diff-guard.yml', maxAgeHours: 26 },
   { file: 'sync-rank-rules-from-prod.yml', maxAgeHours: 26 },

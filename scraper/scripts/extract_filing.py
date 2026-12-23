@@ -1190,12 +1190,46 @@ _PROMOTER_COVER_PAGES = 5
 _CORPORATE_SUFFIX_RX = re.compile(r"\b(?:Ltd|Pte|Pvt|Inc|Co|Corp|Llp|Llc|Bv|Plc)\.$")
 
 
-def promoter_names_from_statement(raw):
+_CORPORATE_NAME_END_RX = re.compile(r"\b(?:LIMITED|LTD\.?|LLP)[\s.]*$", re.I)
+
+
+_AFTER_COMPANY_SUFFIX_AND_RX = re.compile(r"\b(LIMITED|LTD\.?|LLP)\s+AND\b", re.I)
+
+
+def _company_printed_on_its_own(name, document):
+    """True when `name` (without its suffix) is printed somewhere it does not follow "AND" or a comma,
+    so it is one company's name and not the tail of a list."""
+    core = _CORPORATE_NAME_TAIL_WORDS_RX.sub("", " ".join(name.split()))
+    text = " ".join(document.split())
+    return any(not re.search(r"(?:\bAND|,)\s*$", text[:m.start()], re.I)
+               for m in re.finditer(re.escape(core), text, re.I))
+
+
+_CORPORATE_NAME_TAIL_WORDS_RX = re.compile(r"(?:\s+(?:PRIVATE|PVT\.?|LIMITED|LTD\.?|LLP))+[\s.]*$", re.I)
+
+
+def promoter_names_from_statement(raw, document=""):
     """Split the text after "OUR PROMOTER(S):" into title-cased names."""
     raw = (raw or "").strip()
     raw = re.split(r"\s{2,}|(?<=[a-z])\s+INITIAL PUBLIC", raw)[0]
     names = []
-    for part in re.split(r",|\bAND\b", raw, flags=re.I):
+    segments = raw.split(",")
+    parts = []
+    for n, segment in enumerate(segments):
+        # An "AND" right after a company suffix always separates two promoters.
+        chunks = _AFTER_COMPANY_SUFFIX_AND_RX.sub(r"\1\n", segment).split("\n")
+        for m, chunk in enumerate(chunks):
+            # "A, B AND VANDANA RUBBER AND CHEMICALS PRIVATE LIMITED": in the closing company of a
+            # comma list only the first "AND" separates; the rest belong to its own name. Without
+            # commas that cannot be told, so every "AND" separates, as before.
+            closing = len(segments) > 1 and n == len(segments) - 1 and m == len(chunks) - 1
+            many = len(re.findall(r"\bAND\b", chunk, re.I)) > 1
+            once = closing and many and _CORPORATE_NAME_END_RX.search(chunk)
+            split = re.split(r"\bAND\b", chunk, maxsplit=1 if once else 0, flags=re.I)
+            if once and not _company_printed_on_its_own(split[-1].strip(), document):
+                return []  # which "AND" separates two promoters cannot be told: blank
+            parts += split
+    for part in parts:
         name = part.strip().title()
         # A corporate promoter ends in an abbreviation ("Starfish I Pte. Ltd.");
         # its dot is part of the name. Any other trailing dot is punctuation.
@@ -1262,10 +1296,11 @@ def read_cover_promoters(page_texts):
             if statement is None:
                 continue
             j = i
-            while _PROMOTER_LIST_CONTINUES.search(statement) and j + 1 < len(lines):
+            while j + 1 < len(lines) and (_PROMOTER_LIST_CONTINUES.search(statement)
+                                          or re.match(r"\s*(?:LIMITED|LTD)\b", lines[j + 1], re.I)):
                 j += 1
                 statement = statement + " " + lines[j]
-            names = promoter_names_from_statement(statement)
+            names = promoter_names_from_statement(statement, "\n".join(t or "" for _i, t in page_texts))
             if len(names) > len(best):
                 best, best_page = names, index
     return best, best_page
@@ -1309,6 +1344,33 @@ def litigation_notices(lines):
 _GLYPH_SLOT = r"(?:[^\s\d]\s*)?"
 
 
+_RISK_TEXT_RX = re.compile(r"adversely\s+affect|legal\s+proceedings", re.I)
+
+# "THE FLOOR PRICE IS 9.50 TIMES AND THE CAP PRICE IS 10.00 TIMES (OF) THE FACE VALUE"
+_FLOOR_TIMES_FACE_RX = re.compile(
+    r"FLOOR PRICE IS\s+([\d.]+)\s+TIMES(?=[^.]{0,20}(?:OF\s+)?(?:THE\s+)?FACE VALUE|\s+AND\s+THE\s+CAP)", re.I)
+
+
+def _advert_face_value_misread(face, floor, whole, split_face):
+    """Why an advert's face value cannot be what the page prints, or None.
+
+    Adverts are often scans. The same page states the floor price as a multiple of the face
+    value, so a misread ("1 0/-" read as 1, the rupee glyph read as a leading 7) contradicts it."""
+    if face is None:
+        return None
+    if split_face:
+        return "face_value_digits_split"
+    m = _FLOOR_TIMES_FACE_RX.search(whole)
+    if m and floor and face > 0:
+        try:
+            times = float(m.group(1))
+        except ValueError:
+            return None
+        if times > 0 and abs(floor / face - times) > 0.02 * times:
+            return "face_value_contradicts_floor_multiple"
+    return None
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _normalize_numbers(ln)) for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
@@ -1320,6 +1382,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
 
     # ---- A1/A2: price band + face value ------------------------------------
     floor = cap = face = None
+    split_face = False
     i = _find(lines, re.compile(r"PRICE BAND\s*:", re.I))
     if i >= 0:
         # #1477 / F-231: the optional slot before each number is the rupee glyph, and only a NON-digit
@@ -1333,11 +1396,19 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             floor, cap = _num(m.group(1)), _num(m.group(2))
         if fm:
             face = _num(fm.group(1))
+            # OCR splits "10/-" into "1 0/-": a number followed by more digits is not the number.
+            split_face = re.match(r"\s+\d", lines[i][fm.end():]) is not None
     band = check_price_band(floor, cap, segment)
     emit.put("price_band_floor", floor, page_for(i), "price_band_ordering", band)
     emit.put("price_band_cap", cap, page_for(i), "price_band_ordering", band)
-    emit.put("face_value", face, page_for(i), "face_value_positive",
-             judge(face is not None, face is not None and face > 0, "%s" % face))
+    # "60/- TO" does not read as a band, but its first number is still the floor to check against.
+    lead = re.search(r"PRICE BAND\s*:\s*" + _GLYPH_SLOT + r"([\d,]+(?:\.\d+)?)", lines[i], re.I) if i >= 0 else None
+    misread = _advert_face_value_misread(face, floor or (_num(lead.group(1)) if lead else None), whole, split_face)
+    if misread:
+        emit.null("face_value", misread, page_for(i))
+    else:
+        emit.put("face_value", face, page_for(i), "face_value_positive",
+                 judge(face is not None, face is not None and face > 0, "%s" % face))
 
     # ---- A3: lot size + multiple -------------------------------------------
     lot = lot_multiple = None
@@ -2115,7 +2186,10 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     spliced = False
     if desc:
         desc, spliced = _cut_column_splice(desc)
-    if spliced and (not desc or len(desc) < 60):
+    if desc and _RISK_TEXT_RX.search(desc):
+        # A two-column advert can run the risk factors into the business paragraph.
+        emit.null("business_description", "description_is_risk_text", page_for(bd_start))
+    elif spliced and (not desc or len(desc) < 60):
         emit.null("business_description", "description_column_splice", page_for(bd_start))
     else:
         emit.put("business_description", desc, page_for(bd_start), "description_within_length",

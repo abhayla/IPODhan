@@ -1,0 +1,53 @@
+name: Document gaps reading (read-only)
+
+# READ-ONLY (two SELECTs). Lists every live IPO with a value refused, missed or unread in its offer documents
+# (scripts/audit-document-value-gaps.mjs, run from the served release). Nightly on prod at 05:10 IST, and by hand.
+on:
+  schedule:
+    - cron: '40 23 * * *' # 23:40 UTC = 05:10 IST, after the 03:45 IST nightly audit
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose database is read (staging = ipodhan_staging, prod = ipodhan)'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot || 'prod' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gaps:
+    name: Document gaps (${{ inputs.slot || 'prod' }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 5
+    steps:
+      - name: List refused, missed and unread document values
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot || 'prod' }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          ENV_FILE="$RELEASE/web/.env.local"
+          [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
+          SCRIPT="$RELEASE/scripts/audit-document-value-gaps.mjs"
+          [ -f "$SCRIPT" ] || { echo "UNMEASURED: the served release $RELEASE does not have the script yet"; exit 1; }
+          cd "$RELEASE"
+          (
+            set -a
+            . "$ENV_FILE" || exit 1
+            set +a
+            [ "${DATABASE_URL##*/}" = "$EXPECT_DB" ] || [[ "${DATABASE_URL##*/}" == "$EXPECT_DB"\?* ]] || { echo "REFUSED: the database is not $EXPECT_DB"; exit 1; }
+            node "$SCRIPT"
+          )
