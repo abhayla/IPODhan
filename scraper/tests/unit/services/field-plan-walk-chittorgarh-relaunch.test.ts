@@ -31,12 +31,13 @@ const row = (over: Partial<StoredRow> = {}): StoredRow => ({
 /** The earlier offering: another stored row that holds the page. */
 const OLD = row({ id: '00000000-0000-4000-8000-000000000001', slug: 'dove-soft-old', status: 'WITHDRAWN', verifierUrl: URL_P });
 
-function walk(rows: StoredRow[], records = RECORDS, listPages?: () => Promise<never>) {
+function walk(rows: StoredRow[], records = RECORDS, listPages?: () => Promise<never>, verdicts: unknown[] = []) {
   listMock.mockResolvedValue({ ipos: [LIST_ROW], errors: [] });
   const mine = rows.find((r) => r.id === IPO_ID)!;
   const db = {
     execute: async (q: never) => {
       const text = new PgDialect().sqlToQuery(q).sql;
+      if (text.includes('FROM identity_link_verdicts')) return { rows: verdicts };
       return { rows: text.includes('FROM ipos i WHERE i.id =') ? [{ ...mine, second: true }] : [] };
     },
   } as never;
@@ -107,5 +108,64 @@ describe('field walk: a name-matched page for a relaunch row', () => {
   it('a list that cannot be read is a re-askable failure, not a fill', async () => {
     const get = walk([row({ verifierUrl: URL_P })], RECORDS, async () => { throw new Error('report 82 down'); });
     expect(await get('issue_size')).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });
+  });
+});
+
+// Row E-id-relaunch-dates: a page whose window cannot be this row's window is refused, however it was reached.
+describe('a page whose dates contradict the row is refused', () => {
+  const none = FIELDS.map(() => 'NOT_AVAILABLE_YET');
+  const isin = 'INE002A01018';
+  const PAGE_DATES = { openDate: '2026-09-30', closeDate: '2026-10-05' }; // the captured page's own window
+  const withIsinClose = (close: string, open?: string) =>
+    RECORDS.map((r) => {
+      const mine = String(r.Company).includes('/2424/');
+      return { ...r, '~isin': mine ? isin : '', '~IssueCloseDate': mine ? close : r['~IssueCloseDate'], ...(mine && open !== undefined ? { '~Issue_Open_Date': open } : {}) };
+    });
+
+  it('refuses the stored link when the whole window is later than the page', async () => {
+    expect(await answers(walk([row({ verifierUrl: URL_P, openDate: '2027-02-01', closeDate: '2027-02-03' })]))).toEqual(none);
+  });
+
+  it('refuses the stored link when its page verdict is FAIL', async () => {
+    const verdicts = [{ ipoId: IPO_ID, pageId: '2424', pageVerdict: 'FAIL', attemptedAt: '2026-10-02' }];
+    expect(await answers(walk([row({ verifierUrl: URL_P, ...PAGE_DATES })], RECORDS, undefined, verdicts))).toEqual(none);
+  });
+
+  it('keeps the stored link when the FAIL verdict belongs to another page', async () => {
+    const verdicts = [{ ipoId: IPO_ID, pageId: '999', pageVerdict: 'FAIL', attemptedAt: '2026-10-02' }];
+    expect((await walk([row({ verifierUrl: URL_P, ...PAGE_DATES })], RECORDS, undefined, verdicts)('issue_size')).outcome).toBe('SUPPLIED');
+  });
+
+  it('keeps the stored link when only the close date moved (an extended issue)', async () => {
+    expect((await walk([row({ verifierUrl: URL_P, openDate: '2026-09-30', closeDate: '2026-10-08' })])('issue_size')).outcome).toBe('SUPPLIED');
+  });
+
+  it('refuses an equal ISIN when the page closed before the row opened (row has no close date)', async () => {
+    const stored = row({ isin, status: 'OPEN', openDate: '2026-10-12' });
+    expect((await walk([stored], withIsinClose('2026-10-05', ''))('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+
+  it('refuses an equal ISIN when the page opens after the row closed (row has no open date)', async () => {
+    const stored = row({ isin, status: 'CLOSED', closeDate: '2026-09-01' });
+    expect((await walk([stored], withIsinClose(''))('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+});
+
+// A relaunch carries the company's name and ISIN, so the page score alone passes it (OD-252).
+describe('the page judge refuses a page whose own dates contradict the row', () => {
+  const isin = 'INE002A01018';
+  const withIsin = HTML.replace('<body', `<a>ISIN</a> ${isin}<body`);
+  const judge = (stored: StoredRow) => {
+    const db = { execute: async (q: never) => ({ rows: new PgDialect().sqlToQuery(q).sql.includes('FROM ipos i WHERE i.id =') ? [{ ...stored, second: true }] : [] }) } as never;
+    return gate.makePageJudge(db, async () => [], async () => [stored])(IPO_ID, URL_P, withIsin);
+  };
+  const base = { verifierUrl: URL_P, isin, issueSize: 732600000 };
+
+  it('accepts the captured page for its own window', async () => {
+    expect(await judge(row({ ...base, openDate: '2026-09-30', closeDate: '2026-10-05' }))).toBe(true);
+  });
+
+  it('refuses it for a row whose window is a later one, although name and ISIN agree', async () => {
+    expect(await judge(row({ ...base, openDate: '2026-10-07', closeDate: '2026-10-09' }))).toBe(false);
   });
 });
