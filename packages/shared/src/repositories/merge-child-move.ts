@@ -1,5 +1,5 @@
 /**
- * OD-264: when two rows are proven one issue (shared CIN or ISIN and the same bid dates), the dropped row's
+ * OD-266: when two rows are proven one issue (shared CIN or ISIN and the same bid dates), the dropped row's
  * reader-facing child rows MOVE to the survivor instead of holding the merge. Per table:
  *  - no survivor row for the same key: the row moves;
  *  - a survivor row for the same key that agrees: the survivor's blanks are filled and the duplicate is deleted;

@@ -10,7 +10,7 @@
  *     refusal as checkMergeEligibility, duplicate-ipo-merge.ts).
  *  C00. a survivor tie (equal completeness AND equal child data) is a HOLD: no clear survivor.
  *  C0. the child count must have been read. A dropped row that holds child data (subscriptions) merges only when
- *     both close dates are set and equal too: its rows then move to the survivor (OD-264). Otherwise HOLD.
+ *     both close dates are set and equal too: its rows then move to the survivor (OD-266). Otherwise HOLD.
  *     Rows that contradict each other are refused by mergeDuplicateInto.
  *     A survivor newer than the dropped row takes the older row's link (OD-253).
  *  C. issue sizes within 1% or one blank: MERGE. More than 1% apart: HOLD, always. The sweep never
@@ -59,7 +59,7 @@ export interface TwinPair {
   correctedName?: string;
   /** OD-253: the dropped row is older, so the survivor takes its link. */
   takeOlderSlug?: boolean;
-  /** OD-264: same bid dates on a shared CIN or ISIN, so child rows move to the survivor. */
+  /** OD-266: same bid dates on a shared CIN or ISIN, so child rows move to the survivor. */
   moveChildRows?: boolean;
 }
 
@@ -105,7 +105,7 @@ function rowProblem(r: TwinRow): string | null {
   return null;
 }
 
-/** OD-264: open dates are already equal when this is asked; the close dates must be too. */
+/** OD-266: open dates are already equal when this is asked; the close dates must be too. */
 function sameBidDates(a: TwinRow, b: TwinRow): boolean {
   const x = isoDay(a.closeDate);
   return !!x && x === isoDay(b.closeDate);
@@ -140,7 +140,7 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
   }
   const dropChildren = childValue.get(drop.id) ?? 0;
   if (dropChildren > 0 && !sameBidDates(keep, drop)) {
-    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions) and the two close dates are not both set and equal, so they are not moved (OD-264)` };
+    return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions) and the two close dates are not both set and equal, so they are not moved (OD-266)` };
   }
   return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, child data, if any, moves to the survivor' };
 }

@@ -2045,7 +2045,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     return { ipo, dropped };
   }
 
-  /** OD-264: every per-IPO cache of a child row a merge can move, or an unmerge can move back. */
+  /** OD-266: every per-IPO cache of a child row a merge can move, or an unmerge can move back. */
   private async invalidateMovedChildCaches(ids: string[]): Promise<void> {
     await this.invalidateCache(
       ids.flatMap((id) => [getLatestSubscriptionKey(id), getLatestGMPKey(id), getFinancialDataKey(id), getDocumentsKey(id), getListingPerformanceKey(id), getPeerCompaniesKey(id), getIntermediariesKey(id)]),
@@ -2254,7 +2254,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       correctedName?: string;
       /** OD-253: the dropped row is older, so the survivor takes its link and its own newer link redirects to it. */
       takeOlderSlug?: boolean;
-      /** OD-264: the pair is proven one issue, so the dropped row's reader-facing child rows move to the survivor. */
+      /** OD-266: the pair is proven one issue, so the dropped row's reader-facing child rows move to the survivor. */
       moveChildRows?: boolean;
       /**
        * #1402 (spec §2.8): the field manifest the survivor's plan is rebuilt from when the merge
@@ -2459,7 +2459,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       if (relaunchOfPostponed) throw new DatabaseError('mergeDuplicateInto: refused — a relaunch merge never moves the old offer\'s child rows', undefined);
       const clashes = [...(await readChildMovePlans(this.db as never, keepId, dropId, movable)).values()].flatMap((p) => p.contradictions);
       if (clashes.length > 0) {
-        throw new DatabaseError(`mergeDuplicateInto: refused — the two rows' child data disagree: ${clashes.join('; ')} (OD-264)`, undefined);
+        throw new DatabaseError(`mergeDuplicateInto: refused — the two rows' child data disagree: ${clashes.join('; ')} (OD-266)`, undefined);
       }
     }
     const moves = (t: string) => REPOINT_TABLES.has(t) || movable.includes(t);
@@ -2594,7 +2594,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
       const dropFieldSources = fsRows.filter((r) => r.ipo_id === dropId).map((r) => r.row);
 
-      // OD-264: before the capture and the delete loop, so neither sees a row that moved.
+      // OD-266: before the capture and the delete loop, so neither sees a row that moved.
       const childMove = movable.length > 0 ? await applyChildMove(tx as never, keepId, dropId, movable) : { moved: [], filled: [] };
       for (const m of childMove.moved) {
         childOutcome.push({
