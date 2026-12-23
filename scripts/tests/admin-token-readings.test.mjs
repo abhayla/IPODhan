@@ -102,3 +102,15 @@ test('scraper-log-readings rank-order-values topic keeps value differences and e
   assert.match('"msg":"[rank-order] cannot order the walk; keeping the manifest order"', re);
   assert.ok(!re.test('"msg":"[rank-order report] the walk would ask in another order"'));
 });
+
+test('scraper-log-readings bse-subscription topic keeps the SME demand table lines', () => {
+  assert.ok(LOG_WF.match(/options: \[(outage-visit[^\]]*)\]/)[1].split(',').map((s) => s.trim()).includes('bse-subscription'));
+  const re = new RegExp(LOG_WF.match(/bse-subscription\) PATTERN='([^']*)'/)[1]);
+  for (const line of [
+    '"msg":"BSE SME demand table read (book-built table had nothing)"',
+    '"msg":"BSE SME demand table read failed"',
+    '"msg":"subscription snapshot refused"',
+    '"msg":"BSE subscription fetch failed"',
+  ]) assert.match(line, re, line);
+  assert.ok(!re.test('BSE list fetched'));
+});
