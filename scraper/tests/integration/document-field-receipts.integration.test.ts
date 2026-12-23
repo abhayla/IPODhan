@@ -137,6 +137,27 @@ describe.skipIf(!DATABASE_URL)('document_field_receipts + reopen on the COMPLETE
     expect(rows(await db.execute(sql`SELECT value FROM document_field_receipts WHERE document_id = ${pro}::uuid`))).toEqual([{ value: 'L1' }]);
   });
 
+  // E-W12-doc-merge-evidence: the quote and page are kept on the document's record and read back for the merge write.
+  it('a receipt keeps its quote, page and calculated inputs, a re-read replaces them, and the walk reads them back', async () => {
+    const { makeReceiptProofReader } = await import('../../src/services/field-plan-walk-deps');
+    const read = makeReceiptProofReader(db as never);
+    const pro = await doc('PROSPECTUS');
+    const target = { id: pro, ipoId: IPO, type: 'PROSPECTUS', filingDate: null, sha256: null };
+    const inputs = [{ value: 1750.62, quote: '1,750.62 aggregating Qualified Institutional Bidders', page: 1 }];
+    await writeReceiptAndReopen(db as never, target, [
+      { tableName: 'ipos', rowKey: '', fieldName: 'cin', value: 'U45201DL2003PLC120995', quote: 'CORPORATE IDENTITY NUMBER: U45201DL2003PLC120995', page: 1 },
+      { tableName: 'ipos', rowKey: '', fieldName: 'issueSize', value: '1750620000', derivedFrom: { inputs, scale: 1_000_000 } },
+      { tableName: 'ipos', rowKey: '', fieldName: 'registrar', value: 'Bigshare' },
+    ]);
+
+    expect(await read(pro, 'ipos', '', 'cin')).toEqual({ value: 'U45201DL2003PLC120995', proof: { quote: 'CORPORATE IDENTITY NUMBER: U45201DL2003PLC120995', page: 1 } });
+    expect(await read(pro, 'ipos', '', 'issueSize')).toEqual({ value: '1750620000', proof: { derivedFrom: inputs, scale: 1_000_000 } });
+    expect(await read(pro, 'ipos', '', 'registrar')).toEqual({ value: 'Bigshare', proof: null });
+
+    await writeReceiptAndReopen(db as never, target, [{ tableName: 'ipos', rowKey: '', fieldName: 'cin', value: 'L1' }]);
+    expect(await read(pro, 'ipos', '', 'cin')).toEqual({ value: 'L1', proof: null });
+  });
+
   it('jsonb round-trip: a receipt value equals the column read back, whatever key order Postgres returns', async () => {
     const { normalizeReceiptValue } = await import('../../config/plan-supersession-rule.mjs');
     const extracted = { qib: 50, nii: 15, retail: 35, nested: { z: [3, 1], a: 1 } };

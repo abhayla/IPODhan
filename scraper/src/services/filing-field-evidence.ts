@@ -90,12 +90,12 @@ function listingEvidence(extraction: EvidenceSource): FieldEvidence | undefined 
 }
 
 /**
- * Quote and page for each `ipos` column in `values` that maps one-to-one to an extractor field.
+ * Quote and page for each column of `tableName` in `values` that maps one-to-one to an extractor field.
  * A calculated column (issue size, exchanges, board) carries the quoted figures it was calculated from.
  * Anything with no page, no page text or no line that prints it gets no entry, so the gate still
  * counts it: nothing is ever given a made-up quote.
  */
-export function filingEvidence(extraction: EvidenceSource, values: Record<string, unknown>): Record<string, FieldEvidence> {
+export function filingEvidence(extraction: EvidenceSource, values: Record<string, unknown>, tableName = 'ipos'): Record<string, FieldEvidence> {
   const out: Record<string, FieldEvidence> = {};
   const texts = new Map<number, string>();
   for (const entry of extraction.page_texts ?? []) {
@@ -103,13 +103,13 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
   }
   for (const [column, value] of Object.entries(values)) {
     if (value === null || value === undefined) continue;
-    if (column === 'issueSize' || column === 'listingExchange' || column === 'segment') {
+    if (tableName === 'ipos' && (column === 'issueSize' || column === 'listingExchange' || column === 'segment')) {
       const derived = column === 'issueSize' ? issueSizeEvidence(extraction, value, texts) : listingEvidence(extraction);
       if (derived) out[column] = derived;
       continue;
     }
-    const map = FILING_CLEARABLE_COLUMNS.find((c) => c.tableName === 'ipos' && c.column === column);
-    const extractorField = map?.extractorField ?? EXTRA_FIELDS[column];
+    const map = FILING_CLEARABLE_COLUMNS.find((c) => c.tableName === tableName && c.column === column);
+    const extractorField = map?.extractorField ?? (tableName === 'ipos' ? EXTRA_FIELDS[column] : undefined);
     const field = extractorField ? extraction.fields[extractorField] : undefined;
     if (!field) continue;
     const found = fieldQuote(field, value, texts, column);
@@ -129,9 +129,9 @@ export function coverWebsiteEvidence(coverText: string, site: string): FieldEvid
 }
 
 /** Evidence is log-only context for the gate; a failure to build it must never fail a document write. */
-export function safeFilingEvidence(extraction: EvidenceSource, values: Record<string, unknown>): Record<string, FieldEvidence> {
+export function safeFilingEvidence(extraction: EvidenceSource, values: Record<string, unknown>, tableName = 'ipos'): Record<string, FieldEvidence> {
   try {
-    return filingEvidence(extraction, values);
+    return filingEvidence(extraction, values, tableName);
   } catch {
     return {};
   }

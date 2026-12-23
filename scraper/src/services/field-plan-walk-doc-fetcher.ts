@@ -34,6 +34,7 @@
  */
 
 import { isFirmNameFragment } from '../utils/validators.js';
+import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing, FieldFetcher, FieldFetcherAnswer, FieldFetcherContext } from './field-plan-walk.js';
 import type { FieldSourcesRepository } from '@ipodhan/shared';
 import type { IPORepository } from '@ipodhan/shared';
@@ -139,6 +140,8 @@ export interface DocFetcherDeps {
    * 'TEXT', means "not read from a text page" -- the document value never replaces (B4(c), fail closed).
    */
   receiptMarkReader?: (documentId: string, tableName: string, rowKey: string, camelFieldName: string) => Promise<string | null>;
+  /** D36: the value, quote and page of ONE receipt; `proof` null when no line was recorded. */
+  receiptProofReader?: (documentId: string, tableName: string, rowKey: string, camelFieldName: string) => Promise<{ value: string | null; proof: FieldEvidence | null } | null>;
   /**
    * F-240 round 2 (B8): document id -> the extractor version that last read it (`document_fetch_state`,
    * by document id, else by IPO + type -- the same read the item 45 re-read uses). Absent: an empty
@@ -895,7 +898,35 @@ async function answerEmptyUnownedColumn(deps: DocFetcherDeps, a: EmptyColumnArgs
   return { outcome: 'SUPPLIED', value: checked.value, documentId: best.id, documentType: best.type, sha256: best.sha256 ?? undefined };
 }
 
+/**
+ * D36: a value the answer takes from a document carries that document's own quote and page, so the
+ * merge write can check it. Attached only when the record holds the SAME value the answer supplies.
+ */
+async function withReceiptProof(
+  deps: DocFetcherDeps,
+  answer: FieldFetcherAnswer,
+  tableName: string,
+  rowKey: string,
+  camelFieldName: string
+): Promise<FieldFetcherAnswer> {
+  if (!deps.receiptProofReader || answer.outcome !== 'SUPPLIED' || answer.credited || !answer.documentId) return answer;
+  try {
+    const record = await deps.receiptProofReader(answer.documentId, tableName, rowKey, camelFieldName);
+    if (record?.proof && record.value === normalizeReceiptValue(answer.value)) return { ...answer, proof: record.proof };
+  } catch (error) {
+    // The proof is for the write check only; losing it never changes the answer.
+    logger.warn({ tableName, fieldName: camelFieldName, documentId: answer.documentId, cause: error instanceof Error ? error.message : String(error) }, '[doc-fetcher] the receipt quote could not be read');
+  }
+  return answer;
+}
+
 export function buildDocFetcher(deps: DocFetcherDeps): FieldFetcher {
+  const fetch = buildDocAnswerFetcher(deps);
+  return async (ipoId, tableName, rowKey, fieldName, context) =>
+    withReceiptProof(deps, await fetch(ipoId, tableName, rowKey, fieldName, context), tableName, rowKey || '', columnToCamelCase(fieldName));
+}
+
+function buildDocAnswerFetcher(deps: DocFetcherDeps): FieldFetcher {
   return async function docFetcher(
     ipoId: string,
     tableName: string,
