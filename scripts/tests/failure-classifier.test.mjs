@@ -223,3 +223,17 @@ test('extractFailures: report 82 guard line resolves to an identity naming the c
   assert.equal(v.docType, 'Fresh Capital (Rs.cr.)|Offer for sale (Rs.cr.)');
   assert.equal(v.firstSeen, '2026-12-18T05:00:00.000Z');
 });
+
+const CORPORATE_ACTION_FAILED = {
+  level: 50, time: '2026-12-24T05:00:00.000Z',
+  errors: ['HTTP 503 from https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR231226.zip', 'bosch: write refused'],
+  msg: 'Corporate action reads or writes failed (non-fatal)',
+};
+
+test('extractFailures: a stopped bonus/split read is an identity naming what failed, not dropped for lack of ipoId', () => {
+  const [v] = [...extractFailures([CORPORATE_ACTION_FAILED]).values()];
+  assert.equal(v.errorClass, 'corporate-action-read');
+  assert.equal(v.ipoId, 'source:corporate-actions');
+  assert.equal(v.docType, 'NSE|write');
+  assert.ok(ERROR_CLASSES.includes('corporate-action-read'));
+});

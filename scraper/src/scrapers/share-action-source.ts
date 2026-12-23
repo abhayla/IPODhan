@@ -33,9 +33,9 @@ export const bseActionsUrl = (fromDay: string, toDay: string): string =>
 export const nsePrUrl = (isoDay: string): string =>
   `https://nsearchives.nseindia.com/archives/equities/bhavcopy/pr/PR${isoDay.slice(8)}${isoDay.slice(5, 7)}${isoDay.slice(2, 4)}.zip`;
 
-/** Null for anything that is not the list. */
+/** Null for anything that is not the list. The range asked for always holds rows, so an empty one is a bad answer. */
 export function parseBseActions(body: unknown): ShareAction[] | null {
-  if (!Array.isArray(body)) return null;
+  if (!Array.isArray(body) || body.length === 0) return null;
   const actions: ShareAction[] = [];
   for (const row of body as Array<Record<string, unknown>>) {
     const note = describeShareAction(String(row.Purpose ?? ''));
@@ -50,7 +50,8 @@ export function parseNseActions(csv: string): ShareAction[] | null {
   const [header = '', ...lines] = csv.split(/\r?\n/);
   const names = header.split(',').map((c) => c.trim());
   const [symbol, exDate, purpose] = ['SYMBOL', 'EX_DT', 'PURPOSE'].map((c) => names.indexOf(c));
-  if (symbol < 0 || exDate < 0 || purpose < 0) return null;
+  // A header with no rows would read as every action withdrawn.
+  if (symbol < 0 || exDate < 0 || purpose < 0 || !lines.some((l) => l.trim())) return null;
   const actions: ShareAction[] = [];
   for (const line of lines) {
     const cells = line.split(',');
