@@ -524,6 +524,13 @@ export const subscriptions = pgTable(
     sNiiSharesBid: bigint('s_nii_shares_bid', { mode: 'number' }),
     retailSharesBid: bigint('retail_shares_bid', { mode: 'number' }),
     employeeSharesBid: bigint('employee_shares_bid', { mode: 'number' }),
+    // E-sub-detail: per-category shares offered of the same reading (total: shares_offered).
+    qibSharesOffered: bigint('qib_shares_offered', { mode: 'number' }),
+    niiSharesOffered: bigint('nii_shares_offered', { mode: 'number' }),
+    bNiiSharesOffered: bigint('b_nii_shares_offered', { mode: 'number' }),
+    sNiiSharesOffered: bigint('s_nii_shares_offered', { mode: 'number' }),
+    retailSharesOffered: bigint('retail_shares_offered', { mode: 'number' }),
+    employeeSharesOffered: bigint('employee_shares_offered', { mode: 'number' }),
     retailApplications: integer('retail_applications'),
     bNiiApplications: integer('b_nii_applications'),
     sNiiApplications: integer('s_nii_applications'),

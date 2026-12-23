@@ -445,41 +445,64 @@ export function parseSubTimes(v?: string): number {
   return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
+/** BSE `col2`-`col5` cell as a number; undefined when the exchange printed nothing. */
+function parseSubCell(v: unknown): number | undefined {
+  const text = String(v ?? '').replace(/[,\s]/g, '');
+  if (text === '') return undefined;
+  const n = Number(text);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/** Top-level `SRNo` -> the snapshot fields that row fills. 2.1 is bids above Rs 10 lakh, 2.2 is Rs 2-10 lakh. */
+const BSE_CATEGORY_FIELDS = {
+  '1': ['qibSubscription', 'qibSharesOffered', 'qibSharesBid'],
+  '2': ['niiSubscription', 'niiSharesOffered', 'niiSharesBid'],
+  '2.1': ['bNIISubscription', 'bNiiSharesOffered', 'bNiiSharesBid'],
+  '2.2': ['sNIISubscription', 'sNiiSharesOffered', 'sNiiSharesBid'],
+  '3': ['retailSubscription', 'retailSharesOffered', 'retailSharesBid'],
+  '4': ['employeeSubscription', 'employeeSharesOffered', 'employeeSharesBid'],
+} as const;
+
 /**
  * Map BSE bid-demand category rows (Pubissues_GetBkbldgCatdem_ng/w `table2`)
- * into a ScrapedSubscription. Top-level `SRNo` 1/2/3 = QIB/NII/Retail, the
- * `Total` row = total, `col5` = subscription multiple, `Maxdt` = timestamp.
- * Returns null if there are no category data rows (header-only / empty).
+ * into a ScrapedSubscription: `col3` = shares offered, `col4` = shares bid,
+ * `col5` = multiple, `Maxdt` = the exchange's time. A blank cell stays absent,
+ * never 0. Returns null without a `Total` multiple.
  */
 export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: string): ScrapedSubscription | null {
-  let qib = 0, nii = 0, retail = 0, total = 0;
-  let employee: number | undefined;
+  const figures: Partial<ScrapedSubscription> = {};
+  let total: number | undefined;
   let maxdt = '';
-  let sawData = false;
 
   for (const r of rows) {
     const sr = String(r.SRNo ?? '').trim();
     const cat = String(r.col2 ?? '').trim();
     if (cat === 'Category' || sr === 'Sr.No.') continue; // header row
     if (r.Maxdt) maxdt = String(r.Maxdt);
-    if (sr === '1') { qib = parseSubTimes(r.col5); sawData = true; }
-    else if (sr === '2') { nii = parseSubTimes(r.col5); sawData = true; }
-    else if (sr === '3') { retail = parseSubTimes(r.col5); sawData = true; }
-    else if (sr === '4') { const e = parseSubTimes(r.col5); if (e > 0) employee = e; }
-    else if (cat === 'Total') { total = parseSubTimes(r.col5); sawData = true; }
+    const times = parseSubCell(r.col5);
+    const offered = parseSubCell(r.col3);
+    const bid = parseSubCell(r.col4);
+    if (cat === 'Total') {
+      total = times;
+      if (offered) figures.sharesOffered = offered;
+      if (bid !== undefined) figures.totalSharesBid = bid;
+      continue;
+    }
+    const keys = BSE_CATEGORY_FIELDS[sr as keyof typeof BSE_CATEGORY_FIELDS];
+    // No multiple = the category is not reserved in this issue (e.g. "Employee Reserved" with a bare 0 bid).
+    if (!keys || times === undefined) continue;
+    const [timesKey, offeredKey, bidKey] = keys;
+    figures[timesKey] = times;
+    if (offered) figures[offeredKey] = offered;
+    if (bid !== undefined) figures[bidKey] = bid;
   }
-  if (!sawData) return null;
-
-  const timestamp = (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString();
+  if (total === undefined) return null;
 
   return {
+    ...figures,
     ipoCompanyName: companyName,
-    qibSubscription: qib,
-    niiSubscription: nii,
-    retailSubscription: retail,
     totalSubscription: total,
-    ...(employee !== undefined ? { employeeSubscription: employee } : {}),
-    timestamp,
+    timestamp: (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString(),
   };
 }
 

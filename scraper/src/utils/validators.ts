@@ -268,9 +268,9 @@ export function validateChittorgarhIPOData(data: unknown): {
 export const ScrapedSubscriptionSchema = z.object({
   ipoCompanyName: z.string().min(1, 'IPO company name is required'),
   ipoSymbol: z.string().optional(), // NSE/BSE stock symbol
-  qibSubscription: z.number().min(0, 'QIB subscription must be non-negative'),
-  niiSubscription: z.number().min(0, 'NII subscription must be non-negative'),
-  retailSubscription: z.number().min(0, 'Retail subscription must be non-negative'),
+  qibSubscription: z.number().min(0, 'QIB subscription must be non-negative').optional(),
+  niiSubscription: z.number().min(0, 'NII subscription must be non-negative').optional(),
+  retailSubscription: z.number().min(0, 'Retail subscription must be non-negative').optional(),
   totalSubscription: z.number().min(0, 'Total subscription must be non-negative'),
   employeeSubscription: z.number().min(0, 'Employee subscription must be non-negative').optional(),
   anchorInvestorSubscription: z.number().min(0).optional(),
@@ -279,6 +279,18 @@ export const ScrapedSubscriptionSchema = z.object({
   retailHNISubscription: z.number().min(0).optional(),
   retailOthersSubscription: z.number().min(0).optional(),
   // Share counts behind the multiples (NSE ships these on the Total row).
+  qibSharesOffered: z.number().int().min(0).optional(),
+  qibSharesBid: z.number().int().min(0).optional(),
+  niiSharesOffered: z.number().int().min(0).optional(),
+  niiSharesBid: z.number().int().min(0).optional(),
+  bNiiSharesOffered: z.number().int().min(0).optional(),
+  bNiiSharesBid: z.number().int().min(0).optional(),
+  sNiiSharesOffered: z.number().int().min(0).optional(),
+  sNiiSharesBid: z.number().int().min(0).optional(),
+  retailSharesOffered: z.number().int().min(0).optional(),
+  retailSharesBid: z.number().int().min(0).optional(),
+  employeeSharesOffered: z.number().int().min(0).optional(),
+  employeeSharesBid: z.number().int().min(0).optional(),
   totalSharesBid: z.number().int().min(0).optional(),
   sharesOffered: z.number().int().min(0).optional(),
   // T-266: how much of the market this figure covers. CONSOLIDATED = both

@@ -32,6 +32,17 @@
 
 import logger from '../utils/logger.js';
 import type { ScrapedSubscription } from '../utils/validators.js';
+import { parseNseIstTimestamp } from './post-listing-quote.js';
+
+/** `srNo` -> snapshot fields. 2.1 is bids above Rs 10 lakh, 2.2 is Rs 2-10 lakh; 4 is the employee quota. */
+const NSE_CATEGORY_FIELDS = {
+  '1': ['qibSubscription', 'qibSharesOffered', 'qibSharesBid'],
+  '2': ['niiSubscription', 'niiSharesOffered', 'niiSharesBid'],
+  '2.1': ['bNIISubscription', 'bNiiSharesOffered', 'bNiiSharesBid'],
+  '2.2': ['sNIISubscription', 'sNiiSharesOffered', 'sNiiSharesBid'],
+  '3': ['retailSubscription', 'retailSharesOffered', 'retailSharesBid'],
+  '4': ['employeeSubscription', 'employeeSharesOffered', 'employeeSharesBid'],
+} as const;
 
 /** How much of the market a subscription figure represents. */
 export type SubscriptionCoverage = 'CONSOLIDATED' | 'EXCHANGE_ONLY';
@@ -91,9 +102,6 @@ function emptySubscription(
   return {
     ipoCompanyName: companyName,
     ipoSymbol: symbol,
-    qibSubscription: 0,
-    niiSubscription: 0,
-    retailSubscription: 0,
     totalSubscription: 0,
     coverage,
     timestamp: new Date().toISOString(),
@@ -127,59 +135,29 @@ export function transformActiveCategorySubscription(
     const sharesBid = parseShares(row?.noOfSharesBid);
     const sharesOffered = parseShares(row?.noOfShareOffered);
 
-    switch (srNo) {
-      case '1': // Qualified Institutional Buyers
-        if (multiple === null) break;
-        subscription.qibSubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      case '2': // Non Institutional Investors (the whole NII bucket)
-        if (multiple === null) break;
-        subscription.niiSubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      case '2.1': // NII, bid amount above Rs 10 lakh (bNII / "big HNI")
-        if (multiple === null) break;
-        subscription.bNIISubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      case '2.2': // NII, bid amount Rs 2 lakh to Rs 10 lakh (sNII / "small HNI")
-        if (multiple === null) break;
-        subscription.sNIISubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      case '3': // Retail Individual Investors
-        if (multiple === null) break;
-        subscription.retailSubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      case '4': // Employees (reserved portion; absent when there is no quota)
-        if (multiple === null) break;
-        subscription.employeeSubscription = multiple;
-        sawUsableRow = true;
-        break;
-
-      default:
-        // The Total row is the only one NSE ships with a null srNo.
-        if (srNo === '' && String(row?.category ?? '').trim().toLowerCase() === 'total') {
-          if (multiple === null) break;
-          subscription.totalSubscription = multiple;
-          if (sharesBid !== undefined) subscription.totalSharesBid = sharesBid;
-          if (sharesOffered !== undefined) subscription.sharesOffered = sharesOffered;
-          sawUsableRow = true;
-        }
-        // Every other srNo ("1(a)".."4(b)") is a sub-breakdown NSE reports
-        // without a multiple. They are informational and deliberately ignored -
-        // mapping them by category text is what mis-assigned
-        // "Individuals(Other than RIIs)" to Retail.
-        break;
+    const keys = NSE_CATEGORY_FIELDS[srNo as keyof typeof NSE_CATEGORY_FIELDS];
+    if (keys) {
+      if (multiple === null) continue;
+      const [timesKey, offeredKey, bidKey] = keys;
+      subscription[timesKey] = multiple;
+      if (sharesOffered) subscription[offeredKey] = sharesOffered;
+      if (sharesBid !== undefined) subscription[bidKey] = sharesBid;
+      sawUsableRow = true;
+    } else if (srNo === '' && String(row?.category ?? '').trim().toLowerCase() === 'total') {
+      // The Total row is the only one NSE ships with a null srNo.
+      if (multiple === null) continue;
+      subscription.totalSubscription = multiple;
+      if (sharesBid !== undefined) subscription.totalSharesBid = sharesBid;
+      if (sharesOffered !== undefined) subscription.sharesOffered = sharesOffered;
+      sawUsableRow = true;
     }
+    // Every other srNo ("1(a)".."4(b)") is a sub-breakdown NSE reports without a
+    // multiple. Mapping them by category text is what mis-assigned
+    // "Individuals(Other than RIIs)" to Retail.
   }
+
+  const exchangeTime = parseNseIstTimestamp(String(payload?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
+  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString();
 
   if (!sawUsableRow) {
     logger.warn(
