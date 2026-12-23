@@ -6,7 +6,7 @@ import { pairContradictsIssueSize } from '../../../src/services/fresh-ofs-issue-
 const row = (over: Partial<ExchangeSizeRow> = {}): ExchangeSizeRow => ({
   stored: '5870100000.00', offeringType: 'IPO', held: false,
   receipts: [{ docType: 'RHP', value: '11126030000', sourceText: 'TEXT', documentId: 'd1' }],
-  fresh: null, ofs: null, websiteReadings: [], ...over,
+  fresh: null, ofs: null, websiteReadings: [], sameOfferSizes: [], ...over,
 });
 const advert = (value: string, sourceText = 'OCR') => ({ docType: 'PRICE_BAND_AD', value, sourceText, documentId: 'd2' });
 
@@ -55,5 +55,19 @@ describe('decideExchangeIssueSize: a stored exchange size becomes the document v
     expect(decideExchangeIssueSize(row({ offeringType: 'RIGHTS' }))).toMatchObject({ action: 'KEEP', reason: 'RIGHTS' });
     expect(decideExchangeIssueSize(row({ held: true }))).toMatchObject({ action: 'KEEP', reason: 'HELD_BY_ADMIN' });
     expect(decideExchangeIssueSize(row({ offeringType: 'NCD', stored: '0.00', receipts: [] }))).toMatchObject({ action: 'BLANK' });
+  });
+
+  // Production 23 Dec: Rays of Belief held Rs 74.99 cr on the NSE row (31,37,810 shares x Rs 239, the anchor's
+  // 20,92,190 left out) and Rs 125 cr on a second row of the same CIN. The RHP states 52,30,000 shares.
+  it('blanks an exchange figure that a second row of the same offer contradicts from above', () => {
+    const rays = row({ stored: '749936590.00', receipts: [], sameOfferSizes: [1250000000] });
+    expect(decideExchangeIssueSize(rays)).toEqual({ action: 'BLANK', reason: 'SAME_OFFER_ROW_LARGER' });
+  });
+
+  it('does not blank on a second row that is smaller or agrees: shares x price can only be too small', () => {
+    const smaller = row({ stored: '1250000000.00', receipts: [], sameOfferSizes: [749936590] });
+    expect(decideExchangeIssueSize(smaller)).toMatchObject({ action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' });
+    const agrees = row({ stored: '1250000000.00', receipts: [], sameOfferSizes: [1249970000] });
+    expect(decideExchangeIssueSize(agrees)).toMatchObject({ action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' });
   });
 });

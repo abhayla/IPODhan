@@ -61,6 +61,20 @@ describe.skipIf(!process.env.DATABASE_URL)('exchange issue size repair on real P
     expect((await mine()).map((r) => r.slug)).toEqual(['xis-rights']);
   });
 
+  it('blanks the smaller exchange figure of one offer stored on two rows, and keeps the larger', async () => {
+    const twin = async (slug: string, size: number, source: string) => {
+      const id = await seed(slug, size, source, null);
+      await q(sql`UPDATE ipos SET cin = 'U85110DL2017PLC322623', open_date = '2026-09-01' WHERE id = ${id}::uuid`);
+    };
+    await twin('xis-twin-nse', 749936590, 'NSE');
+    await twin('xis-twin-bse', 1250000000, 'BSE');
+    const rows = (await findExchangeSizeRows(db as never)).filter((r) => r.slug.startsWith('xis-twin-'));
+    expect(Object.fromEntries(rows.map((r) => [r.slug, decideExchangeIssueSize(r)]))).toEqual({
+      'xis-twin-nse': { action: 'BLANK', reason: 'SAME_OFFER_ROW_LARGER' },
+      'xis-twin-bse': { action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' },
+    });
+  });
+
   it('reads what the filed offer document states for a held field', async () => {
     const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xis-doc'`))[0].id;
     expect(await loadFiledDocumentValue(id, 'face_value')).toBe('1');
