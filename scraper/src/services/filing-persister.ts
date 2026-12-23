@@ -68,6 +68,14 @@ import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverCol
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
+import {
+  applySecondSiteHold,
+  compareWithSecondSite,
+  loadWitness,
+  recordSecondSiteFindings,
+  type DocumentStatementRow,
+  type SecondSiteFailureStore,
+} from './second-site-financials.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
@@ -290,7 +298,10 @@ export interface FilingPersisterDeps {
    * where a later read that supplies rows resolves it. Optional: absent means no reason
    * row is written (the pre-#545 behaviour), never a thrown persist.
    */
-  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved'>;
+  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved'> &
+    Partial<Pick<FieldExtractionFailuresRepository, 'findUnresolvedForIPO'>>;
+  /** E-DOC-pr2: reads the IPO's page on the second site. Absent = document figures are not cross-checked. */
+  secondSiteFetch?: (url: string) => Promise<string>;
   financialData: FinancialDataRepository;
   fieldSources: FieldSourcesRepository;
   ipoDetailsWriter: IpoDetailsWriter;
@@ -3011,6 +3022,10 @@ export async function persistFilingExtraction(
     const statementProtected = new Set(
       STATEMENT_COLUMNS.filter((c) => !(c in statementWritable))
     );
+    // E-DOC-pr2: what is about to be stored is compared with a second site's table (upcoming and open only).
+    const witness =
+      deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
+    const checkedRows: DocumentStatementRow[] = [];
     let n = 0;
     for (const fy of [...fyKeys].sort()) {
       const fiscalYear = Number(fy);
@@ -3198,6 +3213,21 @@ export async function persistFilingExtraction(
             }
           }
         }
+      }
+      if (witness) {
+        const row = statementRow as unknown as DocumentStatementRow;
+        checkedRows.push({ ...row });
+        const { row: heldRow, held } = applySecondSiteHold(statementRow, compareWithSecondSite([row], witness).cells, {
+          enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
+          status: existing.status,
+          protectedColumns: prior ? statementProtected : undefined,
+        });
+        Object.assign(statementRow, heldRow);
+        for (const column of held) {
+          skippedFailedCheck.push(`financial_statements FY${fiscalYear}.${column} (held: second site differs)`);
+        }
+      }
+      if (apply) {
         // null = the admin owns the list of years and it lacks this year (#1294 item 6): nothing was
         // stored, so it is a suggestion only and is not counted as written.
         const stored = await deps.financialStatements.upsert(statementRow as never);
@@ -3208,6 +3238,33 @@ export async function persistFilingExtraction(
     if (n > 0) {
       bump(written, 'financial_statements', n);
       await trackField('financial_statements', 'rows');
+    }
+    if (witness && apply && deps.fieldExtractionFailures) {
+      // Stored years this document does not print are checked too, so "newer document" is judged on all of them.
+      const untouched = existingStatements.filter(
+        (r) => !checkedRows.some((c) => c.fiscalYear === r.fiscalYear && c.basis === r.basis)
+      ) as unknown as DocumentStatementRow[];
+      await recordSecondSiteFindings({
+        store: deps.fieldExtractionFailures as unknown as SecondSiteFailureStore,
+        ipoId,
+        documentId: options.documentId ?? null,
+        documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+        rankAttempted: source,
+        result: compareWithSecondSite([...checkedRows, ...untouched], witness),
+        pageOf: Object.fromEntries(
+          (
+            [
+              ['totalIncome', 'total_income_by_fy'],
+              ['ebitda', 'ebitda_by_fy'],
+              ['pat', 'pat_by_fy'],
+              ['netWorth', 'net_worth_by_fy'],
+            ] as const
+          ).map(([column, field]) => {
+            const page = extraction.fields?.[field]?.page;
+            return [column, typeof page === 'number' ? page + 1 : null];
+          })
+        ),
+      });
     }
   }
 

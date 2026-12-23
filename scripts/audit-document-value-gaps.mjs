@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Nightly list of live IPOs (upcoming, open, closed) with a value refused, missed or unread in their documents.
+ * Nightly list of live IPOs (upcoming, open, closed) with a value refused, missed or unread in their documents,
+ * or differing from the second-site cross-check (mismatch, newer_missing, unwitnessed).
  * Read-only and report-only: exit 0 with the list, exit 2 when it could not be read.
  * Usage: DATABASE_URL=... node scripts/audit-document-value-gaps.mjs
  */

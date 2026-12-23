@@ -38,3 +38,15 @@ test('a figure a read RHP or prospectus left blank is listed as missed (PR 2102 
   ]);
   assert.match(formatGaps(gaps), /ipos=2 refused=0 missed=3 unread=0/);
 });
+
+test('second-site cross-check rows get their own kinds, never "refused"', () => {
+  const row = (rule_id, field_name, extracted_value = null) =>
+    fail({ table_name: 'financial_statements', field_name, rule_id, extracted_value, cause: 'why' });
+  const gaps = classifyGaps(
+    [row('SECOND_SITE_MISMATCH', 'ebitda', '39.48'), row('NEWER_DOCUMENT_MISSING', 'newer_periods'), row('SECOND_SITE_UNWITNESSED', 'unwitnessed')],
+    []
+  );
+  assert.deepEqual(gaps.map((g) => g.kind), ['mismatch', 'newer_missing', 'unwitnessed']);
+  assert.match(formatGaps(gaps), /mismatch=1 newer_missing=1 unwitnessed=1/);
+  assert.match(formatGaps(gaps), /a-ltd \(OPEN\) mismatch financial_statements\.ebitda: SECOND_SITE_MISMATCH: why \[read: 39\.48\]/);
+});

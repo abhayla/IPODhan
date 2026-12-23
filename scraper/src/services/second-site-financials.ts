@@ -5,7 +5,12 @@
  * disagreement can do is leave the document value blank, behind `ENABLE_SECOND_SITE_HOLD` (default OFF).
  * Upcoming and open IPOs only: older rows carry ratios that came from that site, so it cannot witness them.
  */
-import type { WitnessMetric, WitnessTable } from '../scrapers/chittorgarh-detail-financials.js';
+import {
+  readChittorgarhFinancialPeriods,
+  type WitnessMetric,
+  type WitnessTable,
+} from '../scrapers/chittorgarh-detail-financials.js';
+import logger from '../utils/logger.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 
 export interface DocumentStatementRow extends Partial<Record<WitnessMetric, number | string | null>> {
@@ -148,9 +153,9 @@ export function secondSiteFindings(
         `document ${c.ours} vs second site ${c.theirs} (Rs crore), period ending ${c.periodEnd}, ` +
         `document page ${pageOf[c.field] ?? 'not recorded'}`,
     }));
-  const whole = (ruleId: SecondSiteFinding['ruleId'], cause: string): SecondSiteFinding => ({
+  const whole = (ruleId: SecondSiteFinding['ruleId'], fieldName: string, cause: string): SecondSiteFinding => ({
     tableName: 'financial_statements',
-    fieldName: 'rows',
+    fieldName,
     rowKey: '',
     ruleId,
     extractedValue: null,
@@ -158,15 +163,103 @@ export function secondSiteFindings(
   });
   if (result.newerPeriods.length > 0) {
     findings.push(
-      whole('NEWER_DOCUMENT_MISSING', `second site prints newer periods than our document: ${result.newerPeriods.join(', ')}`)
+      whole(
+        'NEWER_DOCUMENT_MISSING',
+        'newer_periods',
+        `second site prints newer periods than our document: ${result.newerPeriods.join(', ')}`
+      )
     );
   }
   const unwitnessed = result.cells.filter((c) => c.verdict === 'unwitnessed');
   if (unwitnessed.length > 0) {
     const why = result.witnessProblem ? ` (${result.witnessProblem})` : '';
     findings.push(
-      whole('SECOND_SITE_UNWITNESSED', `no second-site value${why}: ${unwitnessed.map((c) => `FY${c.fiscalYear} ${c.field}`).join(', ')}`)
+      whole(
+        'SECOND_SITE_UNWITNESSED',
+        'unwitnessed',
+        `no second-site value${why}: ${unwitnessed.map((c) => `FY${c.fiscalYear} ${c.field}`).join(', ')}`
+      )
     );
   }
   return findings;
+}
+
+/** The second site's table for this IPO, or null when the check does not apply (status, or no page link). */
+export async function loadWitness(
+  ipo: { status: string; verifierUrl?: string | null },
+  fetchHtml: (url: string) => Promise<string>
+): Promise<WitnessTable | null> {
+  const url = ipo.verifierUrl ?? '';
+  if (!secondSiteApplies(ipo.status) || !/^https:\/\/www\.chittorgarh\.com\/ipo\//.test(url)) return null;
+  try {
+    return readChittorgarhFinancialPeriods(await fetchHtml(url));
+  } catch (error) {
+    return { refused: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const OUR_RULES: ReadonlySet<string> = new Set(['SECOND_SITE_MISMATCH', 'NEWER_DOCUMENT_MISSING', 'SECOND_SITE_UNWITNESSED']);
+
+interface OpenFailure {
+  tableName: string;
+  fieldName: string;
+  rowKey: string;
+  ruleId: string;
+}
+
+export interface SecondSiteFailureStore {
+  recordFailure(input: SecondSiteFinding & Record<string, unknown>): Promise<unknown>;
+  markResolved(ipoId: string, tableName: string, fieldName: string, rowKey: string): Promise<unknown>;
+  findUnresolvedForIPO?(ipoId: string): Promise<OpenFailure[]>;
+}
+
+/**
+ * Replace what the nightly list knows about this IPO with this check's answer. A listed mismatch is resolved
+ * only when the value is now compared and agrees; an unreadable page resolves nothing. Best effort: a failure
+ * to write the list never fails the persist.
+ */
+export async function recordSecondSiteFindings(args: {
+  store: SecondSiteFailureStore;
+  ipoId: string;
+  documentId: string | null;
+  documentSha256: string | null;
+  rankAttempted: string;
+  result: SecondSiteResult;
+  pageOf: Partial<Record<WitnessMetric, number | null>>;
+}): Promise<void> {
+  const { store, ipoId, result } = args;
+  try {
+    if (!result.witnessProblem) {
+      const agreeing = new Set(
+        result.cells
+          .filter((c) => c.verdict === 'match')
+          .map((c) => `${c.field}|${financialStatementsRowKey(c.fiscalYear, c.basis)}`)
+      );
+      for (const open of (await store.findUnresolvedForIPO?.(ipoId)) ?? []) {
+        if (open.tableName !== 'financial_statements' || !OUR_RULES.has(open.ruleId)) continue;
+        if (open.ruleId === 'SECOND_SITE_MISMATCH' && !agreeing.has(`${open.fieldName}|${open.rowKey}`)) continue;
+        await store.markResolved(ipoId, open.tableName, open.fieldName, open.rowKey);
+      }
+    }
+    for (const finding of secondSiteFindings(result, args.pageOf)) {
+      await store.recordFailure({
+        ...finding,
+        ipoId,
+        documentId: args.documentId,
+        documentSha256: args.documentSha256,
+        rankAttempted: args.rankAttempted,
+      });
+    }
+  } catch (error) {
+    const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+    logger.error(
+      {
+        event: 'second-site-findings-write-failed',
+        ipoId,
+        causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown',
+        causeCode: inner?.code ?? null,
+      },
+      '[FilingPersister] could not list the second-site cross-check'
+    );
+  }
 }
