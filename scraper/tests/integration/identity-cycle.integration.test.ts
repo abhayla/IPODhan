@@ -4,7 +4,7 @@ import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runIdentityCycle } from '../../src/services/identity-cycle';
 import { judgeLinkedChecks } from '../../src/services/page-link-judge';
 import { makePageJudge } from '../../src/services/page-link-gate';
-import { loadPageVerdicts, type IdentityDb } from '../../src/services/identity-db';
+import { loadPageVerdicts, savePageVerdict, type IdentityDb } from '../../src/services/identity-db';
 import type { BseScripRow } from '../../src/scrapers/bse-scrip-master';
 
 /**
@@ -168,5 +168,19 @@ describe('identity cycle on Postgres', () => {
     const printed = new Date(`${day(-20)}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     await judgeLinkedChecks({ db, checks: [check], pages: [], apply: true, fetchDetailHtml: async () => `<h1 class="title-header">Midt Alpha Widgets IPO Details</h1><a title="IPO Open Date">x</a></span><span class="text-end">${printed}</span><a title="Close date">x</a></span><span class="text-end">${printed}</span>` });
     expect((await loadPageVerdicts(db)).get(id)?.pageVerdict).toBe('PASS');
+  });
+
+  it('keeps what a verdict was judged on across a failed read, and drops it on a relink (E-id-fail-verdict-sticks)', async () => {
+    const id = ids['midt-alpha'];
+    await db.execute(sql`DELETE FROM identity_link_verdicts`);
+    const read = async () => (await loadPageVerdicts(db)).get(id);
+    expect(await judge(id, PAGE, '<h1 class="title-header">Some Other Company IPO Details</h1>')).toBe(false);
+    const first = await read();
+    expect(first).toMatchObject({ pageVerdict: 'FAIL' });
+    expect(first?.judgedRow).toMatch(/^\d{4}-\d\d-\d\d\|/);
+    await savePageVerdict(db, id, '939001', null, null, 'other');
+    expect((await read())?.judgedRow).toBe(first?.judgedRow);
+    await savePageVerdict(db, id, '939999', null, null, 'other');
+    expect(await read()).toMatchObject({ pageId: '939999', pageVerdict: null, judgedRow: null });
   });
 });
