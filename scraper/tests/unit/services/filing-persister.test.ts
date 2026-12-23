@@ -2794,3 +2794,24 @@ describe('PR 1b: a document value that fails the field rules is not saved', () =
     expect(receipted).toContain('lotSize');
   });
 });
+
+describe('PR 1d: a refused document value is kept for the admin list', () => {
+  it('records a value the field rules refuse, with what was read', async () => {
+    const s = makeDeps();
+    const recordFailure = vi.fn(async (row: unknown) => row);
+    (s.deps as unknown as Record<string, unknown>).fieldExtractionFailures = {
+      recordFailure,
+      markResolved: vi.fn(async () => 0),
+      findUnresolvedForIPO: vi.fn(async () => []),
+    };
+    const extraction = extractionFromOracle('PRICE_BAND_AD', {
+      open_date: { value: '2026-09-09', passed: true },
+      close_date: { value: '2026-09-02', passed: true },
+    });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, s.deps);
+    const rows = recordFailure.mock.calls.map((c) => c[0] as Record<string, unknown>);
+    expect(rows).toContainEqual(
+      expect.objectContaining({ tableName: 'ipos', fieldName: 'openDate', ruleId: 'FIELD_RULE:CLOSE_BEFORE_OPEN', extractedValue: '2026-09-09' })
+    );
+  });
+});

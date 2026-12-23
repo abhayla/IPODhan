@@ -2,7 +2,7 @@ import { logger } from '../logger';
 import { istDayIso } from '../utils/ist-day';
 import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
-import { checkFieldCell, type FieldCell } from './field-cell';
+import { checkDerivedCell, checkFieldCell, isDerivedField, type DerivedInput, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
 import { afterListingLockHits, type ListingLockHit } from './listing-lock';
@@ -30,6 +30,9 @@ export interface FieldEvidence {
   /** D48: web/API values carry the URL and the fetch time instead of quote + page. */
   sourceUrl?: string | null;
   fetchedAt?: Date | string | null;
+  /** A value calculated from document figures: the quoted figures it came from, and the unit multiplier. */
+  derivedFrom?: DerivedInput[];
+  scale?: number;
 }
 
 export interface CandidateWrite {
@@ -125,7 +128,9 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
     const issue = webApi && value !== null
       ? checkWebCell(field, value, evidence?.quote, { sourceUrl: evidence?.sourceUrl ?? provenance?.sourceUrl, fetchedAt: evidence?.fetchedAt ?? provenance?.fetchedAt })
-      : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
+      : value !== null && evidence?.derivedFrom && isDerivedField(field)
+        ? checkDerivedCell(field, value, evidence.derivedFrom, evidence.scale)
+        : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
   const lockHits = lockHitsOf(candidate);

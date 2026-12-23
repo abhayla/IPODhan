@@ -1,4 +1,6 @@
 import { quoteContainsValue, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { parseFilingUnit, toRupees } from './filing-persister.js';
+import { readListingSentence } from './listing-sentence.js';
 import { FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
 import type { ExtractedField } from './filing-persister.js';
 
@@ -7,6 +9,7 @@ import type { ExtractedField } from './filing-persister.js';
 // from the page text the extractor already returned, and only when it really contains the value.
 interface EvidenceSource {
   fields: Record<string, ExtractedField>;
+  unit?: string | null;
   page_texts?: Array<[number, string | null]> | null;
 }
 
@@ -40,10 +43,57 @@ function quoteOnPage(value: unknown, text: string, column: string): string | und
   return typeof value === 'string' && quoteContainsValue(value, text, column) ? value : undefined;
 }
 
+type PageTexts = Map<number, string>;
+
+// The first page of a field that prints `value`, as a quote with the page a reader turns to
+// (the extractor counts pages from zero; document-page-text.ts).
+function fieldQuote(field: ExtractedField, value: unknown, texts: PageTexts, column: string): { quote: string; page: number } | undefined {
+  const pages = [...new Set([...(field.pages ?? []), ...(field.page === null || field.page === undefined ? [] : [field.page])])];
+  for (const idx of pages) {
+    const quote = quoteOnPage(value, texts.get(idx) ?? '', column);
+    if (quote) return { quote, page: idx + 1 };
+  }
+  return undefined;
+}
+
+// The printed total, else the two legs: the same figures the persister adds up.
+const ISSUE_SIZE_INPUTS: readonly (readonly string[])[][] = [
+  [['total_offer_amount_at_cap']],
+  [['fresh_issue'], ['ofs_amount_at_cap', 'ofs_amount']],
+];
+
+function issueSizeEvidence(extraction: EvidenceSource, value: unknown, texts: PageTexts): FieldEvidence | undefined {
+  const unit = parseFilingUnit(extraction.unit);
+  if (unit === null) return undefined;
+  for (const legs of ISSUE_SIZE_INPUTS) {
+    const fields = legs.map((names) => names.map((n) => extraction.fields[n]).find((f) => typeof f?.value === 'number'));
+    if (fields.some((f) => !f)) continue;
+    // A leg the document states as nil has no figure to quote and adds nothing.
+    const inputs = (fields as ExtractedField[])
+      .filter((f) => f.value !== 0)
+      .map((f) => {
+        const found = fieldQuote(f, f.value, texts, 'issueSize');
+        return found ? { value: f.value, ...found } : undefined;
+      });
+    if (inputs.length > 0 && inputs.every((i) => i !== undefined)) {
+      return { derivedFrom: inputs as NonNullable<FieldEvidence['derivedFrom']>, scale: toRupees(1, unit) };
+    }
+  }
+  return undefined;
+}
+
+function listingEvidence(extraction: EvidenceSource): FieldEvidence | undefined {
+  const read = readListingSentence(extraction.page_texts);
+  if (read.kind !== 'STATED' || read.sentence.page === null) return undefined;
+  const { sentence, page } = read.sentence;
+  return { derivedFrom: [{ value: sentence, quote: sentence, page: page + 1 }] };
+}
+
 /**
  * Quote and page for each `ipos` column in `values` that maps one-to-one to an extractor field.
- * A column with no page, no page text or no line that prints the stored value gets no entry, so the
- * gate still counts it (a derived value such as a rupee total is never given a made-up quote).
+ * A calculated column (issue size, exchanges, board) carries the quoted figures it was calculated from.
+ * Anything with no page, no page text or no line that prints it gets no entry, so the gate still
+ * counts it: nothing is ever given a made-up quote.
  */
 export function filingEvidence(extraction: EvidenceSource, values: Record<string, unknown>): Record<string, FieldEvidence> {
   const out: Record<string, FieldEvidence> = {};
@@ -52,19 +102,18 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
     if (Array.isArray(entry) && typeof entry[0] === 'number' && typeof entry[1] === 'string') texts.set(entry[0], entry[1]);
   }
   for (const [column, value] of Object.entries(values)) {
+    if (value === null || value === undefined) continue;
+    if (column === 'issueSize' || column === 'listingExchange' || column === 'segment') {
+      const derived = column === 'issueSize' ? issueSizeEvidence(extraction, value, texts) : listingEvidence(extraction);
+      if (derived) out[column] = derived;
+      continue;
+    }
     const map = FILING_CLEARABLE_COLUMNS.find((c) => c.tableName === 'ipos' && c.column === column);
     const extractorField = map?.extractorField ?? EXTRA_FIELDS[column];
     const field = extractorField ? extraction.fields[extractorField] : undefined;
-    if (!field || value === null || value === undefined) continue;
-    const pages = [...new Set([...(field.pages ?? []), ...(field.page === null || field.page === undefined ? [] : [field.page])])];
-    for (const idx of pages) {
-      const quote = quoteOnPage(value, texts.get(idx) ?? '', column);
-      if (quote) {
-        // The extractor counts pages from zero; the stored page is the one a reader turns to (document-page-text.ts).
-        out[column] = { quote, page: idx + 1 };
-        break;
-      }
-    }
+    if (!field) continue;
+    const found = fieldQuote(field, value, texts, column);
+    if (found) out[column] = found;
   }
   return out;
 }
