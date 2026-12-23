@@ -26,7 +26,8 @@ export async function findUnmigrated(pool) {
   let client;
   try {
     client = await pool.connect();
-  } catch {
+  } catch (err) {
+    console.warn(`migration check skipped, database unreachable: ${err.code ?? ''} ${err.message}`);
     return null;
   }
   try {

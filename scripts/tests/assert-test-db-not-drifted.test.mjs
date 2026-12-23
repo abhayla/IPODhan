@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveDatabaseUrl, decideOutcome, OVERRIDE_ENV_VAR } from '../assert-test-db-not-drifted.mjs';
-import { describeUnmigrated } from '../lib/migrated-test-db.mjs';
+import { describeUnmigrated, findUnmigrated } from '../lib/migrated-test-db.mjs';
 
 test('#558 resolveDatabaseUrl prefers an explicit DATABASE_URL env var over the .env.test file', () => {
   const result = resolveDatabaseUrl(
@@ -123,4 +123,11 @@ test('a database missing one migration is refused and names it', () => {
 
 test('a fully migrated database passes (ledger timestamps arrive as strings)', () => {
   assert.equal(describeUnmigrated([{ tag: '0000_a', when: 1 }], ['1']), null);
+});
+
+test('an unreachable database returns null and says why', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const pool = { connect: async () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); } };
+  assert.equal(await findUnmigrated(pool), null);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /ECONNREFUSED/);
 });
