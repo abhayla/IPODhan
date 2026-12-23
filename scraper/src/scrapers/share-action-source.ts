@@ -50,7 +50,8 @@ export function parseNseActions(csv: string): ShareAction[] | null {
   const [header = '', ...lines] = csv.split(/\r?\n/);
   const names = header.split(',').map((c) => c.trim());
   const [symbol, exDate, purpose] = ['SYMBOL', 'EX_DT', 'PURPOSE'].map((c) => names.indexOf(c));
-  if (symbol < 0 || exDate < 0 || purpose < 0) return null;
+  // A header with no rows would read as every action withdrawn.
+  if (symbol < 0 || exDate < 0 || purpose < 0 || !lines.some((l) => l.trim())) return null;
   const actions: ShareAction[] = [];
   for (const line of lines) {
     const cells = line.split(',');

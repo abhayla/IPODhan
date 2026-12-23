@@ -14,6 +14,8 @@ import { fetchBseActions, fetchNseActions, parseBseActions, parseNseActions, typ
 import {
   MAX_DAY_FAILURES, NSE_FILES_PER_RUN, firstActionSinceListing, needsShareActions, runShareActions, type ShareActionCandidate, type ShareActionDeps,
 } from '../../../src/scrapers/share-action-step.js';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
+import { shareActionDeps } from '../../../src/services/share-action-store.js';
 import { reworkDayPrices } from '../../../src/services/daily-close-store.js';
 
 const fixture = (name: string) => readFileSync(new URL(`../../fixtures/share-actions/${name}`, import.meta.url), 'utf8');
@@ -289,5 +291,22 @@ describe('every change of share basis (review PR2104 W4)', () => {
     const keep = harness({ bse: async () => ({ state: 'failed', reason: 'HTTP 503' }), nse: async () => ({ state: 'ok', actions: [split] }) });
     await runShareActions([{ ...bosch, storedExDate: '2026-12-23', storedNote: both }], '2026-12-23', keep.value);
     expect(keep.saved).toEqual([]);
+  });
+});
+
+describe('a read or a write that only half happens (review PR2129)', () => {
+  it('a bc file with its header and no rows is a failed read, so it cannot withdraw an action', async () => {
+    const zip = zipOf([['Bc020126.csv', fixture('nse-bc-rows.csv').split('\n')[0] + '\n']]);
+    const read = await fetchNseActions('2026-01-02', async () => new Response(new Uint8Array(zip)));
+    expect(read.state).toBe('failed');
+  });
+
+  it('the action is not stored when the end-of-day block cannot be worked with it, so the next run tries again', async () => {
+    const closes = vi.spyOn(ListingPerformanceRepository.prototype, 'findDailyCloses').mockRejectedValue(new Error('read timeout'));
+    const write = vi.spyOn(ListingPerformanceRepository.prototype, 'writeShareAction').mockResolvedValue();
+    await expect(shareActionDeps({} as never).save(orient, { exDate: '2026-01-05', note: 'Bonus issue 1:10' })).rejects.toThrow('read timeout');
+    expect(write).not.toHaveBeenCalled();
+    closes.mockRestore();
+    write.mockRestore();
   });
 });

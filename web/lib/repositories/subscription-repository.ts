@@ -7,6 +7,7 @@
 
 import { eq, and, gte, lte, desc } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import { subscriptions } from '../db';
@@ -50,7 +51,7 @@ export class SubscriptionRepository
       cacheKey,
       async () => {
         try {
-          const conditions = [eq(subscriptions.ipoId, ipoId)];
+          const conditions = [eq(subscriptions.ipoId, ipoId), readerVisibleSubscription()];
 
           if (fromDate) {
             conditions.push(gte(subscriptions.timestamp, fromDate));
@@ -96,7 +97,7 @@ export class SubscriptionRepository
           const [latest] = await this.db
             .select()
             .from(subscriptions)
-            .where(eq(subscriptions.ipoId, ipoId))
+            .where(and(eq(subscriptions.ipoId, ipoId), readerVisibleSubscription()))
             .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(1);
 

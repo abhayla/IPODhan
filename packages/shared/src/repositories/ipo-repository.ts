@@ -7,6 +7,7 @@
 
 import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNotNull } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { BaseRepository } from './base-repository';
 import {
@@ -667,7 +668,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(subscriptions)
-              .where(eq(subscriptions.ipoId, ipo.id))
+              .where(and(eq(subscriptions.ipoId, ipo.id), readerVisibleSubscription()))
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
               .limit(10),
             this.db
@@ -3996,8 +3997,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // This requires a subquery to get the latest subscription
             orderByClause =
               sortOrder === 'asc'
-                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) ASC NULLS LAST`
-                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) DESC NULLS LAST`;
+                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) ASC NULLS LAST`
+                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) DESC NULLS LAST`;
           } else {
             // Default to listing_date desc
             orderByClause = desc(ipos.listingDate);
@@ -4010,7 +4011,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               listingClose: listingPerformance.listingPrice,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: listingPerformance.listingGainPercent,
-              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id})`,
+              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()})`,
             })
             .from(ipos)
             .leftJoin(

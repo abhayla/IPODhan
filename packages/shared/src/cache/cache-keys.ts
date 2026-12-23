@@ -125,7 +125,8 @@ export function getDocumentsKey(ipoId: string): string {
 
 /** Last day whose NSE corporate action file has been read. */
 export function getShareActionCursorKey(): string {
-  return 'listing:share-actions:nse-read-through';
+  // :2 walks the files once more: capital reductions before the first walk's end were not read then.
+  return 'listing:share-actions:nse-read-through:2';
 }
 
 /** The days on which one NSE day file failed to read. */
