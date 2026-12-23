@@ -1,10 +1,8 @@
 /**
  * Registrar name -> registrars.id resolver (P3-2, T-278).
  *
- * `ipos.registrar` (free-text) has always been populated by every scraper
- * write path; `ipos.registrar_id` (the FK to the 15-row `registrars`
- * reference table) has NEVER been written by any write path — verified 0/328
- * rows populated in prod, 2026-08-22. This is the pure matching core: exact
+ * `ipos.registrar` is free text; `ipos.registrar_id` is the FK to the
+ * `registrars` reference table. This is the pure matching core: exact
  * normalized-name matching only (strip legal suffix, case, punctuation), plus
  * a small alias table for known corporate renames a normalizer cannot bridge
  * (e.g. Link Intime India Pvt Ltd rebranded to MUFG Intime India Pvt Ltd —
@@ -19,10 +17,18 @@ export interface RegistrarLookupRow {
   shortName: string | null;
 }
 
-/** Known post-rename aliases that a legal-suffix normalizer cannot bridge. */
+/**
+ * Known aliases a legal-suffix normalizer cannot bridge. A name is matched as written AND as its alias, so a rename
+ * resolves whichever of the two names the reference row carries.
+ */
 const REGISTRAR_ALIASES: Record<string, string> = {
-  // MUFG Intime India Pvt Ltd is Link Intime India Pvt Ltd's post-2023 rebrand.
+  // Link Intime India Private Limited became MUFG Intime India Private Limited on 31 December 2024 (NSE/BSE filings).
+  'link intime india': 'mufg intime india',
   'mufg intime india': 'link intime india',
+  'link intime': 'mufg intime',
+  'mufg intime': 'link intime',
+  // Typo seen in prod scrape data, explicit for the same reason as the one below.
+  'maashitla securitries': 'maashitla securities',
   // Single-letter-drop typo ("Servies" for "Services") seen in prod scrape data —
   // an explicit alias, not fuzzy matching, so it never risks a wrong guess (T-278F).
   'bigshare servies': 'bigshare services',
@@ -40,6 +46,8 @@ function normalizeRegistrarName(name: string): string {
   return name
     .toLowerCase()
     .trim()
+    // "M/s" and "Messrs" are forms of address, not part of the firm's name.
+    .replace(/^(?:m\s*\/\s*s\b\.?|messrs\b\.?)\s*/, '')
     // Drop an address/contact block riding on the same string, delimited by '^'
     // (a known scrape-pollution artifact — see scraper's sanitizeRegistrar) —
     // MUST run before the parenthetical strip so an address containing '(' text
@@ -62,7 +70,7 @@ function normalizeRegistrarName(name: string): string {
     .trim()
     .replace(PARTIAL_LEGAL_SUFFIX, '')
     .trim()
-    .replace(/\s+(private\s+limited|pvt\.?\s+ltd\.?|private\s+ltd\.?|pvt\.?|limited|ltd\.?)$/i, '')
+    .replace(/\s+(private\s+limited|pvt\.?\s+limited|pvt\.?\s+ltd\.?|private\s+ltd\.?|pvt\.?|limited|ltd\.?)$/i, '')
     .trim();
 }
 
@@ -88,15 +96,14 @@ export function resolveRegistrarId(
   const normalizedInput = normalizeRegistrarName(registrarName);
   if (!normalizedInput) return null;
 
-  const aliasedInput = REGISTRAR_ALIASES[normalizedInput] ?? normalizedInput;
-  const compactInput = REGISTRAR_ALIASES[normalizedInput]
-    ? REGISTRAR_ALIASES[normalizedInput].replace(/\s+/g, '')
-    : compactKey(registrarName);
+  const alias = REGISTRAR_ALIASES[normalizedInput];
+  const inputs = alias ? [normalizedInput, alias] : [normalizedInput];
+  const compactInputs = inputs.map((n) => n.replace(/\s+/g, ''));
 
   let matches = registrars.filter((r) => {
     const normalizedName = normalizeRegistrarName(r.name);
     const normalizedShort = r.shortName ? normalizeRegistrarName(r.shortName) : null;
-    return normalizedName === aliasedInput || normalizedShort === aliasedInput;
+    return inputs.includes(normalizedName) || (normalizedShort !== null && inputs.includes(normalizedShort));
   });
 
   // Fallback tier: fold remaining whitespace differences ("Big Share" vs
@@ -105,11 +112,27 @@ export function resolveRegistrarId(
     matches = registrars.filter((r) => {
       const compactName = compactKey(r.name);
       const compactShort = r.shortName ? compactKey(r.shortName) : null;
-      return compactName === compactInput || compactShort === compactInput;
+      return compactInputs.includes(compactName) || (compactShort !== null && compactInputs.includes(compactShort));
     });
   }
 
   // Ambiguous (0 or 2+) matches are never guessed at — only an unambiguous
   // exact match populates the FK.
   return matches.length === 1 ? matches[0].id : null;
+}
+
+const sameRegistrarText = (name: unknown): string => String(name ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * What a write of `ipos.registrar` must do to `ipos.registrar_id`, which the page's registrar card reads:
+ * `undefined` leaves it (the name does not change); otherwise the firm the new name resolves to, or null so the card
+ * shows the name alone and never the previous registrar.
+ */
+export function registrarIdForNameChange(
+  storedName: unknown,
+  newName: unknown,
+  registrars: RegistrarLookupRow[]
+): string | null | undefined {
+  if (sameRegistrarText(storedName) === sameRegistrarText(newName)) return undefined;
+  return resolveRegistrarId(typeof newName === 'string' ? newName : null, registrars);
 }

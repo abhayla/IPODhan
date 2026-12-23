@@ -108,8 +108,8 @@ const REGISTRAR_DATA: Omit<NewRegistrar, 'id' | 'createdAt' | 'updatedAt'>[] = [
     active: true,
   },
   {
-    name: 'Link Intime India Pvt Ltd',
-    shortName: 'Link Intime',
+    name: 'MUFG Intime India Pvt Ltd',
+    shortName: 'MUFG Intime',
     email: 'rnt.helpdesk@linkintime.co.in',
     phone: '022-49186000',
     website: 'https://linkintime.co.in',
