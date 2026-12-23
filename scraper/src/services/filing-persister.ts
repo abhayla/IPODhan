@@ -2635,7 +2635,9 @@ export async function persistFilingExtraction(
   const lotMultiple = num(extraction, mappedField('ipo_details', 'lotMultiple'));
   if (lotMultiple !== null) mark('lotMultiple', Math.round(lotMultiple));
   const preIpo = bool(extraction, mappedField('ipo_details', 'preIpoPlacement'));
-  if (preIpo !== null) mark('preIpoPlacement', preIpo);
+  if (preIpo !== null && (options.docType === 'PRICE_BAND_AD' || FEATURE_FLAGS.ENABLE_DOC_PRE_IPO_PLACEMENT)) {
+    mark('preIpoPlacement', preIpo);
+  }
 
   const qib = num(extraction, 'qib_pct');
   const nii = num(extraction, 'nii_pct');

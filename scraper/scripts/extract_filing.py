@@ -33,6 +33,7 @@ import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
+import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
 
 # W-178c round 2: how long this process waits to acquire the box lock before
@@ -3164,6 +3165,16 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # `unit` (the document-level unit the persister multiplies by) is passed in so
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
+
+    # A placement can still happen after a DRHP, so only a final document answers.
+    if doc_type in pre_ipo_placement.FINAL_DOC_TYPES:
+        placed, placed_page, why = pre_ipo_placement.read(page_texts)
+        if placed is not None:
+            emit.put("pre_ipo_placement", placed, placed_page, "pre_ipo_placement_stated", (True, "stated"))
+        elif placed_page is not None:
+            emit.refuse("pre_ipo_placement", "conflict", placed_page, "pre_ipo_placement_stated", why)
+        else:
+            emit.null("pre_ipo_placement", why)
 
     # #545. The promoters, from the cover statement every offer document prints.
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
