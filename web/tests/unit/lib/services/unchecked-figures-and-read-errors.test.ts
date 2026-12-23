@@ -28,7 +28,7 @@ describe('realtime score', () => {
   /** The service reads, in order: ipos, financial_data, ipo_financials, subscriptions, listing. */
   function scoreWith(financialRoe: string | null, enhancedRoe: string | null, proven = true) {
     const results = [
-      [{ id: 'ipo-1', issueSize: null }],
+      [{ id: 'ipo-1', issueSize: null, status: 'LISTED', listingDate: '2025-01-06' }],
       [{ ipoId: 'ipo-1', roe: financialRoe, kpiPeriods: proven && financialRoe ? { roe: { fy: 2025, v: Number(financialRoe) } } : null }],
       enhancedRoe === null ? [] : [{ ipoId: 'ipo-1', roePercentage: enhancedRoe }],
       [],

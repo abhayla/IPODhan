@@ -10,28 +10,14 @@
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, getRedisClient, configureUtcTimestampParsing } from '@ipodhan/shared';
-import { fetchNseEquityMasters, fetchNseTrustMasterRows, indexNseMasterRows } from '../src/scrapers/nse-equity-master.js';
-import { fetchBseScripMaster } from '../src/scrapers/bse-scrip-master.js';
+import { indexNseMasterRows } from '../src/scrapers/nse-equity-master.js';
+import { fetchExchangeLists } from '../src/services/listed-exchange-sync.js';
 import { decideVenues, venuePresence } from '../src/services/listing-venue-evidence.js';
 import { LISTING_VENUE_REPAIR_TOOL as REPAIR_TOOL, applyListingVenueRepair, findTwoVenueRows } from '../src/services/listing-venue-repair.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb, readExpectDbFlag } from './lib/repair-tool.js';
 
 configureUtcTimestampParsing();
-
-async function loadMasters() {
-  const equity = await fetchNseEquityMasters();
-  // The NSE fetch swallows its errors; a missing file would read as "not listed on NSE" for every row.
-  for (const board of ['MAIN', 'SME'] as const) {
-    const n = equity.rows.filter((r) => r.board === board).length;
-    if (n < 100) throw new Error(`NSE ${board} master has ${n} rows; refusing to judge absence from a partial list`);
-  }
-  const nse = indexNseMasterRows([...equity.rows, ...(await fetchNseTrustMasterRows())]);
-  const bse = await fetchBseScripMaster();
-  // About 5,000 active scrips; a short list would read as "not listed on BSE".
-  if (bse.rows.length < 3000) throw new Error(`BSE scrip list has ${bse.rows.length} rows; refusing to judge absence from a partial list`);
-  return { nse, bse };
-}
 
 async function main(): Promise<number> {
   const apply = process.argv.includes('--apply');
@@ -42,7 +28,9 @@ async function main(): Promise<number> {
     return 2;
   }
   const { dbName } = await openRepairDb(db, { apply, allowProd: process.argv.includes('--allow-prod'), toolName: REPAIR_TOOL, expectDb });
-  const { nse, bse } = await loadMasters();
+  const lists = await fetchExchangeLists();
+  const nse = indexNseMasterRows([...lists.nse]);
+  const { bse } = lists;
   const rows = await findTwoVenueRows(db);
   const counts: Record<string, number> = {};
   const todo = rows.flatMap((row) => {

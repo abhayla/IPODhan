@@ -1503,7 +1503,21 @@ export class DocumentDiscoveryRunner {
     viaVerifier = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
-    if (!verdict || isVerifyFailure(verdict)) return null;
+    if (!verdict) return null;
+    if (isVerifyFailure(verdict)) {
+      // Another company's CIN is a settled miss on the name-matched rungs, not an outage (E1680b/c).
+      const cinOnly = verifyDocumentIdentity({
+        source: candidate.source,
+        docType,
+        ipo,
+        coverText: (verdict.printedCins ?? []).join(' '),
+        viaVerifier,
+      });
+      if (cinOnly.verdict === 'refused' && cinOnly.reason === 'identity_cin_mismatch') {
+        attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: `${cinOnly.reason} (${cinOnly.detail})`, url: candidate.url });
+      }
+      return null;
+    }
 
     const alias = seenBySha.get(verdict.sha256);
     if (alias) {

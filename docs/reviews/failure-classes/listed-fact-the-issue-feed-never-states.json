@@ -1,0 +1,10 @@
+{
+  "class_id": "a fact the issue feeds stop stating after the close is never read from the list of listed securities",
+  "feature": "ipos.symbol and ipos.listing_exchanges of LISTED rows",
+  "symptom": "An IPO listed on both exchanges shows one board, and the NSE quote link carries the issue-time symbol (MKSONS) after NSE lists the share under another (MKJEWELS). No error is raised: the stored value was true of the issue, or was set once, and no live path reads it again.",
+  "first_seen": "2026-12-23 -- prod: deepa-jewellers-ltd stored [NSE] while BSE lists scrip 544903; six listed rows carried a symbol NSE's equity list does not use; three showed BSE only while NSE lists the ISIN.",
+  "fix_prs": "branch claude/project-thread-6ytdms (scraper/src/services/listed-exchange-sync.ts, daily step listed-exchange-sync)",
+  "detection_check": "The daily step logs every row it changes and every row it holds with the reason (NAME_DIFFERS, ADMIN_HELD, DOCUMENT_SILENT, SME_ONE_BOARD) and fails the cycle when a list was not read in full.",
+  "status": "guarded",
+  "spec_ref": ["§1.2"]
+}
