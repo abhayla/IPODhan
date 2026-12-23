@@ -42,11 +42,11 @@ describe('W7: one date error is one finding', () => {
 
   it('the document gate counts a refund date before allotment once', () => {
     const r = gateNewFields({
-      door: 't.gate', source: 'PRICE_BAND_AD', context, today: '2026-12-20',
+      door: 't.gate', source: 'ADVERT', context, today: '2026-12-20',
       cells: { refund_date: { status: 'STATED', value: '2026-12-10', quote: 'Initiation of refunds: December 10, 2026', page: 2 } },
     });
     expect(r.refund_date.issues).toHaveLength(1);
-    expect(Object.values(getShadowCounters()['t.gate|PRICE_BAND_AD'].contractByField)).toEqual([1]);
+    expect(Object.values(getShadowCounters()['t.gate|ADVERT'].contractByField)).toEqual([1]);
   });
 
   it('the writer door counts it once too', () => {
