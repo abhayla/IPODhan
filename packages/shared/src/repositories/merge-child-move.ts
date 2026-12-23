@@ -10,31 +10,11 @@
 import { sql } from 'drizzle-orm';
 import type { ChildRowDelta } from './ipo-merge-restore';
 
-/** Tables whose rows a reader sees. Anything not listed here keeps its earlier rule (deleted, or holds the merge). */
-export const MOVABLE_CHILD_TABLES: ReadonlySet<string> = new Set([
-  'subscriptions',
-  'gmp_records',
-  'ipo_demand_graph',
-  'ipo_details',
-  'financial_data',
-  'ipo_financials',
-  'financial_statements',
-  'listing_performance',
-  'documents',
-  'peer_companies',
-  'ipo_intermediaries',
-  'promoters',
-  'promoter_acquisition_ranges',
-  'ipo_valuation',
-  'ipo_risk_factors',
-  'ipo_kpis',
-  'ipo_reservation',
-  'ipo_selling_shareholders',
-  'ipo_shareholding',
-  'anchor_investors',
-]);
-
-/** What makes two rows of one IPO "the same thing". `[]` = one row per IPO. A table not named here matches only whole rows. */
+/**
+ * The tables whose rows a reader sees, each with what makes two rows of one IPO "the same thing" (`[]` = one row per
+ * IPO). A table has no way in without a key, so a disagreement cannot pass as two different rows. Anything not
+ * listed keeps its earlier rule (deleted, or holds the merge).
+ */
 const SAME_THING: Readonly<Record<string, readonly string[]>> = {
   subscriptions: ['timestamp', 'scope'],
   gmp_records: ['timestamp', 'source'],
@@ -54,7 +34,11 @@ const SAME_THING: Readonly<Record<string, readonly string[]>> = {
   ipo_reservation: ['category'],
   ipo_selling_shareholders: ['normalized_name'],
   ipo_shareholding: ['holder_class'],
+  anchor_investors: [],
+  promoter_acquisition_ranges: ['period'],
 };
+
+export const MOVABLE_CHILD_TABLES: ReadonlySet<string> = new Set(Object.keys(SAME_THING));
 
 /** Bookkeeping: never a statement about the IPO, so never compared and never copied. */
 const BOOKKEEPING = new Set(['id', 'ipo_id', 'created_at', 'updated_at', 'last_updated', 'last_verified_at', 'data_source']);
@@ -80,12 +64,13 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function planChildMove(table: string, keepRows: Row[], dropRows: Row[]): ChildMovePlan {
   const plan: ChildMovePlan = { move: [], fill: [], duplicate: [], contradictions: [] };
   const key = SAME_THING[table];
+  if (!key) throw new Error(`no row key for child table ${table}: it cannot be moved`);
   const ignored = (c: string) => BOOKKEEPING.has(c) || (table === 'listing_performance' && VOLATILE_LISTING.test(c));
   // Survivor rows as they will stand, so two dropped rows of one time are checked against each other's fills.
   const state = keepRows.map((r) => ({ ...r }));
   for (const d of dropRows) {
     const columns = Object.keys(d).filter((c) => !ignored(c));
-    const twins = state.filter((k) => (key ? key.every((c) => same(k[c], d[c])) : columns.every((c) => same(k[c], d[c]))));
+    const twins = state.filter((k) => key.every((c) => same(k[c], d[c])));
     if (twins.length === 0) {
       plan.move.push(String(d.id));
       continue;
@@ -94,7 +79,7 @@ export function planChildMove(table: string, keepRows: Row[], dropRows: Row[]): 
     const clashesWith = (k: Row) => columns.filter((c) => !blank(k[c]) && !blank(d[c]) && !same(k[c], d[c]));
     const twin = twins.find((k) => clashesWith(k).length === 0);
     if (!twin) {
-      const at = (key ?? []).map((c) => `${c}=${String(d[c])}`).join(' ') || 'the one row';
+      const at = key.map((c) => `${c}=${String(d[c])}`).join(' ') || 'the one row';
       plan.contradictions.push(`${table} (${at}): ${clashesWith(twins[0]).join(', ')} differ`);
       continue;
     }
@@ -151,16 +136,18 @@ export async function applyChildMove(
   const movedRowKeys: { table: string }[] = [];
   for (const [table, plan] of plans) {
     const t = sql.identifier(table);
-    const updated: ChildRowDelta['updated'] = [];
+    // One logged change per survivor row (first before, last after): the unmerge reverses each row once.
+    const changed = new Map<string, ChildRowDelta['updated'][number]>();
     for (const f of plan.fill) {
-      const before = await rowText(tx, table, f.keepId);
+      const before = changed.get(f.keepId)?.before ?? (await rowText(tx, table, f.keepId));
       await tx.execute(sql`
         update ${t} k set (${sql.join(f.columns.map((c) => sql.identifier(c)), sql`, `)}) =
           row(${sql.join(f.columns.map((c) => sql`d.${sql.identifier(c)}`), sql`, `)})
         from ${t} d where k.id::text = ${f.keepId} and d.id::text = ${f.fromId}
       `);
-      updated.push({ before, after: await rowText(tx, table, f.keepId) });
+      changed.set(f.keepId, { before, after: await rowText(tx, table, f.keepId) });
     }
+    const updated = [...changed.values()];
     if (updated.length) filled.push({ table, pk: ['id'], deleted: [], inserted: [], updated });
     const deletedRows = plan.duplicate.length
       ? rowsOf<{ row: string }>(

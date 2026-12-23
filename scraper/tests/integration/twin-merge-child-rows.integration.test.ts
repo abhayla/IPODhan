@@ -137,4 +137,34 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
     expect(out[0].detail).toContain('HOLD');
     expect(await count('subscriptions', NSE)).toBe(3);
   });
+  const anchor = (ipoId: string, total: string) =>
+    pool.query(`INSERT INTO anchor_investors (ipo_id, bid_date, total_shares_offered, total_amount_raised, anchor_investors_count, investor_list, lock_in_50_percent_date, lock_in_remaining_date) VALUES ($1, '2026-08-31', 100, $2, 1, '[]', '2026-10-01', '2026-12-01')`, [ipoId, total]);
+  const waca = (ipoId: string, value: string) =>
+    pool.query(`INSERT INTO promoter_acquisition_ranges (ipo_id, period, waca) VALUES ($1, '1Y', $2)`, [ipoId, value]);
+
+  it.each([
+    ['anchor_investors', async () => { await anchor(NSE, '1000'); await anchor(AGG, '2000'); }],
+    ['promoter_acquisition_ranges', async () => { await waca(NSE, '10'); await waca(AGG, '99'); }],
+  ])('refuses when the two %s rows disagree, and writes nothing', async (table, arrange) => {
+    await seed();
+    await arrange();
+    const { out } = await sweep();
+    expect(out[0].result).toBe('REFUSED');
+    expect(out[0].detail).toContain(table);
+    expect(await count(table, NSE)).toBe(1);
+    expect(await count(table, AGG)).toBe(1);
+  });
+
+  it('two dropped rows filling one survivor row still unmerge', async () => {
+    await seed();
+    await sub(NSE, '2026-09-03T17:00:00', '5.00', '4.00');
+    await pool.query(`INSERT INTO subscriptions (ipo_id, timestamp, total_subscription, nii_subscription) VALUES ($1, '2026-09-03T17:00:00', '5.00', '6.00')`, [NSE]);
+    await sub(AGG, '2026-09-03T17:00:00', '5.00', null);
+    const before = await snapshot();
+    const { out } = await sweep();
+    expect(out[0].result).toBe('MERGED');
+    const id = (await pool.query(`SELECT id FROM ipo_merge_log WHERE drop_ipo_id = $1 AND unmerged_at IS NULL`, [NSE])).rows[0].id;
+    await repo().unmergeDuplicate(id, { apply: true, unmergedBy: 'child.test' });
+    expect(await snapshot()).toEqual(before);
+  });
 });
