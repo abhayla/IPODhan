@@ -1,0 +1,132 @@
+{
+ "ujin-pharma": {
+  "source": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_UJINPHARMA.zip",
+  "captured": "2026-12-23, read_cell at 300 dpi",
+  "tables": [
+   [
+    [
+     "Sr. No.",
+     "Name of Anchor Investor",
+     "No. of fE Equity Shares Allocated",
+     "No ofE Equity Shares allocated as % of Anchor Investor Portion",
+     "Bid Price (Rs. P per Equity Share)",
+     "Total Amount Allocation (Rs.)"
+    ],
+    [
+     "1.",
+     "VINEY GROWTH FUND",
+     "11,70,000",
+     "20.36%",
+     "153",
+     "17,90,10,000"
+    ],
+    [
+     "2.",
+     "LEADING LIGHT FUND VCC-THE VINTAGE",
+     "29,41,200",
+     "51.19%",
+     "153",
+     "45,00,03,600"
+    ],
+    [
+     "3.",
+     "NECTA BLOOM VCC REGALFUND",
+     "13,07,160",
+     "22.75%",
+     "153",
+     "19,99,95,480"
+    ],
+    [
+     "",
+     "NEOMILE INDIA OPPORTUNITY FUND",
+     "3,27,060",
+     "5.69%",
+     "153",
+     "5,00,40,180"
+    ],
+    [
+     "",
+     "Total",
+     "57, 45, ,420",
+     "100.00%",
+     "",
+     "87, ,90,4 49, 9,260"
+    ]
+   ],
+   [
+    [
+     "Sr. No.",
+     "Name of Scheme",
+     "No. of Equity Shares Allocated",
+     "NoofEquityShares allocated as a % of Anchor InvestorPortion",
+     "Bid Price (RS. per Equity Share)",
+     "Total Amount Allocation (Rs.)"
+    ],
+    [
+     "",
+     "",
+     "",
+     "NIL",
+     "",
+     ""
+    ]
+   ]
+  ]
+ },
+ "krishna-buildspace": {
+  "source": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_KBUILD.zip",
+  "captured": "2026-12-23, read_cell at 300 dpi",
+  "tables": [
+   [
+    [
+     "Sr. No.",
+     "Name ofAnchor Investor",
+     "No.of Equity Shares Allocated",
+     "No of Equity Shares allocated as-a %of Anchor Investor Portion",
+     "Bid Price (Rs.perE Equity Share)",
+     "Total Amount Allocation (Rs.)"
+    ],
+    [
+     "1.",
+     "VIKASA INDIA EIF FUND- SHARE ECLASSP",
+     "1,102,860",
+     "37.13%",
+     "136",
+     "149,988,960.00"
+    ],
+    [
+     "2.",
+     "INNOVATIVE VISION FUND",
+     "367,730",
+     "12.38%",
+     "136",
+     "50,011,280.00"
+    ],
+    [
+     "3.",
+     "ZEAL GLOBAL OPPORTUNITIES FUND",
+     "1,102,860",
+     "37.13%",
+     "136",
+     "149,988,960.00"
+    ],
+    [
+     "4.",
+     "NECTA BLOOM VCC NECTABLOOM ONE",
+     "396,550",
+     "13.35%",
+     "136",
+     "53,930,800.00"
+    ],
+    [
+     "",
+     "Total",
+     "2,970,0 000",
+     "100.00%",
+     "",
+     "403,920,0 ,000.00"
+    ]
+   ]
+  ]
+ }
+}
