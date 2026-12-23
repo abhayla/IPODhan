@@ -81,6 +81,7 @@ import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
 import { mappedField } from './filing-clearable-columns.js';
+import { documentIsin } from './filing-isin.js';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { financialStatementsRowKey, ipoDetailsRowKey, ipoValuationRowKey } from './child-row-keys.js';
@@ -1636,7 +1637,7 @@ export async function persistFilingExtraction(
     return ocrDocumentRead;
   };
   /** Item 44 / OD-164(f): identifier columns an OCR read never overwrites against a text read. */
-  const OCR_IDENTIFIER_COLUMNS: ReadonlySet<string> = new Set(['ipos.cin']);
+  const OCR_IDENTIFIER_COLUMNS: ReadonlySet<string> = new Set(['ipos.cin', 'ipos.isin']);
   /** OD-161(c): the exchange-first timetable dates; a document never writes them, so their kept difference is not listed. */
   const EXCHANGE_FIRST_COLUMNS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate', 'allotmentDate']);
   /**
@@ -2071,6 +2072,12 @@ export async function persistFilingExtraction(
   if (listingDate) iposCandidate.listingDate = listingDate;
   if (description) iposCandidate.companyDescription = description;
   if (cinForWrite !== null) iposCandidate.cin = cinForWrite;
+  const isin = await documentIsin({ ipoId, extraction, stored: existing.isin, source, options, deps });
+  if (isin.write) iposCandidate.isin = isin.write;
+  if (isin.refused) {
+    skippedFailedCheck.push(isin.refused);
+    heldBack.set(mappedField('ipos', 'isin'), `persister hold-back: ${isin.refused} (OD-160)`);
+  }
   // Item 39 / OD-162: the book running lead managers and the registrar read off THIS
   // document's own cover / Definitions / General Information blocks are the document's answer
   // (receipt below, OD-91(4) lifted for lead_managers). The reader emits a value only when every

@@ -680,18 +680,18 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
           "NSE",
-          "BSE"
+          "BSE",
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
           "BSE",
+          "DOC",
           "CHITTORGARH"
         ],
         "SME_NSE": [
-          "DOC",
           "NSE",
+          "DOC",
           "CHITTORGARH"
         ]
       },
