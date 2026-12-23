@@ -212,6 +212,7 @@
     "scraper/tests/fixtures/sebi/sebi-drhp-page1-with-form.html",
     "scraper/tests/fixtures/sebi/sebi-drhp-search-match.html",
     "scraper/tests/fixtures/sebi/sebi-drhp-search-page.html",
+    "scraper/tests/fixtures/share-actions/bse-actions.json",
     "scraper/tests/fixtures/sme/ashutosh-fibre-anchor-report-text.json",
     "scraper/tests/fixtures/sme/qualiance-anchor-letter-text.txt",
     "scraper/tests/fixtures/sme/qualiance-anchor-report-ocr-text.json",
