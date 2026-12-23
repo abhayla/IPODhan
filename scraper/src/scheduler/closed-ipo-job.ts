@@ -24,7 +24,7 @@
  *     per class (signal-ownership R1), not a string someone greps.
  */
 
-import { selectReaderChangePicks, CLOSED_IPO_READER_LANE_CAP, READER_LANE_MIN_SAMPLE, READER_LANE_MAX_UNREACHABLE_RATE } from './closed-ipo-reader-lane.js';
+import { selectReaderChangePicks, readerFieldsUnreachable, CLOSED_IPO_READER_LANE_CAP, READER_LANE_MIN_SAMPLE, READER_LANE_MAX_UNREACHABLE_RATE } from './closed-ipo-reader-lane.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
@@ -463,6 +463,7 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
     let causeDetail: string | undefined;
     let fieldsWritten = 0;
     let fieldsLeftEmpty = 0;
+    let walkThrew = false;
 
     try {
       const r = await deps.resourceIpo(candidate.id);
@@ -478,13 +479,16 @@ export async function runClosedIpoJob(deps: ClosedIpoJobDeps): Promise<ClosedIpo
       outcome = 'FAILED';
       causeClass = 'SOURCE_UNREACHABLE';
       causeDetail = error instanceof Error ? error.message : String(error);
+      walkThrew = true;
     }
 
     summary.attempted += 1;
     summary.outcomes[outcome] += 1;
     if (candidate.readerLane) {
       laneAttempted += 1;
-      if (causeClass === 'SOURCE_UNREACHABLE') laneUnreachable += 1;
+      if (causeClass === 'SOURCE_UNREACHABLE' && (walkThrew || (await readerFieldsUnreachable(deps.db, candidate.id).catch(() => true)))) {
+        laneUnreachable += 1;
+      }
     }
 
     await deps.db

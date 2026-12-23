@@ -86,4 +86,21 @@ describe.skipIf(!DATABASE_URL)('OD-245: a reader change makes an IPO with exhaus
     const ids = (await lane.selectReaderChangePicks(db as never, 100000, MAP)).map((c) => c.id);
     expect(ids).not.toContain(IPO);
   }, 60000);
+
+  it('lane stop: only a reopened row this walk asked and left CHECK_FAILED counts as unreachable', async () => {
+    const lane = await import('../../src/scheduler/closed-ipo-reader-lane.js');
+    const unreachable = () => lane.readerFieldsUnreachable(db as never, IPO, MAP);
+    const set = (state: string, cause: string | null, code: string | null) =>
+      db.execute(sql`UPDATE ipo_field_plan SET state = ${state}::field_plan_state, cause = ${cause}, reason_code = ${code}, last_attempt_at = (now() AT TIME ZONE 'UTC') WHERE ipo_id = ${IPO}::uuid`);
+    await seed({ state: 'CHECK_FAILED', jobAgoMs: 3 * DAY, rowAgoMs: 3 * DAY });
+    expect(await unreachable()).toBe(false); // not asked since the change
+    await set('CHECK_FAILED', 'rank2:CHITTORGARH:CHECK_FAILED:HTTP 503', 'COVERAGE_GAP');
+    expect(await unreachable()).toBe(true);
+    await set('CHECK_FAILED', 'rank1:NSE:CHECK_FAILED:no mapping [gap:NO_MAPPING]', 'COVERAGE_GAP');
+    expect(await unreachable()).toBe(false);
+    await set('CHECK_FAILED', 'rank2:CHITTORGARH:CHECK_FAILED:FAILED_VALIDATION: two dates', 'FAILED_VALIDATION');
+    expect(await unreachable()).toBe(false);
+    await set('SUPPLIED', null, null);
+    expect(await unreachable()).toBe(false);
+  }, 60000);
 });

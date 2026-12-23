@@ -49,3 +49,28 @@ export async function selectReaderChangePicks(
   `);
   return (result.rows ?? result) as unknown as ReaderLanePick[];
 }
+
+/**
+ * Was the walk unable to get the rows this lane reopened? The job's SOURCE_UNREACHABLE means ANY field of the IPO failed
+ * transiently; on prod 22 Dec that was 37 to 144 other fields per IPO, so the lane stopped after four walks every night
+ * while the reopened date fields were never the thing judged. Only a reopened field this walk asked and left
+ * CHECK_FAILED counts. A `[gap:` cause (no mapping, a refused writer) or a rejected value means the source did answer.
+ * A source page that is down answers CHECK_FAILED without a throw, so the reason code is not used to find it.
+ */
+export async function readerFieldsUnreachable(
+  db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+  ipoId: string,
+  readerChanges: Readonly<Record<string, string>> = FIELD_READER_LOGIC_SINCE
+): Promise<boolean> {
+  const result = await db.execute(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM ipo_field_plan p
+        CROSS JOIN LATERAL (SELECT ((${JSON.stringify(readerChanges)}::jsonb) ->> (p.table_name || '.' || p.field_name))::timestamptz AS at) rc
+       WHERE p.ipo_id = ${ipoId}::uuid AND p.state = 'CHECK_FAILED' AND (p.last_attempt_at AT TIME ZONE 'UTC') >= rc.at
+         AND coalesce(p.cause, '') NOT LIKE '%[gap:%'
+         AND coalesce(p.reason_code, '') NOT IN ('FAILED_VALIDATION', 'LOST_TO_HIGHER_PRIORITY')
+    ) AS unreachable
+  `);
+  const rows = (result.rows ?? result) as unknown as Array<{ unreachable?: boolean }>;
+  return rows[0]?.unreachable === true;
+}

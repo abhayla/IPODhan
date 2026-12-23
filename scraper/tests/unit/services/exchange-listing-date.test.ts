@@ -79,6 +79,16 @@ describe('NSE listing date from ipo-detail metaInfo', () => {
   it('supplies metaInfo.listingDate', async () => {
     expect(await askNse(mv)).toEqual({ outcome: 'SUPPLIED', value: '2026-10-01' });
   });
+  it('waits for the listing day, as BSE does: a printed date can still be postponed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-30T17:00:00Z') }); // 30 Sep 22:30 IST
+    try {
+      expect(await askNse(mv)).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+      vi.setSystemTime(new Date('2026-09-30T19:00:00Z')); // 1 Oct 00:30 IST
+      expect(await askNse(mv)).toEqual({ outcome: 'SUPPLIED', value: '2026-10-01' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('ignores a listing date that is not this issue (an FPO of an already listed company)', async () => {
     expect(await askNse({ ...mv, closeDate: '2028-03-01' })).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
   });
