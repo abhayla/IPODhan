@@ -5,9 +5,9 @@ import { fetchReport82, REPORT82_MIN_ROWS } from './chittorgarh-issue-type-job.j
 import { loadPageLinkRows, reportPagesOf } from './chittorgarh-page-link.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { planLinkedPageChecks } from './linked-page-check.js';
-import { pageIdOfLink, windowAgreement, type StoredRow } from './chittorgarh-page-link-plan.js';
+import { pageIdOfLink, windowAgreement, windowsContradict, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { foldListIdentity } from './list-name-fold.js';
-import { judgeFetchedPage, readDetailPage, scorePageOf, sharesADate } from './page-link-judge.js';
+import { judgeFetchedPage, scorePageOf, sharesADate } from './page-link-judge.js';
 import { loadPageVerdicts, type IdentityDb } from './identity-db.js';
 import logger from '../utils/logger.js';
 
@@ -37,16 +37,7 @@ function checkAsLinked(rows: readonly StoredRow[], pages: readonly ReportPage[],
   return planLinkedPageChecks(asLinked, pages, foldListIdentity).find((d) => d.row.id === ipoId);
 }
 
-type Window = { openDate?: string | null; closeDate?: string | null };
 export type StoredPageVerdict = { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null };
-
-/**
- * The page closed before this row opened, or opens after this row closed: it cannot be this row's bidding window,
- * however the page was reached. A moved close date or a one-day drift leaves the windows overlapping.
- */
-export function windowsContradict(row: Window, page: Window): boolean {
-  return !!(row.openDate && page.closeDate && page.closeDate < row.openDate) || !!(row.closeDate && page.openDate && page.openDate > row.closeDate);
-}
 
 /**
  * Why a page found by company NAME cannot be used for this row, or null. A relaunch carries the earlier offering's
@@ -93,17 +84,9 @@ export function makeNamedPageCheck(
 }
 
 export function makePageJudge(db: IdentityDb, listPages: ListPages = readListPages, loadRows: LoadRows = loadPageLinkRows as LoadRows): PageJudge {
-  return async (ipoId, url, html) => {
-    let rows: StoredRow[] = [];
-    const safe = await judgeFetchedPage(db, ipoId, url, html, async () => {
-      const [stored, pages] = await Promise.all([loadRows(db as never), listPages()]);
-      rows = stored;
-      return checkAsLinked(stored, pages, ipoId, url);
+  return (ipoId, url, html) =>
+    judgeFetchedPage(db, ipoId, url, html, async () => {
+      const [rows, pages] = await Promise.all([loadRows(db as never), listPages()]);
+      return checkAsLinked(rows, pages, ipoId, url);
     });
-    const row = rows.find((r) => r.id === ipoId);
-    const page = safe && row ? readDetailPage(html) : null;
-    if (!row || !page || !windowsContradict(row, page)) return safe;
-    logger.warn({ ipoId, url, page: [page.openDate, page.closeDate], row: [row.openDate, row.closeDate] }, 'Page link gate: the page dates contradict the row, page not used for this IPO');
-    return false;
-  };
 }
