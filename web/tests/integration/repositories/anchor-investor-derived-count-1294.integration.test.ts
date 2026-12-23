@@ -137,55 +137,45 @@ describe.skipIf(!DATABASE_URL)('#1294 item 1: the anchor count follows the list 
     await expect(repo.upsert(totals(50) as never)).rejects.toThrow(/Failed to upsert anchor investor data/);
     expect(await storedCount()).toBe(2);
   });
-});
 
-describe.skipIf(!DATABASE_URL)('W2: the admin list door under the new-field switch (review 20261223-R-2114-1)', () => {
-  const pct = (name: string, percentOfIssue: number) => ({ name, type: 'Mutual Fund', shares: 10, amount: 1, percentOfIssue });
+  describe('W2: the admin list door under the new-field switch (review 20261223-R-2114-1)', () => {
+    const pct = (name: string, percentOfIssue: number) => ({ name, type: 'Mutual Fund', shares: 10, amount: 1, percentOfIssue });
 
-  beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
-    db = drizzle(pool, { schema });
-    process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
-  });
-  afterAll(async () => {
-    delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS;
-    if (db) await cleanup();
-    await pool?.end();
-  });
-  beforeEach(async () => {
-    await cleanup();
-    await db.execute(sql`
-      INSERT INTO ipos (id, company_name, slug, category, status, registrar, sector)
-      VALUES (${IPO}::uuid, 'C4 1294 Web Proof Limited', 'c4-1294-web-anchor-count-proof', 'MAINBOARD', 'UPCOMING', 'Some Registrar Ltd', 'Old Sector')`);
-  });
+    beforeAll(() => {
+      process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+    });
+    afterAll(() => {
+      delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS;
+    });
 
-  const stored = (list: unknown[]) => db.insert(schema.anchorInvestors).values({ ...totals(list.length), investorList: list } as never);
-  async function change(op: AdminListChangeInput['op'], overrideReason?: string) {
-    const { version } = await readAdminList(db as never, IPO, 'anchor_investors');
-    return writeAdminListChange(db as never, { ipoId: IPO, actor, entryPoint: 'test', expectedVersion: version, list: 'anchor_investors', op, overrideReason });
-  }
+    const stored = (list: unknown[]) => db.insert(schema.anchorInvestors).values({ ...totals(list.length), investorList: list } as never);
+    async function change(op: AdminListChangeInput['op'], overrideReason?: string) {
+      const { version } = await readAdminList(db as never, IPO, 'anchor_investors');
+      return writeAdminListChange(db as never, { ipoId: IPO, actor, entryPoint: 'test', expectedVersion: version, list: 'anchor_investors', op, overrideReason });
+    }
 
-  it('a list with two bad rows is repaired one row at a time', async () => {
-    await stored([pct('A', 1), pct('B', 1)]);
-    const r = await change({ kind: 'edit', rowKey: listRowKey('anchor_investors', pct('A', 1)), row: { name: 'Alpha Fund' } });
-    expect(r.kind, JSON.stringify(r)).toBe('OK');
-  });
+    it('a list with two bad rows is repaired one row at a time', async () => {
+      await stored([pct('A', 1), pct('B', 1)]);
+      const r = await change({ kind: 'edit', rowKey: listRowKey('anchor_investors', pct('A', 1)), row: { name: 'Alpha Fund' } });
+      expect(r.kind, JSON.stringify(r)).toBe('OK');
+    });
 
-  it('lowering a total that is already above 100 is a repair; raising it is refused', async () => {
-    await stored([pct('Alpha Fund', 80), pct('Beta Fund', 40)]);
-    const key = listRowKey('anchor_investors', pct('Beta Fund', 40));
-    expect((await change({ kind: 'edit', rowKey: key, row: { percentOfIssue: 45 } })).kind).toBe('INVALID');
-    expect((await change({ kind: 'edit', rowKey: key, row: { percentOfIssue: 30 } })).kind).toBe('OK');
-  });
+    it('lowering a total that is already above 100 is a repair; raising it is refused', async () => {
+      await stored([pct('Alpha Fund', 80), pct('Beta Fund', 40)]);
+      const key = listRowKey('anchor_investors', pct('Beta Fund', 40));
+      expect((await change({ kind: 'edit', rowKey: key, row: { percentOfIssue: 45 } })).kind).toBe('INVALID');
+      expect((await change({ kind: 'edit', rowKey: key, row: { percentOfIssue: 30 } })).kind).toBe('OK');
+    });
 
-  it('a bad row is refused without a reason and kept with one, which is audited', async () => {
-    await stored([pct('Alpha Fund', 1)]);
-    const refused = await change({ kind: 'add', row: pct('Q', 1) });
-    expect(refused).toMatchObject({ kind: 'INVALID' });
-    expect((refused as { reason: string }).reason).toContain('written reason');
-    const kept = await change({ kind: 'add', row: pct('Q', 1) }, 'The report prints this name as one letter');
-    expect(kept.kind, JSON.stringify(kept)).toBe('OK');
-    const logs = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.ipoId, IPO));
-    expect(JSON.stringify(logs.map((l) => l.details))).toContain('The report prints this name as one letter');
+    it('a bad row is refused without a reason and kept with one, which is audited', async () => {
+      await stored([pct('Alpha Fund', 1)]);
+      const refused = await change({ kind: 'add', row: pct('Q', 1) });
+      expect(refused).toMatchObject({ kind: 'INVALID' });
+      expect((refused as { reason: string }).reason).toContain('written reason');
+      const kept = await change({ kind: 'add', row: pct('Q', 1) }, 'The report prints this name as one letter');
+      expect(kept.kind, JSON.stringify(kept)).toBe('OK');
+      const logs = await db.select().from(schema.auditLogs).where(eq(schema.auditLogs.ipoId, IPO));
+      expect(JSON.stringify(logs.map((l) => l.details))).toContain('The report prints this name as one letter');
+    });
   });
 });
