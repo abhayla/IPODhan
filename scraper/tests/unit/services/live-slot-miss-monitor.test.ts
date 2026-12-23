@@ -1,3 +1,4 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
 /**
  * Item 21, OD-72 + OD-93 (fix round 1): a missed live slot raises an ADMIN
  * alert naming the IPO and the slot -- once per IPO per IST day, plus one
@@ -9,6 +10,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   checkLiveSlotMisses,
   completedLiveSlotsToday,
+  dbCoverageLoader,
   lastCompletedLiveSlot,
   LIVE_SLOT_STARTS_IST_MINUTES,
   type LiveSlot,
@@ -157,5 +159,19 @@ describe('sendOwnerAlert (the real HTTP path, stubbed)', () => {
     vi.stubGlobal('fetch', f);
     expect(await sendOwnerAlert('P2', 't', { dedupeKey: 'd' })).toEqual({ sent: true });
     expect(JSON.parse(String((f.mock.calls[0][1] as RequestInit).body)).dedupeKey).toBe('d');
+  });
+});
+
+// Review of PR 2087 (W1): readings carry the exchange's own time, which stops at 17:00 when bidding ends.
+describe('dbCoverageLoader after bidding ends', () => {
+  it('counts the 17:00 closing figure as covering the later slots', async () => {
+    const queries: any[] = [];
+    const load = dbCoverageLoader({ execute: async (q) => (queries.push(q), { rows: [] }) });
+    await load(completedLiveSlotsToday(new Date('2026-12-22T13:05:00Z'))); // 18:35 IST
+    const params: string[] = new PgDialect().sqlToQuery(queries[0]).params as string[];
+    const fromOf = (key: string) => params[params.indexOf(key) + 1];
+    expect(fromOf('2026-12-22T16:30')).toBe('2026-12-22T11:00:00.000Z'); // its own start
+    expect(fromOf('2026-12-22T17:30')).toBe('2026-12-22T11:30:00.000Z'); // 17:00 IST
+    expect(fromOf('2026-12-22T18:00')).toBe('2026-12-22T11:30:00.000Z');
   });
 });

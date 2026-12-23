@@ -23,7 +23,7 @@
  */
 
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
-import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
+import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
 import { E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES } from '@ipodhan/shared/repositories/field-sources-repository';
@@ -63,8 +63,10 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
+import { documentFieldRuleDrops } from './filing-field-rules.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -377,6 +379,8 @@ export interface FilingPersisterDeps {
      * own document (OD-97: only a same-or-better document's text read counts).
      */
     textReceipts(ipoId: string, tableName: string, fieldName: string): Promise<TextReceipt[]>;
+    /** Every value the IPO's active documents printed for one table, with its row and document. */
+    tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -1635,6 +1639,20 @@ export async function persistFilingExtraction(
     ocrDocumentRead ??= reader.documentRef(options.documentId).then((d) => d ?? own);
     return ocrDocumentRead;
   };
+  /** Spec §1 document order for the financial tables; an unreadable record keeps the stored figure. */
+  const financialRanker = async (tableName: 'financial_statements' | 'financial_data') => {
+    let receipts: TableReceipt[] = [];
+    let filingDate: string | Date | null = null;
+    try {
+      receipts = (await deps.ocrPrecedence?.tableReceipts?.(ipoId, tableName)) ?? [];
+      filingDate = (await loadOcrDocument()).filingDate ?? null;
+    } catch (e) {
+      logger.warn({ ipoId, tableName, err: e instanceof Error ? e.message : String(e) }, 'stored figures kept: which document printed them is unreadable');
+      return (): FinancialColumnRank => ({ keepStored: true });
+    }
+    const incoming = { docType: options.docType, documentId: options.documentId ?? null, filingDate };
+    return (rowKey: string, col: string) => rankFinancialColumn(receipts, incoming, tableName, rowKey, col);
+  };
   /** Item 44 / OD-164(f): identifier columns an OCR read never overwrites against a text read. */
   const OCR_IDENTIFIER_COLUMNS: ReadonlySet<string> = new Set(['ipos.cin']);
   /** OD-161(c): the exchange-first timetable dates; a document never writes them, so their kept difference is not listed. */
@@ -2054,6 +2072,9 @@ export async function persistFilingExtraction(
     scraped.listingExchange = exchanges[0];
   }
 
+  // What the row already says, before any claim: a claim the write gate refuses falls back to it.
+  const rowSeed = { ...scraped };
+
   // Every `ipos` column this filing wants to write, gathered BEFORE the write so
   // the admin-protection gate can drop individual columns. Round 7 sent these
   // straight into `scraped`: upsertIPO applies the field-priority matrix but NOT
@@ -2146,6 +2167,19 @@ export async function persistFilingExtraction(
         logger.info({ ipoId, docType: options.docType, documentId: options.documentId ?? null, why: segmentNa }, '#1233 board not claimed');
       }
     }
+  }
+
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    delete iposCandidate[col];
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
 
   // W-147: drop any headline column a price band advertisement already owns,
@@ -2265,6 +2299,30 @@ export async function persistFilingExtraction(
     }
   }
 
+  // W7 (D24): shadow count. D50, once the documents door is in enforce: a refused field is not written and its
+  // stored value stays; the rest of this document is written. Only an issue naming no field refuses the document.
+  let evidence: Record<string, FieldEvidence> = {};
+  if (apply && iposFields.length > 0) {
+    evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
+    const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
+    if (documentGate.refused) {
+      if (documentGate.issues.some((i) => !i.field)) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
+      for (const { field, code } of documentGate.issues) {
+        const col = field as string;
+        const at = iposFields.indexOf(col);
+        if (at === -1) continue;
+        iposFields.splice(at, 1);
+        // A refused value leaves no receipt either: the field-plan walk would offer it again.
+        const receipted = receiptFields.findIndex((r) => r.tableName === 'ipos' && r.fieldName === col);
+        if (receipted !== -1) receiptFields.splice(receipted, 1);
+        const stored = col === 'openDate' ? toIsoOrUndefined(existing.openDate) : col === 'closeDate' ? toIsoOrUndefined(existing.closeDate) : rowSeed[col];
+        if (stored === undefined) delete scraped[col];
+        else scraped[col] = stored;
+        skippedFailedCheck.push(`ipos.${col}: write gate refused (${code}), stored value kept`);
+      }
+    }
+  }
+
   let planRebuildNote: string | undefined;
   if (iposFields.length > 0) {
     if (apply) {
@@ -2295,10 +2353,6 @@ export async function persistFilingExtraction(
       // board back with it; nothing here catches it.
       const rebuildInTx = deps.planRebuildInTx;
       const invalidatesPlan = claimed.has('segment') || claimed.has('listingExchange');
-      // W7 (D24): shadow count; D50: refuses (nothing written for this document) once the documents door is in enforce.
-      const evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
-      const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
-      if (documentGate.refused) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);
       await upsertIPO(
         deps.ipoRepository,
         scraped as never,
@@ -2397,8 +2451,8 @@ export async function persistFilingExtraction(
     details[col] = v;
   };
 
-  mark('basisOfAllotmentDate', allotmentDate);
-  mark('initiationOfRefundsDate', str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate')));
+  if (!ruleDrops.has('allotmentDate')) mark('basisOfAllotmentDate', allotmentDate);
+  if (!ruleDrops.has('initiationOfRefundsDate')) mark('initiationOfRefundsDate', refundRead);
   mark('creditOfSharesDate', str(extraction, mappedField('ipo_details', 'creditOfSharesDate')));
   mark('upiCutoffTime', str(extraction, mappedField('ipo_details', 'upiCutoffTime')));
   mark('designatedExchange', str(extraction, mappedField('ipo_details', 'designatedExchange')));
@@ -2797,6 +2851,10 @@ export async function persistFilingExtraction(
   // Stored rows are judged on their own: this filing's revenue must not vouch for a cash flow stored
   // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
   const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
+  const statementRank = await financialRanker('financial_statements');
+  // A final document restates the draft, so the draft's figures do not vouch against it. An advert
+  // is not excused: its OCR misreads are what this check catches.
+  const restatesDraft = options.docType === 'RHP' || options.docType === 'PROSPECTUS';
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2832,10 +2890,15 @@ export async function persistFilingExtraction(
           const n = numOrNullNum(v);
           return n === null ? null : convertUnit(n, rowUnit, comparisonUnit);
         };
-        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(row.revenue));
-        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(row.pat));
+        const rowKey = financialStatementsRowKey(row.fiscalYear as number, row.basis as string) ?? '';
+        const judged = (col: string, v: unknown): unknown => {
+          const rank = statementRank(rowKey, col);
+          return restatesDraft && !rank.keepStored && rank.storedDocument?.docType === 'DRHP' ? null : v;
+        };
+        put(stored, 'revenue_by_fy', row.fiscalYear as number, amount(judged('revenue', row.revenue)));
+        put(stored, 'pat_by_fy', row.fiscalYear as number, amount(judged('pat', row.pat)));
         // EPS is per-share — never unit-converted.
-        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(row.epsBasic));
+        put(stored, 'eps_basic_by_fy', row.fiscalYear as number, numOrNullNum(judged('epsBasic', row.epsBasic)));
       }
       for (const [fy, v] of Object.entries(revenue)) put(incoming, 'revenue_by_fy', fy, v);
       for (const [fy, v] of Object.entries(pat)) put(incoming, 'pat_by_fy', fy, v);
@@ -2985,6 +3048,14 @@ export async function persistFilingExtraction(
       const carried: Record<string, string> = {};
       // F-241: what THIS document printed for the row, in the row's unit, before protection.
       const printed: Record<string, string> = {};
+      const rowRank = new Map(
+        STATEMENT_COLUMNS.map((c) => [c, statementRank(financialStatementsRowKey(fiscalYear, basis) ?? '', c)])
+      );
+      // A column a higher-ranked document printed keeps the stored value, as an admin-held one does.
+      for (const [c, r] of rowRank) {
+        if (prior && r.keepStored) skippedLowerPriority.push(`financial_statements FY${fiscalYear}/${basis} ${c} (${options.docType}: a later document printed it)`);
+      }
+      const keptFromLater = (col: (typeof STATEMENT_COLUMNS)[number]) => !!prior && rowRank.get(col)!.keepStored;
       const perShare = (
         m: Record<string, number>,
         col: string,
@@ -2994,6 +3065,7 @@ export async function persistFilingExtraction(
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
           return ((storedPrior as unknown as Record<string, unknown>)[col] as string | null) ?? null;
         }
+        if (keptFromLater(col as (typeof STATEMENT_COLUMNS)[number])) return kept;
         if (m[fy] === undefined) return kept;
         carried[col] = m[fy].toString();
         return carried[col];
@@ -3006,6 +3078,7 @@ export async function persistFilingExtraction(
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
           return (storedPrior![col] as string | null) ?? null;
         }
+        if (keptFromLater(col as (typeof STATEMENT_COLUMNS)[number])) return (prior![col] as string | null) ?? null;
         if (m[fy] !== undefined) {
           const raw = m[fy];
           // s5b unit decision: convert BEFORE consolidation, never after. The
@@ -3080,6 +3153,10 @@ export async function persistFilingExtraction(
                     rowKey,
                     existingRowId: (prior as { id?: string } | undefined)?.id,
                     data: carried,
+                    lineage: { method: 'FILING_EXTRACTION', docType: options.docType, documentId: options.documentId ?? null },
+                    storedDocuments: Object.fromEntries(
+                      [...rowRank].flatMap(([c, r]) => (r.storedDocument ? [[c, r.storedDocument]] : []))
+                    ),
                     existingData: prior
                       ? Object.fromEntries(
                           STATEMENT_COLUMNS.map((c) => [
@@ -4078,15 +4155,22 @@ export async function persistFilingExtraction(
     for (const d of dropped) skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
     // F-241: financial_data is one row per IPO, so its record is keyed '' like ipos/ipo_details.
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
-    const fdWritable = await filterFields('financial_data', fdFieldsOnly);
-    if (Object.keys(fdWritable).length === 0) {
+    const fdAllowed = await filterFields('financial_data', fdFieldsOnly);
+    const fdRank = await financialRanker('financial_data');
+    const fdWritable = Object.fromEntries(
+      Object.entries(fdAllowed).filter(([col]) => !fdRank('', col).keepStored)
+    ) as typeof fdAllowed;
+    for (const col of Object.keys(fdAllowed)) {
+      if (!(col in fdWritable)) skippedLowerPriority.push(`financial_data.${col} (${options.docType}: a later document printed it)`);
+    }
+    if (Object.keys(fdAllowed).length === 0) {
       skippedProtected.push('financial_data (every field protected)');
     } else {
-      if (apply) {
+      if (apply && Object.keys(fdWritable).length > 0) {
         await deps.financialData.upsert({ ipoId, ...fdWritable } as never);
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
       }
-      bump(written, 'financial_data', 1);
+      if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }
   }
 

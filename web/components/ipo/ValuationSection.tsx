@@ -50,15 +50,17 @@ function fmtNum(v: number | null, suffix = ''): string | null {
 /**
  * Own block on the IPO page (block 14 of the approved layout): the issuer's
  * valuation at the floor and the cap of the price band.
+ *
+ * No peer average P/E: our parsed peer rows can be incomplete, so an average
+ * worked from them can be wrong. It returns only when the figure the IPO's own
+ * document prints is stored.
  */
 export function ValuationSection({
   valuation,
   faceValue,
-  peerAveragePe,
 }: {
   valuation: IssueValuation | null;
   faceValue: number | string | null;
-  peerAveragePe: number | null;
 }) {
   if (!valuation) return null;
 
@@ -106,10 +108,9 @@ export function ValuationSection({
     },
   ].filter((r) => r.floor !== null || r.cap !== null);
 
-  const peerAvg = peerAveragePe !== null && peerAveragePe > 0 ? peerAveragePe : null;
   const ronw3y = num(valuation.ronwWeighted3y);
 
-  if (rows.length === 0 && peerAvg === null && ronw3y === null) return null;
+  if (rows.length === 0 && ronw3y === null) return null;
 
   return (
     <div className="ds-card" data-testid="valuation-section">
@@ -155,14 +156,8 @@ export function ValuationSection({
         </div>
       )}
 
-      {(peerAvg !== null || ronw3y !== null || valuation.peNotAscertainableReason) && (
+      {(ronw3y !== null || valuation.peNotAscertainableReason) && (
         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {peerAvg !== null && (
-            <div className="border border-gray-200 rounded-lg p-3">
-              <p className="text-xs text-gray-600">Peer average P/E</p>
-              <p className="text-lg font-bold text-gray-900">{peerAvg.toFixed(2)}x</p>
-            </div>
-          )}
           {ronw3y !== null && (
             <div className="border border-gray-200 rounded-lg p-3">
               <p className="text-xs text-gray-600">Weighted average RoNW (3 years)</p>
