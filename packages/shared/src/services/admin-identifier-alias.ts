@@ -331,8 +331,8 @@ async function holderElsewhere(
  * The old key becomes SUPERSEDED (still binds, never writes, OD-85) and points at the new ACTIVE key,
  * which carries the old key's attributes and record open date, so OD-83 sees the same offering.
  */
-async function moveNseKeys(
-  tx: Db, ipoId: string, oldSymbol: string, newSymbol: string, adminName: string, reason: string
+export async function moveNseKeys(
+  tx: Db, ipoId: string, oldSymbol: string, newSymbol: string, adminName: string, reason: string, boundVia = 'ADMIN_EDIT'
 ): Promise<string[]> {
   const mine = await tx
     .select()
@@ -365,7 +365,7 @@ async function moveNseKeys(
           attrs: k.attrs,
           recordOpenDate: k.recordOpenDate,
           state: 'ACTIVE',
-          boundVia: 'ADMIN_EDIT',
+          boundVia,
           boundBy: adminName.slice(0, 64),
           stateReason: reason,
         })
