@@ -17,6 +17,7 @@
 
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -434,12 +435,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   });
   // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
+  // A return or earnings figure is then printed only with a proven full fiscal year behind it.
   const financialData = withReadTimeValuation(
+    hideUnprovenPeriodFigures(
     withDocumentRatios(
       sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
         priceCap: ipo.priceRangeMax,
         statements: financialStatementRows,
       }),
+      financialStatementRows
+    ),
       financialStatementRows
     ),
     readTime
@@ -962,6 +967,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       ronw: financialData?.ronw ? Number(financialData.ronw) : null,
                       roe: financialData?.roe ? Number(financialData.roe) : null,
                       netWorth: financialData?.netWorth ? Number(financialData.netWorth) : null,
+                      periodYears: { ...financialData?.periodYears, peRatio: readTime.peFiscalYear },
                     } : null}
                     ipoData={{
                       priceRangeMax: ipo.priceRangeMax,

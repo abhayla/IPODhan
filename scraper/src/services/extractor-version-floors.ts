@@ -65,10 +65,16 @@
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
  * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  *
- * E-doc-draft-value-stays bumped it to '@2026-12-24h': a final document now clears the draft values of what
+ * Group merge 4 takes '@2026-12-24h' for all its members; stored offer documents are read again:
+ * - E-doc-sobo-year-shift, E-doc-eps-prebonus-cloud (PR 2141): part-period columns and post-bonus EPS.
+ * - E-plan-promoter-extras (PR 2145): the RHP and prospectus reader answers the pre-IPO placement question.
+ * - E-DOC-pr4a3 (PR 2150): period figures also read from word positions (kpi_table_layout.py).
+ * - E-DOC-pr3b answers: the objects table is read from its ruled rows.
+ *
+ * E-doc-draft-value-stays bumped it to '@2026-12-24i': a final document now clears the draft values of what
  * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24h';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24i';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -139,9 +145,11 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
   'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 4: PR 2141, PR 2145, PR 2150 and the PR 3b answers (prospectus family only).
+  'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
   // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
   // series and judges the balance sheet columns against the draft.
-  'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

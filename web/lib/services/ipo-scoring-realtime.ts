@@ -21,6 +21,7 @@ import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { gateFinancialData } from '@ipodhan/shared/utils/final-figures';
 import { figureEvidenceFor, UNREADABLE_EVIDENCE } from './final-figures-read';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
@@ -173,10 +174,10 @@ export class IPOScoringService {
       bundles.set(ipo.id, {
         ipo: ipo as IPO,
         // The same figure check the pages use: an impossible ratio neither scores nor shows.
-        financial: sanitizeFinancialRatios(
+        financial: hideUnprovenPeriodFigures(sanitizeFinancialRatios(
           gateFinancialData(ipo as IPO, first(financial, ipo.id), evidence.get(ipo.id) ?? UNREADABLE_EVIDENCE),
           {}
-        ),
+        )),
         enhancedFinancial: enhancedRow
           ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
           : null,

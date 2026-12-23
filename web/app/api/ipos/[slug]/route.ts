@@ -14,6 +14,7 @@ import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -176,16 +177,17 @@ export async function GET(
 
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const evidence = await figureEvidenceOf(ipoWithRelations);
+    const statements = gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence);
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,
         registrarRelation,
       },
       financialData: withReadTimeValuation(
-        sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
+        hideUnprovenPeriodFigures(sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
           priceCap: ipoWithRelations.priceRangeMax,
-          statements: gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence),
-        }),
+          statements,
+        }), statements),
         await readTimeValuationFor(ipoWithRelations)
       ),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
