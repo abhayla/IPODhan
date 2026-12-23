@@ -1,6 +1,7 @@
 {
-  "source_url": "https://nsearchives.nseindia.com/content/ipo/RHP_ACOL.zip",
-  "doc_type": "RHP",
-  "captured_at": "2026-12-24T01:05:00+05:30",
-  "method": "pdfplumber extract_text of PDF pages 1-4, unedited"
+ "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_ACOL.zip",
+ "capturedAt": "2026-12-24",
+ "company": "ADITYA CREATIVE ORNAMENTS LIMITED",
+ "doc_type": "RHP",
+ "method": "pdfplumber extract_text of PDF pages 1-4, unedited"
 }
