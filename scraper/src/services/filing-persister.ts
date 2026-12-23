@@ -70,6 +70,7 @@ import {
   hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
+import { FINAL_DOCUMENT_REFUSED, refusedByFinalDocument, printableValue, type FinalRefusal } from './final-document-refusals.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
@@ -297,7 +298,7 @@ export interface FilingPersisterDeps {
    * where a later read that supplies rows resolves it. Optional: absent means no reason
    * row is written (the pre-#545 behaviour), never a thrown persist.
    */
-  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved'>;
+  fieldExtractionFailures?: Pick<FieldExtractionFailuresRepository, 'recordFailure' | 'markResolved' | 'findUnresolvedForIPO'>;
   financialData: FinancialDataRepository;
   fieldSources: FieldSourcesRepository;
   ipoDetailsWriter: IpoDetailsWriter;
@@ -1885,7 +1886,10 @@ export async function persistFilingExtraction(
    * shown is not claimed). A later read that supplies rows resolves it (`resolveEmptySection`).
    * Best effort, like every provenance write here: a failure is logged with its cause.
    */
+  // The last two are recorded only right after their draft rows were cleared, so they are empty by then.
   const EMPTY_SECTIONS: Record<string, { fieldName: string; listExisting?: () => Promise<unknown[]> }> = {
+    ipo_risk_factors: { fieldName: 'heading', listExisting: async () => [] },
+    promoter_acquisition_ranges: { fieldName: 'waca', listExisting: async () => [] },
     promoters: {
       fieldName: 'name',
       listExisting: deps.promoters.listPromotersByIpo
@@ -1948,6 +1952,23 @@ export async function persistFilingExtraction(
         { event: 'empty-section-resolve-failed', ipoId, tableName, causeMessage: (error as Error)?.message ?? 'unknown' },
         '[FilingPersister] could not resolve an earlier empty-section reason'
       );
+    }
+  };
+
+  const finalRefused: FinalRefusal[] = [];
+  const refuse = (tableName: FinalRefusal['tableName'], fieldName: string, value: unknown, why: string): void => {
+    finalRefused.push({ tableName, fieldName, value: printableValue(value), why });
+  };
+  // A read failure fails the document (it is retried): a draft must not write what it could not check.
+  const finalRefusals =
+    options.docType === 'DRHP' && deps.fieldExtractionFailures
+      ? refusedByFinalDocument(await deps.fieldExtractionFailures.findUnresolvedForIPO(ipoId))
+      : new Set<string>();
+  const dropFinalRefused = (tableName: FinalRefusal['tableName'], candidate: Record<string, unknown>): void => {
+    for (const col of Object.keys(candidate)) {
+      if (!finalRefusals.has(`${tableName}.${col}`)) continue;
+      delete candidate[col];
+      skippedLowerPriority.push(`${tableName}.${col} (the final document's value was refused)`);
     }
   };
 
@@ -2140,6 +2161,12 @@ export async function persistFilingExtraction(
   // hand-corrected ipos.issue_size was overwritten by the next filing run.
   const iposCandidate: Record<string, unknown> = {};
   if (issueSizeRupees !== null && !withholdDerivedTotal) iposCandidate.issueSize = issueSizeRupees;
+  else if (offerTotalMn !== null) refuse('ipos', 'issueSize', offerTotalMn, 'the offer total was withheld (unit or fresh/OFS check)');
+  if (cin !== null && cinForWrite === null) refuse('ipos', 'cin', cin, 'not a 21-character CIN');
+  if (!reconciliation.ok) {
+    if (freshMn !== null) refuse('ipo_details', 'freshIssue', freshMn, `fresh/OFS check failed: ${reconciliation.reason}`);
+    if (ofsAtCapMn !== null) refuse('ipo_details', 'ofsIssue', ofsAtCapMn, `fresh/OFS check failed: ${reconciliation.reason}`);
+  }
   if (floor !== null) iposCandidate.priceRangeMin = floor;
   if (cap !== null) iposCandidate.priceRangeMax = cap;
   if (lotSize !== null) iposCandidate.lotSize = Math.round(lotSize);
@@ -2235,10 +2262,15 @@ export async function persistFilingExtraction(
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
   );
   for (const [col, code] of ruleDrops) {
+    const read = col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col];
     delete iposCandidate[col];
     const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    refuse(table, col, read, `field rule failed (${code})`);
+    if (col === 'allotmentDate') refuse('ipo_details', 'basisOfAllotmentDate', read, `field rule failed (${code})`);
     skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
+
+  dropFinalRefused('ipos', iposCandidate);
 
   // W-147: drop any headline column a price band advertisement already owns,
   // BEFORE the admin-protection gate and the write.
@@ -2370,6 +2402,7 @@ export async function persistFilingExtraction(
         const at = iposFields.indexOf(col);
         if (at === -1) continue;
         iposFields.splice(at, 1);
+        refuse('ipos', col === 'listingExchange' ? 'listingExchanges' : col, scraped[col], `write gate refused (${code})`);
         // A refused value leaves no receipt either: the field-plan walk would offer it again.
         const receipted = receiptFields.findIndex((r) => r.tableName === 'ipos' && r.fieldName === col);
         if (receipted !== -1) receiptFields.splice(receipted, 1);
@@ -2497,6 +2530,7 @@ export async function persistFilingExtraction(
             { ipoId, docType: options.docType, col, value: v, precision: limit.precision, scale: limit.scale, reason },
             `${reason}: value refused for ipo_details column`
           );
+          refuse('ipo_details', col, v, reason);
           skippedFailedCheck.push(
             fit === 'unparseable'
               ? `ipo_details.${col}: ${reason} — '${v}' is not a parseable number`
@@ -2532,6 +2566,7 @@ export async function persistFilingExtraction(
     }
     const limit = ISSUER_DETAIL_MAX_LENGTH[col];
     if (limit !== undefined && value.length > limit) {
+      refuse('ipo_details', col, value, `persist-value-too-long (varchar(${limit}))`);
       skippedFailedCheck.push(`ipo_details.${col}: persist-value-too-long, ${value.length} characters exceed varchar(${limit})`);
       continue;
     }
@@ -2719,6 +2754,7 @@ export async function persistFilingExtraction(
   // must not have it overwritten by the next filing run. The raw Drizzle
   // upsert cannot see field_protection_metadata, so the payload is filtered
   // BEFORE it reaches the writer, exactly as the orchestrators do for `ipos`.
+  dropFinalRefused('ipo_details', details);
   const detailsWritable =
     Object.keys(details).length > 0 ? await filterFields('ipo_details', details) : {};
   if (options.docType === 'DRHP' && Object.keys(detailsWritable).length > 0) {
@@ -3643,6 +3679,7 @@ export async function persistFilingExtraction(
   );
   if (acquisitionAction === 'clear-draft' && (await replaceAllowed('promoter_acquisition_ranges', { period: null, waca: null }))) {
     await clearDraftRows('promoter_acquisition_ranges', () => deps.promoters.replaceAcquisitionRanges(ipoId, []));
+    await recordEmptySection('promoter_acquisition_ranges', ACQUISITION_PERIODS.map((p) => p.wacaField));
   }
   if (acquisitionAction === 'write') {
     if (
@@ -3657,6 +3694,7 @@ export async function persistFilingExtraction(
       if (apply) {
         await deps.promoters.replaceAcquisitionRanges(ipoId, acquisitionRows);
         await trackField('promoter_acquisition_ranges', 'rows');
+        await resolveEmptySection('promoter_acquisition_ranges');
       }
       bump(written, 'promoter_acquisition_ranges', acquisitionRows.length);
     }
@@ -3749,6 +3787,7 @@ export async function persistFilingExtraction(
   const riskProbe = { seq: null, heading: null, headingHash: null, body: null, kpis: null };
   if (riskAction === 'clear-draft' && deps.riskFactors && (await replaceAllowed('ipo_risk_factors', riskProbe))) {
     await clearDraftRows('ipo_risk_factors', () => deps.riskFactors!.replaceForIpo(ipoId, []));
+    await recordEmptySection('ipo_risk_factors', ['risk_factors']);
   }
   if (riskAction === 'write') {
     if (!deps.riskFactors) {
@@ -3777,6 +3816,7 @@ export async function persistFilingExtraction(
         );
         await deps.riskFactors.replaceForIpo(ipoId, riskRows);
         await trackField('ipo_risk_factors', 'rows');
+        await resolveEmptySection('ipo_risk_factors');
       }
       bump(written, 'ipo_risk_factors', riskRows.length);
     }
@@ -4372,6 +4412,46 @@ export async function persistFilingExtraction(
       '[FilingPersister] child rows written WITHOUT per-row provenance'
     );
   }
+  if (apply && isFinalDocumentType(options.docType) && deps.fieldExtractionFailures) {
+    const failures = deps.fieldExtractionFailures;
+    try {
+      for (const r of finalRefused) {
+        await failures.recordFailure({
+          ipoId,
+          tableName: r.tableName,
+          fieldName: r.fieldName,
+          rowKey: '',
+          documentId: options.documentId ?? null,
+          documentSha256: options.sourceSha && /^[0-9a-f]{64}$/i.test(options.sourceSha) ? options.sourceSha : null,
+          ruleId: FINAL_DOCUMENT_REFUSED,
+          rankAttempted: source,
+          extractedValue: r.value,
+          cause: `${options.docType} ${r.fieldName}: ${r.why}`,
+        });
+      }
+      const refusedNow = new Set(finalRefused.map((r) => `${r.tableName}.${r.fieldName}`));
+      const given = new Set(receiptFields.map((r) => `${r.tableName}.${r.fieldName}`));
+      for (const key of refusedByFinalDocument(await failures.findUnresolvedForIPO(ipoId))) {
+        if (refusedNow.has(key) || !given.has(key)) continue;
+        const [tableName, fieldName] = key.split('.');
+        await failures.markResolved(ipoId, tableName, fieldName, '');
+      }
+    } catch (error) {
+      // The document's writes are committed; a lost record is logged, not turned into a failed persist.
+      const inner = (error as { cause?: { message?: string; code?: string } } | undefined)?.cause;
+      logger.error(
+        {
+          event: 'final-refusal-record-failed',
+          ipoId,
+          refused: finalRefused.map((r) => `${r.tableName}.${r.fieldName}`),
+          causeMessage: inner?.message ?? (error as Error)?.message ?? 'unknown',
+          causeCode: inner?.code ?? (error as { code?: string } | undefined)?.code ?? null,
+        },
+        '[FilingPersister] could not record the values the final document was refused'
+      );
+    }
+  }
+
   let rereadAnswers: RereadClearResult | undefined;
   let rereadAnswersError: string | undefined;
   if (apply && deps.rereadAnswerDb) {
