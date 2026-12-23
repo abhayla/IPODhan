@@ -297,7 +297,7 @@ def spaced_as_printed(exact, words):
         breaks |= {seen + at for at in _space_positions(word) if seen + at in own}
         seen += length
     out, seen = [], 0
-    for c in exact:
+    for i, c in enumerate(exact):
         if c == " ":
             continue
         if c.isalnum():
@@ -305,9 +305,16 @@ def spaced_as_printed(exact, words):
             # line read's own space counts.
             digits = c.isdigit() and out and out[-1].isdigit()
             if seen in breaks and out and out[-1] != " " and (not digits or seen in own):
-                out.append(" ")
+                # A gap before "(I)" belongs outside the bracket.
+                at = len(out)
+                while at and out[at - 1] in "([":
+                    at -= 1
+                if not at or out[at - 1] != " ":
+                    out.insert(at, " ")
             seen += 1
-        elif seen in marks and out and out[-1].isalnum():
+        elif seen in marks and c not in "()[]" and out and (
+                out[-1].isalnum() and (c != "." or i == len(exact) - 1)
+                or out[-1] == "." and c == "-"):
             # A dash or ampersand printed on its own keeps its space.
             out.append(" ")
         out.append(c)
