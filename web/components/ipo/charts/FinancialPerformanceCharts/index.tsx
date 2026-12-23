@@ -54,6 +54,7 @@ export default function FinancialPerformanceCharts({
   industryBenchmarks,
   peerData,
   statements = [],
+  draftYears = [],
   priceCap,
   defaultExpanded = false,
   showAdvanced = false,
@@ -71,7 +72,7 @@ export default function FinancialPerformanceCharts({
   if (!hasCharts) {
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+        <RestatedStatementsTable statements={statements} draftYears={draftYears} priceCap={priceCap} />
       </section>
     );
   }
@@ -269,7 +270,7 @@ export default function FinancialPerformanceCharts({
           </div>
         </div>
       )}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+      <RestatedStatementsTable statements={statements} draftYears={draftYears} priceCap={priceCap} />
     </section>
   );
 }
@@ -287,9 +288,12 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
  */
 function RestatedStatementsTable({
   statements: stored,
+  draftYears,
   priceCap,
 }: {
   statements: FinancialStatementView[];
+  /** Years holding a figure only the draft prospectus printed, while a final one is published. */
+  draftYears: number[];
   priceCap?: number | null;
 }): React.ReactElement | null {
   const { years, rows } = restatedStatementTable(stored, priceCap);
@@ -313,6 +317,12 @@ function RestatedStatementsTable({
             : bases}{' '}
         basis, as filed
       </p>
+      {draftYears.length > 0 && (
+        <p className="mb-2.5 text-xs text-muted-foreground">
+          Years marked (draft) include figures from the draft prospectus. The final prospectus is published and
+          these are not yet confirmed from it.
+        </p>
+      )}
 
       <div className="mt-4 overflow-x-auto">
         <table className="w-full text-[13px]">
@@ -322,6 +332,7 @@ function RestatedStatementsTable({
               {years.map((y) => (
                 <th key={y.fiscalYear} className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                   FY{y.fiscalYear}
+                  {draftYears.includes(y.fiscalYear) && ' (draft)'}
                 </th>
               ))}
             </tr>

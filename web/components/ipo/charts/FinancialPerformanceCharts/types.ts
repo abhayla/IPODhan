@@ -184,6 +184,8 @@ export interface FinancialPerformanceChartsProps {
    * table beneath the charts; the charts keep using `financialData`.
    */
   statements?: FinancialStatementView[];
+  /** Fiscal years to label as draft-prospectus figures. */
+  draftYears?: number[];
   /** Upper end of the price band: a per-share figure above it is not printed. */
   priceCap?: number | null;
   /** Financial data from database (primary source) */
