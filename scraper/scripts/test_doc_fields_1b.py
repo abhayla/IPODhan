@@ -10,8 +10,6 @@ import issuer_address
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures")
 # Row E-DOC-pr1b: extract_filing.py is edited after PR 1a merges. strict: the mark must go with the fix.
-WAITS_FOR_1A = pytest.mark.xfail(strict=True, reason="E-DOC-pr1b: extract_filing.py waits for PR 1a")
-
 
 def pages(name):
     with open(os.path.join(FIXTURES, name), encoding="utf-8") as f:
@@ -28,7 +26,6 @@ def test_first_lead_manager_is_kept_when_the_definitions_term_wraps_into_it():
     ]
 
 
-@WAITS_FOR_1A
 def test_a_company_promoter_with_and_in_its_name_is_not_cut():
     names, _page = extract_filing.read_cover_promoters(pages("matangi-rhp-cover-page.json"))
     assert names == ["Mohit Gupta", "Manju Gupta", "Radhika Gupta", "Vandana Rubber And Chemicals Private Limited"]
@@ -62,7 +59,6 @@ def advert(name):
     return emit.fields
 
 
-@WAITS_FOR_1A
 @pytest.mark.parametrize("name", [
     "paptech-advert-page-ocr.json",  # "FACE VALUE OF 1 0/-" read as 1; the RHP says 10
     "monomark-advert-page-ocr.json",  # the rupee sign read as 7: "710/-"; the RHP says 10
@@ -71,7 +67,6 @@ def test_a_misread_face_value_is_blank(name):
     assert advert(name)["face_value"].get("value") is None
 
 
-@WAITS_FOR_1A
 def test_a_risk_factor_is_not_the_company_description():
     value = advert("oravel-advert-page-ocr.json")["business_description"].get("value")
     assert value is None or "legal proceedings" not in value
