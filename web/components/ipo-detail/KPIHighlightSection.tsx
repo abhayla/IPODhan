@@ -10,13 +10,12 @@
 
 'use client';
 
-import { Building2, TrendingUp, DollarSign, BarChart, Banknote, Signal, AlertCircle } from 'lucide-react';
+import { Building2, TrendingUp, DollarSign, BarChart, Signal, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
   calculateEPSChange,
-  calculatePriceToBook,
 } from '@/lib/utils/kpi-calculations';
 import {
   formatMarketCap,
@@ -126,28 +125,17 @@ export function KPIHighlightSection({
     netWorth,
   } = financialData ?? ({} as FinancialData);
 
-  const { priceRangeMax, issueSize } = ipoData ?? ({} as IPOData);
-
   // Calculate derived metrics
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
-
-  // Calculate P/BV (Price-to-Book Value)
-  // Note: This is a simplified calculation. Ideally, we'd need total shares
-  // For now, we'll use issueSize and priceRangeMax as a proxy
-  const totalShares = issueSize && priceRangeMax
-    ? issueSize / priceRangeMax // issueSize is in rupees (GitHub #9); shares = size / price
-    : null;
-  const priceToBook = calculatePriceToBook(priceRangeMax ?? null, netWorth ?? null, totalShares);
 
   // A tile is shown only when it has a value; a zero is a value.
   const num = (v: number | null | undefined) => (v === null || v === undefined ? null : Number(v));
   const showMarketCap = num(marketCap) !== null;
   const showRoe = num(roe) !== null;
   const showRonw = num(ronw) !== null;
-  const showPriceToBook = priceToBook !== null;
   const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
   const showPe = num(peRatio) !== null;
-  const hasAnyData = showMarketCap || showRoe || showRonw || showPriceToBook || showEps || showPe;
+  const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -208,16 +196,6 @@ export function KPIHighlightSection({
               title="Return on Net Worth (RoNW)"
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
-            />
-          )}
-
-          {/* 4. Price-to-Book Value (P/BV) */}
-          {showPriceToBook && (
-            <KPICard
-              icon={Banknote}
-              title="Price-to-Book Value"
-              value={formatRatio(priceToBook)}
-              tooltip="Price-to-Book Value ratio - market price relative to book value. A ratio > 1 means the market values the company higher than its book value."
             />
           )}
 

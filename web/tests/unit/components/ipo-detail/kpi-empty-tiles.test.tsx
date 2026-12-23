@@ -30,6 +30,11 @@ describe('KPI tiles with no value', () => {
     expect(screen.getByText('17.91x')).toBeTruthy();
   });
 
+  it('shows no price-to-book: the issue size is not the share count of the company', () => {
+    render(<KPIHighlightSection financialData={{ ...EMPTY, netWorth: 1650, roe: 1 }} ipoData={ipoData} />);
+    expect(screen.queryByText('Price-to-Book Value')).toBeNull();
+  });
+
   it('shows a real zero, which is a value', () => {
     render(<KPIHighlightSection financialData={{ ...EMPTY, roe: 0 }} ipoData={ipoData} />);
     expect(screen.getByText('Return on Equity (ROE)')).toBeTruthy();
