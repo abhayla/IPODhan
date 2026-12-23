@@ -192,6 +192,9 @@ export function isStrandedPendingRow(row, now = new Date()) {
   const twoSlotsAgo = slotsAgoBoundary(now, 2);
   if (row.nextDueAt != null && new Date(row.nextDueAt).getTime() > now.getTime()) return false;
   if (row.createdAt != null && new Date(row.createdAt).getTime() >= twoSlotsAgo.getTime()) return false;
+  // A reopened row (a better document arrived) is due from nextDueAt, not from its old last attempt: no
+  // walk can have missed it until two slots have passed since then.
+  if (row.nextDueAt != null && new Date(row.nextDueAt).getTime() >= twoSlotsAgo.getTime()) return false;
   if (row.lastAttemptAt == null) return true;
   return new Date(row.lastAttemptAt).getTime() < twoSlotsAgo.getTime();
 }
