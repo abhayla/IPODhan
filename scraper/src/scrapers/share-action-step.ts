@@ -4,6 +4,7 @@
  * REREAD_DAYS are read again every run for actions announced late.
  */
 import type { ActionRead, ShareAction } from './share-action-source.js';
+import { HISTORY_WINDOW_DAYS } from './daily-close-step.js';
 
 export const REREAD_DAYS = 10;
 export const NSE_FILES_PER_RUN = 40;
@@ -18,6 +19,9 @@ export interface ShareActionCandidate {
   bseScripCode: string | null;
   listingExchanges: readonly string[] | null;
   storedExDate: string | null;
+  issuePrice: number | null;
+  /** Daily prices are stored for it, so its page block stays up however old the listing is. */
+  hasDailyCloses: boolean;
 }
 
 export interface ShareActionDeps {
@@ -40,6 +44,11 @@ const shift = (iso: string, days: number): string =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const upper = (v: string | null): string => (v ?? '').trim().toUpperCase();
 const listsOnNse = (c: ShareActionCandidate): boolean => !!c.listingExchanges?.some((e) => e.toUpperCase() === 'NSE');
+
+/** Every listing whose prices are still compared: recent ones, and any older one whose daily history is kept. */
+export function needsShareActions(c: Pick<ShareActionCandidate, 'listingDate' | 'hasDailyCloses'>, today: string): boolean {
+  return c.hasDailyCloses || c.listingDate >= shift(today, -HISTORY_WINDOW_DAYS);
+}
 
 /** The earliest action after listing. An SME symbol of a BSE-only company may belong to another company on NSE. */
 export function firstActionSinceListing(c: ShareActionCandidate, actions: ShareAction[]): ShareAction | null {

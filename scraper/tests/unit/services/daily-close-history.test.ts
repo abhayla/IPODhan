@@ -23,6 +23,7 @@ function fromFixtures(overrides: Record<string, DailyFileRead> = {}) {
 const fibe: DailyCloseCandidate = {
   id: 'fibe', slug: 'fibe', listingDate: '2026-12-17', isin: 'INE563X01029', bseScripCode: '545067',
   listingExchanges: ['NSE', 'BSE'], designatedExchange: null, issuePrice: 179, lastDate: null,
+  shareActionExDate: null, shareActionNote: null,
 };
 
 async function run(candidate: DailyCloseCandidate, today: string, overrides: Record<string, DailyFileRead> = {}) {

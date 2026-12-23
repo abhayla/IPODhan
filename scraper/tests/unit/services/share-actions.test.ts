@@ -5,15 +5,16 @@
  */
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { priceSinceListing, type DailyClose } from '@ipodhan/shared/utils/price-since-listing';
 import { describeShareAction } from '@ipodhan/shared/utils/share-action';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { parseDailyFile } from '../../../src/services/listing-day-price.js';
 import { fetchNseActions, parseBseActions, parseNseActions, type ActionRead } from '../../../src/scrapers/share-action-source.js';
 import {
-  NSE_FILES_PER_RUN, firstActionSinceListing, runShareActions, type ShareActionCandidate, type ShareActionDeps,
+  NSE_FILES_PER_RUN, firstActionSinceListing, needsShareActions, runShareActions, type ShareActionCandidate, type ShareActionDeps,
 } from '../../../src/scrapers/share-action-step.js';
+import { reworkDayPrices } from '../../../src/services/daily-close-store.js';
 
 const fixture = (name: string) => readFileSync(new URL(`../../fixtures/share-actions/${name}`, import.meta.url), 'utf8');
 const bse = () => parseBseActions(JSON.parse(fixture('bse-actions.json')))!;
@@ -28,7 +29,7 @@ function orientCloses(): DailyClose[] {
 
 const orient: ShareActionCandidate = {
   id: 'orient', slug: 'orient-technologies', listingDate: '2024-08-28', symbol: 'ORIENTTECH', bseScripCode: '544235',
-  listingExchanges: ['NSE', 'BSE'], storedExDate: null,
+  listingExchanges: ['NSE', 'BSE'], storedExDate: null, issuePrice: 206, hasDailyCloses: true,
 };
 
 describe('describeShareAction', () => {
@@ -130,6 +131,26 @@ function zipOf(files: Array<[string, string]>): Buffer {
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, directory, end]);
 }
+
+describe('needsShareActions', () => {
+  it('keeps an IPO older than 400 days while its daily history is kept (bonus 495 days after listing)', () => {
+    expect(needsShareActions(orient, '2026-01-05')).toBe(true);
+    expect(needsShareActions({ ...orient, hasDailyCloses: false }, '2026-01-05')).toBe(false);
+    expect(needsShareActions({ listingDate: '2025-12-01', hasDailyCloses: false }, '2026-01-05')).toBe(true);
+  });
+});
+
+describe('the stored end-of-day block', () => {
+  it('is worked with the action, so no range or previous close spans two share bases', async () => {
+    const writeDayPrices = vi.fn();
+    const repository = { findDailyCloses: async () => orientCloses(), writeDayPrices } as never;
+    const subject = { id: 'orient', listingDate: '2026-01-02', issuePrice: 206, shareActionExDate: null, shareActionNote: null };
+    await reworkDayPrices(repository, subject, '2026-01-05');
+    expect(writeDayPrices.mock.calls[0][1].previousClose).toBe(447.6);
+    await reworkDayPrices(repository, { ...subject, shareActionExDate: '2026-01-05', shareActionNote: 'Bonus issue 1:10' }, '2026-01-05');
+    expect(writeDayPrices.mock.calls[1][1]).toMatchObject({ previousClose: null, sinceListing: null });
+  });
+});
 
 describe('runShareActions', () => {
   function deps(over: Partial<ShareActionDeps> = {}, cursor: string | null = '2025-12-31') {
