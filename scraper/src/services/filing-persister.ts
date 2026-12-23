@@ -64,7 +64,7 @@ import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/reposito
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
-import { decideListTable, isFinalDocumentType, printedByFinalDocument } from './final-document-tables.js';
+import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
@@ -1310,7 +1310,7 @@ export async function persistFilingExtraction(
       rowsRead,
       attempted,
       finalDocumentRead: options.docType === 'DRHP' && (await finalDocumentRead()),
-      finalPrintedTable: receipts === undefined ? undefined : printedByFinalDocument(receipts),
+      onlyDraftPrintedTable: receipts === undefined ? undefined : printedOnlyByDraft(receipts),
     });
     if (action === 'skip-draft') skippedLowerPriority.push(`${tableName} (a final document is on file)`);
     return action;
@@ -2872,13 +2872,21 @@ export async function persistFilingExtraction(
     if (!deps.financialStatements.deleteYears) return;
     const receipts = await tableReceipts('financial_statements');
     if (!receipts) return;
-    const finalRows = new Set(receipts.filter((r) => isFinalDocumentType(r.document.docType)).map((r) => r.rowKey));
+    const draftRow = (year: number): boolean => {
+      const key = financialStatementsRowKey(year, basis);
+      return key !== null && printedOnlyByDraft(receipts.filter((r) => r.rowKey === key));
+    };
     const oldest = Math.min(...writtenYears);
     const years = rowsBefore
       .filter((r) => r.basis === basis && r.fiscalYear < oldest)
-      .filter((r) => !finalRows.has(financialStatementsRowKey(r.fiscalYear, basis) ?? ''))
+      // A year this document printed stays, even if its own figures were refused.
+      .filter((r) => !fyKeys.has(String(r.fiscalYear)) && draftRow(r.fiscalYear))
       .map((r) => r.fiscalYear);
-    if (years.length === 0 || !(await replaceAllowed('financial_statements', { revenue: null, ebitda: null, pat: null }))) return;
+    const everyFigure = {
+      revenue: null, totalIncome: null, ebitda: null, pat: null, netWorth: null,
+      epsBasic: null, epsDiluted: null, opCashFlow: null, dscr: null, rentExpense: null,
+    };
+    if (years.length === 0 || !(await replaceAllowed('financial_statements', everyFigure))) return;
     await deps.financialStatements.deleteYears(ipoId, basis, years);
     logger.info({ ipoId, basis, years, documentId: options.documentId ?? null }, '[FilingPersister] removed draft-only years');
   };

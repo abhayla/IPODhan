@@ -9,9 +9,13 @@ const FINAL_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);
 
 export const isFinalDocumentType = (docType: string): boolean => FINAL_TYPES.has(docType);
 
-/** A final document's record shows it printed something in these receipts. */
-export const printedByFinalDocument = (receipts: readonly TableReceipt[]): boolean =>
-  receipts.some((r) => isFinalDocumentType(r.document.docType));
+/**
+ * The draft, and no other document, is on record as printing these. A price band advert or a
+ * prospectus may have written what the draft also printed, so any other record keeps the rows, and
+ * so does no record at all.
+ */
+export const printedOnlyByDraft = (receipts: readonly TableReceipt[]): boolean =>
+  receipts.length > 0 && receipts.every((r) => r.document.docType === 'DRHP');
 
 export type ListTableAction = 'write' | 'skip-draft' | 'clear-draft' | 'leave';
 
@@ -22,10 +26,10 @@ export function decideListTable(input: {
   attempted: boolean;
   finalDocumentRead: boolean;
   /** Undefined when the records cannot be read: nothing is removed on a guess. */
-  finalPrintedTable: boolean | undefined;
+  onlyDraftPrintedTable: boolean | undefined;
 }): ListTableAction {
   if (input.docType === 'DRHP' && input.finalDocumentRead) return 'skip-draft';
   if (input.rowsRead > 0) return 'write';
-  if (isFinalDocumentType(input.docType) && input.attempted && input.finalPrintedTable === false) return 'clear-draft';
+  if (isFinalDocumentType(input.docType) && input.attempted && input.onlyDraftPrintedTable === true) return 'clear-draft';
   return 'leave';
 }

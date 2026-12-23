@@ -31,7 +31,11 @@ const years = (...list: number[]) =>
     fields: { revenue_by_fy: f(Object.fromEntries(list.map((y) => [String(y), 100 + y - list[0]]))) },
   }) as never;
 
-function makeDeps(opts: { finalRead?: boolean; finalPrinted?: string[]; storedYears?: number[] } = {}) {
+const LISTS = ['promoters', 'promoter_acquisition_ranges', 'ipo_risk_factors', 'peer_companies'];
+
+function makeDeps(
+  opts: { finalRead?: boolean; printedBy?: string[]; storedYears?: number[]; yearsPrintedBy?: string[]; protectedColumn?: string } = {}
+) {
   const calls = {
     promoters: vi.fn(),
     ranges: vi.fn(),
@@ -64,12 +68,25 @@ function makeDeps(opts: { finalRead?: boolean; finalPrinted?: string[]; storedYe
       documentRef: vi.fn(async () => null),
       storedDetails: vi.fn(async () => null),
       finalDocumentRead: vi.fn(async () => opts.finalRead ?? false),
-      tableReceipts: vi.fn(async (_ipo: string, table: string) =>
-        (opts.finalPrinted ?? []).includes(table)
-          ? [{ rowKey: '', fieldName: 'name', document: { documentId: 'rhp-1', docType: 'RHP', filingDate: null } }]
-          : []
-      ),
+      tableReceipts: vi.fn(async (_ipo: string, table: string) => {
+        const by = (docType: string, rowKey: string) => ({
+          rowKey,
+          fieldName: 'name',
+          document: { documentId: `${docType}-1`, docType, filingDate: null },
+        });
+        if (table === 'financial_statements') {
+          return (opts.storedYears ?? []).flatMap((y) => (opts.yearsPrintedBy ?? ['DRHP']).map((t) => by(t, `${y}:RESTATED`)));
+        }
+        return LISTS.includes(table) ? (opts.printedBy ?? ['DRHP']).map((t) => by(t, '')) : [];
+      }),
     },
+    ...(opts.protectedColumn
+      ? {
+          protectionFilter: vi.fn(async (_i: string, _t: string, data: Record<string, unknown>) => ({
+            filtered: Object.fromEntries(Object.entries(data).filter(([k]) => k !== opts.protectedColumn)),
+          })),
+        }
+      : {}),
   } as unknown as FilingPersisterDeps;
   return { deps, calls };
 }
@@ -87,11 +104,13 @@ describe('a final document that cannot read a table', () => {
     expect(calls.removePeers).toHaveBeenCalledWith(IPO_ID, expect.stringContaining('RHP'));
   });
 
-  it('keeps rows a final document printed (a prospectus that misses what the RHP read)', async () => {
-    const { deps, calls } = makeDeps({
-      finalPrinted: ['promoters', 'promoter_acquisition_ranges', 'ipo_risk_factors', 'peer_companies'],
-    });
-    await persist(deps, unreadable, 'PROSPECTUS');
+  it.each([
+    ['the RHP also printed them', ['DRHP', 'RHP']],
+    ['the price band advert also printed them', ['DRHP', 'PRICE_BAND_AD']],
+    ['nothing is on record for them', []],
+  ])('keeps the rows when %s', async (_why, printedBy) => {
+    const { deps, calls } = makeDeps({ printedBy });
+    await persist(deps, unreadable, 'RHP');
     for (const c of [calls.promoters, calls.ranges, calls.risk, calls.removePeers]) expect(c).not.toHaveBeenCalled();
   });
 
@@ -121,6 +140,16 @@ describe('years only the draft printed', () => {
     const { deps, calls } = makeDeps({ storedYears: [2023, 2024, 2025] });
     await persist(deps, years(2024, 2025, 2026), 'RHP');
     expect(calls.deleteYears).toHaveBeenCalledWith(IPO_ID, 'RESTATED', [2023]);
+  });
+
+  it.each([
+    ['the advert also printed the year', { yearsPrintedBy: ['DRHP', 'PRICE_BAND_AD'] }],
+    ['no document is on record for the year', { yearsPrintedBy: [] }],
+    ['an admin protects one of its figures', { protectedColumn: 'netWorth' }],
+  ])('stay when %s', async (_why, extra) => {
+    const { deps, calls } = makeDeps({ storedYears: [2023, 2024, 2025], ...extra });
+    await persist(deps, years(2024, 2025, 2026), 'RHP');
+    expect(calls.deleteYears).not.toHaveBeenCalled();
   });
 
   it('stay when the final document gave fewer than three years', async () => {
