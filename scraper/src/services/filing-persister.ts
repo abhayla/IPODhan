@@ -4041,7 +4041,7 @@ export async function persistFilingExtraction(
         // #1165: the table reader returns printed text ('1,19,694.32', '22.85%',
         // '(3.45)'); parsePrintedNumber is the one place it becomes a number. A
         // combined "EPS (basic and diluted)" column fills both EPS columns, and a
-        // P/E printed as "P/E (basic)" is the peer's P/E when no bare P/E column exists.
+        // P/E printed as "P/E (basic)", else "(diluted)", is the peer's P/E when no bare P/E column exists.
         const fig = (col: string, ...keys: string[]): string | null => {
           for (const k of keys) {
             const parsed = parsePrintedNumber(p[k]);
@@ -4068,7 +4068,7 @@ export async function persistFilingExtraction(
         // carries no group). Undefined keeps the stored value, else true: the
         // ICDR basis-for-price comparison is of LISTED industry peers.
         isListed: typeof p.is_listed === 'boolean' ? p.is_listed : undefined,
-        peRatio: fig('peRatio', 'pe', 'pe_basic'),
+        peRatio: fig('peRatio', 'pe', 'pe_basic', 'pe_diluted'),
         eps: fig('eps', 'eps_basic', 'eps_basic_and_diluted'),
         dilutedEps: fig('dilutedEps', 'eps_diluted', 'eps_basic_and_diluted'),
         ronw: fig('ronw', 'ronw_pct'),
