@@ -160,8 +160,10 @@ describe('item 3 S1b: the writer decides a FLIPPED field from resolveFieldSource
       confidence: 70,
     });
 
-    expect(Number(result.consolidatedData.issueSize)).toBe(54210000000);
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'issueSize');
+    expect(Number(fieldResult?.finalValue)).toBe(54210000000);
+    // OD-263: an exchange has no issue size to give, so the payload names none.
+    expect(result.consolidatedData).not.toHaveProperty('issueSize');
     expect(fieldResult?.chosenSource).toBe('CHITTORGARH');
   });
 
