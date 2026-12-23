@@ -1,0 +1,223 @@
+{
+ "docId": "lcc-projects-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 1.1,
+   "unit": null,
+   "page": 119,
+   "quote": "Total Debt to Equity (9) Times 0.97 1.23 1.10"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 1.23,
+   "unit": null,
+   "page": 119,
+   "quote": "Total Debt to Equity (9) Times 0.97 1.23 1.10"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.97,
+   "unit": null,
+   "page": 119,
+   "quote": "Total Debt to Equity (9) Times 0.97 1.23 1.10"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 14.07,
+   "unit": null,
+   "page": 336,
+   "quote": "Net asset value per Equity Share (in ₹)(5) 32.66 22.24 14.07"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 22.24,
+   "unit": null,
+   "page": 336,
+   "quote": "Net asset value per Equity Share (in ₹)(5) 32.66 22.24 14.07"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 32.66,
+   "unit": null,
+   "page": 336,
+   "quote": "Net asset value per Equity Share (in ₹)(5) 32.66 22.24 14.07"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 3488.25,
+   "unit": "millions",
+   "page": 264,
+   "quote": "(b) Other Equity 17 7,524.11 4,689.89 3,488.25"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 4689.89,
+   "unit": "millions",
+   "page": 264,
+   "quote": "(b) Other Equity 17 7,524.11 4,689.89 3,488.25"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 7524.11,
+   "unit": "millions",
+   "page": 264,
+   "quote": "(b) Other Equity 17 7,524.11 4,689.89 3,488.25"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 27.63,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Capital Employed (11) % 27.13% 27.64% 27.63%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 27.64,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Capital Employed (11) % 27.13% 27.64% 27.63%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 27.13,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Capital Employed (11) % 27.13% 27.64% 27.63%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 31.87,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Equity (10) % 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 36.96,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Equity (10) % 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 32.24,
+   "unit": null,
+   "page": 119,
+   "quote": "Return on Equity (10) % 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 31.87,
+   "unit": null,
+   "page": 336,
+   "quote": "Return on Net Worth (in %)(4) 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 36.96,
+   "unit": null,
+   "page": 336,
+   "quote": "Return on Net Worth (in %)(4) 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 32.24,
+   "unit": null,
+   "page": 336,
+   "quote": "Return on Net Worth (in %)(4) 32.24% 36.96% 31.87%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 11299.87,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Assets 24,475.40 17,274.62 11,299.87"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 17274.62,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Assets 24,475.40 17,274.62 11,299.87"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 24475.4,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Assets 24,475.40 17,274.62 11,299.87"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 4216.43,
+   "unit": "millions",
+   "page": 119,
+   "quote": "Total Debt (8) ₹ million 8,606.54 7,467.66 4,216.43"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 7467.66,
+   "unit": "millions",
+   "page": 119,
+   "quote": "Total Debt (8) ₹ million 8,606.54 7,467.66 4,216.43"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 8606.54,
+   "unit": "millions",
+   "page": 119,
+   "quote": "Total Debt (8) ₹ million 8,606.54 7,467.66 4,216.43"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2024-03-31",
+   "value": 7466.24,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Liabilities 15,542.93 11,206.80 7,466.24"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-03-31",
+   "value": 11206.8,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Liabilities 15,542.93 11,206.80 7,466.24"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2026-03-31",
+   "value": 15542.93,
+   "unit": "millions",
+   "page": 264,
+   "quote": "Total Liabilities 15,542.93 11,206.80 7,466.24"
+  }
+ ],
+ "leftOut": []
+}

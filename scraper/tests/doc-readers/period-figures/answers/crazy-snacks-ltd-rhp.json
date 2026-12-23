@@ -1,0 +1,181 @@
+{
+ "docId": "crazy-snacks-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2023-03-31",
+   "value": 1.82,
+   "unit": null,
+   "page": 257,
+   "quote": "Debt-Equity Ratio Debt Net Worth 1.63 1.72 1.45 1.82"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 1.45,
+   "unit": null,
+   "page": 257,
+   "quote": "Debt-Equity Ratio Debt Net Worth 1.63 1.72 1.45 1.82"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 1.72,
+   "unit": null,
+   "page": 257,
+   "quote": "Debt-Equity Ratio Debt Net Worth 1.63 1.72 1.45 1.82"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-12-31",
+   "value": 1.63,
+   "unit": null,
+   "page": 257,
+   "quote": "Debt-Equity Ratio Debt Net Worth 1.63 1.72 1.45 1.82"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2023-03-31",
+   "value": 154.69,
+   "unit": null,
+   "page": 259,
+   "quote": "Adjusted Net asset value per share based on Weighted average number of share (A/D) 23.87 20.52 182.91 154.69"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 182.91,
+   "unit": null,
+   "page": 259,
+   "quote": "Adjusted Net asset value per share based on Weighted average number of share (A/D) 23.87 20.52 182.91 154.69"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 20.52,
+   "unit": null,
+   "page": 259,
+   "quote": "Adjusted Net asset value per share based on Weighted average number of share (A/D) 23.87 20.52 182.91 154.69"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-12-31",
+   "value": 23.87,
+   "unit": null,
+   "page": 259,
+   "quote": "Adjusted Net asset value per share based on Weighted average number of share (A/D) 23.87 20.52 182.91 154.69"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2023-03-31",
+   "value": 10.93,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Capital employed Profit before exceptional items, tax and finance cost Net Worth + Debt + Deferred tax liability 10.04% 12.31% 14.35% 10.93%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 14.35,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Capital employed Profit before exceptional items, tax and finance cost Net Worth + Debt + Deferred tax liability 10.04% 12.31% 14.35% 10.93%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 12.31,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Capital employed Profit before exceptional items, tax and finance cost Net Worth + Debt + Deferred tax liability 10.04% 12.31% 14.35% 10.93%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-12-31",
+   "value": 10.04,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Capital employed Profit before exceptional items, tax and finance cost Net Worth + Debt + Deferred tax liability 10.04% 12.31% 14.35% 10.93%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2023-03-31",
+   "value": 15.0,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Equity Ratio Profit after Tax Average Shareholders' funds (Total Equity) 15.00% 18.61% 18.43% 15%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 18.43,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Equity Ratio Profit after Tax Average Shareholders' funds (Total Equity) 15.00% 18.61% 18.43% 15%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 18.61,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Equity Ratio Profit after Tax Average Shareholders' funds (Total Equity) 15.00% 18.61% 18.43% 15%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-12-31",
+   "value": 15.0,
+   "unit": null,
+   "page": 258,
+   "quote": "Return on Equity Ratio Profit after Tax Average Shareholders' funds (Total Equity) 15.00% 18.61% 18.43% 15%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2023-03-31",
+   "value": 13.4,
+   "unit": null,
+   "page": 259,
+   "quote": "Return on Net worth (%) (B/A) 14.01 17.20 17.01 13.40"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 17.01,
+   "unit": null,
+   "page": 259,
+   "quote": "Return on Net worth (%) (B/A) 14.01 17.20 17.01 13.40"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 17.2,
+   "unit": null,
+   "page": 259,
+   "quote": "Return on Net worth (%) (B/A) 14.01 17.20 17.01 13.40"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-12-31",
+   "value": 14.01,
+   "unit": null,
+   "page": 259,
+   "quote": "Return on Net worth (%) (B/A) 14.01 17.20 17.01 13.40"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-12-31",
+   "value": 6990.95,
+   "unit": "lakhs",
+   "page": 255,
+   "quote": "Total Borrowings 6,990.95(cid:3) 6,990.95(cid:3)"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-12-31",
+   "why": "two places differ: 13.33 p255"
+  }
+ ]
+}

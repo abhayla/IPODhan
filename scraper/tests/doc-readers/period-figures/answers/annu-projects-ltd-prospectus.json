@@ -1,0 +1,188 @@
+{
+ "docId": "annu-projects-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.29,
+   "unit": null,
+   "page": 346,
+   "quote": "Debt-Equity Ratio Total Debts Shareholder's Equity 0.34 69.56% The Debt-Equity Ratio 0.20 -30.12% Increase In 0.29 -27.13% Increase In"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.2,
+   "unit": null,
+   "page": 346,
+   "quote": "Debt-Equity Ratio Total Debts Shareholder's Equity 0.34 69.56% The Debt-Equity Ratio 0.20 -30.12% Increase In 0.29 -27.13% Increase In"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.34,
+   "unit": null,
+   "page": 346,
+   "quote": "Debt-Equity Ratio Total Debts Shareholder's Equity 0.34 69.56% The Debt-Equity Ratio 0.20 -30.12% Increase In 0.29 -27.13% Increase In"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 16.13,
+   "unit": null,
+   "page": 350,
+   "quote": "Net Asset Value Per Share (₹)(1) 32.48 25.53 16.13"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 25.53,
+   "unit": null,
+   "page": 350,
+   "quote": "Net Asset Value Per Share (₹)(1) 32.48 25.53 16.13"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 1074.52,
+   "unit": "millions",
+   "page": 67,
+   "quote": "(ii) Other Equity 1,074.52 742.47 663.95"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 29.95,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Capital EBIT Capital Employed 22.66% 10.09% 20.59% -31.26% Increase in capital 29.95% 58.29% Increase in Profit"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 20.59,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Capital EBIT Capital Employed 22.66% 10.09% 20.59% -31.26% Increase in capital 29.95% 58.29% Increase in Profit"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 22.66,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Capital EBIT Capital Employed 22.66% 10.09% 20.59% -31.26% Increase in capital 29.95% 58.29% Increase in Profit"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 25.23,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Equity Profit after Tax Shareholder's Equity 21.27% 23.02% Increase in Profit 17.29% -31.46% Increase in 25.23% 80.76% Increase in Profit"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 17.29,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Equity Profit after Tax Shareholder's Equity 21.27% 23.02% Increase in Profit 17.29% -31.46% Increase in 25.23% 80.76% Increase in Profit"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 21.27,
+   "unit": null,
+   "page": 346,
+   "quote": "Return on Equity Profit after Tax Shareholder's Equity 21.27% 23.02% Increase in Profit 17.29% -31.46% Increase in 25.23% 80.76% Increase in Profit"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 25.23,
+   "unit": null,
+   "page": 349,
+   "quote": "Return on Restated Net Worth (%) A/E 21.27% 17.29% 25.23%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 17.29,
+   "unit": null,
+   "page": 349,
+   "quote": "Return on Restated Net Worth (%) A/E 21.27% 17.29% 25.23%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 21.27,
+   "unit": null,
+   "page": 349,
+   "quote": "Return on Restated Net Worth (%) A/E 21.27% 17.29% 25.23%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 1613.39,
+   "unit": "millions",
+   "page": 67,
+   "quote": "Total Assets 3,418.23 2,333.66 1,613.39"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 2333.66,
+   "unit": "millions",
+   "page": 67,
+   "quote": "Total Assets 3,418.23 2,333.66 1,613.39"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 3418.23,
+   "unit": "millions",
+   "page": 67,
+   "quote": "Total Assets 3,418.23 2,333.66 1,613.39"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 196.86,
+   "unit": "millions",
+   "page": 349,
+   "quote": "Total debts 525.39 2 22.66 196.86"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 222.66,
+   "unit": "millions",
+   "page": 349,
+   "quote": "Total debts 525.39 2 22.66 196.86"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 32.47 p349"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: 663.94 p298"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 742.45 p298"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 525.38 p382"
+  }
+ ]
+}

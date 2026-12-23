@@ -4,13 +4,14 @@ A value is kept only when a SECOND row of the same document prints the same numb
 period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anything else stays blank:
 a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
 """
+import collections
 import re
 
 import financial_ratios
 from extract_financials_pdf import _normalize_numbers, detect_unit_detail
 
 # Label at the start of the line (after a list marker). "ROE/RoNW" names two measures and matches none.
-_MARKER = r"^\s*(?:\(?\s*[a-z0-9]{1,3}\s*[).]\s+|[-•]\s*)?"
+_MARKER = r"^\s*(?:\(?\s*[a-z0-9]{1,3}\s*[).]\s+|\d{1,2}\s+|[-•]\s*)?"
 _Q = "[\"'“”’‘]*"
 RATIO_LABELS = {
     "roe": r"(?:return\s+on\s+(?:average\s+)?equity(?!\s*share)|roe\b(?!\s*/))",
@@ -20,9 +21,11 @@ RATIO_LABELS = {
     "nav": r"(?:net\s+asset\s+value(?:\s*\(\s*nav\s*\))?\s*(?:\(nav\)\s*)?per\s+(?:equity\s+)?share|nav\s+per\s+(?:equity\s+)?share)",
 }
 MONEY_LABELS = {
-    "totalAssets": r"total\s+assets\b(?!\s*(?:and|&|\())",
+    # The other side of the balance sheet states the same figure by identity, so it is a second place.
+    "totalAssets": (r"(?:total\s+assets\b(?!\s*(?:and|&))"
+                    r"|total\s+(?:equity\s+(?:and|&)\s+liabilities|liabilities\s+(?:and|&)\s+(?:total\s+)?equity))"),
     "totalLiabilities": r"total\s+liabilities\b(?!\s*(?:and|&))",
-    "totalBorrowing": r"total\s+borrowings?\b",
+    "totalBorrowing": r"total\s+(?:borrowings?|debts?)\b(?!\s*(?:/|[-–]|to\s+)\s*(?:total\s+)?(?:equity|share|net))",
     "reserves": r"(?:other\s+equity|reserves?\s+(?:and|&)\s+surplus)\b(?!\s*as\s+per)",
 }
 _LABELS = [(k, re.compile(_MARKER + v, re.I), False) for k, v in RATIO_LABELS.items()]
@@ -35,15 +38,19 @@ _MONEY_VALUE = re.compile(r"^(\()?(-?(?:\d{1,3}(?:,\d{2,3})+|\d{3,})(?:\.\d+)?|-
 _BLANK = re.compile(r"^(?:NA|N\.A\.?|Nil|-|–|—)[*^#]*$", re.I)
 # What may stand between a label and its first figure: footnote marks and unit words, not prose.
 _FOOTNOTE = re.compile(
-    r"^(?:\(\d{1,2}\)[*^#$]*|\d{1,2}|[*^#$:%]+|ratio|times|as|restated|per|in|rs\.?|inr|₹|million|lakhs?|crores?|x)$", re.I)
+    r"^(?:[*^#$]*\(\d{1,2}\)[*^#$]*|\d{1,2}|[*^#$:%]+|ratio|times|as|restated|per|in|rs\.?|inr|₹|million|lakhs?|crores?|x)$", re.I)
 _BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
 
 _STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
 _STUB = re.compile(r"\b(June|September|December)\s*(30|31),?\s*(20\d{2})", re.I)
-_DAY_MONTH = re.compile(
-    r"\b(?:(June|September|December|March)\s*(30|31)|(30|31)(?:st|th)?\s+(June|September|December|March))"
-    r"(?:\s*,?\s*(20\d{2}))?", re.I)
-_MONTHS = {"march": 3, "june": 6, "september": 9, "december": 12}
+_MONTH_NUMBER = {m: n for n, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_MONTH_LAST = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+# A month heading with its optional day and year: "March 31, 2025", "31st March", "September^".
+_MONTH_MARK = re.compile(
+    r"(?:\b(?P<d2>[12]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
+    r"\b(?P<month>January|February|March|April|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
+    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
 # Years alone, allowing one or two row-label words ("Particulars 2026 2025").
 _YEARS_LINE = re.compile(r"^\s*(?:[A-Za-z]+\s+){0,2}(?:20\d{2}[*^]?\s*)+$")
 
@@ -56,10 +63,19 @@ _HEADER_LINES = 30
 _STATEMENT_LINES = 80
 
 
+# Words saying which share count a per-share row used. Rows that differ on it print different figures
+# and are refused as differing, so reading past the words never picks one.
+_SHARE_BASIS = re.compile(
+    r"\bbased\s+on\s+(?:the\s+)?(?:actual|weighted\s+average)\s+(?:number\s+of\s+)?(?:equity\s+)?shares?"
+    r"(?:\s+outstanding)?", re.I)
+
+
 def _values(rest, money):
     """The row's cells in column order (None for a printed blank), or None when the line is not a data row."""
     rest = _WORDY_GROUP.sub(" ", _BRACKETED.sub(" ", _normalize_numbers(rest)))
-    rest = re.sub(r"(\d)\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest))
+    rest = re.sub(r"\(\s*\)|\(\s*[A-Za-z][A-Za-z -]*(?=\s+-?\d)", " ", rest)
+    rest = _SHARE_BASIS.sub(" ", rest)
+    rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
     tokens = rest.replace("( ", "(").replace(" )", ")").split()
     pattern = _MONEY_VALUE if money else _RATIO_VALUE
     start = next((i for i, t in enumerate(tokens) if pattern.match(t) or _BLANK.match(t)), None)
@@ -101,50 +117,91 @@ def _march(year):
 
 
 _COMPANY = re.compile(r"\b(?:Limited|Ltd)\b\.?", re.I)
+_NAMED = re.compile(r"\b((?:[A-Z][A-Za-z0-9&'.-]*[ \t]+){1,5})(?:Limited|LIMITED)\b")
 
 
-def _names_a_company(lines):
-    """A short heading line naming a company marks a listed-peer table, not the issuer's own."""
-    return any(_COMPANY.search(x) and len(x) < 90 and not x.rstrip().endswith((".", ",")) for x in lines)
+def _issuer_key(page_texts):
+    """The first two words of the company named most often: statement pages repeat the issuer's name."""
+    names = collections.Counter()
+    for _page, text in page_texts:
+        for m in _NAMED.finditer(text or ""):
+            names[" ".join(m.group(1).lower().split()[:2])] += 1
+    return names.most_common(1)[0][0] if names else None
+
+
+def _other_company(line, issuer):
+    return bool(_COMPANY.search(line)) and not (issuer and issuer in " ".join(line.lower().split()))
+
+
+def _names_a_company(lines, issuer):
+    """A short heading line naming another company marks a listed-peer table, not the issuer's own."""
+    return any(_other_company(x, issuer) and len(x) < 90 and not x.rstrip().endswith((".", ",")) for x in lines)
 
 
 def _zip_years(lines, i, row_at):
-    """A heading whose day-months sit on one line and whose years sit on a later one."""
-    # "As at June As at March 31," over "30, 2026 2026 2025": the stub's day wrapped to the years.
-    stub = re.search(r"\b(June|September|December)\b(?!\s*\d).*\bMarch\s*31\b", lines[i], re.I)
-    if stub and i + 1 < row_at:
-        wrapped = re.match(r"^\s*(30|31),\s+((?:20\d{2}\s*){2,})$", lines[i + 1])
-        if wrapped:
-            years = [int(y) for y in re.findall(r"20\d{2}", wrapped.group(2))]
-            return [(years[0], _MONTHS[stub.group(1).lower()], int(wrapped.group(1)))] + [_march(y) for y in years[1:]]
-    marks = list(_DAY_MONTH.finditer(lines[i]))
-    dangling = [m for m in marks if not m.group(5)]
-    if not dangling:
+    """A heading whose months and years are split across lines, in column order.
+
+    A month followed by its year on the same line keeps it; each other month takes the next year
+    printed on the lines below, left to right.
+    """
+    marks = list(_MONTH_MARK.finditer(lines[i]))
+    if not marks or all(m.group("y") for m in marks):
         return None
-    for j in (i + 1, i + 2):
-        if j < row_at and _YEARS_LINE.match(lines[j]):
-            years = [int(y) for y in re.findall(r"20\d{2}", lines[j])]
-            if len(years) != len(dangling):
+    spare = []
+    wanted = sum(1 for m in marks if not m.group("y"))
+    for j in range(i + 1, min(i + 4, row_at)):
+        more = list(_MONTH_MARK.finditer(lines[j]))
+        if more:
+            if any(m.group("y") for m in more):
                 return None
-            rest = iter(years)
-            return [(int(m.group(5)) if m.group(5) else next(rest),
-                     _MONTHS[(m.group(1) or m.group(4)).lower()], int(m.group(2) or m.group(3))) for m in marks]
-    return None
+            # A wrapped second half of the same months ("30, 2026") carries no month name.
+            marks_below = [m for m in more if not m.group("y")]
+            if marks_below:
+                return None
+        spare += [int(y) for y in re.findall(r"(?<![\d,])20\d{2}(?!\d)|(?<=,)20\d{2}(?!\d)", lines[j])]
+        if len(spare) >= wanted:
+            break
+    if len(spare) != wanted:
+        return None
+    rest = iter(spare)
+    dates = []
+    for m in marks:
+        month = _MONTH_NUMBER[m.group("month")[:3].lower()]
+        year = int(m.group("y")) if m.group("y") else next(rest)
+        day = m.group("d") or m.group("d2")
+        day = int(day) if day else _MONTH_LAST[month]
+        if day not in (_MONTH_LAST[month], 29 if month == 2 else 0):
+            return None
+        dates.append((year, month, day))
+    return dates
 
 
-def _header_columns(lines, row_at, count, reach):
+def _fiscal_years(lines, i, top):
+    """"2026 2025 2024" under a "Fiscal" heading that names no other month."""
+    if not _YEARS_LINE.match(lines[i]):
+        return None
+    near = " ".join(lines[max(top, i - 4):i])
+    if not re.search(r"\bfiscals?\b|\bfinancial\s+year\b", near, re.I) or _MONTH_MARK.search(near):
+        return None
+    return [_march(int(y)) for y in re.findall(r"20\d{2}", lines[i])]
+
+
+def _header_columns(lines, row_at, count, reach, issuer):
     """The `count` period-end dates above `lines[row_at]`, in column order, or None."""
     top = max(0, row_at - reach)
     for i in range(row_at - 1, top - 1, -1):
         line = lines[i]
         # A company name between the header and the row means a comparison of companies.
-        if re.search(r"\b(?:Limited|Ltd)\b", line) and not financial_ratios.period_tokens(line):
+        if _other_company(line, issuer) and not financial_ratios.period_tokens(line):
             return None
         near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
         dates = [d for d, _l in financial_ratios.period_tokens(line)]
         zipped = _zip_years(lines, i, row_at)
         if zipped and len(zipped) == count:
             dates = zipped
+        fiscal = _fiscal_years(lines, i, top)
+        if fiscal and len(fiscal) == count:
+            dates = fiscal
         # "June 30, 2026 2026 2025 2024" under "year ended March 31": a stub, then bare fiscal years.
         if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March", near, re.I):
             tail = line[_STUB.search(line).end():] if _STUB.search(line) else ""
@@ -160,7 +217,7 @@ def _header_columns(lines, row_at, count, reach):
             if len(stubs) == 1:
                 dates = sorted(stubs) + dates if dates and dates[0] > dates[-1] else dates
         if len(dates) == count:
-            if _names_a_company(lines[max(0, i - 6):i + 1]):
+            if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None
             descending = all(a > b for a, b in zip(dates, dates[1:]))
             ascending = all(a < b for a, b in zip(dates, dates[1:]))
@@ -168,14 +225,77 @@ def _header_columns(lines, row_at, count, reach):
     return None
 
 
+# "Basis for Issue Price" lists RoNW and NAV with the years down the side and, often, a weight.
+_DOWN_HEADING = {
+    "ronw": re.compile(r"return\s+on\s+net\s*-?\s*worth|\bronw\b", re.I),
+    "nav": re.compile(r"net\s+asset\s+value|\bnav\b", re.I),
+}
+_DOWN_ROW = re.compile(
+    r"^\s*(?:(?:as\s+(?:on|at|of)|(?:for\s+the\s+)?(?:fiscal(?:\s+year)?|financial\s+year|year(?:/period)?\s+ended(?:\s+on)?|"
+    r"period\s+ended)|f\.?y\.?)\s*)?(?P<period>(?:(?:January|February|March|April|May|June|July|August|September|October|"
+    r"November|December)\s+\d{1,2}\s*,?\s*)?20\d{2}(?:-\d{2})?)\s*[*^#]*\s+"
+    r"(?P<value>\(?-?\d[\d,]*\.\d+\s*%?\)?)\s*[*^#]*(?:\s+[1-9])?\s*$", re.I)
+_DOWN_REACH = 14
+
+
+def _down_rows(lines):
+    """(metric, period, value, line number) for a table whose rows are periods."""
+    for n, line in enumerate(lines):
+        m = _DOWN_ROW.match(line)
+        if not m:
+            continue
+        period = [d for d, _l in financial_ratios.period_tokens(line)]
+        if len(period) != 1:
+            continue
+        # The nearest heading above says which measure the column is.
+        for j in range(n - 1, max(0, n - _DOWN_REACH) - 1, -1):
+            named = [k for k, rx in _DOWN_HEADING.items() if rx.search(lines[j])]
+            if named:
+                if len(named) == 1:
+                    value = _values("%s %s" % (m.group("value"), m.group("value")), False)
+                    if value:
+                        yield named[0], period[0], value[0], n
+                break
+
+
+def _balance_totals(lines):
+    """The two "TOTAL" rows of a balance sheet: equal figures, one under each side."""
+    text = " ".join(lines).lower()
+    if "assets" not in text or "liabilit" not in text:
+        return
+    found = {}
+    for n, line in enumerate(lines):
+        m = _BARE_TOTAL.match(line)
+        if m:
+            values = _values(line[m.end():], True)
+            if values:
+                found.setdefault(tuple(values), []).append(n)
+    for values, at in found.items():
+        if len(at) == 2:
+            for n in at:
+                yield n, list(values)
+
+
+_BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
+
+
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
+    issuer = _issuer_key(page_texts)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text):
             continue
         lines = _join_wrapped(text.split("\n"))
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
+        for key, period, value, n in _down_rows(lines):
+            yield key, period, value, basis, page, n, lines[n].strip(), False
+        if unit in UNIT_CRORE:
+            for n, values in _balance_totals(lines):
+                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
+                for period, value in zip(columns or (), values):
+                    if value is not None:
+                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
@@ -189,7 +309,7 @@ def _rows(page_texts):
                 values = _values(rest, money)
                 if values is None or (money and unit not in UNIT_CRORE):
                     continue
-                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES if money else _HEADER_LINES)
+                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES if money else _HEADER_LINES, issuer)
                 if columns is None:
                     continue
                 for period, value in zip(columns, values):

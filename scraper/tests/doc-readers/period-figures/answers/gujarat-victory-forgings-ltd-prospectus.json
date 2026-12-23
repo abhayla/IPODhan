@@ -1,0 +1,263 @@
+{
+ "docId": "gujarat-victory-forgings-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.4,
+   "unit": null,
+   "page": 137,
+   "quote": "Debt to equity ratio (times) (9) 0.26 0.30 0.32 0.40"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.32,
+   "unit": null,
+   "page": 137,
+   "quote": "Debt to equity ratio (times) (9) 0.26 0.30 0.32 0.40"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.3,
+   "unit": null,
+   "page": 137,
+   "quote": "Debt to equity ratio (times) (9) 0.26 0.30 0.32 0.40"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "value": 0.26,
+   "unit": null,
+   "page": 137,
+   "quote": "Debt to equity ratio (times) (9) 0.26 0.30 0.32 0.40"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 9.54,
+   "unit": null,
+   "page": 136,
+   "quote": "Fiscal 2024 9.54"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 12.9,
+   "unit": null,
+   "page": 136,
+   "quote": "Fiscal 2025 12.90"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 19.9,
+   "unit": null,
+   "page": 136,
+   "quote": "Fiscal 2026 19.90"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 22.08,
+   "unit": null,
+   "page": 136,
+   "quote": "As at three-month period ended June 30, 2026 22.08"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 641.52,
+   "unit": "millions",
+   "page": 273,
+   "quote": "(b) Other Equity 19 8 45.55 693.67 8 68.37 641.52"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 868.37,
+   "unit": "millions",
+   "page": 273,
+   "quote": "(b) Other Equity 19 8 45.55 693.67 8 68.37 641.52"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 693.67,
+   "unit": "millions",
+   "page": 273,
+   "quote": "(b) Other Equity 19 8 45.55 693.67 8 68.37 641.52"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 845.55,
+   "unit": "millions",
+   "page": 273,
+   "quote": "(b) Other Equity 19 8 45.55 693.67 8 68.37 641.52"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 18.0,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on capital employed 10.80 37.60 27.01 18.00"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 27.01,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on capital employed 10.80 37.60 27.01 18.00"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 37.6,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on capital employed 10.80 37.60 27.01 18.00"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 10.8,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on capital employed 10.80 37.60 27.01 18.00"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 15.72,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on equity (%)(8) 10.01 36.42 25.97 15.72"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 25.97,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on equity (%)(8) 10.01 36.42 25.97 15.72"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 36.42,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on equity (%)(8) 10.01 36.42 25.97 15.72"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 10.01,
+   "unit": null,
+   "page": 137,
+   "quote": "Return on equity (%)(8) 10.01 36.42 25.97 15.72"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 14.47,
+   "unit": null,
+   "page": 135,
+   "quote": "Fiscal 2024 14.47 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 23.42,
+   "unit": null,
+   "page": 135,
+   "quote": "Fiscal 2025 23.42 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 37.19,
+   "unit": null,
+   "page": 135,
+   "quote": "Fiscal 2026 37.19 3"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "value": 10.22,
+   "unit": null,
+   "page": 135,
+   "quote": "As at three-month period ended June 30, / 10.22 / 2026*"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 1812.72,
+   "unit": "millions",
+   "page": 273,
+   "quote": "TOTAL ASSETS 3,261.15 3,223.07 2,513.55 1,812.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 2513.55,
+   "unit": "millions",
+   "page": 273,
+   "quote": "TOTAL ASSETS 3,261.15 3,223.07 2,513.55 1,812.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 3223.07,
+   "unit": "millions",
+   "page": 273,
+   "quote": "TOTAL ASSETS 3,261.15 3,223.07 2,513.55 1,812.72"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 3261.15,
+   "unit": "millions",
+   "page": 273,
+   "quote": "TOTAL ASSETS 3,261.15 3,223.07 2,513.55 1,812.72"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 254.96,
+   "unit": "millions",
+   "page": 356,
+   "quote": "Total Borrowings(6) 393.93 408.57 267.32 254.96"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "value": 267.32,
+   "unit": "millions",
+   "page": 356,
+   "quote": "Total Borrowings(6) 393.93 408.57 267.32 254.96"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 408.57,
+   "unit": "millions",
+   "page": 356,
+   "quote": "Total Borrowings(6) 393.93 408.57 267.32 254.96"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "value": 393.93,
+   "unit": "millions",
+   "page": 356,
+   "quote": "Total Borrowings(6) 393.93 408.57 267.32 254.96"
+  }
+ ],
+ "leftOut": []
+}
