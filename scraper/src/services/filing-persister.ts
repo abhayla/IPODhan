@@ -2343,20 +2343,6 @@ export async function persistFilingExtraction(
     }
   }
 
-  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved.
-  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
-  const ruleDrops = documentFieldRuleDrops(
-    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
-    existing as unknown as Record<string, unknown>,
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
-  );
-  for (const [col, code] of ruleDrops) {
-    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
-    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
-    delete iposCandidate[col];
-    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
-  }
-
   dropFinalRefused('ipos', iposCandidate);
 
   // W-147: drop any headline column a price band advertisement already owns,
@@ -2432,6 +2418,24 @@ export async function persistFilingExtraction(
     'lotSize',
     'faceValue',
   ]);
+
+  // Plan PR 1 row 9: a document value that fails the field rules (date order, price, lot) is not saved. Judged
+  // after the OCR, advert and cover drops, so a value that was never going to be written cannot refuse another.
+  const refundRead = str(extraction, mappedField('ipo_details', 'initiationOfRefundsDate'));
+  const ruleDrops = documentFieldRuleDrops(
+    refundRead ? { ...iposCandidate, initiationOfRefundsDate: refundRead } : iposCandidate,
+    existing as unknown as Record<string, unknown>,
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
+  for (const [col, code] of ruleDrops) {
+    const table = col === 'initiationOfRefundsDate' ? 'ipo_details' : 'ipos';
+    refusals.push({ tableName: table, fieldName: col, ruleId: `FIELD_RULE:${code}`, value: col === 'initiationOfRefundsDate' ? refundRead : iposCandidate[col], cause: 'the value fails the date, price or lot rules' });
+    delete iposCandidate[col];
+    // A refused value leaves no receipt either: the field-plan walk would offer it again.
+    const receipted = receiptFields.findIndex((r) => r.tableName === table && r.fieldName === col);
+    if (receipted !== -1) receiptFields.splice(receipted, 1);
+    skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
+  }
 
   // The row's own dates are a legitimate fallback (they stop a filing that did
   // not carry a date from nulling one that is already there); TODAY is not.
