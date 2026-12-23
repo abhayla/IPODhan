@@ -111,3 +111,20 @@ test('the workflow marks draft runs, skips only the shards, and runs on ready_fo
   for (const name of ['read', 'accuracy']) assert.match(job(name), /if: .*github\.event\.pull_request\.draft != true/);
   assert.doesNotMatch(job('documents'), /draft/);
 });
+
+// PR 2140, 23 Dec 2026: two events started two lean-context runs; the concurrency group kept the LOWER id and
+// cancelled the higher one, so "newest id" read a cancelled run and the green PR stayed red until a hand re-run.
+const lean = (id, conclusion, updated_at, status = 'completed') => ({ ...run('lean-context-gate.yml', status, conclusion, id), updated_at });
+const without = GREEN.filter((r) => !r.path.endsWith('lean-context-gate.yml'));
+
+test('a cancelled run is ignored when another run of that workflow outlived it', () => {
+  const survivor = lean(51370507661, 'success', '2026-12-23T15:47:05Z');
+  const cancelled = lean(51370508480, 'cancelled', '2026-12-23T15:34:30Z');
+  assert.equal(evaluate([...without, survivor, cancelled]).state, 'pass');
+  assert.equal(evaluate([...without, lean(1, null, '2026-12-23T15:40:00Z', 'in_progress'), cancelled]).state, 'wait');
+});
+
+test('a run cancelled after the earlier one had finished still fails', () => {
+  const earlier = lean(1, 'success', '2026-12-23T15:00:00Z');
+  assert.equal(evaluate([...without, earlier, lean(2, 'cancelled', '2026-12-23T15:30:00Z')]).state, 'fail');
+});
