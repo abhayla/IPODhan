@@ -313,7 +313,10 @@ test('classifyStuckReclaimRow: a non-IPO offering (NCD) is walked by no data job
   // prod 23 Dec 2026: 184 NOT_AVAILABLE_YET rows of 2 CLOSED NCD offerings were counted as stuck; PASS 3 and the
   // document worklist select offering_type = 'IPO' only (OD-169).
   const row = { state: 'NOT_AVAILABLE_YET', cause: null, ipoStatus: 'CLOSED' };
-  assert.equal(classifyStuckReclaimRow({ ...row, offeringType: 'NCD' }), 'not_walked_type');
+  assert.equal(classifyStuckReclaimRow({ ...row, offeringType: 'NCD' }), 'closed_job_domain');
+  assert.equal(classifyStuckReclaimRow({ ...row, ipoStatus: 'LISTED', offeringType: 'RIGHTS' }), 'closed_job_domain');
+  assert.equal(classifyStuckReclaimRow({ ...row, ipoStatus: 'OPEN', offeringType: 'NCD' }), 'not_walked_type');
+  assert.equal(classifyStuckReclaimRow({ ...row, ipoStatus: 'UPCOMING', offeringType: 'NCD' }), 'not_walked_type');
   assert.equal(classifyStuckReclaimRow({ ...row, offeringType: 'IPO' }), 'claimable');
   assert.equal(classifyStuckReclaimRow({ ...row, offeringType: null }), 'claimable');
 });

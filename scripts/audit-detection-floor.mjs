@@ -3863,8 +3863,8 @@ async function checkS_pullPlanStuckReclaim() {
   record('pull_plan_stuck_reclaim', `${rows.length} non-terminal plan row(s) unclaimed for 2+ discovery slots`,
     rows.length === 0 ? 'PASS' : 'FAIL',
     `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` on ${byIpo.size} IPO(s): ${worstIpos.join('; ')} (sample fields: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : '') +
-      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED (past live window) row(s) (pull_plan_closed_ipo_unasked)` +
-      ` and ${notWalked} row(s) of non-IPO offerings (no data job walks them, OD-169)`);
+      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} closed-job row(s) (pull_plan_closed_ipo_unasked)` +
+      ` and ${notWalked} row(s) of upcoming or open non-IPO offerings (no job walks them, OD-169)`);
 }
 
 // Rows of LISTED (past live window) IPOs (past close) that are NOT_AVAILABLE_YET or retryable CHECK_FAILED and have not been
@@ -3886,9 +3886,9 @@ async function checkPullPlanClosedIpoUnasked() {
   for (const r of rows) byIpo.set(r.slug ?? r.id, (byIpo.get(r.slug ?? r.id) ?? 0) + 1);
   const ipos = [...byIpo.entries()].sort((a, b) => b[1] - a[1]);
   for (const [slug, n] of ipos.slice(0, MAX_OFFENDERS)) {
-    notify('pull_plan_closed_ipo_unasked', 'P3', slug, 'plan rows of a LISTED (past live window) IPO waiting for an OD-81 re-pick event', `${n} row(s)`);
+    notify('pull_plan_closed_ipo_unasked', 'P3', slug, 'plan rows of a closed-job IPO (past live window, or closed non-IPO) waiting for an OD-81 re-pick event', `${n} row(s)`);
   }
-  record('pull_plan_closed_ipo_unasked', `${rows.length} row(s) on ${ipos.length} LISTED (past live window) IPO(s) waiting for an OD-81 event`,
+  record('pull_plan_closed_ipo_unasked', `${rows.length} row(s) on ${ipos.length} closed-job IPO(s) waiting for an OD-81 event`,
     rows.length === 0 ? 'PASS' : 'WARN',
     ipos.length ? `top: ${ipos.slice(0, MAX_OFFENDERS).map(([slug, n]) => `${slug}=${n}`).join('; ')}` : 'none');
 }
