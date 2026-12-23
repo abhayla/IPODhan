@@ -37,7 +37,8 @@ export interface NewFieldContext {
 export function newFieldContext(values: Readonly<Record<string, unknown>>): NewFieldContext {
   const byName = new Map(Object.entries(values).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
   const first = (...names: string[]) => names.map((n) => byName.get(n)).find((v) => v !== null && v !== undefined && v !== '');
-  const num = (v: unknown) => (v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  // null and '' are "not stated", never zero.
+  const num = (v: unknown) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
   const segment = first('segment');
   const shares = (first('issue_size_shares') ?? {}) as { total?: unknown; fresh?: unknown; ofs?: unknown };

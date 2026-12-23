@@ -40,7 +40,8 @@ function checkOne(key: string, cell: FieldCell, input: NewFieldGateInput, contex
   if (!spec) return { ok: false, issues: [{ code: 'UNKNOWN_FIELD', field: key, message: `${key} is not a registered new field` }], flags };
   const bad = checkNewFieldCell(spec.key, cell, input.link, input.readAt, context, flags);
   const issues = bad ? [bad] : [];
-  if (cell.status === 'STATED') {
+  // A value the write check already refused is one finding: the date rules would name the same fault again.
+  if (cell.status === 'STATED' && bad?.code !== 'WRITE_CHECK') {
     // The write path's own field rules, for the fields they know (dates).
     for (const r of dateRuleIssues(spec, cell.value, context, input.today, input.limits)) (r.severity === 'REJECT' ? issues : flags).push({ code: 'WRITE_CHECK', field: spec.key, message: r.message });
   }

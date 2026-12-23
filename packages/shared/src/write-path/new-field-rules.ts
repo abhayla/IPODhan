@@ -23,9 +23,12 @@ export function dateRuleIssues(spec: NewFieldSpec, value: unknown, context: NewF
   ).filter((x) => x.field === spec.key);
 }
 
-// Writers hand over database shapes: a Date for a date column, null inside a list item.
-function asClaim(value: unknown): unknown {
-  return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString().slice(0, 10) : value;
+// Writers hand over database shapes: a Date for a date column, null inside a list item, and the
+// strengths as the plain strings the column stores.
+function asClaim(spec: NewFieldSpec, value: unknown): unknown {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  if (spec.key === 'competitive_strengths' && Array.isArray(value)) return value.map((v) => (typeof v === 'string' ? { text: v } : v));
+  return value;
 }
 
 /** True when there is no value to judge: a blank claims nothing. */
@@ -42,6 +45,9 @@ export function firstSighting(key: string): boolean {
 }
 
 export function newValueIssues(spec: NewFieldSpec, value: unknown, context: NewFieldContext, today: string): FieldRuleIssue[] {
-  const claim = asClaim(value);
-  return [...checkNewFieldValue(spec, claim, context), ...dateRuleIssues(spec, claim, context, today)];
+  const claim = asClaim(spec, value);
+  const found = checkNewFieldValue(spec, claim, context);
+  // One fault, one finding: the date rules add to a refused value only the flags.
+  const refused = found.some((i) => i.severity === 'REJECT');
+  return [...found, ...dateRuleIssues(spec, claim, context, today).filter((i) => !refused || i.severity !== 'REJECT')];
 }

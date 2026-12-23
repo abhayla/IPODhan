@@ -68,7 +68,7 @@ export function quoteContainsValue(value: unknown, quote: string, field?: string
   const whole = new RegExp(`(?<![a-z0-9.])${escapeRegExp(needle)}(?![a-z0-9]|\\.\\d)`);
   if (whole.test(normalise(quote))) return true;
   // Filings print a loss as (12.50). Brackets stand for a minus sign, never the other way round.
-  return needle.startsWith('-') && new RegExp(`\\(\\s*${escapeRegExp(needle.slice(1))}\\s*\\)`).test(normalise(quote));
+  return needle.startsWith('-') && new RegExp(`\\(\\s*${escapeRegExp(needle.slice(1))}\\s*%?\\s*\\)`).test(normalise(quote));
 }
 
 // A new page field whose one value has named parts (issue size in shares): each stated part is quoted.
