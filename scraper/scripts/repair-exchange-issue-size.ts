@@ -3,6 +3,9 @@
  * its filed documents print, or blanks it. The rule is `decideExchangeIssueSize`
  * (src/services/exchange-issue-size-repair.ts). Run only after PR 2048 (no new exchange sizes) is live.
  *
+ * The website total (Chittorgarh report 82, for each row's open year) is a check only: it can keep a right figure or
+ * back an OCR reading, and is never written.
+ *
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/repair-exchange-issue-size.ts
  *   npx tsx scripts/repair-exchange-issue-size.ts --apply --expect-db ipodhan_staging
@@ -21,6 +24,24 @@ import {
 } from '../src/services/exchange-issue-size-repair.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, collectFlagValues } from './lib/repair-tool.js';
+import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
+import { chittorgarhPageIdOf, collectIssueTotalsByPageId } from './lib/issue-size-report82-catch-up.js';
+
+/** Adds each row's website total to its readings. A year the report cannot serve leaves those rows unchecked. */
+async function withWebsiteTotals(rows: PlannedRow[]): Promise<PlannedRow[]> {
+  const records: Array<Record<string, unknown>> = [];
+  for (const year of new Set(rows.flatMap((r) => (r.openYear ? [r.openYear] : [])))) {
+    for (const category of ['mainboard', 'sme'] as const) {
+      records.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
+    }
+  }
+  const totals = collectIssueTotalsByPageId(records);
+  return rows.map((row) => {
+    const pageId = chittorgarhPageIdOf(row.verifierUrl ?? null);
+    const total = pageId ? totals.get(pageId) : undefined;
+    return typeof total === 'number' ? { ...row, websiteReadings: [...row.websiteReadings, total] } : row;
+  });
+}
 
 configureUtcTimestampParsing();
 
@@ -54,7 +75,7 @@ async function main(): Promise<number> {
     return 0;
   }
   const { dbName } = await openRepairDb(db, { apply, allowProd: process.argv.includes('--allow-prod'), toolName: REPAIR_TOOL, expectDb });
-  const rows = await findExchangeSizeRows(db);
+  const rows = await withWebsiteTotals(await findExchangeSizeRows(db));
   const { planned, counts } = plan(rows);
   const todo = planned.filter((p) => p.decision.action !== 'KEEP').length;
   console.log(`db=${dbName} exchange-sourced rows before=${rows.length} to change=${todo} verdicts=${JSON.stringify(counts)}`);
@@ -68,7 +89,7 @@ async function main(): Promise<number> {
   for (const { row, decision } of planned) {
     if (decision.action === 'KEEP') continue;
     try {
-      const out = await applyExchangeSizeRepair(db as never, redis, row, decision);
+      const out = await applyExchangeSizeRepair(db, redis, row, decision);
       done[out] = (done[out] ?? 0) + 1;
       if (out === 'WRITTEN' || out === 'BLANKED') await invalidateIPOCaches(redis, row.ipoId, row.slug);
     } catch (e) {
@@ -77,7 +98,7 @@ async function main(): Promise<number> {
       console.error(`${row.slug}: ${e instanceof Error ? e.message : String(e)} cause=${cause?.message} code=${cause?.code}`);
     }
   }
-  const after = (await findExchangeSizeRows(db)).filter((r) => decideExchangeIssueSize(r).action !== 'KEEP').length;
+  const after = (await withWebsiteTotals(await findExchangeSizeRows(db))).filter((r) => decideExchangeIssueSize(r).action !== 'KEEP').length;
   console.log(`done=${JSON.stringify(done)} failed=${failed} exchange-sourced rows still to change after=${after}`);
   return failed > 0 || after > 0 ? 1 : 0;
 }

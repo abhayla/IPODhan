@@ -33,12 +33,12 @@ export interface ExchangeSizeRow {
   receipts: readonly SizeReceipt[];
   fresh: string | null;
   ofs: string | null;
-  /** Website (Chittorgarh) readings: a check only, never written. */
+  /** Website (Chittorgarh) totals: a check only, never written. */
   websiteReadings: readonly number[];
 }
 
 export type ExchangeSizeDecision =
-  | { action: 'KEEP'; reason: 'RIGHTS' | 'HELD_BY_ADMIN' }
+  | { action: 'KEEP'; reason: 'RIGHTS' | 'HELD_BY_ADMIN' | 'CONFIRMED_BY_CHECK' }
   | { action: 'BLANK'; reason: 'NO_DOCUMENT_VALUE' | 'DOCUMENTS_DISAGREE' | 'BELOW_EXCHANGE_FIGURE' | 'SPLIT_DISAGREES' | 'OCR_UNCONFIRMED' }
   | { action: 'WRITE'; value: string; documentId: string; docType: string };
 
@@ -48,7 +48,13 @@ export function decideExchangeIssueSize(row: ExchangeSizeRow): ExchangeSizeDecis
   if (row.offeringType === 'RIGHTS') return { action: 'KEEP', reason: 'RIGHTS' };
   if (row.held) return { action: 'KEEP', reason: 'HELD_BY_ADMIN' };
   const docs = row.receipts.filter((r) => (SIZE_DOCUMENT_TYPES as readonly string[]).includes(r.docType) && Number(r.value) > 0);
-  if (docs.length === 0) return { action: 'BLANK', reason: 'NO_DOCUMENT_VALUE' };
+  if (docs.length === 0) {
+    // Not every exchange-filed size is the computed one: a stored figure every website reading agrees with is the
+    // issue total (shares x floor falls short of it), so blanking it would only hide a right value.
+    const stored = Number(row.stored ?? 0);
+    const confirmed = stored > 0 && row.websiteReadings.length > 0 && row.websiteReadings.every((w) => close(stored, w));
+    return confirmed ? { action: 'KEEP', reason: 'CONFIRMED_BY_CHECK' } : { action: 'BLANK', reason: 'NO_DOCUMENT_VALUE' };
+  }
   const best = docs.find((r) => r.sourceText === 'TEXT') ?? docs[0];
   const value = Number(best.value);
   if (docs.some((r) => !close(Number(r.value), value))) return { action: 'BLANK', reason: 'DOCUMENTS_DISAGREE' };
@@ -70,6 +76,9 @@ export interface PlannedRow extends ExchangeSizeRow {
   slug: string;
   status: string;
   source: string;
+  /** For the website total check. */
+  verifierUrl?: string | null;
+  openYear?: number | null;
 }
 
 type Executor = { execute(q: ReturnType<typeof sql>): Promise<unknown> };
@@ -79,7 +88,7 @@ const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as
 export async function findExchangeSizeRows(conn: Executor): Promise<PlannedRow[]> {
   const rows = rowsOf<Record<string, unknown>>(await conn.execute(sql`
     SELECT i.id::text AS "ipoId", i.slug, i.status::text AS status, i.offering_type::text AS "offeringType", i.issue_size::text AS stored,
-           f.source::text AS source, f.witnesses, d.fresh_issue::text AS fresh, d.ofs_issue::text AS ofs, ${scraperWriteBlockSqlColumns()},
+           i.verifier_url AS "verifierUrl", EXTRACT(YEAR FROM i.open_date)::int AS "openYear", f.source::text AS source, f.witnesses, d.fresh_issue::text AS fresh, d.ofs_issue::text AS ofs, ${scraperWriteBlockSqlColumns()},
            EXISTS (SELECT 1 FROM field_protection_metadata p WHERE p.ipo_id = i.id AND p.table_name = 'ipos'
                     AND p.field_name = 'issueSize' AND p.is_protected) AS protected,
            (SELECT json_agg(json_build_object('docType', doc.type::text, 'value', r.value, 'sourceText', r.source_text, 'documentId', doc.id)
@@ -96,6 +105,8 @@ export async function findExchangeSizeRows(conn: Executor): Promise<PlannedRow[]
     offeringType: (r.offeringType as string | null) ?? null,
     stored: (r.stored as string | null) ?? null,
     source: String(r.source),
+    verifierUrl: (r.verifierUrl as string | null) ?? null,
+    openYear: (r.openYear as number | null) ?? null,
     fresh: (r.fresh as string | null) ?? null,
     ofs: (r.ofs as string | null) ?? null,
     held: r.protected === true || scraperWriteBlockedRaw(r as never).blocked,
@@ -116,8 +127,8 @@ export type ApplyOutcome = 'WRITTEN' | 'BLANKED' | 'HELD' | 'CHANGED';
  * planned. A blank retires the exchange provenance row and reopens the plan row so the next source is asked.
  */
 export async function applyExchangeSizeRepair(
-  database: { transaction<T>(fn: (tx: never) => Promise<T>): Promise<T> },
-  redis: unknown,
+  database: typeof db,
+  redis: ConstructorParameters<typeof IPORepository>[1],
   row: PlannedRow,
   decision: Exclude<ExchangeSizeDecision, { action: 'KEEP' }>,
 ): Promise<ApplyOutcome> {
@@ -131,7 +142,7 @@ export async function applyExchangeSizeRepair(
        WHERE i.id = ${row.ipoId}::uuid FOR UPDATE`))[0];
     if (!now || now.stored !== row.stored || now.source !== row.source) return 'CHANGED';
     const value = decision.action === 'WRITE' ? decision.value : null;
-    assertNotHeld(await new IPORepository(tx as never, redis as never).applyIssueSizeRepair(row.ipoId, value), row.ipoId);
+    assertNotHeld(await new IPORepository(tx, redis).applyIssueSizeRepair(row.ipoId, value), row.ipoId);
     const cause = `${REPAIR_TOOL}: ${row.source} stored shares offered x floor price (${row.stored ?? 'null'}) as the issue size (OD-263); ${
       decision.action === 'WRITE' ? `replaced by the ${decision.docType} figure` : `blanked (${decision.reason})`}.`;
     await tx.execute(sql`

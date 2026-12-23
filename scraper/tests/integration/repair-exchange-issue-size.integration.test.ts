@@ -47,8 +47,8 @@ describe.skipIf(!process.env.DATABASE_URL)('exchange issue size repair on real P
     for (const row of rows) {
       const decision = decideExchangeIssueSize(row);
       if (decision.action === 'KEEP') continue;
-      expect(await applyExchangeSizeRepair(db as never, redis, row, decision)).toBe(decision.action === 'WRITE' ? 'WRITTEN' : 'BLANKED');
-      expect(await applyExchangeSizeRepair(db as never, redis, row, decision)).toBe('CHANGED');
+      expect(await applyExchangeSizeRepair(db as never, redis as never, row, decision)).toBe(decision.action === 'WRITE' ? 'WRITTEN' : 'BLANKED');
+      expect(await applyExchangeSizeRepair(db as never, redis as never, row, decision)).toBe('CHANGED');
     }
     const stored = await q(sql`SELECT i.slug, i.issue_size::text AS size, f.source::text AS source FROM ipos i
       LEFT JOIN field_sources f ON f.ipo_id = i.id AND f.field_name = 'issueSize' WHERE i.slug LIKE 'xis-%' ORDER BY i.slug`);

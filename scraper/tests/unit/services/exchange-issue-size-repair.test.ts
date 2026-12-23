@@ -15,8 +15,15 @@ describe('decideExchangeIssueSize: a stored exchange size becomes the document v
     expect(decideExchangeIssueSize(row())).toMatchObject({ action: 'WRITE', value: '11126030000', documentId: 'd1', docType: 'RHP' });
   });
 
-  it('leaves it blank with no document figure; a website reading alone is never written', () => {
+  it('leaves it blank with no document figure and nothing behind it; a website reading alone is never written', () => {
     expect(decideExchangeIssueSize(row({ receipts: [], websiteReadings: [11126000000] }))).toMatchObject({ action: 'BLANK', reason: 'NO_DOCUMENT_VALUE' });
+  });
+
+  // Augmont on production: filed as NSE, yet Rs 825 cr is the issue total (fresh 620 + OFS 205), not shares x floor.
+  it('keeps a stored figure the website total confirms when no document figure exists', () => {
+    const augmont = row({ stored: '8250000000.00', receipts: [], websiteReadings: [8250000000] });
+    expect(decideExchangeIssueSize(augmont)).toMatchObject({ action: 'KEEP', reason: 'CONFIRMED_BY_CHECK' });
+    expect(decideExchangeIssueSize({ ...augmont, websiteReadings: [8250000000, 9000000000] }).action).toBe('BLANK');
   });
 
   it('leaves it blank when two documents disagree, or a document reads less than the exchange figure', () => {
