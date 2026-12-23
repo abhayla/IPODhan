@@ -718,6 +718,19 @@
       "scanned": false,
       "pagesWithoutText": 0,
       "capturedAt": "2026-12-17"
+    },
+    {
+      "id": "oswal-cables-drhp",
+      "docType": "DRHP",
+      "segment": "MAINBOARD",
+      "ipoSlug": "oswal-cables",
+      "company": "Oswal Cables",
+      "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/oct-2025/1760415698411.PDF",
+      "sha256": "8d455a1013fa1177b10bced8fc82adbb10324251558fae631093cf619bdb53d9",
+      "pages": 488,
+      "scanned": false,
+      "pagesWithoutText": 0,
+      "capturedAt": "2026-12-23"
     }
   ]
 }

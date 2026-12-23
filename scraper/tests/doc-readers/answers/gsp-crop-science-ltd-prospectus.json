@@ -103,6 +103,22 @@
       "value": "2026-03-18",
       "page": 3,
       "quote": "WEDNESDAY, MARCH 18, 2026^"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2025": 821.37,
+        "2024": 612.88,
+        "2023": 215.54
+      },
+      "unit": "million",
+      "printed": {
+        "2025": "821.37",
+        "2024": "612.88",
+        "2023": "215.54"
+      },
+      "page": 99,
+      "quote": "Restated Profit for the period/year from Continuing and 810.65 821.37 612.88 215.54"
     }
   },
   "leftOut": [

@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP_130820261906.zip",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "6d7d40ba6f1f90bfc63832705bb93fadb176c22be8815ae56fd036d9df5de88f",
+  "company": "Technocrats Plasma Systems Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [77, 151, 152, 340]."
+}
