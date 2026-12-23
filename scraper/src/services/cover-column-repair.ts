@@ -58,9 +58,8 @@ export async function applyRegistrarRepair(
   row: CoverRepairRow,
   next: NonNullable<ReturnType<typeof planCoverRepair>>
 ): Promise<CoverApplyOutcome> {
-  return database.transaction(async (txRaw) => {
-    const tx = txRaw as unknown as typeof db;
-    const hold = (await lockAndReadFieldHolds(tx as never, [row.ipoId], 'ipos')).get(row.ipoId);
+  return database.transaction(async (tx) => {
+    const hold = (await lockAndReadFieldHolds(tx, [row.ipoId], 'ipos')).get(row.ipoId);
     if (!hold || hold.hidden || hold.writeBlocked || hold.protectedFields.has('registrar')) return 'HELD';
     const now = rowsOf<{ stored: string | null; source: string | null }>(await tx.execute(sql`
       SELECT i.registrar AS stored, f.source::text AS source FROM ipos i
