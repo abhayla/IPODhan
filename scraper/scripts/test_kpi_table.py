@@ -342,3 +342,13 @@ Fiscal 2026 18.20
 Fiscal 2025 4.45"""
     assert rows(page, page) == []
     assert rows(page.replace("Unaudited Pro Forma", "Restated"), page.replace("Unaudited Pro Forma", "Restated"))
+
+
+# A pro forma table that runs onto the next page is still pro forma; a restated heading ends it.
+def test_a_pro_forma_heading_at_the_end_of_the_page_before_still_applies():
+    heading = "Unaudited Pro Forma Consolidated Financial Information"
+    table = """Particulars March 31, 2026 March 31, 2025
+Return on Equity (%) 6.10% 4.45%"""
+    assert kpi_table.period_rows([(1, heading), (2, table), (3, heading), (4, table)])[0] == []
+    restated = "Restated Consolidated Financial Information\n" + table
+    assert kpi_table.period_rows([(1, heading), (2, restated), (3, heading), (4, restated)])[0]

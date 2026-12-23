@@ -101,7 +101,7 @@ import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
-import { documentFinancialTablesOn, hasStatementFigure, statedReturns, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, hasStatementFigure, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
 import { FieldProvenanceLine, LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
@@ -448,7 +448,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     readTime
   );
   // E-roe-tile-blank: a return the offer document states reaches the tiles whatever the switch says.
-  const stated = statedReturns(financialStatementRows);
+  const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
   const financialData =
     checkedFinancialData && stated
       ? {

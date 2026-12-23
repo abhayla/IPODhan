@@ -3,6 +3,7 @@
  * totals (`financial_statements`), behind a switch that is off until the coordinator turns it on.
  */
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { isAdminFinal, type KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 
 export const documentFinancialTablesOn = (): boolean => process.env.ENABLE_DOCUMENT_FINANCIAL_TABLES === 'true';
 
@@ -104,6 +105,20 @@ export function statedReturns(rows: readonly FinancialStatementRow[]): StatedRet
     : latest.isConsolidated === false || latest.basis === 'STANDALONE' ? 'standalone'
     : 'restated';
   return { roe, ronw, fiscalYear: latest.fiscalYear, basis };
+}
+
+/** An admin's saved ROE or RoNW is final (OD-102): the document's figure does not replace it. */
+export function withoutAdminFinal(
+  stated: StatedReturns | null,
+  stored: { roe?: unknown; ronw?: unknown; kpiPeriods?: unknown } | null | undefined
+): StatedReturns | null {
+  if (!stated || !stored) return stated;
+  const final = (field: 'roe' | 'ronw'): boolean =>
+    stored[field] !== null && stored[field] !== undefined &&
+    isAdminFinal(field, Number(stored[field]), stored.kpiPeriods as KpiPeriods | null);
+  const roe = final('roe') ? null : stated.roe;
+  const ronw = final('ronw') ? null : stated.ronw;
+  return roe === null && ronw === null ? null : { ...stated, roe, ronw };
 }
 
 const latestFullYear = (rows: readonly FinancialStatementRow[]): FinancialStatementRow | undefined =>

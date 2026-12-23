@@ -1784,6 +1784,9 @@ export interface AutoPersistDeps {
 }
 
 /**
+ * The reader version is kept per document type, so a copy of the same type (another exchange's) loses
+ * its return receipts too: otherwise an older read of it would count as read by the current reader.
+ *
  * A re-read that no longer prints a return must not leave the earlier read's receipt behind: the page
  * shows a stored ROE or RoNW only beside a receipt of it (E-roe-tile-blank). The receipts this read
  * did print are written again right after.
@@ -1792,7 +1795,11 @@ export async function dropReturnReceipts(tx: { execute: (q: any) => Promise<any>
   const { sql } = await import('drizzle-orm');
   await tx.execute(sql`
     DELETE FROM document_field_receipts
-    WHERE document_id = ${documentId}::uuid AND table_name = 'financial_statements' AND field_name IN ('roe', 'ronw')
+    WHERE table_name = 'financial_statements' AND field_name IN ('roe', 'ronw')
+      AND document_id IN (
+        SELECT d.id FROM documents d JOIN documents r ON r.ipo_id = d.ipo_id AND r.type = d.type
+        WHERE r.id = ${documentId}::uuid
+      )
   `);
 }
 
