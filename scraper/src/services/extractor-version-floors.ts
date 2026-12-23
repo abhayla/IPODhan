@@ -105,7 +105,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // "b" sorts above the peer-table bump it merged with, so documents read at that one are read again.
   'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // E-rhp-unread-shows-draft: draft-only financial figures are blanked when the final document is persisted.
-  'extract_filing.py@2026-12-24c': ['RHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
