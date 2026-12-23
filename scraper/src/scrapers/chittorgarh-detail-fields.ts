@@ -1,4 +1,5 @@
 import { scaleToRupees, RUPEES_PER_CRORE } from '../utils/rupee-amount.js';
+import { kpiColumns } from './chittorgarh-kpi-column.js';
 import { isinCheckDigitValid } from './isin-check-digit.js';
 import logger from '../utils/logger.js';
 /**
@@ -304,13 +305,16 @@ export function extractFinancialsFromDetailHtml(html: string): ExtractedFinancia
     const valTable = tables.find((t) => /Pre\s*IPO/i.test(t));
 
     if (kpiTable) {
-      for (const tr of tbodyRows(kpiTable)) {
+      // The first column is often a part year (Sep 30); only the latest 31 March column is a yearly figure.
+      const header = rowCells(kpiTable.match(/<tr[\s\S]*?<\/tr>/i)?.[0] ?? '');
+      const full = kpiColumns(header).full;
+      for (const tr of full ? tbodyRows(kpiTable) : []) {
         const cells = rowCells(tr);
         if (cells.length < 2) continue;
         const label = cells[0].toLowerCase();
-        if (/^roe\b/.test(label)) setIf('roe', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.roe));
-        else if (/ronw/.test(label)) setIf('ronw', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.ronw));
-        else if (/debt\s*\/?\s*equity/.test(label)) setIf('debtToEquity', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.debtToEquity));
+        if (/^roe\b/.test(label)) setIf('roe', gate(parseFinancialNumber(cells[full!.index]), FINANCIAL_FIELD_BOUNDS.roe));
+        else if (/ronw/.test(label)) setIf('ronw', gate(parseFinancialNumber(cells[full!.index]), FINANCIAL_FIELD_BOUNDS.ronw));
+        else if (/debt\s*\/?\s*equity/.test(label)) setIf('debtToEquity', gate(parseFinancialNumber(cells[full!.index]), FINANCIAL_FIELD_BOUNDS.debtToEquity));
       }
     }
 

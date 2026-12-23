@@ -18,6 +18,7 @@
  */
 import { FINANCIAL_FIELD_BOUNDS, parseTimelineDate, readTimelineDateTexts } from './chittorgarh-detail-fields.js';
 import { isinCheckDigitValid } from './isin-check-digit.js';
+import { kpiColumns } from './chittorgarh-kpi-column.js';
 
 /** `note`: a provenance remark recorded with the answer (e.g. OD-167 "RoNW used for ROE"). */
 export type DetailRead = { value: number | string; note?: string } | { absent: true } | { refused: string };
@@ -404,6 +405,56 @@ export function readChittorgarhFinancialData(html: string): Map<string, DetailRe
   readValuationTable(html, out);
   readShareholdingTable(html, out);
   return out;
+}
+
+/** What the page proves about its period figures (E-kpi-part-year-return). */
+export interface KpiPeriodRead {
+  /** The latest full fiscal year of the KPI table; every value in `full` is for it. */
+  fiscalYear: number;
+  full: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'eps' | 'peRatio', number>>;
+  /** The part-year cells of the same rows: a stored value equal to one of these is a part-year figure. */
+  partYear: Partial<Record<'roe' | 'ronw', number[]>>;
+}
+
+export function readChittorgarhKpiPeriods(html: string): KpiPeriodRead | null {
+  if (!html) return null;
+  const reads = new Map<string, DetailRead>();
+  const rows = readSingleTable(html, /^KPI \| /i, ['roe', 'ronw'], reads);
+  if (!rows) return null;
+  const columns = kpiColumns(rows[0]);
+  if (!columns.full) return null;
+  readKpiTable(html, reads);
+  readValuationTable(html, reads);
+  const full: KpiPeriodRead['full'] = {};
+  const take = (key: keyof KpiPeriodRead['full'], from = key as string) => {
+    const r = reads.get(from);
+    if (r && 'value' in r && Number.isFinite(Number(r.value))) full[key] = Number(r.value);
+  };
+  take('roe');
+  take('ronw');
+  take('preIpoEps');
+  // The post-issue EPS and P/E are built on the newest earnings. With a part year newer than the last full year the
+  // source annualised it, so neither is a yearly figure and neither is claimed.
+  if (columns.laterPartYear.length === 0) {
+    take('postIpoEps');
+    take('eps', 'postIpoEps');
+    const pe = (tablesWithHeader(html, /^Valuation Metric \| /i)[0] ?? []);
+    const col = pe.length > 0 ? headerCol(pe, /^post ipo$/i) : -1;
+    const row = oneRow(pe.slice(1), /^p\/e\b/i);
+    if (col >= 0 && row !== 'none' && row !== 'ambiguous') {
+      const n = parseNumber(row[col] ?? '');
+      if (n !== null) full.peRatio = n;
+    }
+  }
+  const partYear: KpiPeriodRead['partYear'] = {};
+  for (const key of ['ronw', 'roe'] as const) {
+    const row = oneRow(rows.slice(1), new RegExp(`^${key}$`, 'i'));
+    const cells = row === 'none' || row === 'ambiguous' ? [] : columns.laterPartYear.map((i) => parseNumber(row[i] ?? ''));
+    partYear[key] = cells.filter((n): n is number => n !== null);
+  }
+  // OD-167: a page with no ROE row answers ROE with RoNW.
+  if ((partYear.roe ?? []).length === 0) partYear.roe = partYear.ronw;
+  return { fiscalYear: columns.full.fiscalYear, full, partYear };
 }
 
 // ---------------------------------------------------------------------------------------------

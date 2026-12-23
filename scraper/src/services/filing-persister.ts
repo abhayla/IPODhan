@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import type { KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -4541,6 +4542,17 @@ export async function persistFilingExtraction(
       if (apply && Object.keys(fdWritable).length > 0) {
         await deps.financialData.upsert({ ipoId, ...fdWritable } as never);
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
+      }
+      // E-kpi-part-year-return: name the full year each period figure was printed for. A stamp only matches the value
+      // stored, so stamping a figure another document holds differently shows nothing.
+      if (apply && latestFy !== undefined) {
+        const periods: KpiPeriods = {};
+        for (const col of ['ronw', 'eps', 'peRatio'] as const) {
+          // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
+          const v = fdAllowed[col];
+          if (v !== undefined && v !== null) periods[col] = { fy: latestFy, v: Number(v) };
+        }
+        await deps.financialData.stampKpiPeriods?.(ipoId, periods);
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }

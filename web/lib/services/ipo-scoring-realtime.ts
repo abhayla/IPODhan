@@ -19,6 +19,7 @@ import { and, desc, inArray } from 'drizzle-orm';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 
@@ -168,7 +169,7 @@ export class IPOScoringService {
       bundles.set(ipo.id, {
         ipo: ipo as IPO,
         // The same figure check the pages use: an impossible ratio neither scores nor shows.
-        financial: sanitizeFinancialRatios(first(financial, ipo.id), {}),
+        financial: hideUnprovenPeriodFigures(sanitizeFinancialRatios(first(financial, ipo.id), {})),
         enhancedFinancial: enhancedRow
           ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
           : null,
