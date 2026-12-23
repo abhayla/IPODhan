@@ -10,6 +10,7 @@
 
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -134,10 +135,10 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: sanitizeFinancialRatios(financialData, {
+        data: hideUnprovenPeriodFigures(sanitizeFinancialRatios(financialData, {
           priceCap: ipo.priceRangeMax,
           statements: await statementsOf(ipo.id),
-        }),
+        })),
         metadata: {
           ipoId: ipo.id,
           companyName: ipo.companyName,

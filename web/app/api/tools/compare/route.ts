@@ -19,6 +19,7 @@
  */
 
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -105,10 +106,10 @@ async function fetchIPOComparisonData(
     ipoFinancialsRepo.findByIPO(ipo.id).catch(() => null),
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
-  const financialData = sanitizeFinancialRatios(
+  const financialData = hideUnprovenPeriodFigures(sanitizeFinancialRatios(
     hideNotApplicableRows(ipo, 'financial_data', rawFinancialData),
     { priceCap: ipo.priceRangeMax }
-  );
+  ));
   const ipoFinancialsData = hideNotApplicableRows(ipo, 'ipo_financials', rawIpoFinancials);
 
   // Parse a numeric/string DB value to a finite number, else null (empty string
@@ -144,6 +145,7 @@ async function fetchIPOComparisonData(
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
       revenueGrowth: calculateRevenueGrowth(financialData),
       eps: financialData?.eps ? parseFloat(financialData.eps) : null,
+      periodYears: financialData?.periodYears,
     },
     // Story 4.10: Enhanced financial metrics
     ipoFinancials: ipoFinancialsData

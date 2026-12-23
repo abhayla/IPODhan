@@ -11,6 +11,7 @@
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
+import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -177,10 +178,10 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
-      financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+      financialData: hideUnprovenPeriodFigures(sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
         priceCap: ipoWithRelations.priceRangeMax,
         statements: await statementsOf(ipoWithRelations.id),
-      }),
+      })),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],

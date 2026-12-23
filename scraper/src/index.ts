@@ -141,6 +141,8 @@ import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/d
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
+import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
 import logger from './utils/logger.js';
 import { heartbeat, flushOwnerNotify, notifyOwner } from './services/owner-notify.js';
 import { evaluateFreshness } from './services/freshness-monitor.js';
@@ -1429,6 +1431,20 @@ async function runDueStepCycle(
       return { success: true };
     });
   }
+
+  // E-kpi-part-year-return: prove the fiscal year behind each stored ROE, RoNW, EPS and P/E. Every cycle, capped per
+  // cycle (KPI_PERIOD_PAGES_PER_CYCLE), open and upcoming issues first; its own step.
+  await runCycleStep('aggregator:CHITTORGARH_KPI_PERIOD', async () => {
+    const summary = await runKpiPeriodFill(
+      makeKpiPeriodFillDeps({
+        db: db as never, filterPatchUnderHold: filterPatchUnderHold as never,
+        fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, cacheKey: getFinancialDataKey,
+        fetchHtml: fetchChittorgarhDetailHtml, logger,
+      })
+    );
+    if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `kpi period fill: ${f.slug}: ${f.cause}`) };
+    return { success: true };
+  });
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the

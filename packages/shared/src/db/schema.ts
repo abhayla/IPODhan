@@ -653,6 +653,9 @@ export const financialData = pgTable('financial_data', {
   preIpoEps: numeric('pre_ipo_eps', { precision: 10, scale: 2 }), // Pre-IPO Earnings Per Share
   postIpoEps: numeric('post_ipo_eps', { precision: 10, scale: 2 }), // Post-IPO Earnings Per Share
   ronw: numeric('ronw', { precision: 5, scale: 2 }), // Return on Net Worth %
+  // E-kpi-part-year-return: the full fiscal year each period figure was proven for, with the proven value
+  // (`utils/kpi-period.ts`). A figure with no matching stamp is not shown.
+  kpiPeriods: jsonb('kpi_periods'),
 
   // Enhanced Financial Metrics (Story 11.12)
   ebitdaFy2022: numeric('ebitda_fy2022', { precision: 12, scale: 2 }), // EBITDA for FY2022 in ₹ crores

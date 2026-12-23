@@ -439,12 +439,16 @@ export function prepareFinancialRatios(
   industryBenchmarks?: IndustryBenchmarks
 ): FinancialRatioItem[] {
   const ratios: FinancialRatioItem[] = [];
+  const named = (label: string, field: 'roe' | 'ronw' | 'peRatio') => {
+    const year = data.periodYears?.[field];
+    return year ? `${label} (FY${year})` : label;
+  };
 
   // ROE (Return on Equity)
   const roe = parseNumeric(data.roe);
   if (roe !== null) {
     ratios.push({
-      label: 'ROE',
+      label: named('ROE', 'roe'),
       value: `${roe.toFixed(2)}%`,
       rawValue: roe,
       trend: roe >= 15 ? 'up' : roe >= 10 ? 'neutral' : 'down',
@@ -518,7 +522,7 @@ export function prepareFinancialRatios(
     }
 
     ratios.push({
-      label: 'P/E Ratio',
+      label: named('P/E Ratio', 'peRatio'),
       value: `${peRatio.toFixed(2)}x`,
       rawValue: peRatio,
       trend,
@@ -535,7 +539,7 @@ export function prepareFinancialRatios(
   const ronw = parseNumeric(data.ronw);
   if (ronw !== null) {
     ratios.push({
-      label: 'RONW',
+      label: named('RONW', 'ronw'),
       value: `${ronw.toFixed(2)}%`,
       rawValue: ronw,
       trend: ronw >= 15 ? 'up' : ronw >= 10 ? 'neutral' : 'down',

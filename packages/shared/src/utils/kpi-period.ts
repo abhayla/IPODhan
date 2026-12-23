@@ -1,0 +1,79 @@
+/**
+ * E-kpi-part-year-return: a return or an earnings figure reaches a reader only when its full fiscal year is proven.
+ *
+ * `financial_data.kpi_periods` holds, per column, the fiscal year and the exact value that year was proven for. A later
+ * write that changes the value without stamping it leaves the stamp unmatched, so the figure is hidden, never shown
+ * under an old year. A figure the offer document's own statement rows print for the latest full year is proven too.
+ */
+
+/** Columns measured over a period. `eps` and `peRatio` are built on the post-issue (possibly annualised) earnings. */
+export const PERIOD_FIELDS = ['roe', 'ronw', 'preIpoEps', 'postIpoEps', 'eps', 'peRatio'] as const;
+export type PeriodField = (typeof PERIOD_FIELDS)[number];
+
+export interface KpiStamp {
+  fy: number;
+  v: number;
+}
+export type KpiPeriods = Partial<Record<PeriodField, KpiStamp>> & { checkedAt?: string };
+export type PeriodYears = Partial<Record<PeriodField, number>>;
+
+export interface PeriodStatementRow {
+  fiscalYear: number;
+  periodEnd?: string | null;
+  ronw?: string | number | null;
+  epsBasic?: string | number | null;
+  epsDiluted?: string | number | null;
+}
+
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+export const sameFigure = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
+
+const STATEMENT_COLUMNS: Partial<Record<PeriodField, readonly (keyof PeriodStatementRow)[]>> = {
+  roe: [],
+  ronw: ['ronw'],
+  preIpoEps: ['epsBasic', 'epsDiluted'],
+  eps: ['epsBasic', 'epsDiluted'],
+};
+
+/** The year the figure is proven for, or null. */
+export function provenYear(
+  field: PeriodField,
+  value: number,
+  periods: KpiPeriods | null | undefined,
+  statements: readonly PeriodStatementRow[] = []
+): number | null {
+  const stamp = periods?.[field];
+  if (stamp && sameFigure(stamp.v, value)) return stamp.fy;
+  const fullYears = statements.filter((r) => !r.periodEnd || r.periodEnd.slice(5, 7) === '03');
+  if (fullYears.length === 0) return null;
+  const latest = Math.max(...fullYears.map((r) => r.fiscalYear));
+  const printed = fullYears
+    .filter((r) => r.fiscalYear === latest)
+    .flatMap((r) => (STATEMENT_COLUMNS[field] ?? []).map((c) => num(r[c])));
+  return printed.some((p) => p !== null && sameFigure(p, value)) ? latest : null;
+}
+
+/** The row as a reader may see it: unproven period figures blanked, `periodYears` naming the year of the rest. */
+export function hideUnprovenPeriodFigures<T extends object>(
+  data: T | null,
+  statements: readonly PeriodStatementRow[] = []
+): (T & { periodYears: PeriodYears }) | null {
+  if (!data) return null;
+  const row = data as Record<string, unknown>;
+  const clean = { ...row } as Record<string, unknown>;
+  const periodYears: PeriodYears = {};
+  for (const field of PERIOD_FIELDS) {
+    const value = num(row[field]);
+    if (value === null) continue;
+    const year = provenYear(field, value, row.kpiPeriods as KpiPeriods | null, statements);
+    if (year === null) clean[field] = null;
+    else periodYears[field] = year;
+  }
+  delete clean.kpiPeriods;
+  return { ...clean, periodYears } as T & { periodYears: PeriodYears };
+}

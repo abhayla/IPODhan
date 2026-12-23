@@ -1,0 +1,1 @@
+ALTER TABLE "financial_data" ADD COLUMN "kpi_periods" jsonb;
