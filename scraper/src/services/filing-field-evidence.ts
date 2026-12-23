@@ -25,6 +25,21 @@ export function quoteWindows(text: string): string[] {
   return out;
 }
 
+// One field's quote on one page. A list is quoted by the line that prints each name (names sit on
+// separate lines of a cover); a long text is its own quote, uncut, when the page prints all of it.
+function quoteOnPage(value: unknown, text: string, column: string): string | undefined {
+  const windows = quoteWindows(text);
+  const find = (v: unknown) => windows.find((w) => quoteContainsValue(v, w, column));
+  if (Array.isArray(value)) {
+    const lines = value.map(find);
+    if (!value.length || lines.some((l) => !l)) return undefined;
+    return [...new Set(lines)].join(' … ');
+  }
+  const short = find(value);
+  if (short) return short.slice(0, MAX_QUOTE);
+  return typeof value === 'string' && quoteContainsValue(value, text, column) ? value : undefined;
+}
+
 /**
  * Quote and page for each `ipos` column in `values` that maps one-to-one to an extractor field.
  * A column with no page, no page text or no line that prints the stored value gets no entry, so the
@@ -43,10 +58,10 @@ export function filingEvidence(extraction: EvidenceSource, values: Record<string
     if (!field || value === null || value === undefined) continue;
     const pages = [...new Set([...(field.pages ?? []), ...(field.page === null || field.page === undefined ? [] : [field.page])])];
     for (const idx of pages) {
-      const quote = quoteWindows(texts.get(idx) ?? '').find((w) => quoteContainsValue(value, w, column));
+      const quote = quoteOnPage(value, texts.get(idx) ?? '', column);
       if (quote) {
         // The extractor counts pages from zero; the stored page is the one a reader turns to (document-page-text.ts).
-        out[column] = { quote: quote.slice(0, MAX_QUOTE), page: idx + 1 };
+        out[column] = { quote, page: idx + 1 };
         break;
       }
     }
