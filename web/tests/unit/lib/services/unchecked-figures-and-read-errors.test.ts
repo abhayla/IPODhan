@@ -26,10 +26,10 @@ describe('statementsOf', () => {
 
 describe('realtime score', () => {
   /** The service reads, in order: ipos, financial_data, ipo_financials, subscriptions, listing. */
-  function scoreWith(financialRoe: string | null, enhancedRoe: string | null) {
+  function scoreWith(financialRoe: string | null, enhancedRoe: string | null, proven = true) {
     const results = [
       [{ id: 'ipo-1', issueSize: null }],
-      [{ ipoId: 'ipo-1', roe: financialRoe }],
+      [{ ipoId: 'ipo-1', roe: financialRoe, kpiPeriods: proven && financialRoe ? { roe: { fy: 2025, v: Number(financialRoe) } } : null }],
       enhancedRoe === null ? [] : [{ ipoId: 'ipo-1', roePercentage: enhancedRoe }],
       [],
       [],
@@ -59,5 +59,11 @@ describe('realtime score', () => {
 
     expect(score.breakdown.roe).toBe(25);
     expect(score.financialStrength).toBe(1);
+  });
+
+  it('does not score a ROE with no proven fiscal year', async () => {
+    const score = await scoreWith('25', null, false);
+
+    expect(score.breakdown.roe).toBeUndefined();
   });
 });

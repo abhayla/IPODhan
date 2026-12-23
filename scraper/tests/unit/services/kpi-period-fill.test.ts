@@ -56,7 +56,7 @@ describe('decideKpiPeriods', () => {
 });
 
 describe('runKpiPeriodFill', () => {
-  const candidate = (slug: string, live: boolean, checkedAt?: string): KpiPeriodCandidate => ({
+  const candidate = (slug: string, live: boolean, checkedAt?: number): KpiPeriodCandidate => ({
     ipoId: slug, slug, companyName: 'x', verifierUrl: `u/${slug}`, live,
     stored: { roe: stored(1, null) }, periods: checkedAt ? { checkedAt } : null,
   });
@@ -65,7 +65,7 @@ describe('runKpiPeriodFill', () => {
     const read: string[] = [];
     const summary = await runKpiPeriodFill(
       {
-        loadCandidates: async () => [candidate('listed', false), candidate('open', true), candidate('fresh', true, '2026-12-23T00:00:00Z'), candidate('old', false)],
+        loadCandidates: async () => [candidate('listed', false), candidate('open', true), candidate('fresh', true, Date.parse('2026-12-23T00:00:00Z')), candidate('old', false)],
         fetchHtml: async (url) => { read.push(url); return ''; },
         pageIsOwn: async () => true,
         save: async () => [],

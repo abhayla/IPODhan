@@ -4,6 +4,9 @@
  * pages at a time, open and upcoming issues first; a figure it cannot prove stays unstamped and is not shown.
  */
 import { sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { FieldSourcesRepository } from '@ipodhan/shared/repositories';
+import { getFinancialDataKey } from '@ipodhan/shared/cache/cache-keys';
 import * as schema from '@ipodhan/shared/db/schema';
 import { PERIOD_FIELDS, provenYear, sameFigure, type KpiPeriods, type PeriodField } from '@ipodhan/shared/utils/kpi-period';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
@@ -68,7 +71,7 @@ export interface KpiPeriodFillDeps {
   fetchHtml(url: string): Promise<string>;
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   /** Writes the replacements and stamps (with `checkedAt`) together; returns the replaced columns. */
-  save(c: KpiPeriodCandidate, decision: KpiPeriodDecision, checkedAt: string): Promise<PeriodField[]>;
+  save(c: KpiPeriodCandidate, decision: KpiPeriodDecision, checkedAt: number): Promise<PeriodField[]>;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
   now?: () => number;
 }
@@ -91,18 +94,18 @@ const unprovenRow = (c: KpiPeriodCandidate): boolean =>
   });
 
 export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = KPI_PERIOD_PAGES_PER_CYCLE): Promise<KpiPeriodFillSummary> {
+  // app-clock-ok: the re-read memo and its age are both this clock; never ordered against a database time
   const now = (deps.now ?? Date.now)();
   const s: KpiPeriodFillSummary = { candidates: 0, read: 0, stamped: 0, replaced: [], unproven: [], failed: [], deferred: 0, systemicFailure: false };
   const all = (await deps.loadCandidates()).filter(unprovenRow);
   s.candidates = all.length;
   const due = all
-    .filter((c) => !c.periods?.checkedAt || now - Date.parse(c.periods.checkedAt) >= KPI_PERIOD_REREAD_MS)
+    .filter((c) => now - (c.periods?.checkedAt ?? 0) >= KPI_PERIOD_REREAD_MS)
     // Stable: never-checked rows first, open and upcoming ahead of the rest, else the loader's order (most recently listed first).
-    .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? '').localeCompare(b.periods?.checkedAt ?? ''));
+    .sort((a, b) => Number(b.live) - Number(a.live) || (a.periods?.checkedAt ?? 0) - (b.periods?.checkedAt ?? 0));
   s.deferred = Math.max(0, due.length - pagesPerCycle);
   for (const c of due.slice(0, pagesPerCycle)) {
     s.read++;
-    const checkedAt = new Date(now).toISOString();
     try {
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
@@ -110,7 +113,7 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       const page = own ? readChittorgarhKpiPeriods(html) : null;
       const decision = page ? decideKpiPeriods(c.stored, c.periods, page) : { stamps: {}, replace: {} };
-      const replaced = await deps.save(c, decision, checkedAt);
+      const replaced = await deps.save(c, decision, now);
       s.stamped += Object.keys(decision.stamps).length;
       if (replaced.length > 0) s.replaced.push({ slug: c.slug, fields: replaced });
       if (Object.keys(decision.stamps).length === 0) s.unproven.push(c.slug);
@@ -128,13 +131,12 @@ export async function runKpiPeriodFill(deps: KpiPeriodFillDeps, pagesPerCycle = 
 export function makeKpiPeriodFillDeps(args: {
   db: { execute: (q: unknown) => Promise<{ rows: Array<Record<string, unknown>> }>; transaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T> };
   filterPatchUnderHold: (tx: any, ipoId: string, table: string, patch: Record<string, unknown>) => Promise<{ patch: Record<string, unknown>; hold: { hidden?: boolean } | null }>;
-  fieldSources: { trackFieldUpdate(input: never): Promise<unknown> };
-  redis: { del(key: string): Promise<unknown> };
-  cacheKey: (ipoId: string) => string;
+  redis: Redis;
   fetchHtml: (url: string) => Promise<string>;
   logger: KpiPeriodFillDeps['logger'];
 }): KpiPeriodFillDeps {
   const { db } = args;
+  const fieldSources = new FieldSourcesRepository(db as never, args.redis);
   return {
     async loadCandidates() {
       const res = await db.execute(
@@ -168,7 +170,7 @@ export function makeKpiPeriodFillDeps(args: {
         if (hold?.hidden) return [];
         const kept = Object.keys(patch) as PeriodField[];
         // A held column keeps its value, so it gets no stamp for the page's value either.
-        const stamps: KpiPeriods = { ...decision.stamps, checkedAt };
+        const stamps: KpiPeriods = { ...decision.stamps, checkedAt }; // app-clock-ok: the re-read memo, never compared with a database time
         for (const f of Object.keys(decision.replace) as PeriodField[]) if (!kept.includes(f)) delete stamps[f];
         for (const f of kept) {
           await tx.execute(sql`update financial_data set ${sql.raw(COLUMN[f])} = ${String(patch[f])} where ipo_id = ${c.ipoId}`);
@@ -180,7 +182,7 @@ export function makeKpiPeriodFillDeps(args: {
       });
       for (const f of replaced) {
         try {
-          await args.fieldSources.trackFieldUpdate({
+          await fieldSources.trackFieldUpdate({
             ipoId: c.ipoId, tableName: 'financial_data', fieldName: f, source: 'CHITTORGARH', confidence: 60,
             dataLineage: { method: 'CHITTORGARH_DETAIL_PAGE', url: c.verifierUrl }, updatedBy: 'KPI_PERIOD_FILL',
           } as never);
@@ -188,7 +190,7 @@ export function makeKpiPeriodFillDeps(args: {
           args.logger.warn({ ipoId: c.ipoId, field: f, err }, 'kpi period fill: value written but its provenance row was NOT');
         }
       }
-      await args.redis.del(args.cacheKey(c.ipoId));
+      await args.redis.del(getFinancialDataKey(c.ipoId));
       return replaced;
     },
     logger: args.logger,

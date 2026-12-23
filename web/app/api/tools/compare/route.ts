@@ -145,7 +145,8 @@ async function fetchIPOComparisonData(
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
       revenueGrowth: calculateRevenueGrowth(financialData),
       eps: financialData?.eps ? parseFloat(financialData.eps) : null,
-      periodYears: financialData?.periodYears,
+      // Left out when no figure has a proven year.
+      periodYears: Object.keys(financialData?.periodYears ?? {}).length > 0 ? financialData?.periodYears : undefined,
     },
     // Story 4.10: Enhanced financial metrics
     ipoFinancials: ipoFinancialsData

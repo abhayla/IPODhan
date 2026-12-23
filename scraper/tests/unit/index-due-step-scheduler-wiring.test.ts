@@ -57,6 +57,10 @@ const sendOwnerAlertMock = vi.fn().mockResolvedValue({ sent: false, reason: 'not
 const redisGetMock = vi.fn().mockResolvedValue(null);
 const redisSetMock = vi.fn().mockResolvedValue('OK');
 
+vi.mock('../../src/services/kpi-period-fill.js', () => ({
+  makeKpiPeriodFillDeps: vi.fn(() => ({})),
+  runKpiPeriodFill: vi.fn(async () => ({ systemicFailure: false, failed: [] })),
+}));
 vi.mock('../../src/scrapers/nse-scraper-orchestrator-v2.js', () => ({ runNSEScraper: runNSEScraperMock }));
 vi.mock('../../src/scrapers/bse-scraper-orchestrator-v2.js', () => ({ runBSEScraper: runBSEScraperMock }));
 vi.mock('../../src/scrapers/moneycontrol-orchestrator-v2.js', () => ({ runMoneycontrolScraper: runMoneycontrolScraperMock }));

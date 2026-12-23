@@ -14,7 +14,8 @@ export interface KpiStamp {
   fy: number;
   v: number;
 }
-export type KpiPeriods = Partial<Record<PeriodField, KpiStamp>> & { checkedAt?: string };
+/** `checkedAt` (epoch ms) is when the page was last read for this row. */
+export type KpiPeriods = Partial<Record<PeriodField, KpiStamp>> & { checkedAt?: number };
 export type PeriodYears = Partial<Record<PeriodField, number>>;
 
 export interface PeriodStatementRow {
