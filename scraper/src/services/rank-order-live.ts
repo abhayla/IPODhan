@@ -7,6 +7,8 @@ import { db } from '@ipodhan/shared';
 import {
   createDbRankRulesLoader,
   decideByOrder,
+  HOLDING_DOCUMENT_TYPES,
+  isHeldField,
   orderPlanSources,
   rankOrderHoldEnabled,
   rankOrderMode,
@@ -20,6 +22,18 @@ import { logger } from '../utils/logger.js';
 export interface RankOrderDeps {
   loadContext: (ipoId: string) => Promise<OrderContext>;
   loadRules: () => Promise<RankRulesSnapshot>;
+  /** What the newest filed offer document (RHP, corrigendum, addendum) read for an ipos field; null = nothing. */
+  loadFiledDocumentValue?: (ipoId: string, field: string) => Promise<string | null>;
+}
+
+export async function loadFiledDocumentValue(ipoId: string, field: string): Promise<string | null> {
+  const camel = field.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  const res = (await db.execute(sql`
+    SELECT r.value FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+     WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active AND d.type::text IN (${sql.join(HOLDING_DOCUMENT_TYPES.map((t) => sql`${t}`), sql`, `)})
+       AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = ${camel} AND r.value IS NOT NULL
+     ORDER BY COALESCE(d.filing_date, d.uploaded_at::date) DESC, d.uploaded_at DESC, r.created_at DESC LIMIT 1`)) as unknown as { rows?: { value: string }[] } | { value: string }[];
+  return (Array.isArray(res) ? res : (res.rows ?? []))[0]?.value ?? null;
 }
 
 export async function loadOrderContext(ipoId: string): Promise<OrderContext> {
@@ -39,6 +53,7 @@ export async function loadOrderContext(ipoId: string): Promise<OrderContext> {
 export const liveRankOrderDeps: RankOrderDeps = {
   loadContext: loadOrderContext,
   loadRules: () => createDbRankRulesLoader(db as never).load(),
+  loadFiledDocumentValue,
 };
 
 export type OwnersOrderJudgement =
@@ -55,6 +70,8 @@ export async function judgeByOwnersOrder(
     existingDocType?: string | null;
     incomingSource: string;
     incomingDocType?: string | null;
+    /** The offered value: an exchange figure is checked against the filed document on record. */
+    incomingValue?: unknown;
   },
   deps: RankOrderDeps = liveRankOrderDeps,
   env: Record<string, string | undefined> = process.env,
@@ -63,13 +80,22 @@ export async function judgeByOwnersOrder(
   if (mode === 'off') return { mode };
   try {
     const [snapshot, ctx] = [await deps.loadRules(), await deps.loadContext(input.ipoId)];
+    const hold = rankOrderHoldEnabled(env);
+    // Every held field is a number (price, lot, face value), so "10" and "10.00" agree.
+    let filedDocumentDisagrees = false;
+    const exchange = input.incomingSource === 'NSE' || input.incomingSource === 'BSE';
+    if (hold && exchange && input.existingSource === 'DRHP' && isHeldField(input.fieldName) && input.incomingValue != null) {
+      const filed = await deps.loadFiledDocumentValue?.(input.ipoId, input.fieldName);
+      filedDocumentDisagrees = filed != null && Number(filed) !== Number(input.incomingValue);
+    }
     const verdict = decideByOrder({
       snapshot,
       ctx,
       field: input.fieldName,
       existing: { source: input.existingSource, docType: input.existingDocType },
       incoming: { source: input.incomingSource, docType: input.incomingDocType },
-      holdExchangeAgainstDocument: rankOrderHoldEnabled(env),
+      holdExchangeAgainstDocument: hold,
+      filedDocumentDisagrees,
     });
     return { mode, verdict };
   } catch (error) {

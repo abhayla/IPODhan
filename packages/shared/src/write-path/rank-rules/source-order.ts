@@ -43,6 +43,10 @@ const HELD_FIELDS = new Set(['price_range_min', 'price_range_max', 'price_min', 
 // read by OCR, and every exchange-against-advert disagreement measured on 23 Dec 2026 was the advert misread
 // (Paptech face value 1 for 10, Travelstack band 66 for 166).
 const HOLDING_DOCUMENTS = new Set<SourceType>(['RHP', 'CORRIGENDUM', 'ADDENDUM']);
+export const HOLDING_DOCUMENT_TYPES = ['RHP', 'CORRIGENDUM', 'ADDENDUM'] as const;
+
+/** True when a filed offer document can hold an exchange value off this field. */
+export const isHeldField = (field: string): boolean => HELD_FIELDS.has(toSnake(field));
 
 /** True for a value the source does not print at all: it may not win, or fill a blank. */
 export function exchangeHasNoValue(field: string, source: string, offeringType?: string | null): boolean {
@@ -130,6 +134,8 @@ export function decideByOrder(input: {
   existing: OrderClaim;
   incoming: OrderClaim;
   holdExchangeAgainstDocument: boolean;
+  /** A filed offer document on record states another figure than the incoming one, whoever owns the stored value. */
+  filedDocumentDisagrees?: boolean;
 }): OrderVerdict | null {
   const { snapshot, ctx, field, existing, incoming } = input;
   if (!isOrderedField(field) || existing.source === 'ADMIN' || incoming.source === 'ADMIN') return null;
@@ -149,7 +155,9 @@ export function decideByOrder(input: {
   // The document arrived after the exchange: it takes the field back. Its type must be recorded to overwrite.
   if (holds && isExchange(existing) && incoming.docType && isHoldingDocument(incoming) && after !== null) return verdict('INCOMING');
   if (after === null || (before !== null && before < after)) return verdict('EXISTING');
-  return verdict(holds && isExchange(incoming) && isHoldingDocument(existing) ? 'HELD' : 'INCOMING');
+  // A later advert may own the field while the filed document on record still disagrees with the exchange.
+  const documentStands = isHoldingDocument(existing) || (existing.source === 'DRHP' && input.filedDocumentDisagrees === true);
+  return verdict(holds && isExchange(incoming) && documentStands ? 'HELD' : 'INCOMING');
 }
 
 export type RankOrderMode = 'off' | 'report' | 'on';
