@@ -56,6 +56,8 @@ import {
   SubscriptionDashboard,
   DemandGraph,
 } from '@/components/ipo/charts';
+import { hasFinancialsContent } from '@/components/ipo/charts/FinancialPerformanceCharts/utils';
+import { hasMinimumSubscriptionData } from '@/components/ipo/charts/SubscriptionDashboard/utils';
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
@@ -560,6 +562,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' } as Record<string, string>)[st] ?? st;
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
+  // A section and its tab share one condition, so a tab never opens onto nothing.
+  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax);
+  const hasSubscriptionContent = showSubscription && hasMinimumSubscriptionData(subscriptions || []);
+
   // Sticky anchor nav (Screener pattern) — only sections that actually render
   const sectionNavItems = [
     { id: 'summary', label: 'Summary' },
@@ -568,8 +574,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ipo.companyDescription && { id: 'overview', label: 'Company' },
     !isFrozen && hasReservationData && { id: 'reservation', label: 'Reservation' },
     !isFrozen && { id: 'lot', label: 'Lot size' },
-    showSubscription && { id: 'subscription', label: 'Subscription' },
-    (hasFinancials || financialStatementRows.length > 0) && { id: 'financials', label: 'Financials' },
+    hasSubscriptionContent && { id: 'subscription', label: 'Subscription' },
+    showFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
     !isFrozen && hasFaq && { id: 'faq', label: 'FAQ' },
   ].filter((i): i is { id: string; label: string } => Boolean(i));
@@ -866,6 +872,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
               {showSubscription && (
                 <div className="min-w-0 space-y-5">
+                  {hasSubscriptionContent && (
                   <section id="subscription" className="scroll-mt-28">
                   <SubscriptionDashboard
                     subscriptions={subscriptions || []}
@@ -876,6 +883,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
+                  )}
                   <AllotmentChanceCard
                     status={ipo.status}
                     segment={ipo.segment ?? null}
@@ -888,7 +896,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   />
                 </div>
               )}
-              {(hasFinancials || financialStatementRows.length > 0) && (
+              {(showFinancials || admin) && (
                 <section id="financials" className="scroll-mt-28 min-w-0">
                 {admin && <div className="mb-2 flex justify-end"><AdminEditButton section="financials" label="Edit financials" /></div>}
                 <FinancialPerformanceCharts
