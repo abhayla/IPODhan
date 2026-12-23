@@ -120,6 +120,24 @@ describe.skipIf(!DATABASE_URL)('second-site hold on real Postgres', () => {
     expect((await data()).ebitdaFy2024).toBeNull();
   });
 
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const move = (change: { status: 'CLOSED' | 'LISTED'; listingDate?: string }) =>
+    db.update(schema.ipos).set(change as never).where(eq(schema.ipos.id, IPO_ID));
+
+  it.each([
+    ['closed', { status: 'CLOSED' as const }],
+    ['listed 10 days ago', { status: 'LISTED' as const, listingDate: daysAgo(10) }],
+  ])('keeps a held value blank when the document is re-read after the IPO is %s', async (_name, change) => {
+    await persist();
+    await move(change);
+    for (const fetch of [undefined, down]) {
+      await persist(fetch);
+      expect((await statement(2024)).ebitda).toBeNull();
+      expect((await data()).ebitdaFy2024).toBeNull();
+      expect(await openMismatches()).toEqual(['ebitda 2024:RESTATED', 'ebitda 2025:RESTATED']);
+    }
+  });
+
   it("leaves an admin's locked figure alone", async () => {
     setSwitch(false);
     await persist();
