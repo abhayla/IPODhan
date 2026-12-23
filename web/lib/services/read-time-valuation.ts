@@ -1,4 +1,4 @@
-import { computeValuation, type ReadTimeValuation } from '@ipodhan/shared/utils/valuation';
+import { computeValuation, isBelowIssueSize, type ReadTimeValuation } from '@ipodhan/shared/utils/valuation';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
@@ -13,7 +13,8 @@ import { printedValuation } from './printed-valuation';
 
 export { printedValuation };
 
-type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & GatedIpo & { id: string; priceRangeMax: number | null };
+type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] &
+  GatedIpo & { id: string; priceRangeMax: number | null; issueSize: string | null };
 
 /** Market cap and P/E for one IPO, loaded for an API route. A read that fails shows blank. */
 export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeValuation> {
@@ -27,6 +28,7 @@ export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeV
     ]);
     return computeValuation({
       priceCap: ipo.priceRangeMax,
+      issueSize: ipo.issueSize,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
       // EPS and PAT pass the same final-figure rule as the printed table (OD-281, OD-287).
@@ -66,14 +68,18 @@ export function withReadTimeValuation<T extends object>(
 export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap: string | null; peAtFloor: string | null; peAtCap: string | null }>(
   printed: T,
   computed: ReadTimeValuation,
-  priceCap: number | null
+  priceCap: number | null,
+  issueSize: string | null
 ): T & { capCalculated: { priceCap: number | null } } {
   const { marketCapCr, peRatio } = computed;
   return {
     ...printed,
     capCalculated: { priceCap },
     mcapAtCap: marketCapCr === null ? null : String(Math.round(marketCapCr * 10_000_000)),
-    mcapAtFloor: marketCapCr === null || printed.mcapAtCap === null ? null : printed.mcapAtFloor,
+    mcapAtFloor:
+      marketCapCr === null || printed.mcapAtCap === null || isBelowIssueSize(Number(printed.mcapAtFloor), issueSize)
+        ? null
+        : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),
     peAtFloor: peRatio === null || printed.peAtCap === null ? null : printed.peAtFloor,
   };

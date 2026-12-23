@@ -113,8 +113,8 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
-   * E-DOC-pr2: blank a document financial figure that disagrees with the second-site table (upcoming and open
-   * IPOs). Default OFF in every slot: mismatches are only listed until that list is checked against documents.
+   * E-DOC-pr2: blank a document financial figure that disagrees with the second-site table (up to 30 days
+   * after listing). Default OFF in every slot: mismatches are only listed until that list is checked against documents.
    */
   ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
 

@@ -224,7 +224,7 @@ export function KPIHighlightSection({
               postLabel={named('Post-IPO EPS', periodYears.postIpoEps)}
               postValue={formatEPS(num(postIpoEps))}
               changePercent={epsChange}
-              tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings."
+              tooltip="Earnings Per Share comparison before and after IPO. New shares, if the offer issues any, add to the share count; an offer for sale on its own issues none."
             />
           )}
 
@@ -248,8 +248,9 @@ export function KPIHighlightSection({
         <div className="mt-6 text-xs text-muted-foreground border-t pt-4">
           <p>
             <strong>Note:</strong> KPI data is calculated based on financial statements from the company&apos;s DRHP/RHP documents.
-            Pre-IPO metrics reflect the company&apos;s position before the offering, while post-IPO metrics account for dilution
-            from new shares issued. All values are approximate and should be used for informational purposes only.
+            Pre-IPO metrics reflect the company&apos;s position before the offering and post-IPO metrics its position after it.
+            An offer for sale on its own issues no new shares. All values are approximate and should be used for informational
+            purposes only.
           </p>
         </div>
       </CardContent>

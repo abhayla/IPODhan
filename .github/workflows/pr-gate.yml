@@ -208,6 +208,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           node --test scripts/tests/audit-detection-floor.test.mjs
+          node --test scripts/tests/refresh-issue-bank-register.test.mjs
           node --test scripts/tests/pull-write-noop-checks.test.mjs
           node --test scripts/tests/column-camel-case.test.mjs
           node --test scripts/tests/detection-floor-issue-size-select.test.mjs

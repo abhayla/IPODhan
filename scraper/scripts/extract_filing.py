@@ -448,6 +448,126 @@ def check_category_sum(parts, total, tol=0.0):
     return True, "parts sum %s == total %s" % (s, total)
 
 
+# ---- lead manager track record (section E) ----------------------------------
+# The advertisement prints a sentence ("... have handled N public issues ..., out of which M issues
+# closed below the issue price on listing date") and usually a table. The sentence is often broken
+# over lines with the neighbouring column's text between its halves.
+_TR_HANDLED_RX = re.compile(r"handled\s*(\d(?:[ ]?\d){0,3})\s*public\b", re.I)
+# "... have handled" at the end of a line: the neighbouring column sits before the number.
+_TR_HANDLED_SPLIT_RX = re.compile(r"(?<!\d)(\d(?:[ ]?\d){0,3})\s*public\s*issues\s*in\b", re.I)
+_TR_CLOSED_RX = re.compile(r"of[\s.]*which\s*,?\s*(\d(?:[ ]?\d){0,2}(?!\d)|nil\b|none\b)", re.I)
+# The word that must follow the count on its own line. A count at the end of a line can have lost a
+# digit there, so it is believed only when the table prints the same figures.
+# A second count before "out of which" means the sentence splits its total (this year and the earlier
+# ones, or SME and main board): the first number alone is not the total.
+_TR_SECOND_COUNT_RX = re.compile(r"(?:\d|\bnil)\s*(?:SME\s+|main\s*board\s+)?(?:public\s*)?issues?\b", re.I)
+_TR_ADDED_COUNT_RX = re.compile(r"\band\s+(?:\d{1,3}|nil)(?=\s*(?:$|public|SME|main|issues?))", re.I | re.M)
+_TR_AFTER_CLOSED_RX = re.compile(r"[ ]*(?:issues?|public|offers?|closed|have|were)\b", re.I)
+_TR_TOTAL_RX = re.compile(r"(?:^|\s)Total\s+(\d+)\s+(\d+)\s*$")
+_TR_COMMON_RX = re.compile(r"Common\s*Issues?\b", re.I)
+_TR_ROW_RX = re.compile(
+    r"((?:[A-Z&(][\w&.,()'-]*\s+|and\s+|of\s+(?=India)){0,9}(?:Limited|Ltd\.?|LLP)\)?)"
+    r"\s*[*#^@A]{0,3}\s+(\d+|Nil)\s+(\d+|Nil)\s*$")
+_TR_NAME_JUNK_RX = re.compile(r"^(?:(?:Red|Herring|Prospectus|Heming|Last|of|and|the)\s+)+")
+
+
+def _tr_int(text):
+    t = re.sub(r"\s", "", text).lower()
+    return 0 if t in ("nil", "none") else int(t)
+
+
+def _track_sentences(lines):
+    """[(line index, total, closed below, names one manager, count is whole)] per readable sentence."""
+    found = []
+    for i, line in enumerate(lines):
+        window = "\n".join(lines[i:i + 5])
+        m = _TR_HANDLED_RX.search(window)
+        if not m or m.start() > len(line):
+            m = _TR_HANDLED_SPLIT_RX.search(window, len(line)) if re.search(r"handled\s*$", line, re.I) else None
+            if not m:
+                continue
+        c = _TR_CLOSED_RX.search(window, m.end())
+        if not c or not re.search(r"closed|below", window[c.end():c.end() + 400], re.I):
+            continue
+        between = window[m.end():c.start()]
+        if _TR_SECOND_COUNT_RX.search(between) or _TR_ADDED_COUNT_RX.search(between):
+            continue
+        before = " ".join(lines[max(0, i - 2):i] + [window[:min(m.start(), len(line))]])
+        sole = (not re.search(r"BRLMs|Lead\s*Managers", before, re.I)
+                and bool(re.search(r"\bBRLM\b|Lead\s*Manager\b|\bhas\s*(?:handled)?\s*$", before, re.I)))
+        whole = bool(_TR_AFTER_CLOSED_RX.match(window, c.end()))
+        found.append((i, _tr_int(m.group(1)), _tr_int(c.group(1)), sole, whole))
+    return found
+
+
+def _track_rows(lines, start, total_at, total, closed):
+    """The per-manager rows above the Total line, only when BOTH columns add up to it."""
+    rows, common = [], (0, 0)
+    for line in lines[start:total_at]:
+        if _TR_COMMON_RX.search(line):
+            m = re.search(r"\s(\d+|Nil)\s+(\d+|Nil)\s*$", line, re.I)
+            if not m:
+                return [], missed("common issues line lost a figure")
+            common = (_tr_int(m.group(1)), _tr_int(m.group(2)))
+            continue
+        m = _TR_ROW_RX.search(line)
+        if m:
+            # A sentence of the neighbouring column can end just before the name ("Equity Share. Axis ...").
+            name = re.split(r"(?<=[a-z]{4}\.)\s+", m.group(1).strip())[-1]
+            rows.append({"brlm": _TR_NAME_JUNK_RX.sub("", name),
+                         "issues_3y": _tr_int(m.group(2)), "closed_below": _tr_int(m.group(3))})
+    if not rows:
+        return [], missed("no manager rows")
+    over = [r["brlm"] for r in rows if r["closed_below"] > r["issues_3y"]]
+    if over:
+        return [], refused("closed below issue price > issues for %s" % over)
+    for key, shared, printed in (("issues_3y", common[0], total), ("closed_below", common[1], closed)):
+        check = check_category_sum([r[key] for r in rows] + [shared], printed)
+        if not check[0]:
+            return [], check
+    return rows, check
+
+
+def read_track_record(lines):
+    """(rows, rows check, line index, total issues, closed below, sentence names one manager).
+
+    Anything that cannot be verified is blank: rows that do not add up, sentences that print
+    different figures, or a table that adds up to something other than the sentence."""
+    blank = ([], missed("no readable track record"), -1, None, None, False)
+    sentences = _track_sentences(lines)
+    totals = [(i, int(m.group(1)), int(m.group(2)))
+              for i, m in ((i, _TR_TOTAL_RX.search(ln)) for i, ln in enumerate(lines)) if m]
+    if not sentences:
+        # Table only: a line that is nothing but the total.
+        for i, total, closed in totals:
+            if re.match(r"\s*Total\s", lines[i]) and closed <= total:
+                rows, check = _track_rows(lines, max(0, i - 14), i, total, closed)
+                return rows, check, i, total, closed, False
+        return blank
+    if len({(t, c) for _, t, c, _, _ in sentences}) != 1:
+        return blank
+    at, total, closed, _, _ = sentences[0]
+    sole = all(s[3] for s in sentences)
+    if closed > total:
+        return [], missed("sentence refused"), at, total, closed, sole  # check_track_record refuses it
+    near = [(t, c) for i, t, c in totals if at < i <= at + 30]
+    if any(t == total and c != closed for t, c in near):
+        return blank  # the table prints another closed-below count for the same issues
+    if not any(s[4] for s in sentences) and (total, closed) not in near:
+        return blank
+    check = missed("no table total")
+    for i, t, c in totals:
+        if at < i <= at + 30:
+            rows, check = _track_rows(lines, at, i, t, c)
+            if rows and (t, c) != (total, closed):
+                return blank
+            if (t, c) != (total, closed):
+                check = refused("table total %s %s != sentence %s %s" % (t, c, total, closed))
+                rows = []
+            return rows, check, at, total, closed, sole
+    return [], check, at, total, closed, sole
+
+
 def check_track_record(total_issues, closed_below):
     if total_issues is None or closed_below is None:
         return missed("missing")
@@ -2247,28 +2367,14 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     emit.put("registrar_sebi_reg", registrar_reg, page_for(ei), "registrar_reg_number_found",
              (registrar_reg is not None, "%s" % registrar_reg))
 
-    tr_rows, tr_page = [], None
-    ti = _find(lines, re.compile(r"^\s*Total\s+\d+\s+\d+\s*$"))
-    total_issues = closed_below = None
-    if ti >= 0:
-        vals = money_values(lines[ti])
-        if len(vals) >= 2:
-            total_issues, closed_below = vals[-2:]
-        tr_page = page_for(ti)
-        for idx in range(max(0, ti - 14), ti):
-            m = re.match(r"\s*(.{4,}?(?:Limited|Ltd\.?)\)?)\*?\s+(\d+)\s+(\d+)\s*$",
-                         lines[idx])
-            if m:
-                tr_rows.append({"brlm": m.group(1).strip(), "issues_3y": int(m.group(2)),
-                                "closed_below": int(m.group(3))})
-    ci = _find(lines, re.compile(r"^\s*Common Issues\s+\d+\s+\d+"))
-    common = money_values(lines[ci])[:2] if ci >= 0 else []
-    emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total",
-             check_category_sum([r["issues_3y"] for r in tr_rows] + ([common[0]] if common else []),
-                                total_issues))
+    tr_rows, tr_check, tr_page, total_issues, closed_below, sole = read_track_record(lines)
+    tr_page = page_for(tr_page)
+    emit.put("brlm_track_record", tr_rows or None, tr_page, "brlm_rows_reconcile_with_total", tr_check)
     trec = check_track_record(total_issues, closed_below)
     emit.put("brlm_issues_3y_total", total_issues, tr_page, "closed_below_le_total", trec)
     emit.put("brlm_closed_below_total", closed_below, tr_page, "closed_below_le_total", trec)
+    emit.put("brlm_sole_manager_sentence", True if sole else None, tr_page,
+             "brlm_sentence_names_one_manager", (True, "sole" if sole else "not stated"))
 
     # Listed-peer comparison table. A peer row is a company name followed by the
     # full 10-column accounting-ratio set; the issuer's own row is excluded by the
