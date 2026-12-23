@@ -73,6 +73,8 @@ def test_a_wrong_check_digit_yields_nothing():
     "Peer company: Polycab India Limited (ISIN INE455K01017).",
     "Our Group Company, Manak Metals Limited. The Company's ISIN is INE455K01017.",
     "INE455K01017 listed on BSE Limited.",
+    "Our Promoter, Polycab India Limited, is a listed company. The Company's ISIN is INE455K01017.",
+    "Our Holding Company is Polycab India Limited. The ISIN of the Company is INE455K01017.",
 ])
 def test_an_isin_not_stated_for_the_company_yields_nothing(sentence):
     assert company_isin.read_company_isin([(3, sentence)])["isin"] is None

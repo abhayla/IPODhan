@@ -27,7 +27,7 @@ _OWN_IF_NOT_SOMEONE_ELSE = [re.compile(p + _VALUE, re.I) for p in (
     r"\bthe isin of the company is",
 )]
 
-_SOMEONE_ELSE = re.compile(r"group compan|subsidiar|associate compan|joint venture|peer compan", re.I)
+_SOMEONE_ELSE = re.compile(r"group compan|subsidiar|associate compan|joint venture|peer compan|promoter|holding compan", re.I)
 _LOOKBACK = 200
 # Positions 8-9 of an Indian ISIN are the security type; 01 is an equity share (04 preference, 07/08 debt).
 _EQUITY_TYPE = "01"
