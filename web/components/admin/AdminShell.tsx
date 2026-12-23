@@ -47,6 +47,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     { name: 'Overrides', href: '/admin/overrides', icon: '🔒' },
     { name: 'Rank rules', href: '/admin/rank-rules', icon: '📊' },
     { name: 'Held claims', href: '/admin/identity-holds', icon: '⏳' },
+    { name: 'Refused values', href: '/admin/refused-values', icon: '🚫' },
     { name: 'Notifications', href: '/admin/notifications', icon: '🔔' },
     { name: 'Settings', href: '/admin/settings', icon: '⚙️' },
     { name: 'Audit Log', href: '/admin/audit', icon: '📜' },

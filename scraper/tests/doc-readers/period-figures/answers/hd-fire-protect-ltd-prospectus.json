@@ -1,0 +1,199 @@
+{
+ "docId": "hd-fire-protect-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 19.49,
+   "unit": null,
+   "page": 327,
+   "quote": "NAV per Equity Share (in ₹) (4) 22.82 21.45 22.59 19.49"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 22.59,
+   "unit": null,
+   "page": 327,
+   "quote": "NAV per Equity Share (in ₹) (4) 22.82 21.45 22.59 19.49"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 21.45,
+   "unit": null,
+   "page": 127,
+   "quote": "As on March 31, 2026 21.45"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-06-30",
+   "value": 22.82,
+   "unit": null,
+   "page": 127,
+   "quote": "As on June 30, 2026 22.82"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 3407.58,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Other Equity 3,134.05 2,895.32 3,096.17 3,407.58"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 3096.17,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Other Equity 3,134.05 2,895.32 3,096.17 3,407.58"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 2895.32,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Other Equity 3,134.05 2,895.32 3,096.17 3,407.58"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-06-30",
+   "value": 3134.05,
+   "unit": "millions",
+   "page": 83,
+   "quote": "Other Equity 3,134.05 2,895.32 3,096.17 3,407.58"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 40.33,
+   "unit": null,
+   "page": 129,
+   "quote": "RoCE (9) % 8.36%# 40.33% 39.63% 37.61%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-06-30",
+   "value": 8.36,
+   "unit": null,
+   "page": 129,
+   "quote": "RoCE (9) % 8.36%# 40.33% 39.63% 37.61%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 28.41,
+   "unit": null,
+   "page": 129,
+   "quote": "RoE (8) % 6.13%# 30.17% 29.63% 28.41%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 30.17,
+   "unit": null,
+   "page": 129,
+   "quote": "RoE (8) % 6.13%# 30.17% 29.63% 28.41%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-06-30",
+   "value": 6.13,
+   "unit": null,
+   "page": 129,
+   "quote": "RoE (8) % 6.13%# 30.17% 29.63% 28.41%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 3926.32,
+   "unit": "millions",
+   "page": 83,
+   "quote": "TOTAL ASSETS 4,776.03 4,320.26 4,500.82 3,926.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 4500.82,
+   "unit": "millions",
+   "page": 83,
+   "quote": "TOTAL ASSETS 4,776.03 4,320.26 4,500.82 3,926.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 4320.26,
+   "unit": "millions",
+   "page": 83,
+   "quote": "TOTAL ASSETS 4,776.03 4,320.26 4,500.82 3,926.32"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-06-30",
+   "value": 4776.03,
+   "unit": "millions",
+   "page": 83,
+   "quote": "TOTAL ASSETS 4,776.03 4,320.26 4,500.82 3,926.32"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-06-30",
+   "why": "Nil row, or a peer comparison table from an industry report, not the issuer's own table"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2023-03-31",
+   "why": "Nil row, or a peer comparison table from an industry report, not the issuer's own table"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2023-03-31",
+   "why": "Nil row, or a peer comparison table from an industry report, not the issuer's own table"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: 37.45 p209"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 39.39 p208"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 29.50 p208"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: 25.60 p327"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 27.62 p327"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 30.97 p327"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-06-30",
+   "why": "two places differ: 5.95* p327"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-06-30",
+   "why": "printed as Nil"
+  }
+ ]
+}

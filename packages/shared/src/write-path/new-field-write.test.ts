@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../logger';
 import { NEW_FIELD_ENFORCE_FLAG, gateNewFieldWrite } from './new-field-write';
 import { gateWrite, getShadowCounters, resetShadowCounters } from './write-gate';
 
@@ -50,5 +51,34 @@ describe('gateWrite new-field refusals', () => {
     const r = gateWrite(write, ON);
     expect(r.newFieldRefused).toEqual(['companyWebsite']);
     expect(r.refused).toBe(false);
+  });
+});
+
+describe('W5: the column gate warns once per finding, not once per write', () => {
+  it('repeats of one bad value are logged once', () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never);
+    const write = { door: 'ipo-repository.update:fill', source: 'CHITTORGARH', ipoId: 'w5-ipo', fields: { companyWebsite: 'https://www.chittorgarh.com/x' } };
+    gateWrite(write, {});
+    gateWrite(write, {});
+    expect(warn.mock.calls.filter((c) => c[1] === '[new-field gate] value fails its check')).toHaveLength(1);
+    warn.mockRestore();
+  });
+});
+
+describe('SME objects taken as net of the market maker are counted at both gates', () => {
+  beforeEach(() => resetShadowCounters());
+  const objectives = [{ sno: 1, description: 'Working capital', amount: 50 }];
+  const code = 'objectives:OBJECTS_FRESH_TAKEN_AS_NET_OF_MARKET_MAKER';
+
+  it('counts it and refuses nothing', () => {
+    const r = gateNewFieldWrite({ door: 't', source: 'RHP', ipoId: 'ofs1', values: { objectives }, context: { segment: 'SME', issueSizeInr: 500_000_000, freshIssueInr: 475_000_000 }, env: ON });
+    expect(r.refused).toEqual([]);
+    expect(getShadowCounters()['t|RHP'].contractByField).toEqual({ [code]: 1 });
+  });
+
+  it('counts it at the column gate too', () => {
+    const r = gateWrite({ door: 'ipo-repository.update:fill', source: 'CHITTORGARH', ipoId: 'ofs2', fields: { objectives, segment: 'SME', issueSize: '500000000', freshIssue: '475000000' } }, ON);
+    expect(r.newFieldRefused).toBeUndefined();
+    expect(getShadowCounters()['ipo-repository.update:fill|CHITTORGARH'].contractByField).toEqual({ [code]: 1 });
   });
 });

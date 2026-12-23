@@ -31,6 +31,16 @@ function asClaim(value: unknown): unknown {
 /** True when there is no value to judge: a blank claims nothing. */
 export const isBlankClaim = (value: unknown): boolean => value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
 
+const MAX_LOGGED = 1000;
+const logged = new Set<string>();
+
+/** True the first time a finding is seen, so a value that fails on every write is warned about once. */
+export function firstSighting(key: string): boolean {
+  if (logged.has(key) || logged.size >= MAX_LOGGED) return false;
+  logged.add(key);
+  return true;
+}
+
 export function newValueIssues(spec: NewFieldSpec, value: unknown, context: NewFieldContext, today: string): FieldRuleIssue[] {
   const claim = asClaim(value);
   return [...checkNewFieldValue(spec, claim, context), ...dateRuleIssues(spec, claim, context, today)];

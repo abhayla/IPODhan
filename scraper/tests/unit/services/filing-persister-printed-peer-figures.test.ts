@@ -168,3 +168,13 @@ describe('#1166 (2) a names-only DOC set files provenance only for the rows it i
     }
   });
 });
+
+describe('part 4b: a P/E printed only as "P/E (diluted)"', () => {
+  it('is stored as the peer P/E (Lumino and Hy-Tech print no other)', async () => {
+    const { deps, peerReplace } = makeDeps();
+    const peer = { name: 'Essex Marine Limited', face_value: '10', eps_diluted: '4.63', pe_diluted: '17.21', is_listed: true };
+    await persistFilingExtraction(IPO_ID, extractionWithPeers([peer]), { apply: true, docType: 'RHP' } as never, deps);
+    const rows = (peerReplace.mock.calls[0] as unknown[])[1] as { peRatio: string | null }[];
+    expect(rows[0].peRatio).toBe('17.21');
+  });
+});

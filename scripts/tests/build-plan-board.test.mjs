@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  esc, mdToHtml, truncateMd, splitRow, parseItems, parseDecisions, parseFields, EXPECT,
+  esc, mdToHtml, truncateMd, splitRow, parseItems, parseDecisions, parseFields, EXPECT, DECISIONS_FLOOR,
 } from '../ops/build-plan-board.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -50,12 +50,12 @@ console.log('build-plan-board.test.mjs');
 
 // ---------------------------------------------------- 1. counts are asserted
 
-t(`real sources parse to exactly ${EXPECT.items} / ${EXPECT.decisions} / ${EXPECT.fields}`, () => {
+t(`real sources parse to exactly ${EXPECT.items} items / ${EXPECT.fields} fields, at least ${DECISIONS_FLOOR} decisions`, () => {
   const items = parseItems(readFileSync(join(REPO_ROOT, 'docs/design/pull-model-completion-state.md'), 'utf8'));
   const decisions = parseDecisions(readFileSync(join(REPO_ROOT, 'docs/design/data-sourcing-pull-model.md'), 'utf8'));
   const fields = parseFields(JSON.parse(readFileSync(join(REPO_ROOT, 'scraper/config/field-manifest.json'), 'utf8')));
   eq(items.length, EXPECT.items, 'build items');
-  eq(decisions.length, EXPECT.decisions, 'owner decisions');
+  ok(decisions.length >= DECISIONS_FLOOR, 'owner decisions');
   eq(fields.length, EXPECT.fields, 'fields');
 });
 
@@ -95,7 +95,8 @@ t('the generator exits 0 on the real sources and its output names the counts', (
   // decisions (OD-64..67) turned one deliberate counter bump into a red test
   // with a stale literal. One source of truth for the numbers.
   ok(r.stdout.includes(`${EXPECT.items} items`), `summary names ${EXPECT.items} items`);
-  ok(r.stdout.includes(`${EXPECT.decisions} decisions`), `summary names ${EXPECT.decisions} decisions`);
+  const n = parseDecisions(readFileSync(join(REPO_ROOT, 'docs/design/data-sourcing-pull-model.md'), 'utf8')).length;
+  ok(r.stdout.includes(`${n} decisions`), `summary names ${n} decisions`);
   ok(r.stdout.includes(`${EXPECT.fields} fields`), `summary names ${EXPECT.fields} fields`);
 });
 
@@ -163,7 +164,8 @@ t('the rendered output contains NO unescaped < from source text', () => {
 t('every OD row is marked unverified — none claims implemented', () => {
   const r = runGenerator(['--stdout']);
   const sec = r.stdout.slice(r.stdout.indexOf('id="decisions"'), r.stdout.indexOf('id="fields"'));
-  eq((sec.match(/<span class="pill queued">unverified<\/span>/g) || []).length, EXPECT.decisions, 'one unverified pill per decision');
+  const n = parseDecisions(readFileSync(join(REPO_ROOT, 'docs/design/data-sourcing-pull-model.md'), 'utf8')).length;
+  eq((sec.match(/<span class="pill queued">unverified<\/span>/g) || []).length, n, 'one unverified pill per decision');
   ok(!/>implemented</.test(sec), 'no row may claim implemented');
 });
 
@@ -173,11 +175,20 @@ t('every field row is marked unmeasured for write coverage', () => {
   eq((sec.match(/<span class="pill queued">unmeasured<\/span>/g) || []).length, EXPECT.fields, 'one unmeasured pill per field');
 });
 
-t('the committed generated file is current (--check)', () => {
-  const out = join(REPO_ROOT, 'docs/design/board/plan-sections.generated.html');
-  ok(existsSync(out), 'generated file must be committed');
+t('--check passes on the real sources and needs no committed output', () => {
   const r = runGenerator(['--check']);
   eq(r.status, 0, `--check must pass; stderr: ${r.stderr}`);
+});
+
+t('a duplicate or unreadable OD row is refused', () => {
+  const row = (id) => `| ${id} | words | 2026-12-23 | here | check |`;
+  for (const md of [[row('OD-1'), row('OD-1')], [row('**OD-2**')], [row('OD 3')]]) {
+    let threw = false;
+    const exit = process.exit;
+    process.exit = () => { throw new Error('exit'); };
+    try { parseDecisions(md.join('\n')); } catch { threw = true; } finally { process.exit = exit; }
+    ok(threw, `accepted: ${md.join(' / ')}`);
+  }
 });
 
 console.log(`\nbuild-plan-board: ${pass} passed, ${fail} failed, ${pass + fail} total`);

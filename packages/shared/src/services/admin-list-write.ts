@@ -15,6 +15,8 @@
  * Cache keys are dropped AFTER commit by the web wrapper, as for a field save (F-171).
  */
 import { gateStoredNewFields } from '../write-path/new-field-context-db';
+import { checkAnchor } from '../write-path/new-field-checks';
+import { newFieldsEnforced } from '../write-path/new-field-rules';
 import { isHiddenIpo, IPO_HIDDEN_ADMIN_REASON } from './scraper-write-block';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -71,6 +73,8 @@ export interface AdminListChangeInput {
    * with CONFLICT, never merged.
    */
   expectedVersion: string;
+  /** OD-108: a row that fails its value check may still be kept with a written reason, as the field editor allows. */
+  overrideReason?: string;
   ipAddress?: string | null;
   userAgent?: string | null;
 }
@@ -82,6 +86,8 @@ export type AdminListChangeResult =
   | { kind: 'NOT_FOUND'; reason: string }
   /** OD-150: the IPO is hidden; a hidden row is view-only until unhidden. */
   | { kind: 'HIDDEN'; reason: string };
+
+const anchorPercent = (rows: readonly Row[]) => rows.reduce((total, r) => total + (Number(r.percentOfIssue) || 0), 0);
 
 /** Child tables whose rows ARE the list (one row per list entry). */
 const NEW_FIELD_LIST_KEYS: Partial<Record<AdminListName, string>> = {
@@ -225,12 +231,21 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
       }
       const next = applyListOp(list, before, op);
       if ('invalid' in next) throw new Refusal({ kind: 'INVALID', reason: next.invalid });
-      // D56: an added or edited row of a new page list passes its value check (anchor: the whole list, for its 100% rule).
+      // D56: the added or edited rows of a new page list pass their value check. Rows already stored are not
+      // judged again, so a list with several bad rows can be repaired one row at a time.
       const newListKey = NEW_FIELD_LIST_KEYS[list];
+      const overrideReason = input.overrideReason?.trim() || null;
       if (newListKey && op.kind !== 'remove') {
         const changed = next.rows.filter((r) => !before.includes(r));
-        const verdict = await gateStoredNewFields(db, { door: 'admin-list-write', source: 'ADMIN', ipoId, values: { [newListKey]: list === 'anchor_investors' ? next.rows : changed } });
-        if (verdict.refused.length > 0) throw new Refusal({ kind: 'INVALID', reason: `${list}: ${verdict.findings.map((f) => f.message).join('; ')}` });
+        const verdict = await gateStoredNewFields(db, { door: 'admin-list-write', source: 'ADMIN', ipoId, values: { [newListKey]: changed } });
+        const problems = verdict.refused.length > 0 ? verdict.findings.map((f) => f.message) : [];
+        // The anchor percentages are a rule of the whole list: judged when the change raises their total.
+        if (list === 'anchor_investors' && newFieldsEnforced() && anchorPercent(next.rows) > anchorPercent(before)) {
+          problems.push(...checkAnchor(next.rows.map((r) => ({ percentOfIssue: Number(r.percentOfIssue) || 0 })), {}).map((i) => i.message));
+        }
+        if (problems.length > 0 && !overrideReason) {
+          throw new Refusal({ kind: 'INVALID', reason: `${list}: ${problems.join('; ')}. Save again with a written reason to keep it.` });
+        }
       }
       const now = await readDatabaseNow(tx);
       await writeList(tx, ipoId, list, before, next.rows, now);
@@ -272,6 +287,7 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
           op: op.kind,
           rowKeys: op.kind === 'remove' ? op.rowKeys : op.kind === 'edit' ? [op.rowKey] : [spec.key(next.rows[next.rows.length - 1])],
           reason: op.kind === 'remove' ? op.reason.trim() : null,
+          overrideReason,
           entryPoint: input.entryPoint,
           adminId: actor.adminId,
         },

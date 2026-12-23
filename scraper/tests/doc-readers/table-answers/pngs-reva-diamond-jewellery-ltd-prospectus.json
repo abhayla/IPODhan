@@ -1,0 +1,73 @@
+{
+ "docId": "pngs-reva-diamond-jewellery-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 87.45,
+   "page": 113,
+   "quote": "(A) Promoters 6 19,121,4 0 0 19,121,40 87.45"
+  },
+  "promoter_shares_pre": {
+   "value": 19121400,
+   "page": 113,
+   "quote": "(A) Promoters 6 19,121,4 0 0 19,121,40 87.45"
+  },
+  "public_pct_pre": {
+   "value": 12.55,
+   "page": 113,
+   "quote": "(B) Public 132 2,745,00 0 0 2,745,000 12.55"
+  },
+  "public_shares_pre": {
+   "value": 2745000,
+   "page": 113,
+   "quote": "(B) Public 132 2,745,00 0 0 2,745,000 12.55"
+  },
+  "promoter_pct_post": {
+   "value": 60.32,
+   "page": 109,
+   "quote": "Total (A+B) 19,121,400 87.45 19,121,400 60.32"
+  },
+  "promoter_shares_post": {
+   "value": 19121400,
+   "page": 109,
+   "quote": "Total (A+B) 19,121,400 87.45 19,121,400 60.32"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.113): (A) Promoters (6 holders, promoters plus promoter group) 19,121,400 / 87.45%; (B) Public (132) 2,745,000 / 12.55%. Pre/post table (p.109): Promoter Sub-Total (A) 18,157,500 / 83.04% pre and 57.28% post; Promoter Group Sub-Total (B) 963,900 / 4.41% pre and 3.04% post; Total (A+B) 19,121,400 / 87.45% pre and 60.32% post. Post-issue is one column (no price band). The post-issue Total (A+B) row is used. Sub-Total (C) (14,593,500 / 66.74%) in the same table is another group, not promoter, and was not used. Pre-issue text on p.109 says promoters hold 83.04% (promoters only, excluding the promoter group).",
+ "peers": {
+  "page": 150,
+  "rows": [
+   {
+    "name": "Tribhovandas Bhimji Zaveri Limited",
+    "face_value": 10,
+    "closing_price": 147.74,
+    "pe": 14.42,
+    "eps_basic": 10.25,
+    "eps_diluted": 10.25,
+    "ronw_pct": 10.41,
+    "nav": 98.49
+   },
+   {
+    "name": "Thangamayil Jewellery Limited",
+    "face_value": 10,
+    "closing_price": 3908.8,
+    "pe": 93.07,
+    "eps_basic": 42.0,
+    "eps_diluted": 42.0,
+    "ronw_pct": 10.77,
+    "nav": 390.03
+   },
+   {
+    "name": "Senco Gold Limited",
+    "face_value": 10,
+    "closing_price": 316.05,
+    "pe": 31.34,
+    "eps_basic": 10.09,
+    "eps_diluted": 10.08,
+    "ronw_pct": 8.09,
+    "nav": 120.37
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with listed industry peers' (text p150). Issuer row (PNGS Reva Diamond Jewellery) excluded. Closing prices as on February 26, 2026. Industry P/E statistics (highest 93.07, lowest 14.42, average 46.28) are printed on p149 and reconcile to the three peer P/E values. Peer data is FY2025, consolidated unless standalone per the source note."
+}

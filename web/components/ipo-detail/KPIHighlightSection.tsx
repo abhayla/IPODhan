@@ -10,16 +10,12 @@
 
 'use client';
 
-import { Building2, TrendingUp, DollarSign, BarChart, Banknote, Signal, AlertCircle } from 'lucide-react';
+import { Building2, TrendingUp, DollarSign, BarChart, Signal, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
-  calculatePreIPO_PE,
-  calculatePostIPO_PE,
   calculateEPSChange,
-  calculatePEChange,
-  calculatePriceToBook,
 } from '@/lib/utils/kpi-calculations';
 import {
   formatMarketCap,
@@ -28,9 +24,12 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
+import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
+  /** Computed at read time (OD-284); null when it cannot be proven. */
+  peRatio?: number | null;
   preIpoEps?: number | null;
   postIpoEps?: number | null;
   ronw?: number | null;
@@ -68,8 +67,6 @@ export interface KPIHighlightSectionProps {
   concentrationKpis?: ConcentrationKpiView[];
 }
 
-const UNIT_DIVISOR: Record<string, number> = { MILLION: 10, LAKH: 100, CRORE: 1 };
-
 function toNumberOrNull(v: string | null): number | null {
   if (v === null || v === '') return null;
   const n = parseFloat(v);
@@ -82,9 +79,10 @@ function toNumberOrNull(v: string | null): number | null {
 export function KPIHighlightSection({
   financialData,
   ipoData,
-  statements = [],
+  statements: allStatements = [],
   concentrationKpis = [],
 }: KPIHighlightSectionProps) {
+  const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
     <StatementAndConcentrationKpis
       statements={statements}
@@ -119,6 +117,7 @@ export function KPIHighlightSection({
   // Extract values
   const {
     marketCap,
+    peRatio,
     preIpoEps,
     postIpoEps,
     ronw,
@@ -126,31 +125,17 @@ export function KPIHighlightSection({
     netWorth,
   } = financialData ?? ({} as FinancialData);
 
-  const { priceRangeMax, issueSize } = ipoData ?? ({} as IPOData);
-
   // Calculate derived metrics
-  const preIPO_PE = calculatePreIPO_PE(priceRangeMax ?? null, preIpoEps ?? null);
-  const postIPO_PE = calculatePostIPO_PE(priceRangeMax ?? null, postIpoEps ?? null);
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
-  const peChange = calculatePEChange(preIPO_PE, postIPO_PE);
-
-  // Calculate P/BV (Price-to-Book Value)
-  // Note: This is a simplified calculation. Ideally, we'd need total shares
-  // For now, we'll use issueSize and priceRangeMax as a proxy
-  const totalShares = issueSize && priceRangeMax
-    ? issueSize / priceRangeMax // issueSize is in rupees (GitHub #9); shares = size / price
-    : null;
-  const priceToBook = calculatePriceToBook(priceRangeMax ?? null, netWorth ?? null, totalShares);
 
   // A tile is shown only when it has a value; a zero is a value.
   const num = (v: number | null | undefined) => (v === null || v === undefined ? null : Number(v));
   const showMarketCap = num(marketCap) !== null;
   const showRoe = num(roe) !== null;
   const showRonw = num(ronw) !== null;
-  const showPriceToBook = priceToBook !== null;
   const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
-  const showPe = preIPO_PE !== null || postIPO_PE !== null;
-  const hasAnyData = showMarketCap || showRoe || showRonw || showPriceToBook || showEps || showPe;
+  const showPe = num(peRatio) !== null;
+  const hasAnyData = showMarketCap || showRoe || showRonw || showEps || showPe;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -214,16 +199,6 @@ export function KPIHighlightSection({
             />
           )}
 
-          {/* 4. Price-to-Book Value (P/BV) */}
-          {showPriceToBook && (
-            <KPICard
-              icon={Banknote}
-              title="Price-to-Book Value"
-              value={formatRatio(priceToBook)}
-              tooltip="Price-to-Book Value ratio - market price relative to book value. A ratio > 1 means the market values the company higher than its book value."
-            />
-          )}
-
           {/* 5. EPS Comparison (Pre vs Post) */}
           {showEps && (
             <KPIComparisonCard
@@ -238,17 +213,13 @@ export function KPIHighlightSection({
             />
           )}
 
-          {/* 6. P/E Ratio Comparison (Pre vs Post) */}
+          {/* 6. P/E at the upper price */}
           {showPe && (
-            <KPIComparisonCard
+            <KPICard
               icon={BarChart}
-              title="P/E Ratio Comparison"
-              preLabel="Pre-IPO P/E"
-              preValue={formatPE(preIPO_PE)}
-              postLabel="Post-IPO P/E"
-              postValue={formatPE(postIPO_PE)}
-              changePercent={peChange}
-              tooltip="Price-to-Earnings ratio comparison before and after IPO. The new shares change earnings per share, so the two figures differ."
+              title="Price-to-Earnings (P/E)"
+              value={formatPE(num(peRatio))}
+              tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
             />
           )}
         </div>

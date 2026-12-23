@@ -87,3 +87,14 @@ describe('createPeerCompanies (Moneycontrol path, data-persister.ts) — normali
     );
   });
 });
+
+describe('createPeerCompanies with the new-field switch on: a bad peer never publishes a short table', () => {
+  it('writes nothing, so the stored table stays', async () => {
+    vi.stubEnv('WRITE_GATE_ENFORCE_NEW_FIELDS', 'enforce');
+    const { repo, replaceForIpo } = makeRepo();
+    const created = await createPeerCompanies(repo, 'ipo-1', [...makeScrapedPeers(), { ...makeScrapedPeers()[0], companyName: 'Z' }]);
+    vi.unstubAllEnvs();
+    expect(created).toBe(0);
+    expect(replaceForIpo).not.toHaveBeenCalled();
+  });
+});

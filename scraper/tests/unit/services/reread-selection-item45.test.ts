@@ -61,11 +61,11 @@ describe('item 45: selectRereadCandidates', () => {
     });
     expect(candidates.map((c) => c.id)).toEqual(['live', 'nse']);
     expect(skippedNoFile).toBe(0);
-    // NSE closed 2026-09-21, last read 2026-09-29T04:57: the REAL purge decision first says purge on
-    // the UTC day its extraction is more than 7 days old (decidePurge counts whole days).
-    expect(candidates[1].purgeDueAt?.toISOString()).toBe('2026-10-07T00:00:00.000Z');
+    // NSE closed 2026-09-21, last read 2026-09-29T04:57: a pending re-read holds it to the 30-day
+    // hard cap (OD-279), counted in whole days by decidePurge.
+    expect(candidates[1].purgeDueAt?.toISOString()).toBe('2026-10-30T00:00:00.000Z');
     // 'live' has not closed, but OD-32's clock is the last extraction (2026-10-02), not close.
-    expect(candidates[0].purgeDueAt?.toISOString()).toBe('2026-10-10T00:00:00.000Z');
+    expect(candidates[0].purgeDueAt?.toISOString()).toBe('2026-11-02T00:00:00.000Z');
   });
 
   it('a document already at the new version is not selected', () => {
@@ -120,10 +120,10 @@ describe('PR #1472 r1 (MAJOR-2): purgeDueAt is the REAL purge decision projected
     expect(pick(held).purgeDueAt).toBeNull();
   });
 
-  it('an UNCLOSED IPO past its last-extraction window is ranked as purging now', () => {
+  it('an UNCLOSED IPO past its 7-day window is held to the hard cap while its re-read is pending (OD-279)', () => {
     const open = ipo('unclosed', null, '2026-09-20T00:00:00Z');
     expect(decideIpoPurge(open.purgeInputs, { now: NOW }).purge).toBe(true);
-    expect(pick(open).purgeDueAt?.getTime()).toBe(NOW.getTime());
+    expect(pick(open).purgeDueAt?.toISOString()).toBe('2026-10-21T00:00:00.000Z');
   });
 
   it('a textless document, an unread state row inside the hard cap and a non-candidate IPO all follow the purge', () => {

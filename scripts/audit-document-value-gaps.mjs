@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Nightly list of live IPOs (upcoming, open, closed) with a value refused, missed or unread in their documents.
+ * Nightly list of live IPOs (upcoming, open, closed) with a value refused, missed or unread in their documents,
+ * or differing from the second-site cross-check (mismatch, newer_missing, unwitnessed).
  * Read-only and report-only: exit 0 with the list, exit 2 when it could not be read.
  * Usage: DATABASE_URL=... node scripts/audit-document-value-gaps.mjs
  */
@@ -30,14 +31,25 @@ try {
       ORDER BY i.slug, d.type`
   );
   const figures = await pool.query(
-    `SELECT i.slug, i.status, s.fiscal_year, s.basis, s.revenue, s.pat, s.eps_basic
+    `SELECT i.slug, i.status, s.fiscal_year, s.basis, s.revenue, s.ebitda, s.pat, s.eps_basic
        FROM ipos i LEFT JOIN financial_statements s ON s.ipo_id = i.id
       WHERE ${LIVE}
         AND EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.is_active
                        AND d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED')
       ORDER BY i.slug, s.fiscal_year, s.basis`
   );
-  console.log(formatGaps(classifyGaps(failures.rows, unread.rows, figures.rows)));
+  const tables = await pool.query(
+    `SELECT i.slug, i.status,
+            (SELECT count(*) FROM peer_companies p WHERE p.ipo_id = i.id) AS peers,
+            (SELECT count(*) FROM ipo_risk_factors r WHERE r.ipo_id = i.id) AS risks,
+            (SELECT count(*) FROM promoters m WHERE m.ipo_id = i.id) AS promoters
+       FROM ipos i
+      WHERE ${LIVE}
+        AND EXISTS (SELECT 1 FROM documents d WHERE d.ipo_id = i.id AND d.is_active
+                       AND d.type IN ('RHP', 'PROSPECTUS') AND d.extraction_status = 'COMPLETED')
+      ORDER BY i.slug`
+  );
+  console.log(formatGaps(classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows)));
 } catch (err) {
   console.error(`audit-document-value-gaps: could not run: ${err?.message ?? String(err)}`);
   process.exitCode = 2;

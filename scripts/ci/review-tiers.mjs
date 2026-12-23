@@ -12,6 +12,9 @@ export const SPEC_FILE = 'docs/design/data-sourcing-pull-model.md';
 // Gate files: named, tier 1 even when they are test files (the named test wins over the test-file exception).
 export const GATE_FILES = [
   '.github/workflows/review-gate.yml',
+  'scripts/ci/check-od-unique.mjs',
+  'scripts/ci/check-generated-not-committed.mjs',
+  'scripts/ci/check-group-merge.mjs',
   'scripts/ci/require-review-lines.mjs',
   'scripts/ci/wait-for-pr-checks.mjs',
   'scripts/ci/tests/require-review-lines.test.mjs',

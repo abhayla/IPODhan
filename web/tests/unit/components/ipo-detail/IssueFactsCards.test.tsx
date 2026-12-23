@@ -3,6 +3,7 @@ import { render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
+import { blankLabels } from '@/lib/ipo-detail/blank-label';
 
 const base = {
   segment: 'MAINBOARD', issueSize: 700000000, issueType: 'BOOK_BUILDING', faceValue: 10,
@@ -121,7 +122,8 @@ describe('IssueFactsCards: offer for sale on an SME issue (D75)', () => {
 });
 
 describe('IpoDetailsTiles', () => {
-  const t = { priceMin: 114, priceMax: 120, issueType: 'BOOK_BUILDING', lotSize: 1200, minRetailLots: 2, issueSize: 700000000, marketCap: null };
+  const t = {
+    blank: blankLabels('UPCOMING', new Set<string>()), priceMin: 114, priceMax: 120, issueType: 'BOOK_BUILDING', lotSize: 1200, minRetailLots: 2, issueSize: 700000000, marketCap: null };
   it('labels a band "Price band" and a fixed price "Issue price"', () => {
     expect(render(<IpoDetailsTiles {...t} />).container.textContent).toContain('Price band₹114 to ₹120');
     const fixed = render(<IpoDetailsTiles {...t} issueType="FIXED_PRICE" priceMin={120} />);

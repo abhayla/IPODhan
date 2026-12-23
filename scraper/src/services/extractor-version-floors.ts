@@ -34,7 +34,7 @@
  * (objects of the offer), 44 (OCR amount and CIN guards) and 46 (peer, ratio and promoter table
  * readers) changed what a stored offer document yields, and documents already re-read at
  * '@2026-10-02' were read before those readers existed. Same cycle bounds as above; the re-read
- * passes order IPOs by how soon their files are purged (document-cycle.ts `orderForRereads`).
+ * passes visit IPOs in document-cycle.ts `orderForRereads` order.
  *
  * E-doc-eps-share-count bumped it to '@2026-12-23': the restated P&L reader took the share count under
  * "Number of shares used in computing earnings per share" as EPS (Oswal Cables DRHP p285), and the
@@ -43,10 +43,29 @@
  * E-rhp-tables-not-replaced bumped it to '@2026-12-24': a peer table split over two pages is read,
  * and a final document now replaces or empties the draft's tables.
  *
- * E-DOC-pr3 bumped it to '@2026-12-24c': the share counts of "The Issue" table and the cover's employee
- * discount are read (prospectus family only).
+ * Document reading 4a bumped it to '@2026-12-24c': ratios and balance-sheet totals printed twice are
+ * read (kpi_table.py, `period_figures`).
+ *
+ * E-doc-ebitda-peer-table bumped it to '@2026-12-24d': a peer comparison table's columns were read as
+ * the company's own years (Transline DRHP EBITDA), so stored offer documents are read again.
+ *
+ * The group merge (E-ci-runner-queue) takes '@2026-12-24e' for E-rhp-unread-shows-draft: a final document
+ * now blanks the financial figures only the draft printed, so stored final documents must be read again,
+ * those read at 24c or 24d too.
+ *
+ * E-link-check-refuses-good-pages shares '@2026-12-24e': the offer document's ISIN reader.
+ *
+ * E-mockup-mcap-pe takes '@2026-12-24f' (the group merges; '24d' was taken): the price-band advert's
+ * market-cap row is read in its own unit and its shares after the issue are stored.
+ *
+ * Group merge 2 takes '@2026-12-24g' (24f was taken) for all its members; stored offer documents are read again:
+ * - E-DOC-pr3b (PR 2144): About, strengths, objects quotes and selling shareholders (offer_text_facts.py).
+ * - E-DOC-pr4a2 (PR 2132): the period-figure reader reads more headings and tables and refuses more wrong shapes.
+ * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
+ * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
+ * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24c';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24g';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -104,7 +123,19 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-DOC-pr1b: lead manager, registrar, city, promoter, advert face value and About refusals changed.
   // "b" sorts above the peer-table bump it merged with, so documents read at that one are read again.
   'extract_filing.py@2026-12-24b': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // 4a: ratios and balance-sheet totals per period (prospectus family only).
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-doc-ebitda-peer-table: the restated-figure reader refuses peer comparison tables and reads a KPI
+  // table with a "Units" column. The price-band advert has its own series reader, unchanged.
+  'extract_filing.py@2026-12-24d': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-rhp-unread-shows-draft: draft-only financial figures are blanked when the final document is persisted.
+  // E-link-check-refuses-good-pages: the company's own equity ISIN is read from the offer document (OD-286).
+  // "e" sorts above 24d, which more than one branch of the group merge had taken.
+  'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-mockup-mcap-pe: the advert's market-cap row is read in its own unit, and its share counts are stored.
+  'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
+  // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
+  'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

@@ -1,0 +1,82 @@
+{
+ "docId": "technocrats-plasma-systems-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 86.96,
+   "page": 111,
+   "quote": "Promoter 2 1,12,00, - - 1,12,00, 86.96"
+  },
+  "promoter_shares_pre": {
+   "value": 11200000,
+   "page": 113,
+   "quote": "a. As on the date of this Red Herring Prospectus, our Promoters collectively hold 1,12,00,000 Equity Shares, equivalent to 86.96%"
+  },
+  "public_pct_pre": {
+   "value": 13.04,
+   "page": 111,
+   "quote": "51 16,80,0 - - 16,80,0 13.04"
+  },
+  "public_shares_pre": {
+   "value": 1680000,
+   "page": 111,
+   "quote": "51 16,80,0 - - 16,80,0 13.04"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-issue % column is [●] (page 113)"
+  },
+  "promoter_shares_post": {
+   "value": 11200000,
+   "page": 113,
+   "quote": "1. Arun Kumar 75,91,430 58.94 75,91,430 [●] 75,91,430 [●]"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.111): Promoter (A) 2 holders 1,12,00,000 / 86.96%; Public (B) 51 holders 16,80,000 / 13.04%; total 1,28,80,000 / 100%. Pre/post table (p.113): Arun Kumar 75,91,430 / 58.94% pre, 75,91,430 post shares with post % [●]; Vandana Sharma 36,08,570 / 28.02% pre, 36,08,570 post shares with post % [●]. No promoter-group subtotal is printed. The promoter post share count 1,12,00,000 is the sum of the two printed post-issue share figures (75,91,430 + 36,08,570); the post-issue percentage is [●] and is not printed. Post-issue shares are as printed in the table; the post column for Naresh etc. is [●].",
+ "peers": {
+  "page": 151,
+  "rows": [
+   {
+    "name": "Ador Welding Limited",
+    "face_value": 10,
+    "closing_price": 1484.8,
+    "pe": 31.55,
+    "eps_basic": 47.11,
+    "eps_diluted": 47.06,
+    "ronw_pct": 14.79,
+    "nav": 318.6
+   },
+   {
+    "name": "ESAB India Limited",
+    "face_value": 10,
+    "closing_price": 5624.0,
+    "pe": 41.88,
+    "eps_basic": 134.3,
+    "eps_diluted": 134.3,
+    "ronw_pct": 48.14,
+    "nav": 278.94
+   },
+   {
+    "name": "Patil Automation Ltd",
+    "face_value": 10,
+    "closing_price": 200.75,
+    "pe": 23.21,
+    "eps_basic": 8.65,
+    "eps_diluted": 8.65,
+    "ronw_pct": 13.77,
+    "nav": 63.49
+   },
+   {
+    "name": "Jyoti CNC Automation Ltd",
+    "face_value": 2,
+    "closing_price": 865.05,
+    "pe": 58.51,
+    "eps_basic": 14.78,
+    "eps_diluted": 14.78,
+    "ronw_pct": 16.79,
+    "nav": 88.0
+   }
+  ]
+ },
+ "peerNotes": "Table 'Comparison of Accounting Ratios with Listed Industry Peers' (text p151). Issuer row (Technocrats Plasma Systems) excluded. Closing prices as on August 06, 2026 (BSE/NSE). P/E is on diluted EPS per note 1. Highest 58.51, lowest 23.21 and average 40.86 are printed on p149. Discrepancy: the arithmetic mean of the four table P/E values is 38.79, not the printed 40.86; printed figure kept."
+}

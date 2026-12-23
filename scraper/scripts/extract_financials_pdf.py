@@ -401,9 +401,25 @@ _PAREN_GROUP = re.compile(r"\([^()]*\)|\[[^\]]*\]")
 _HAS_LETTER = re.compile(r"[A-Za-z]")
 
 
+# A KPI table may carry a "Units" column between the label and the figures ("EBITDA(7) in ₹ million
+# 793.68"). Refusing that row left the company's own table unread.
+_UNIT_CELL = re.compile(
+    r"^\s*(?:in\s+)?(?:₹|`|\bRs\b\.?|\bINR\b\.?)\s*(?:in\s+)?(million|mn|lakh|lac|crore|cr)s?\b\.?", re.I)
+_CELL_UNITS = {"million": "millions", "mn": "millions", "lakh": "lakhs", "lac": "lakhs",
+               "crore": "crores", "cr": "crores"}
+
+
+def _unit_cell(line, label_end):
+    """(unit named in the row's "Units" cell or None, the rest of the row without parentheses)."""
+    tail = _PAREN_GROUP.sub(" ", line[label_end:])
+    cell = _UNIT_CELL.match(tail)
+    if not cell:
+        return None, tail
+    return _CELL_UNITS[cell.group(1).lower()], tail[cell.end():]
+
+
 def _is_clean_data_row(line, label_end):
-    tail_no_parens = _PAREN_GROUP.sub(" ", line[label_end:])
-    return not _HAS_LETTER.search(tail_no_parens)
+    return not _HAS_LETTER.search(_unit_cell(line, label_end)[1])
 
 
 def _align_factory(column_fy, annual_years):
@@ -609,6 +625,63 @@ def _in_peer_table(lines, i):
                for ln in lines[max(0, i - 40):i])
 
 
+# E-doc-ebitda-peer-table. A peer comparison table has one column per COMPANY: Transline's DRHP p182
+# prints "EBITDA 793.68 1,232.40 131.13" for Transline FY2025, NEC India FY2024 and SNR eDatas FY2024,
+# and it was read as Transline's FY2025, FY2024 and FY2023. Neither peer is named "Limited".
+_PERIOD_LABEL = (r"\(?\s*(?:FY|Fiscal)\s*'?\d{2,4}(?:\s*-\s*\d{2})?"
+                 r"(?:\s+to\s+(?:FY|Fiscal)\s*'?\d{2,4})?\s*\)?")
+_PERIOD_ONLY_LINE = re.compile(r"^\s*(?:%s\s*){2,}$" % _PERIOD_LABEL, re.I)
+_PEER_HEADING = re.compile(
+    r"^\W*(?:exhibit\s+\d+\s*[:.\-]\s*)?(?:\(?[A-Z0-9]{1,3}[.)]\s*)?(?:key\s+)?"
+    r"(?:(?:listed\s+)?(?:industry\s+)?peers?\s+(?:group\s+)?(?:comparison|profiling|analysis)"
+    r"|comparison\s+(?:of|with)\b[^.]{0,90}?\bpeers?\b)", re.I)
+_NOT_AN_AMOUNT_ROW = re.compile(r"%|\bmargin\b|\bratio\b|\bper\b|\bbefore\b", re.I)
+# "EBITDA to Total Income 0.22" or "PAT / Revenue": the metric named there is a denominator.
+_DENOMINATOR = re.compile(r"(?:\bto|\bof|\bon|\bper|\bover|\bby|/)\s*$", re.I)
+
+
+def _in_comparison_table(lines, i):
+    """True when the columns around row `i` are not this company's years: the same year is printed
+    under two columns, or the row sits under a peer comparison heading."""
+    for ln in lines[max(0, i - 40):i + 4]:
+        if _PERIOD_ONLY_LINE.match(ln):
+            labels = [re.sub(r"[\s()']", "", m).lower()
+                      for m in re.findall(_PERIOD_LABEL, ln, re.I)]
+            if len(set(labels)) < len(labels):
+                return True
+    return any(len(ln.split()) <= 14 and _PEER_HEADING.match(ln)
+               for ln in lines[max(0, i - 60):i])
+
+
+def _table_disagrees_with_statement(lines, i, align, statement, page_unit, unit):
+    """True when the table around row `i` prints revenue, total income or profit that differ from
+    the restated statement's for the same year: its columns are another company's, or another
+    basis, so no other row of it can be trusted."""
+    for ln in lines[max(0, i - 30):i + 11]:
+        ln = _rejoin_split_initial(ln)
+        if _NOT_AN_AMOUNT_ROW.search(ln) or _NOT_THE_METRIC_ROW.search(ln) or _SEGMENT_PROFIT.search(ln):
+            continue
+        for rx, key in PNL_METRICS:
+            if key == "eps" or key not in statement:
+                continue
+            match = rx.search(ln)
+            if not match or _DENOMINATOR.search(ln[:match.start()]):
+                continue
+            mapped = align(ln)
+            if not mapped:
+                continue
+            row_unit = _unit_cell(ln, match.end())[0] or page_unit
+            if row_unit and unit:
+                mapped = _in_unit(key, mapped, row_unit, unit)
+            for year, value in mapped.items():
+                own = statement[key].get(year)
+                if own is not None and abs(value - own) > 0.01 * max(abs(value), abs(own), 1.0):
+                    return True
+    return False
+
+
+# "Revenue CAGR Fiscal 2023 to Fiscal 2025" is a row label, not a table's column header.
+_YEAR_SPAN = re.compile(r"\b(?:FY|Fiscal)\s*'?\d{2,4}\s+to\s+(?:FY|Fiscal)\s*'?\d{2,4}", re.I)
 _HEADER_YEAR = re.compile(r"\bFY\s?'?(\d{2})\b|\b(20[12]\d)\b")
 
 
@@ -618,7 +691,8 @@ def _in_other_table(lines, i, columns):
     opposite order, so mapping by the statement's columns would swap them."""
     years = [y for y in columns if y is not None]
     for ln in reversed(lines[max(0, i - 40):i]):
-        found = [int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(ln)]
+        found = [int(b) if b else 2000 + int(a)
+                 for a, b in _HEADER_YEAR.findall(_YEAR_SPAN.sub(" ", ln))]
         if len(set(found)) < 2 or len(ln.split()) > 14:
             continue
         if _COMPANY_SUFFIX.search(ln):
@@ -757,6 +831,32 @@ def _share_count_lines(lines):
     return out
 
 
+_SHARE_UNIT_RX = re.compile(r"\(\s*(?:(?:number|no\.)\s+)?(?:of\s+shares\s+)?in\s+(thousands?|lakhs?|lacs?|millions?|crores?)\s*\)"
+                            r"|\bin\s+(thousands?|lakhs?|lacs?|millions?|crores?)\s*\)", re.I)
+_SHARE_UNIT = {"thousand": 1e3, "lakh": 1e5, "lac": 1e5, "million": 1e6, "crore": 1e7}
+# A count this small without a stated unit is a unit we did not read, not a company's shares.
+_MIN_SHARE_COUNT = 10_000
+
+
+def _weighted_shares(lines, share_count, align):
+    """{year: shares} from the basic row under the "Number of shares" heading, in shares; {} when the
+    statement does not print it or the unit of a small figure is unknown."""
+    scale = 1
+    for i in sorted(share_count):
+        ln = lines[i]
+        unit = _SHARE_UNIT_RX.search(ln)
+        if unit:
+            scale = _SHARE_UNIT[(unit.group(1) or unit.group(2)).lower().rstrip("s")]
+        if re.search(r"dilut", ln, re.I) and not re.search(r"basic", ln, re.I):
+            continue
+        mapped = align(_rejoin_split_initial(ln))
+        if not mapped or not all(v > 0 for v in mapped.values()):
+            continue
+        if all(v * scale >= _MIN_SHARE_COUNT for v in mapped.values()):
+            return {y: v * scale for y, v in mapped.items()}
+    return {}
+
+
 def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     align = _align_factory(column_fy, annual_years)
 
@@ -766,7 +866,8 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
     for i, raw_ln in enumerate(lines):
         ln = _rejoin_split_initial(raw_ln)
         for rx, key in PNL_METRICS:
-            if key in metrics or (key == "eps" and i in share_count):
+            if (key in metrics or (key == "eps" and i in share_count)
+                    or (rx.search(ln) and _in_comparison_table(lines, i))):
                 continue
             if rx.search(ln):
                 if key != "eps" and _NOT_THE_METRIC_ROW.search(ln):
@@ -788,6 +889,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
                 break
     if not metrics:
         return None
+    weighted_shares = _weighted_shares(lines, share_count, align)
     unit, phrase = detect_unit_detail(text)
     return {
         "unit": unit or "lakhs",
@@ -798,6 +900,7 @@ def _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table):
         "quotes": quotes,
         "align": align,
         "score": len(metrics),
+        "weightedShares": weighted_shares,
         "isKpiTable": is_kpi_table,
     }
 
@@ -938,9 +1041,9 @@ def check_yoy_ratio_within_bounds(metrics, segment="MAINBOARD"):
     return True, detail, []
 
 
-def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02):
-    """EPS x weighted average shares must reproduce PAT. Skipped (not failed)
-    when the share count is not available to this document."""
+def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02, unit=None):
+    """EPS x weighted average shares must reproduce PAT (in `unit`; rupees when None). Skipped (not
+    failed) when the share count is not available to this document."""
     eps, pat = metrics.get("eps") or {}, metrics.get("profit") or {}
     if not weighted_shares:
         return True, "skipped: weighted share count unavailable", []
@@ -952,8 +1055,10 @@ def check_eps_times_shares_matches_pat(metrics, weighted_shares, tol=0.02):
         shares = weighted_shares.get(y) or weighted_shares.get(str(y))
         if not shares or pat[y] == 0:
             continue
-        implied = eps[y] * shares
-        if abs(implied - pat[y]) / abs(pat[y]) > tol:
+        implied = eps[y] * shares / UNIT_TO_RUPEES.get(unit, 1)
+        # EPS is printed to two decimals, so a small EPS carries a rounding band of its own.
+        rounding = 0.005 * shares / UNIT_TO_RUPEES.get(unit, 1)
+        if abs(implied - pat[y]) > tol * abs(pat[y]) + rounding:
             bad.append("%s: EPS %s x %s shares = %.2f vs PAT %s" % (y, eps[y], shares, implied, pat[y]))
     if bad:
         return False, "; ".join(bad), ["eps"]
@@ -1231,8 +1336,9 @@ def run_plausibility(metrics, unit_stated, unit_phrase, unit_page, table_page,
         ("pat_not_above_revenue",) + check_pat_not_above_revenue(metrics),
         ("ebitda_at_least_pat",) + check_ebitda_at_least_pat(metrics),
         ("yoy_ratio_within_bounds",) + check_yoy_ratio_within_bounds(metrics, segment),
+        # D62: within 5%.
         ("eps_times_shares_matches_pat",) + check_eps_times_shares_matches_pat(
-            metrics, weighted_shares),
+            metrics, weighted_shares, tol=0.05, unit=unit),
         ("min_two_fiscal_years",) + check_min_two_fiscal_years(metrics),
         ("years_from_header_only",) + check_years_from_header_only(
             metrics, annual_years),
@@ -1336,14 +1442,20 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
         for n, ln in enumerate(page_lines):
             for rx, key in OTHER_METRICS:
                 if (key in result["metrics"] or _in_peer_table(page_lines, n)
-                        or _in_other_table(page_lines, n, best["years"])):
+                        or _in_other_table(page_lines, n, best["years"])
+                        or _in_comparison_table(page_lines, n)):
                     continue
                 m = rx.search(ln)
                 if m and _is_clean_data_row(ln, m.end()):
                     mapped = align(ln)
                     if mapped:
-                        if page_unit and best["unitStated"]:
-                            mapped = _in_unit(key, mapped, page_unit, best["unit"])
+                        row_unit = _unit_cell(ln, m.end())[0] or page_unit
+                        if _table_disagrees_with_statement(
+                                page_lines, n, align, best["metrics"], page_unit,
+                                best["unit"] if best["unitStated"] else None):
+                            continue
+                        if row_unit and best["unitStated"]:
+                            mapped = _in_unit(key, mapped, row_unit, best["unit"])
                         if key == "netWorth" and _too_small_for_profit(
                                 mapped, result["metrics"].get("profit")):
                             continue
@@ -1396,9 +1508,13 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     # 3. Plausibility gate (W-33): a metric that fails a named check is DROPPED,
     #    so the consumer sees null-with-a-reason rather than a confident wrong
     #    number. `rejected` carries the failing check and its detail per metric.
+    # The share count printed beside the EPS the check is run on.
+    eps_page = result["metricPages"].get("eps")
+    weighted_shares = next((c["weightedShares"] for c in candidates
+                            if c["page"] == eps_page and c["weightedShares"]), None)
     checks, kept, rejected = run_plausibility(
         result["metrics"], result["unitStated"], result["unitPhrase"],
-        result["unitPage"], result.get("pnlPage"),
+        result["unitPage"], result.get("pnlPage"), weighted_shares=weighted_shares,
         annual_years=result["annualYears"], unit=result["unit"],
         issue_size_rupees=issue_size_rupees, extra_checks=extra_checks,
         segment=segment)

@@ -415,3 +415,8 @@ docs/design/probes/fixtures/pdf/
 
 __pycache__/
 *.pyc
+
+# Row E-ci-runner-queue: built from committed sources where used (npm run docs:verify, CI, the board hook).
+# Committing them made every pair of OD-adding PRs conflict.
+docs/design/board/index.html
+docs/design/board/plan-sections.generated.html

@@ -126,6 +126,8 @@ const report = { generatedAt: new Date().toISOString(), documents: perDoc.length
 const outFile = opt('out');
 if (outFile) writeFileSync(outFile, JSON.stringify(report, null, 2) + '\n');
 
+// The CI report is an artifact; the log alone must say which document gave a wrong value.
+for (const d of perDoc) for (const [field, v] of Object.entries(d.verdicts)) if (v === 'WRONG' || v === 'FALSE_POSITIVE') console.log(`${v} ${d.id} ${field}`);
 console.log('field'.padEnd(46), 'expected correct wrong missed score');
 for (const [k, f] of Object.entries(fields).sort()) console.log(k.padEnd(46), String(f.expected).padStart(8), String(f.correct).padStart(7), String(f.wrong).padStart(5), String(f.missed).padStart(6), String(f.score).padStart(6));
 const total = Object.values(fields).reduce((a, f) => ({ e: a.e + f.expected, c: a.c + f.correct }), { e: 0, c: 0 });

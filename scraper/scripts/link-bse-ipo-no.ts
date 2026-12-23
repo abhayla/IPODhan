@@ -9,10 +9,12 @@
  * re-check) and `ipos.bse_ipo_no` through `recordBseDiscoveryMetadata`, one transaction per row. No field value.
  *
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
- *   npx tsx scripts/link-bse-ipo-no.ts --from 8143 --to 7943
- *   npx tsx scripts/link-bse-ipo-no.ts --from 8143 --to 7943 --apply --expect-db ipodhan_staging
- * One chunk reads at most --cap (default 150) unbound IPO_NOs, newest first, 1 a second; the output names the next
- * --from. Without --from/--to the window is derived from the numbers rows opened in the last 400 days already hold.
+ *   npx tsx scripts/link-bse-ipo-no.ts
+ *   npx tsx scripts/link-bse-ipo-no.ts --apply --expect-db ipodhan_staging
+ * One run reads EVERY unbound number of the window the stored keys give (rows opened in the last 400 days, minus 10 to
+ * plus 30), 1 a second, because two records of one issue must be judged together. --from/--to only widen the window.
+ * If any number is not read (failed, or more than --cap), nothing is linked. Every stored row gets a verdict or a
+ * SKIPPED line with its reason.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
 import { db, configureUtcTimestampParsing } from '@ipodhan/shared';
@@ -21,12 +23,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
 import { assertNoSchemaDrift, openRepairDb, readExpectDbFlag, writeLedgerFile, type RepairLedgerFieldChange } from './lib/repair-tool.js';
 import { fetchBSEDetail } from '../src/scrapers/bse-api-scraper.js';
-import { BSE_KEY_TOOL } from '../src/services/bse-ipo-no-link-plan.js';
+import { BSE_KEY_TOOL, repairNumberRange } from '../src/services/bse-ipo-no-link-plan.js';
 import { loadBoundNumbers, runBseKeyPass } from '../src/services/bse-ipo-no-link.js';
 
 configureUtcTimestampParsing();
 
-const DEFAULT_CAP = 150;
+const DEFAULT_CAP = 1000;
 const DEFAULT_WINDOW_DAYS = 400;
 
 function numberFlag(name: string): number | null {
@@ -56,20 +58,16 @@ async function main(): Promise<number> {
 
   // app-clock-ok: an IST calendar day, only for the closed-within window (null in repair mode, so unused) and the ledger name
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-  let hi = from;
-  let lo = to;
-  if (hi == null || lo == null) {
-    const since = new Date(Date.parse(`${today}T00:00:00Z`) - DEFAULT_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const bound = await loadBoundNumbers(db as never, since);
-    if (bound.recent.length === 0) {
-      console.error(`${BSE_KEY_TOOL}: no row opened in the last ${DEFAULT_WINDOW_DAYS} days holds a BSE number; give --from and --to.`);
-      return 2;
-    }
-    hi = hi ?? Math.max(...bound.all) + 30;
-    lo = lo ?? Math.min(...bound.recent) - 10;
+  const since = new Date(Date.parse(`${today}T00:00:00Z`) - DEFAULT_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const bound = await loadBoundNumbers(db as never, since);
+  const window = repairNumberRange(bound.all, bound.recent, from, to);
+  if (!window) {
+    console.error(`${BSE_KEY_TOOL}: no row opened in the last ${DEFAULT_WINDOW_DAYS} days holds a BSE number; no window to read.`);
+    return 2;
   }
   const numbers: number[] = [];
-  for (let n = hi as number; n >= (lo as number); n--) numbers.push(n);
+  for (let n = window.hi; n >= window.lo; n--) numbers.push(n);
+  console.log(`range ${window.hi}..${window.lo}, cap ${cap}`);
 
   const readAt = new Date().toISOString();
   const result = await runBseKeyPass({
@@ -85,6 +83,7 @@ async function main(): Promise<number> {
       console.log(
         `${d.verdict.padEnd(12)} ${d.row.slug} [${d.row.status}] "${d.row.companyName}" open ${d.row.openDate ?? 'none'}${d.detail ? ` -> BSE ${d.detail.ipoNo} "${d.detail.name}" ${d.detail.open}..${d.detail.close ?? '?'}` : ''}: ${d.reason}`
       ),
+    onSkip: (row, reason) => console.log(`${'SKIPPED'.padEnd(12)} ${row.slug} [${row.status}] "${row.companyName}": ${reason}`),
   });
   const changes: RepairLedgerFieldChange[] = result.changes;
   console.log(
@@ -92,9 +91,9 @@ async function main(): Promise<number> {
   );
   console.log(`verdicts: ${JSON.stringify(result.counts)}`);
   console.log(
-    `linked ${result.linked}; changed since read ${result.changedSinceRead}; refused ${result.refusedSlugs.length}${result.refusedSlugs.length ? ` (${result.refusedSlugs.join(', ')})` : ''}; failed ${result.failed}${APPLY ? '' : ' (dry run, nothing written)'}`
+    `linked ${result.linked}; number filled from key ${result.filledSlugs.length}; changed since read ${result.changedSinceRead}; refused ${result.refusedSlugs.length}${result.refusedSlugs.length ? ` (${result.refusedSlugs.join(', ')})` : ''}; failed ${result.failed}${APPLY ? '' : ' (dry run, nothing written)'}`
   );
-  if (result.lowestAsked !== null && result.lowestAsked > (lo as number)) console.log(`next chunk: --from ${result.lowestAsked - 1} --to ${lo}`);
+  if (result.incomplete) console.log(`INCOMPLETE: ${result.incomplete}; no row was linked`);
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const ledger = writeLedgerFile(path.join(here, 'state', `${BSE_KEY_TOOL}-${dbName}-${APPLY ? 'apply' : 'dryrun'}-${Date.now()}.json`), {

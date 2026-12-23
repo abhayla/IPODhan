@@ -1,0 +1,531 @@
+"""Per-period KPIs and balance-sheet lines, read from the document's own tables (document reading 4a).
+
+A value is kept only when a SECOND row of the same document prints the same number for the same
+period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anything else stays blank:
+a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
+"""
+import re
+
+import financial_ratios
+from extract_financials_pdf import _normalize_numbers, detect_unit_detail
+
+# Label at the start of the line (after a list marker). "ROE/RoNW" names two measures and matches none.
+_MARKER = r"^\s*(?:\(?\s*[a-z0-9]{1,3}\s*[).]\s+|\d{1,2}\s+|[-•]\s*)?"
+_Q = "[\"'“”’‘]*"
+RATIO_LABELS = {
+    "roe": r"(?:return\s+on\s+(?:average\s+)?equity(?!\s*share)|roe\b(?!\s*/))",
+    "ronw": r"(?:return\s+on\s+(?:average\s+)?net\s*worth|ronw\b(?!\s*/))",
+    "roce": r"(?:return\s+on\s+(?:average\s+)?capital\s+employ(?:ed|ment)|roce\b)",
+    "debtToEquity": r"(?:(?:total\s+|gross\s+)?debt\s*(?:[-/]|to)\s*(?:total\s+)?equity)",
+    "nav": r"(?:net\s+asset\s+value(?:\s*\(\s*nav\s*\))?\s*(?:\(nav\)\s*)?per\s+(?:equity\s+)?share|nav\s+per\s+(?:equity\s+)?share)",
+}
+MONEY_LABELS = {
+    # The other side of the balance sheet states the same figure by identity, so it is a second place.
+    "totalAssets": (r"(?:total\s+assets\b(?!\s*(?:and|&))"
+                    r"|total\s+(?:equity\s+(?:and|&)\s+liabilities|liabilities\s+(?:and|&)\s+(?:total\s+)?equity))"),
+    "totalLiabilities": r"total\s+liabilities\b(?!\s*(?:and|&))",
+    "totalBorrowing": r"total\s+(?:borrowings?|debts?)\b(?!\s*(?:/|[-–]|to\s+)\s*(?:total\s+)?(?:equity|share|net))",
+    "reserves": r"(?:other\s+equity|reserves?\s+(?:and|&)\s+surplus)\b(?!\s*as\s+per)",
+}
+_LABELS = [(k, re.compile(_MARKER + v, re.I), False) for k, v in RATIO_LABELS.items()]
+_LABELS += [(k, re.compile(_MARKER + v, re.I), True) for k, v in MONEY_LABELS.items()]
+
+# Parenthesised words after the label: "(RoE)", "(in %)", "(times)", "(D)".
+_WORDY_GROUP = re.compile(r"\([^()\d]*(?:\d[^()\d]*)?[A-Za-z%₹][^()]*\)")
+_RATIO_VALUE = re.compile(r"^(\()?(-?\d[\d,]*\.\d+)\s*%?(\))?%?[*^#]*$")
+_MONEY_VALUE = re.compile(r"^(\()?(-?(?:\d{1,3}(?:,\d{2,3})+|\d{3,})(?:\.\d+)?|-?\d+\.\d+)(\))?[*^#]*$")
+_BLANK = re.compile(r"^(?:NA|N\.A\.?|Nil|-|–|—)[*^#]*$", re.I)
+# What may stand between a label and its first figure: footnote marks and unit words, not prose.
+_FOOTNOTE = re.compile(
+    r"^(?:[*^#$]*\(\d{1,2}\)[*^#$]*|\d{1,2}|[*^#$:%]+|ratio|times|as|restated|per|in|rs\.?|inr|₹|million|lakhs?|crores?|x)$", re.I)
+_BRACKETED = re.compile(r"\[[^\]]*[A-Za-z][^\]]*\]")
+
+_STATUTORY_ROW = re.compile(r"trade\s+payables?\s+turnover|debt\s+service\s+coverage", re.I)
+# A return is kept only when it is printed as a percentage; a debt to equity printed as one is not.
+_RETURNS = ("roe", "ronw", "roce")
+_AS_MULTIPLE = re.compile(r"\btimes\b|\(x\)", re.I)
+# Money is read only from the issuer's own statement or summary pages: a subsidiary's, associate's or
+# joint venture's highlights, a component audit note or an insurance table print the same labels.
+_OWN_STATEMENT = re.compile(
+    r"statements?\s+of\s+(?:restated\s+)?(?:consolidated\s+|standalone\s+)?assets\s+and\s+liabilities|balance\s+sheet|"
+    r"(?:summary|restated)[^\n]{0,60}(?:financial\s+(?:information|statements?|data)|assets\s+and\s+liabilities)", re.I)
+_NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
+
+
+def _wrong_unit(key, line):
+    if key in _RETURNS:
+        return "%" not in line or bool(_AS_MULTIPLE.search(line))
+    return key == "debtToEquity" and "%" in line
+
+
+_STUB = re.compile(r"\b(June|September|December)\s*(30|31),?\s*(20\d{2})", re.I)
+_MONTH_NUMBER = {m: n for n, m in enumerate(
+    ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+_MONTH_LAST = {1: 31, 2: 28, 3: 31, 4: 30, 5: 31, 6: 30, 7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+# A month heading with its optional day and year: "March 31, 2025", "31st March", "September^".
+_MONTH_MARK = re.compile(
+    r"(?:\b(?P<d2>[0-2]?\d|3[01])(?:st|nd|rd|th)?\s+)?"
+    r"\b(?P<month>January|February|March|May(?=\s*\d)|June|July|August|September|October|November|December)\b"
+    r"[\^*#]*(?:\s*(?P<d>3[01]|28|29)(?!\d))?(?:\s*,?\s*(?P<y>20\d{2}))?", re.I)
+# "30-06-2026 31-03-2026": month-end dates written with dashes.
+_DASHED = re.compile(r"\b(30|31)-(0[369]|12|0?3)-(20\d{2})\b")
+
+# Years alone, allowing one or two row-label words ("Particulars 2026 2025").
+_YEARS_LINE = re.compile(r"^\s*(?:[A-Za-z]+\s+){0,2}(?:20\d{2}[*^]?\s*)+$")
+
+UNIT_CRORE = {"millions": 0.1, "lakhs": 0.01, "crores": 1.0, "thousands": 0.0001}
+# Printed precision differs between the two places (0.39 and 0.39x; 4,762.59 and 4,762.6).
+RATIO_TOLERANCE = 0.011
+MONEY_TOLERANCE = 0.0005
+# A balance sheet's column heading stands far above its totals.
+_HEADER_LINES = 30
+_STATEMENT_LINES = 80
+
+
+# Words saying which share count a per-share row used. Rows that differ on it print different figures
+# and are refused as differing, so reading past the words never picks one.
+_SHARE_BASIS = re.compile(
+    r"\bbased\s+on\s+(?:the\s+)?(?:actual|weighted\s+average)\s+(?:number\s+of\s+)?(?:equity\s+)?shares?"
+    r"(?:\s+outstanding)?", re.I)
+
+
+# A column-letter formula printed beside a label: "E/D", "(C / D)".
+_FORMULA_REF = re.compile(r"\(?\b[A-H]\s*/\s*[A-H]\b\)?")
+
+
+def _values(rest, money):
+    """The row's cells in column order (None for a printed blank), or None when the line is not a data row."""
+    rest = _WORDY_GROUP.sub(" ", _BRACKETED.sub(" ", _normalize_numbers(rest)))
+    rest = re.sub(r"\(\s*\)|\(\s*[A-Za-z][A-Za-z -]*(?=\s+-?\d)", " ", rest)
+    rest = _SHARE_BASIS.sub(" ", rest)
+    rest = _FORMULA_REF.sub(" ", rest)
+    rest = re.sub(r"(\d|\.\d+\))\s+%", r"\1%", re.sub(r"^\d{1,2}(?=\s)", " ", rest.strip()))
+    tokens = rest.replace("( ", "(").replace(" )", ")").split()
+    pattern = _MONEY_VALUE if money else _RATIO_VALUE
+    start = next((i for i, t in enumerate(tokens) if pattern.match(t) or _BLANK.match(t)), None)
+    if start is None or not all(_FOOTNOTE.match(t) for t in tokens[:start]):
+        return None
+    out = []
+    for token in tokens[start:]:
+        if _BLANK.match(token):
+            out.append(None)
+            continue
+        m = pattern.match(token)
+        if not m:
+            return None
+        value = float(m.group(2).replace(",", ""))
+        out.append(-abs(value) if m.group(1) and m.group(3) else value)
+    return out if len(out) >= 2 else None
+
+
+def _join_wrapped(lines):
+    """A label whose figures sit on the next line is one row ("Return on Capital Employed" / "48.55% ...")."""
+    out = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if (not re.search(r"\d+\.\d|\d,\d", line) and re.match(r"^\s*\(?-?\d[\d,]*\.\d", nxt)
+                and any(rx.match(line) for _k, rx, _m in _LABELS)):
+            out.append(line + " " + nxt)
+            out.append("")
+            i += 2
+            continue
+        out.append(line)
+        i += 1
+    return out
+
+
+def _march(year):
+    return (year, 3, 31)
+
+
+_COMPANY = re.compile(r"\b(?:Limited|Ltd)\b\.?", re.I)
+_COVER_NAME = re.compile(r"([A-Z][A-Z0-9&'.-]*(?:[ \t]+[A-Z0-9&'().-]+)*?)[ \t]+LIMITED\W*$")
+
+
+def _name_key(text):
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", text.lower().replace("&", " and ")).split())
+
+
+def _issuer_key(page_texts):
+    """The issuer as the cover prints it in capitals. The most-named company can be a customer."""
+    for _page, text in page_texts[:3]:
+        for line in (text or "").split("\n"):
+            m = _COVER_NAME.search(line.strip())
+            if m and not re.search(r"\bPRIVATE$", m.group(1).strip()):
+                key = _name_key(m.group(1))
+                return key if " " in key else None
+    return None
+
+
+def _other_company(line, issuer):
+    if not _COMPANY.search(line):
+        return False
+    rest = " %s " % _name_key(line)
+    if issuer:
+        # Only the whole name followed by its own suffix: a subsidiary "X Dalmia Limited" stays other.
+        for suffix in ("limited", "ltd", "private limited", "pvt ltd"):
+            rest = rest.replace(" %s %s " % (issuer, suffix), "  ")
+    return " limited " in rest or " ltd " in rest
+
+
+# A long line still names whose statement follows: "Balance sheet of <subsidiary> Limited as at ...".
+_SHEET_OF = re.compile(
+    r"(?:balance\s+sheet|financial\s+(?:statements?|information|data)|assets\s+and\s+liabilities)\s+of\s+[^\n]*?\b(?:limited|ltd)\b",
+    re.I)
+
+
+def _names_a_company(lines, issuer):
+    """A short heading line naming another company marks a listed-peer table, not the issuer's own."""
+    return any(_other_company(x, issuer) and (_SHEET_OF.search(x) or (len(x) < 90 and not x.rstrip().endswith((".", ","))))
+               for x in lines)
+
+
+# A year and the day printed before it on the same line ("31, 2025"); the day decides if it is a period end.
+_YEAR_WITH_DAY = re.compile(
+    r"(?:(?<![\d,.])(\d{1,2})(?!\d)(?:st|nd|rd|th)?\s*[,\s]\s*)?(?:(?<![\d,])|(?<=,))(20\d{2})(?!\d)")
+
+
+def _zip_years(lines, i, row_at):
+    """A heading whose months and years are split across lines, in column order.
+
+    A month followed by its year on the same line keeps it; each other month takes the next year
+    printed on the lines below, left to right.
+    """
+    marks = list(_MONTH_MARK.finditer(lines[i]))
+    if not marks:
+        return None
+    spare = []
+    wanted = sum(1 for m in marks if not m.group("y"))
+    for j in range(i + 1, min(i + 4, row_at)):
+        more = list(_MONTH_MARK.finditer(lines[j]))
+        if more:
+            if any(m.group("y") for m in more):
+                return None
+            # A wrapped second half of the same months ("30, 2026") carries no month name.
+            marks_below = [m for m in more if not m.group("y")]
+            if marks_below:
+                return None
+        spare += [(int(y), int(d) if d else None) for d, y in _YEAR_WITH_DAY.findall(lines[j])]
+        if len(spare) >= wanted:
+            break
+    if len(spare) != wanted:
+        return None
+    rest = iter(spare)
+    dates = []
+    for m in marks:
+        month = _MONTH_NUMBER[m.group("month")[:3].lower()]
+        year, below = (int(m.group("y")), None) if m.group("y") else next(rest)
+        day = m.group("d") or m.group("d2") or below
+        if not day and not m.group("y") and re.match(r"[\^*#]*\s*\d{1,2}(?!\d)", lines[i][m.end():]):
+            return None  # "April 1," is a first day, not a month end
+        day = int(day) if day else _MONTH_LAST[month]
+        if day not in (_MONTH_LAST[month], 29 if month == 2 else 0):
+            return None
+        dates.append((year, month, day))
+    return dates
+
+
+_LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
+
+
+def _lone_stub(lines, low, high):
+    """"December 31," alone on a line with its bare year a line or two below: a wrapped part-year heading."""
+    found = []
+    for j in range(low, high):
+        m = _LONE_STUB.match(lines[j])
+        if not m:
+            continue
+        years = [x.strip() for x in lines[j + 1:j + 3] if re.match(r"^\s*20\d{2}\s*$", x)]
+        if len(years) == 1:
+            found.append((int(years[0]), _MONTH_NUMBER[m.group(1)[:3].lower()], int(m.group(2))))
+    return found[0] if len(found) == 1 else None
+
+
+def _fiscal_years(lines, i, top):
+    """"2026 2025 2024" under a "Fiscal" heading that names no other month."""
+    if not _YEARS_LINE.match(lines[i]):
+        return None
+    near = " ".join(lines[max(top, i - 4):i])
+    if not re.search(r"\bfiscals?\b|\bfinancial\s+year\b", near, re.I) or _MONTH_MARK.search(near):
+        return None
+    return [_march(int(y)) for y in re.findall(r"20\d{2}", lines[i])]
+
+
+def _header_columns(lines, row_at, count, reach, issuer):
+    """The `count` period-end dates above `lines[row_at]`, in column order, or None."""
+    top = max(0, row_at - reach)
+    for i in range(row_at - 1, top - 1, -1):
+        line = lines[i]
+        # A company name between the header and the row means a comparison of companies.
+        if _other_company(line, issuer) and not financial_ratios.period_tokens(line):
+            return None
+        near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
+        dates = [d for d, _l in financial_ratios.period_tokens(line)]
+        if not dates:
+            dates = [(int(y), int(m), int(d)) for d, m, y in _DASHED.findall(line)]
+        zipped = _zip_years(lines, i, row_at)
+        if zipped and len(zipped) == count:
+            dates = zipped
+        # "January 31, Fiscal 2025 Fiscal 2024 Fiscal 2023" over "2026": the stub year wrapped.
+        own = [d for d, _l in financial_ratios.period_tokens(line)]
+        if zipped and len(zipped) == 1 and len(own) == count - 1 and own == sorted(own, reverse=True) \
+                and zipped[0] > own[0]:
+            dates = zipped + own
+        lone = _lone_stub(lines, max(0, i - 3), min(row_at, i + 5))
+        if lone and len(dates) == count - 1 and all(d[1] == 3 for d in dates) \
+                and dates == sorted(dates, reverse=True) and lone > dates[0]:
+            dates = [lone] + dates
+        fiscal = _fiscal_years(lines, i, top)
+        if fiscal and len(fiscal) == count:
+            dates = fiscal
+        # "March 31," over "June 30, 2026 March 31, 2025 ..." over "2026": columns run in date order,
+        # so the wrapped March year has one place.
+        if len(dates) == count - 1 and i + 1 < row_at and 0 < i and re.match(r"^\s*20\d{2}\s*$", lines[i + 1]) \
+                and re.match(r"^\s*March\s+31,\s*$", lines[i - 1]):
+            wrapped = _march(int(lines[i + 1].strip()))
+            if wrapped not in dates and dates == sorted(dates, reverse=True):
+                dates = sorted(dates + [wrapped], reverse=True)
+        # "June 30, 2026 2026 2025 2024" under "year ended March 31": a stub, then bare fiscal years.
+        if len(dates) == 1 and dates[0][1] != 3 and re.search(r"March\s*31|31\s*(?:st\s+)?March", near, re.I):
+            tail = line[_STUB.search(line).end():] if _STUB.search(line) else ""
+            if _YEARS_LINE.match(tail or "x"):
+                dates = dates + [_march(int(y)) for y in re.findall(r"20\d{2}", tail)]
+        if len(dates) == count - 1 and all(d[1] == 3 for d in dates):
+            stubs = {(int(y), {"june": 6, "september": 9, "december": 12}[m.lower()], int(d))
+                     for m, d, y in _STUB.findall(near)}
+            stubs |= {(int(y), {"june": 6, "september": 9, "december": 12}[m.lower()], int(d))
+                      for m, d, y in _STUB.findall(" ".join(
+                          x.strip() for x in lines[max(top, i - 4):min(row_at, i + 5)]
+                          if not financial_ratios.period_tokens(x)))}
+            if len(stubs) == 1:
+                dates = sorted(stubs) + dates if dates and dates[0] > dates[-1] else dates
+        if len(dates) == count:
+            if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
+                return None
+            descending = all(a > b for a, b in zip(dates, dates[1:]))
+            ascending = all(a < b for a, b in zip(dates, dates[1:]))
+            return dates if descending or ascending else None
+    return None
+
+
+# "Basis for Issue Price" lists RoNW and NAV with the years down the side and, often, a weight.
+_DOWN_HEADING = {
+    "ronw": re.compile(r"return\s+on\s+net\s*-?\s*worth|\bronw\b", re.I),
+    "nav": re.compile(r"net\s+asset\s+value|\bnav\b", re.I),
+}
+_DOWN_ROW = re.compile(
+    r"^\s*(?:(?:as\s+(?:on|at|of)|(?:for\s+the\s+)?(?:fiscal(?:\s+year)?|financial\s+year|year(?:/period)?\s+ended(?:\s+on)?|"
+    r"period\s+ended)|f\.?y\.?)\s*)?(?P<period>(?:(?:January|February|March|May|June|July|August|September|October|"
+    r"November|December)\s+\d{1,2}\s*,?\s*)?20\d{2}(?:-\d{2})?)\s*[*^#]*\s+"
+    r"(?P<value>\(?-?\d[\d,]*\.\d+\s*%?\)?)\s*[*^#]*(?:\s+[1-9])?\s*$", re.I)
+_DOWN_REACH = 14
+# A heading of any other measure between the row and its own heading means the column is that measure.
+_OTHER_MEASURE = re.compile(
+    r"\b(?:eps|earnings?\s+per|return\s+on\s+(?:average\s+)?(?:equity|capital|assets)|roe|roce|price[\s/-]*(?:to[\s-]*)?(?:earnings?|book)|"
+    r"p\s*/\s*[eb]|p\.\s*/?\s*e|e\.p\.s|ebitda|margin|debt|peer|current\s+ratio|quick\s+ratio|capital\s+employed)\b", re.I)
+# A bracket holding a word narrows a total ("Segment A", "net of cash", "NC"); a unit or "(A+B)" does not.
+_BRACKETS = re.compile(r"(?:[\s*^#]*[(\[][^)\]]*[)\]])+")
+_BRACKET_UNITS = re.compile(r"₹|\b(?:rs|inr|in|amount|lakhs?|lacs?|crores?|millions?|[ivx]+)\b", re.I)
+
+
+def _narrowed(rest):
+    found = _BRACKETS.match(rest)
+    return bool(found) and bool(re.search(r"[A-Za-z]{2,}", _BRACKET_UNITS.sub("", found.group(0))))
+
+
+
+
+def _down_rows(lines, issuer):
+    """(metric, period, value, line number) for a table whose rows are periods."""
+    for n, line in enumerate(lines):
+        m = _DOWN_ROW.match(line)
+        if not m:
+            continue
+        period = [d for d, _l in financial_ratios.period_tokens(line)]
+        if len(period) != 1:
+            continue
+        # The nearest heading above says which measure the column is.
+        for j in range(n - 1, max(0, n - _DOWN_REACH) - 1, -1):
+            if _OTHER_MEASURE.search(lines[j]) or _other_company(lines[j], issuer):
+                break
+            named = [k for k, rx in _DOWN_HEADING.items() if rx.search(lines[j])]
+            if named:
+                # The same unit rule as a row across: a return needs its percent sign, on the row or its heading.
+                if len(named) == 1 and not _wrong_unit(named[0], " ".join(lines[j:n + 1])) and not (
+                        named[0] == "nav" and any(_PRE_BONUS.search(x) for x in lines[max(0, j - 1):n + 1])):
+                    value = _values("%s %s" % (m.group("value"), m.group("value")), False)
+                    if value:
+                        yield named[0], period[0], value[0], n
+                break
+
+
+def _balance_totals(lines):
+    """The two "TOTAL" rows of a balance sheet: equal figures, one closing each of its two sides.
+
+    A note or segment table can also print two equal "Total" rows, so both side headings are required
+    and the rows must fall one under each.
+    """
+    sides = [n for n, x in enumerate(lines) if _SIDE_HEADING.match(x)]
+    kinds = {"assets" if "liabilit" not in lines[n].lower() else "liabilities" for n in sides}
+    if kinds != {"assets", "liabilities"}:
+        return
+    found = {}
+    for n, line in enumerate(lines):
+        m = _BARE_TOTAL.match(line)
+        if m:
+            values = _values(line[m.end():], True)
+            if values:
+                found.setdefault(tuple(values), []).append(n)
+    for values, at in found.items():
+        if len(at) == 2 and any(at[0] < n < at[1] for n in sides):
+            for n in at:
+                yield n, list(values)
+
+
+# "ASSETS", "II. ASSETS", "EQUITY AND LIABILITIES:", "A) EQUITY AND LIABILITIES" alone on a line.
+_SIDE_HEADING = re.compile(
+    r"^\s*(?:\(?[ivxab0-9]{1,3}\s*[).]?\s+)?(?:assets|(?:equity|shareholders?.?\s+funds?)\s+(?:and|&)\s+liabilit\w*)\s*:?\s*$",
+    re.I)
+
+
+_BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
+
+
+def _rows(page_texts):
+    """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
+    issuer = _issuer_key(page_texts)
+    for page, text in page_texts:
+        if not text or not re.search(r"20\d{2}", text):
+            continue
+        lines = _join_wrapped(text.split("\n"))
+        basis = financial_ratios.statement_basis(text)
+        unit = detect_unit_detail(text)[0]
+        own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
+        for key, period, value, n in _down_rows(lines, issuer):
+            yield key, period, value, basis, page, n, lines[n].strip(), False, False
+        if own_statement and unit in UNIT_CRORE:
+            for n, values in _balance_totals(lines):
+                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
+                for period, value in zip(columns or (), values):
+                    if value is not None:
+                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
+        for n, line in enumerate(lines):
+            for key, rx, money in _LABELS:
+                m = rx.match(line)
+                if (not m or (key == "nav" and _PRE_BONUS.search(line))
+                        or (money and (not own_statement or _narrowed(line[m.end():])))):
+                    continue
+                # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
+                # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
+                statutory = not money and bool(_STATUTORY_ROW.search(" ".join(lines[max(0, n - 10):n + 11])))
+                if not money and _wrong_unit(key, line):
+                    continue
+                rest = line[m.end():].lstrip("”\"'’)")
+                values = _values(rest, money)
+                if values is None or (money and unit not in UNIT_CRORE):
+                    continue
+                columns = _header_columns(lines, n, len(values), _STATEMENT_LINES if money else _HEADER_LINES, issuer)
+                if columns is None:
+                    continue
+                for period, value in zip(columns, values):
+                    if value is None:
+                        continue
+                    if money:
+                        value = value * UNIT_CRORE[unit]
+                    yield key, period, value, basis, page, n, line.strip(), money, statutory
+
+
+def _same(a, b, money):
+    if money:
+        return abs(a - b) <= max(abs(a), abs(b)) * MONEY_TOLERANCE + 0.006
+    return abs(a - b) <= RATIO_TOLERANCE
+
+
+def read_period_figures(page_texts):
+    """{(period, basis): {metric: {value, page, quote, secondPage}}}, plus the refused cells.
+
+    Money is in crore. `basis` is "consolidated", "standalone" or None; a row that states no basis
+    counts for the stated one, so it can prove it but never makes a second set of its own.
+    """
+    seen = {}
+    for key, period, value, basis, page, n, quote, money, statutory in _rows(page_texts):
+        seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
+    stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
+    figures, refused = {}, []
+    for (key, period), reads in seen.items():
+        bases = sorted(stated & {r[1] for r in reads}) or [None]
+        for basis in bases:
+            group = [r for r in reads if r[1] in (basis, None)]
+            own = [r for r in group if not r[6]]
+            if not own:
+                continue
+            first = own[0]
+            group = own + [r for r in group if r[6] and _same(first[0], r[0], r[5])]
+            if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
+                refused.append((key, period, basis, "printed_values_differ"))
+                continue
+            if len({(r[2], r[3]) for r in group}) < 2:
+                refused.append((key, period, basis, "printed_once"))
+                continue
+            figures.setdefault((period, basis), {})[key] = {
+                "value": round(first[0], 2), "page": first[2], "quote": first[4],
+                "secondPage": next(r[2] for r in group[1:] if (r[2], r[3]) != (first[2], first[3])),
+            }
+    return figures, refused
+
+
+# A figure that cannot be true beside the balance sheet total is dropped with the total.
+_BELOW_ASSETS = ("totalLiabilities", "totalBorrowing", "reserves")
+
+
+# Same ranges the shared financial checks allow; a return on negative net worth means nothing.
+_RATIO_BOUNDS = {"roe": (-100, 300), "ronw": (-100, 300), "roce": (-100, 300), "debtToEquity": (0, 1000)}
+_PRE_BONUS = re.compile(r"(?:pre|before|prior\s+to(?:\s+the)?)[\s-]*bonus", re.I)
+
+
+def _plausible(cells):
+    negative_worth = "nav" in cells and cells["nav"]["value"] <= 0
+    for key, (low, high) in _RATIO_BOUNDS.items():
+        if key in cells and (negative_worth or not low <= cells[key]["value"] <= high):
+            del cells[key]
+    return cells
+
+
+def _fits_balance_sheet(cells):
+    assets = cells.get("totalAssets")
+    if assets:
+        for key in _BELOW_ASSETS:
+            if key in cells and cells[key]["value"] > assets["value"] * 1.005:
+                del cells["totalAssets"], cells[key]
+                break
+    return cells
+
+
+def period_rows(page_texts):
+    """The stored shape: one row per period, newest first. Consolidated wins over standalone."""
+    figures, refused = read_period_figures(page_texts)
+    by_period = {}
+    for (period, basis), cells in figures.items():
+        by_period.setdefault(period, {})[basis] = cells
+    # Rows that state no basis belong to the same set as the stated one; consolidated wins.
+    for period, sets in by_period.items():
+        basis = next((b for b in ("consolidated", "standalone") if b in sets), None)
+        by_period[period] = (basis, {**sets.get(None, {}), **sets.get(basis, {})})
+    by_period = {p: (b, _plausible(_fits_balance_sheet(c))) for p, (b, c) in by_period.items()}
+    rows = []
+    for period in sorted((p for p in by_period if by_period[p][1]), reverse=True):
+        basis, cells = by_period[period]
+        year, month, day = period
+        row = {
+            "fiscalYear": year if month <= 3 else year + 1,
+            "periodEnd": "%04d-%02d-%02d" % period,
+            "partYear": (month, day) != (3, 31),
+            "isConsolidated": None if basis is None else basis == "consolidated",
+        }
+        row.update({k: c["value"] for k, c in cells.items()})
+        row["cells"] = {k: {"page": c["page"], "quote": c["quote"], "secondPage": c["secondPage"]}
+                        for k, c in cells.items()}
+        rows.append(row)
+    return rows, refused

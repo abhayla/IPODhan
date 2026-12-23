@@ -1,0 +1,73 @@
+{
+ "docId": "hy-tech-engineers-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 97.99,
+   "page": 90,
+   "quote": "(A) Promote 3 81,851,840 - - 81,851,840 97.99"
+  },
+  "promoter_shares_pre": {
+   "value": 81851840,
+   "page": 90,
+   "quote": "(A) Promote 3 81,851,840 - - 81,851,840 97.99"
+  },
+  "public_pct_pre": {
+   "value": 2.01,
+   "page": 90,
+   "quote": "(B) Public 10 1,680,000 - - 1,680,000 2.01"
+  },
+  "public_shares_pre": {
+   "value": 1680000,
+   "page": 90,
+   "quote": "(B) Public 10 1,680,000 - - 1,680,000 2.01"
+  },
+  "promoter_pct_post": {
+   "value": 71.23,
+   "page": 100,
+   "quote": "Sub-total (A) 81,851,840 97.99 67,562,390 70.72 67,562,390 71.23"
+  },
+  "promoter_shares_post": {
+   "value": 67562390,
+   "page": 100,
+   "quote": "Sub-total (A) 81,851,840 97.99 67,562,390 70.72 67,562,390 71.23"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.90): (A) Promoter (3 shareholders) 81,851,840 / 97.99%; (B) Public (10) 1,680,000 / 2.01%. Promoter Group Sub-total (B) on p.100 is Nil, so promoters plus promoter group equal Sub-total (A). Post-offer is printed at the lower band (Rs 50) and upper band (Rs 53); upper end used: 67,562,390 / 71.23%. Page 98 has a second table (directors and senior management block) labelled Sub-Total (A) 81,963,840 / 98.12% pre and 71.35% post, which adds Sunil Prabhakar Sathe (112,000); not used, as it is not the promoter subtotal. The promoter-only Total row on p.98 (81,851,840 / 97.99% pre; 67,562,390 / 71.23% upper-band post) agrees with p.100.",
+ "peers": {
+  "page": 119,
+  "rows": [
+   {
+    "name": "Aeroflex Industries Limited",
+    "face_value": 2,
+    "closing_price": null,
+    "pe": 107.04,
+    "eps_basic": 4.28,
+    "eps_diluted": 4.28,
+    "ronw_pct": 14.06,
+    "nav": 33.8
+   },
+   {
+    "name": "Dynamatic Technologies Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 230.32,
+    "eps_basic": 47.73,
+    "eps_diluted": 47.73,
+    "ronw_pct": 7.89,
+    "nav": 1168.41
+   },
+   {
+    "name": "Yuken India Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 69.32,
+    "eps_basic": 10.81,
+    "eps_diluted": 10.81,
+    "ronw_pct": 4.27,
+    "nav": 274.66
+   }
+  ]
+ },
+ "peerNotes": "Table is headed '5. Comparison with listed industry peer' (text p119); it has no closing price column, so closing_price is null for all peers. P/E is as printed (based on diluted EPS, FY2026, closing price on Aug 05, 2026). Issuer row (Hy-Tech Engineers) excluded. Highest, lowest and average are from the Industry Peer Group P/E section on p118."
+}

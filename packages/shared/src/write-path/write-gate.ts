@@ -2,11 +2,11 @@ import { logger } from '../logger';
 import { istDayIso } from '../utils/ist-day';
 import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
-import { checkFieldCell, type FieldCell } from './field-cell';
+import { checkDerivedCell, checkFieldCell, isDerivedField, type DerivedInput, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
 import { afterListingLockHits, type ListingLockHit } from './listing-lock';
-import { isBlankClaim, newFieldsEnforced, newValueIssues } from './new-field-rules';
+import { firstSighting, isBlankClaim, newFieldsEnforced, newValueIssues } from './new-field-rules';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
 import { flushWinnerCompareCounters, shadowWinnerCompare, type WinnerCompareInput } from './shadow-winner-compare';
@@ -30,6 +30,9 @@ export interface FieldEvidence {
   /** D48: web/API values carry the URL and the fetch time instead of quote + page. */
   sourceUrl?: string | null;
   fetchedAt?: Date | string | null;
+  /** A value calculated from document figures: the quoted figures it came from, and the unit multiplier. */
+  derivedFrom?: DerivedInput[];
+  scale?: number;
 }
 
 export interface CandidateWrite {
@@ -126,15 +129,18 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.skipFields?.includes(field)) continue;
     const spec = value === null ? null : newFieldForDoorKey(field);
     if (spec && !isBlankClaim(value)) {
-      const found = newValueIssues(spec, value, context, istDayIso()).filter((i) => i.severity === 'REJECT');
+      // A FLAG is counted and logged like a REJECT, and never refused.
+      const found = newValueIssues(spec, value, context, istDayIso());
       contractIssues.push(...found);
-      if (found.length) newFieldBad.push(field);
+      if (found.some((i) => i.severity === 'REJECT')) newFieldBad.push(field);
     }
     const evidence = candidate.evidence?.[field];
     // D48: a web/API value (a non-null claim) is judged on URL + fetch time, not quote + page.
     const issue = webApi && value !== null
       ? checkWebCell(field, value, evidence?.quote, { sourceUrl: evidence?.sourceUrl ?? provenance?.sourceUrl, fetchedAt: evidence?.fetchedAt ?? provenance?.fetchedAt })
-      : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
+      : value !== null && evidence?.derivedFrom && isDerivedField(field)
+        ? checkDerivedCell(field, value, evidence.derivedFrom, evidence.scale)
+        : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
   const lockHits = lockHitsOf(candidate);
@@ -297,10 +303,12 @@ type GateEnv = Record<string, string | undefined>;
  */
 export function gateWrite(candidate: CandidateWrite, env: GateEnv = process.env): { refused: boolean; issues: GateIssue[]; newFieldRefused?: string[] } {
   const verdict = shadowGate(candidate);
-  if (verdict?.newFieldBad) {
+  const findings = verdict?.contractIssues?.map((i) => `${i.field}:${i.code}`);
+  if (findings && firstSighting(`gateWrite|${candidate.door}|${candidate.ipoId}|${findings.join()}|${newFieldsEnforced(env)}`)) {
+    const bad = verdict?.newFieldBad ?? [];
     logger.warn(
-      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: verdict.newFieldBad, findings: verdict.contractIssues?.map((i) => `${i.field}:${i.code}`), refused: newFieldsEnforced(env) },
-      '[new-field gate] value fails its check'
+      { door: candidate.door, source: candidate.source, ipoId: candidate.ipoId, fields: bad, findings, refused: bad.length > 0 && newFieldsEnforced(env) },
+      bad.length > 0 ? '[new-field gate] value fails its check' : '[new-field gate] value kept, listed for review'
     );
   }
   // New page fields have their own switch (D56): a bad one is left out, the rest of the write stands.
