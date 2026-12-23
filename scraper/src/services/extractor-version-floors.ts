@@ -55,20 +55,23 @@
  *
  * E-link-check-refuses-good-pages shares '@2026-12-24e': the offer document's ISIN reader.
  *
- * Group merge 2 takes '@2026-12-24f' for all its members; stored offer documents are read again:
+ * E-mockup-mcap-pe takes '@2026-12-24f' (the group merges; '24d' was taken): the price-band advert's
+ * market-cap row is read in its own unit and its shares after the issue are stored.
+ *
+ * Group merge 2 takes '@2026-12-24g' (24f was taken) for all its members; stored offer documents are read again:
  * - E-DOC-pr3b (PR 2144): About, strengths, objects quotes and selling shareholders (offer_text_facts.py).
  * - E-DOC-pr4a2 (PR 2132): the period-figure reader reads more headings and tables and refuses more wrong shapes.
  * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
  * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  *
- * Group merge 4 takes '@2026-12-24g' for all its members; stored offer documents are read again:
+ * Group merge 4 takes '@2026-12-24h' for all its members; stored offer documents are read again:
  * - E-doc-sobo-year-shift, E-doc-eps-prebonus-cloud (PR 2141): part-period columns and post-bonus EPS.
  * - E-plan-promoter-extras (PR 2145): the RHP and prospectus reader answers the pre-IPO placement question.
  * - E-DOC-pr4a3 (PR 2150): period figures also read from word positions (kpi_table_layout.py).
  * - E-DOC-pr3b answers: the objects table is read from its ruled rows.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24g';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24h';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -93,7 +96,6 @@ export const REREAD_SINCE_DEFAULT = 'extract_filing.py@2026-09-26';
  * tests/unit/services/extractor-version-floors.test.ts, and an entry naming a
  * type raises that type's floor automatically. Versions at or before
  * REREAD_SINCE_DEFAULT are the baseline every type was read at.
- * '@2026-12-24e': the objects table is read from its ruled rows.
  */
 export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[]>> = {
   // #771: issuer-ratio reader (prospectus family only).
@@ -136,10 +138,12 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-link-check-refuses-good-pages: the company's own equity ISIN is read from the offer document (OD-286).
   // "e" sorts above 24d, which more than one branch of the group merge had taken.
   'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-mockup-mcap-pe: the advert's market-cap row is read in its own unit, and its share counts are stored.
+  'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
-  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Group merge 4: PR 2141, PR 2145, PR 2150 and the PR 3b answers (prospectus family only).
-  'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

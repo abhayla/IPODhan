@@ -36,9 +36,9 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (prospectus family at the current version)', () => {
-    // '@2026-12-24g' (group merge 4) re-opens the prospectus family; the advert stays at 24f.
-    for (const type of ['DRHP', 'RHP', 'PROSPECTUS']) {
+  it('keeps today\'s floors exactly (group merge 4 re-opens the prospectus family, not the advert)', () => {
+    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24g');
+    for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
       expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
     }
   });
@@ -75,7 +75,7 @@ describe('DOC_FETCHER_LOGIC_SINCE / buildDocFetcherChangeReask', () => {
 describe('group merge 2: price band adverts are read again', () => {
   it("the advert's floor is the version that changed its reader (PRs 2103 and 2135)", async () => {
     const floors = await import('../../../src/services/extractor-version-floors.js');
-    expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24f']).toContain('PRICE_BAND_AD');
-    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24f');
+    expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24g']).toContain('PRICE_BAND_AD');
+    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24g');
   });
 });
