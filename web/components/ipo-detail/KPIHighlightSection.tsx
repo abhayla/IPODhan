@@ -28,6 +28,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
+import { UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -67,8 +68,6 @@ export interface KPIHighlightSectionProps {
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
 }
-
-const UNIT_DIVISOR: Record<string, number> = { MILLION: 10, LAKH: 100, CRORE: 1 };
 
 function toNumberOrNull(v: string | null): number | null {
   if (v === null || v === '') return null;
