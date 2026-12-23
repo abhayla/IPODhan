@@ -11,9 +11,10 @@
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/link-bse-ipo-no.ts
  *   npx tsx scripts/link-bse-ipo-no.ts --apply --expect-db ipodhan_staging
- * One run reads EVERY unbound number of the window the stored keys give (rows opened in the last 400 days, minus 10 to
- * plus 30), 1 a second, because two records of one issue must be judged together. --from/--to only widen the window.
- * If any number is not read (failed, or more than --cap), nothing is linked. Every stored row gets a verdict or a
+ * One run reads every unbound number from the top of BSE's numbers down to the records that are older than the oldest
+ * row it judges (rows opened in the last 400 days), 1 a second, because two records of one issue must be judged
+ * together. --from/--to only widen the starting range, in either order. If the read stops short (a failed read, or more
+ * than --cap), nothing is linked. Every stored row gets a verdict or a
  * SKIPPED line with its reason.
  */
 import '../../scripts/lib/alias-preflight-auto.mjs';
@@ -24,12 +25,11 @@ import logger from '../src/utils/logger.js';
 import { assertNoSchemaDrift, openRepairDb, readExpectDbFlag, writeLedgerFile, type RepairLedgerFieldChange } from './lib/repair-tool.js';
 import { fetchBSEDetail } from '../src/scrapers/bse-api-scraper.js';
 import { BSE_KEY_TOOL, repairNumberRange } from '../src/services/bse-ipo-no-link-plan.js';
-import { loadBoundNumbers, runBseKeyPass } from '../src/services/bse-ipo-no-link.js';
+import { REPAIR_COVERS_DAYS, loadBoundNumbers, runBseKeyPass } from '../src/services/bse-ipo-no-link.js';
 
 configureUtcTimestampParsing();
 
 const DEFAULT_CAP = 1000;
-const DEFAULT_WINDOW_DAYS = 400;
 
 function numberFlag(name: string): number | null {
   const i = process.argv.indexOf(name);
@@ -58,16 +58,16 @@ async function main(): Promise<number> {
 
   // app-clock-ok: an IST calendar day, only for the closed-within window (null in repair mode, so unused) and the ledger name
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-  const since = new Date(Date.parse(`${today}T00:00:00Z`) - DEFAULT_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const since = new Date(Date.parse(`${today}T00:00:00Z`) - REPAIR_COVERS_DAYS * 86_400_000).toISOString().slice(0, 10);
   const bound = await loadBoundNumbers(db as never, since);
   const window = repairNumberRange(bound.all, bound.recent, from, to);
   if (!window) {
-    console.error(`${BSE_KEY_TOOL}: no row opened in the last ${DEFAULT_WINDOW_DAYS} days holds a BSE number; no window to read.`);
+    console.error(`${BSE_KEY_TOOL}: no row opened in the last ${REPAIR_COVERS_DAYS} days holds a BSE number; no window to read.`);
     return 2;
   }
   const numbers: number[] = [];
   for (let n = window.hi; n >= window.lo; n--) numbers.push(n);
-  console.log(`range ${window.hi}..${window.lo}, cap ${cap}`);
+  console.log(`starting range ${window.hi}..${window.lo}, cap ${cap}`);
 
   const readAt = new Date().toISOString();
   const result = await runBseKeyPass({
@@ -87,7 +87,7 @@ async function main(): Promise<number> {
   });
   const changes: RepairLedgerFieldChange[] = result.changes;
   console.log(
-    `db=${dbName} numbers asked ${numbers.length}, read ${result.read}, failed reads ${result.readFailed}${result.fetchAborted ? ' (STOPPED: too many failed reads)' : ''}, non-IPO or unreadable records ${result.skippedRecords}`
+    `db=${dbName} numbers asked ${result.numbersPlanned}, read ${result.read}, failed reads ${result.readFailed}${result.fetchAborted ? ' (STOPPED: too many failed reads)' : ''}, non-IPO or unreadable records ${result.skippedRecords}`
   );
   console.log(`verdicts: ${JSON.stringify(result.counts)}`);
   console.log(
