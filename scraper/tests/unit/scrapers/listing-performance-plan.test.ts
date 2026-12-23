@@ -193,3 +193,12 @@ describe('planListingPerformanceUpdates: what the report may not touch (A38 revi
     });
   });
 });
+
+describe('a row whose listing price came from an exchange daily file (listing price = opening price)', () => {
+  it('is left alone by the report, whatever its data_source', () => {
+    const stored = new Map([['ipo-1', { dataSource: 'SCRAPER', listingPrice: 175.1, listingOpenPrice: '175.10' }]]);
+    const plan = planListingPerformanceUpdates([ipo()], [cgRow()], stored);
+    expect(plan.records).toHaveLength(0);
+    expect(plan.skipped[0].reason).toBe('kept-exchange-or-admin-price');
+  });
+});

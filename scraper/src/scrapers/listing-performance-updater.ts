@@ -5,6 +5,9 @@
  * listing price, the issue price, the listing gain, and the latest traded price
  * with its gain-since-issue.
  *
+ * The LISTING PRICE a reader sees is the exchange's opening price (`listing-day-price-step.ts`). The report's figure
+ * below is the day-1 close.
+ *
  * ROOT-CAUSE HISTORY (GitHub #139) - read before changing the data source
  * ----------------------------------------------------------------------
  * This module used to read the listing price from `nseData.listingPrice`, an
@@ -53,6 +56,10 @@ import { makePageJudge } from '../services/page-link-gate.js';
 import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
 import logger from '../utils/logger.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { fetchDailyFile } from './exchange-daily-file.js';
+import { LIVE_WINDOW_DAYS, runListingDayPrices, selectListingDayCandidates } from './listing-day-price-step.js';
+import { listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
 
 export interface ListingPerformanceUpdateResult {
   totalListedIPOs: number;
@@ -155,7 +162,10 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       issueSize: i.issueSize ?? null,
     }));
 
-    // Step 2: the real day-1 listing prices.
+    // Listing price = the exchange's opening price, read before the report so the report finds those rows taken.
+    const exchangeWritten = await readListingDayPrices(redis);
+
+    // Step 2: the aggregator's day-1 close: evidence that an IPO listed, never shown as its listing price.
     const listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
     logger.info({ listingRows: listingRows.length }, 'Chittorgarh listing rows fetched');
 
@@ -169,11 +179,11 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
 
     // Step 3: which IPOs already have a record (for the created/updated split).
     const existingPerformanceRecords = await db.query.listingPerformance.findMany({
-      columns: { ipoId: true, dataSource: true, listingPrice: true },
+      columns: { ipoId: true, dataSource: true, listingPrice: true, listingOpenPrice: true },
     });
     const existingIPOIds = new Set(existingPerformanceRecords.map((r) => r.ipoId));
     const storedByIpo = new Map(
-      existingPerformanceRecords.map((r) => [r.ipoId, { dataSource: r.dataSource ?? null, listingPrice: r.listingPrice ?? null }])
+      existingPerformanceRecords.map((r) => [r.ipoId, { dataSource: r.dataSource ?? null, listingPrice: r.listingPrice ?? null, listingOpenPrice: r.listingOpenPrice ?? null }])
     );
     existingRecords = existingPerformanceRecords.length;
 
@@ -276,7 +286,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     // rendered on /history. Nothing else purges `ipos:history:*`, so without
     // this the page can serve a stale snapshot for the full 24h TTL after a
     // real write. Event-driven: only worth purging when something changed.
-    if (newRecordsCreated + recordsUpdated > 0) {
+    if (newRecordsCreated + recordsUpdated + exchangeWritten > 0) {
       await invalidateHistoryCache(redis);
     }
 
@@ -306,6 +316,20 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       duration,
       timestamp,
     };
+  }
+}
+
+/** Returns the number of IPOs written. A failure here never stops the report pass (non-fatal). */
+async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): Promise<number> {
+  try {
+    const candidates = selectListingDayCandidates(await loadListingDayRows(), istDayIso(), LIVE_WINDOW_DAYS);
+    const summary = await runListingDayPrices(candidates, { fetchFile: fetchDailyFile, write: listingDayWriter(redis) });
+    logger.info({ ...summary }, 'Listing day prices read from the exchange daily files');
+    if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Listing day price writes failed (non-fatal)');
+    return summary.written.length;
+  } catch (error) {
+    logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');
+    return 0;
   }
 }
 

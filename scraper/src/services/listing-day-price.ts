@@ -1,0 +1,136 @@
+/**
+ * The listing price is the exchange's OPENING price on listing day, the close is shown beside it and the gain is worked
+ * from the open (row E-listing-price-open). Pure: the live listing step and the stored-row repair both decide here.
+ *
+ * A file row counts only when it is this security (ISIN or BSE scrip code; on NSE also the trading symbol when no ISIN
+ * is stored) AND it is the first trading day: BSE states previous close 0.00 and NSE states the issue price as the
+ * previous close of a new listing (every one of 95 BSE and 75 NSE listed rows matched by ISIN or symbol, 23 Dec 2026).
+ * The second test is what stops a wrong stored listing date from publishing a later day's open.
+ */
+export type Exchange = 'NSE' | 'BSE';
+
+export interface DailyRow {
+  exchange: Exchange;
+  date: string;
+  isin: string;
+  /** BSE: the scrip code. NSE: a token, never used to match. */
+  scripCode: string;
+  symbol: string;
+  series: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  prevClose: number;
+}
+
+export type DailyFileRead =
+  | { state: 'ok'; url: string; rows: DailyRow[] }
+  | { state: 'absent' }
+  | { state: 'failed'; reason: string };
+
+export interface ListingDayIpo {
+  listingDate: string;
+  isin: string | null;
+  bseScripCode: string | null;
+  symbol: string | null;
+  issuePrice: number | null;
+  listingExchanges: readonly string[] | null;
+  designatedExchange: string | null;
+}
+
+export type ListingDayNone = 'no-row' | 'not-first-day' | 'own-file-unread' | 'no-issue-price' | 'implausible-gain';
+
+export type ListingDayDecision =
+  | {
+      kind: 'price'; exchange: Exchange; url: string; isin: string;
+      open: number; high: number; low: number; close: number; gainPercent: number;
+    }
+  | { kind: 'none'; reason: ListingDayNone };
+
+/** Block and institutional windows trade the same ISIN outside the market's open. */
+const NOT_THE_MARKET = new Set(['BL', 'IL']);
+const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric'];
+
+/** The equity rows of one daily file; null for anything that is not that file. */
+export function parseDailyFile(text: string, exchange: Exchange): DailyRow[] | null {
+  const [header = '', ...lines] = text.split(/\r?\n/);
+  const names = header.split(',').map((c) => c.trim());
+  const at = COLUMNS.map((c) => names.indexOf(c));
+  if (at.includes(-1)) return null;
+  const rows: DailyRow[] = [];
+  for (const line of lines) {
+    const cells = line.split(',');
+    const [date, type, scripCode, isin, symbol, series, open, high, low, close, prev] = at.map((i) => (cells[i] ?? '').trim());
+    if (type !== 'STK' || NOT_THE_MARKET.has(series) || !isin) continue;
+    rows.push({
+      exchange, date, isin, scripCode, symbol, series,
+      open: Number(open), high: Number(high), low: Number(low), close: Number(close), prevClose: Number(prev),
+    });
+  }
+  return rows;
+}
+
+const upper = (v: string | null | undefined): string => (v ?? '').trim().toUpperCase();
+const paise = (v: number): number => Math.round(v * 100);
+
+function isFirstDay(row: DailyRow, issuePrice: number): boolean {
+  return row.exchange === 'BSE' ? row.prevClose === 0 : paise(row.prevClose) === paise(issuePrice);
+}
+
+/** RHP's designated exchange, else the only listing exchange, else BSE (as `chooseRuleSet` does for a mainboard). */
+export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'listingExchanges'>): [Exchange, Exchange] {
+  const named = upper(ipo.designatedExchange);
+  const only = ipo.listingExchanges?.length === 1 ? upper(ipo.listingExchanges[0]) : '';
+  const own = named === 'NSE' || named === 'BSE' ? named : only === 'NSE' ? 'NSE' : 'BSE';
+  return own === 'NSE' ? ['NSE', 'BSE'] : ['BSE', 'NSE'];
+}
+
+function findRow(ipo: ListingDayIpo, isin: string, rows: DailyRow[]): DailyRow | undefined {
+  return rows.find(
+    (r) => r.date === ipo.listingDate &&
+      ((isin !== '' && r.isin === isin) || (r.exchange === 'BSE' && !!ipo.bseScripCode && r.scripCode === ipo.bseScripCode.trim()))
+  );
+}
+
+/** The ISIN to look for: stored, else read off the BSE scrip-code row, else off a first-day NSE symbol row. */
+function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>, issuePrice: number): string {
+  if (upper(ipo.isin)) return upper(ipo.isin);
+  if (files.BSE.state === 'ok') {
+    const byCode = findRow(ipo, '', files.BSE.rows);
+    if (byCode) return byCode.isin;
+  }
+  if (files.NSE.state === 'ok' && upper(ipo.symbol)) {
+    const bySymbol = files.NSE.rows.filter((r) => r.date === ipo.listingDate && upper(r.symbol) === upper(ipo.symbol) && isFirstDay(r, issuePrice));
+    if (bySymbol.length === 1) return bySymbol[0].isin;
+  }
+  return '';
+}
+
+export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayDecision {
+  const none = (reason: ListingDayNone): ListingDayDecision => ({ kind: 'none', reason });
+  const issue = ipo.issuePrice;
+  if (!issue || issue <= 0) return none('no-issue-price');
+  const isin = resolveIsin(ipo, files, issue);
+  const [own, other] = exchangeOrder(ipo);
+  // A failed or missing read of an exchange the IPO lists on is unknown, never "not traded there" (OD-145).
+  const listsOn = (e: Exchange) => !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(e);
+  let reason: ListingDayNone = 'no-row';
+  for (const exchange of [own, other]) {
+    const file = files[exchange];
+    if (file.state !== 'ok') {
+      if (exchange === own && listsOn(exchange)) return none('own-file-unread');
+      continue;
+    }
+    const row = findRow(ipo, isin, file.rows);
+    if (!row || !(row.open > 0) || !(row.close > 0)) continue;
+    if (!isFirstDay(row, issue)) { reason = 'not-first-day'; continue; }
+    const gainPercent = Math.round(((row.open - issue) / issue) * 10000) / 100;
+    if (gainPercent < -95 || gainPercent > 900) return none('implausible-gain');
+    return {
+      kind: 'price', exchange, url: file.url, isin: row.isin,
+      open: row.open, high: row.high, low: row.low, close: row.close, gainPercent,
+    };
+  }
+  return none(reason);
+}

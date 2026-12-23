@@ -60,6 +60,8 @@ export interface ListingPerformancePlan {
 export interface StoredListingPrice {
   dataSource: string | null;
   listingPrice: number | string | null;
+  /** Set only from an exchange daily file (or an admin): the listing price is then the opening price. */
+  listingOpenPrice?: number | string | null;
 }
 
 /**
@@ -68,6 +70,7 @@ export interface StoredListingPrice {
  */
 export function holdsExchangeOrAdminListingPrice(row: StoredListingPrice | undefined): boolean {
   if (!row) return false;
+  if (Number(row.listingOpenPrice) > 0) return true;
   if (row.dataSource !== 'NSE_PAST_API' && row.dataSource !== 'MANUAL') return false;
   return Number(row.listingPrice) > 0;
 }
