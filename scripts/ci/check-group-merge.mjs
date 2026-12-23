@@ -34,10 +34,10 @@ export function reviewed(pr) {
   return [lines.review, lines['diff review']].some((l) => l && l.bad === undefined && pr.head.sha.toLowerCase().startsWith(l.sha));
 }
 
-/** Reviewed PRs still waiting for a group: not already in an open group, not a group, not approved to go alone. */
+/** Ready, reviewed PRs still waiting for a group: not already in an open group, not a group, not approved to go alone. */
 export function waitingPrs(open) {
   const carried = new Set(open.flatMap((p) => groupMembers(p.body) ?? []));
-  return open.filter((p) => reviewed(p) && !carried.has(p.number) && !groupMembers(p.body) && !singleMergeReason(p.body))
+  return open.filter((p) => !p.draft && reviewed(p) && !carried.has(p.number) && !groupMembers(p.body) && !singleMergeReason(p.body))
     .map((p) => p.number).sort((a, b) => a - b);
 }
 
@@ -77,7 +77,12 @@ export async function judge(number, api) {
   const members = groupMembers(pr.body);
   if (members) return checkGroup(pr, members, api);
   if (singleMergeReason(pr.body)) return null;
-  const waiting = waitingPrs(await api.openPrs());
+  let waiting = waitingPrs(await api.openPrs());
+  if (waiting.length >= GROUP_MIN) {
+    // A conflicting PR cannot merge at all, so it is not waiting. Only the single-PR read says so; "not worked out yet" counts.
+    const read = await Promise.all(waiting.map((n) => api.pull(n)));
+    waiting = waiting.filter((_, i) => read[i].mergeable !== false);
+  }
   if (waiting.length < GROUP_MIN) return null;
   return `${waiting.length} reviewed PRs are waiting (${waiting.map((n) => `#${n}`).join(', ')}): put this one in a group PR of ${GROUP_MIN} to ${GROUP_MAX}, or ask the coordinator and ${SINGLE_HELP}.`;
 }

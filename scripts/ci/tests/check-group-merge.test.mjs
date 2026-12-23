@@ -45,6 +45,14 @@ test('stale review, grouped members and approved singles are not counted as wait
   assert.deepEqual(waitingPrs([pr(1), pr(2), pr(3), stale, group, alone, pr(6)]), [6]);
 });
 
+test('drafts and conflicting PRs are not waiting; an unknown merge state is', async () => {
+  const draft = pr(3, undefined, { draft: true });
+  assert.equal(await judge(1, api({ open: [pr(1), pr(2), draft] })), null);
+  const open = [pr(1), pr(2), pr(3)];
+  assert.equal(await judge(1, api({ open, pulls: { 3: pr(3, undefined, { mergeable: false }) } })), null);
+  assert.match(await judge(1, api({ open, pulls: { 3: pr(3, undefined, { mergeable: null }) } })), /3 reviewed PRs/);
+});
+
 const group = (body = 'Group members: #1, #2, #3') => pr(9, body);
 const withGroup = (opts = {}) => api({ ...opts, pulls: { 9: group(), ...opts.pulls } });
 
