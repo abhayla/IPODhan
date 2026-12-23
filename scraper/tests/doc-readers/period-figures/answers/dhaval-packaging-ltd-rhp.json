@@ -1,0 +1,183 @@
+{
+ "docId": "dhaval-packaging-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 4.7,
+   "unit": null,
+   "page": 134,
+   "quote": "Debt to equity ratio (times) (11) 0.78 0.82 4.70"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.82,
+   "unit": null,
+   "page": 134,
+   "quote": "Debt to equity ratio (times) (11) 0.78 0.82 4.70"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.78,
+   "unit": null,
+   "page": 134,
+   "quote": "Debt to equity ratio (times) (11) 0.78 0.82 4.70"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 20.51,
+   "unit": null,
+   "page": 277,
+   "quote": "Net Asset Value (NAV) per Equity Share based on Actual Number of Shares outstanding (₹) 30.78 83.41 20.51"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 83.41,
+   "unit": null,
+   "page": 277,
+   "quote": "Net Asset Value (NAV) per Equity Share based on Actual Number of Shares outstanding (₹) 30.78 83.41 20.51"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 30.78,
+   "unit": null,
+   "page": 132,
+   "quote": "Net Asset Value per Equity Share as at March 31, 2026 30.78"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 210.26,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "(b) Reserves and Surplus 3 2075.97 1774.73 210.26"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 1774.73,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "(b) Reserves and Surplus 3 2075.97 1774.73 210.26"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 2075.97,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "(b) Reserves and Surplus 3 2075.97 1774.73 210.26"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 12.38,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Capital Employed (ROCE) 22.58% 25.28% 12.38%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 25.28,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Capital Employed (ROCE) 22.58% 25.28% 12.38%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 22.58,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Capital Employed (ROCE) 22.58% 25.28% 12.38%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 46.62,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Equity (ROE) (%)(10) 31.58% 49.80% 46.62%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 49.8,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Equity (ROE) (%)(10) 31.58% 49.80% 46.62%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 31.58,
+   "unit": null,
+   "page": 134,
+   "quote": "Return on Equity (ROE) (%)(10) 31.58% 49.80% 46.62%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 46.62,
+   "unit": null,
+   "page": 132,
+   "quote": "March 31, 2024 46.62% 1"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 49.8,
+   "unit": null,
+   "page": 132,
+   "quote": "March 31, 2025 49.80% 2"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 31.58,
+   "unit": null,
+   "page": 132,
+   "quote": "March 31, 2026 31.58% 3"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 3370.44,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Total Assets 6642.35 4789.29 3370.44"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 4789.29,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Total Assets 6642.35 4789.29 3370.44"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 6642.35,
+   "unit": "lakhs",
+   "page": 248,
+   "quote": "Total Assets 6642.35 4789.29 3370.44"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 2413.16,
+   "unit": "lakhs",
+   "page": 278,
+   "quote": "Total Borrowings (A) 2,413.16 2,038.16"
+  }
+ ],
+ "leftOut": []
+}
