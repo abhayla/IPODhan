@@ -1,5 +1,5 @@
 {
-  "id": "0eaad0cf-bc59-43d2-93d2-38b248a258d4",
+  "id": "ed894826-459d-462d-bf3f-7ab3e2b9e825",
   "prevId": "22d97e15-d81d-424b-802a-128a6ba9ad5b",
   "version": "7",
   "dialect": "postgresql",
@@ -8543,18 +8543,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "share_action_ex_date": {
-          "name": "share_action_ex_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "share_action_note": {
-          "name": "share_action_note",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -9813,6 +9801,42 @@
         },
         "employee_shares_bid": {
           "name": "employee_shares_bid",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "qib_shares_offered": {
+          "name": "qib_shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nii_shares_offered": {
+          "name": "nii_shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "b_nii_shares_offered": {
+          "name": "b_nii_shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "s_nii_shares_offered": {
+          "name": "s_nii_shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retail_shares_offered": {
+          "name": "retail_shares_offered",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "employee_shares_offered": {
+          "name": "employee_shares_offered",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false

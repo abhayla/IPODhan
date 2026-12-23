@@ -458,7 +458,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .where(eq(subscriptions.ipoId, ipo.id))
               // #358: timestamp ties (bulk-scraped rows at the same instant)
               // reshuffled which 10 rows this "latest" limit returned; id breaks ties.
-              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id))
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id))
               .limit(10),
             this.db
               .select()
@@ -1998,7 +1998,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .where(inArray(subscriptions.ipoId, ipoIds))
               // #358: the map below keeps the first row per ipoId ("latest wins");
               // timestamp ties reshuffled which row was "first" between requests.
-              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id));
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id));
           }
 
           // Create maps for quick lookup

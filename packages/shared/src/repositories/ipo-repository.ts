@@ -667,7 +667,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               .select()
               .from(subscriptions)
               .where(eq(subscriptions.ipoId, ipo.id))
-              .orderBy(desc(subscriptions.timestamp))
+              .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
               .limit(10),
             this.db
               .select()
