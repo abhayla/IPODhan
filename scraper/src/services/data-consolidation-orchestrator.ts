@@ -24,7 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
-import { freshIpoRow } from './fresh-ipo-row.js';
+import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
@@ -315,7 +315,7 @@ export class DataConsolidationOrchestrator {
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;
-      // Kept values are written back with the update, so they must come from the row as stored now.
+      // The update is built on the row as stored now, never on the cached copy identity resolution gave.
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
 
@@ -598,7 +598,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge' }
+          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>) }
         );
         repositoryDropped = dropped;
         refusedGateFields = [...refusedGateFields, ...gateDropped];
