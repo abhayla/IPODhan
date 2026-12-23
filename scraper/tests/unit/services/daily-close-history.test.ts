@@ -103,6 +103,7 @@ describe('priceSinceListing', () => {
       dayChange: -2.3, dayChangePercent: -1.19, dayLow: 187.85, dayHigh: 196.7, volume: 537201,
       sinceListing: { low: 175.1, high: 196.7 }, changeSinceIssuePercent: 6.54,
       chart: [{ date: '2026-12-17', close: 193 }, { date: '2026-12-18', close: 190.7 }],
+      shareAction: null,
     });
   });
 

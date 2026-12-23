@@ -1970,6 +1970,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               currentPriceBseAsOf: listingPerformance.currentPriceBseAsOf,
               currentPriceNseAsOf: listingPerformance.currentPriceNseAsOf,
               currentGainPercent: listingPerformance.currentGainPercent,
+              shareActionExDate: listingPerformance.shareActionExDate,
             })
             .from(ipos)
             .leftJoin(listingPerformance, eq(ipos.id, listingPerformance.ipoId))
@@ -2020,6 +2021,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 currentPriceBseAsOf: ipo.currentPriceBseAsOf,
                 currentPriceNseAsOf: ipo.currentPriceNseAsOf,
                 currentGainPercent: ipo.currentGainPercent,
+                shareActionExDate: ipo.shareActionExDate,
               },
               now,
             );

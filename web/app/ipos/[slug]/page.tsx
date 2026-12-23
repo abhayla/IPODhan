@@ -364,7 +364,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   if (ipo.status === 'LISTED' && !listingNotConfirmed) {
     try {
       const closes = await new ListingPerformanceRepository(db, getRedisClient()).findDailyCloses(ipo.id);
-      priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso() });
+      const shareAction = listingPerformance?.shareActionExDate
+        ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
+        : null;
+      priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso(), shareAction });
     } catch (error) {
       logger.warn({ slug: ipo.slug, err: error instanceof Error ? error.message : String(error) }, '[ipo-page] price-after-listing read failed');
     }
