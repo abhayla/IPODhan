@@ -3680,10 +3680,13 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                 if not open_pdf:
                     open_pdf.append(pdfplumber.open(pdf_path))
                 page = open_pdf[0].pages[index]
+                # A stand-in page with no word positions has no lines: nothing is read from it.
+                words_of = getattr(page, "extract_words", None)
                 try:
-                    lines = offer_text_facts.lines_from_words(page.extract_words(extra_attrs=["fontname"]))
+                    if words_of:
+                        lines = offer_text_facts.lines_from_words(words_of(extra_attrs=["fontname"]))
                 finally:
-                    page.close()
+                    getattr(page, "close", lambda: None)()
             lines_by_page[index] = lines
         return lines_by_page[index]
 
@@ -3695,7 +3698,7 @@ def extract(pdf_path, doc_type, segment="MAINBOARD", ocr=True,
                    ocr_render=ocr_render or None, lines_for_page=lines_for_page)
     finally:
         for handle in open_pdf:
-            handle.close()
+            getattr(handle, "close", lambda: None)()
 
 
 def main():
