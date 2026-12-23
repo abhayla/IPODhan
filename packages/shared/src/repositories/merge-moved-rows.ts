@@ -1,0 +1,152 @@
+/**
+ * The unmerge side of an OD-266 child move (row E-id-unmerge-gaps), so that an undo stays complete after the
+ * survivor has lived on: rows the merge moved or dropped are logged whole and come back if a later write deleted
+ * them; a survivor row the merge only filled gives back the filled columns and keeps everything written since.
+ */
+import { sql } from 'drizzle-orm';
+import { MOVABLE_CHILD_TABLES } from './merge-child-move';
+import { pkIdentitySql, pkMatchSql, type CapturedTableRows, type NulledRef } from './ipo-merge-restore';
+
+type Exec = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
+type Sql = ReturnType<typeof sql>;
+const rowsOf = <T>(r: unknown): T[] => ((r as { rows?: T[] }).rows ?? []) as T[];
+const textList = (values: string[]) => sql`array(select jsonb_array_elements_text(${JSON.stringify(values)}::jsonb))`;
+
+/** One moved or dropped row: itself and its cascade dependants, parents first, as they stood before the merge. */
+export interface MovedRowSnapshot {
+  table: string;
+  id: string;
+  /** Dropped as an exact duplicate (absent by design until the unmerge), not moved. */
+  duplicate: boolean;
+  rows: CapturedTableRows[];
+  nulledRefs: NulledRef[];
+}
+
+/** The same, as read back from the log (the rows are parsed; they are re-read inside the database to restore). */
+export type LoggedMovedRow = Omit<MovedRowSnapshot, 'rows'> & { rows: { table: string }[] };
+
+export function movedRowsJson(moved: MovedRowSnapshot[]): string {
+  const tables = (t: CapturedTableRows[]) => t.map((x) => `{"table":${JSON.stringify(x.table)},"rows":[${x.rows.join(',')}]}`).join(',');
+  return `[${moved
+    .map((m) => `{"table":${JSON.stringify(m.table)},"id":${JSON.stringify(m.id)},"duplicate":${m.duplicate},"rows":[${tables(m.rows)}],"nulledRefs":${JSON.stringify(m.nulledRefs)}}`)
+    .join(',')}]`;
+}
+
+async function existingIds(tx: Exec, table: string, ids: string[]): Promise<Set<string>> {
+  const r = rowsOf<{ id: string }>(
+    await tx.execute(sql`select id::text as id from ${sql.identifier(table)} where id::text = any(${textList(ids)})`)
+  );
+  return new Set(r.map((x) => x.id));
+}
+
+/** The logged rows that no longer exist, with their position in the log. */
+export async function missingMovedRows(tx: Exec, logged: LoggedMovedRow[]): Promise<{ index: number; row: LoggedMovedRow }[]> {
+  const present = new Map<string, Set<string>>();
+  for (const table of new Set(logged.map((m) => m.table))) {
+    present.set(table, await existingIds(tx, table, logged.filter((m) => m.table === table).map((m) => m.id)));
+  }
+  return logged.map((row, index) => ({ index, row })).filter(({ row }) => !present.get(row.table)!.has(row.id));
+}
+
+/**
+ * For a merge logged WITHOUT its moved rows: how many of the scraper-derived rows it moved are gone. Rows a person
+ * made (`personTables`) are not counted: deleting one of those is that person's own choice.
+ */
+export async function lostMovedRows(
+  tx: Exec,
+  repointed: unknown,
+  personTables: ReadonlySet<string>
+): Promise<{ table: string; count: number }[]> {
+  const entries = (Array.isArray(repointed) ? repointed : []) as { table: string; repointedIds: string[] }[];
+  const lost: { table: string; count: number }[] = [];
+  for (const { table, repointedIds } of entries) {
+    if (personTables.has(table) || !(MOVABLE_CHILD_TABLES.has(table) || table === 'field_sources') || !repointedIds?.length) continue;
+    const count = repointedIds.length - (await existingIds(tx, table, repointedIds)).size;
+    if (count > 0) lost.push({ table, count });
+  }
+  return lost;
+}
+
+export const countByTable = (tables: string[]) =>
+  [...new Set(tables)].map((table) => ({ table, count: tables.filter((t) => t === table).length }));
+
+export const lostMovedMessage = (l: { table: string; count: number }) =>
+  `${l.table}: ${l.count} moved row(s) were deleted after the merge and this merge did not keep them`;
+
+export interface KeptNewer {
+  table: string;
+  id: string;
+  columns: string[];
+}
+
+interface FillPart {
+  table: string;
+  pk: string[];
+  /** The logged `updated` pairs, as an expression read inside the database. */
+  upd: Sql;
+}
+
+const STAMPS = ['updated_at', 'last_updated', 'last_verified_at'];
+
+interface FillColumn {
+  id: string;
+  n: number;
+  col: string;
+  filled: boolean;
+  /** The row still exists. */
+  live: boolean;
+  as_merged: boolean;
+  as_before: boolean;
+}
+
+async function fillColumns(tx: Exec, d: FillPart): Promise<FillColumn[]> {
+  const t = sql.identifier(d.table);
+  return rowsOf<FillColumn>(
+    await tx.execute(sql`
+      select ${pkIdentitySql(sql`(u.e->'after')`, d.pk)} as id, u.n::int as n, k.col,
+             (u.e->'before'->k.col) is distinct from (u.e->'after'->k.col) as filled,
+             l.j is not null as live,
+             (l.j->k.col) is not distinct from (u.e->'after'->k.col) as as_merged,
+             (l.j->k.col) is not distinct from (u.e->'before'->k.col) as as_before
+      from jsonb_array_elements(${d.upd}) with ordinality u(e, n)
+      cross join lateral jsonb_object_keys(u.e->'after') k(col)
+      cross join lateral jsonb_populate_record(null::${t}, u.e->'after') r
+      left join lateral (select to_jsonb(t.*) as j from ${t} t where ${pkMatchSql(sql`t`, sql`r`, d.pk)}) l on true
+    `)
+  );
+}
+
+/**
+ * A filled column that now says something else blocks the undo (it can be forced). Any other column written since
+ * the merge stays as it is and is reported, never dropped.
+ */
+export async function checkFill(tx: Exec, d: FillPart): Promise<{ drift: string[]; keptNewer: KeptNewer[] }> {
+  const cols = await fillColumns(tx, d);
+  const drift = [...new Set(cols.filter((c) => c.live && c.filled && !STAMPS.includes(c.col) && !c.as_merged && !c.as_before).map((c) => c.id))];
+  const kept = new Map<string, string[]>();
+  for (const c of cols) {
+    if (!c.live) kept.set(c.id, ['(row deleted after the merge)']);
+    else if (!c.filled && !c.as_merged && !STAMPS.includes(c.col)) kept.set(c.id, [...(kept.get(c.id) ?? []), c.col]);
+  }
+  return { drift, keptNewer: [...kept].map(([id, columns]) => ({ table: d.table, id, columns: columns.sort() })) };
+}
+
+/** Puts back only the columns the fill changed (a stamp only when nothing has written it since), then reads them back. */
+export async function restoreFill(tx: Exec, d: FillPart): Promise<void> {
+  const t = sql.identifier(d.table);
+  const todo = (await fillColumns(tx, d)).filter((c) => c.live && c.filled && !(STAMPS.includes(c.col) && !c.as_merged));
+  for (const n of new Set(todo.map((c) => c.n))) {
+    const cols = todo.filter((c) => c.n === n).map((c) => c.col);
+    await tx.execute(sql`
+      update ${t} t set (${sql.join(cols.map((c) => sql.identifier(c)), sql`, `)}) =
+        row(${sql.join(cols.map((c) => sql`r.${sql.identifier(c)}`), sql`, `)})
+      from jsonb_array_elements(${d.upd}) with ordinality u(e, n),
+        lateral jsonb_populate_record(null::${t}, u.e->'before') r
+      where u.n = ${n} and ${pkMatchSql(sql`t`, sql`r`, d.pk)}
+    `);
+  }
+  const off = (await fillColumns(tx, d)).filter((c) => todo.some((x) => x.n === c.n && x.col === c.col) && !c.as_before);
+  if (off.length) {
+    throw new Error(`unmergeDuplicate: ${d.table} filled columns did not restore exactly (${off.map((c) => `${c.id}.${c.col}`).join(', ')}) — rolled back`);
+  }
+}

@@ -8,7 +8,8 @@
  * `unmergeDuplicate` needs to put every row back.
  */
 import { sql } from 'drizzle-orm';
-import type { ChildRowDelta } from './ipo-merge-restore';
+import { captureClosure, readFkRuleEdges, type ChildRowDelta } from './ipo-merge-restore';
+import type { MovedRowSnapshot } from './merge-moved-rows';
 
 /**
  * The tables whose rows a reader sees, each with what makes two rows of one IPO "the same thing" (`[]` = one row per
@@ -127,13 +128,25 @@ export async function applyChildMove(
   keepId: string,
   dropId: string,
   tables: string[]
-): Promise<{ moved: MovedTable[]; filled: ChildRowDelta[] }> {
+): Promise<{ moved: MovedTable[]; filled: ChildRowDelta[]; movedRows: MovedRowSnapshot[] }> {
   const plans = await readChildMovePlans(tx, keepId, dropId, tables);
   const clashes = [...plans.values()].flatMap((p) => p.contradictions);
   if (clashes.length > 0) throw new Error(`the two rows' child data disagree: ${clashes.join('; ')}`);
   const moved: MovedTable[] = [];
   const filled: ChildRowDelta[] = [];
   const movedRowKeys: { table: string }[] = [];
+  // Every row that moves or is dropped, whole and with its dependants, BEFORE the first write: a later refresh may
+  // delete a moved row, and the unmerge can only put back what the log holds.
+  const edges = await readFkRuleEdges(tx);
+  const movedRows: MovedRowSnapshot[] = [];
+  const snapshot = async (table: string, id: string, row: string, duplicate = false) => {
+    const c = await captureClosure(tx, edges, [{ table, rows: [row] }]);
+    movedRows.push({ table, id, duplicate, rows: c.deletedRows, nulledRefs: c.nulledRefs });
+  };
+  for (const [table, plan] of plans) {
+    for (const id of plan.move) await snapshot(table, id, await rowText(tx, table, id));
+    for (const id of plan.duplicate) await snapshot(table, id, await rowText(tx, table, id), true);
+  }
   for (const [table, plan] of plans) {
     const t = sql.identifier(table);
     // One logged change per survivor row (first before, last after): the unmerge reverses each row once.
@@ -148,7 +161,7 @@ export async function applyChildMove(
       changed.set(f.keepId, { before, after: await rowText(tx, table, f.keepId) });
     }
     const updated = [...changed.values()];
-    if (updated.length) filled.push({ table, pk: ['id'], deleted: [], inserted: [], updated });
+    if (updated.length) filled.push({ table, pk: ['id'], deleted: [], inserted: [], updated, fill: true });
     const deletedRows = plan.duplicate.length
       ? rowsOf<{ row: string }>(
           await tx.execute(sql`delete from ${t} d where d.id::text = ${idList(plan.duplicate)} returning to_jsonb(d.*)::text as row`)
@@ -163,16 +176,18 @@ export async function applyChildMove(
   // The moved rows keep the record of where their values came from, unless the survivor has its own.
   const tablesWithMoves = [...movedRowKeys.map((m) => m.table), ...filled.map((f) => f.table)];
   if (tablesWithMoves.length) {
-    const ids = rowsOf<{ id: string }>(
+    const sources = rowsOf<{ id: string; row: string }>(
       await tx.execute(sql`
-        update field_sources f set ipo_id = ${keepId}
+        select f.id::text as id, to_jsonb(f.*)::text as row from field_sources f
         where f.ipo_id = ${dropId} and f.table_name = ${idList(tablesWithMoves)}
           and not exists (select 1 from field_sources s where s.ipo_id = ${keepId} and s.table_name = f.table_name
                             and s.row_key = f.row_key and s.field_name = f.field_name)
-        returning f.id::text as id
       `)
-    ).map((r) => r.id);
+    );
+    const ids = sources.map((r) => r.id);
+    for (const s of sources) await snapshot('field_sources', s.id, s.row);
+    if (ids.length) await tx.execute(sql`update field_sources f set ipo_id = ${keepId} where f.id::text = ${idList(ids)}`);
     if (ids.length) moved.push({ table: 'field_sources', repointedIds: ids, deletedRows: [] });
   }
-  return { moved, filled };
+  return { moved, filled, movedRows };
 }

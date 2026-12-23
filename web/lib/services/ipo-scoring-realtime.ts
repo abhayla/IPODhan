@@ -13,6 +13,7 @@
  */
 
 import { getDb } from '@/lib/db';
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
 import { eq, desc } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
@@ -196,7 +197,7 @@ export class IPOScoringService {
       financial: financial[0] || null,
       enhancedFinancial: enhancedFinancial[0] || null,
       latestSubscription: subscriptionsData[0] || null,
-      listing: listing[0] || null,
+      listing: servedListingDay(listing[0] || null),
     };
   }
 

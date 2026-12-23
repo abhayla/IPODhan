@@ -1,9 +1,11 @@
 import { logger } from '../logger';
+import { istDayIso } from '../utils/ist-day';
 import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
+import { afterListingLockHits, type ListingLockHit } from './listing-lock';
 import { checkNewFieldValue } from './new-field-contract';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
@@ -59,6 +61,8 @@ export interface GateVerdict {
   issues: GateIssue[];
   /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
   contractIssues?: FieldRuleIssue[];
+  /** D20: claims a lock after listing would refuse. Logged only; never part of `wouldRefuse`. */
+  lockHits?: ListingLockHit[];
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
@@ -82,6 +86,20 @@ function cellFor(field: string, value: unknown, evidence: FieldEvidence | undefi
     page: evidence?.page ?? null,
     pageLink: evidence?.pageLink ?? null,
   };
+}
+
+// Only the columns this write claims; a door without the stored row is not judged.
+function lockHitsOf(candidate: CandidateWrite): ListingLockHit[] {
+  const claimed = Object.fromEntries(
+    Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
+  );
+  try {
+    return afterListingLockHits({ source: candidate.source, fields: claimed, stored: candidate.winnerCompare?.stored, today: istDayIso() });
+  } catch (error) {
+    // Log-only: a failure here must not lose the verdict an enforced door refuses on.
+    warnGateError(candidate.door, error);
+    return [];
+  }
 }
 
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
@@ -110,7 +128,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
       : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
-  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}) };
+  const lockHits = lockHitsOf(candidate);
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}), ...(lockHits.length ? { lockHits } : {}) };
 }
 
 export interface ShadowCounter {
@@ -162,6 +181,27 @@ function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): 
   }
 }
 
+// Same cap and once-per-process rule as the refusals, so a repeating job cannot flood the log.
+const listedLockHits = new Set<string>();
+let lockListingCapped = false;
+
+function listLockHits(candidate: CandidateWrite, hits: readonly ListingLockHit[]): void {
+  const storedId = candidate.winnerCompare?.stored?.id;
+  const ipoId = candidate.ipoId ?? (typeof storedId === 'string' ? storedId : null);
+  const locked = hits.filter((h) => {
+    const key = `${candidate.door}|${candidate.source}|${ipoId}|${h.field}|${h.kind}`;
+    if (listedLockHits.has(key)) return false;
+    if (listedLockHits.size >= MAX_LISTED_REFUSALS) {
+      if (!lockListingCapped) logger.info({ listed: MAX_LISTED_REFUSALS }, '[write-gate shadow] more after-listing lock hits not listed');
+      lockListingCapped = true;
+      return false;
+    }
+    listedLockHits.add(key);
+    return true;
+  });
+  if (locked.length) logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, locked }, '[write-gate shadow] after-listing lock would refuse (log only, nothing blocked)');
+}
+
 let gateErrors = 0;
 
 function warnGateError(door: string | undefined, error: unknown): void {
@@ -202,6 +242,8 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
       counter.contractByCode ??= {};
       counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
     }
+    // Listed by IPO and field, so the count can be resolved to identities before enforcing.
+    if (verdict.lockHits) listLockHits(candidate, verdict.lockHits);
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
     if (candidate.winnerCompare && !candidate.skipWinnerCompare) {
