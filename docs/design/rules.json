@@ -1,12 +1,12 @@
 {
   "generated_by": "docs/design/generate-rule-index.mjs",
-  "generated_at": "2026-12-23T06:16:02.181Z",
+  "generated_at": "2026-12-23T06:27:05.873Z",
   "extraction": "blockquotes and rows of Rule-headed tables, in sections 2-7 of data-sourcing-pull-model.md",
   "counts": {
     "live": 225,
-    "retired": 71
+    "retired": 72
   },
-  "next_id": 297,
+  "next_id": 298,
   "rules": [
     {
       "id": "R-151",
@@ -1764,12 +1764,12 @@
       "retired": false
     },
     {
-      "id": "R-295",
-      "hash": "0af769f73c32",
+      "id": "R-297",
+      "hash": "edff12928a43",
       "section": "6.1 What the job does",
       "kind": "prose",
-      "text": "Reader-change re-pick (OD-245, amends OD-171 and OD-81): a visible LISTED or CLOSED IPO, closed before today, is picked again when a plan row of it in EXHAUSTED, CHECK_FAILED or NOT_AVAILABLE_YET, for a field listed in FIELD_READER_LOGIC_SINCE, was last attempted before that field's instant and the job's own last attempt on the IPO was also before it. The walk's reader_changed claim leg then asks the row once. No timer; once per reader change. These picks ride their own cap of 30 a night, after the ordinary ten-a-night picks and never taking their slots, most recently closed first, and stopped for the night once more than half of at least four lane walks were source-unreachable (closed-ipo-reader-lane.ts; a closed-IPO backlog of 381 would otherwise take about 38 nights).",
-      "first_seen": "2026-12-19",
+      "text": "Reader-change re-pick (OD-245, amends OD-171 and OD-81): a visible LISTED or CLOSED IPO, closed before today, is picked again when a plan row of it in EXHAUSTED, CHECK_FAILED or NOT_AVAILABLE_YET, for a field listed in FIELD_READER_LOGIC_SINCE, was last attempted before that field's instant and the job's own last attempt on the IPO was also before it. The walk's reader_changed claim leg then asks the row once. No timer; once per reader change. These picks ride their own cap of 30 a night, after the ordinary ten-a-night picks and never taking their slots, most recently closed first, and stopped for the night once more than half of at least four lane walks were source-unreachable (closed-ipo-reader-lane.ts; a closed-IPO backlog of 381 would otherwise take about 38 nights). A lane walk is source-unreachable when it threw, or when a reopened field asked since the reader change is left CHECK_FAILED by something other than a [gap: cause, a rejected value or a lost priority. Other fields failing on the same IPO do not count (prod 2026-12-22: every lane walk had 37 to 144 other failures, so the lane stopped after four).",
+      "first_seen": "2026-12-23",
       "retired": false
     },
     {
@@ -2032,6 +2032,15 @@
       "text": "And a test that fails when the rule is broken — a static import-graph check in CI, not a convention in a document. Conventions about layering are obeyed until the first deadline; a failing build is obeyed always. It is part of build item 20, beside the traceability check, because both answer the same question: does the code still match what this design says it is?",
       "first_seen": "2026-09-09",
       "retired": false
+    },
+    {
+      "id": "R-295",
+      "hash": "0af769f73c32",
+      "section": "6.1 What the job does",
+      "kind": "prose",
+      "text": "Reader-change re-pick (OD-245, amends OD-171 and OD-81): a visible LISTED or CLOSED IPO, closed before today, is picked again when a plan row of it in EXHAUSTED, CHECK_FAILED or NOT_AVAILABLE_YET, for a field listed in FIELD_READER_LOGIC_SINCE, was last attempted before that field's instant and the job's own last attempt on the IPO was also before it. The walk's reader_changed claim leg then asks the row once. No timer; once per reader change. These picks ride their own cap of 30 a night, after the ordinary ten-a-night picks and never taking their slots, most recently closed first, and stopped for the night once more than half of at least four lane walks were source-unreachable (closed-ipo-reader-lane.ts; a closed-IPO backlog of 381 would otherwise take about 38 nights).",
+      "first_seen": "2026-12-19",
+      "retired": true
     },
     {
       "id": "R-232",

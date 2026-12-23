@@ -14,6 +14,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read # the wait step reads this head's workflow runs
 
 concurrency:
   group: review-gate-${{ github.event.pull_request.number }}
@@ -26,6 +27,7 @@ jobs:
     # draft's skipped run let a PR merge seconds after ready_for_review, before the real run finished. The checker
     # now FAILS on a draft, and ready_for_review makes the real run that replaces it.
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,3 +47,18 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/require-review-lines.mjs
+
+      # Row E-proc-required-checks: this job is the only required check on main, so it stays pending until every
+      # other pull_request workflow on this head has finished green. The file test is only for the PR that adds
+      # the script (main does not have it yet); main is what is checked out, so a PR cannot remove it.
+      - name: Wait for the other PR checks to pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f scripts/ci/wait-for-pr-checks.mjs ]; then
+            echo "::warning::main has no scripts/ci/wait-for-pr-checks.mjs yet; other checks were not waited for"
+            exit 0
+          fi
+          node scripts/ci/wait-for-pr-checks.mjs

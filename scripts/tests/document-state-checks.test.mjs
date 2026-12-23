@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import {
   checkBlockedAllAge,
+  checkBseOnlyWithoutBseNumber,
   checkOutageStampedEarly,
   checkFoundNotExtracted,
   checkLiveIpoHasStateRows,
@@ -1227,4 +1228,22 @@ test('checkBrlmChildRowsHaveColumn: an admin-owned intermediaries list is exempt
   const base = { companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: ['B Securities Ltd'] };
   assert.equal(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: true }), null);
   assert.match(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: false }), /only in child rows/);
+});
+
+test('checkBseOnlyWithoutBseNumber: an opened BSE-only IPO with no BSE number FAILs by slug', () => {
+  const base = { slug: 'x-ltd', companyName: 'X Ltd', status: 'LISTED', listingExchanges: ['BSE'], bseIpoNo: null, openDate: '2026-09-01', today: '2026-12-23' };
+  for (const status of ['OPEN', 'CLOSED', 'LISTED']) assert.match(checkBseOnlyWithoutBseNumber({ ...base, status }), /x-ltd/);
+  assert.match(checkBseOnlyWithoutBseNumber({ ...base, status: 'OPEN', openDate: '2026-12-23' }), /x-ltd/, 'opens today');
+});
+
+test('checkBseOnlyWithoutBseNumber: keyed, NSE or dual listed, unknown venue, not yet open and other statuses PASS', () => {
+  const base = { slug: 'x-ltd', companyName: 'X Ltd', status: 'OPEN', listingExchanges: ['BSE'], bseIpoNo: null, openDate: '2026-12-01', today: '2026-12-23' };
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, bseIpoNo: 8163 }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: ['BSE', 'NSE'] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: ['NSE'] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: [] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: null }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: '2026-12-24' }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: null }), null);
+  for (const status of ['UPCOMING', 'WITHDRAWN', 'POSTPONED']) assert.equal(checkBseOnlyWithoutBseNumber({ ...base, status }), null);
 });
