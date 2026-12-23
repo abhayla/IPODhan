@@ -1,0 +1,10 @@
+{
+  "class_id": "sme-fresh-issue-stored-net-of-market-maker",
+  "feature": "scraper/src/scrapers/chittorgarh-report82-fields.ts, scraper/src/services/chittorgarh-fresh-ofs-fill.ts",
+  "symptom": "SME IPOs stored fresh_issue (or ofs_issue) without the market maker's reserved part, because report 82's two columns leave it out; fresh + OFS fell 5% or more short of the issue size (Meta Tech: 12.14 stored, 12.95 in the prospectus)",
+  "first_seen": "2026-12-19 (release proof thread); measured 2026-12-23: 215 of 216 SME rows of 2026, 0 of 147 mainboard",
+  "fix_prs": "claude/sme-true-fresh-issue (one leg: the leg is the total; both legs: no figure; --repair-net-pairs for LISTED rows)",
+  "detection_check": "fill summary fields unprovableReservedPart and netKeptListedIds in every scraper cycle log; guard: a pair with the reserved part added is written only within 0.5% of the stored issue size",
+  "status": "guarded",
+  "spec_ref": []
+}
