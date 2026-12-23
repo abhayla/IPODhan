@@ -2049,6 +2049,7 @@ async function tryProvisional(
   // SUPPLIED answer whose write lands becomes the provisional value -- the same value the old
   // stop-at-first loop wrote; ranks after it are asked for their answer and never written.
   let provisional: { source: string; rank: number; credited: boolean } | null = null;
+  const supplied: { source: string; value: unknown }[] = [];
   for (const [rank, source] of lowerRanks) {
     if (!source) continue;
     const fetcher = deps.sourceFetchers[source];
@@ -2082,6 +2083,7 @@ async function tryProvisional(
     }
     // SUPPLIED: always a witness; written only while no provisional value has landed yet.
     answers.push(suppliedRankAnswer(rank, source, answer));
+    supplied.push({ source, value: answer.value });
     if (provisional) continue;
     const token = refusalToken(source, answer.value, refusalCtx.validationKey);
     if (token && refusalCtx.prior.has(token)) {
@@ -2129,6 +2131,12 @@ async function tryProvisional(
       failures.push(`provisional-rank${rank}:${source}:THROWN:${causeOf(error)}`);
       continue;
     }
+  }
+  // The source-order report: a field still waiting on its first source is compared too (E-W-plan-gaps).
+  const written = supplied.find((a) => a.source === provisional?.source);
+  if (written && policy.origin.kind === 'registry') {
+    const inShownOrder = [written, ...supplied.filter((a) => a !== written)];
+    await reportWalkValues({ ipoId, table: plan.tableName, fieldName: plan.fieldName, supplied: inShownOrder }, deps.rankOrderDeps);
   }
   return provisional;
 }
