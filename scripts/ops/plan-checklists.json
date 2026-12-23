@@ -1,0 +1,9 @@
+{
+  "checklists": [
+    "/mnt/project-files/document-reading/plan-2026-12-23.checklist.txt",
+    "/mnt/project-files/document-reading/mockup-rest-plan-2026-12-23.checklist.txt",
+    "/mnt/project-files/write-path/source-order-switch-build-plan-2026-12-23.checklist.txt"
+  ],
+  "fixplans": ["M-DOC", "M-ID", "M-WRITE"],
+  "plansSince": "2026-12-23"
+}

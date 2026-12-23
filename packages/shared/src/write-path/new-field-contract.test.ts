@@ -3,6 +3,7 @@ import { checkFieldCell } from './field-cell';
 import { checkNewFieldValue } from './new-field-contract';
 import { gateNewFields } from './new-field-gate';
 import { newField } from './new-field-registry';
+import { checkAnchor, checkObjectives, checkSubscription, newFieldContext } from './new-field-checks';
 import type { NewFieldContext } from './new-field-checks';
 import { rankTiers } from './rank-rules/rank-rule-lookup';
 import { SEED_RANK_RULES } from './rank-rules/rank-rule-seed';
@@ -20,7 +21,7 @@ describe('contract and write checks of the new fields (D53, D62)', () => {
     expect(codes('kpis', [{ name: 'ROE', periodLabel: 'Aug 2026', value: 'ten', unit: 'PERCENT' }])).toEqual(['CONTRACT_SHAPE']);
     expect(codes('shares_pre_issue', -1)).toEqual(['CONTRACT_SHAPE']);
   });
-  it('subscription: times must be bids over offered, never fall, and never come from Chittorgarh after an exchange', () => {
+  it('subscription: times must be bids over offered, a fall is noted, and never come from Chittorgarh after an exchange', () => {
     const qib = { category: 'QIB', times: 19, sharesBid: 1_026_000, sharesOffered: 54_000 };
     expect(codes('subscription', [qib])).toEqual([]);
     expect(codes('subscription', [{ ...qib, times: 91 }])).toEqual(['TIMES_NOT_BIDS_OVER_OFFERED']);
@@ -189,5 +190,29 @@ describe('gateNewFields: one verdict per field, child tables included, shadow on
   it('the column gate accepts a list quoted item by item', () => {
     const verdict = evaluateWrite({ door: 'x', source: 'RHP', fields: { competitiveStrengths: [{ text: 'Integrated manufacturing', quote: 'Integrated manufacturing', page: 2 }] } });
     expect(verdict.wouldRefuse).toBe(false);
+  });
+});
+
+describe('rules corrected against live values (23 Dec 2026)', () => {
+  const objects = [{ sno: 1, description: 'Working capital', amount: 9.75 }, { sno: 2, description: 'General purposes', amount: 2.11 }];
+
+  it('SME: a stored fresh issue net of the market maker portion does not refuse right objects', () => {
+    const ctx = newFieldContext({ issue_size: '170400000.00', fresh_issue: '110800000.00', ofs_issue: '30000000.00' });
+    expect(checkObjectives(objects, ctx)).toEqual([]);
+  });
+
+  it('objects above the whole fresh part of the issue are still refused', () => {
+    const ctx = newFieldContext({ issue_size: '140000000.00', fresh_issue: '110000000.00', ofs_issue: '30000000.00' });
+    expect(checkObjectives(objects, ctx)[0].code).toBe('OBJECTS_ABOVE_FRESH');
+  });
+
+  it('anchor percentages may round above 100 by half a paisa per row', () => {
+    expect(checkAnchor(Array.from({ length: 50 }, () => ({ percentOfIssue: 2.001 })), {})).toEqual([]);
+    expect(checkAnchor([{ percentOfIssue: 60 }, { percentOfIssue: 41 }], {})[0].code).toBe('ANCHOR_PCT_ABOVE_100');
+  });
+
+  it('a falling subscription figure is flagged, not refused: exchanges revise down and the newest wins (OD-268)', () => {
+    const issues = checkSubscription([{ category: 'QIB', times: 13.05 }], { previousTimes: { QIB: 18.12 } });
+    expect(issues.map((i) => [i.code, i.severity])).toEqual([['FIGURE_WENT_DOWN', 'FLAG']]);
   });
 });

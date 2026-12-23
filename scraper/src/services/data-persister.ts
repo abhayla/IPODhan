@@ -1,6 +1,7 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
+import { subscriptionContext, subscriptionRows } from './subscription-new-field.js';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
-import { gateWrite, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/services/field-hold';
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
@@ -11,6 +12,7 @@ import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { generateSlug, sanitizeCompanyName, coercePositiveOrNull, sanitizeIpoDates, sanitizeRegistrar, sanitizeLeadManagers, sanitizeIpoWriteFields, mergedDateSet } from '../utils/validators.js';
 import { isDateSequenceCoherent } from './ipo-date-plausibility.js';
+import { applySubscriptionReadingRules } from './subscription-reading-rules.js';
 import { shouldPersistSubscriptionSnapshot, recordSuppressionOutcome, type SuppressionCounterStore } from './subscription-coverage-registry.js';
 import { validateLotSize } from '../utils/lot-size-validator.js';
 // W-14: the SAME per-source rule set, re-run once on the MERGED record at the
@@ -1805,6 +1807,7 @@ export async function upsertIPO(
   const bad = mergeGate.refused && !isDocument ? fieldsToDrop(scrapedIPO as Record<string, unknown>, mergeGate.issues, ['companyName']) : null;
   if (mergeGate.refused && !bad) throw new WriteGateRefusedError(gateDoor.door, source, mergeGate.issues);
   if (bad) scrapedIPO = Object.fromEntries(Object.entries(scrapedIPO).filter(([k]) => !bad.includes(k))) as ScrapedIPO;
+  if (mergeGate.newFieldRefused) scrapedIPO = withoutRefused(scrapedIPO, mergeGate.newFieldRefused);
   // OD-85: one record = one source-key lineage scope, so its field_sources rows carry the key ids
   // that bound it (reuses the caller's scope when BaseScraperOrchestrator already opened one).
   return withSourceKeyLineage(() => upsertIPOInScope(ipoRepository, scrapedIPO, source, preResolvedIPO, contextFields, lineage, options));
@@ -2771,6 +2774,18 @@ export async function createSubscriptionSnapshot(
 ): Promise<string | null> {
   const startTime = Date.now();
 
+  // Before any guard: a one-exchange book of a two-exchange IPO is not stored, and an SME's market
+  // maker comes out of NII (subscription-reading-rules.ts).
+  const context = await subscriptionRepository.findIssueContext(ipoId);
+  if (context) {
+    const ruled = applySubscriptionReadingRules(scrapedSubscription, resolveSubscriptionScope(scrapedSubscription, options), context);
+    if ('refused' in ruled) {
+      logger.warn({ ipoId, source: options.source, reason: ruled.refused }, 'subscription snapshot refused');
+      return null;
+    }
+    scrapedSubscription = ruled.store;
+  }
+
   // T-266/T-299: never let a snapshot REDUCE the figure already persisted for
   // this IPO, unless it is explicitly whole-market and share-count-backed.
   // Compares against the last PERSISTED row (not in-process memory) so the
@@ -2833,6 +2848,16 @@ export async function createSubscriptionSnapshot(
   if ('skip' in resolvedTimestamp) {
     return null;
   }
+
+  // D56/D59/D62: the snapshot's categories pass the subscription check; a bad snapshot is one bad reading.
+  const newFieldGate = await gateStoredNewFields((subscriptionRepository as unknown as { db: unknown }).db, {
+    door: 'createSubscriptionSnapshot',
+    source: options.source,
+    ipoId,
+    values: { subscription: subscriptionRows(scrapedSubscription) },
+    context: subscriptionContext(lastPersisted, resolveSubscriptionScope(scrapedSubscription, { source: options.source })),
+  });
+  if (newFieldGate.refused.length > 0) return null;
 
   logger.debug({
     ipoId,
@@ -3135,6 +3160,10 @@ export async function createPeerCompanies(
   if (peerCompanyData.length === 0) {
     return 0;
   }
+
+  // D56: the peer list passes the new-field check (repeated names, row shape).
+  const peerGate = gateNewFieldWrite({ door: 'createPeerCompanies', source: peerCompanyData[0].dataSource, ipoId, values: { peerCompanies: peerCompanyData } });
+  if (peerGate.refused.length > 0) return 0;
 
   const result = await retryWithBackoff(
     async () => {

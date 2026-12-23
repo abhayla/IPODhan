@@ -77,7 +77,7 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
   }),
   entry({
     key: 'financials', specRows: [5, 7], shape: 'list', group: 'other', sources: DOCUMENTS,
-    storage: { financial_statements: ['fiscal_year', 'basis', 'is_consolidated', 'unit', 'period_end', 'revenue', 'total_income', 'ebitda', 'pat', 'net_worth', 'total_assets', 'total_borrowing', 'total_liabilities', 'reserves', 'eps_basic', 'eps_diluted', 'nav', 'ronw', 'roe', 'roce', 'debt_to_equity'] },
+    storage: { financial_statements: ['fiscal_year', 'basis', 'is_consolidated', 'unit', 'period_end', 'revenue', 'total_income', 'ebitda', 'pat', 'net_worth', 'total_assets', 'total_borrowing', 'total_liabilities', 'reserves', 'eps_basic', 'eps_diluted', 'nav', 'ronw', 'debt_to_equity', 'roce', 'roe'] },
     doorKeys: ['financialStatements'],
     schema: z.object({
       fiscalYear: count, basis: z.enum(['RESTATED', 'STANDALONE']), isConsolidated: opt(z.boolean()), unit: z.enum(['ABSOLUTE', 'THOUSAND', 'MILLION', 'LAKH', 'CRORE']), periodEnd: opt(day),

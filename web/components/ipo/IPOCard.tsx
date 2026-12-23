@@ -9,15 +9,15 @@ import { Star } from 'lucide-react';
 import { HighlightedText } from '@/components/search/HighlightedText';
 import { ListingPerformanceBadge } from './ListingPerformanceBadge';
 import { ScoreBadge } from './ScoreBadge';
+import type { CurrentScore } from '@/lib/services/ipo-current-score';
 import { adaptStoredScore } from '@/lib/adapters/ipo-score-display-adapter';
-import { VerdictBadge } from './VerdictBadge';
 import { formatIPODate, getAccessibleDate, getISODate } from '@/lib/utils/date-formatter';
 import { cn } from '@/lib/utils';
 
 interface IPOCardProps {
   ipo: IPO & {
     listingPerformance?: ListingPerformance | null;
-    ipoScore?: IPOScore | null;
+    ipoScore?: CurrentScore | null;
     listingNotConfirmed?: boolean;
   };
   searchQuery?: string;
@@ -155,11 +155,11 @@ export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
             </h3>
             <div className="flex flex-col gap-1.5 items-end">
               <Badge className={`${statusConfig.color} transition-all duration-200 group-hover:scale-110`}>{statusConfig.label}</Badge>
-              {/* IPO Score Badge (Story 4.7) — absent score renders nothing;
-                  a 'Score Pending' chip on every card reads as a broken pipeline
-                  (2026-07-02 blind review) */}
-              {ipo.ipoScore && (
+              {/* A score only while every input is in and current (OD-280) */}
+              {ipo.ipoScore ? (
                 <ScoreBadge score={adaptStoredScore(ipo.ipoScore).totalScore} size="sm" />
+              ) : (
+                <span className="text-xs text-muted-foreground text-right">Score: Not available yet</span>
               )}
               {/* Listing Performance Badge for LISTED IPOs (Story 6.3) */}
               {ipo.status === 'LISTED' && listingGainPercent !== null && (
@@ -172,7 +172,7 @@ export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
             </div>
           </div>
 
-          {/* Segment, Offering Type, Sector, and Verdict */}
+          {/* Segment, Offering Type and Sector */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {/* Story 11.8: Display segment badge - For RIGHTS issues, show the type instead of N/A */}
             <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-300">
@@ -193,10 +193,6 @@ export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
               <span className="text-xs text-muted-foreground">
                 <HighlightedText text={ipo.sector} query={searchQuery || ''} />
               </span>
-            )}
-            {/* IPO Verdict Badge (Story 4.7) */}
-            {ipo.ipoScore && (
-              <VerdictBadge verdict={ipo.ipoScore.verdict} size="sm" />
             )}
           </div>
           {/* Price Range */}
