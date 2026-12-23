@@ -198,6 +198,15 @@ export async function checkLiveSlotMisses(deps: LiveSlotMissDeps): Promise<LiveS
 }
 
 /**
+ * The earliest reading time that covers a slot. Bidding ends at 17:00 IST and readings carry the
+ * exchange's own time, so a later slot is covered by the closing figure stamped from 17:00 on.
+ */
+function coveredFrom(slot: LiveSlot): Date {
+  const biddingEndUtc = new Date(`${slot.day}T17:00:00+05:30`);
+  return slot.startUtc > biddingEndUtc ? biddingEndUtc : slot.startUtc;
+}
+
+/**
  * The database half, one query for the whole day: every IPO bidding on the
  * slots' IST day, crossed with every ended slot, and whether a subscription
  * snapshot dated inside that slot exists. A weekend or a market holiday
@@ -209,7 +218,7 @@ export function dbCoverageLoader(db: { execute(q: ReturnType<typeof sql>): Promi
     if (slots.length === 0) return [];
     const day = slots[0].day;
     const values = sql.join(
-      slots.map((sl) => sql`(${sl.key}, ${sl.startUtc.toISOString()}::timestamptz, ${sl.endUtc.toISOString()}::timestamptz)`),
+      slots.map((sl) => sql`(${sl.key}, ${coveredFrom(sl).toISOString()}::timestamptz, ${sl.endUtc.toISOString()}::timestamptz)`),
       sql`, `
     );
     const result = await db.execute(sql`

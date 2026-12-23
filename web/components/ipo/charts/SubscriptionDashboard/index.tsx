@@ -25,6 +25,7 @@ import { OverallSubscriptionChart } from './OverallSubscriptionChart';
 import { CategoryBreakdownChart } from './CategoryBreakdownChart';
 import { SubscriptionHeatmap } from './SubscriptionHeatmap';
 import { InvestorCategoryCards } from './InvestorCategoryCards';
+import { SubscriptionCategoryTable } from './SubscriptionCategoryTable';
 import {
   transformToTimeSeriesData,
   calculateSubscriptionStats,
@@ -54,6 +55,7 @@ export function SubscriptionDashboard({
   className,
   showAdvanced = false,
   defaultExpanded = false,
+  bothExchanges = false,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [activeView, setActiveView] = useState<
@@ -98,9 +100,6 @@ export function SubscriptionDashboard({
     return activeView === 'all' || activeView === view;
   };
 
-  // Bars share one scale, the largest category, so a 20x and a 5x category stay distinguishable.
-  const barMax = Math.max(1, stats.qib ?? 0, stats.nii ?? 0, stats.retail ?? 0);
-
   return (
     <div className={cn('rounded-lg border bg-card', className)}>
       {/* Header */}
@@ -130,34 +129,7 @@ export function SubscriptionDashboard({
           </button>
         </div>
 
-        {[
-          ['QIB', stats.qib],
-          ['NII', stats.nii],
-          ['Retail', stats.retail],
-        ].some(([, v]) => v != null && Number(v) > 0) && (
-          <div className="mt-3" aria-label="Subscription by category">
-            {(
-              [
-                ['QIB', stats.qib],
-                ['NII', stats.nii],
-                ['Retail', stats.retail],
-              ] as [string, number | null][]
-            )
-              .filter(([, v]) => v != null && v > 0)
-              .map(([label, v]) => (
-                <div key={label} className="my-2 grid grid-cols-[64px_1fr_64px] items-center gap-2.5 text-[13px]">
-                  <span>{label}</span>
-                  <div className="relative h-3 overflow-hidden rounded-md bg-muted">
-                    <i
-                      className="absolute inset-y-0 left-0 rounded-md bg-primary"
-                      style={{ width: `${Math.max(0.75, ((v as number) / barMax) * 100)}%` }}
-                    />
-                  </div>
-                  <b className="text-right">{(v as number).toFixed(2)}x</b>
-                </div>
-              ))}
-          </div>
-        )}
+        <SubscriptionCategoryTable snapshots={subscriptions} bothExchanges={bothExchanges} />
 
         {/* Unlabeled "90% data" meter removed — an opaque meter erodes trust
             on a finance page (round-8 scorer; spec deletion list). */}
