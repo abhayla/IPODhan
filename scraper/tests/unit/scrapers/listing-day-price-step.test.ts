@@ -27,8 +27,12 @@ describe('selectListingDayCandidates', () => {
       at({ id: 'future', listingDate: '2026-12-30' }),
       at({ id: 'rights', offeringType: 'RIGHTS' }),
       at({ id: 'admin', storedSource: 'MANUAL' }),
+      at({ id: 'admin-held-with-its-day-read', adminHeld: true, storedClose: '193.00' }),
     ];
     expect(selectListingDayCandidates(list, '2026-12-23', 45).map((c) => c.id)).toEqual(['due']);
+  });
+  it('still reads an admin-held row that has no day close, for high, low and close', () => {
+    expect(selectListingDayCandidates([at({ id: 'held', adminHeld: true, storedOpen: '200.00' })], '2026-12-23', 45)).toHaveLength(1);
   });
   it('the repair (no window) takes the older ones too', () => {
     expect(selectListingDayCandidates([at({ id: 'old', listingDate: '2026-10-01' })], '2026-12-23', null)).toHaveLength(1);

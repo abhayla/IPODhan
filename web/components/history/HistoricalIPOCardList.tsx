@@ -23,7 +23,9 @@ const formatCurrency = (amount: number) => {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 0,
+    // Paise are part of a listing price: ₹175.10 is never shown as ₹175.
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
 };
 
@@ -116,7 +118,7 @@ export function HistoricalIPOCardList({ ipos }: HistoricalIPOCardListProps) {
                   <div className="space-y-1">
                     <p className="text-sm text-muted-foreground">Listing Price</p>
                     <p className="text-base font-semibold">
-                      {ipo.listingClose !== null && ipo.listingClose !== undefined ? formatCurrency(ipo.listingClose) : 'N/A'}
+                      {ipo.listingPrice !== null && ipo.listingPrice !== undefined ? formatCurrency(ipo.listingPrice) : 'N/A'}
                     </p>
                   </div>
                 </div>

@@ -2,7 +2,7 @@
  * SME IPO Performance Tracker Page
  *
  * Displays comprehensive performance tracking for SME IPOs:
- * - Listing day gains (Issue Price vs Listing Day Close)
+ * - Listing day gains (Issue Price vs Listing Price, the opening price)
  * - Current profit/loss (Issue Price vs Current Price)
  * - Sortable columns with year filtering
  * - Pagination for better performance
