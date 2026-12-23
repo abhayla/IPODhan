@@ -2810,11 +2810,15 @@ export async function createSubscriptionSnapshot(
     return null;
   }
 
-  // D59: once an exchange reading exists (its row carries a scope), no other source's figure is stored after it,
-  // so an aggregator's number is never shown for this IPO again.
-  if (lastPersisted?.scope && options.source && !resolveSubscriptionScope(scrapedSubscription, options)) {
+  // D59: once an exchange reading exists, no other source's figure is stored after it, so an aggregator's
+  // number is never shown for this IPO again.
+  if (
+    options.source &&
+    !resolveSubscriptionScope(scrapedSubscription, options) &&
+    (await subscriptionRepository.hasExchangeReading(ipoId))
+  ) {
     logger.warn(
-      { ipoId, source: options.source, storedScope: lastPersisted.scope },
+      { ipoId, source: options.source },
       'subscription snapshot refused: an exchange reading exists, so only an exchange may follow it (D59)'
     );
     return null;

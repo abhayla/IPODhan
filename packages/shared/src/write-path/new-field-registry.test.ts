@@ -42,8 +42,8 @@ const unowned = (cols: readonly string[]): string[] =>
   });
 
 function columnsAddedBy(sql: string): string[] {
-  const added = [...sql.matchAll(/ALTER TABLE "(\w+)" ADD COLUMN "(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`);
-  const created = [...sql.matchAll(/CREATE TABLE "(\w+)" \(([\s\S]*?)\n\);/g)].flatMap((m) =>
+  const added = [...sql.matchAll(/ALTER TABLE "(\w+)" ADD COLUMN (?:IF NOT EXISTS )?"(\w+)"/g)].map((m) => `${m[1]}.${m[2]}`);
+  const created = [...sql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?"(\w+)" \(([\s\S]*?)\n\);/g)].flatMap((m) =>
     [...m[2].matchAll(/^\t"(\w+)" /gm)].map((c) => `${m[1]}.${c[1]}`),
   );
   return [...added, ...created];
@@ -85,7 +85,7 @@ describe('new page field coverage (D51-D55)', () => {
   });
 
   it('lists a later column or table that no field owns', () => {
-    const later = 'ALTER TABLE "ipo_details" ADD COLUMN "promoter_names" text;\nCREATE TABLE "ipo_awards" (\n\t"award" text\n);';
-    expect(unowned(columnsAddedBy(later))).toEqual(['ipo_details.promoter_names', 'ipo_awards.award']);
+    const later = 'ALTER TABLE "ipo_details" ADD COLUMN "promoter_names" text;\nCREATE TABLE "ipo_awards" (\n\t"award" text\n);\nALTER TABLE "ipos" ADD COLUMN IF NOT EXISTS "motto" text;\nCREATE TABLE IF NOT EXISTS "ipo_fans" (\n\t"fan" text\n);';
+    expect(unowned(columnsAddedBy(later)).sort()).toEqual(['ipo_awards.award', 'ipo_details.promoter_names', 'ipo_fans.fan', 'ipos.motto']);
   });
 });
