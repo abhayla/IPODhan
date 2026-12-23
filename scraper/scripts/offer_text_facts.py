@@ -226,7 +226,8 @@ def _strength_items(page_texts, pos, lines_for_page):
             # The next section's heading ends the list, whether or not the print set it in bold.
             if (items or heading) and stripped.isupper() and _STRENGTH_END_RX.search(stripped):
                 bold = True
-            if bold and (_STRENGTH_END_RX.search(stripped) or (stripped.isupper() and len(stripped) < 60
+            # A wrapped heading line starts in small letters ("... efficiencies in our / operations"): not a new section.
+            if bold and ((stripped[:1].isupper() and _STRENGTH_END_RX.search(stripped)) or (stripped.isupper() and len(stripped) < 60
                                                              and len(re.findall(r"[A-Z]{2,}", stripped)) >= 2
                                                              and not off_margin and not _TABLE_LINE_RX.search(stripped)
                                                              and not _FIGURE_RX.search(stripped))):
@@ -317,7 +318,10 @@ def _seller_table(lines, page):
                 anchors.append(n)
                 count_x = w["x0"] if count_x is None else min(count_x, w["x0"])
                 break
-    if not anchors and any(re.fullmatch(r"not\s+applicable\.?|nil", _text(x), re.I) for x in body):
+    # "Nil" counts only as the table's own first words: further down it can be any cell, and this answer
+    # removes a stored seller list.
+    stated = any(re.fullmatch(r"not\s+applicable\.?|nil", _text(x), re.I) for x in body[:3])
+    if not anchors and stated and not any(re.search(r"\d,\d", _text(x)) for x in body):
         return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page}
     if not anchors:
         return _unreadable("seller_table_has_no_share_rows", page)
@@ -358,3 +362,118 @@ def _seller_table(lines, page):
                       "sharesOffered": shares, "amountInr": rupees,
                       "quote": _join([name, kind, rest]), "page": page})
     return {"state": "TABLE", "items": items, "page": page}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Objects of the issue, read from the ruled table itself: the text stream breaks rows whose label wraps.
+
+_OBJ_HEAD_RX = re.compile(r"utili[sz]ation\s+of\s+(?:the\s+)?net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds", re.I)
+_OBJ_END_RX = re.compile(r"^(?:total|net\s+(?:fresh\s+)?(?:offer\s+|issue\s+)?proceeds)\b", re.I)
+_OBJ_SUBTOTAL_RX = re.compile(r"^sub[\s-]*total\b", re.I)
+_OBJ_CALCULATION_RX = re.compile(r"\bgross\s+(?:offer\s+|issue\s+)?proceeds\b|\(less\)|\bless:", re.I)
+# A project-cost table prints other figures than what the Net Proceeds pay for. A deployment schedule is read
+# only when each row's first amount is exactly the sum of its year columns.
+_OBJ_COST_RX = re.compile(r"\bcost\b|internal\s+accrual|already|deployed\s+(?:as|till|up\s?to)", re.I)
+_OBJ_SCHEDULE_RX = re.compile(r"fiscal|\bFY\b|financial\s+year|deploy", re.I)
+_OBJ_AMOUNT_RX = re.compile(r"^(?:up\s?to\s+)?(?:₹\s*)?(\d[\d,]*(?:\.\d+)?|\[\s*[●•]?\s*\])\s*(?:\(\d\)|[*^#@$])*$", re.I)
+_OBJ_UNIT_RX = re.compile(r"(?:₹|\bRs\.?|\bINR|\bin)\s*(million|lakhs?|lacs?|crores?)\b", re.I)
+_OBJ_LETTERED_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})\)\s")
+_OBJ_MARKER_RX = re.compile(r"^\(?(?:[a-h]|[ivx]{1,4})[.)]$")
+_OBJ_FACTOR = {"million": 0.1, "lakh": 0.01, "lakhs": 0.01, "lac": 0.01, "lacs": 0.01, "crore": 1.0, "crores": 1.0}
+
+
+def _objects_rows(table, unit):
+    """Items of one ruled table, or None when it is not a complete objects table."""
+    cells = [[re.sub(r"\s+", " ", c or "").strip() for c in row] for row in table]
+    first = next((k for k, row in enumerate(cells) if any(_OBJ_AMOUNT_RX.match(c) for c in row[1:] if c)), len(cells))
+    header = " ".join(c for row in cells[:first] for c in row)
+    if _OBJ_COST_RX.search(header):
+        return None
+    schedule = bool(_OBJ_SCHEDULE_RX.search(header))
+    # The proceeds calculation (gross, less expenses, net) is told by its row labels; a "% of Gross Proceeds"
+    # column heading on the objects table is not one.
+    if any(_OBJ_CALCULATION_RX.search(c) for row in cells[first:] for c in row):
+        return None
+    items, heading_open, ended, total, net_end = [], False, False, None, False
+    of_which = False
+    for row in cells:
+        filled = [c for c in row if c]
+        if filled and re.match(r"of\s+which\b", filled[0], re.I) and items:
+            of_which = True  # the rows below only split the object above
+            continue
+        if of_which and filled and (_OBJ_MARKER_RX.match(filled[0]) or _OBJ_LETTERED_RX.match(filled[0])):
+            continue
+        if len(filled) == 1 and _OBJ_AMOUNT_RX.match(filled[0]):
+            continue  # a total printed without its label
+        if len(filled) > 1 and re.fullmatch(r"\d{1,2}[.)]?", filled[0]):
+            if not items and int(filled[0].rstrip(".)")) > 1:
+                return None  # the rest of a table that began on an earlier page
+            filled = filled[1:]
+            of_which = False
+        elif len(filled) > 2 and re.fullmatch(r"[A-H][.)]?", filled[0]):
+            filled = filled[1:]
+        if not filled:
+            continue
+        label = re.sub(r"\s*(?:\(\d\)|[*^#@$])+", "", filled[0]).strip()
+        amounts = [m.group(1) for m in (_OBJ_AMOUNT_RX.match(c) for c in filled[1:]) if m]
+        if _OBJ_SUBTOTAL_RX.match(label) or re.search(r"\b(?:issue|offer)[\s-]+(?:related\s+)?expenses?\b", label, re.I):
+            continue
+        if items and _OBJ_END_RX.match(label):
+            ended = True
+            net_end = label.lower().startswith("net")
+            if amounts and not amounts[0].startswith("["):
+                total = float(amounts[0].replace(",", ""))
+            break
+        if not amounts:
+            if items and _OBJ_LETTERED_RX.match(label):
+                continue  # a description under an object already priced
+            heading_open = bool(items) or not re.search(r"particular|amount", " ".join(filled), re.I)
+            continue
+        if schedule and not amounts[0].startswith("["):
+            years = [float(a.replace(",", "")) for a in amounts[1:] if not a.startswith("[")]
+            if not years or abs(sum(years) - float(amounts[0].replace(",", ""))) > 0.011:
+                return None
+        printed = None if amounts[0].startswith("[") else float(amounts[0].replace(",", ""))
+        items.append({"serial": len(items) + 1, "label": label, "printed_amount": printed, "printed_unit": unit,
+                      "amount_cr": None if printed is None else round(printed * _OBJ_FACTOR[unit], 4),
+                      "check": "not_priced_yet" if printed is None else "priced", "quote": " ".join(filled)})
+        heading_open = False
+    ends_on_gcp = bool(items) and re.search(r"general\s+corporate", items[-1]["label"], re.I) and not heading_open
+    priced = [i["printed_amount"] for i in items if i["printed_amount"] is not None]
+    if not priced or not (ended or ends_on_gcp) or any(not i["label"][:1].isalpha() and not i["label"].startswith("(") for i in items):
+        return None
+    # A list of liabilities or suppliers also has "Particulars" and a total: the objects table names one of these.
+    if not net_end and not any(re.search(r"general\s+corporate", i["label"], re.I) for i in items):
+        return None
+    if total is not None:
+        all_priced = len(priced) == len(items)
+        if sum(priced) > total * 1.01 or (all_priced and sum(priced) < total * 0.99):
+            return None
+    return items
+
+
+def read_objects_table(page_texts, tables_for_page):
+    """{"items", "page", "reason"}: the objects table, only when every table that qualifies says the same."""
+    found = []
+    for pos, (index, text) in enumerate(page_texts):
+        if not _OBJ_HEAD_RX.search(text or ""):
+            continue
+        for page_index, page_text in page_texts[pos:pos + 2]:
+            for table in tables_for_page(page_index):
+                header = " ".join(c or "" for row in table[:3] for c in row)
+                if not re.search(r"particular", header, re.I):
+                    continue
+                unit = _OBJ_UNIT_RX.search(header) or _OBJ_UNIT_RX.search(page_text or "")
+                if not unit:
+                    continue
+                items = _objects_rows(table, unit.group(1).lower())
+                if items:
+                    found.append((page_index, items))
+        if found:
+            break
+    if not found:
+        return {"items": [], "page": None, "reason": "objects_table_not_found"}
+    amounts = {tuple(i["printed_amount"] for i in items) for _p, items in found}
+    if len(amounts) > 1:
+        return {"items": [], "page": found[0][0], "reason": "objects_tables_disagree"}
+    return {"items": found[0][1], "page": found[0][0], "reason": None}

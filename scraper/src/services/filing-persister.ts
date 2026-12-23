@@ -2180,7 +2180,7 @@ export async function persistFilingExtraction(
   // Item 40 / row 27: the objects table is this document's answer for `ipos.objectives` (receipt below,
   // OD-96 family checked here too). A pure offer for sale (STATED_NOT_PRINTED) and every miss emit no
   // value, so nothing is claimed and a stored value stays here; the re-read clear decides a stated none.
-  const docObjs = textFacts.dropObjectives ? null : docObjectives(extraction);
+  const docObjs = textFacts.objectives ?? (textFacts.dropObjectives ? null : docObjectives(extraction));
   if (docObjs && documentMayWriteField('ipos', 'objectives', options.docType)) {
     iposCandidate.objectives = docObjs;
   }

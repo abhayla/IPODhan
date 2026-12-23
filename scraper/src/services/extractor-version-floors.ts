@@ -48,8 +48,9 @@
  *
  * Document reading PR 3b bumped it to '@2026-12-24d': About, strengths, objects quotes and selling
  * shareholders are read from the offer document (offer_text_facts.py).
+ * '@2026-12-24e': the objects table is read from its ruled rows.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24d';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24e';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -74,6 +75,7 @@ export const REREAD_SINCE_DEFAULT = 'extract_filing.py@2026-09-26';
  * tests/unit/services/extractor-version-floors.test.ts, and an entry naming a
  * type raises that type's floor automatically. Versions at or before
  * REREAD_SINCE_DEFAULT are the baseline every type was read at.
+ * '@2026-12-24e': the objects table is read from its ruled rows.
  */
 export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[]>> = {
   // #771: issuer-ratio reader (prospectus family only).
@@ -111,6 +113,7 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24c': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Document reading PR 3b: About, strengths, objects quotes and selling shareholders.
   'extract_filing.py@2026-12-24d': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
