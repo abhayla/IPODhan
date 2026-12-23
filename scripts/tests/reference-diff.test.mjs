@@ -87,6 +87,17 @@ test('SME fresh issue read gross from the document matches the net report figure
   assert.equal(field(wrong, 'freshIssueCr').verdict, 'differ');
 });
 
+test('a blank leg is not counted against the site when the list cannot state it: reserved part with both legs', () => {
+  const r = { ...ref('Dasra Healthcare IPO'), freshIssueCr: 12.14, ofsIssueCr: 3.23, firmReservationCr: 0.82 };
+  const blank = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: null, ofsIssue: null });
+  assert.equal(field(blank, 'freshIssueCr').verdict, 'blank_on_reference');
+  assert.equal(field(blank, 'ofsIssueCr').verdict, 'blank_on_reference');
+  // A figure the site does hold (from the document) is still compared.
+  const doc = compareRow(r, { segment: 'SME' }, { issueType: 'BOOK_BUILDING', freshIssue: '129600000', ofsIssue: '50000000' });
+  assert.equal(field(doc, 'freshIssueCr').verdict, 'match');
+  assert.equal(field(doc, 'ofsIssueCr').verdict, 'differ');
+});
+
 test('a tentative listing date is not a stated one', () => {
   // Live rows: Anjali has a blank displayed cell and a filled ~ListingDate; Travelstack is listed.
   assert.equal(ref('Anjali Labtech IPO').listingDate, null);
