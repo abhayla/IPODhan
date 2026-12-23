@@ -137,7 +137,8 @@ export function HistoricalIPOsContent({
           <HistoricalFilters availableSectors={availableSectors} availableYears={availableYears} />
 
           {/* Main Content Area */}
-          <div className="flex-1 space-y-6">
+          {/* min-w-0: without it the wide table stretches this column and the whole page scrolls sideways */}
+          <div className="min-w-0 flex-1 space-y-6">
             {/* Search Bar and Results Count */}
             <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
               <HistoricalSearchBar />

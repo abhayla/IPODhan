@@ -70,20 +70,20 @@ describe('registrar-utils', () => {
       const color2 = getColorFromName('KFin Technologies');
       // May be same due to hash collision, but unlikely for these specific names
       // Just verify both return valid color classes
-      expect(color1).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
-      expect(color2).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
+      expect(color1).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
+      expect(color2).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
     });
 
     it('should return valid Tailwind color classes', () => {
       const validColors = [
-        'bg-blue-500',
-        'bg-green-500',
-        'bg-purple-500',
-        'bg-orange-500',
-        'bg-pink-500',
-        'bg-cyan-500',
-        'bg-indigo-500',
-        'bg-teal-500',
+        'bg-blue-600',
+        'bg-green-600',
+        'bg-purple-600',
+        'bg-orange-600',
+        'bg-pink-600',
+        'bg-cyan-700',
+        'bg-indigo-600',
+        'bg-teal-600',
       ];
 
       const color = getColorFromName('Test Name');
@@ -92,14 +92,14 @@ describe('registrar-utils', () => {
 
     it('should handle empty strings', () => {
       const color = getColorFromName('');
-      expect(color).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
+      expect(color).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
     });
 
     it('should handle null and undefined', () => {
       const color1 = getColorFromName(null as any);
       const color2 = getColorFromName(undefined as any);
-      expect(color1).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
-      expect(color2).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
+      expect(color1).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
+      expect(color2).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
     });
 
     it('should handle special characters consistently', () => {
@@ -111,10 +111,10 @@ describe('registrar-utils', () => {
 
   describe('getTextColor', () => {
     it('should return white text for all dark backgrounds', () => {
-      expect(getTextColor('bg-blue-500')).toBe('text-white');
-      expect(getTextColor('bg-green-500')).toBe('text-white');
-      expect(getTextColor('bg-purple-500')).toBe('text-white');
-      expect(getTextColor('bg-orange-500')).toBe('text-white');
+      expect(getTextColor('bg-blue-600')).toBe('text-white');
+      expect(getTextColor('bg-green-600')).toBe('text-white');
+      expect(getTextColor('bg-purple-600')).toBe('text-white');
+      expect(getTextColor('bg-orange-600')).toBe('text-white');
     });
   });
 
@@ -140,7 +140,7 @@ describe('registrar-utils', () => {
 
       // Verify all have valid colors
       identities.forEach((identity) => {
-        expect(identity.color).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500$/);
+        expect(identity.color).toMatch(/^bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)$/);
       });
 
       // Check specific expected values for known registrars
