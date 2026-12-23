@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
 import type Redis from 'ioredis';
 
+// The score is computed by its own service (tests/unit/lib/services/ipo-current-score.test.ts).
+vi.mock('@/lib/services/ipo-current-score', () => ({ loadCurrentScores: vi.fn(async () => new Map()) }));
+
 // Mock Drizzle DB
 const mockDb = {
   select: vi.fn(),

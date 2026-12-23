@@ -98,7 +98,7 @@ const DEFAULT_COLOR_RANGES: GaugeColorRange[] = [
  * <GaugeChartBase
  *   value={8.5}
  *   label="IPO Score"
- *   subLabel="Strong (Consider)"
+ *   subLabel="Out of 10"
  *   min={0}
  *   max={10}
  * />

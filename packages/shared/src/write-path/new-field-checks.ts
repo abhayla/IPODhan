@@ -130,7 +130,12 @@ export const checkFinancials: NewFieldCheck = (rows: any[]) => {
   const out = duplicates(f, rows.map((r) => `${r.fiscalYear}|${r.basis}`));
   if (new Set(rows.map((r) => r.unit)).size > 1) out.push(reject(f, 'MIXED_UNITS', 'one table, more than one unit'));
   for (const r of rows) {
-    // The balance identity of D62 needs total liabilities, which are not stored; this is the part we can test.
+    // D62 balance identity. Liabilities plus net worth may fall short of assets (non-controlling
+    // interest, reserves that net worth leaves out), but can never pass them.
+    if (r.totalAssets != null && r.totalLiabilities != null && r.netWorth != null && r.totalLiabilities + r.netWorth > r.totalAssets * 1.005) {
+      out.push(flag(f, 'BALANCE_SHEET_OVER', `FY${r.fiscalYear}: liabilities ${r.totalLiabilities} + net worth ${r.netWorth} above assets ${r.totalAssets}`));
+    }
+    if (r.isConsolidated === true && r.basis === 'STANDALONE') out.push(reject(f, 'BASIS_CONTRADICTS', `FY${r.fiscalYear}: standalone row marked consolidated`));
     if (r.totalAssets != null && r.netWorth != null && r.netWorth > r.totalAssets) out.push(flag(f, 'NET_WORTH_ABOVE_ASSETS', `FY${r.fiscalYear}: net worth ${r.netWorth} above assets ${r.totalAssets}`));
     // D62: EPS = PAT / weighted shares within 5%, when the filing states the share count.
     if (r.epsBasic != null && r.pat != null && r.weightedShares) {

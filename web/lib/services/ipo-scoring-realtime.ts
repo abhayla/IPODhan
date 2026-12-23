@@ -15,7 +15,7 @@
 import { getDb } from '@/lib/db';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
-import { eq, desc } from 'drizzle-orm';
+import { desc, inArray } from 'drizzle-orm';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
@@ -33,7 +33,6 @@ export interface ScoreComponents {
   marketPerformance: number;  // 0-2
   fundamentals: number;       // 0-1
   total: number;              // 0-10
-  rating: string;             // "Exceptional", "Strong", etc.
   confidence: number;         // 0-100 (data completeness)
   breakdown: {
     revenueGrowth?: number;
@@ -52,7 +51,7 @@ export interface ScoreComponents {
 /**
  * IPO data bundle for scoring
  */
-interface IPODataBundle {
+export interface IPODataBundle {
   ipo: IPO;
   financial: FinancialData | null;
   enhancedFinancial: IpoFinancials | null;
@@ -61,32 +60,6 @@ interface IPODataBundle {
 }
 
 // ==================== CONSTANTS ====================
-
-/**
- * Rating scale thresholds
- */
-export const RATING_THRESHOLDS = {
-  EXCEPTIONAL: 9.0,    // 9.0 - 10.0
-  STRONG: 7.5,         // 7.5 - 8.9
-  GOOD: 6.0,           // 6.0 - 7.4
-  AVERAGE: 4.5,        // 4.5 - 5.9
-  BELOW_AVERAGE: 3.0,  // 3.0 - 4.4
-  POOR: 0.0,           // 0.0 - 2.9
-} as const;
-
-/**
- * Rating label for a 0-10 total score. Exported so display adapters (e.g. the
- * IPOScoreSection presentation layer) derive the same band labels the API
- * itself returns, instead of re-deriving thresholds independently (T-489).
- */
-export function getRatingLabel(score: number): string {
-  if (score >= RATING_THRESHOLDS.EXCEPTIONAL) return 'Exceptional (Invest)';
-  if (score >= RATING_THRESHOLDS.STRONG) return 'Strong (Consider)';
-  if (score >= RATING_THRESHOLDS.GOOD) return 'Good (Moderate)';
-  if (score >= RATING_THRESHOLDS.AVERAGE) return 'Average (Neutral)';
-  if (score >= RATING_THRESHOLDS.BELOW_AVERAGE) return 'Below Average (Caution)';
-  return 'Poor (Avoid)';
-}
 
 /**
  * Industry average benchmarks (can be made dynamic later)
@@ -116,19 +89,16 @@ export class IPOScoringService {
     }
   }
 
-  /**
-   * Calculate comprehensive score for an IPO
-   */
+  /** Score each IPO in `ipoIds` from what is stored now. Nothing is written. */
   async calculateScore(ipoId: string): Promise<ScoreComponents> {
-    await this.ensureDb();
-
-    // Fetch all required data
-    const data = await this.fetchIPOData(ipoId);
-
-    if (!data.ipo) {
+    const data = (await this.fetchBundles([ipoId])).get(ipoId);
+    if (!data) {
       throw new Error(`IPO not found: ${ipoId}`);
     }
+    return this.scoreBundle(data);
+  }
 
+  scoreBundle(data: IPODataBundle): ScoreComponents {
     // Calculate individual components
     const financialStrength = this.calculateFinancialStrength(data);
     const valuation = this.calculateValuation(data);
@@ -146,9 +116,6 @@ export class IPOScoringService {
       1
     );
 
-    // Determine rating
-    const rating = this.getRatingLabel(total);
-
     // Calculate confidence (data completeness)
     const confidence = this.calculateConfidence(data);
 
@@ -159,7 +126,6 @@ export class IPOScoringService {
       marketPerformance: marketPerformance.score,
       fundamentals: fundamentals.score,
       total,
-      rating,
       confidence,
       breakdown: {
         ...financialStrength.breakdown,
@@ -172,40 +138,44 @@ export class IPOScoringService {
   }
 
   /**
-   * Fetch all data needed for scoring
+   * The inputs of many IPOs in five queries.
    */
-  private async fetchIPOData(ipoId: string): Promise<IPODataBundle> {
-    const [ipo] = await this.db
-      .select(PUBLIC_IPO_COLUMNS)
-      .from(ipos)
-      .where(eq(ipos.id, ipoId))
-      .limit(1);
+  async fetchBundles(ipoIds: string[]): Promise<Map<string, IPODataBundle>> {
+    const bundles = new Map<string, IPODataBundle>();
+    if (ipoIds.length === 0) return bundles;
+    await this.ensureDb();
 
-    if (!ipo) {
-      throw new Error(`IPO not found: ${ipoId}`);
-    }
-
-    // Fetch related data in parallel
-    const [financial, enhancedFinancial, subscriptionsData, listing] = await Promise.all([
-      this.db.select().from(financialData).where(eq(financialData.ipoId, ipoId)).limit(1),
-      this.db.select().from(ipoFinancials).where(eq(ipoFinancials.ipoId, ipoId)).limit(1),
-      this.db.select().from(subscriptions).where(eq(subscriptions.ipoId, ipoId)).orderBy(desc(subscriptions.timestamp)).limit(1),
-      this.db.select().from(listingPerformance).where(eq(listingPerformance.ipoId, ipoId)).limit(1),
+    const [ipoRows, financial, enhanced, subs, listing] = await Promise.all([
+      this.db.select(PUBLIC_IPO_COLUMNS).from(ipos).where(inArray(ipos.id, ipoIds)),
+      this.db.select().from(financialData).where(inArray(financialData.ipoId, ipoIds)),
+      this.db.select().from(ipoFinancials).where(inArray(ipoFinancials.ipoId, ipoIds)),
+      // #358: the same tie-break as the detail page's "latest" reading.
+      // One row per IPO: subscriptions holds thousands of readings.
+      this.db
+        .selectDistinctOn([subscriptions.ipoId])
+        .from(subscriptions)
+        .where(inArray(subscriptions.ipoId, ipoIds))
+        .orderBy(subscriptions.ipoId, desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
+      this.db.select().from(listingPerformance).where(inArray(listingPerformance.ipoId, ipoIds)),
     ]);
 
-    return {
-      ipo,
-      // The same figure check the pages use: an impossible ratio neither scores nor shows.
-      financial: sanitizeFinancialRatios(financial[0] || null, {}),
-      enhancedFinancial: enhancedFinancial[0]
-        ? {
-            ...enhancedFinancial[0],
-            roePercentage: sanitizeFinancialRatios({ roe: enhancedFinancial[0].roePercentage }, {})!.roe,
-          }
-        : null,
-      latestSubscription: subscriptionsData[0] || null,
-      listing: servedListingDay(listing[0] || null),
-    };
+    const first = <T extends { ipoId: string | null }>(rows: T[], id: string): T | null =>
+      rows.find((r) => r.ipoId === id) ?? null;
+
+    for (const ipo of ipoRows) {
+      const enhancedRow = first(enhanced, ipo.id);
+      bundles.set(ipo.id, {
+        ipo: ipo as IPO,
+        // The same figure check the pages use: an impossible ratio neither scores nor shows.
+        financial: sanitizeFinancialRatios(first(financial, ipo.id), {}),
+        enhancedFinancial: enhancedRow
+          ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
+          : null,
+        latestSubscription: first(subs, ipo.id),
+        listing: servedListingDay(first(listing, ipo.id)) ?? null,
+      });
+    }
+    return bundles;
   }
 
   /**
@@ -431,35 +401,6 @@ export class IPOScoringService {
 
     const completed = fields.filter((f) => f !== null && f !== undefined).length;
     return Math.round((completed / fields.length) * 100);
-  }
-
-  /**
-   * Get rating label from total score
-   */
-  private getRatingLabel(score: number): string {
-    return getRatingLabel(score);
-  }
-
-  /**
-   * Get score interpretation
-   */
-  getScoreInterpretation(score: number): string {
-    if (score >= RATING_THRESHOLDS.EXCEPTIONAL) {
-      return 'Exceptional IPO with strong fundamentals and market demand. Highly recommended for investment.';
-    }
-    if (score >= RATING_THRESHOLDS.STRONG) {
-      return 'Strong IPO with good financials and healthy subscription. Worth considering for investment.';
-    }
-    if (score >= RATING_THRESHOLDS.GOOD) {
-      return 'Good IPO with moderate fundamentals. Suitable for moderate risk appetite.';
-    }
-    if (score >= RATING_THRESHOLDS.AVERAGE) {
-      return 'Average IPO with mixed indicators. Conduct thorough research before investing.';
-    }
-    if (score >= RATING_THRESHOLDS.BELOW_AVERAGE) {
-      return 'Below average IPO with weak fundamentals. Exercise caution.';
-    }
-    return 'Poor IPO with significant concerns. Not recommended for investment.';
   }
 
   /**

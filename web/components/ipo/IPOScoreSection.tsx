@@ -65,16 +65,16 @@ function ScoreBreakdownBar({
  * Main IPO Score Section
  */
 export function IPOScoreSection({ score }: IPOScoreSectionProps) {
-  // If no score, show "Score Pending" state
+  // No current score
   if (!score) {
     return (
       <div className="rounded-lg border border-dashed border-muted-foreground/30 p-8">
         <div className="flex flex-col items-center justify-center gap-3 text-center">
           <AlertCircle className="h-10 w-10 text-muted-foreground/50" />
           <div>
-            <h3 className="text-lg font-semibold text-foreground">Score Pending</h3>
+            <h3 className="text-lg font-semibold text-foreground">Not available yet</h3>
             <p className="text-sm text-muted-foreground mt-1">
-              IPODhan score is being calculated. Please check back later.
+              An IPODhan score is shown once all its inputs are in and current.
             </p>
           </div>
         </div>
@@ -84,11 +84,6 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
 
   const totalPercentage = Math.round((score.totalScore / score.maxScore) * 100);
   const tone = scoreToneClass(totalPercentage);
-  const caption =
-    score.source === 'realtime'
-      ? 'Computed from financial data, subscription demand and listing performance'
-      : 'Editorial score';
-
   return (
     <div className="space-y-6 rounded-lg border bg-card p-6">
       {/* Header */}
@@ -98,7 +93,9 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
             <TrendingUp className="h-5 w-5 text-primary" />
             <h3 className="text-xl font-bold text-foreground">IPODhan Score</h3>
           </div>
-          <p className="text-sm text-muted-foreground">{caption}</p>
+          <p className="text-sm text-muted-foreground">
+            Computed from financial data, subscription demand and listing performance
+          </p>
         </div>
         <div
           className={`inline-flex items-center gap-1 font-semibold rounded-full border text-base px-4 py-1.5 ${tone.bg} ${tone.text} ${tone.border}`}
@@ -107,12 +104,8 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
         </div>
       </div>
 
-      {/* Rating and Confidence */}
+      {/* Confidence */}
       <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-muted-foreground">Rating:</span>
-          <span className={`text-sm font-semibold ${tone.text}`}>{score.ratingLabel}</span>
-        </div>
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-muted-foreground">Confidence:</span>
           <span className="text-sm font-medium text-foreground">{score.confidencePercent}%</span>
@@ -147,22 +140,11 @@ export function IPOScoreSection({ score }: IPOScoreSectionProps) {
               marketPerformance: score.components[3]?.score ?? 0,
               fundamentals: score.components[4]?.score ?? 0,
               total: score.totalScore,
-              rating: score.ratingLabel,
               confidence: score.confidencePercent,
             }}
           />
         </div>
       </div>
-
-      {/* Reasoning */}
-      {score.reasoning && (
-        <div className="space-y-2 pt-4 border-t">
-          <h4 className="text-sm font-semibold text-foreground">Analysis</h4>
-          <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">
-            {score.reasoning}
-          </p>
-        </div>
-      )}
 
       {/* Metadata */}
       <div className="flex flex-wrap items-center gap-4 pt-4 border-t text-xs text-muted-foreground">
