@@ -19,9 +19,18 @@ export function isPartialBook(
   );
 }
 
-/** The same rule as a WHERE condition on `subscriptions`, for rows already stored. */
-export function notPartialBook(): SQL {
-  return sql`NOT (coalesce(${subscriptions.scope}::text, '') IN ('BSE_ONLY', 'NSE_ONLY') AND EXISTS (
+/**
+ * A total of zero with no shares bid is not a figure: BSE's bid table answers all zeros for
+ * fixed-price SME issues that have bids (Meta Tech Ventures read 0.00x and closed over 60x).
+ */
+export function isNothingRead(reading: { totalSubscription?: unknown; totalSharesBid?: unknown }): boolean {
+  return Number(reading.totalSubscription) === 0 && !(Number(reading.totalSharesBid) > 0);
+}
+
+/** Both rules as a WHERE condition on `subscriptions`, for rows already stored. */
+export function readerVisibleSubscription(): SQL {
+  return sql`NOT (coalesce(${subscriptions.totalSubscription}, -1) = 0 AND coalesce(${subscriptions.totalSharesBid}, 0) = 0)
+    AND NOT (coalesce(${subscriptions.scope}::text, '') IN ('BSE_ONLY', 'NSE_ONLY') AND EXISTS (
     SELECT 1 FROM ${ipos} WHERE ${ipos.id} = ${subscriptions.ipoId}
       AND ${ipos.segment} = 'MAINBOARD' AND ${ipos.listingExchanges} @> '["NSE","BSE"]'::jsonb))`;
 }

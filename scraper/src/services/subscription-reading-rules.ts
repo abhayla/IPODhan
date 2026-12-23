@@ -8,7 +8,7 @@
  *    comes out of NII. The total stays the exchange's own and the page says what it includes. When the
  *    reserved share count is unknown, NII is left blank.
  */
-import { isPartialBook } from '@ipodhan/shared/utils/subscription-book';
+import { isNothingRead, isPartialBook } from '@ipodhan/shared/utils/subscription-book';
 import type { ScrapedSubscription } from '../utils/validators.js';
 
 export interface SubscriptionIssueContext {
@@ -46,7 +46,8 @@ export function applySubscriptionReadingRules(
   reading: ScrapedSubscription,
   scope: SubscriptionScope,
   context: SubscriptionIssueContext
-): { store: ScrapedSubscription } | { refused: 'ONE_EXCHANGE_OF_TWO' } {
+): { store: ScrapedSubscription } | { refused: 'ONE_EXCHANGE_OF_TWO' | 'NOTHING_READ' } {
+  if (isNothingRead(reading)) return { refused: 'NOTHING_READ' };
   if (isPartialBook(context, scope)) return { refused: 'ONE_EXCHANGE_OF_TWO' };
   if (context.segment === 'SME' && reading.niiSubscription !== undefined) return { store: excludeMarketMaker(reading) };
   return { store: reading };

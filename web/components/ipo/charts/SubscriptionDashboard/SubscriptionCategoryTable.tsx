@@ -23,10 +23,11 @@ const times = (v: unknown): string => (present(v) ? `${Number(v).toFixed(2)}x` :
  * stored with the market maker still inside NII leaves no difference and gets no row.
  */
 function marketMakerShares(snapshot: SubscriptionDataRaw): number | null {
-  const parts = [snapshot.qibSharesOffered, snapshot.niiSharesOffered, snapshot.retailSharesOffered];
+  // A fixed-price issue reserves nothing for QIB, so only NII and retail must be there.
+  const parts = [snapshot.niiSharesOffered, snapshot.retailSharesOffered];
   if (!present(snapshot.sharesOffered) || !parts.every(present)) return null;
   const total = Number(snapshot.sharesOffered);
-  const rest = total - [...parts, snapshot.employeeSharesOffered ?? 0].reduce((sum: number, v) => sum + Number(v), 0);
+  const rest = total - [...parts, snapshot.qibSharesOffered ?? 0, snapshot.employeeSharesOffered ?? 0].reduce((sum: number, v) => sum + Number(v), 0);
   return rest >= total * 0.045 && rest <= total * 0.105 ? rest : null;
 }
 

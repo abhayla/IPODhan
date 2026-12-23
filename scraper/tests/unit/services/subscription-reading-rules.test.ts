@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { describe, expect, it, vi } from 'vitest';
 import { mapBSESubscription, bseMarketMakerShares } from '../../../src/scrapers/bse-api-scraper.js';
 import { createSubscriptionSnapshot } from '../../../src/services/data-persister.js';
+import { applySubscriptionReadingRules } from '../../../src/services/subscription-reading-rules.js';
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../fixtures/bse/${name}`, import.meta.url), 'utf8'));
 const detail = (name: string) => fixture(name).IPONO_0?.[0] ?? Object.values<any>(fixture(name))[0][0];
@@ -82,5 +83,20 @@ describe('a mainboard IPO on both exchanges', () => {
     const { repository, createSnapshot } = repo({ segment: 'MAINBOARD', listingExchanges: ['BSE'] });
     await createSubscriptionSnapshot(repository, 'id', { ...krishna(), timestamp: new Date().toISOString() }, { source: 'BSE' });
     expect(createSnapshot).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a reading with nothing in it', () => {
+  // Maharaja Polyfab (BSE SME, fixed price), 23 Dec 2026: 35 stored readings of 0.00x total, NII and
+  // retail while the issue had bids.
+  const zero = { ipoCompanyName: 'Maharaja Polyfab', totalSubscription: 0, totalSharesBid: 0, niiSubscription: 0, retailSubscription: 0, timestamp: '2026-12-23T10:33:00.000Z' };
+
+  it('is not stored', () => {
+    expect(applySubscriptionReadingRules(zero, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'] })).toEqual({ refused: 'NOTHING_READ' });
+  });
+
+  it('keeps a small real figure that rounds to 0.00', () => {
+    const small = { ...zero, totalSharesBid: 1200 };
+    expect('store' in applySubscriptionReadingRules(small, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'] })).toBe(true);
   });
 });
