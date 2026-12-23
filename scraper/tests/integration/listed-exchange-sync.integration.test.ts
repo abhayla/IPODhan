@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
+import Redis from 'ioredis';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runListedExchangeSync, type ExchangeLists } from '../../src/services/listed-exchange-sync';
 import { indexBseScrips } from '../../src/scrapers/bse-scrip-master';
@@ -51,13 +52,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+    redis.disconnect();
   await clean();
   await cleanupTestDb();
 });
 
+const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379/15', { lazyConnect: true });
+
 describe('listed exchange sync on Postgres', () => {
   it('adds the missing board, takes the NSE list symbol past the issue key, and is quiet on a second run', async () => {
-    const first = await runListedExchangeSync(db, null, LISTS);
+    const first = await runListedExchangeSync(db, redis, LISTS);
     expect(first.failed).toEqual([]);
     expect(first.changed.filter((c) => c.slug.startsWith('lsync-'))).toEqual([
       { slug: 'lsync-deepa', exchanges: ['NSE', 'BSE'], symbol: undefined },
@@ -75,13 +79,13 @@ describe('listed exchange sync on Postgres', () => {
     expect(rows(await db.execute(sql`SELECT source::text AS source, previous_value AS previous FROM field_sources WHERE ipo_id = ${ids['lsync-mksons']} AND field_name = 'symbol'`)))
       .toEqual([{ source: 'NSE', previous: 'MKSONS' }]);
 
-    const second = await runListedExchangeSync(db, null, LISTS);
+    const second = await runListedExchangeSync(db, redis, LISTS);
     expect(second.changed.filter((c) => c.slug.startsWith('lsync-'))).toEqual([]);
   });
 
   it('writes nothing to a row an admin has locked', async () => {
     await db.execute(sql`UPDATE ipos SET listing_exchanges = '["NSE"]'::jsonb, scraper_locked = true WHERE id = ${ids['lsync-deepa']}`);
-    const result = await runListedExchangeSync(db, null, LISTS);
+    const result = await runListedExchangeSync(db, redis, LISTS);
     expect(result.failed).toEqual([]);
     expect(result.held.find((h) => h.slug === 'lsync-deepa')?.reasons).toEqual(['held: listingExchanges']);
     expect((await stored('lsync-deepa')).exchanges).toEqual(['NSE']);

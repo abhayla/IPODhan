@@ -26,7 +26,6 @@ const NSE_LIST_URL: Record<NseMasterRow['board'], string> = {
   SME: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv',
   TRUST: 'https://nsearchives.nseindia.com/content/equities/',
 };
-const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as never;
 
 export interface ExchangeLists { nse: readonly NseMasterRow[]; bse: BseScripMaster }
 
@@ -64,7 +63,7 @@ class NotWritten extends Error {}
 
 /** One row, one transaction: the symbol's old value and NSE keys move with it, the plan follows the exchange list. */
 async function applyRow(
-  db: IdentityDb, row: SyncRow, decision: ListedDecision, urls: { nse: string | null }, readAt: Date,
+  db: IdentityDb, redis: Redis, row: SyncRow, decision: ListedDecision, urls: { nse: string | null }, readAt: Date,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const [cur] = sqlRows<{ symbol: string | null; stored: string[] }>(await tx.execute(sql`
@@ -83,7 +82,7 @@ async function applyRow(
       await moveNseKeys(tx as never, row.id, oldSymbol, decision.symbol, LISTED_SYNC_TOOL, reason, 'LISTED_SYNC');
       await tx.insert(ipoIdentifierAliases).values({ ipoId: row.id, kind: 'SYMBOL', value: oldSymbol, reason });
     }
-    const repo = new IPORepository(tx, NO_CACHE);
+    const repo = new IPORepository(tx, redis);
     const source = decision.symbol || decision.exchanges?.some((e) => e === 'NSE' && !row.stored.includes(e)) ? 'NSE' : 'BSE';
     const sourceUrl = source === 'NSE' ? urls.nse : BSE_SCRIP_LIST_URL;
     const { dropped } = await repo.updateReportingHolds(row.id, patch, {
@@ -106,7 +105,7 @@ async function applyRow(
       stamps.push({ fieldName: 'listingExchanges', source, previousValue: JSON.stringify(row.stored), incomingValue: JSON.stringify(decision.exchanges) });
     }
     for (const stamp of stamps) {
-      const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
+      const stamped = await new FieldSourcesRepository(tx, redis).trackFieldUpdate({
         ipoId: row.id, tableName: 'ipos', ...stamp, confidence: 95,
         dataLineage: { tool: LISTED_SYNC_TOOL, method: stamp.source === 'NSE' ? 'NSE_EQUITY_LIST' : 'BSE_SCRIP_MASTER' }, updatedBy: LISTED_SYNC_TOOL,
       });
@@ -123,7 +122,7 @@ export interface ListedSyncResult {
 }
 
 export async function runListedExchangeSync(
-  db: IdentityDb, redis: Redis | null, lists: ExchangeLists,
+  db: IdentityDb, redis: Redis, lists: ExchangeLists,
   rules: Pick<IdentityRules, 'link.name_min'> = DEFAULT_IDENTITY_RULES,
 ): Promise<ListedSyncResult> {
   // app-clock-ok: read time of the lists for the gate's provenance, never ordered against a database time
@@ -137,12 +136,10 @@ export async function runListedExchangeSync(
     if (decision.held.length > 0) out.held.push({ slug: row.slug, reasons: decision.held });
     if (!decision.symbol && !decision.exchanges) continue;
     try {
-      await applyRow(db, row, decision, { nse: nse ? NSE_LIST_URL[nse.board] : null }, readAt);
+      await applyRow(db, redis, row, decision, { nse: nse ? NSE_LIST_URL[nse.board] : null }, readAt);
       out.changed.push({ slug: row.slug, symbol: decision.symbol, exchanges: decision.exchanges });
-      if (redis) {
-        await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
-        await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
-      }
+      await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
+      await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
     } catch (error) {
       if (error instanceof NotWritten) {
         out.held.push({ slug: row.slug, reasons: [error.message] });
