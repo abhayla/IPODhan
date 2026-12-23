@@ -7,11 +7,8 @@ import { logger } from '@/lib/logger';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
-import { figureEvidenceOf } from '@/lib/services/final-figures-read';
-import { gateStatements, type GatedIpo } from '@ipodhan/shared/utils/final-figures';
 
-type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] &
-  GatedIpo & { id: string; priceRangeMax: number | null };
+type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & { id: string; priceRangeMax: number | null };
 
 type PrintedRow = {
   pricingEvent: string;
@@ -52,8 +49,7 @@ export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeV
       priceCap: ipo.priceRangeMax,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
-      // P/E is computed only from figures tied to a final document, as the page does.
-      statements: gateStatements(ipo, hideNotApplicableRows(ipo, 'financial_statements', statements), await figureEvidenceOf(ipo)).final,
+      statements: hideNotApplicableRows(ipo, 'financial_statements', statements),
       todayIst: istDayIso(new Date()),
     });
   } catch (error) {

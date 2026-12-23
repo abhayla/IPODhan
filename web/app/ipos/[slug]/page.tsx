@@ -92,8 +92,6 @@ import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulat
 import { retailMinLots } from '@ipodhan/shared/utils/retail-min-lots';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
-import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
-import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
 import { documentFinancialTablesOn, hasStatementFigure, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
@@ -378,7 +376,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     acquisitionRangeRows,
     intermediaryRows,
     riskFactorRows,
-    storedStatementRows,
+    financialStatementRows,
     brlmTrackRecordRows,
     minApplicationRows,
     fieldProvenance,
@@ -407,11 +405,6 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   ]);
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
-  // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
-  const evidence = await figureEvidenceOf(ipo);
-  const figures = gateStatements(ipo, storedStatementRows, evidence);
-  const financialStatementRows = figures.final;
-
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
     priceCap: ipo.priceRangeMax,
@@ -424,7 +417,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
   const financialData = withReadTimeValuation(
     withDocumentRatios(
-      sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
+      sanitizeFinancialRatios(storedFinancialData, {
         priceCap: ipo.priceRangeMax,
         statements: financialStatementRows,
       }),
@@ -561,7 +554,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
   // A section and its tab share one condition, so a tab never opens onto nothing.
-  const showFinancials = hasFinancialsContent(financialData, figures.labelled, ipo.priceRangeMax);
+  const showFinancials = hasFinancialsContent(financialData, financialStatementRows, ipo.priceRangeMax);
   const hasSubscriptionContent = showSubscription && hasMinimumSubscriptionData(subscriptions || []);
 
   // Sticky anchor nav (Screener pattern) — only sections that actually render
@@ -910,8 +903,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   financialData={financialData}
                   companyName={ipo.companyName}
                   status={ipo.status}
-                  statements={figures.labelled}
-                  draftYears={figures.draftYears}
+                  statements={financialStatementRows}
                   priceCap={ipo.priceRangeMax}
                 />
                 </section>
