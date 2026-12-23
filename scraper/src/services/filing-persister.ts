@@ -71,6 +71,7 @@ import {
   hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
+import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
@@ -1889,7 +1890,10 @@ export async function persistFilingExtraction(
    * shown is not claimed). A later read that supplies rows resolves it (`resolveEmptySection`).
    * Best effort, like every provenance write here: a failure is logged with its cause.
    */
+  // The last two are recorded only right after their draft rows were cleared, so they are empty by then.
   const EMPTY_SECTIONS: Record<string, { fieldName: string; listExisting?: () => Promise<unknown[]> }> = {
+    ipo_risk_factors: { fieldName: 'heading', listExisting: async () => [] },
+    promoter_acquisition_ranges: { fieldName: 'waca', listExisting: async () => [] },
     promoters: {
       fieldName: 'name',
       listExisting: deps.promoters.listPromotersByIpo
@@ -1952,6 +1956,19 @@ export async function persistFilingExtraction(
         { event: 'empty-section-resolve-failed', ipoId, tableName, causeMessage: (error as Error)?.message ?? 'unknown' },
         '[FilingPersister] could not resolve an earlier empty-section reason'
       );
+    }
+  };
+
+  // A read failure fails the document (it is retried): a draft must not write what it could not check.
+  const finalRefusals =
+    options.docType === 'DRHP' && deps.fieldExtractionFailures?.findUnresolvedForIPO
+      ? refusedByFinalDocument(await deps.fieldExtractionFailures.findUnresolvedForIPO(ipoId))
+      : new Set<string>();
+  const dropFinalRefused = (tableName: 'ipos' | 'ipo_details', candidate: Record<string, unknown>): void => {
+    for (const col of Object.keys(candidate)) {
+      if (!finalRefusals.has(`${tableName}.${col}`)) continue;
+      delete candidate[col];
+      skippedLowerPriority.push(`${tableName}.${col} (the final document's value was refused)`);
     }
   };
 
@@ -2096,10 +2113,16 @@ export async function persistFilingExtraction(
     deltaPct: reconciliation.deltaPct,
     reason: reconciliation.reason,
   };
+  // Both legs are withheld together (F-51); with no usable unit neither is written.
+  const legs = [
+    ['freshIssue', freshMn, inRupees(freshMn) ?? freshMn],
+    ['ofsIssue', ofsAtCapMn ?? ofsSharesCount, reconciliation.ofsRupeesResolved ?? ofsAtCapMn ?? ofsSharesCount],
+  ] as const;
+  for (const [fieldName, read, value] of legs) {
+    const cause = !reconciliation.ok ? (reconciliation.reason ?? 'fresh and offer for sale do not add up') : unit === null && read !== null ? 'no usable unit' : null;
+    if (cause !== null) refusals.push({ tableName: 'ipo_details', fieldName, ruleId: 'DOC_HOLD:FRESH_OFS_TOTAL', value, cause });
+  }
   if (!reconciliation.ok) {
-    for (const [fieldName, value] of [['freshIssue', inRupees(freshMn)], ['ofsIssue', reconciliation.ofsRupeesResolved]] as const) {
-      if (value !== null) refusals.push({ tableName: 'ipo_details', fieldName, ruleId: 'DOC_HOLD:FRESH_OFS_TOTAL', value, cause: reconciliation.reason ?? 'fresh and offer for sale do not add up' });
-    }
     heldBack.set(mappedField('ipo_details', 'freshIssue'), `persister hold-back: fresh/OFS reconciliation failed (F-51, OD-160) - ${reconciliation.reason}`);
     skippedFailedCheck.push(
       `ipo_details.freshIssue + ipo_details.ofsIssue: withheld TOGETHER (F-51) - ${reconciliation.reason}`
@@ -2148,6 +2171,9 @@ export async function persistFilingExtraction(
   // hand-corrected ipos.issue_size was overwritten by the next filing run.
   const iposCandidate: Record<string, unknown> = {};
   if (issueSizeRupees !== null && !withholdDerivedTotal) iposCandidate.issueSize = issueSizeRupees;
+  else if (offerTotalMn !== null) {
+    refusals.push({ tableName: 'ipos', fieldName: 'issueSize', ruleId: 'DOC_HOLD:ISSUE_SIZE', value: offerTotalMn, cause: 'the offer total was withheld (unit or fresh and offer for sale check)' });
+  }
   if (floor !== null) iposCandidate.priceRangeMin = floor;
   if (cap !== null) iposCandidate.priceRangeMax = cap;
   if (lotSize !== null) iposCandidate.lotSize = Math.round(lotSize);
@@ -2248,6 +2274,8 @@ export async function persistFilingExtraction(
     delete iposCandidate[col];
     skippedFailedCheck.push(`${table}.${col}: field rule failed (${code}), not saved`);
   }
+
+  dropFinalRefused('ipos', iposCandidate);
 
   // W-147: drop any headline column a price band advertisement already owns,
   // BEFORE the admin-protection gate and the write.
@@ -2461,7 +2489,10 @@ export async function persistFilingExtraction(
       skippedNoColumn.push(`company_website: OD-96, ${options.docType} is outside the field's document family`);
     } else {
       const website = normalizeCompanyUrl(docWebsite);
-      if (website === null) {
+      if (finalRefusals.has('ipos.companyWebsite')) {
+        skippedLowerPriority.push("ipos.companyWebsite (the final document's value was refused)");
+      } else if (website === null) {
+        refusals.push({ tableName: 'ipos', fieldName: 'companyWebsite', ruleId: 'DOC_HOLD:E7_HOST', value: docWebsite, cause: 'not a public https issuer host' });
         skippedFailedCheck.push('company_website: E7 host refused (not a public https issuer host)');
       } else {
         // F-241 (OD-91, OD-161): the record holds the in-family, E7-passing website in the shape the
@@ -2507,6 +2538,7 @@ export async function persistFilingExtraction(
             { ipoId, docType: options.docType, col, value: v, precision: limit.precision, scale: limit.scale, reason },
             `${reason}: value refused for ipo_details column`
           );
+          refusals.push({ tableName: 'ipo_details', fieldName: col, ruleId: `DOC_HOLD:${reason}`, value: v, cause: 'the value does not fit its column' });
           skippedFailedCheck.push(
             fit === 'unparseable'
               ? `ipo_details.${col}: ${reason} — '${v}' is not a parseable number`
@@ -2542,6 +2574,7 @@ export async function persistFilingExtraction(
     }
     const limit = ISSUER_DETAIL_MAX_LENGTH[col];
     if (limit !== undefined && value.length > limit) {
+      refusals.push({ tableName: 'ipo_details', fieldName: col, ruleId: 'DOC_HOLD:persist-value-too-long', value, cause: `longer than varchar(${limit})` });
       skippedFailedCheck.push(`ipo_details.${col}: persist-value-too-long, ${value.length} characters exceed varchar(${limit})`);
       continue;
     }
@@ -2598,6 +2631,7 @@ export async function persistFilingExtraction(
       `ipo_details.issueType: the cover reads FIXED_PRICE but the filing cites SEBI ICDR ` +
         `Regulation ${regulation}, which applies only to a book-built offer`
     );
+    refusals.push({ tableName: 'ipo_details', fieldName: 'issueType', ruleId: 'DOC_HOLD:ISSUE_TYPE_CONFLICT', value: priceTypeForWrite, cause: `conflicts with SEBI ICDR Regulation ${regulation}` });
   } else if (priceTypeForWrite) {
     // W-147: the cover wording is the PRIMARY signal - an SME cover names its
     // own process in words ("Fixed Price Issue" / "100% Book Built Issue").
@@ -2653,6 +2687,10 @@ export async function persistFilingExtraction(
   // BEFORE the #1016 E-1 filter below, so a refused field still gets a receipt recording what
   // the document printed — the same treatment an OCR-losing field gets a few lines down — even
   // though it is never written or tracked.
+  // A refused value leaves no receipt and is not written: this document's own, or a draft's after a final one.
+  const refusedNow = refusedKeys(refusals);
+  for (const col of Object.keys(details)) if (refusedNow.has(`ipo_details.${col}`)) delete details[col];
+  dropFinalRefused('ipo_details', details);
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -3672,6 +3710,7 @@ export async function persistFilingExtraction(
   );
   if (acquisitionAction === 'clear-draft' && (await replaceAllowed('promoter_acquisition_ranges', { period: null, waca: null }))) {
     await clearDraftRows('promoter_acquisition_ranges', () => deps.promoters.replaceAcquisitionRanges(ipoId, []));
+    await recordEmptySection('promoter_acquisition_ranges', ACQUISITION_PERIODS.map((p) => p.wacaField));
   }
   if (acquisitionAction === 'write') {
     if (
@@ -3686,6 +3725,7 @@ export async function persistFilingExtraction(
       if (apply) {
         await deps.promoters.replaceAcquisitionRanges(ipoId, acquisitionRows);
         await trackField('promoter_acquisition_ranges', 'rows');
+        await resolveEmptySection('promoter_acquisition_ranges');
       }
       bump(written, 'promoter_acquisition_ranges', acquisitionRows.length);
     }
@@ -3778,6 +3818,7 @@ export async function persistFilingExtraction(
   const riskProbe = { seq: null, heading: null, headingHash: null, body: null, kpis: null };
   if (riskAction === 'clear-draft' && deps.riskFactors && (await replaceAllowed('ipo_risk_factors', riskProbe))) {
     await clearDraftRows('ipo_risk_factors', () => deps.riskFactors!.replaceForIpo(ipoId, []));
+    await recordEmptySection('ipo_risk_factors', ['risk_factors']);
   }
   if (riskAction === 'write') {
     if (!deps.riskFactors) {
@@ -3806,6 +3847,7 @@ export async function persistFilingExtraction(
         );
         await deps.riskFactors.replaceForIpo(ipoId, riskRows);
         await trackField('ipo_risk_factors', 'rows');
+        await resolveEmptySection('ipo_risk_factors');
       }
       bump(written, 'ipo_risk_factors', riskRows.length);
     }
