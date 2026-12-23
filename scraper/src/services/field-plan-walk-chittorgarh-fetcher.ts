@@ -161,6 +161,8 @@ export interface ChittorgarhFetcherDeps {
   fetchDetailHtml?: (url: string) => Promise<string>;
   /** OD-252: is this page the IPO's own? Absent = not judged (tests). False = nothing is taken from the page. */
   judgePage?: (ipoId: string, url: string, html: string) => Promise<boolean>;
+  /** The list row is found by name: may this row use it at all? Absent = not checked (tests). False = take nothing. */
+  checkNamedPage?: (ipoId: string, url: string) => Promise<boolean>;
 }
 
 /** Per-cycle memo — one instance per document-cycle wake, shared across every IPO's walk. */
@@ -289,6 +291,13 @@ export function buildChittorgarhFetcher(
       return { outcome: 'NOT_AVAILABLE_YET' };
     }
     const row = resolved.row;
+
+    // Before the list fields too: they are written straight from the name-matched row, with no page to judge.
+    try {
+      if (deps.checkNamedPage && !(await deps.checkNamedPage(ipoId, row.verifierUrl ?? ''))) return { outcome: 'NOT_AVAILABLE_YET' };
+    } catch (error) {
+      return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error), transient: true };
+    }
 
     if (CHITTORGARH_LIST_FIELDS.has(key)) {
       const value =
