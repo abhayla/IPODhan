@@ -85,6 +85,13 @@ describe('report-82 fresh/OFS with a reserved (market maker) part', () => {
     expect(repair.blank).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'meta' }));
   });
 
+  // OD-261 still applies to a LISTED pair that is both short of the total and outside the issue size's band.
+  it('still blanks a LISTED pair that contradicts the issue size instead of holding it for the repair', async () => {
+    const r = await run([sobo({ status: 'LISTED', ...stored('150000000.00', '0.00') })]);
+    expect(r.blank).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'sobo', verdict: 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND' }));
+    expect(r.summary.netKeptListedIds).toEqual([]);
+  });
+
   it('the repair run touches nothing but net pairs: no blank row is filled', async () => {
     const r = await run([sobo()], { repairNetPairs: true });
     expect(r.fill).not.toHaveBeenCalled();

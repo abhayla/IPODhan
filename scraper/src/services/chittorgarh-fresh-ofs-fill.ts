@@ -238,11 +238,16 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
           deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: blanking a wrong pair failed');
         }
       };
+      // OD-261: an own pair outside the band of the page's issue size cannot stay (Anjali Labtech, 1,225 cr on a
+      // 1,100 cr issue). Replaced below when the new pair is verified, otherwise blanked, whatever the status.
+      const size = Number(c?.issueSize);
+      const contradicts = c?.ownFill === true && pairContradictsIssueSize(c.storedFresh, c.storedOfs, size, c.issueSizeSource);
       const net = c ? decideNetOwnPair({
         ownFill: c.ownFill === true, stored: { fresh: c.storedFresh ?? null, ofs: c.storedOfs ?? null },
         totalIssue: row.totalIssue, status: c.status, repair, reservedPart: !values || wholeIssue,
       }) : 'NOT_NET';
-      if (c && net === 'KEEP_LISTED') { s.netKeptListedIds.push(ipoId); s.alreadySet++; continue; }
+      // A pair that also contradicts the issue size does not wait for the repair: OD-261 blanks it below.
+      if (c && net === 'KEEP_LISTED' && !contradicts) { s.netKeptListedIds.push(ipoId); s.alreadySet++; continue; }
       if (c && net === 'CORRECT') {
         if (values && !withheldByIssueSize()) await applyRefresh(ipoId, c, row.companyName, values, repair);
         else await blank('NET_OF_RESERVED_PART');
@@ -253,10 +258,6 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOf
         stored: { fresh: c.storedFresh ?? null, ofs: c.storedOfs ?? null },
         report: { fresh: values.freshIssue, ofs: values.ofsIssue }, status: c.status, ownFill: c.ownFill === true,
       }) : 'KEEP';
-      // OD-261: an own pair outside the band of the page's issue size cannot stay (Anjali Labtech, 1,225 cr on a
-      // 1,100 cr issue). Replaced below when the new pair is verified, otherwise blanked, whatever the status.
-      const size = Number(c?.issueSize);
-      const contradicts = c?.ownFill === true && pairContradictsIssueSize(c.storedFresh, c.storedOfs, size, c.issueSizeSource);
       if (c && contradicts && !(verdict === 'REFRESH' && !withheldByIssueSize())) {
         await blank('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
         continue;
