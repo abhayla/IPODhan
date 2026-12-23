@@ -68,7 +68,7 @@ import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './fina
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
   hasNoStatementFigure, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
-  draftFigure, heldOnEarlierRead, type FinalFigure,
+  draftFigure, heldOnEarlierRead, provenPerShareColumns, type FinalFigure,
 } from './final-document-figures.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
@@ -3101,7 +3101,8 @@ export async function persistFilingExtraction(
           }
         }
       }
-      for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
+      const proven = provenPerShareColumns(trusted(extraction, 'eps_weighted_average') !== null, figures);
+      for (const cell of grosslyMisreadCells(figures, proven)) heldCells.add(cell);
       // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
       for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
       for (const cell of heldCells) {
