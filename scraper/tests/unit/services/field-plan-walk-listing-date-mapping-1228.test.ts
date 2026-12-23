@@ -5,12 +5,8 @@
  * pull model.
  *
  * Spec field 7 (`listing_date`, E-1): MAINBOARD NSE > BSE > CG; SME-BSE BSE > CG;
- * SME-NSE NSE > CG. Only CHITTORGARH's payload carries a listing date:
- *   - NSE: the real ipo-current-issue (13 keys) and all-upcoming-issues (8 keys)
- *     payloads carry none (docs/design/probes/nse-payload.out.json) -> stays a
- *     reported NO_MAPPING gap (review r1, MAJOR 1).
- *   - BSE: its board/detail endpoints carry none (bse-api-scraper.ts) -> gap.
- * So field 7 comes from CHITTORGARH (and documents).
+ * SME-NSE NSE > CG. At #1228 only CHITTORGARH was served. E-exchange-dates-unread (23 Dec 2026) added
+ * NSE (`ipo-detail` metaInfo) and BSE (`Listing/w`): see exchange-listing-date.test.ts.
  *
  * The CHITTORGARH case drives the REAL list parser (`scrapeChittorgarhIPOs`,
  * global fetch stubbed) over a REAL captured report-82 payload:
@@ -79,7 +75,7 @@ describe('#1228: listing_date through the field walk', () => {
     expect(answer).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
   });
 
-  it('the real manifest: CHITTORGARH listing_date gap is closed; NSE and BSE stay reported gaps (no listing date in their payloads)', () => {
+  it('the real manifest: no listing_date rank is left unasked', () => {
     const manifest = JSON.parse(readFileSync(path.join(SCRAPER_ROOT, 'config', 'field-manifest.json'), 'utf8'));
     const gaps = listManifestRankCoverageGaps(
       manifest,
@@ -87,6 +83,6 @@ describe('#1228: listing_date through the field walk', () => {
       { BSE: BSE_SERVEABLE_FIELDS, NSE: new Set(NSE_SERVEABLE_FIELDS.keys()), CHITTORGARH: CHITTORGARH_SERVEABLE_FIELDS },
       DOC_READABLE_TABLES
     ).filter((g) => g.startsWith('ipos.listing_date '));
-    expect(gaps).toEqual(['ipos.listing_date BSE NO_MAPPING', 'ipos.listing_date NSE NO_MAPPING']);
+    expect(gaps).toEqual([]);
   });
 });
