@@ -18,6 +18,7 @@ const base = {
   repointedBack: [],
   restoredDeleted: [],
   keptNewer: [],
+  released: [],
   refetched: [],
   applied: true,
 };
@@ -37,6 +38,11 @@ describe('unmergeNotice', () => {
     expect(body).toContain('put back after a later delete: documents 1.');
     expect(body).toContain('newer values left on the survivor: listing_performance current_price.');
   });
+  it('names the survivor rows released from returned documents', () => {
+    const body = unmergeNotice({ ...base, keepStatus: 'OPEN', released: [{ table: 'ipo_field_plan', count: 2 }] })?.body;
+    expect(body).toContain('survivor rows released from returned documents: ipo_field_plan 2.');
+  });
+
   it('names a row fetched again since the merge that moved back', () => {
     const body = unmergeNotice({ ...base, keepStatus: 'OPEN', refetched: [{ table: 'documents', id: 'doc-9' }] })?.body;
     expect(body).toContain('fetched again since the merge, moved back: documents doc-9.');
