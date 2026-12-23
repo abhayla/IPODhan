@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ValuationSection } from '@/components/ipo/ValuationSection';
+import { shownValuation } from '@/lib/services/read-time-valuation';
 
 describe('ValuationSection', () => {
   // W-88: the offer's three share legs (fresh / OFS / total) each have their
@@ -98,6 +99,50 @@ describe('ValuationSection', () => {
     it('keeps the plain label when no year is known', () => {
       render(<ValuationSection valuation={valuation} faceValue={2} />);
       expect(screen.getByText('P/E ratio')).toBeInTheDocument();
+    });
+  });
+
+  describe('which figures are the issuer’s and which are ours', () => {
+    const printed = {
+      pricingEvent: 'PRICE_BAND_AD',
+      priceFloor: '93',
+      priceCap: '98',
+      mcapAtFloor: '4650000000',
+      mcapAtCap: '4900000000',
+      peAtFloor: '19.5',
+      peAtCap: '20.55',
+    } as unknown as NonNullable<Parameters<typeof ValuationSection>[0]['valuation']>;
+    const cells = (label: RegExp) =>
+      Array.from(screen.getByText(label).closest('tr')!.querySelectorAll('td')).map((td) => td.textContent);
+
+    it('marks the calculated cap figures, leaves the printed floor ones, and says what each comes from', () => {
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: 20.55, peFiscalYear: 2026 }, 98);
+      const { container } = render(<ValuationSection valuation={shown} faceValue={2} peFiscalYear={2026} />);
+
+      expect(cells(/^Market capitalisation/)).toEqual(['Market capitalisation', '₹465 Cr', '₹490 Cr*']);
+      expect(cells(/^P\/E ratio/)).toEqual(['P/E ratio, FY2026', '19.5x', '20.55x*']);
+      expect(cells(/^Price per share/)).toEqual(['Price per share', '93', '98']);
+      expect(container.textContent).toContain('As published by the issuer in the price band advertisement, except figures marked *');
+      expect(container.textContent).toContain('* Calculated by us, at ₹98, the top of the price band.');
+      expect(container.textContent).toContain('Market cap: shares after the issue × ₹98.');
+      expect(container.textContent).toContain('P/E: ₹98 ÷ diluted earnings per share for FY2026.');
+    });
+
+    it('explains only the figure that is calculated', () => {
+      const shown = shownValuation(printed, { marketCapCr: 490, peRatio: null }, 98);
+      const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
+
+      expect(container.textContent).toContain('Market cap: shares after the issue × ₹98.');
+      expect(container.textContent).not.toContain('P/E:');
+    });
+
+    it('adds no mark or note when nothing shown is calculated', () => {
+      const shown = shownValuation(printed, { marketCapCr: null, peRatio: null }, 98);
+      const { container } = render(<ValuationSection valuation={shown} faceValue={2} />);
+
+      expect(container.textContent).toContain('As published by the issuer in the price band advertisement · face value ₹2');
+      expect(container.textContent).not.toContain('*');
+      expect(container.textContent).not.toContain('Calculated by us');
     });
   });
 });

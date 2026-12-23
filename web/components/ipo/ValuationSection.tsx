@@ -1,8 +1,8 @@
 import React from 'react';
 
 /**
- * Valuation figures extracted from the price-band advertisement / prospectus
- * (`ipo_valuation`). Every field is optional - a row with only a price band
+ * Valuation figures from the price-band advertisement / prospectus (`ipo_valuation`), with the
+ * market cap and P/E at the cap worked out by us when the page is read. Every field is optional - a row with only a price band
  * renders only the price rows.
  */
 export interface IssueValuation {
@@ -24,6 +24,8 @@ export interface IssueValuation {
   ronwWeighted3y: string | null;
   faceValueMultipleFloor: string | null;
   faceValueMultipleCap: string | null;
+  /** Set when `mcapAtCap` and `peAtCap` are our calculation at this price, not printed figures. */
+  capCalculated?: { priceCap: number | null };
 }
 
 function num(v: string | number | null | undefined): number | null {
@@ -71,6 +73,11 @@ export function ValuationSection({
   const cap = num(valuation.priceCap);
   const fv = num(faceValue);
 
+  const calculatedAt = num(valuation.capCalculated?.priceCap);
+  const mcapCalculated = calculatedAt !== null && num(valuation.mcapAtCap) !== null;
+  const peCalculated = calculatedAt !== null && num(valuation.peAtCap) !== null;
+  const mark = (v: string | null, calculated: boolean) => (v !== null && calculated ? `${v}*` : v);
+
   const rows: Array<{ label: string; floor: string | null; cap: string | null }> = [
     { label: 'Price per share', floor: fmtNum(floor), cap: fmtNum(cap) },
     {
@@ -97,12 +104,12 @@ export function ValuationSection({
     {
       label: 'Market capitalisation',
       floor: fmtCrore(num(valuation.mcapAtFloor)),
-      cap: fmtCrore(num(valuation.mcapAtCap)),
+      cap: mark(fmtCrore(num(valuation.mcapAtCap)), mcapCalculated),
     },
     {
       label: peFiscalYear ? `P/E ratio, FY${peFiscalYear}` : 'P/E ratio',
       floor: fmtNum(num(valuation.peAtFloor), 'x'),
-      cap: fmtNum(num(valuation.peAtCap), 'x'),
+      cap: mark(fmtNum(num(valuation.peAtCap), 'x'), peCalculated),
     },
     {
       label: 'Price as a multiple of face value',
@@ -125,6 +132,7 @@ export function ValuationSection({
         {valuation.pricingEvent === 'PROSPECTUS'
           ? ' in the prospectus'
           : ' in the price band advertisement'}
+        {mcapCalculated || peCalculated ? ', except figures marked *' : ''}
         {fv !== null ? ` · face value ₹${fv}` : ''}
       </p>
 
@@ -156,6 +164,19 @@ export function ValuationSection({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {(mcapCalculated || peCalculated) && (
+        <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+          <p>* Calculated by us, at ₹{calculatedAt}, the top of the price band.</p>
+          {mcapCalculated && <p>Market cap: shares after the issue × ₹{calculatedAt}.</p>}
+          {peCalculated && (
+            <p>
+              P/E: ₹{calculatedAt} ÷ diluted earnings per share for{' '}
+              {peFiscalYear ? `FY${peFiscalYear}` : 'the latest full year'}.
+            </p>
+          )}
         </div>
       )}
 
