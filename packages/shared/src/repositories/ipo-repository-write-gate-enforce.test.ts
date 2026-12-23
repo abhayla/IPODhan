@@ -95,6 +95,20 @@ describe('main-merge refusal is per field', () => {
     expect(result.gateDropped).toEqual(['listingExchanges']);
     expect(patch).toEqual({ lotSize: 50, listingExchanges: [] });
   });
+
+  it('a value the new-field check refuses is reported in gateDropped too (D56)', async () => {
+    process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+    try {
+      const { repo, db } = makeRepo();
+      const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'ipo-1', slug: 'acme' }]) }) });
+      db.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({ update: vi.fn().mockReturnValue({ set }) }));
+      const result = await repo.updateReportingHolds('ipo-1', { lotSize: 50, companyDescription: 'Too short.' } as never, { door: 'ipo-repository.update:merge' });
+      expect(set.mock.calls[0][0]).not.toHaveProperty('companyDescription');
+      expect(result.gateDropped).toEqual(['companyDescription']);
+    } finally {
+      delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS;
+    }
+  });
 });
 
 /** E-W-scope-less-writers: the repository's own writers name themselves and, when web-read, the fill door. */
