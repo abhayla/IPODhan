@@ -1728,9 +1728,9 @@ export function orderForRereads<T extends { id: string }>(
   return ipos
     .map((ipo, index) => ({ ipo, index, key: keys(ipo) }))
     .sort((a, b) => {
-      const at = a.key.findIndex((k, i) => k !== b.key[i]);
-      if (at === -1) return a.index - b.index;
-      return a.key[at] < b.key[at] ? -1 : 1;
+      const firstDiff = a.key.findIndex((k, i) => k !== b.key[i]);
+      if (firstDiff === -1) return a.index - b.index;
+      return a.key[firstDiff] < b.key[firstDiff] ? -1 : 1;
     })
     .map((e) => e.ipo);
 }
