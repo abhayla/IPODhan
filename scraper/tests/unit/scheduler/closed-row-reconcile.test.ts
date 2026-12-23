@@ -24,6 +24,9 @@ vi.mock('../../../src/services/detail-registrar-fill.js', () => ({ runRegistrarF
 const dateHeal = vi.fn();
 const leadFill = vi.fn(async () => ({ blank: 0, fillable: 0, written: 0, writtenSlugs: [], unfilledSlugs: [], failed: 0, failedSlugs: [] }));
 vi.mock('../../../src/services/lead-manager-report82-fill.js', () => ({ runLeadManagerFillPass: (...a: unknown[]) => leadFill(...a) }));
+vi.mock('../../../src/services/document-lead-manager-correction.js', () => ({
+  runDocumentLeadManagerCorrectionPass: async () => ({ corrected: [], olderWouldCorrect: [], differentFirm: [], failed: [] }),
+}));
 vi.mock('../../../src/services/date-sequence-heal.js', () => ({ runDateSequenceHeal: (...a: unknown[]) => dateHeal(...a) }));
 
 let forceEmptyUnsafeSet = false;
