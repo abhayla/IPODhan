@@ -7,7 +7,7 @@ import { computeValuation } from '@ipodhan/shared/utils/valuation';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
-import { UNIT_DIVISOR, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
+import { UNIT_DIVISOR, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
 import { printedValuation } from './printed-valuation';
 import type { IPODataBundle } from './ipo-scoring-realtime';
 
@@ -79,5 +79,9 @@ export function scoreFigures(data: IPODataBundle, now: Date): ScoreFigures {
     todayIst,
   });
 
-  return { revenuePrior, revenueLatest, profitLatest, roe: num(shown?.roe), peRatio };
+  // As on the tiles: the return the offer document states wins, unless an admin saved one (E-roe-tile-blank).
+  const stated = withoutAdminFinal(statedReturns(statements), financial);
+  const roe = shown ? num(stated?.roe ?? shown.roe) : null;
+
+  return { revenuePrior, revenueLatest, profitLatest, roe, peRatio };
 }

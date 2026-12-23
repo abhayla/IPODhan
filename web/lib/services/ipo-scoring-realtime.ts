@@ -22,7 +22,9 @@ import { figureEvidenceFor, UNREADABLE_EVIDENCE } from './final-figures-read';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { scoreFigures, type ScoreFigures } from './score-figures';
 import type { PrintedValuation } from '@ipodhan/shared/utils/valuation';
-import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { loadReturnProofs, type FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
+import { logger } from '@/lib/logger';
 import type { IPO, FinancialData, Subscription } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { SCORE_MAX_TOTAL_POINTS } from './score-points';
@@ -159,6 +161,14 @@ export class IPOScoringService {
 
     // A figure not tied to a final document neither scores nor shows, as on the IPO page.
     const evidence = await figureEvidenceFor(this.db, ipoIds);
+    // As on the page, an ROE or RoNW with no current read behind it neither scores nor vouches (E-roe-tile-blank).
+    const proofs = await loadReturnProofs(this.db, ipoIds).catch((error: unknown) => {
+      logger.error(
+        { ipoIds: ipoIds.join(','), error: error instanceof Error ? error.message : String(error) },
+        'Return proofs could not be read: statement ROE stays blank'
+      );
+      return [];
+    });
 
     const first = <T extends { ipoId: string | null }>(rows: T[], id: string): T | null =>
       rows.find((r) => r.ipoId === id) ?? null;
@@ -172,7 +182,15 @@ export class IPOScoringService {
         // The same gates as the page: not applicable to this type, or not proven final, does not score.
         financial: gateFinancialData(ipo as IPO, hideNotApplicableRows(ipo, 'financial_data', first(financial, ipo.id)), figureEvidence),
         industryPe: first(enhanced, ipo.id)?.industryPe ?? null,
-        statements: gateStatements(ipo as IPO, own('financial_statements', statements) as unknown as FinancialStatementRow[], figureEvidence),
+        statements: gateStatements(
+          ipo as IPO,
+          withProvenReturns(
+            own('financial_statements', statements) as unknown as FinancialStatementRow[],
+            proofs.filter((p) => p.ipoId === ipo.id),
+            figureEvidence.adminHeld
+          ),
+          figureEvidence
+        ),
         valuationRows: own('ipo_valuation', valuations),
         latestSubscription: first(subs, ipo.id),
       });

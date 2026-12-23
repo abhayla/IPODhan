@@ -12,6 +12,7 @@ vi.mock('@ipodhan/shared/repositories/final-figure-evidence', () => {
   };
 });
 vi.mock('@ipodhan/shared/repositories/financial-statements-repository', () => ({
+  loadReturnProofs: () => Promise.resolve([]),
   FinancialStatementsRepository: class {
     listByIpo = () => Promise.reject(new Error('query failed', { cause: new Error('relation missing') }));
   },

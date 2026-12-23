@@ -35,6 +35,8 @@ describe.skipIf(!DATABASE_URL)('score inputs read from the rows the page shows',
     await db.execute(sql`
       INSERT INTO financial_statements (ipo_id, fiscal_year, basis, unit, revenue, pat, eps_diluted)
       VALUES (${ID}::uuid, 2024, 'RESTATED', 'MILLION', 2000, 150, 6), (${ID}::uuid, 2025, 'RESTATED', 'MILLION', 2600, 300, 10)`);
+    // A statement ROE with no current document read behind it: it neither prints nor scores.
+    await db.execute(sql`UPDATE financial_statements SET roe = 40, period_end = '2025-03-31' WHERE ipo_id = ${ID}::uuid AND fiscal_year = 2025`);
     await db.execute(sql`
       INSERT INTO subscriptions (ipo_id, timestamp, total_subscription, qib_subscription, retail_subscription, nii_subscription)
       VALUES (${ID}::uuid, '2026-01-07 12:00:00', 12, 11, 5, 5)`);

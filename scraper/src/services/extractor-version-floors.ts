@@ -83,7 +83,8 @@
  *
  * Group merge 8 takes '@2026-12-24l' (after '24k'): diluted EPS is read from the Basis for
  * Issue Price table (E-diluted-eps-blank), and statements headed by numeric dates are read
- * (E-doc-sme-lakhs-no-figures). Prospectus family only; the price band advert has its own readers.
+ * (E-doc-sme-lakhs-no-figures), and the older RoNW reader refuses pro forma tables. Prospectus family only;
+ * the price band advert has its own readers.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24l';
 
