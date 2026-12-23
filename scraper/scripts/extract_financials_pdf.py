@@ -849,6 +849,72 @@ def prove_eps(page_texts, series, source_page):
     return {}
 
 
+# The diluted half of the same table: two columns headed Basic then Diluted, or one headed both.
+_TWO_EPS_COLUMNS = re.compile(
+    r"\bbasic(?:\s+(?:EPS|earnings\s+per\s+share))?(?:\s*\([^)]*\))?[\s*^#]+diluted\b", re.I)
+_ONE_EPS_COLUMN = re.compile(r"\bbasic(?:\s+earnings)?\s*(?:and|&|/)\s*diluted\b", re.I)
+_DILUTED_SUBTABLE = re.compile(r"^\W*diluted\s+(?:eps|earnings)[^:=]*$", re.I)
+_PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+
+
+def _basis_diluted_eps(page_texts):
+    """({year: diluted EPS}, page) from the first EPS table of the Basis for Issue Price section.
+    A pro forma table, a pre-bonus table and any shape not recognised give ({}, None)."""
+    texts = dict(page_texts)
+    for index, text in page_texts:
+        if not _BASIS_HEADING.search(text or ""):
+            continue
+        lines = [ln for k in range(index, index + 4) for ln in (texts.get(k) or "").split("\n")]
+        for start in (n for n, ln in enumerate(lines) if _EPS_WORDS.search(ln)):
+            rows, first, last = {}, None, None
+            for at in range(start + 1, min(start + 16, len(lines))):
+                row = _EPS_YEAR_ROW.match(lines[at])
+                if row:
+                    year = 2000 + int(row.group(2)) if row.group(2) else int(row.group(1))
+                    cells = [_signed(t) for t in _DECIMAL.findall(lines[at][row.start(3):])]
+                    rows.setdefault(year, cells)
+                    first, last = at if first is None else first, at
+                elif rows and _EPS_TABLE_END.search(lines[at]):
+                    break
+            if len(rows) < 2:
+                continue
+            header = " ".join(lines[start:first])
+            half = _bonus_columns(lines[max(0, first - 6):first])
+            if _PRO_FORMA.search(header) or (half is None and _PRE_ISSUE_OF_SHARES.search(header)):
+                return {}, None
+            if half:
+                if any(len(c) % 2 for c in rows.values()):
+                    return {}, None
+                rows = {y: c[len(c) // 2:] if half == "second" else c[:len(c) // 2]
+                        for y, c in rows.items()}
+            cells = list(rows.values())
+            if _TWO_EPS_COLUMNS.search(header) and all(len(c) == 2 for c in cells):
+                if all((b < 0) == (d < 0) and abs(d) <= abs(b) + _EPS_TOLERANCE for b, d in cells):
+                    return {y: c[1] for y, c in rows.items()}, index
+            elif (_ONE_EPS_COLUMN.search(header) and all(len(c) == 1 for c in cells)
+                  and not any(_DILUTED_SUBTABLE.match(ln) for ln in lines[last + 1:last + 8])):
+                return {y: c[0] for y, c in rows.items()}, index
+            return {}, None
+    return {}, None
+
+
+def prove_diluted_eps(page_texts, annual_years):
+    """({year: diluted EPS}, page) from the Basis for Issue Price table when another EPS row of the
+    document prints the same figures side by side; ({}, None) otherwise. Full years only."""
+    table, page = _basis_diluted_eps(page_texts)
+    if not table:
+        return {}, None
+    years = sorted((int(y) for y in annual_years or table), reverse=True)
+    # With no statement header to name the years, only a whole three-year table is taken.
+    if (not annual_years and len(years) != 3) or any(y not in table for y in years):
+        return {}, None
+    values = [table[y] for y in years]
+    skip = {page, page + 1, page + 2, page + 3}
+    if _row_elsewhere(page_texts, values, skip) or _row_elsewhere(page_texts, values[::-1], skip):
+        return {y: table[y] for y in years}, page
+    return {}, None
+
+
 def _too_small_for_profit(net_worth, profit):
     """A net worth under half of a year's profit is another entity's or another table's figure
     (LCC Projects p221 "Net worth 11.53" beside a profit of 2,864)."""

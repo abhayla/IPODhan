@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/RHP_LALBABA.zip",
+  "sourceUrlFrom": "staging.ipodhan.com /api/ipos/<slug>/documents (public read, 2026-12-23)",
+  "capturedAt": "2026-12-23",
+  "ipoId": "lalbaba-engineering-ltd",
+  "company": "Lalbaba Engineering",
+  "note": "E-diluted-eps-blank fixture. [pageIndex, text] pairs from pdfplumber page.extract_text() of the public RHP: the Basis for Issue Price EPS table pages and, where one exists, a second page printing the same EPS row."
+}
