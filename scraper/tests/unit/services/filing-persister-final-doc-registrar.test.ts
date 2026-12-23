@@ -17,6 +17,7 @@ import { persistFilingExtraction, type FilingExtraction, type FilingPersisterDep
 const IPO_ID = '809bb20e-a1ad-44e9-9e94-6ebfa972453a';
 const DRAFT = 'Link Intime India Private Limited';
 const FINAL = 'MUFG Intime India Private Limited';
+const BRLM = 'Affinity Global Capital Market Private Limited';
 
 type Field = FilingExtraction['fields'][string];
 
@@ -78,16 +79,93 @@ function makeDeps(stored: { leadManagers?: string[]; registrar?: string } = {}) 
   return { deps, replaceForIpo };
 }
 
+const receiptOf = (value: unknown, docType: string) => ({
+  value: typeof value === 'string' ? value : JSON.stringify(value),
+  document: { docType, documentId: `doc-${docType}`, filingDate: null },
+});
+
+async function run(opts: {
+  stored: { registrar?: string; leadManagers?: string[] };
+  printedBy: Array<{ value: unknown; docType: string }>;
+  fields?: Record<string, Field>;
+  source?: string | null;
+  docType?: string;
+  locked?: string[];
+}) {
+  upsertIPOMock.mockClear();
+  const h = makeDeps(opts.stored);
+  const deps = h.deps as unknown as Record<string, any>;
+  deps.fieldSources.findByField = vi.fn(async () =>
+    opts.source === null ? null : { source: opts.source ?? 'DRHP', dataLineage: null }
+  );
+  deps.ocrPrecedence = {
+    storedDetails: async () => null,
+    documentRef: async () => null,
+    textReceipts: async () => opts.printedBy.map((p) => receiptOf(p.value, p.docType)),
+  };
+  if (opts.locked) {
+    deps.protectionFilter = vi.fn(async (_id: string, t: string, data: Record<string, unknown>) => {
+      const filtered = { ...data };
+      if (t === 'ipos') for (const c of opts.locked!) delete filtered[c];
+      return { filtered };
+    });
+  }
+  const docType = opts.docType ?? 'RHP';
+  await persistFilingExtraction(IPO_ID, extraction(docType, opts.fields ?? { registrar_name: value(FINAL) }), { docType, apply: true }, h.deps);
+  return (upsertIPOMock.mock.calls[0]?.[1] ?? {}) as Record<string, unknown>;
+}
+
+const fromDraft = [{ value: DRAFT, docType: 'DRHP' }];
+
 describe('filing-persister: final document over the draft (A13)', () => {
   it('an RHP replaces the registrar the DRHP stored', async () => {
-    const h = makeDeps({ registrar: DRAFT });
-    (h.deps.fieldSources as unknown as Record<string, unknown>).findByField = vi.fn(async () => ({ source: 'DRHP', dataLineage: null }));
-    (h.deps as unknown as Record<string, unknown>).ocrPrecedence = {
-      storedDetails: async () => null,
-      documentRef: async () => null,
-      textReceipts: async () => [{ value: DRAFT, documentId: '7c5561ff', docType: 'DRHP', filingDate: null }],
-    };
-    await persistFilingExtraction(IPO_ID, extraction('RHP', { registrar_name: value(FINAL) }), { docType: 'RHP', apply: true }, h.deps);
-    expect((upsertIPOMock.mock.calls[0]?.[1] as Record<string, unknown> | undefined)?.registrar).toBe(FINAL);
+    expect((await run({ stored: { registrar: DRAFT }, printedBy: fromDraft })).registrar).toBe(FINAL);
+  });
+
+  it('a PROSPECTUS replaces the registrar the RHP stored', async () => {
+    const written = await run({ stored: { registrar: DRAFT }, printedBy: [{ value: DRAFT, docType: 'RHP' }], docType: 'PROSPECTUS' });
+    expect(written.registrar).toBe(FINAL);
+  });
+
+  it('a draft read after the RHP never replaces the RHP value', async () => {
+    const written = await run({ stored: { registrar: DRAFT }, printedBy: [{ value: DRAFT, docType: 'RHP' }], docType: 'DRHP' });
+    expect(written).not.toHaveProperty('registrar');
+  });
+
+  it.each(['NSE', 'BSE', 'CHITTORGARH', 'ADMIN', null])('a stored value owned by %s is never replaced', async (source) => {
+    expect(await run({ stored: { registrar: DRAFT }, printedBy: fromDraft, source })).not.toHaveProperty('registrar');
+  });
+
+  it('a locked field is not written', async () => {
+    expect(await run({ stored: { registrar: DRAFT }, printedBy: fromDraft, locked: ['registrar'] })).not.toHaveProperty('registrar');
+  });
+
+  it('an RHP silent on the registrar leaves it alone', async () => {
+    const written = await run({ stored: { registrar: DRAFT }, printedBy: fromDraft, fields: { lead_managers: value([BRLM]) } });
+    expect(written).not.toHaveProperty('registrar');
+  });
+
+  it('a value no document is known to have printed is kept', async () => {
+    expect(await run({ stored: { registrar: DRAFT }, printedBy: [] })).not.toHaveProperty('registrar');
+  });
+
+  it('lead managers: the whole list is replaced, never merged', async () => {
+    const stored = ['Old Capital Limited'];
+    const written = await run({
+      stored: { leadManagers: stored },
+      printedBy: [{ value: stored, docType: 'DRHP' }],
+      fields: { lead_managers: value([BRLM]) },
+    });
+    expect(written.leadManagers).toEqual([BRLM]);
+  });
+
+  it('lead managers: a shorter list is not written', async () => {
+    const stored = ['Old Capital Limited', 'Second Capital Limited'];
+    const written = await run({
+      stored: { leadManagers: stored },
+      printedBy: [{ value: stored, docType: 'DRHP' }],
+      fields: { lead_managers: value([BRLM]) },
+    });
+    expect(written).not.toHaveProperty('leadManagers');
   });
 });
