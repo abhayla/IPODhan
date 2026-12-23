@@ -60,6 +60,22 @@
       "value": null,
       "page": 1,
       "quote": "to ₹ [●] million"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2025": 2431.32,
+        "2024": 1781.2,
+        "2023": 1605.12
+      },
+      "unit": "million",
+      "printed": {
+        "2025": "2,431.32",
+        "2024": "1,781.20",
+        "2023": "1,605.12"
+      },
+      "page": 396,
+      "quote": "Net Worth – Closing (C) 2,738.79 2,431.32 1,781.20 1,605.12"
     }
   },
   "leftOut": [

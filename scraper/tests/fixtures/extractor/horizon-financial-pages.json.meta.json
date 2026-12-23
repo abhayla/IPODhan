@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.sebi.gov.in/sebi_data/attachdocs/jan-2026/1767598214527_1051.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "3ab4d3c3e0ecc6047f4806934519160e3f7edb6b0a26d497cc1a7f6896d43a01",
+  "company": "Horizon Industrial Parks Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [25, 421]."
+}

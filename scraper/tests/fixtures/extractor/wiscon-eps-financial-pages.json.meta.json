@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP&GID_231020261742.zip",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "ae9f8ce350f74764fa166cb5a48a69064d9923701b4d7cd455e655268a1beb3c",
+  "company": "Wiscon Industries Limited",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [92, 149, 150]."
+}

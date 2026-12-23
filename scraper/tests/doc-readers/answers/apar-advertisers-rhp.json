@@ -13,7 +13,7 @@
       "status": "STATED",
       "value": 10,
       "page": 1,
-      "quote": "The face value of the Equity Shares is \u20b910.00 each."
+      "quote": "The face value of the Equity Shares is ₹10.00 each."
     },
     "issue_structure": {
       "status": "STATED",
@@ -45,25 +45,121 @@
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)."
+      "quote": "AGGREGATING TO ₹ [●] LAKHS (“THE ISSUE”)."
     },
     "price_band_floor": {
       "status": "STATED",
       "value": 71,
       "page": 1,
-      "quote": "PRICE BAND: \u20b9 71.00 - \u20b9 75.00"
+      "quote": "PRICE BAND: ₹ 71.00 - ₹ 75.00"
     },
     "price_band_cap": {
       "status": "STATED",
       "value": 75,
       "page": 1,
-      "quote": "PRICE BAND: \u20b9 71.00 - \u20b9 75.00"
+      "quote": "PRICE BAND: ₹ 71.00 - ₹ 75.00"
     },
     "close_date": {
       "status": "STATED",
       "value": "2026-12-22",
       "page": 1,
       "quote": "Tuesday, December 22, 2026"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 425.372,
+        "2025": 523.917,
+        "2026": 612.506
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "4253.72",
+        "2025": "5239.17",
+        "2026": "6125.06"
+      },
+      "page": 187,
+      "quote": "I. Revenue from operations 19 1720.07 6125.06 5239.17 4253.72"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 426.569,
+        "2025": 526.562,
+        "2026": 615.589
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "4265.69",
+        "2025": "5265.62",
+        "2026": "6155.89"
+      },
+      "page": 187,
+      "quote": "III. Total Income (I + II) 1729.05 6155.89 5265.62 4265.69"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 43.091,
+        "2025": 55.849,
+        "2026": 99.808
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "430.91",
+        "2025": "558.49",
+        "2026": "998.08"
+      },
+      "page": 100,
+      "quote": "EBITDA 320.32 998.08 558.49 430.91"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 27.695,
+        "2025": 36.731,
+        "2026": 70.427
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "276.95",
+        "2025": "367.31",
+        "2026": "704.27"
+      },
+      "page": 187,
+      "quote": "VIII. Profit for the period (VI - VII) 232.20 704.27 367.31 276.95"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 56.497,
+        "2025": 93.228,
+        "2026": 163.655
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "564.97",
+        "2025": "932.28",
+        "2026": "1636.55"
+      },
+      "page": 100,
+      "quote": "Net worth 1,868.75 1636.55 932.28 564.97"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 3.95,
+        "2025": 5.24,
+        "2026": 10.05
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "3.95",
+        "2025": "5.24",
+        "2026": "10.05"
+      },
+      "page": 187,
+      "quote": "(1) Basic (In Rs) 29 3.31 10.05 5.24 3.95"
     }
   },
   "leftOut": [
