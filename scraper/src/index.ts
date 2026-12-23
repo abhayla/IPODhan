@@ -89,7 +89,7 @@ import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './schedule
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
-import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
+import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
 import { syncHolidayLists } from './services/holiday-list-sync.js';
@@ -484,16 +484,18 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
     redis: Object.assign(redis, {
       setIfAbsent: async (key: string, seconds: number) => (await redis.set(key, '1', 'EX', seconds, 'NX')) === 'OK',
     }) as unknown as FinalPassRedis,
-    fetchFinal: (symbol, companyName) => fetchConsolidatedSubscription(symbol, companyName),
-    latestTotal: async (ipoId) => {
-      const latest = await subscriptionRepository.findLatest(ipoId);
+    fetchFinal: (c) => (c.bseIpoNo ? fetchBSESubscription(c.bseIpoNo, c.companyName) : fetchConsolidatedSubscription(c.symbol, c.companyName)),
+    latestTotal: async (c) => {
+      // A BSE-only IPO's rows are all BSE_ONLY, which the default (whole-market) read leaves out.
+      const latest = await subscriptionRepository.findLatest(c.id, c.bseIpoNo ? { scope: 'ALL' } : undefined);
       const total = latest?.totalSubscription != null ? parseFloat(latest.totalSubscription) : NaN;
       return Number.isFinite(total) ? total : null;
     },
     persist: async (ipoId, subscription) => {
       const validated = validateSubscriptionData(subscription);
-      if (!validated.success) throw new Error(`NSE final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
-      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: 'NSE', redis });
+      if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
+      // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
+      return createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source: validated.data!.coverage ? 'NSE' : 'BSE', redis });
     },
     isProtected: (ipoId) => isSubscriptionWriteProtected(fieldProtection, ipoId),
   });

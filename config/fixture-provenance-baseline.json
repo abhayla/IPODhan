@@ -89,6 +89,8 @@
     "scraper/tests/fixtures/bse/bse-detail-8022-2026-10-02.json",
     "scraper/tests/fixtures/bse/bse-detail-blank-price-band-2026-12-23.json",
     "scraper/tests/fixtures/bse/bse-listing-2026-12-23.json",
+    "scraper/tests/fixtures/bse/bse-subscription-krishna-8163-2026-12-23.json",
+    "scraper/tests/fixtures/bse/bse-subscription-sagar-8165-2026-12-23.json",
     "scraper/tests/fixtures/chittorgarh-modern-diagnostic-detail.html",
     "scraper/tests/fixtures/chittorgarh-untyped-covers/manilam-42.html",
     "scraper/tests/fixtures/chittorgarh/chittorgarh-report82-2026-10-02.json",

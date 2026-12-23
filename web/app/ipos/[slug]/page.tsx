@@ -889,6 +889,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     companyName={ipo.companyName}
                     closeDate={ipo.closeDate ? new Date(ipo.closeDate) : null}
                     status={ipo.status}
+                    bothExchanges={(ipo.listingExchanges?.length ?? 0) > 1}
                   />
                   <LiveFigureAsAt label="Subscription" at={latestSubscription?.timestamp ?? null} />
                   </section>
