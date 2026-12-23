@@ -89,6 +89,21 @@ export async function captureMergeDeletions(
   deleteTables: { table: string; col: string }[]
 ): Promise<MergeCapture> {
   const edges = await readFkRuleEdges(tx);
+  const seeds: CapturedTableRows[] = [];
+  for (const { table, col } of deleteTables) {
+    const r = rowsOf<{ row: string }>(
+      await tx.execute(sql`
+        select to_jsonb(t.*)::text as row from ${sql.identifier(table)} t
+        where t.${sql.identifier(col)} = ${dropId}
+      `)
+    ).map((x) => x.row);
+    seeds.push({ table, rows: r });
+  }
+  return captureClosure(tx, edges, seeds);
+}
+
+/** `seeds` plus everything an ON DELETE CASCADE takes with them, and the references a SET NULL would clear. */
+export async function captureClosure(tx: Exec, edges: FkRuleEdge[], seeds: CapturedTableRows[]): Promise<MergeCapture> {
   const captured = new Map<string, Map<string, string>>();
   const nulled = new Map<string, NulledRef>();
 
@@ -107,14 +122,8 @@ export async function captureMergeDeletions(
   };
 
   let frontier: { table: string; rows: string[] }[] = [];
-  for (const { table, col } of deleteTables) {
-    const r = rowsOf<{ row: string }>(
-      await tx.execute(sql`
-        select to_jsonb(t.*)::text as row from ${sql.identifier(table)} t
-        where t.${sql.identifier(col)} = ${dropId}
-      `)
-    ).map((x) => x.row);
-    const fresh = add(table, r);
+  for (const { table, rows } of seeds) {
+    const fresh = add(table, rows);
     if (fresh.length) frontier.push({ table, rows: fresh });
   }
 
@@ -177,6 +186,21 @@ export function restoreOrder(captured: Map<string, Map<string, string>>, edges: 
     .filter((t) => t.rows.length > 0);
 }
 
+/**
+ * OD-254: the spellings a merge that still stands proved wrong for this IPO (the survivor's name before the official
+ * list name was put on it). The merge log is their one home, so an unmerge takes the refusal back with it.
+ */
+export async function namesProvenWrong(tx: Exec, ipoId: string): Promise<string[]> {
+  return rowsOf<{ name: string | null }>(
+    await tx.execute(sql`
+      select m.survivor_patch -> 'keepRowBefore' ->> 'company_name' as name from ipo_merge_log m
+      where m.keep_ipo_id = ${ipoId} and m.unmerged_at is null
+        and exists (select 1 from jsonb_array_elements(coalesce(m.survivor_patch -> 'patch', '[]'::jsonb)) p
+                    where p ->> 'column' = 'company_name' and p ->> 'mode' = 'override')
+    `)
+  ).flatMap((r) => (r.name ? [r.name] : []));
+}
+
 /** What a merge log entry cannot restore; empty for an OD-92 (format 3) entry. */
 export function missingForUnmerge(log: {
   restoreData: unknown;
@@ -236,6 +260,11 @@ export interface ChildRowDelta {
   inserted: string[];
   /** Rows the step changed: before and after, whole. */
   updated: { before: string; after: string }[];
+  /**
+   * An OD-266 blank fill (not the relaunch clear): the unmerge reverses only the columns the fill changed, so a later
+   * refresh of the same row (a new price) neither blocks the undo nor gets overwritten by it.
+   */
+  fill?: true;
 }
 
 export interface ChildRowCapture {
@@ -337,7 +366,7 @@ export function childRowDeltaJson(delta: ChildRowDelta[]): string {
   return arr(
     delta.map(
       (d) =>
-        `{"table":${JSON.stringify(d.table)},"pk":${JSON.stringify(d.pk)},"deleted":${arr(d.deleted)},"inserted":${arr(d.inserted)},` +
+        `{"table":${JSON.stringify(d.table)},"pk":${JSON.stringify(d.pk)},${d.fill ? '"fill":true,' : ''}"deleted":${arr(d.deleted)},"inserted":${arr(d.inserted)},` +
         `"updated":${arr(d.updated.map((u) => `{"before":${u.before},"after":${u.after}}`))}}`
     )
   );

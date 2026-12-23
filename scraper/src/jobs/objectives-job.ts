@@ -132,7 +132,7 @@ export async function runObjectivesJob(): Promise<{
         }
 
         // Update database
-        await updateIPOObjectives(ipoRepository, ipo.ipoId, scrapedData.objectives);
+        await updateIPOObjectives(ipoRepository, ipo.ipoId, scrapedData.objectives, { source: 'DRHP' });
 
         result.updated++;
         logger.info(`[Objectives Job] ✓ Updated objectives for ${ipo.companyName} (${scrapedData.objectives.length} items)`);
@@ -218,7 +218,7 @@ export async function backfillObjectivesForIPO(ipoId: string): Promise<boolean> 
     }
 
     // Update database
-    await updateIPOObjectives(ipoRepository, ipoId, scrapedData.objectives);
+    await updateIPOObjectives(ipoRepository, ipoId, scrapedData.objectives, { source: 'DRHP' });
 
     logger.info(`[Objectives Job] ✓ Successfully backfilled objectives for ${ipo.companyName} (${scrapedData.objectives.length} items)`);
     return true;

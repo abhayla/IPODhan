@@ -125,6 +125,13 @@ export const FEATURE_FLAGS = {
   ENABLE_CLOSED_ROW_RECONCILE: slotAwareFlagDefault('ENABLE_CLOSED_ROW_RECONCILE'),
 
   /**
+   * E-holiday-list-wrong: the daily holiday-list step may WRITE market_holidays (the check and its
+   * warnings run with the flag off). §GATE: ON for staging when unset, OFF for production until the
+   * owner sets `ENABLE_HOLIDAY_LIST_SYNC=true` on the server.
+   */
+  ENABLE_HOLIDAY_LIST_SYNC: slotAwareFlagDefault('ENABLE_HOLIDAY_LIST_SYNC'),
+
+  /**
    * OD-187 (owner, 2026-12-13): the daily reconcile also re-corrects value fields (issue size first) of
    * IPOs listed under 30 days ago, not only CLOSED ones. Same slot-aware default as the reconcile itself.
    */

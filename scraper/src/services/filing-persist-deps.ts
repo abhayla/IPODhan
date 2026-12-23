@@ -64,7 +64,10 @@ type TxDb = { transaction<T>(fn: (tx: BlankDb) => Promise<T>): Promise<T> };
 export async function blankUnverifiedPair(
   database: TxDb, r: OwnPairToBlank
 ): Promise<'BLANKED' | 'HELD' | 'CHANGED'> {
-  const cause = `OD-237: stored fresh/OFS pair was written by the Chittorgarh report-82 fill and the stored issue size (${r.issueSize ?? 'null'}, ${r.issueSizeSource ?? 'no provenance'}) cannot verify it (${r.verdict}); blanked, the next source is asked.`;
+  const why = r.verdict === 'NET_OF_RESERVED_PART'
+    ? 'it leaves out the reserved (market maker) part and the full figure cannot be proven'
+    : `the stored issue size (${r.issueSize ?? 'null'}, ${r.issueSizeSource ?? 'no provenance'}) cannot verify it`;
+  const cause = `OD-237: stored fresh/OFS pair was written by the Chittorgarh report-82 fill and ${why} (${r.verdict}); blanked, the next source is asked.`;
   return database.transaction(async (tx) => {
     const ipoHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], 'ipos')).get(r.ipoId);
     const detailHold = (await lockAndReadFieldHolds(tx as never, [r.ipoId], protectionTableName('ipo_details', ''))).get(r.ipoId);
@@ -157,7 +160,7 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter & OwnPairBlanker {
         return { fresh: fillFresh, ofs: fillOfs };
       });
     },
-    async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next) {
+    async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next, opts) {
       // OD-180: Chittorgarh replaces ITS OWN earlier pair until the IPO lists. Compare-and-swap under the row lock:
       // writes only while the stored pair still equals the pair the job decided on, the status is still
       // refreshable and both legs still carry the fill's own provenance. filterPatchUnderHold files no notification.
@@ -173,7 +176,8 @@ export function makeIpoDetailsWriter(): IpoDetailsWriter & OwnPairBlanker {
         if (!row || row.f === null || row.o === null) return no('no_pair');
         if (Number(row.f) !== Number(expectedOld.fresh) || Number(row.o) !== Number(expectedOld.ofs)) return no('pair_changed');
         const st = await tx.execute(sql`select status::text as status from ${schema.ipos} where id = ${ipoId} for update`);
-        if (!['UPCOMING', 'OPEN', 'CLOSED'].includes(String(st.rows[0]?.status))) return no('status');
+        // anyStatus: the repair of a pair this fill stored net of the reserved part (OD-74), LISTED rows included.
+        if (!opts?.anyStatus && !['UPCOMING', 'OPEN', 'CLOSED'].includes(String(st.rows[0]?.status))) return no('status');
         const own = await tx.execute(
           sql`select count(*)::int as n from ${schema.fieldSources}
               where ipo_id = ${ipoId} and table_name = 'ipo_details' and row_key = ''

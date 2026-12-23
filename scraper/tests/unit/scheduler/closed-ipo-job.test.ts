@@ -632,10 +632,29 @@ describe('runClosedIpoJob — F-31 snapshot', () => {
 });
 
 describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
+  it('keeps walking when the reopened rows were answered, though other fields of the IPO failed (prod 22 Dec: lane stopped after 4)', async () => {
+    const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-09', status: 'LISTED', offeringType: 'IPO' }));
+    const stub = makeStubDb([]);
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: false }] });
+    const walked: string[] = [];
+    await runClosedIpoJob({
+      db: stub.db,
+      isCycleLockHeld: async () => false,
+      // prod log 2026-12-22T16:41Z, ipo f13cf884: 128 fields failed transiently, 3 written.
+      resourceIpo: async (id: string) => {
+        walked.push(id);
+        return { outcome: 'PARTIAL' as const, causeClass: 'SOURCE_UNREACHABLE' as const, fieldsWritten: 3, fieldsLeftEmpty: 147 };
+      },
+      resourcedAtVersion: 'v1',
+      snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+    });
+    expect(walked).toHaveLength(8);
+  });
+
   it('stops the lane for the night once more than half its walks were source-unreachable', async () => {
     const lane = Array.from({ length: 8 }, (_, i) => ({ id: `lane-${i}`, closeDate: '2026-12-01', status: 'LISTED', offeringType: 'IPO' }));
     const stub = makeStubDb([]);
-    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane });
+    stub.execute.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: lane }).mockResolvedValue({ rows: [{ unreachable: true }] });
     const walked: string[] = [];
     await runClosedIpoJob({
       db: stub.db,

@@ -11,6 +11,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent } from '@/components/ui/card';
 
+import { holidayYears } from '@/lib/utils/holiday-years';
+
 export interface HolidayFilterState {
   year: number;
   exchange: 'ALL' | 'NSE' | 'BSE';
@@ -29,14 +31,14 @@ interface HolidayFiltersProps {
  * Story 5.4: Market Holidays Calendar
  *
  * Features:
- * - Year dropdown: 2024, 2025, 2026 (default: current year)
+ * - Year dropdown: 2024 to next year (default: current year)
  * - Exchange filter: All, NSE Only, BSE Only
  * - Upcoming/All toggle switch
  * - Mobile-responsive layout (stacked on mobile, horizontal on desktop)
  */
 export function HolidayFilters({ filters, onFilterChange }: HolidayFiltersProps) {
-  // Available years (2024-2026)
-  const years = [2024, 2025, 2026];
+  // Available years: 2024 to next year
+  const years = holidayYears();
 
   // Handle year change
   const handleYearChange = (value: string) => {

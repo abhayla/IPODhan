@@ -162,6 +162,19 @@
       "unverifiableWhen": "never — always runs against the ipos and ipo_details tables"
     },
     {
+      "id": "d_bse_only_without_bse_number",
+      "findingClass": "A visible BSE-only IPO (offering_type IPO, hidden_at null, listing_exchanges exactly BSE) that has opened (status OPEN, CLOSED or LISTED, open_date on or before today IST) has no bse_ipo_no. Nothing can ask BSE about it, so it can stay without an official document; a LISTED one past the live lookup window is read as keyless by d_never_settled_keyed_listed.",
+      "round7Findings": [],
+      "failThreshold": "any such IPO. Reported per IPO by slug, never as a bare count.",
+      "severity": "P2",
+      "unverifiableWhen": "the query cannot run.",
+      "note": "Pure predicate checkBseOnlyWithoutBseNumber in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_bseOnlyWithoutBseNumber (scripts/audit-detection-floor.mjs). Blind spots: a row with a blank or wrong listing_exchanges; a wrong (not missing) bse_ipo_no. PR 2080 review warning W2 (an in-window BSE SME row can settle before its number arrives, isDiscoveryCandidate) is not changed here; such a row is named by this check once it has opened.",
+      "owner": "E-bse-no-number-check",
+      "spec_ref": [
+        "§2.7"
+      ]
+    },
+    {
       "id": "d_chittorgarh_closed_on_close_day",
       "findingClass": "an IPO marked CLOSED by CHITTORGARH on or before its own close day (IST): the Chittorgarh date ladder compared the clock with UTC midnight of the close date, so status read CLOSED from 05:30 IST while the offer was open until the IST day changed (E-status-closeday, 15 Dec 2026: govindah-nutrition-ltd, atomberg-technologies-ltd, oravel-stays-ltd, lalbaba-engineering-ltd, each written at about 14:03 IST on its close day, read from field_sources on production). Stored values heal after the close day, so only the write trace shows the class; the floor runs at 03:45 IST the next day and still sees it because an identical restamp keeps source and updated_at (#1311). FAIL lines before the fix reaches production cite tracker row E-status-closeday as the known cause (signal-ownership R2).",
       "round7Findings": [],
@@ -386,9 +399,9 @@
     },
     {
       "id": "d_never_settled_keyed_listed",
-      "findingClass": "A visible LISTED IPO past the 10-day live window holds an exchange key (bse_ipo_no or a non-blank symbol) but has no documents row and no concluded document fetch outcome (a document_fetch_state row with attempted_at_stage set and a state other than WANTED or BLOCKED_ALL). Class never-discovered-listed-ipo (A53 group 3, E1687): before E1687 the document cycle admitted a LISTED row only within 10 days of listing, so a row created or keyed late never had a document read.",
+      "findingClass": "A visible LISTED IPO past the 10-day live window holds an exchange key (bse_ipo_no, or a non-blank symbol unless the row is BSE-only) but has no held documents row (a retired row or a third-party-site link does not count) and no concluded document fetch outcome (a document_fetch_state row with attempted_at_stage set and a state other than WANTED or BLOCKED_ALL). Class never-discovered-listed-ipo (A53 group 3, E1687): before E1687 the document cycle admitted a LISTED row only within 10 days of listing, so a row created or keyed late never had a document read.",
       "round7Findings": [],
-      "failThreshold": "any visible LISTED IPO with listing_date more than 10 days ago, an exchange key, zero documents rows and zero settled fetch-state rows. Reported per IPO by slug, never as a bare count.",
+      "failThreshold": "any visible LISTED IPO with listing_date more than 10 days ago, an exchange key, zero held documents rows and zero settled fetch-state rows. Reported per IPO by slug, never as a bare count.",
       "severity": "P2",
       "unverifiableWhen": "document_fetch_state does not exist on the database.",
       "note": "Pure predicate checkNeverSettledKeyedListed in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_neverSettledKeyedListed (scripts/audit-detection-floor.mjs). Consumer: the nightly floor-delta diff (scripts/ops/floor-delta.mjs, signal-ownership R3). Blind spots (PASS does not cover them): a LISTED row with no exchange key (key resolution is the E-bse-ipo-no-gap class); a row whose only fetch outcome was BLOCKED_ALL (E1688). The check is expected to FAIL on staging and production until the backlog drains (about 185 rows at one extraction per cycle); the proof is the list shrinking night by night. History: parked as notCoveredByThisManifest on 16 Dec while PR 1731 was withdrawn (revert 14ab3aad); restored to checks with the re-land.",

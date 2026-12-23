@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -703,6 +704,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {ipo.status === 'LISTED' &&
              listingPerformance &&
              listingPerformance.issuePrice !== null &&
+             hasExchangeListingDay(listingPerformance) &&
              listingPerformance.listingPrice !== null &&
              listingPerformance.listingGainPercent !== null && (
               <>
@@ -739,7 +741,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 capPrice={ipo.priceRangeMax}
                 employeeDiscount={toNum(ipoDetails?.employeeDiscount ?? null)}
                 exchanges={ipo.listingExchanges ?? null}
-                isin={ipo.status === 'LISTED' ? ipoDetails?.isin ?? null : null}
+                isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </div>
@@ -859,6 +861,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
               lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
+              lockInSplitApplies={(anchorInvestor as { lockInSplitApplies?: boolean } | null)?.lockInSplitApplies}
               investorList={anchorInvestor?.investorList || null}
             />
             )}

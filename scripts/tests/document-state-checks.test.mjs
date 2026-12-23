@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
 import {
   checkBlockedAllAge,
+  checkBseOnlyWithoutBseNumber,
   checkOutageStampedEarly,
   checkFoundNotExtracted,
   checkLiveIpoHasStateRows,
@@ -1150,7 +1151,8 @@ test('#1116 parity: classifyDocumentUrlOrTitle equals the scraper classifier (do
 });
 
 // E1687: never_settled_keyed_listed
-import { checkNeverSettledKeyedListed } from '../lib/document-state-checks.mjs';
+import { readFileSync } from 'node:fs';
+import { checkNeverSettledKeyedListed, THIRD_PARTY_URL_PATTERN } from '../lib/document-state-checks.mjs';
 
 const neverSettledBase = { status: 'LISTED', slug: 'x-ltd', companyName: 'X Ltd', daysSinceListing: 60, bseIpoNo: 123, symbol: null, documentsRowCount: 0, settledStateRowCount: 0 };
 
@@ -1167,6 +1169,15 @@ test('never_settled_keyed_listed: clean shapes pass', () => {
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, daysSinceListing: 5 }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: '  ' }), null);
   assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, status: 'CLOSED' }), null);
+  assert.equal(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: 'ANUBHAV', listingExchanges: ['BSE'] }), null);
+});
+
+test('never_settled_keyed_listed: an NSE row is keyed by its symbol; the third-party pattern equals the shared one', () => {
+  assert.match(checkNeverSettledKeyedListed({ ...neverSettledBase, bseIpoNo: null, symbol: 'QLINE', listingExchanges: ['NSE'] }), /x-ltd/);
+  const shared = readFileSync(new URL('../../packages/shared/src/utils/third-party-hosts.ts', import.meta.url), 'utf8');
+  const names = shared.match(/THIRD_PARTY_SITE_NAMES = '([^']+)'/)[1];
+  const template = shared.match(/THIRD_PARTY_URL_PATTERN = `([^`]+)`/)[1];
+  assert.equal(THIRD_PARTY_URL_PATTERN, template.replace('${THIRD_PARTY_SITE_NAMES}', names));
 });
 
 test('(E1688) checkOutageStampedEarly flags a LISTED row stamped inside its first 6h of outage, names the entity', () => {
@@ -1217,4 +1228,22 @@ test('checkBrlmChildRowsHaveColumn: an admin-owned intermediaries list is exempt
   const base = { companyName: 'X', brlmChildNames: ['A Capital Ltd'], leadManagers: ['B Securities Ltd'] };
   assert.equal(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: true }), null);
   assert.match(checkBrlmChildRowsHaveColumn({ ...base, intermediariesAdminOwned: false }), /only in child rows/);
+});
+
+test('checkBseOnlyWithoutBseNumber: an opened BSE-only IPO with no BSE number FAILs by slug', () => {
+  const base = { slug: 'x-ltd', companyName: 'X Ltd', status: 'LISTED', listingExchanges: ['BSE'], bseIpoNo: null, openDate: '2026-09-01', today: '2026-12-23' };
+  for (const status of ['OPEN', 'CLOSED', 'LISTED']) assert.match(checkBseOnlyWithoutBseNumber({ ...base, status }), /x-ltd/);
+  assert.match(checkBseOnlyWithoutBseNumber({ ...base, status: 'OPEN', openDate: '2026-12-23' }), /x-ltd/, 'opens today');
+});
+
+test('checkBseOnlyWithoutBseNumber: keyed, NSE or dual listed, unknown venue, not yet open and other statuses PASS', () => {
+  const base = { slug: 'x-ltd', companyName: 'X Ltd', status: 'OPEN', listingExchanges: ['BSE'], bseIpoNo: null, openDate: '2026-12-01', today: '2026-12-23' };
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, bseIpoNo: 8163 }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: ['BSE', 'NSE'] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: ['NSE'] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: [] }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, listingExchanges: null }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: '2026-12-24' }), null);
+  assert.equal(checkBseOnlyWithoutBseNumber({ ...base, openDate: null }), null);
+  for (const status of ['UPCOMING', 'WITHDRAWN', 'POSTPONED']) assert.equal(checkBseOnlyWithoutBseNumber({ ...base, status }), null);
 });

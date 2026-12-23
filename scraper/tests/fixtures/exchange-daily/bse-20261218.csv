@@ -1,0 +1,4 @@
+TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty,Rmks,Rsvd1,Rsvd2,Rsvd3,Rsvd4
+2026-12-18,2026-12-18,CM,BSE,STK,500002,INE117A01022,ABB,A,,,,,ABB INDIA LIMITED,7606.40,7669.90,7507.85,7507.85,7507.85,7525.10,,7507.69,,,5187,39239460.00,868,F1,1,,,,,
+2026-12-18,2026-12-18,CM,BSE,STK,545067,INE563X01029,FIBE,B,,,,,Social Worth Technologies Limi,196.20,196.70,187.85,190.70,188.30,193.00,,191.22,,,537201,102815938.00,6565,F1,1,,,,,
+2026-12-18,2026-12-18,CM,BSE,STK,545070,INE0PF101013,ATOMBERG,B,,,,,Atomberg Technologies Limited,164.90,189.35,164.90,177.95,177.95,0.00,,178.07,,,8324652,1460420707.00,108025,F1,1,,,,,

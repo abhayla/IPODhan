@@ -197,7 +197,7 @@ export async function main() {
         }
 
         // Update database
-        await updateIPOObjectives(ipoRepository, ipo.ipoId, scrapedData.objectives);
+        await updateIPOObjectives(ipoRepository, ipo.ipoId, scrapedData.objectives, { source: 'DRHP' });
 
         result.updated++;
         logger.info(

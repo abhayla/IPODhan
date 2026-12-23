@@ -120,6 +120,17 @@ describe('upsertIPO — create path (T-292)', () => {
     expect(fieldNames).toContain('offeringType');
   });
 
+  // Row E-nse-listed-flag-wrong: the create door wrote a two-board claim straight onto an SME row.
+  it('creates an SME row with no exchange when a page names both (never two on SME)', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'farm-peace-ltd' });
+
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Farm Peace Ltd', listingExchange: 'BOTH' }), 'CHITTORGARH');
+
+    expect(ipoRepository.create.mock.calls[0][0].listingExchanges).toBeUndefined();
+    const [, , fields] = bulkTrackFieldUpdatesMock.mock.calls[0];
+    expect(fields.map((f: any) => f.fieldName)).not.toContain('listingExchanges');
+  });
+
   // ---------------------------------------------------------------- #654
   //
   // The insert path built its provenance rows with

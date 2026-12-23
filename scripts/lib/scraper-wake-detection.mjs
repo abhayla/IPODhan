@@ -54,6 +54,53 @@ export const SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD = 3;
  * in scripts/ops/wake-delta.mjs) — reused rather than re-implemented here
  * (duplicated-check-implementations.md). */
 import { LINE_RE as WAKE_LOG_LINE_RE } from '../ops/wake-delta.mjs';
+import { closeSync, openSync, readSync } from 'node:fs';
+import { PRICE_JOB_RUN_COMPLETE_MSG_PREFIX } from './post-listing-price-checks.mjs';
+
+/** Every string a floor check looks for inside a pino JSON line of the wake log. */
+const WAKE_LOG_EVENT_MARKERS = ['provenance-marker-write-failed', 'issuer_page_vs_document_mismatch', PRICE_JOB_RUN_COMPLETE_MSG_PREFIX];
+
+/**
+ * The lines of a wake log that some floor check reads, as one string. The log is never rotated and outgrew the
+ * longest string Node can hold (0x1fffffe8 chars), which blinded every check that read it whole (23 Dec 2026).
+ * Reads in chunks, keeps only scraper-wake.sh's own lines and the marked pino lines, and skips any line longer
+ * than `maxLineBytes` (the NUL hole a truncate leaves). Throws when the file cannot be read.
+ */
+export function readWakeLogSignalLines(path, { chunkBytes = 1 << 20, maxLineBytes = 1 << 20 } = {}) {
+  const kept = [];
+  const keep = (bytes) => {
+    if (bytes.length > maxLineBytes) return;
+    const line = bytes.toString('utf8').trim();
+    if (WAKE_LOG_LINE_RE.test(line) || (line[0] === '{' && WAKE_LOG_EVENT_MARKERS.some((m) => line.includes(m)))) kept.push(line);
+  };
+  const chunk = Buffer.alloc(chunkBytes);
+  const fd = openSync(path, 'r');
+  try {
+    let pending = [];
+    let pendingBytes = 0;
+    let oversized = false;
+    for (let n = readSync(fd, chunk, 0, chunkBytes, null); n > 0; n = readSync(fd, chunk, 0, chunkBytes, null)) {
+      let from = 0;
+      for (let nl = chunk.indexOf(10); nl !== -1 && nl < n; nl = chunk.indexOf(10, from)) {
+        if (!oversized) keep(Buffer.concat([...pending, chunk.subarray(from, nl)]));
+        pending = [];
+        pendingBytes = 0;
+        oversized = false;
+        from = nl + 1;
+      }
+      if (oversized || from === n) continue;
+      pendingBytes += n - from;
+      if (pendingBytes > maxLineBytes) {
+        pending = [];
+        oversized = true;
+      } else pending.push(Buffer.from(chunk.subarray(from, n)));
+    }
+    if (!oversized && pending.length) keep(Buffer.concat(pending));
+  } finally {
+    closeSync(fd);
+  }
+  return kept.join('\n');
+}
 
 /**
  * FAIL — the newest SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD lines in the log are

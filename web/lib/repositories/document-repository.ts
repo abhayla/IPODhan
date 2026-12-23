@@ -5,6 +5,7 @@
  * Implements caching for document listings.
  */
 
+import { publicDocuments } from '@/lib/db/public-documents';
 import { eq } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type Redis from 'ioredis';
@@ -33,7 +34,7 @@ export class DocumentRepository
   async findByIPO(ipoId: string): Promise<Document[]> {
     const cacheKey = getDocumentsKey(ipoId);
 
-    return this.getFromCache(
+    const rows = await this.getFromCache<Document[]>(
       cacheKey,
       async () => {
         try {
@@ -63,6 +64,7 @@ export class DocumentRepository
       },
       CacheTTL.DOCUMENTS
     );
+    return publicDocuments(rows);
   }
 
   /**

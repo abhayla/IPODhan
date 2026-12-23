@@ -16,12 +16,13 @@ describe('IssueFactsCards', () => {
     expect(container.textContent).toContain('Fresh capital only');
     expect(container.textContent).toContain('Listing atNSE');
   });
-  it('shows employee discount and offer for sale on a mainboard issue only', () => {
+  it('shows employee discount on a mainboard issue only, offer for sale on both segments', () => {
     const main = render(<IssueFactsCards {...base} freshIssueSize={400000000} offerForSaleSize={300000000} employeeDiscount={9} />);
     expect(main.container.textContent).toContain('Employee discount');
     expect(main.container.textContent).toContain('Offer for sale');
     const sme = render(<IssueFactsCards {...base} segment="SME" freshIssueSize={400000000} offerForSaleSize={300000000} employeeDiscount={9} />);
     expect(sme.container.textContent).not.toContain('Employee discount');
+    expect(sme.container.textContent).toContain('Offer for sale₹30.00 Cr');
   });
   it('does not claim a sale type when the sizes do not prove it', () => {
     const { container } = render(<IssueFactsCards {...base} freshIssueSize={400000000} />);
@@ -61,7 +62,7 @@ describe('IssueFactsCards: SME split that excludes the market maker portion', ()
     expect(text).toContain('Issue size₹21.07 Cr');
     expect(text).not.toContain('Offer for sale');
   });
-  it('keeps the split hidden on an SME issue with an offer for sale (row E-sme-ofs-line-hidden is undecided)', () => {
+  it('keeps the split hidden on an SME issue with an offer for sale that only adds up with the market maker portion', () => {
     // Fixture arithmetic: 12.14 + 3.23 + 1,05,600 x 77 (0.813 cr) = 16.18 cr.
     const text = render(<IssueFactsCards {...conceptia} issueSize={161800000} freshIssueSize={121400000} offerForSaleSize={32300000} marketMakerShares={105600} capPrice={77} />).container.textContent;
     expect(text).not.toContain('Fresh issue');
@@ -88,6 +89,34 @@ describe('IssueFactsCards: SME split that excludes the market maker portion', ()
     const text = render(<IssueFactsCards {...conceptia} issueSize={11000000000} freshIssueSize={9250000000} offerForSaleSize={3000000000} />).container.textContent;
     expect(text).not.toContain('Fresh issue');
     expect(text).not.toContain('Offer for sale');
+  });
+});
+
+describe('IssueFactsCards: offer for sale on an SME issue (D75)', () => {
+  const sme = { ...base, segment: 'SME', issueSize: 700000000, freshIssueSize: 400000000, offerForSaleSize: 300000000 };
+
+  it('shows both parts when fresh plus offer for sale adds up to the issue size', () => {
+    const text = render(<IssueFactsCards {...sme} />).container.textContent;
+    expect(text).toContain('Fresh issue₹40.00 Cr');
+    expect(text).toContain('Offer for sale₹30.00 Cr');
+  });
+  it('shows only the issue size when the split does not add up', () => {
+    const text = render(<IssueFactsCards {...sme} offerForSaleSize={200000000} />).container.textContent;
+    expect(text).toContain('Issue size₹70.00 Cr');
+    expect(text).not.toContain('Fresh issue');
+    expect(text).not.toContain('Offer for sale');
+  });
+  it('leaves the line out when the offer for sale is zero, as mainboard pages do', () => {
+    for (const segment of ['SME', 'MAINBOARD']) {
+      const text = render(<IssueFactsCards {...sme} segment={segment} freshIssueSize={700000000} offerForSaleSize={0} />).container.textContent;
+      expect(text).toContain('Fresh issue₹70.00 Cr');
+      expect(text).not.toContain('Offer for sale₹');
+    }
+  });
+  it('leaves a mainboard page unchanged', () => {
+    const text = render(<IssueFactsCards {...sme} segment="MAINBOARD" />).container.textContent;
+    expect(text).toContain('Fresh issue₹40.00 Cr');
+    expect(text).toContain('Offer for sale₹30.00 Cr');
   });
 });
 

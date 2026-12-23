@@ -252,7 +252,7 @@ describe('Market Holidays API Endpoint', () => {
     });
 
     it('should reject invalid year (too high)', async () => {
-      const request = createMockRequest('/api/market-holidays?year=2027');
+      const request = createMockRequest(`/api/market-holidays?year=${new Date().getUTCFullYear() + 2}`);
       const response = await GET(request);
 
       expect(response.status).toBe(400);
