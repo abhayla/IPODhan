@@ -2925,26 +2925,19 @@
       "documentType": "PRICE_BAND_AD",
       "rank": {
         "MAINBOARD": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_NSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source"
-        },
-        "CHITTORGARH": {
-          "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no restated financials, so CG is the only remaining website source"
+          "reason": "OD-284: computed from the offer document share count x upper price; no website supplies it"
         }
       },
       "na": [

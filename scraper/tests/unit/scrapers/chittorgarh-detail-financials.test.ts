@@ -55,7 +55,7 @@ describe('extractFinancialsFromDetailHtml', () => {
     expect(fin.peRatio).toBe(11.33); // post-issue P/E
     expect(fin.promoterHoldingPreIssue).toBe(99.99);
     expect(fin.promoterHoldingPostIssue).toBe(72.85);
-    expect(fin.marketCap).toBe(135.89);
+    expect(fin.marketCap).toBeUndefined(); // OD-284: never taken from Chittorgarh
   });
 
   it('returns null for a page with no financials', () => {
