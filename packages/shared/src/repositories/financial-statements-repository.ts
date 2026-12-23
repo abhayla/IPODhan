@@ -38,6 +38,9 @@ export interface FinancialStatementRow {
   opCashFlow: string | null;
   dscr: string | null;
   rentExpense: string | null;
+  /** True consolidated, false standalone, null or absent when the document does not say. */
+  isConsolidated?: boolean | null;
+  totalLiabilities?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
