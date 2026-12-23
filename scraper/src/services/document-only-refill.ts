@@ -4,11 +4,10 @@
  * dry run and the live refill cannot disagree on the rule. Reads only. The walk's write checks can
  * still refuse the value, so `refill` is a prediction.
  */
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { buildDocFetcher, DOC_READABLE_TABLES, type DocFetcherDeps } from './field-plan-walk-doc-fetcher.js';
 import { manifestFieldEntry, makeReceiptMarkReader, makeRecordedVersionReader } from './field-plan-walk-deps.js';
-import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { loadSupersessionInputs } from './plan-supersession.js';
 import { WALK_ONLY_FINANCIAL_DATA_COLUMNS } from './filing-clearable-columns.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
@@ -85,7 +84,11 @@ export async function predictRefill(executor: RereadExecutor, target: ClearedCol
     receiptMarkReader: makeReceiptMarkReader(database),
     recordedVersionReader: makeRecordedVersionReader(database),
     // The same refusals the walk honours, so a column it will not refill is not reported as refillable.
-    openFailuresReader: (id: string) => new FieldExtractionFailuresRepository(database, {} as never).findUnresolvedForIPO(id),
+    openFailuresReader: (id: string) =>
+      database
+        .select()
+        .from(schema.fieldExtractionFailures)
+        .where(and(eq(schema.fieldExtractionFailures.ipoId, id), isNull(schema.fieldExtractionFailures.resolvedAt))),
   });
   const answer = await fetcher(ipoId, tableName, '', sqlColumn);
   if (answer.outcome === 'SUPPLIED' && answer.value !== null && answer.value !== undefined) {
