@@ -17,6 +17,7 @@ import { runPageLinkPass, type PageLinkPassResult } from '../services/chittorgar
 import { runIssueSizePass, type IssueSizePassResult } from '../services/issue-size-report82-pass.js';
 import { UNTRACKED_REASON_PREFIX } from '../services/issue-size-report82-catch-up.js';
 import { runLeadManagerFillPass, type LeadManagerFillResult } from '../services/lead-manager-report82-fill.js';
+import { runDocumentLeadManagerCorrectionPass, type LeadManagerCorrectionResult } from '../services/document-lead-manager-correction.js';
 import { runPriceBandPass, type PriceBandPassDeps, type PriceBandPassResult } from '../services/price-band-pass.js';
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
@@ -94,6 +95,7 @@ export interface ClosedRowReconcileResult {
   priceBand?: Omit<PriceBandPassResult, 'rows'>;
   registrar?: Omit<RegistrarFillResult, 'rows'>;
   leadManagers?: LeadManagerFillResult;
+  leadManagerCorrections?: LeadManagerCorrectionResult;
   dateHeal?: DateHealResult;
   bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'filledSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
@@ -384,6 +386,23 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   });
   deps.logger.info({ ...leadManagers }, 'Closed-row reconcile: lead manager fill complete');
   if (leadManagers.failed > 0) errors.push(`closed-row reconcile: lead manager write failed for ${leadManagers.failedSlugs.join(', ')}`);
+  // A stored website or exchange name the offer document prints in full is completed from the document's recorded read.
+  const leadManagerCorrections = await runDocumentLeadManagerCorrectionPass({
+    db: deps.db,
+    redis: deps.redis,
+    today,
+    windowDays: LEAD_MANAGER_FILL_WINDOW_DAYS,
+    caller: CLOSED_ROW_RECONCILE_JOB,
+    onError: (slug, e) => {
+      const cause = (e as { cause?: { message?: string; code?: string } })?.cause;
+      deps.logger.error(
+        { slug, error: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
+        'Closed-row reconcile: lead manager correction failed'
+      );
+    },
+  });
+  deps.logger.info({ ...leadManagerCorrections }, 'Closed-row reconcile: lead manager correction complete');
+  if (leadManagerCorrections.failed.length > 0) errors.push(`closed-row reconcile: lead manager correction failed for ${leadManagerCorrections.failed.join(', ')}`);
   // Step 6 (A12, OD-238): stored CLOSED and LISTED rows whose date sequence broke after the write (an exchange moved the
   // close date onto a retired writer's allotment date). The same rule as the write boundary; only the allotment date is
   // blanked, anything else is named. After the dates pass on purpose, so a close date moved tonight is judged tonight.
@@ -457,5 +476,5 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
       deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: missing-row alert failed (non-fatal)');
     }
   }
-  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, leadManagers, dateHeal, review, missingPages: missingIds, createdMissing: created };
+  return { success: errors.length === 0, errors, pageLink, bseKey, dates, issueSize, priceBand, registrar, leadManagers, leadManagerCorrections, dateHeal, review, missingPages: missingIds, createdMissing: created };
 }

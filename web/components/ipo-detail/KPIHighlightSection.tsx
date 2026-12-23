@@ -35,6 +35,8 @@ export interface FinancialData {
   ronw?: number | null;
   roe?: number | null;
   netWorth?: number | null;
+  /** The full fiscal year behind each period figure (`hideUnprovenPeriodFigures`). */
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'preIpoEps' | 'postIpoEps' | 'peRatio', number>>;
 }
 
 export interface IPOData {
@@ -126,13 +128,17 @@ export function KPIHighlightSection({
     ronw: storedRonw,
     roe: storedRoe,
     netWorth,
+    periodYears = {},
   } = financialData ?? ({} as FinancialData);
   const roe = stated?.roe ?? storedRoe;
   const ronw = stated?.ronw ?? storedRonw;
-  const named = (label: string, value: number | null | undefined) =>
+  const named = (label: string, year: number | undefined, basis?: string) =>
+    year ? `${label}, FY${year}${basis ? `, ${basis}` : ''}` : label;
+  // A figure the offer document states names its own year and basis.
+  const returnTitle = (label: string, value: number | null | undefined, year: number | undefined) =>
     stated && value !== null && value !== undefined
-      ? `${label}, FY${String(stated.fiscalYear).slice(-2)}, ${stated.basis}`
-      : label;
+      ? named(label, stated.fiscalYear, stated.basis)
+      : named(label, year);
 
   // Calculate derived metrics
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
@@ -192,7 +198,7 @@ export function KPIHighlightSection({
           {showRoe && (
             <KPICard
               icon={TrendingUp}
-              title={named('Return on Equity (ROE)', stated?.roe)}
+              title={returnTitle('Return on Equity (ROE)', stated?.roe, periodYears.roe)}
               value={formatPercentage(num(roe))}
               tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
@@ -202,7 +208,7 @@ export function KPIHighlightSection({
           {showRonw && (
             <KPICard
               icon={DollarSign}
-              title={named('Return on Net Worth (RoNW)', stated?.ronw)}
+              title={returnTitle('Return on Net Worth (RoNW)', stated?.ronw, periodYears.ronw)}
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
             />
@@ -213,9 +219,9 @@ export function KPIHighlightSection({
             <KPIComparisonCard
               icon={Signal}
               title="EPS Comparison"
-              preLabel="Pre-IPO EPS"
+              preLabel={named('Pre-IPO EPS', periodYears.preIpoEps)}
               preValue={formatEPS(num(preIpoEps))}
-              postLabel="Post-IPO EPS"
+              postLabel={named('Post-IPO EPS', periodYears.postIpoEps)}
               postValue={formatEPS(num(postIpoEps))}
               changePercent={epsChange}
               tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings."
@@ -226,7 +232,7 @@ export function KPIHighlightSection({
           {showPe && (
             <KPICard
               icon={BarChart}
-              title="Price-to-Earnings (P/E)"
+              title={named('Price-to-Earnings (P/E)', periodYears.peRatio)}
               value={formatPE(num(peRatio))}
               tooltip="Upper price of the band divided by the diluted earnings per share of the latest full financial year. Not shown for a loss."
             />

@@ -69,6 +69,7 @@
     "./utils/conflict-reasons": "./src/utils/conflict-reasons.ts",
     "./utils/admin-queue-cache-keys": "./src/utils/admin-queue-cache-keys.ts",
     "./utils/financial-sanity": "./src/utils/financial-sanity.ts",
+    "./utils/kpi-period": "./src/utils/kpi-period.ts",
     "./utils/value-equivalence": "./src/utils/value-equivalence.ts",
     "./utils/ipo-status-ladder": "./src/utils/ipo-status-ladder.ts",
     "./errors/db-cause": "./src/errors/db-cause.ts",

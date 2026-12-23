@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.js';
+import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { FIELD_PLAN_HELD_READ_PREFIX, FIELD_PLAN_RECLAIM_MAX_ATTEMPTS } from '@ipodhan/shared/repositories/ipo-field-plan-repository';
 
 /**
  * OD-245 follow-up: IPOs that need a walk ONLY because a field's website reader changed. A reader change makes every
@@ -11,6 +13,10 @@ import { FIELD_READER_LOGIC_SINCE } from '../services/extractor-version-floors.j
  * from the ordinary picks. A walk of such an IPO asks only the reopened rows, so it costs one page fetch.
  */
 export const CLOSED_IPO_READER_LANE_CAP = 30;
+
+/** OD-290: blanks are filled only for IPOs closed in the last month (owner, 23 Dec 2026), on a cap of their own. */
+export const WRITER_REFUSED_WINDOW_DAYS = 31;
+export const WRITER_REFUSED_CAP = 30;
 
 /** Coordinator condition (OD-245): after this many lane walks, a night above this unreachable share stops the lane. */
 export const READER_LANE_MIN_SAMPLE = 4;
@@ -75,4 +81,35 @@ export async function readerFieldsUnreachable(
   `);
   const rows = (result.rows ?? result) as unknown as Array<{ unreachable?: boolean }>;
   return rows[0]?.unreachable === true;
+}
+
+/**
+ * OD-290: a writer flag was off, so the walk parked rows CHECK_FAILED under a writer gap key. The claim re-offers such a
+ * row once the key changes, but only if something walks the IPO, and no job event carries a flag change (the data job
+ * walks only IPOs with document work). Prod 23 Dec 2026: recently closed IPOs kept blank allotment, refund and credit
+ * dates after the flag came on. Only rows the claim would offer are picked (under the attempts cap, no held-read stamp):
+ * the walk then rewrites the cause and the pick ends. A walk that fails or runs out of time is picked again next night.
+ */
+export async function selectWriterRefusedPicks(
+  db: Pick<NodePgDatabase<typeof schema>, 'execute'>,
+  cap: number,
+  childWriterOn: boolean = FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION
+): Promise<ReaderLanePick[]> {
+  if (cap <= 0 || !childWriterOn) return [];
+  const result = await db.execute(sql`
+    SELECT i.id, i.close_date AS "closeDate", i.status::text AS status, i.offering_type::text AS "offeringType", false AS "answersOnly"
+      FROM ipos i
+     WHERE i.hidden_at IS NULL
+       AND upper(i.status::text) IN ('LISTED', 'CLOSED') AND i.close_date < CURRENT_DATE
+       AND i.close_date >= CURRENT_DATE - ${WRITER_REFUSED_WINDOW_DAYS}::int
+       AND EXISTS (
+         SELECT 1 FROM ipo_field_plan p
+          WHERE p.ipo_id = i.id AND p.state = 'CHECK_FAILED' AND p.attempts < ${FIELD_PLAN_RECLAIM_MAX_ATTEMPTS}
+            AND p.cause LIKE '%:WRITE_REFUSED:CHILD_TABLE_CONSOLIDATION_DISABLED%'
+            AND left(p.cause, ${FIELD_PLAN_HELD_READ_PREFIX.length}::int) <> ${FIELD_PLAN_HELD_READ_PREFIX}
+       )
+     ORDER BY i.close_date DESC, i.id
+     LIMIT ${cap}
+  `);
+  return (result.rows ?? result) as unknown as ReaderLanePick[];
 }

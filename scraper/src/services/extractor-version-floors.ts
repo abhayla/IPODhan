@@ -65,6 +65,12 @@
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
  * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  *
+ * Group merge 4 takes '@2026-12-24h' for all its members; stored offer documents are read again:
+ * - E-doc-sobo-year-shift, E-doc-eps-prebonus-cloud (PR 2141): part-period columns and post-bonus EPS.
+ * - E-plan-promoter-extras (PR 2145): the RHP and prospectus reader answers the pre-IPO placement question.
+ * - E-DOC-pr4a3 (PR 2150): period figures also read from word positions (kpi_table_layout.py).
+ * - E-DOC-pr3b answers: the objects table is read from its ruled rows.
+ *
  * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
  * a price-band advert's percent line or split figure is no longer read as money
  * (E-listed-figures-far-too-small).
@@ -140,6 +146,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // Group merge 2: E-DOC-pr3b, E-DOC-pr4a2, E-DOC-pr1c, E-peer-table-incomplete, E-doc-city-country-word.
   'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Group merge 4: PR 2141, PR 2145, PR 2150 and the PR 3b answers (prospectus family only).
+  'extract_filing.py@2026-12-24h': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
   'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };

@@ -47,7 +47,7 @@ describe('returns the offer document states (E-roe-tile-blank)', () => {
     render(
       <KPIHighlightSection financialData={null} ipoData={{}} stated={{ roe: 37.58, ronw: null, fiscalYear: 2026, basis: 'restated' }} />
     );
-    expect(screen.getByText('Return on Equity (ROE), FY26, restated')).toBeTruthy();
+    expect(screen.getByText('Return on Equity (ROE), FY2026, restated')).toBeTruthy();
     expect(screen.getByText('37.6%')).toBeTruthy();
     expect(screen.queryByText(/Return on Net Worth/)).toBeNull();
   });

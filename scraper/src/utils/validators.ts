@@ -573,6 +573,16 @@ export function sanitizeRegistrar(value: string | null | undefined): string | nu
 const CONTACT_MARKER = /\s*(?:Tel\.?:|E-?mail:|Phone:)/i;
 const COMPANY_ENTITY_KEYWORDS = /(securities|capital|finance|financial|bank|services|advisors?|advisory|partners|corp\.?|inc\.?|limited|ltd\.?|llp|pvt\.?)/i;
 
+const GENERIC_FIRM_WORDS = new Set(
+  'advisor advisors advisory private pvt limited ltd llp service services capital financial finance securities management markets market company co the and'.split(' ')
+);
+
+/** A name made only of generic words is the tail of a wrapped or cut name ("Advisors Private Limited"), never a firm. */
+export function isFirmNameFragment(name: string): boolean {
+  const words = name.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9]+/).filter(Boolean);
+  return words.every((w) => GENERIC_FIRM_WORDS.has(w));
+}
+
 /**
  * Sanitize a scraped lead_managers array (#T-299 P2-8). Some sources capture a
  * two-column contact table (e.g. compliance-officer name + phone/email) instead
@@ -594,7 +604,7 @@ export function sanitizeLeadManagers(value: string[] | null | undefined): string
     for (let cell of cells) {
       const hadContact = CONTACT_MARKER.test(cell);
       cell = cell.split(CONTACT_MARKER)[0].trim();
-      if (!cell) continue;
+      if (!cell || isFirmNameFragment(cell)) continue;
       // Only a contact-table shape (tab-joined cells, or trailing Tel:/E-mail:) needs the
       // company-keyword test. A standalone entry is a list item in its own right, and many real
       // lead managers carry no legal keyword ("BNP Paribas", "JP Morgan India", "Nuvama Wealth").

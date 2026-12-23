@@ -456,19 +456,30 @@ def _same(a, b, money):
     return abs(a - b) <= RATIO_TOLERANCE
 
 
-def read_period_figures(page_texts):
+def _places(group):
+    """How many printed places state a figure. Two readers of one page (position reads carry a
+    ("pos", row) line number) see the same rows, so a page counts what one reader saw, never the sum."""
+    pages = {}
+    for r in group:
+        pages.setdefault(r[2], ([], []))[isinstance(r[3], tuple)].append(r[3])
+    return sum(max(len(set(text)), len(set(pos))) for text, pos in pages.values())
+
+
+def read_period_figures(page_texts, reads=None):
     """{(period, basis): {metric: {value, page, quote, secondPage}}}, plus the refused cells.
 
     Money is in crore. `basis` is "consolidated", "standalone" or None; a row that states no basis
     counts for the stated one, so it can prove it but never makes a second set of its own.
     """
     seen = {}
-    for key, period, value, basis, page, n, quote, money, statutory in _rows(page_texts):
+    reads = _rows(page_texts) if reads is None else reads
+    for key, period, value, basis, page, n, quote, money, statutory in reads:
         seen.setdefault((key, period), []).append((value, basis, page, n, quote, money, statutory))
     stated = {b for reads in seen.values() for _v, b, *_r in reads if b}
     figures, refused = {}, []
     for (key, period), reads in seen.items():
-        bases = sorted(stated & {r[1] for r in reads}) or [None]
+        # A confirm-only read never says which set of accounts a figure belongs to.
+        bases = sorted(stated & {r[1] for r in reads if not r[6]}) or [None]
         for basis in bases:
             group = [r for r in reads if r[1] in (basis, None)]
             own = [r for r in group if not r[6]]
@@ -479,12 +490,12 @@ def read_period_figures(page_texts):
             if any(not _same(first[0], r[0], r[5]) for r in own[1:]):
                 refused.append((key, period, basis, "printed_values_differ"))
                 continue
-            if len({(r[2], r[3]) for r in group}) < 2:
+            if _places(group) < 2:
                 refused.append((key, period, basis, "printed_once"))
                 continue
             figures.setdefault((period, basis), {})[key] = {
                 "value": round(first[0], 2), "page": first[2], "quote": first[4],
-                "secondPage": next(r[2] for r in group[1:] if (r[2], r[3]) != (first[2], first[3])),
+                "secondPage": next((r[2] for r in group if r[2] != first[2]), first[2]),
             }
     return figures, refused
 
@@ -516,9 +527,9 @@ def _fits_balance_sheet(cells):
     return cells
 
 
-def period_rows(page_texts):
+def period_rows(page_texts, reads=None):
     """The stored shape: one row per period, newest first. Consolidated wins over standalone."""
-    figures, refused = read_period_figures(page_texts)
+    figures, refused = read_period_figures(page_texts, reads)
     by_period = {}
     for (period, basis), cells in figures.items():
         by_period.setdefault(period, {})[basis] = cells

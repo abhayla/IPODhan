@@ -10,6 +10,8 @@
  * Matches `financialData` table schema (lines 356-413)
  */
 export interface FinancialDataFromDB {
+  /** The full fiscal year behind each period figure shown (`hideUnprovenPeriodFigures`). */
+  periodYears?: Partial<Record<'roe' | 'ronw' | 'eps' | 'peRatio', number>>;
   id: string;
   ipoId: string;
 

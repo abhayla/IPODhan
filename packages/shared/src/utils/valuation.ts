@@ -33,6 +33,8 @@ export interface ValuationInputs {
 export interface ReadTimeValuation {
   marketCapCr: number | null;
   peRatio: number | null;
+  /** E-kpi-part-year-return: the full fiscal year whose earnings the P/E uses; absent without a P/E. */
+  peFiscalYear?: number;
 }
 
 // Printed figures are rounded: market cap to two decimals of a million, P/E to two decimals.
@@ -87,5 +89,5 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
       peRatio = Math.round(pe * 100) / 100;
     }
   }
-  return { marketCapCr, peRatio };
+  return peRatio === null || !latest ? { marketCapCr, peRatio } : { marketCapCr, peRatio, peFiscalYear: latest.fiscalYear };
 }
