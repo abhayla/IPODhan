@@ -2887,7 +2887,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
       // OD-253: the dropped row is gone, so its (older) link is free for the survivor to take.
       if (opts.takeOlderSlug) {
-        await tx.update(ipos).set({ slug: drop.slug, updatedAt: new Date() }).where(eq(ipos.id, keepId));
+        await tx.update(ipos).set({ slug: drop.slug, updatedAt: sql`now()` }).where(eq(ipos.id, keepId));
       }
 
       // The old URL must keep resolving; a merge that 404s a live IPO page is a regression.
