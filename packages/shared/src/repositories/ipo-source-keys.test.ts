@@ -8,6 +8,8 @@ import {
   normalizeSourceKeyRefs,
   supersedeOlderKeysOnRelaunchMerge,
   recordSourceKeys,
+  planSourceKeyWrite,
+  findSourceKeyHits,
   resolveBySourceKeys,
   SourceKeyHeldError,
   SOURCE_KEY_NO_WRITE_ERROR_NAMES,
@@ -311,5 +313,35 @@ describe('#1290 m3/m4: resolveIpoRow holds an uncorroborated admin-removed key h
     const db = twoSelectDb([adminRemovedKey()], [ROW_A]);
     await expect(resolveIpoRow(stubRepo(db, ROW_A), record({ companyName: 'Alpha Ltd', normalizedName: 'alpha', slug: 'alpha-ltd', openDate: '2026-10-05', priceRangeMin: 100, priceRangeMax: 105 }) as never))
       .rejects.toThrow(/SUPERSEDED/);
+  });
+});
+
+// The live case of 23 Dec 2026 (prod wake log 15:35 IST): NSE spells the mainboard series EQ in its
+// current-issue list and EQUITY elsewhere, so the stored key read SUPREET|EQUITY and the live record
+// SUPREET|EQ. The record was held as a "second key" and its consolidated subscription was dropped.
+describe('NSE series spellings EQ and EQUITY are one key', () => {
+  const stored = { id: 'k1', ipoId: 'supreet', source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'SUPREET|EQUITY', bindingValue: 'SUPREET|EQUITY',
+    state: 'ACTIVE', attrs: { shares: 20895523, priceMin: 134, priceMax: 142 }, recordOpenDate: '2026-12-22' };
+  const live: SourceKeyRef[] = [{ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'SUPREET|EQ', attrs: { shares: 29850746, priceMin: 134, priceMax: 142 }, recordOpenDate: '2026-12-22' }];
+
+  it('planSourceKeyWrite accepts the other spelling instead of treating it as a relaunch', async () => {
+    const { db } = fakeKeyDb([stored]);
+    await expect(planSourceKeyWrite(db as never, 'supreet', live)).resolves.toEqual({ ok: true });
+  });
+  it('recordSourceKeys keeps the stored key and inserts no second one', async () => {
+    const { db, inserted } = fakeKeyDb([stored]);
+    await recordSourceKeys(db as never, 'supreet', live, { boundVia: 'KEY', boundBy: 't' });
+    expect(inserted).toEqual([]);
+  });
+  it('findSourceKeyHits finds the stored EQUITY key for an EQ record, and an exact key beats the other spelling', async () => {
+    const hitDb = (rows: unknown[]) => ({ select: () => ({ from: () => ({ where: async () => rows }) }) });
+    await expect(findSourceKeyHits(hitDb([stored]) as never, live)).resolves.toHaveLength(1);
+    const exact = { ...stored, id: 'k2', ipoId: 'other', keyValue: 'SUPREET|EQ', bindingValue: 'SUPREET|EQ' };
+    await expect(findSourceKeyHits(hitDb([stored, exact]) as never, live)).resolves.toEqual([exact]);
+  });
+  it('SME and another symbol stay different keys', async () => {
+    const { db } = fakeKeyDb([stored]);
+    const sme: SourceKeyRef[] = [{ ...live[0]!, keyValue: 'SUPREET|SME' }];
+    await expect(planSourceKeyWrite(db as never, 'supreet', sme)).resolves.toMatchObject({ ok: false });
   });
 });
