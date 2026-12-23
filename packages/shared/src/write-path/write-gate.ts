@@ -136,6 +136,7 @@ function summaryLine(key: string, counter: ShadowCounter): void {
 // The counts alone cannot say whether a refusal is right, so each one is listed by IPO, field and check.
 // No values: a refused value is read from the stored row or the source when it is judged.
 const MAX_LISTED_REFUSALS = 1000;
+const FIELDS_PER_LINE = 15;
 const listedRefusals = new Set<string>();
 let listingCapped = false;
 
@@ -155,8 +156,9 @@ function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): 
     listedRefusals.add(key);
     refused.push({ field, check: issue.code });
   }
-  if (refused.length > 0) {
-    logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, company, refused }, '[write-gate shadow] would refuse (log only, nothing blocked)');
+  // The log reading cuts a line at 1500 characters, so a wide write is listed over several lines.
+  for (let i = 0; i < refused.length; i += FIELDS_PER_LINE) {
+    logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, company, refused: refused.slice(i, i + FIELDS_PER_LINE) }, '[write-gate shadow] would refuse (log only, nothing blocked)');
   }
 }
 

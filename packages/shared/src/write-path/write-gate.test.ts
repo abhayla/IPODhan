@@ -260,6 +260,11 @@ describe('every would-be refusal is logged by door, IPO, field and check', () =>
     expect(getShadowCounters()['d|DRHP']).toMatchObject({ writes: 3, wouldRefuse: 3 });
   });
 
+  it('splits a wide write so no line outgrows the log reading', () => {
+    shadowGate({ door: 'ipo-repository.create', source: 'DRHP', fields: Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`column${i}`, i])) });
+    expect(lines().map((l) => (l as unknown as { refused: unknown[] }).refused.length)).toEqual([15, 15, 1]);
+  });
+
   it('names a write with no source', () => {
     shadowGate({ ...good, source: '' });
     expect(lines()).toEqual([expect.objectContaining({ refused: [{ field: null, check: 'GATE_SOURCE_MISSING' }] })]);
