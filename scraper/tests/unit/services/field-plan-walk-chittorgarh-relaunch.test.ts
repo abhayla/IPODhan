@@ -94,6 +94,16 @@ describe('field walk: a name-matched page for a relaunch row', () => {
     expect((await walk([row({ isin })], withIsin('2025-10-05'))('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
   });
 
+  // Review 20261223-R-PR2054-1 B1: the ISIN is the company's, so it never outranks dates that disagree.
+  it.each(['OPEN', 'CLOSED', 'LISTED', 'UPCOMING'])('does not let an ISIN override dates that disagree (%s row)', async (status) => {
+    const stored = row({ isin, status, openDate: '2027-02-01', closeDate: '2027-02-03' });
+    expect((await walk([stored], withIsin('2026-10-05'))('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+
+  it('does not let an ISIN prove a page with no close date for an UPCOMING row', async () => {
+    expect((await walk([row({ isin })], withIsin(''))('issue_size')).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+
   it('a list that cannot be read is a re-askable failure, not a fill', async () => {
     const get = walk([row({ verifierUrl: URL_P })], RECORDS, async () => { throw new Error('report 82 down'); });
     expect(await get('issue_size')).toMatchObject({ outcome: 'CHECK_FAILED', transient: true });

@@ -40,7 +40,8 @@ function checkAsLinked(rows: readonly StoredRow[], pages: readonly ReportPage[],
 /**
  * Why a page found by company NAME cannot be used for this row, or null. A relaunch carries the earlier offering's
  * name and company ISIN, so the name proves nothing: the page must be the stored link, share the row's dates, or
- * carry the row's ISIN. An UPCOMING row's ISIN does not prove a page whose window is already over.
+ * carry the row's ISIN. The ISIN counts only when no date can be compared, and for an UPCOMING row only when the
+ * page's close date is known and not past.
  */
 export function namedPageRefusal(rows: readonly StoredRow[], pages: readonly ReportPage[], ipoId: string, url: string, today: string): string | null {
   const row = rows.find((r) => r.id === ipoId);
@@ -52,8 +53,10 @@ export function namedPageRefusal(rows: readonly StoredRow[], pages: readonly Rep
   const page = pages.find((p) => p.pageId === pageId);
   if (page) {
     if (windowAgreement(row, page) !== null || sharesADate(row, scorePageOf(page))) return null;
-    const windowOver = row.status === 'UPCOMING' && !!page.closeDate && page.closeDate < today;
-    if (page.isin && row.isin === page.isin && !windowOver) return null;
+    // Dates both sides know and that disagree are a different offering; the company ISIN never outranks them.
+    const datesDiffer = !!(row.openDate && page.openDate) || !!(row.closeDate && page.closeDate);
+    const windowOpen = row.status !== 'UPCOMING' || (!!page.closeDate && page.closeDate >= today);
+    if (!datesDiffer && windowOpen && page.isin && row.isin === page.isin) return null;
   }
   return `page ${pageId} matches the name only: no stored link, date or ISIN proves it`;
 }
