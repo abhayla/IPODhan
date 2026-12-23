@@ -21,8 +21,8 @@
  * unique `suggestion_key`, ON CONFLICT DO NOTHING). A dismissed one never returns for that
  * document; a different newer document is judged on its own receipt (OD-66).
  *
- * Page: F-205 — `document_field_receipts` has no page column, so the suggestion names the document
- * and records `page: null` with the reason. Independent of ENABLE_VERDICT_WRITER: with the flag off
+ * Page: the suggestion names the page the document's receipt keeps; a calculated value, a list row or a
+ * read from before the page was kept records `page: null` with the reason. Independent of ENABLE_VERDICT_WRITER: with the flag off
  * the witness is not stored, but the suggestion (which carries the value and the document itself)
  * still is.
  */
@@ -78,7 +78,7 @@ export async function recordNewerDocumentSuggestions(
         ) AS at
       )
       SELECT d.id::text AS document_id, d.type::text AS document_type, d.title AS document_title,
-             d.created_at::text AS first_seen_at, save.at::text AS saved_at, r.value
+             d.created_at::text AS first_seen_at, save.at::text AS saved_at, r.value, r.page
         FROM document_field_receipts r
         JOIN documents d ON d.id = r.document_id
         CROSS JOIN save
@@ -136,8 +136,8 @@ export async function recordNewerDocumentSuggestions(
           documentTitle: d.document_title,
           documentFirstSeenAt: d.first_seen_at,
           adminSavedAt: d.saved_at,
-          page: null,
-          pageUnknownReason: 'F-205: document_field_receipts has no page column',
+          page: d.page ?? null,
+          ...(d.page == null ? { pageUnknownReason: 'no page is recorded for this value' } : {}),
         },
       })
       // #1300: a suggestion still OPEN follows what its document prints now. The key has no value in it

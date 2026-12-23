@@ -1827,6 +1827,9 @@ export async function writeReceiptAndReopen(
     value?: string | null;
     sourceText?: string | null;
     ocrConfidence?: number | null;
+    quote?: string | null;
+    page?: number | null;
+    derivedFrom?: unknown;
   }>
 ): Promise<{ reopenedIds: string[]; relaunchCleared?: RelaunchClearSummary | null }> {
   const { sql } = await import('drizzle-orm');
@@ -1834,11 +1837,13 @@ export async function writeReceiptAndReopen(
     // OD-97: source_text / ocr_confidence say where this document read the value.
     const conf = f.ocrConfidence == null ? null : String(f.ocrConfidence);
     await tx.execute(sql`
-      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text, ocr_confidence)
+      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text, ocr_confidence, quote, page, derived_from)
       VALUES (${doc.id}::uuid, ${f.tableName}, ${f.rowKey ?? ''}, ${f.fieldName}, ${f.value ?? null},
-              ${f.sourceText ?? null}, ${conf}::numeric)
+              ${f.sourceText ?? null}, ${conf}::numeric, ${f.quote ?? null}, ${f.page ?? null}::integer,
+              ${f.derivedFrom ? JSON.stringify(f.derivedFrom) : null}::jsonb)
       ON CONFLICT (document_id, table_name, row_key, field_name) DO UPDATE
-        SET value = EXCLUDED.value, source_text = EXCLUDED.source_text, ocr_confidence = EXCLUDED.ocr_confidence
+        SET value = EXCLUDED.value, source_text = EXCLUDED.source_text, ocr_confidence = EXCLUDED.ocr_confidence,
+            quote = EXCLUDED.quote, page = EXCLUDED.page, derived_from = EXCLUDED.derived_from
     `);
   }
   // §2.9 + OD-120: on a POSTPONED IPO this document is the relaunch filing; admin values on its

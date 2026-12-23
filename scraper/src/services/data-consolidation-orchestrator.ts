@@ -25,7 +25,7 @@ import type {
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
-import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, type FieldEvidence } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -241,7 +241,8 @@ export class DataConsolidationOrchestrator {
     // camelCase keys matching mapScrapedIPOToConsolidationInput's output.
     onlyFields?: string[],
     // OD-144: see ConsolidateIPODataInput.planRankWinnerFields. Only the field-plan walk passes it.
-    options?: { planRankWinnerFields?: readonly string[] }
+    // `evidence` (D36): quote and page per claimed field, which the repository's write check reads.
+    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined> }
   ): Promise<ConsolidatedUpsertResult> {
     const startTime = Date.now();
     // T-478 round 3 (item 3): OFS-aware slug (see computeIpoIdentitySlug's
@@ -598,7 +599,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>) }
+          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>), ...(options?.evidence ? { claim: { source, evidence: options.evidence } } : {}) }
         );
         repositoryDropped = dropped;
         refusedGateFields = [...refusedGateFields, ...gateDropped];

@@ -55,6 +55,7 @@ import { FieldSourceOverridesRepository } from '@ipodhan/shared/repositories/fie
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
 import { and, eq, sql } from 'drizzle-orm';
 import { dataConflicts, documentFieldReceipts } from '@ipodhan/shared/db/schema';
+import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing } from './field-plan-walk.js';
 import { makeChildColumnCounter } from './field-plan-walk-child-rows-reader.js';
 import { FieldExtractionFailuresRepository, findSourceKeysForIpo } from '@ipodhan/shared/repositories';
@@ -245,6 +246,8 @@ export function buildFieldPlanWalkFetchers(
     // Item 38: IPO-level child-table answers (stored rows + the open stated-absence failures).
     // Item 41 (OD-97, OD-161(b)): the receipt's own mark decides whether a different value may replace.
     receiptMarkReader: makeReceiptMarkReader(),
+    // D36: the quote and page the filing writer recorded with the value.
+    receiptProofReader: makeReceiptProofReader(),
     // F-240 round 2 (B8): the version each document was last read at, for the re-read floor.
     recordedVersionReader: makeRecordedVersionReader(),
     childColumnCounter: makeChildColumnCounter(db),
@@ -547,6 +550,31 @@ export function makeReceiptMarkReader(database: Pick<typeof db, 'select'> = db):
       )
       .limit(1);
     return rows[0]?.mark ?? null;
+  };
+}
+
+/** D36: one receipt's value with its quote and page, or the quoted inputs of a calculated value. */
+export function makeReceiptProofReader(database: Pick<typeof db, 'select'> = db): (documentId: string, tableName: string, rowKey: string, camelFieldName: string) => Promise<{ value: string | null; proof: FieldEvidence | null } | null> {
+  return async (documentId, tableName, rowKey, camelFieldName) => {
+    const [row] = await database
+      .select({ value: documentFieldReceipts.value, quote: documentFieldReceipts.quote, page: documentFieldReceipts.page, derivedFrom: documentFieldReceipts.derivedFrom })
+      .from(documentFieldReceipts)
+      .where(
+        and(
+          eq(documentFieldReceipts.documentId, documentId),
+          eq(documentFieldReceipts.tableName, tableName),
+          eq(documentFieldReceipts.rowKey, rowKey),
+          eq(documentFieldReceipts.fieldName, camelFieldName)
+        )
+      )
+      .limit(1);
+    if (!row) return null;
+    const proof: FieldEvidence | null = row.derivedFrom
+      ? { derivedFrom: row.derivedFrom.inputs, scale: row.derivedFrom.scale }
+      : row.quote
+        ? { quote: row.quote, page: row.page }
+        : null;
+    return { value: row.value, proof };
   };
 }
 

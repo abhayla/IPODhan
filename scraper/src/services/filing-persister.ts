@@ -518,6 +518,10 @@ export interface ReceiptField {
   value?: string | null;
   sourceText?: OcrMark['sourceText'] | null;
   ocrConfidence?: number | null;
+  /** D36: the sentence that prints the value and its page; a calculated value keeps its quoted inputs instead. */
+  quote?: string | null;
+  page?: number | null;
+  derivedFrom?: { inputs: NonNullable<FieldEvidence['derivedFrom']>; scale?: number } | null;
 }
 
 type ScraperSourceLiteral =
@@ -1250,7 +1254,14 @@ export async function persistFilingExtraction(
     const m =
       (sources ? fieldsMark(extraction, sources) : columnMark(extraction, tableName, fieldName)) ??
       documentMark(extraction);
+    // Only the one-to-one columns have a quote to take; list and table rows wait for the readers (E-W12-doc-quote-gaps).
+    const proof = rowKey === ''
+      ? filingEvidence(extraction as FilingExtraction & PageTextCarrier, { [fieldName]: v }, tableName)[fieldName]
+      : undefined;
     return {
+      quote: proof?.quote ?? null,
+      page: proof?.page ?? null,
+      derivedFrom: proof?.derivedFrom ? { inputs: proof.derivedFrom, scale: proof.scale } : null,
       tableName,
       rowKey,
       fieldName,
