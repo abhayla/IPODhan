@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Pool } from 'pg';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readbackFromDb, reverifyFromBackup } from '../../scripts/repair-merge-duplicate-ipo.js';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { IPORepository } from '@ipodhan/shared';
 
@@ -66,8 +70,18 @@ describe.skipIf(!DATABASE_URL)('a merge carries the registrar name and link toge
     ['the dropped row names a firm without a link', [null, null], [B, null], [B, BETA]],
   ])('%s; unmerge restores both rows', async (_name, keep, drop, merged) => {
     await seed(keep, drop);
-    await repo().mergeDuplicateInto(KEEP, DROP, { apply: true, mergedBy: 'registrar.test', allowProd: false });
+    // the backup the manual tool writes before it applies
+    const plan = await repo().mergeDuplicateInto(KEEP, DROP, { apply: false, mergedBy: 'registrar.test', allowProd: false });
+    const backup = path.join(os.tmpdir(), 'registrar-merge-backup.json');
+    const sources = (await pool.query(`SELECT * FROM field_sources WHERE ipo_id = $1`, [DROP])).rows;
+    fs.writeFileSync(backup, JSON.stringify({ keep: plan.keep, drop: plan.drop, children: { field_sources: sources } }));
+
+    const result = await repo().mergeDuplicateInto(KEEP, DROP, { apply: true, mergedBy: 'registrar.test', allowProd: false });
     expect(await registrarOf(KEEP)).toEqual(merged);
+    // the manual tool's own read-back of a correct merge passes, straight after and from the backup (E-id-merge-verify-blank)
+    const checks = await readbackFromDb({ keepId: KEEP, dropId: DROP, droppedSlug: 't-reg-drop', patch: result.patch });
+    expect(checks.filter((c) => !c.pass)).toEqual([]);
+    expect(await reverifyFromBackup(backup)).toBe(0);
     const id = (await pool.query(`SELECT id FROM ipo_merge_log WHERE drop_ipo_id = $1 AND unmerged_at IS NULL`, [DROP])).rows[0].id as string;
     await repo().unmergeDuplicate(id, { apply: true, unmergedBy: 'registrar.test' });
     expect(await registrarOf(KEEP)).toEqual(keep);
