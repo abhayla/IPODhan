@@ -29,10 +29,10 @@ export interface PerformanceData {
   companyName: string;
   slug: string;
   listedOn: string | null;
-  issuePrice: number;
+  issuePrice: number | null;
   /** The opening price on listing day: the figure the gain is measured from. */
   listingPrice: number | null;
-  listingDayClose: number;
+  listingDayClose: number | null;
   listingDayGain: number; // Calculated: ((listingPrice - issuePrice) / issuePrice) × 100
   currentPrice: number | null;
   /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
@@ -209,8 +209,8 @@ async function fetchMainboardPerformanceData(year: string): Promise<PerformanceD
     // that row does not belong on a PERFORMANCE tracker at all.
     .filter((row) => row.segment === 'MAINBOARD' && row.listingGainPercent !== null)
     .map((row) => {
-      const issuePrice = toNumber(row.issuePrice) ?? 0;
-      const listingDayClose = toNumber(row.listingClose) ?? 0;
+      const issuePrice = toNumber(row.issuePrice);
+      const listingDayClose = toNumber(row.listingClose);
       return {
         id: row.id,
         companyName: row.companyName,

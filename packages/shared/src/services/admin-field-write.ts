@@ -450,6 +450,18 @@ async function writeAdminListingFigures(tx: Db, ipoId: string, price: unknown): 
     .where(eq(listingPerformance.ipoId, ipoId));
 }
 
+/** A corrected issue price moves the gain of the listing price already shown. */
+async function reworkListingGain(tx: Db, ipoId: string): Promise<void> {
+  const [row] = await tx
+    .select({ open: listingPerformance.listingOpenPrice, issue: listingPerformance.issuePrice })
+    .from(listingPerformance)
+    .where(eq(listingPerformance.ipoId, ipoId))
+    .limit(1);
+  if (!(Number(row?.open) > 0)) return;
+  const { listingGainPercent } = adminListingFigures(row.open, row.issue);
+  await tx.update(listingPerformance).set({ listingGainPercent }).where(eq(listingPerformance.ipoId, ipoId));
+}
+
 /**
  * What the editor opens with: the field's current value and its version token. A row table needs
  * `row` (row key or record id); null when the table, field or row does not exist.
@@ -774,7 +786,9 @@ export async function writeAdminFieldValue(
       } else if (mode.kind === 'storedPick') {
         effectiveMode = { kind: 'pick', sourceLabel: mode.sourceLabel, readDate: mode.readDate };
       } else if (mode.kind === 'holdShown') {
-        if (oldValue === null || oldValue === undefined) {
+        // A listing price with no opening price is the report's day-1 close: readers see nothing, so there is nothing to hold.
+        const unshown = isListingPriceField(tableName, fieldName) && !(Number(await readCurrentValue(tx, ipoId, tableName, 'listingOpenPrice', target)) > 0);
+        if (unshown || oldValue === null || oldValue === undefined) {
           throw new Refusal({
             kind: 'INVALID',
             reason: `${tableName}.${fieldName} shows no value to hold; save a value (or delete it with a reason) in the field editor — OD-121`,
@@ -859,6 +873,7 @@ export async function writeAdminFieldValue(
           await tx.insert(t).values(values as never);
         }
         if (isListingPriceField(tableName, fieldName)) await writeAdminListingFigures(tx, ipoId, newValue);
+        else if (tableName === 'listing_performance' && fieldName === 'issuePrice') await reworkListingGain(tx, ipoId);
       }
 
       // OD-106/OD-117: on an E-1 field, record what each exchange said at this save, so a later

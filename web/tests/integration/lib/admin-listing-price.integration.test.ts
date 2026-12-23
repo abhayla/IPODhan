@@ -3,7 +3,8 @@
  * worked from that figure. Real admin writer and real listing-day step on ipodhan_test, row read back after.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createUtcPool } from '../../../../scripts/lib/pg-utc.mjs';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
@@ -37,7 +38,7 @@ describe.skipIf(!DATABASE_URL)('admin listing price', () => {
   }
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL, max: 4 });
     const { rows } = await pool.query('select current_database() as d');
     if (rows[0].d !== 'ipodhan_test') throw new Error(`Refusing to run against ${rows[0].d}`);
     db = drizzle(pool, { schema });
@@ -69,6 +70,27 @@ describe.skipIf(!DATABASE_URL)('admin listing price', () => {
   it('W2: a price typed over the exchange figure takes the gain with it', async () => {
     expect((await save(IDS[0], 200)).kind).toBe('OK');
     expect(servedListingDay(await row(IDS[0]))).toMatchObject({ listingPrice: 200, listingOpenPrice: '200.00', listingGainPercent: '11.73' });
+  });
+
+  it('a corrected issue price moves the gain of the typed figure', async () => {
+    const version = (await readAdminFieldVersion(db as never, IDS[1], 'listing_performance', 'issuePrice'))!.version;
+    const saved = await writeAdminFieldValue(db as never, {
+      ipoId: IDS[1], tableName: 'listing_performance', fieldName: 'issuePrice', value: 180,
+      mode: { kind: 'typed', sourceNote: 'prospectus' }, expectedVersion: version, actor: ACTOR, entryPoint: 'lp-followups-test',
+    } as never);
+    expect(saved.kind).toBe('OK');
+    expect(await row(IDS[1])).toMatchObject({ listingGainPercent: '10.00' });
+  });
+
+  it('"protect as shown" on the report day-1 close is refused: no reader is shown it', async () => {
+    await db.execute(sql`UPDATE listing_performance SET listing_price = 193, listing_open_price = NULL, listing_gain_percent = 7.82 WHERE ipo_id = ${IDS[1]}::uuid`);
+    const saved = await writeAdminFieldValue(db as never, {
+      ipoId: IDS[1], tableName: 'listing_performance', fieldName: 'listingPrice', mode: { kind: 'holdShown' },
+      expectedVersion: (await readAdminFieldVersion(db as never, IDS[1], 'listing_performance', 'listingPrice'))!.version,
+      actor: ACTOR, entryPoint: 'lp-followups-test',
+    } as never);
+    expect(saved.kind).toBe('INVALID');
+    expect((await row(IDS[1])).listingOpenPrice).toBeNull();
   });
 
   it('emptying the price blanks the gain and holds the opening price against the daily-file step', async () => {

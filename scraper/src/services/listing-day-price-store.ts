@@ -17,7 +17,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
              CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
-           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen",
+           p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose",
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
              AND h.field_name IN ('listingPrice', 'listingOpenPrice') AND h.is_protected) AS "adminHeld"
       FROM ipos i
@@ -32,6 +32,17 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
 export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date()) {
   return async (c: ListingDayCandidate, price: ListingDayPrice): Promise<void> => {
     const at = readAt();
+    if (c.adminHeld) {
+      await new ListingPerformanceRepository(db, redis).upsert({
+        ipoId: c.id,
+        listingHighPrice: price.high.toFixed(2),
+        listingLowPrice: price.low.toFixed(2),
+        listingClosePrice: price.close.toFixed(2),
+      });
+      await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
+      await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+      return;
+    }
     await new ListingPerformanceRepository(db, redis).upsert({
       ipoId: c.id,
       symbol: c.symbol,

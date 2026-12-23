@@ -17,6 +17,7 @@ export interface ListingDayCandidate extends ListingDayIpo {
   storedOpen: string | null;
   /** An admin set or emptied the listing price: the daily files never write over it. */
   adminHeld?: boolean;
+  storedClose?: string | null;
 }
 
 export type ListingDayPrice = Extract<ListingDayDecision, { kind: 'price' }>;
@@ -36,12 +37,15 @@ export interface ListingDaySummary {
   fileErrors: string[];
 }
 
-/** `windowDays` null = every listed date (repair). An admin's price is never read over. */
+/**
+ * `windowDays` null = every listed date (repair). An admin's price is never read over; an admin-held row is read
+ * only for the day's high, low and close, while it has none.
+ */
 export function selectListingDayCandidates(rows: ListingDayCandidate[], today: string, windowDays: number | null): ListingDayCandidate[] {
   const from = windowDays === null ? '' : new Date(Date.parse(`${today}T00:00:00Z`) - windowDays * 86_400_000).toISOString().slice(0, 10);
   return rows.filter(
     (r) => r.offeringType === 'IPO' && !!r.listingDate && r.listingDate <= today && r.listingDate >= from &&
-      !r.adminHeld && !(Number(r.storedOpen) > 0) && !(r.storedSource === 'MANUAL' && Number(r.storedListingPrice) > 0)
+      (r.adminHeld ? !(Number(r.storedClose) > 0) : !(Number(r.storedOpen) > 0) && !(r.storedSource === 'MANUAL' && Number(r.storedListingPrice) > 0))
   );
 }
 
