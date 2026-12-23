@@ -284,6 +284,8 @@ def test_a_scanned_letter_keeps_every_name_whole(letter):
     ("INVESTMENTS L.L.C.- (WANDA)", ["INVESTMENTS", "L.L.C.", "", "(WANDA)"],
      "INVESTMENTS L.L.C. - (WANDA)"),
     ("(SINGAPORE) PTE-ODI)", ["(SINGAPORE)", "PTE-ODI", ""], "(SINGAPORE) PTE-ODI)"),
+    # The letter does print this full stop apart, so it stays apart.
+    ("OPPORTUNITIES.", ["OPPORTUNITIES", ""], "OPPORTUNITIES ."),
 ])
 def test_a_printed_gap_never_lands_inside_a_bracket(exact, words, printed):
     assert anchor_grid.spaced_as_printed(exact, words) == printed
