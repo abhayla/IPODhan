@@ -145,7 +145,8 @@ export class FinancialStatementsRepository extends BaseRepository {
    */
   async listReturnProofs(ipoId: string): Promise<ReturnProof[]> {
     try {
-      return await loadReturnProofs(this.db, [ipoId]);
+      const proofs = await loadReturnProofs(this.db, [ipoId]);
+      return proofs.map(({ rowKey, fieldName, value }) => ({ rowKey, fieldName, value }));
     } catch (error) {
       throw new DatabaseError(`Failed to list return proofs for IPO: ${ipoId}`, undefined, error);
     }
