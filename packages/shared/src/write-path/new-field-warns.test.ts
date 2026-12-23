@@ -71,6 +71,7 @@ describe('D56 issue size in shares against the stored rupee size (accuracy docum
     ['Appl Containers: the stored size is rounded to the lakh', 3745000, 819, 3067200000, 18],
     ['NSE: an employee discount puts the size below shares x cap', 126436650, 1785, 225627100000, 8],
     ['Jio Platforms: the same', 270000000, 1119, 301876500000, 12],
+    ['Apar Advertisers: the stored size is above shares x cap by 0.3%', 2499200, 75, 188000000, 1600],
   ])('accepts %s', (_why, total, priceMax, size, lot) => {
     expect(check(total, priceMax, size, lot)).toEqual([]);
   });
