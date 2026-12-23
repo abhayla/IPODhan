@@ -130,11 +130,11 @@ export class ListingPerformanceRepository
     await this.deleteCache(getListingPerformanceKey(ipoId));
   }
 
-  /** The bonus or split since listing. UPDATE-only: the listing step creates the row. */
-  async writeShareAction(ipoId: string, action: { exDate: string; note: string }): Promise<void> {
+  /** The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row. */
+  async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<void> {
     await this.db
       .update(listingPerformance)
-      .set({ shareActionExDate: action.exDate, shareActionNote: action.note, updatedAt: sql`now()` })
+      .set({ shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null, updatedAt: sql`now()` })
       .where(eq(listingPerformance.ipoId, ipoId));
     await this.deleteCache(getListingPerformanceKey(ipoId));
   }

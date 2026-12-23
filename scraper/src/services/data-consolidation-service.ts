@@ -153,6 +153,8 @@ export interface FieldConsolidationResult {
     value: any;
     reason: string;
   }>;
+  /** This call has no value for the field: it is left out of the consolidated data, so no caller writes it. */
+  notAWrite?: boolean;
 }
 
 /**
@@ -1428,6 +1430,8 @@ export class DataConsolidationService {
       documentId: input.incomingDocumentId ?? null,
       documentSha256: input.incomingDocumentSha256 ?? null,
     };
+    // Captured before any await: the context above lives on a shared service instance.
+    const { offeringType } = this.currentValidationContext;
     // #993: passed down explicitly (never an instance field) — the service is a shared singleton,
     // and a lineage left on `this` by one IPO's consolidation must never reach another IPO's row.
     const incoming: IncomingLineage | undefined = input.incomingLineage
@@ -1849,6 +1853,9 @@ export class DataConsolidationService {
             keepUntrackedStoredValue: input.keepUntrackedStoredValue ?? false,
           });
 
+          // OD-263: an exchange's figure is a reading, never the issue size. Naming the stored value in
+          // the result would make the caller write its own (possibly blank or old) copy back.
+          if (exchangeHasNoValue(fieldName, input.source, offeringType)) fieldResult.notAWrite = true;
           result.fieldResults.push(fieldResult);
 
           if (fieldResult.hadConflict) {
@@ -1912,7 +1919,7 @@ export class DataConsolidationService {
       // Build consolidated data object from field results
       result.consolidatedData = {};
       for (const fieldResult of result.fieldResults) {
-        result.consolidatedData[fieldResult.fieldName] = fieldResult.finalValue;
+        if (!fieldResult.notAWrite) result.consolidatedData[fieldResult.fieldName] = fieldResult.finalValue;
       }
     } catch (error) {
       // Re-throw critical errors (repository/database failures)
@@ -3918,7 +3925,7 @@ export class DataConsolidationService {
     // Build consolidated data from field results
     const consolidatedData: Record<string, any> = {};
     for (const fieldResult of fieldResults) {
-      consolidatedData[fieldResult.fieldName] = fieldResult.finalValue;
+      if (!fieldResult.notAWrite) consolidatedData[fieldResult.fieldName] = fieldResult.finalValue;
     }
 
     return {
