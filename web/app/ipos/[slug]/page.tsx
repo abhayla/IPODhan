@@ -794,7 +794,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     anchorSharesOffered: ipoDetails.anchorSharesOffered,
                   }}
                   allocationPct={allocationPct}
-                  marketMakerShares={isMainboard ? null : ipoDetails.marketMakerShares ?? null}
+                  marketMakerShares={isMainboard || process.env.ENABLE_IPO_SHARE_COUNTS !== 'true' ? null : ipoDetails.marketMakerShares ?? null}
                   designatedExchange={ipoDetails.designatedExchange ?? null}
                 />
                 {isMainboard && <BidLimitsTable />}

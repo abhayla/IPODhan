@@ -25,6 +25,18 @@ class IssueShareFactsTest(unittest.TestCase):
         # The cover says "Fresh Issue of upto 39,96,000 Equity Shares", the whole offer.
         self.assertEqual(3996000, read("paptech-corp-ltd-rhp")["offer_shares_fresh"])
 
+    def test_a_blank_total_never_lets_another_figure_stand_in_for_it(self):
+        # Drafts and red herrings often print "[\u25cf]" for the offer and fresh issue, keeping the sale.
+        pages = [(i, t.replace("12,500,000", "[\u25cf]").replace("7,500,000", "[\u25cf]"))
+                 for i, t in pages_of("gsp-crop-science-ltd-prospectus")]
+        got = read_issue_share_facts(pages)
+        for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs"):
+            self.assertNotIn(name, got)
+
+    def test_a_blank_post_issue_count_does_not_borrow_the_row_above_for_pre_issue(self):
+        pages = [(i, t.replace("95,09,200", "[\u25cf]")) for i, t in pages_of("apar-advertisers-rhp")]
+        self.assertEqual(7010000, read_issue_share_facts(pages)["shares_pre_issue"]["value"])
+
     def test_the_extractor_emits_them_with_its_own_page_shape(self):
         import extract_filing
         fields = extract_filing.run(pages_of("paptech-corp-ltd-rhp"), "RHP", "paptech.pdf", "SME")["fields"]

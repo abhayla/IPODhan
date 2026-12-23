@@ -1595,8 +1595,11 @@ export async function persistFilingExtraction(
   // type). The same document read again writes (the ordinary write path decides, OD-153); two different
   // documents that cannot be told apart, an unknown stored type or an unreadable provenance keep the
   // stored value (fail closed). Nothing is blanked: a column this document leaves empty is not in the candidate.
-  const dropIssuerOutranked = async (candidate: Record<string, unknown>): Promise<void> => {
-    for (const col of DOCUMENT_ORDERED_DETAIL_COLUMNS) {
+  const dropIssuerOutranked = async (
+    candidate: Record<string, unknown>,
+    columns: readonly string[] = DOCUMENT_ORDERED_DETAIL_COLUMNS
+  ): Promise<void> => {
+    for (const col of columns) {
       if (!(col in candidate)) continue;
       const keep = (why: string): void => {
         delete candidate[col];
@@ -2649,13 +2652,6 @@ export async function persistFilingExtraction(
   });
   for (const [shareCol, shareValue] of Object.entries(shareFacts.details)) details[shareCol] = shareValue;
   for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
-  if (shareFacts.fillOnly.some((col) => col in details)) {
-    const stored = await loadStoredDetails();
-    for (const col of shareFacts.fillOnly) {
-      // Unreadable or already filled: the stored value stays.
-      if (!stored.ok || (stored.row?.[col] !== null && stored.row?.[col] !== undefined)) delete details[col];
-    }
-  }
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -2718,6 +2714,19 @@ export async function persistFilingExtraction(
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // The share facts follow the same document order. A market maker count or an employee discount an
+  // exchange states has no document type on its source record, so it is kept; one with no record at
+  // all could be anyone's, so it is kept too.
+  const proposed = Object.keys(shareFacts.details).filter((col) => col in details);
+  await dropIssuerOutranked(details, proposed);
+  for (const col of shareFacts.fillOnly.filter((c) => c in details)) {
+    const stored = await loadStoredDetails();
+    const filled = stored.row?.[col] !== null && stored.row?.[col] !== undefined;
+    const prior = filled ? await deps.fieldSources.findByField(ipoId, 'ipo_details', col).catch(() => null) : null;
+    if (!stored.ok || (filled && !prior)) delete details[col];
+  }
+  // The reservation rows and the offered-share columns come from the same table of one document.
+  const reservationOutranked = proposed.some((col) => col.endsWith('SharesOffered') && !(col in details));
   // The owner's source order (D63): this table is written without the merge step, so an exchange value that
   // outranks the document is kept here. Nothing changes while the switch is off.
   for (const col of await columnsTheOwnersOrderKeeps(
@@ -3365,7 +3374,11 @@ export async function persistFilingExtraction(
   vset('faceValueMultipleFloor', num(extraction, 'floor_multiple_of_face'));
   vset('faceValueMultipleCap', num(extraction, 'cap_multiple_of_face'));
 
-  for (const [col, v] of Object.entries(shareFacts.valuation)) valuation[col] ??= v;
+  for (const [col, v] of Object.entries(shareFacts.valuation)) {
+    // F-51 withheld the offer-for-sale count on purpose.
+    if (col === 'ofsShares' && reconciliation.kind === 'ofs_form_disagreement') continue;
+    valuation[col] ??= v;
+  }
 
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
@@ -4172,7 +4185,7 @@ export async function persistFilingExtraction(
     }
   }
 
-  if (shareFacts.reservation.length > 0 && deps.reservation) {
+  if (shareFacts.reservation.length > 0 && deps.reservation && !reservationOutranked) {
     if (options.docType === 'DRHP' && (await finalDocumentRead())) {
       skippedLowerPriority.push('ipo_reservation (a final document is on file)');
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {

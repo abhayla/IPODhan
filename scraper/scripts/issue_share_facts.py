@@ -45,6 +45,10 @@ _DISCOUNT_PAGES = 6
 _FRESH_WORDS_RX = re.compile(
     r"fresh\s+(?:issue|offer)\s+(?:of\s+)?(?:up\s*to\s+)?(\d{1,3}(?:,\d{2,3})+)(?:\s*\^?\s*equity\s+shares)?", re.I)
 _FRESH_PAGES = 12
+# The cover naming the whole offer: "initial public offer of up to N equity shares".
+_OFFER_WORDS_RX = re.compile(
+    r"(?:initial\s+public\s+(?:offer(?:ing)?|issue)|public\s+(?:issue|offer))\s+of\s+(?:up\s*to\s+)?"
+    r"(\d{1,3}(?:,\d{2,3})+)\s*[\^*#]?\s*equity\s+shares", re.I)
 
 
 def _section(page_texts):
@@ -118,8 +122,11 @@ def read_issue_share_facts(page_texts):
     def options(name, before=_BEFORE, after=_AFTER):
         return [(counts[k][0], k) for k in _near(lines, counts, _LABELS[name], before, after)]
 
-    # The offer size is the first figure the table prints.
-    total, total_k = counts[0][0], 0
+    # The offer size is taken to be the first figure the table prints, and is kept only if proven
+    # below: an offer document can print "[\u25cf]" for it and leave another figure first.
+    printed = counts[0][0]
+    total, total_k = printed, 0
+    proven = False
     pairs = [(f, o) for f in options("fresh", 1, 4) for o in options("ofs", 1, 4) if f[1] < o[1]]
     # The two add to the offer the table prints first, or are its first two rows. The earliest
     # such pair: further down, the employee portion and net offer add to the same total.
@@ -130,6 +137,8 @@ def read_issue_share_facts(page_texts):
         (fresh, fk), (ofs, ok) = parts
         if fresh + ofs != total:
             total, total_k = fresh + ofs, None
+        else:
+            proven = fk > 0
         take("offer_shares_fresh", fk)
         take("offer_shares_ofs", ok)
     text = "\n".join(t for _p, t in lines)
@@ -141,6 +150,10 @@ def read_issue_share_facts(page_texts):
             again = [k for v, k in options(side, 1, 4) if v == total and k > 0]
             if again and not other:
                 take(name, again[0])
+    said_whole = any(int(m.group(1).replace(",", "")) == total
+                     for _n, page in page_texts[:_FRESH_PAGES]
+                     for m in _OFFER_WORDS_RX.finditer(" ".join((page or "").split())))
+    proven = proven or said_whole
     if "offer_shares_fresh" not in found and "offer_shares_ofs" not in found:
         # A fresh-only issue: the document says in words that the fresh issue is the whole offer.
         for number, page in page_texts[:_FRESH_PAGES]:
@@ -148,6 +161,7 @@ def read_issue_share_facts(page_texts):
                          if int(m.group(1).replace(",", "")) == total), None)
             if said:
                 put("offer_shares_fresh", total, number, said.group(0))
+                proven = True
                 break
     if total_k is not None:
         take("offer_shares_total", total_k)
@@ -173,6 +187,7 @@ def read_issue_share_facts(page_texts):
                             solutions.append((maker, employee, q, n, r))
     best = _unique(solutions)
     if best:
+        proven = True
         maker, employee, qib, nii, retail = best
         for name, choice in (("market_maker_shares", maker), ("rsv_employee", employee), ("rsv_qib", qib),
                              ("rsv_nii", nii), ("rsv_retail", retail)):
@@ -195,10 +210,11 @@ def read_issue_share_facts(page_texts):
     else:
         # No category table (fixed price, or a sum that does not close): the maker portion alone
         # is kept only when the net offer the table prints proves it.
-        proven = _unique([(m, net) for m in makers for net in [(v, k) for k, (v, _l) in enumerate(counts)]
-                          if m[1] < net[1] and m[0] + net[0] == total])
-        if proven:
-            take("market_maker_shares", proven[0][1])
+        with_net = _unique([(m, net) for m in makers for net in [(v, k) for k, (v, _l) in enumerate(counts)]
+                            if m[1] < net[1] and m[0] + net[0] == total])
+        if with_net:
+            take("market_maker_shares", with_net[0][1])
+            proven = True
 
     def near_label(rx):
         """Counts printed beside the label, or [] when the row prints a blank."""
@@ -209,8 +225,10 @@ def read_issue_share_facts(page_texts):
             return []
         if re.search(r"\[[^\]\d]{0,3}\]\s*(?:Equity|$)", lines[hit][1]):
             return []
+        own_rows.update(k for k, (_v, at) in enumerate(counts) if at == hit)
         return [(v, k) for k, (v, at) in enumerate(counts) if hit - 1 <= at <= hit + 3]
 
+    own_rows = set()
     pres, posts = near_label(_PRE_RX), near_label(_POST_RX)
     if fresh is None and not has_ofs:
         fresh = total
@@ -221,6 +239,14 @@ def read_issue_share_facts(page_texts):
     if pair:
         take("shares_pre_issue", pair[0][1])
         take("shares_post_issue", pair[1][1])
-    elif pres and not posts:
-        take("shares_pre_issue", pres[0][1])
+    elif not posts:
+        # Nothing to check it against: only a figure on the label's own row counts.
+        beside = [k for _v, k in pres if k in own_rows]
+        if beside:
+            take("shares_pre_issue", beside[0])
+    # Post less pre is the fresh issue: two more printed figures that agree with the offer size.
+    proven = proven or bool(pair and fresh == total and total_k is not None)
+    if not proven:
+        for name in ("offer_shares_total", "offer_shares_fresh", "offer_shares_ofs"):
+            found.pop(name, None)
     return found
