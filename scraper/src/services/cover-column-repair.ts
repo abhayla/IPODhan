@@ -7,6 +7,8 @@
 import { sql } from 'drizzle-orm';
 import { db, IPORepository } from '@ipodhan/shared';
 import { assertNotHeld, lockAndReadFieldHolds } from '@ipodhan/shared/services/field-hold';
+import { lockAndReadListOwnership } from '@ipodhan/shared/services/admin-list-hold';
+import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { resolveRegistrarId } from '@ipodhan/shared/utils/registrar-matcher';
 import { COVER_COLUMNS, pickSupersedingReceipt, type CoverColumn, type CoverReceipt } from './cover-column-supersede.js';
 
@@ -66,13 +68,20 @@ export async function applyRegistrarRepair(
         JOIN field_sources f ON f.ipo_id = i.id AND f.table_name = 'ipos' AND f.field_name = 'registrar' AND f.row_key = ''
        WHERE i.id = ${row.ipoId}::uuid FOR UPDATE`))[0];
     if (!now || now.stored !== row.stored || now.source !== 'DRHP') return 'CHANGED';
+    // §9.2 item 8, OD-107: an admin-owned intermediary list is not edited, and the column must not part from it.
+    if ((await lockAndReadListOwnership(tx, row.ipoId, 'ipo_intermediaries')).owned) return 'HELD';
     const value = String(next.value);
     const registrars = rowsOf<{ id: string; name: string; shortName: string | null }>(
       await tx.execute(sql`SELECT id::text AS id, name, short_name AS "shortName" FROM registrars`)
     );
     const registrarId = resolveRegistrarId(value, registrars);
+    const before = rowsOf<{ registrarId: string | null }>(
+      await tx.execute(sql`SELECT registrar_id::text AS "registrarId" FROM ipos WHERE id = ${row.ipoId}::uuid`)
+    )[0]?.registrarId;
+    const sameFirm = registrarId !== null && registrarId === before;
+    // An unknown new name clears the link: the page must not keep sending readers to the old registrar.
     assertNotHeld(
-      await new IPORepository(tx, redis).updateReportingHolds(row.ipoId, { registrar: value, ...(registrarId ? { registrarId } : {}) }),
+      await new IPORepository(tx, redis).updateReportingHolds(row.ipoId, { registrar: value, registrarId }),
       row.ipoId
     );
     const lineage = JSON.stringify({ tool: REPAIR_TOOL, docType: next.document.docType, documentId: next.document.documentId });
@@ -80,8 +89,10 @@ export async function applyRegistrarRepair(
       UPDATE field_sources SET previous_value = ${now.stored}, previous_source = 'DRHP', data_lineage = ${lineage}::jsonb,
              updated_by = ${REPAIR_TOOL}, updated_at = now()
        WHERE ipo_id = ${row.ipoId}::uuid AND table_name = 'ipos' AND row_key = '' AND field_name = 'registrar'`);
+    // The old firm's registration and contact lines do not carry over to a different firm.
+    const clear = sameFirm ? sql`` : sql`, sebi_reg_no = NULL, contact_person = NULL, phone = NULL, email = NULL, grievance_email = NULL`;
     await tx.execute(sql`
-      UPDATE ipo_intermediaries SET name = ${value}
+      UPDATE ipo_intermediaries SET name = ${value}, normalized_name = ${rowKeyForName(value)}, updated_at = now()${clear}
        WHERE ipo_id = ${row.ipoId}::uuid AND role = 'REGISTRAR' AND name = ${now.stored}`);
     return 'WRITTEN';
   });

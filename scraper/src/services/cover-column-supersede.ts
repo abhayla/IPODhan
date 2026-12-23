@@ -38,11 +38,33 @@ export function laterDocumentSupersedes(input: CoverSupersedeInput): boolean {
 
   const lineage = (provenance.dataLineage ?? null) as { docType?: string; documentId?: string | null } | null;
   const printers: FieldDocumentRef[] = receipts.filter((r) => r.value === storedValue).map((r) => r.document);
-  if (lineage?.docType) printers.push({ docType: lineage.docType, documentId: lineage.documentId ?? null });
+  // The lineage document is already listed, with its filing date, when its receipt is here.
+  if (lineage?.docType && !printers.some((p) => p.documentId && p.documentId === lineage.documentId)) {
+    printers.push({ docType: lineage.docType, documentId: lineage.documentId ?? null });
+  }
   return (
     printers.length > 0 &&
     printers.every((printer) => incomingDocumentOutranksStored(printer, incomingDocument, column, 'ipos') === true)
   );
+}
+
+/**
+ * The highest-ranked document whose receipt prints the stored value, for a provenance row that names
+ * none (the walk writes no lineage). The consolidator keeps such a list, so the persister records
+ * the printer before the write; otherwise the column and its child rows would part.
+ */
+export function printingDocument(
+  column: CoverColumn,
+  stored: unknown,
+  receipts: CoverSupersedeInput['receipts']
+): FieldDocumentRef | null {
+  const storedValue = normalizeReceiptValue(stored);
+  let best: FieldDocumentRef | null = null;
+  for (const r of receipts) {
+    if (r.value !== storedValue) continue;
+    if (!best || incomingDocumentOutranksStored(best, r.document, column, 'ipos') === true) best = r.document;
+  }
+  return best;
 }
 
 export type CoverReceipt = CoverSupersedeInput['receipts'][number];

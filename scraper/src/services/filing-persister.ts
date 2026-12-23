@@ -63,7 +63,7 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
-import { COVER_COLUMNS, laterDocumentSupersedes, type CoverColumn } from './cover-column-supersede.js';
+import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
@@ -2164,14 +2164,32 @@ export async function persistFilingExtraction(
         deps.fieldSources.findByField(ipoId, 'ipos', col),
         deps.ocrPrecedence.textReceipts(ipoId, 'ipos', col),
       ]);
-      return laterDocumentSupersedes({
+      const self = await loadOcrDocument();
+      const approved = laterDocumentSupersedes({
         column: col,
         stored,
         incoming: iposCandidate[col],
-        incomingDocument: { docType: options.docType, documentId: options.documentId ?? null },
+        incomingDocument: { docType: options.docType, documentId: options.documentId ?? null, filingDate: self.filingDate },
         provenance,
         receipts,
       });
+      const lineage = (provenance?.dataLineage ?? null) as { docType?: string } | null;
+      if (approved && col !== 'registrar' && !lineage?.docType && options.apply) {
+        const printer = printingDocument(col, stored, receipts);
+        if (!printer) return false;
+        await deps.fieldSources.trackFieldUpdate({
+          ipoId,
+          tableName: 'ipos',
+          fieldName: col,
+          source: 'DRHP',
+          confidence: provenance?.confidence ?? 100,
+          previousValue: provenance?.previousValue ?? null,
+          previousSource: (provenance?.previousSource as ScraperSourceLiteral | null | undefined) ?? null,
+          dataLineage: { docType: printer.docType, documentId: printer.documentId ?? null },
+          updatedBy: 'FILING_PERSISTER',
+        });
+      }
+      return approved;
     } catch (e) {
       logger.warn({ ipoId, col, err: e instanceof Error ? e.message : String(e) }, 'A13: stored value kept, its source is unreadable');
       return false;

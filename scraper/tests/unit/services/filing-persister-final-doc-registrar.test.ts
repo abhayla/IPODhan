@@ -91,6 +91,7 @@ async function run(opts: {
   source?: string | null;
   docType?: string;
   locked?: string[];
+  track?: ReturnType<typeof vi.fn>;
 }) {
   upsertIPOMock.mockClear();
   const h = makeDeps(opts.stored);
@@ -98,6 +99,7 @@ async function run(opts: {
   deps.fieldSources.findByField = vi.fn(async () =>
     opts.source === null ? null : { source: opts.source ?? 'DRHP', dataLineage: null }
   );
+  if (opts.track) deps.fieldSources.trackFieldUpdate = opts.track;
   deps.ocrPrecedence = {
     storedDetails: async () => null,
     documentRef: async () => null,
@@ -165,6 +167,37 @@ describe('filing-persister: final document over the draft (A13)', () => {
       stored: { leadManagers: stored },
       printedBy: [{ value: stored, docType: 'DRHP' }],
       fields: { lead_managers: value([BRLM]) },
+    });
+    expect(written).not.toHaveProperty('leadManagers');
+  });
+
+  // Review B1: the walk writes no lineage, and the consolidator keeps a list whose document it cannot
+  // tell, while the BRLM rows would still be rebuilt from the new list.
+  it('records which document printed a walk-written list before writing the new one', async () => {
+    const stored = ['Old Capital Limited'];
+    const track = vi.fn(async () => ({}));
+    const written = await run({
+      stored: { leadManagers: stored },
+      printedBy: [{ value: stored, docType: 'DRHP' }],
+      fields: { lead_managers: value([BRLM]) },
+      track,
+    });
+    expect(written.leadManagers).toEqual([BRLM]);
+    expect(track).toHaveBeenCalledWith(
+      expect.objectContaining({ fieldName: 'leadManagers', source: 'DRHP', dataLineage: { docType: 'DRHP', documentId: 'doc-DRHP' } })
+    );
+  });
+
+  it('keeps the stored list when that record cannot be written', async () => {
+    const stored = ['Old Capital Limited'];
+    const written = await run({
+      stored: { leadManagers: stored },
+      printedBy: [{ value: stored, docType: 'DRHP' }],
+      fields: { lead_managers: value([BRLM]) },
+      track: vi.fn(async (input: { updatedBy?: string; fieldName?: string }) => {
+        if (input.fieldName === 'leadManagers') throw new Error('field_sources down');
+        return {};
+      }),
     });
     expect(written).not.toHaveProperty('leadManagers');
   });
