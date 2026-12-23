@@ -3075,6 +3075,7 @@ export async function persistFilingExtraction(
     };
     if (statementReceipts) {
       const figures: FinalFigure[] = [];
+      const heldBefore: string[] = [];
       for (const fy of fyKeys) {
         const rowKey = financialStatementsRowKey(Number(fy), basis);
         if (rowKey === null) continue;
@@ -3093,11 +3094,13 @@ export async function persistFilingExtraction(
           figures.push({ rowKey, column, incoming, draft });
           if (draft === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
-            heldCells.add(statementCell(rowKey, column));
+            heldBefore.push(statementCell(rowKey, column));
           }
         }
       }
       for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
+      // Only when the draft can judge nothing here: otherwise a read the fixed reader got right would stay blank.
+      if (figures.every((x) => x.draft === null)) for (const cell of heldBefore) heldCells.add(cell);
       for (const cell of heldCells) {
         skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (about 10x or more from the draft's figure; held blank)`);
       }
@@ -3327,10 +3330,13 @@ export async function persistFilingExtraction(
       const blanked = blankStatementCells(row, {
         rowKey, finalRead: true, receipts: statementReceipts, given: new Set(), held: heldCells, adminHeld: protectedColumns,
       });
-      if (blanked.length === 0) continue;
       // An admin hold on any figure keeps the year itself.
       const superseded = oldestRestated !== null && stored.fiscalYear < oldestRestated && !printedYears.has(String(stored.fiscalYear));
-      if (superseded && hasNoStatementFigure(row) && protectedColumns.size === 0 && deps.financialStatements.deleteYears) {
+      const remove = superseded && hasNoStatementFigure(row) && protectedColumns.size === 0 && !!deps.financialStatements.deleteYears;
+      // A year an earlier read already emptied goes too, when its record says a draft printed it.
+      const records = statementReceipts.filter((r) => r.rowKey === rowKey);
+      if (blanked.length === 0 && !(remove && records.length > 0 && records.every((r) => r.document.docType === 'DRHP'))) continue;
+      if (remove) {
         emptied.push({ basis: stored.basis as 'RESTATED' | 'STANDALONE', fiscalYear: stored.fiscalYear });
       } else {
         await deps.financialStatements.upsert(row as never);
@@ -4295,13 +4301,17 @@ export async function persistFilingExtraction(
     fd.promoterHoldingPostIssue = postHold.toString();
     fdFields += 1;
   }
+  const fdOutOfRange = new Set<string>();
   if (fdFields > 0) {
     // financial_data is the table the admin editor protects field-by-field
     // (ronw, eps, marketCap ...), so an admin correction must survive a filing.
     const { ipoId: _fdIpoId, ...fdRead } = fd as Record<string, unknown>;
     // A figure its column cannot hold is left out here too, so no receipt claims it was saved.
     const { fitted: fdFieldsOnly, dropped } = fitNumericColumns(schema.financialData, fdRead);
-    for (const d of dropped) skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
+    for (const d of dropped) {
+      fdOutOfRange.add(d.column);
+      skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
+    }
     // F-241: financial_data is one row per IPO, so its record is keyed '' like ipos/ipo_details.
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdAllowed = await filterFields('financial_data', fdFieldsOnly);
@@ -4330,7 +4340,7 @@ export async function persistFilingExtraction(
     // A figure this document printed is in `fd`; one it did not is the draft's to lose.
     const blank = new Set([
       ...heldFinancialDataColumns(heldCells, latestFy, basis),
-      ...draftOnlyFinancialDataColumns(receipts, new Set(Object.keys(fd))),
+      ...draftOnlyFinancialDataColumns(receipts, new Set(Object.keys(fd).filter((c) => !fdOutOfRange.has(c)))),
     ]);
     for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
     if (blank.size > 0) {

@@ -245,3 +245,52 @@ describe('a final document figure about 10x or 100x from the draft', () => {
     expect(s.column('revenue')).toEqual({ 2024: null });
   });
 });
+
+describe('a later, better read', () => {
+  it('writes a new year once the misread year beside it is read right', async () => {
+    const rows = [row(2023, '125966.10', '3391.31'), row(2024, null, '1447.87'), row(2025, '135944.79', '4276.11'), row(2026, null, null)];
+    const own = receipt('RHP', '2026:RESTATED', 'revenue', '150000', 'RHP-9');
+    const s = makeDeps({ rows, statements: [...statementReceipts('DRHP', DRAFT_ROWS), own] });
+    await persist(s.deps, extraction({ revenue_by_fy: f({ '2024': 66604.88, '2025': 135944.79, '2026': 150000 }) }), 'RHP');
+    expect(Number(s.column('revenue')['2026'])).toBe(150000);
+  });
+
+  it('removes an older draft-only year an earlier unread final document left blank', async () => {
+    const rows = [row(2022, '100000.00', '2000.00'), ...DRAFT_ROWS];
+    const s = makeDeps({ rows, statements: statementReceipts('DRHP', rows) });
+    await persist(s.deps, NOTHING_READ, 'RHP');
+    expect(s.table.get(2022)).toMatchObject({ revenue: null, pat: null });
+    await persist(s.deps, read(1), 'RHP');
+    expect(s.table.has(2022)).toBe(false);
+  });
+
+  it('keeps an older empty year nothing says a draft printed', async () => {
+    const s = makeDeps({ rows: [row(2022, null, null), ...DRAFT_ROWS] });
+    await persist(s.deps, read(1), 'RHP');
+    expect(s.table.has(2022)).toBe(true);
+  });
+});
+
+describe('a figure the column cannot hold', () => {
+  it('does not leave the draft figure in its place', async () => {
+    const s = makeDeps({ financial: [receipt('DRHP', '', 'netWorth', '237.21')] });
+    const summary = await persist(s.deps, extraction({ net_worth_by_fy: f({ '2025': 1e17 }) }), 'RHP');
+    expect(summary.skipped_failed_check.join()).toContain('financial_data.netWorth (out_of_numeric_range');
+    expect(s.fd.netWorth).toBeNull();
+  });
+});
+
+describe('with child table consolidation on, as production runs', () => {
+  it.each(['resolves', 'throws'] as const)('a 10x figure is still held blank when the consolidator %s', async (mode) => {
+    flags.ENABLE_CHILD_TABLE_CONSOLIDATION = true;
+    const s = makeDeps();
+    (s.deps as unknown as Record<string, unknown>).childRowConsolidator = {
+      consolidatedUpsertChildRows: vi.fn(async (_i: string, _t: string, inputs: Array<{ data: Row }>) => {
+        if (mode === 'throws') throw new Error('consolidator down');
+        return { rows: inputs.map((i) => ({ skipped: false, consolidatedData: i.data })) };
+      }),
+    };
+    await persist(s.deps, read(10), 'RHP');
+    expect(s.column('revenue')).toEqual({ 2023: null, 2024: null, 2025: null });
+  });
+});
