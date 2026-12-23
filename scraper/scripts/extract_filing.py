@@ -846,6 +846,19 @@ def _find_unit(page_texts):
     return None, None
 
 
+# E-listed-figures-far-too-small: two ways a matching row is not the amounts it looks like. A share
+# ("Contribution of our subsidiary to revenue from operations (in %) 81.29%") was stored as revenue
+# Rs 81.29 million, and OCR's "(480. 1 6)" was stored as the figure 6. Neither is repaired: blank.
+_SHARE_ROW_RX = re.compile(
+    r"\bin\s*%|\(\s*%|\bpercentage\b|\bcontribution\s+of\b|\d\s*%(?:\s+\(?-?[\d,.]+\)?\s*%)+", re.I)
+_SPLIT_FIGURE_RX = re.compile(r"\d\.\s+\d|\d\s+\.\d|\(\s*-?\d[\d,.]*\s+[\d,.]*\d\s*\)")
+
+
+def _row_holds_amounts(line):
+    cleaned = re.sub(r"\(\s+|\s+\)", lambda m: m.group(0).strip(), line)
+    return not (_SHARE_ROW_RX.search(cleaned) or _SPLIT_FIGURE_RX.search(cleaned))
+
+
 # --------------------------------------------------------------------------- #
 # PRICE_BAND_AD extraction (groups A, B, C-as-reprinted, D, E, F)
 # --------------------------------------------------------------------------- #
@@ -1745,7 +1758,7 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
         idx = _find(lines, rx, start)
         while idx >= 0:
             vals = money_values(lines[idx])
-            if len(vals) >= count:
+            if len(vals) >= count and _row_holds_amounts(lines[idx]):
                 tail = vals[-count:]
                 return {str(fiscal_years[n]): tail[n] for n in range(count)}, page_for(idx)
             idx = _find(lines, rx, idx + 1)
