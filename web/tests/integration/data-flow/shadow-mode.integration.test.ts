@@ -113,9 +113,11 @@ describe('Category 7.1: Shadow Mode Logging', () => {
 
     // Shadow mode should return consolidated data
     expect(shadowResult.consolidatedData).toBeDefined();
-    // The exchange figure is a disagreeing reading only; it never replaces a stated size (OD-263).
-    expect(Number(shadowResult.consolidatedData.issueSize)).toBe(5000000000);
-    console.log(`  ✅ Consolidated data returned: ₹${(parseFloat(shadowResult.consolidatedData.issueSize) / 10000000).toFixed(0)} Cr`);
+    // The exchange figure is a disagreeing reading only (OD-263): the data names no issue size, so no
+    // caller writes its own copy back. The stored size stays in the field result.
+    expect(shadowResult.consolidatedData).not.toHaveProperty('issueSize');
+    const sizeResult = shadowResult.fieldResults.find((f) => f.fieldName === 'issueSize');
+    expect(Number(sizeResult?.finalValue)).toBe(5000000000);
 
     // CRITICAL: Database value should remain UNCHANGED
     const unchangedIPO = await db
