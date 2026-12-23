@@ -2684,6 +2684,9 @@ export const financialStatements = pgTable(
       .references(() => ipos.id, { onDelete: 'cascade' }),
     fiscalYear: integer('fiscal_year').notNull(),
     basis: financialStatementBasisEnum('basis').notNull(),
+    // True when the document labels the figures consolidated, false when standalone, null when it
+    // does not say. Kept apart from `basis` so naming it never adds a second row for the same year.
+    isConsolidated: boolean('is_consolidated'),
     unit: financialUnitEnum('unit').notNull(),
     revenue: numeric('revenue', { precision: 18, scale: 2 }),
     totalIncome: numeric('total_income', { precision: 18, scale: 2 }),
@@ -2700,9 +2703,15 @@ export const financialStatements = pgTable(
     periodEnd: date('period_end'),
     totalAssets: numeric('total_assets', { precision: 18, scale: 2 }),
     totalBorrowing: numeric('total_borrowing', { precision: 18, scale: 2 }),
+    // Printed total of liabilities, without equity. Never "total equity and liabilities".
+    totalLiabilities: numeric('total_liabilities', { precision: 18, scale: 2 }),
     reserves: numeric('reserves', { precision: 18, scale: 2 }),
     nav: numeric('nav', { precision: 18, scale: 2 }),
     ronw: numeric('ronw', { precision: 8, scale: 2 }),
+    // Per-period ratios as the offer document prints them (percent, percent, times). Never computed.
+    roe: numeric('roe', { precision: 10, scale: 2 }),
+    roce: numeric('roce', { precision: 10, scale: 2 }),
+    debtToEquity: numeric('debt_to_equity', { precision: 10, scale: 2 }),
     sourceRowId: uuid('source_row_id').references(() => ipoSourceRows.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -3,7 +3,7 @@
  * Displays critical financial KPIs in a prominent, visually distinct section
  * Features:
  * - 6 key metrics (Market Cap, ROE, RoNW, P/BV, EPS Comparison, P/E Comparison)
- * - Responsive grid layout (3 cols → 2 cols → 1 col)
+ * - Responsive grid: as many columns as fit a tile of 15rem (the section also sits in a narrow column)
  * - Pre/Post IPO comparisons with change percentages
  * - Color-coded indicators
  */
@@ -28,6 +28,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
+import { UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -67,8 +68,6 @@ export interface KPIHighlightSectionProps {
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
 }
-
-const UNIT_DIVISOR: Record<string, number> = { MILLION: 10, LAKH: 100, CRORE: 1 };
 
 function toNumberOrNull(v: string | null): number | null {
   if (v === null || v === '') return null;
@@ -142,17 +141,15 @@ export function KPIHighlightSection({
     : null;
   const priceToBook = calculatePriceToBook(priceRangeMax ?? null, netWorth ?? null, totalShares);
 
-  // Check if any data is available
-  const hasAnyData =
-    marketCap !== null &&
-    marketCap !== undefined ||
-    roe !== null && roe !== undefined ||
-    ronw !== null && ronw !== undefined ||
-    priceToBook !== null ||
-    preIpoEps !== null && preIpoEps !== undefined ||
-    postIpoEps !== null && postIpoEps !== undefined ||
-    preIPO_PE !== null ||
-    postIPO_PE !== null;
+  // A tile is shown only when it has a value; a zero is a value.
+  const num = (v: number | null | undefined) => (v === null || v === undefined ? null : Number(v));
+  const showMarketCap = num(marketCap) !== null;
+  const showRoe = num(roe) !== null;
+  const showRonw = num(ronw) !== null;
+  const showPriceToBook = priceToBook !== null;
+  const showEps = num(preIpoEps) !== null || num(postIpoEps) !== null;
+  const showPe = preIPO_PE !== null || postIPO_PE !== null;
+  const hasAnyData = showMarketCap || showRoe || showRonw || showPriceToBook || showEps || showPe;
 
   if (!hasAnyData && !hasExtras) {
     return (
@@ -185,67 +182,74 @@ export function KPIHighlightSection({
         </p>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
           {/* 1. Market Capitalization */}
-          <KPICard
-            icon={Building2}
-            title="Market Capitalization"
-            value={formatMarketCap(marketCap)}
-            tooltip="Post-IPO market capitalization based on issue price. This represents the total market value of the company's outstanding shares after the IPO."
-          />
+          {showMarketCap && (
+            <KPICard
+              icon={Building2}
+              title="Market Capitalization"
+              value={formatMarketCap(marketCap)}
+              tooltip="Post-IPO market capitalization based on issue price. This represents the total market value of the company's outstanding shares after the IPO."
+            />
+          )}
 
           {/* 2. Return on Equity (ROE) */}
-          <KPICard
-            icon={TrendingUp}
-            title="Return on Equity (ROE)"
-            value={formatPercentage(roe ? Number(roe) : null)}
-            tooltip="Return on Equity - measures profitability relative to shareholder equity. Higher ROE indicates better efficiency in generating profits from investments."
-
-          />
+          {showRoe && (
+            <KPICard
+              icon={TrendingUp}
+              title="Return on Equity (ROE)"
+              value={formatPercentage(num(roe))}
+              tooltip="Return on Equity - measures profitability relative to shareholder equity. Higher ROE indicates better efficiency in generating profits from investments."
+            />
+          )}
 
           {/* 3. Return on Net Worth (RoNW) */}
-          <KPICard
-            icon={DollarSign}
-            title="Return on Net Worth (RoNW)"
-            value={formatPercentage(ronw ? Number(ronw) : null)}
-            tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
-
-          />
+          {showRonw && (
+            <KPICard
+              icon={DollarSign}
+              title="Return on Net Worth (RoNW)"
+              value={formatPercentage(num(ronw))}
+              tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
+            />
+          )}
 
           {/* 4. Price-to-Book Value (P/BV) */}
-          <KPICard
-            icon={Banknote}
-            title="Price-to-Book Value"
-            value={formatRatio(priceToBook)}
-            tooltip="Price-to-Book Value ratio - market price relative to book value. A ratio > 1 means the market values the company higher than its book value."
-
-          />
+          {showPriceToBook && (
+            <KPICard
+              icon={Banknote}
+              title="Price-to-Book Value"
+              value={formatRatio(priceToBook)}
+              tooltip="Price-to-Book Value ratio - market price relative to book value. A ratio > 1 means the market values the company higher than its book value."
+            />
+          )}
 
           {/* 5. EPS Comparison (Pre vs Post) */}
-          <KPIComparisonCard
-            icon={Signal}
-            title="EPS Comparison"
-            preLabel="Pre-IPO EPS"
-            preValue={formatEPS(preIpoEps ? Number(preIpoEps) : null)}
-            postLabel="Post-IPO EPS"
-            postValue={formatEPS(postIpoEps ? Number(postIpoEps) : null)}
-            changePercent={epsChange}
-            tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings. Higher post-IPO EPS is generally positive."
-
-          />
+          {showEps && (
+            <KPIComparisonCard
+              icon={Signal}
+              title="EPS Comparison"
+              preLabel="Pre-IPO EPS"
+              preValue={formatEPS(num(preIpoEps))}
+              postLabel="Post-IPO EPS"
+              postValue={formatEPS(num(postIpoEps))}
+              changePercent={epsChange}
+              tooltip="Earnings Per Share comparison before and after IPO. This shows the impact of IPO dilution on per-share earnings. Higher post-IPO EPS is generally positive."
+            />
+          )}
 
           {/* 6. P/E Ratio Comparison (Pre vs Post) */}
-          <KPIComparisonCard
-            icon={BarChart}
-            title="P/E Ratio Comparison"
-            preLabel="Pre-IPO P/E"
-            preValue={formatPE(preIPO_PE)}
-            postLabel="Post-IPO P/E"
-            postValue={formatPE(postIPO_PE)}
-            changePercent={peChange}
-            tooltip="Price-to-Earnings ratio comparison before and after IPO. Lower post-IPO P/E (due to dilution) is generally viewed positively as it indicates better valuation for new investors."
-
-          />
+          {showPe && (
+            <KPIComparisonCard
+              icon={BarChart}
+              title="P/E Ratio Comparison"
+              preLabel="Pre-IPO P/E"
+              preValue={formatPE(preIPO_PE)}
+              postLabel="Post-IPO P/E"
+              postValue={formatPE(postIPO_PE)}
+              changePercent={peChange}
+              tooltip="Price-to-Earnings ratio comparison before and after IPO. Lower post-IPO P/E (due to dilution) is generally viewed positively as it indicates better valuation for new investors."
+            />
+          )}
         </div>
 
         {/* Extras the offer document publishes that the six cards above do not

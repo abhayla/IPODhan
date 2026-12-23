@@ -1,0 +1,103 @@
+"""Document reading 4a: per-period ratios and balance-sheet totals. Page text copied from real documents
+(Kratikal Tech RHP p129/p177, Appl Containers RHP p154/p155, Technocrats RHP p154 peer table)."""
+import kpi_table
+
+KRATIKAL = """Details of KPIs as for the financial years ended March 31, 2026 on consolidated basis:
+Financial KPIs
+For the fiscal ended
+Particulars
+March 31,2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 34.95% 43.13% 66.29%
+Debt-Equity Ratio (times) 0.00 0.00 0.00"""
+
+KRATIKAL_AGAIN = """Financial KPIs
+For the fiscal ended
+Particulars
+March 31, 2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"""
+
+PEER = """Key Financial Performance Jyoti CNC Automation LTD
+March 31, 2026 March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) 16.71% 20.40% 16.07%"""
+
+STUB = """For the period
+For the Year ended on March 31
+Particulars ended
+June 30, 2026 2026 2025 2024
+NAV per Equity Share (19) 70.44 69.74 19.63 -21.91"""
+
+
+def rows(*pages):
+    return kpi_table.period_rows(list(enumerate(pages)))[0]
+
+
+def test_two_places_that_agree_are_kept_with_their_quote_and_pages():
+    out = rows(KRATIKAL, KRATIKAL_AGAIN)
+    assert [r["periodEnd"] for r in out] == ["2026-03-31", "2025-03-31", "2024-03-31"]
+    assert [r["roe"] for r in out] == [34.95, 43.13, 66.29]
+    assert out[0]["cells"]["roe"] == {"page": 0, "secondPage": 1, "quote": "Return on Equity (RoE) (%) 34.95% 43.13% 66.29%"}
+
+
+def test_a_figure_printed_once_stays_blank():
+    assert all("debtToEquity" not in r for r in rows(KRATIKAL, KRATIKAL_AGAIN))
+
+
+def test_two_places_that_differ_stay_blank():
+    out = rows(KRATIKAL, KRATIKAL_AGAIN.replace("34.95%", "43.95%"))
+    assert [r["periodEnd"] for r in out if "roe" in r] == ["2025-03-31", "2024-03-31"]
+
+
+def test_a_listed_peer_table_is_not_the_issuers_figures():
+    assert rows(PEER, PEER) == []
+
+
+def test_part_year_column_keeps_its_own_period_end():
+    out = rows(STUB, STUB)
+    assert [(r["periodEnd"], r["partYear"], r["fiscalYear"], r["nav"]) for r in out][:2] == [
+        ("2026-06-30", True, 2027, 70.44), ("2026-03-31", False, 2026, 69.74)]
+
+
+def test_a_row_with_a_missing_cell_is_refused_not_shifted():
+    broken = KRATIKAL_AGAIN.replace("43.13% 66.29%", "66.29%")
+    assert rows(broken, broken) == []
+
+
+BALANCE = """Statement of assets and liabilities
+(Rs in lakhs)
+Particulars March 31, 2026 March 31, 2025
+Total assets 1,000.00 900.00
+Total liabilities 1,400.00 500.00"""
+
+
+def test_liabilities_above_assets_drop_both_for_that_year():
+    out = rows(BALANCE, BALANCE)
+    # The year with nothing left has no row at all.
+    assert [(r["periodEnd"], r["totalAssets"], r["totalLiabilities"]) for r in out] == [("2025-03-31", 9.0, 5.0)]
+
+
+def test_money_without_a_stated_unit_is_not_read():
+    bare = BALANCE.replace("(Rs in lakhs)\n", "")
+    assert rows(bare, bare) == []
+
+
+# Appl Containers RHP p154: negative net worth makes FY2024 returns meaningless; FY2025 RoE -3646.43% is
+# outside what any page should print.
+DEEP = """Particulars March 31, 2025 March 31, 2024
+Return on Equity (RoE) (%) -3646.43% -64.71%
+NAV per Equity Share 19.63 -21.91
+Return on Net Worth (%) 211.60% -95.66%"""
+
+
+def test_returns_on_negative_net_worth_or_beyond_sane_bounds_stay_blank():
+    out = rows(DEEP, DEEP)
+    by_period = {r["periodEnd"]: r for r in out}
+    assert "roe" not in by_period["2025-03-31"] and by_period["2025-03-31"]["ronw"] == 211.6
+    assert "roe" not in by_period["2024-03-31"] and "ronw" not in by_period["2024-03-31"]
+    assert by_period["2024-03-31"]["nav"] == -21.91
+
+
+# Oneindig RHP p227: the figure before the bonus issue is not the current one.
+def test_a_pre_bonus_net_asset_value_is_not_read():
+    page = """Particulars March 31, 2026 March 31, 2025
+Net Asset Value Per Share (Rs) (Pre Bonus Issue) 25.67 18.40"""
+    assert rows(page, page) == []
