@@ -3,6 +3,7 @@ import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatIPODate } from '@/lib/utils/date-formatter';
 import { isFixedPriceIssue } from '@/lib/ipo-detail/issue-facts';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { blankLabels, NOT_AVAILABLE_YET, type BlankLabels } from '@/lib/ipo-detail/blank-label';
 
 export interface InShortInput {
   companyName: string;
@@ -25,9 +26,9 @@ export interface InShortInput {
   status: string;
   /** IST calendar day (YYYY-MM-DD) the wording is judged against; defaults to now. */
   todayIst?: string;
+  /** What an empty value says (blank-label.ts); defaults to the status alone. */
+  blank?: BlankLabels;
 }
-
-const TBA = 'To be declared';
 
 function issueKind(type: string | null): string {
   if (!type) return 'issue';
@@ -60,14 +61,15 @@ function parties(i: InShortInput): string | null {
   return `${out.length > 1 ? `${out.slice(0, -1).join(', ')} and ${out[out.length - 1]}` : out[0]}.`;
 }
 
-/** One paragraph written from the basic fields every IPO has; an undeclared value reads "To be announced". */
+/** One paragraph written from the basic fields every IPO has; an empty one says whose gap it is. */
 export function buildInShort(i: InShortInput): string {
   const seg = i.segment === 'SME' ? 'SME ' : '';
+  const blank = i.blank ?? blankLabels(i.status, new Set());
   const sizeText = i.issueSize ? formatIssueSizeCrores(i.issueSize) : null;
-  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : 'with the size to be declared';
+  const size = sizeText && sizeText !== 'N/A' ? `of ${sizeText.replace(' Crores', ' crore')}` : blank.issueSize === NOT_AVAILABLE_YET ? 'with the size not available yet' : 'with the size to be declared';
   const fixedPrice = isFixedPriceIssue(i.issueType, i.priceRangeMin, i.priceRangeMax);
-  const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : TBA;
-  const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : TBA;
+  const band = i.priceRangeMin || i.priceRangeMax ? (fixedPrice ? formatPriceBand(i.priceRangeMax ?? i.priceRangeMin, i.priceRangeMax ?? i.priceRangeMin) : formatPriceBand(i.priceRangeMin, i.priceRangeMax)) : blank.price;
+  const lot = i.lotSize ? `${i.lotSize.toLocaleString('en-IN')} shares` : blank.lot;
   const first = `${i.companyName} is a ${seg}${issueKind(i.issueType)} ${size}${shareMix(i.freshIssue, i.ofsIssue)}.`;
   // A withdrawn or delisted offer has no schedule to describe.
   if (i.status === 'WITHDRAWN' || i.status === 'DELISTED') return first;
@@ -76,7 +78,7 @@ export function buildInShort(i: InShortInput): string {
   const closed = done || i.status === 'CLOSED';
   // A date already behind the IST day for an IPO whose stored status has not caught up reads as a bare label, never a tense.
   const behind = (d: string) => d.slice(0, 10) < today;
-  let bidding = 'Bidding dates: ' + TBA;
+  let bidding = 'Bidding dates: ' + blank.dates;
   if (i.openDate && i.closeDate) {
     const range = `${formatIPODate(i.openDate)} to ${formatIPODate(i.closeDate)}`;
     bidding = closed ? `Bidding ran ${range}` : behind(i.closeDate) ? `Bidding dates: ${range}` : `Bidding runs ${range}`;
