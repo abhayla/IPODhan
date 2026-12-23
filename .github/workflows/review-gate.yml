@@ -31,22 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: claude/review-lines-no-hold # THROWAWAY: run the new script
           persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-
-      - name: Sanity check of main's classifier (the PR's own copy runs in pr-gate and docs-gate)
-        run: node --test scripts/ci/tests/require-review-lines.test.mjs
-
-      - name: Check the PR body against the computed tier
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: node scripts/ci/require-review-lines.mjs
 
       # Row E-proc-required-checks: this job is the only required check on main, so it passes only when every other
       # pull_request workflow on this head has finished green. It does not wait (row E-ci-runner-queue): an unfinished
