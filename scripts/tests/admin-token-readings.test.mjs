@@ -82,3 +82,23 @@ test('scraper-log-readings extraction-blocked topic matches the document-cycle l
   assert.match('extraction_blocked[ocr_unavailable]=3: acme-ltd beta-ltd', re);
   assert.ok(!re.test('extraction blocked'));
 });
+
+test('scraper-log-readings rank-order topic matches the trial and error lines of the source-order switch', () => {
+  assert.ok(LOG_WF.match(/options: \[(outage-visit[^\]]*)\]/)[1].split(',').map((s) => s.trim()).includes('rank-order'));
+  const re = new RegExp(LOG_WF.match(/rank-order\) PATTERN='([^']*)'/)[1]);
+  for (const line of [
+    '"msg":"[rank-order report] the owner\'s source order would decide differently (nothing changed)"',
+    '"msg":"[rank-order report] the walk would ask in another order"',
+    '"msg":"[rank-order] cannot order the walk; keeping the manifest order"',
+  ]) assert.match(line, re, line);
+  assert.ok(!re.test('rank order unrelated'));
+});
+
+test('scraper-log-readings rank-order-values topic keeps value differences and errors, not the walk-order lines', () => {
+  assert.ok(LOG_WF.match(/options: \[(outage-visit[^\]]*)\]/)[1].split(',').map((s) => s.trim()).includes('rank-order-values'));
+  const re = new RegExp(LOG_WF.match(/rank-order-values\) PATTERN='([^']*)'/)[1]);
+  assert.match('"msg":"[rank-order report] the owner\'s source order would decide differently (nothing changed)"', re);
+  assert.match('"msg":"[rank-order report] a document would not replace this exchange value"', re);
+  assert.match('"msg":"[rank-order] cannot order the walk; keeping the manifest order"', re);
+  assert.ok(!re.test('"msg":"[rank-order report] the walk would ask in another order"'));
+});

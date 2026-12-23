@@ -51,7 +51,7 @@ export function HolidayCard({ holiday, isUpcoming, isPast }: HolidayCardProps) {
   const exchangeBadge = getExchangeBadge();
 
   return (
-    <Card className={`transition-colors ${isPast ? 'opacity-60' : ''}`}>
+    <Card className={`transition-colors ${isPast ? 'bg-gray-50' : ''}`}>
       <CardContent className="p-4">
         <div className="flex items-start justify-between gap-4">
           {/* Left side: Date and holiday info */}

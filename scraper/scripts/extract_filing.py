@@ -79,9 +79,11 @@ try:
     memory_guard.install_memory_ceiling()
     # Reuse, do not copy (T-430 DoD): the column/number helpers already proven on RHPs.
     from extract_financials_pdf import (
+        _in_unit,
         money_values,
         _normalize_numbers,
         extract_from_texts as extract_pnl_from_texts,
+        prove_eps,
         check_pat_not_above_revenue,
         check_ebitda_at_least_pat,
         check_yoy_ratio_within_bounds,
@@ -505,6 +507,27 @@ def check_fy_series(series, fiscal_years):
         return refused("year token leaked into the value of %s (%s)" % (
             sorted(leaked), [series[k] for k in sorted(leaked)]))
     return True, "%s years %s" % (len(series), years)
+
+
+# A lender's operating cash flow can be several times its income (loans disbursed), so only a
+# figure that is out of all proportion (Transline was about 700 times revenue) is refused.
+OCF_TO_INCOME_MAX = 20.0
+OCF_TO_PROFIT_MAX = 500.0
+
+
+def check_cash_flow_scale(ocf, revenue, pat):
+    """Cash flow sized against revenue, or profit when no revenue row was read; with neither
+    there is nothing to judge it by and it is refused (Transline: Rs 2,65,870 cr)."""
+    if not ocf:
+        return missed("no values")
+    for base, limit, what in ((revenue, OCF_TO_INCOME_MAX, "revenue"), (pat, OCF_TO_PROFIT_MAX, "profit")):
+        top = max((abs(float(v)) for v in (base or {}).values()), default=0.0)
+        if top:
+            worst = max(abs(float(v)) for v in ocf.values())
+            if worst > top * limit:
+                return refused("cash flow %s is over %s times the largest %s %s" % (worst, limit, what, top))
+            return True, "within %s times %s" % (limit, what)
+    return missed("no revenue or profit figure to size the cash flow against")
 
 
 def check_sign_consistency(eps_series, pat_series):
@@ -1711,8 +1734,6 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
              (unit is not None, "%s" % unit if unit else "no explicit unit line found"))
     emit.put_c_money(unit, "pat_by_fy", pat, pat_page, "pat_year_series",
                       check_fy_series(pat or {}, fiscal_years))
-    emit.put_c_money(unit, "op_cash_flow_by_fy", ocf, ocf_page, "op_cash_flow_year_series",
-                      check_fy_series(ocf or {}, fiscal_years))
     optional_series("dscr_by_fy", re.compile(r"Debt service coverage ratio", re.I), ncols,
                     "row_not_in_document")
     optional_series("rent_by_fy", re.compile(r"Rent expenses", re.I), ncols,
@@ -1723,6 +1744,11 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     ebitda = optional_series(
         "ebitda_by_fy", re.compile(r"\bEBITDA\s*(?:\([ivx]+\))?\s*\(", re.I), ncols,
         "row_not_in_document")
+    ocf_check = check_fy_series(ocf or {}, fiscal_years)
+    if ocf_check[0]:
+        ocf_check = check_cash_flow_scale(ocf, revenue, pat)
+    emit.put_c_money(unit, "op_cash_flow_by_fy", ocf, ocf_page, "op_cash_flow_year_series",
+                      ocf_check)
     # Plausibility, on the ad's own reprinted rows (W-33): the same named checks
     # the RHP path runs, so an absurd-but-well-formed series is nulled here too.
     fin_metrics = {k: {int(y): v for y, v in (series or {}).items()}
@@ -2423,6 +2449,12 @@ COVER_AGGREGATING_RX = re.compile(
 COVER_LOT_RX = re.compile(
     r"MINIMUM\s+(?:BID\s+)?LOT(?:\s+SIZE)?\s+(?:IS|OF|WILL\s+BE)\s+([\d,]+)\s+EQUITY\s+SHARES",
     re.I)
+# A book-built cover prints the share count as "[*]" until the price is set, so there is no offer
+# sentence to parse. The face value printed straight after that count is still the company's.
+COVER_PLACEHOLDER_FACE_RX = re.compile(
+    r"(?:PUBLIC\s+(?:OFFER(?:ING)?|ISSUE)|THE\s+(?:ISSUE|OFFER))\s+OF\s+(?:UP\s*TO\s+)?"
+    r"\[[^\]\n]{0,3}\]\s+EQUITY\s+SHARES\s+(?:OF|HAVING)\s+(?:A\s+)?FACE\s+VALUE\s+(?:OF\s+)?"
+    + _CV_CCY + r"\s*([\d,]+(?:\.\d+)?)", re.I)
 # Everything after these phrases restates a SUBSET of the offer (the market maker
 # reservation, the net issue), at its own share count and its own amount. Reading
 # past them publishes the market-maker slice as the issue size.
@@ -2541,6 +2573,12 @@ def _cover_lines(page_texts):
             lines.append(_normalize_numbers(ln))
             pages.append(idx)
     return " \n".join(lines), lines, pages
+
+
+def _cover_face_value(blob, sentence):
+    """Face value from the offer sentence, else from one whose share count is a placeholder."""
+    m = COVER_FACE_VALUE_RX.search(sentence) if sentence else COVER_PLACEHOLDER_FACE_RX.search(blob)
+    return _num(m.group(1)) if m else None
 
 
 def _offer_sentence(blob):
@@ -2756,8 +2794,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         blob, _lines, pages = _cover_lines(page_texts)
         cover_page = pages[0] if pages else None
         sentence, _why = _offer_sentence(blob)
-        fm = COVER_FACE_VALUE_RX.search(sentence) if sentence else None
-        face = _num(fm.group(1)) if fm else None
+        face = _cover_face_value(blob, sentence)
         emit.put("face_value", face, cover_page, "cover_face_value_plausible",
                  check_cover_face_value(face))
 
@@ -2789,7 +2826,13 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
 
     sentence, why = _offer_sentence(blob)
     if sentence is None:
-        for name in (("price_band_floor", "price_band_cap", "face_value", "lot_size",
+        face = _cover_face_value(blob, None)
+        if face is None:
+            emit.null("face_value", why, cover_page)
+        else:
+            emit.put("face_value", face, cover_page, "cover_face_value_plausible",
+                     check_cover_face_value(face))
+        for name in (("price_band_floor", "price_band_cap", "lot_size",
                       "shares_at_floor", "shares_at_cap", "ofs_shares",
                       "total_offer_shares_at_cap", "issue_structure")
                      + _HEADLINE_MONEY_FIELDS):
@@ -2797,8 +2840,7 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
         return
 
     # ---- face value, price / band, share count, aggregate -------------------
-    fm = COVER_FACE_VALUE_RX.search(sentence)
-    face = _num(fm.group(1)) if fm else None
+    face = _cover_face_value(blob, sentence)
 
     bm = COVER_BAND_RX.search(blob)
     pm = COVER_PRICE_RX.search(sentence)
@@ -2963,12 +3005,23 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
         emit.null("promoter_name", "our_promoters_statement_not_on_cover")
         emit.null("promoter_names", "our_promoters_statement_not_on_cover")
 
+    # The series are in the TABLE's own unit; the persister multiplies every amount by the one
+    # document unit, so they are restated in it (and the table's page carries the OCR floor).
+    table_unit = pnl.get("unit") if pnl.get("unitStated") else None
     for key, name in (("revenue", "revenue_by_fy"), ("totalIncome", "total_income_by_fy"),
                       ("profit", "pat_by_fy"), ("eps", "eps_basic_by_fy"),
                       ("ebitda", "ebitda_by_fy"), ("netWorth", "net_worth_by_fy")):
-        series = {str(k): v for k, v in (metrics.get(key) or {}).items()}
-        emit.put_c_money(unit, name, series or None, None, "%s_year_series" % name,
+        values = metrics.get(key) or {}
+        if key == "eps":
+            values = prove_eps(cleaned, values, (pnl.get("metricPages") or {}).get(key))
+        if unit is not None and table_unit is not None:
+            values = _in_unit(key, values, table_unit, unit)
+        series = {str(k): v for k, v in values.items()}
+        page = (pnl.get("metricPages") or {}).get(key) if series else None
+        emit.put_c_money(unit, name, series or None, page, "%s_year_series" % name,
                           check_fy_series(series, fiscal_years))
+        if series and emit.fields[name]["value"] is not None:
+            emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The RHP cover states its own date: "RED HERRING PROSPECTUS / Dated: August 25, 2026".
     rhp_date = None

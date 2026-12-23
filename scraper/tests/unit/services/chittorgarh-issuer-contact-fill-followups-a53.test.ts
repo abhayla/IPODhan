@@ -1,4 +1,4 @@
-// implements: OD-241 follow-ups A53-R1-W1 (a dead page is memoised, the step fails only on a systemic failure),
+// implements: OD-241 follow-ups A53-R1-W1 (a dead page is stamped as tried, the step fails only on a systemic failure),
 // W2 (no details row is created for a hidden IPO), W5 (page-filled value vs a later document value).
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -16,12 +16,13 @@ const cand = (n: number): IssuerContactCandidate => ({
 });
 
 function failingDeps(cands: IssuerContactCandidate[]) {
-  const tried = new Map<string, string>();
+  const tried = new Map<string, number>();
   const d: IssuerContactFillDeps = {
     loadCandidates: async () => cands,
-    wasTriedRecently: async (id) => tried.has(id),
-    markTried: async (id, kind) => void tried.set(id, kind ?? 'read'),
+    lastTriedAt: async (id) => tried.get(id) ?? null,
+    markTried: async (id, at) => void tried.set(id, at),
     fetchHtml: vi.fn(async () => { throw new Error('HTTP 404'); }),
+    pageIsOwn: async () => true,
     fillIfNull: vi.fn() as never,
     trackFieldUpdate: vi.fn(async () => undefined),
     logger: { info: vi.fn(), warn: vi.fn() },
@@ -30,11 +31,11 @@ function failingDeps(cands: IssuerContactCandidate[]) {
 }
 
 describe('W1: a page that fails is not re-read every cycle', () => {
-  it('memoises the failed row as a failure and skips it on the next cycle', async () => {
+  it('stamps the failed row and skips it on a second run the same day', async () => {
     const h = failingDeps([cand(1)]);
     const s1 = await runIssuerContactFillJob(h.d);
     expect(s1.failed).toHaveLength(1);
-    expect(h.tried.get('ipo-1')).toBe('failed');
+    expect(h.tried.has('ipo-1')).toBe(true);
     const s2 = await runIssuerContactFillJob(h.d);
     expect(s2.read).toBe(0);
     expect(s2.skippedTriedRecently).toBe(1);
@@ -59,6 +60,7 @@ describe('W2: a hidden IPO never gets a details row', () => {
       fieldSources: { trackFieldUpdate: vi.fn() } as never,
       redis: { get: async () => null, set: async () => undefined },
       fetchHtml: async () => '',
+      pageIsOwn: async () => true,
       logger: { info: vi.fn(), warn: vi.fn() },
     });
     expect(await d.fillIfNull('ipo-h', { companyAddress: 'x' })).toEqual([]);

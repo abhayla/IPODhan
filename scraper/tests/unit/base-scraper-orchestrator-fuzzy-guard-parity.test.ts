@@ -35,6 +35,7 @@ const mockFindByFuzzyName = vi.fn();
 const mockIsIPOLocked = vi.fn();
 const mockFilterProtectedFields = vi.fn();
 const mockUpdate = vi.fn();
+const mockUpdateReportingHolds = vi.fn();
 const mockCreate = vi.fn();
 
 vi.mock('@ipodhan/shared', async (importOriginal) => {
@@ -58,6 +59,7 @@ vi.mock('@ipodhan/shared', async (importOriginal) => {
       findByNormalizedName: mockFindByNormalizedName,
       findByFuzzyName: mockFindByFuzzyName,
       update: mockUpdate,
+      updateReportingHolds: mockUpdateReportingHolds,
       create: mockCreate,
     })),
     SubscriptionRepository: vi.fn().mockImplementation(() => ({})),
@@ -172,6 +174,7 @@ describe('BaseScraperOrchestrator.processIPO() — guard/write parity on the fuz
     mockIsIPOLocked.mockReset();
     mockFilterProtectedFields.mockReset();
     mockUpdate.mockReset();
+    mockUpdateReportingHolds.mockReset().mockResolvedValue({ dropped: [], gateDropped: [] });
     mockCreate.mockReset();
     mockConsolidateIPOData.mockReset();
   });
@@ -236,6 +239,7 @@ describe('BaseScraperOrchestrator.processIPO() — guard/write parity on the fuz
 
     // The locked value survives: the write is never even attempted.
     expect(mockUpdate).not.toHaveBeenCalled();
+    expect(mockUpdateReportingHolds).not.toHaveBeenCalled();
     expect(result.iposSkipped).toBeGreaterThan(0);
   }, 45000); // #261: widened from 20s -- this file drives the REAL (unmocked) upsertIPO/consolidatedUpsertIPO write path (dynamic import + real retry/backoff code, only its repository calls are mocked), and measured runs on a contended dev/CI box (many concurrent node processes) intermittently exceeded 20s on cold module transform, timing the FIRST test out mid-flight; the timed-out promise then kept running in the background and its late mock calls corrupted the NEXT test's call-count assertions. Same class + same fix precedent as vitest.config.ts's file-level testTimeout comment (measured contention, not a hang).
 
@@ -298,7 +302,7 @@ describe('BaseScraperOrchestrator.processIPO() — guard/write parity on the fuz
     // an UPDATE targeting that SAME row -- never a second, independently
     // (and here, differently) resolved one.
     expect(mockFindByFuzzyName).toHaveBeenCalledTimes(1);
-    expect(mockUpdate).toHaveBeenCalledWith('hybrid-canonical-id', expect.anything());
+    expect(mockUpdateReportingHolds).toHaveBeenCalledWith('hybrid-canonical-id', expect.anything(), expect.anything());
     // If the threading regresses (mutant 2), upsertIPO re-resolves
     // independently, findByFuzzyName's SECOND call returns null, existingIPO
     // is null, and the write silently becomes a CREATE of a duplicate row
@@ -383,7 +387,7 @@ describe('BaseScraperOrchestrator.processIPO() — guard/write parity on the fuz
     expect(mockFindByFuzzyName).toHaveBeenCalledTimes(1);
     // The write UPDATES the guard-cleared row...
     // item 19 (A2 round 1): the consolidation door names its source for the in-transaction hold re-check.
-    expect(mockUpdate).toHaveBeenCalledWith('hybrid-canonical-id', expect.anything(), { honourProtection: { source: expect.any(String) }, onIdentifierRefused: expect.any(Function), door: 'ipo-repository.update:merge' });
+    expect(mockUpdateReportingHolds).toHaveBeenCalledWith('hybrid-canonical-id', expect.anything(), { honourProtection: { source: expect.any(String) }, onIdentifierRefused: expect.any(Function), door: 'ipo-repository.update:merge' });
     // ...and never CREATEs a duplicate.
     expect(mockCreate).not.toHaveBeenCalled();
   }, 45000); // #261: widened from 20s -- this file drives the REAL (unmocked) upsertIPO/consolidatedUpsertIPO write path (dynamic import + real retry/backoff code, only its repository calls are mocked), and measured runs on a contended dev/CI box (many concurrent node processes) intermittently exceeded 20s on cold module transform, timing the FIRST test out mid-flight; the timed-out promise then kept running in the background and its late mock calls corrupted the NEXT test's call-count assertions. Same class + same fix precedent as vitest.config.ts's file-level testTimeout comment (measured contention, not a hang).

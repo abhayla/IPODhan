@@ -8,6 +8,7 @@
  * @returns {ListingPerformanceResponse} Listing performance data
  */
 
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -104,7 +105,9 @@ export async function GET(
 
     // Fetch listing performance
     // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
-    const listingPerformance = hideNotApplicableRows(ipo, 'listing_performance', await listingPerformanceRepository.findByIPO(ipo.id));
+    const listingPerformance = servedListingDay(
+      hideNotApplicableRows(ipo, 'listing_performance', await listingPerformanceRepository.findByIPO(ipo.id))
+    );
 
     if (!listingPerformance) {
       requestLogger.warn({ slug, ipoId: ipo.id }, 'Listing performance not found');

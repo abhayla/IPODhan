@@ -84,14 +84,16 @@ export function HistoricalPagination({
 
   return (
     <nav role="navigation" aria-label="pagination" className="mx-auto flex w-full justify-center">
-      <PaginationContent>
-        <PaginationItem>
+      {/* Phones: page numbers on the first row, Previous and Next on the second. */}
+      <PaginationContent className="flex-wrap justify-center gap-0.5 sm:flex-nowrap sm:gap-1">
+        <li aria-hidden className="order-1 basis-full sm:hidden" />
+        <PaginationItem className="order-1 sm:order-none">
           <PaginationPrevious
             onClick={() => handlePageChange(currentPage - 1)}
             className={
               !hasPrev
-                ? 'pointer-events-none opacity-50'
-                : 'cursor-pointer'
+                ? 'min-h-11 min-w-11 pointer-events-none opacity-50'
+                : 'min-h-11 min-w-11 cursor-pointer'
             }
             aria-disabled={!hasPrev}
           />
@@ -105,7 +107,7 @@ export function HistoricalPagination({
               <PaginationLink
                 onClick={() => handlePageChange(page)}
                 isActive={currentPage === page}
-                className="cursor-pointer"
+                className="min-h-11 min-w-11 cursor-pointer"
               >
                 {page}
               </PaginationLink>
@@ -113,13 +115,13 @@ export function HistoricalPagination({
           </PaginationItem>
         ))}
 
-        <PaginationItem>
+        <PaginationItem className="order-1 sm:order-none">
           <PaginationNext
             onClick={() => handlePageChange(currentPage + 1)}
             className={
               !hasNext
-                ? 'pointer-events-none opacity-50'
-                : 'cursor-pointer'
+                ? 'min-h-11 min-w-11 pointer-events-none opacity-50'
+                : 'min-h-11 min-w-11 cursor-pointer'
             }
             aria-disabled={!hasNext}
           />

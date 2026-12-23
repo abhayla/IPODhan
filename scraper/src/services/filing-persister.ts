@@ -22,6 +22,7 @@
  * each field_sources.dataLineage records which document it actually was.
  */
 
+import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
 import type { IPORepository } from '@ipodhan/shared';
@@ -62,9 +63,12 @@ import type { PeerCompanyRepository } from '../repositories/peer-company-reposit
 import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
+import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
+import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { safeFilingEvidence as filingEvidence } from './filing-field-evidence.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
+import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
 import { headingHashForRiskFactor } from '@ipodhan/shared/utils/risk-factor-heading-key';
 import {
@@ -205,7 +209,7 @@ export interface IpoDetailsWriter {
   /** Chittorgarh report-82 fill door: sets fresh + OFS together, only while BOTH are NULL and not admin-held. */
   fillFreshOfsIfNull?(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }>;
   /** OD-180 refresh of the fill's OWN earlier pair (compare-and-swap, until listing). */
-  refreshFreshOfsFromOwnReport?(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string }): Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
+  refreshFreshOfsFromOwnReport?(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string }, opts?: { anyStatus?: boolean }): Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
 }
 
 /**
@@ -261,6 +265,8 @@ const ISSUER_DETAIL_MAX_LENGTH: Readonly<Record<string, number>> = {
 };
 
 export interface FilingPersisterDeps {
+  /** Test seam for the source-order switch; production reads the rank table and the IPO row. */
+  rankOrderDeps?: RankOrderDeps;
   /** OD-166: the admin-queue listing for a kept value the admin should look at. */
   adminListing: AdminListingWriter;
   /**
@@ -2150,7 +2156,47 @@ export async function persistFilingExtraction(
   // filed; an identical stored value is credited by it with no write and no re-stamp (OD-73), and
   // a different stored value (a website's, or ADMIN's) is left for the walk's OD-161 path, which
   // decides from the receipt (text-only replace, OCR/MIXED to the admin list).
-  for (const col of ['leadManagers', 'registrar', 'objectives'] as const) {
+  // A13: a value an EARLIER document of this IPO stored is replaced here; neither the walk nor a
+  // website would ever do it (`laterDocumentSupersedes`).
+  const supersedesStored = async (col: CoverColumn, stored: unknown): Promise<boolean> => {
+    if (!deps.ocrPrecedence) return false;
+    try {
+      const [provenance, receipts] = await Promise.all([
+        deps.fieldSources.findByField(ipoId, 'ipos', col),
+        deps.ocrPrecedence.textReceipts(ipoId, 'ipos', col),
+      ]);
+      const self = await loadOcrDocument();
+      const approved = laterDocumentSupersedes({
+        column: col,
+        stored,
+        incoming: iposCandidate[col],
+        incomingDocument: { docType: options.docType, documentId: options.documentId ?? null, filingDate: self.filingDate },
+        provenance,
+        receipts,
+      });
+      const lineage = (provenance?.dataLineage ?? null) as { docType?: string } | null;
+      if (approved && col !== 'registrar' && !lineage?.docType && options.apply) {
+        const printer = printingDocument(col, stored, receipts);
+        if (!printer) return false;
+        await deps.fieldSources.trackFieldUpdate({
+          ipoId,
+          tableName: 'ipos',
+          fieldName: col,
+          source: 'DRHP',
+          confidence: provenance?.confidence ?? 100,
+          previousValue: provenance?.previousValue ?? null,
+          previousSource: (provenance?.previousSource as ScraperSourceLiteral | null | undefined) ?? null,
+          dataLineage: { docType: printer.docType, documentId: printer.documentId ?? null },
+          updatedBy: 'FILING_PERSISTER',
+        });
+      }
+      return approved;
+    } catch (e) {
+      logger.warn({ ipoId, col, err: e instanceof Error ? e.message : String(e) }, 'A13: stored value kept, its source is unreadable');
+      return false;
+    }
+  };
+  for (const col of COVER_COLUMNS) {
     if (!(col in iposCandidate)) continue;
     const stored = (existing as unknown as Record<string, unknown>)[col];
     const storedEmpty =
@@ -2159,6 +2205,7 @@ export async function persistFilingExtraction(
       (Array.isArray(stored) ? stored.length === 0 : String(stored).trim() === '');
     if (storedEmpty) continue;
     const same = normalizeReceiptValue(stored) === normalizeReceiptValue(iposCandidate[col]);
+    if (!same && (await supersedesStored(col, stored))) continue;
     delete iposCandidate[col];
     skippedLowerPriority.push(
       same
@@ -2546,6 +2593,15 @@ export async function persistFilingExtraction(
   ]);
   if ('issueType' in details && (await drhpOutranked('ipo_details', 'issueType'))) delete details.issueType;
   await dropIssuerOutranked(details);
+  // The owner's source order (D63): this table is written without the merge step, so an exchange value that
+  // outranks the document is kept here. Nothing changes while the switch is off.
+  for (const col of await columnsTheOwnersOrderKeeps(
+    { ipoId, columns: Object.keys(details), incomingDocType: options.docType, priorOf: (c) => deps.fieldSources.findByField(ipoId, 'ipo_details', c) },
+    deps.rankOrderDeps
+  )) {
+    delete details[col];
+    skippedLowerPriority.push(`ipo_details.${col} (an exchange value outranks this document; kept it, D63)`);
+  }
 
   // Per-field protection: an admin who hand-corrected one ipo_details column
   // must not have it overwritten by the next filing run. The raw Drizzle
@@ -2711,6 +2767,26 @@ export async function persistFilingExtraction(
   const dscr = byFy(extraction, 'dscr_by_fy');
   const rent = byFy(extraction, 'rent_by_fy');
 
+  // E-doc-eps-share-count: a figure that is impossible or contradicts its neighbours is neither
+  // written nor compared, and a stored one is blanked by this write (the admin's stored value is not).
+  const sanity = { priceCap: numOrNullNum((existing as unknown as Record<string, unknown>).priceRangeMax) };
+  const incomingByColumn: Record<string, Record<string, number>> = {
+    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted,
+  };
+  const incomingYears = new Set(Object.values(incomingByColumn).flatMap((m) => Object.keys(m)));
+  const incomingCheck = sanitizeStatementRows(
+    [...incomingYears].map((fy) => ({
+      fiscalYear: Number(fy),
+      unit: unitEnum,
+      ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
+    })),
+    sanity
+  );
+  for (const d of incomingCheck.dropped) {
+    delete incomingByColumn[d.field][String(d.fiscalYear)];
+    skippedFailedCheck.push(`financial_statements FY${d.fiscalYear}.${d.field} (${d.reason})`);
+  }
+
   // ------------------------------------------------------ MOD-6 (W-45, single doc)
   // The paired invocation runs the cross-document check before either document
   // is persisted. A SINGLE-document run had no such gate, so persisting the RHP
@@ -2718,7 +2794,10 @@ export async function persistFilingExtraction(
   // from a DIFFERENT filing already exist, this extraction is checked against
   // them — converted into a common unit first — and every disagreeing metric is
   // withheld, exactly as in paired mode.
-  const priorRowsForAgreement = await deps.financialStatements.listByIpo(ipoId);
+  const priorRowsForAgreement = sanitizeStatementRows(
+    await deps.financialStatements.listByIpo(ipoId),
+    sanity
+  ).rows;
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2833,7 +2912,8 @@ export async function persistFilingExtraction(
     // different computation from the real one: with no priors the dry run saw
     // no unit mismatch and no carried-forward columns, so it could report rows
     // the apply would refuse. A dry run must exercise the same decisions.
-    const existingStatements = await deps.financialStatements.listByIpo(ipoId);
+    const storedStatements = await deps.financialStatements.listByIpo(ipoId);
+    const existingStatements = sanitizeStatementRows(storedStatements, sanity).rows;
 
     // financial_statements is admin-editable like the other tables, and until
     // now it was the ONE table this module wrote with no protection gate at all
@@ -2892,6 +2972,8 @@ export async function persistFilingExtraction(
         continue;
       }
       const rowUnit: StatementUnit = priorUnit ?? unitEnum;
+      // An admin-protected column keeps exactly what is stored.
+      const storedPrior = storedStatements.find((r) => r.fiscalYear === fiscalYear && r.basis === basis);
       // MINOR-2: protection only applies when there is a STORED value to
       // protect — `prior` is this exact (fiscal_year, basis) row. With no
       // prior row, "protected" has nothing to preserve, so the filing's
@@ -2911,7 +2993,7 @@ export async function persistFilingExtraction(
       ): string | null => {
         if (m[fy] !== undefined) printed[col] = m[fy].toString();
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
-          return kept;
+          return ((storedPrior as unknown as Record<string, unknown>)[col] as string | null) ?? null;
         }
         if (m[fy] === undefined) return kept;
         carried[col] = m[fy].toString();
@@ -2923,7 +3005,7 @@ export async function persistFilingExtraction(
             rowUnit === unitEnum ? m[fy].toString() : round2(convertUnit(m[fy], unitEnum, rowUnit)).toString();
         }
         if (prior && statementProtected.has(col as (typeof STATEMENT_COLUMNS)[number])) {
-          return (prior[col] as string | null) ?? null;
+          return (storedPrior![col] as string | null) ?? null;
         }
         if (m[fy] !== undefined) {
           const raw = m[fy];
@@ -3928,7 +4010,7 @@ export async function persistFilingExtraction(
       fdFields += 1;
     }
     const ronw = byFy(extraction, 'ronw_by_fy');
-    if (ronw[lk] !== undefined) {
+    if (ronw[lk] !== undefined && sanitizeFinancialRatios({ ronw: ronw[lk] }, sanity)!.ronw !== null) {
       fd.ronw = round2(ronw[lk]).toString();
       fdFields += 1;
     }
@@ -3991,7 +4073,10 @@ export async function persistFilingExtraction(
   if (fdFields > 0) {
     // financial_data is the table the admin editor protects field-by-field
     // (ronw, eps, marketCap ...), so an admin correction must survive a filing.
-    const { ipoId: _fdIpoId, ...fdFieldsOnly } = fd as Record<string, unknown>;
+    const { ipoId: _fdIpoId, ...fdRead } = fd as Record<string, unknown>;
+    // A figure its column cannot hold is left out here too, so no receipt claims it was saved.
+    const { fitted: fdFieldsOnly, dropped } = fitNumericColumns(schema.financialData, fdRead);
+    for (const d of dropped) skippedFailedCheck.push(`financial_data.${d.column} (out_of_numeric_range: ${d.value})`);
     // F-241: financial_data is one row per IPO, so its record is keyed '' like ipos/ipo_details.
     for (const [col, value] of Object.entries(fdFieldsOnly)) receiptFields.push(receipt('financial_data', col, value));
     const fdWritable = await filterFields('financial_data', fdFieldsOnly);

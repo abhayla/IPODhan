@@ -34,6 +34,7 @@ import { auditLogs, fieldProtectionMetadata, fieldSources, ipoDetails } from '..
 import { createHash } from 'node:crypto';
 import { readDatabaseNow } from '../db/database-clock';
 import { protectionTableName } from './field-hold';
+import { clearHeldReadStamps } from '../repositories/ipo-field-plan-repository';
 import {
   decideExchangeOverride,
   isExchangeOverrideField,
@@ -319,6 +320,7 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
         updatedAt: now,
       })
       .where(eq(fieldProtectionMetadata.id, hold.id));
+    await clearHeldReadStamps(tx as never, ipoId, { tableName, fieldName, rowKey });
 
     const [audit] = await tx
       .insert(auditLogs)

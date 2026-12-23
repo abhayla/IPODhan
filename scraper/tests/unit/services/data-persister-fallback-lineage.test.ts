@@ -130,7 +130,7 @@ describe('#454 — the fallback door records field_sources provenance for every 
   it('writes a field_sources row for issueSize (and other published fields) when consolidation throws', async () => {
     const ipoRepository = makeIpoRepository();
 
-    await upsertIPO(ipoRepository, scrape(), 'BSE', existingRow());
+    await upsertIPO(ipoRepository, scrape(), 'CHITTORGARH', existingRow());
 
     expect(ipoRepository.update).toHaveBeenCalledTimes(1);
     expect(bulkTrackFieldUpdatesMock).toHaveBeenCalledTimes(1);
@@ -139,18 +139,27 @@ describe('#454 — the fallback door records field_sources provenance for every 
     expect(tableName).toBe('ipos');
     const issueSizeRow = fields.find((f: any) => f.fieldName === 'issueSize');
     expect(issueSizeRow).toBeDefined();
-    expect(issueSizeRow.source).toBe('BSE');
+    expect(issueSizeRow.source).toBe('CHITTORGARH');
   });
 
   it('never tracks the bookkeeping fields lastScrapedAt / updatedAt as provenanced values', async () => {
     const ipoRepository = makeIpoRepository();
 
-    await upsertIPO(ipoRepository, scrape(), 'BSE', existingRow());
+    await upsertIPO(ipoRepository, scrape(), 'CHITTORGARH', existingRow());
 
     const [, , fields] = bulkTrackFieldUpdatesMock.mock.calls[0];
     const names = fields.map((f: any) => f.fieldName);
     expect(names).not.toContain('lastScrapedAt');
     expect(names).not.toContain('updatedAt');
+  });
+
+  // W7: this door stores without the merge step, so it leaves the exchange's shares x price figure out itself.
+  it.each(['NSE', 'BSE'] as const)('%s: the fallback door never writes the exchange issue-size figure', async (source) => {
+    const ipoRepository = makeIpoRepository();
+
+    await upsertIPO(ipoRepository, scrape(), source, existingRow());
+
+    expect(ipoRepository.update.mock.calls[0][1].issueSize ?? null).toBeNull();
   });
 
   it('the ledger stays honest: fieldSourcesWritten reflects that provenance WAS written on this door now', async () => {

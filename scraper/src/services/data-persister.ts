@@ -34,6 +34,7 @@ import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim } from '@ipodhan/shared/repositories';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import type { RepositoryDoorOption } from '@ipodhan/shared/write-path';
 import { webClaim, exchangeSiteUrl } from './write-source-claims.js';
 import { FieldExtractionFailuresRepository } from '@ipodhan/shared/repositories';
 import { createConsolidationService, createTradingCalendar, type FieldExtractionFailuresRecorder } from './consolidation-factory.js';
@@ -41,6 +42,7 @@ import type { TradingCalendar } from './trading-calendar.js';
 import { db, getRedisClient } from '@ipodhan/shared';
 import { readDocumentFilingDates } from './document-filing-dates.js';
 import { createProvenanceFields } from './create-provenance.js';
+import { exchangeHasNoValue } from '@ipodhan/shared/write-path';
 import { ipoDemandGraph, ipoDetails, ipos as iposTable, fieldSources as fieldSourcesTable } from '@ipodhan/shared/db/schema';
 import { eq as eqOp, and as andOp, or as orOp, isNull as isNullOp } from 'drizzle-orm';
 import { resolveRegistrarId } from '@ipodhan/shared/utils/registrar-matcher';
@@ -819,6 +821,7 @@ export function mergeListingExchangesForSource(
     storedSource: storedSource ?? undefined,
     incoming,
     incomingSource: source,
+    segment,
   });
   if (od129.kind === 'DOCUMENT_WRITES') return od129.value as ('NSE' | 'BSE')[];
   if (od129.kind !== 'NO_DOCUMENT') return existing;
@@ -834,7 +837,8 @@ export function mergeListingExchangesForSource(
   for (const exchange of incoming) {
     merged = mergeListingExchanges(merged, exchange);
   }
-  if (violatesSmeSingleExchange(segment, merged) && existing.length > 0) {
+  // An SME row with nothing stored takes neither board rather than both (unproven stays off the page).
+  if (violatesSmeSingleExchange(segment, merged)) {
     return existing;
   }
   return merged;
@@ -1362,6 +1366,14 @@ export async function clearIpoColumnsForRereadAnswer(
       RETURNING id`);
     if (res.rows.length > 0) cleared.push(column);
   }
+  // The page shows the registrar through `registrar_id`, so the link goes with the name.
+  if (cleared.includes('registrar')) {
+    await tx.execute(sqlOp`
+      UPDATE ipos SET registrar_id = NULL, updated_at = now()
+       WHERE id = ${ipoId}::uuid AND NOT EXISTS (
+         SELECT 1 FROM field_protection_metadata p
+          WHERE p.ipo_id = ipos.id AND p.table_name = 'ipos' AND p.field_name = 'registrarId' AND p.is_protected)`);
+  }
   // LMC-1959-W2: a cleared lead manager column leaves no BRLM child rows behind (both callers pass a drizzle tx).
   if (cleared.includes('leadManagers')) await syncBrlmChildRows(tx as never, ipoId, []);
   return cleared;
@@ -1383,7 +1395,7 @@ export { normalizeCompanyNameForMatching };
 /** Minimal repository surface `writeOpeningDayIpoFields` needs. */
 export interface OpeningDayWriteRepo {
   /** `IPORepository.updateReportingHolds`: the write, plus the fields an admin hold dropped (§9.2 item 19). */
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
   create: (values: any, opts: { sourceKeys: any[] | null; boundBy: string }) => Promise<{ id: string }>;
 }
 
@@ -1439,7 +1451,12 @@ export async function writeOpeningDayIpoFields(params: {
     if (Object.keys(set).length === 0) return { outcome: 'unchanged', ipoId: existing.id, written: {}, fieldSources: [] };
     // OD-131 + §9.2 item 19: a field an admin hold dropped was NOT written, so it is not in
     // `written` and gets no provenance row — the ADMIN row stays that field's source.
-    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set);
+    // D48/D50: the opening-day lists are the exchange's own answer, merged through the priority rules.
+    const { dropped } = await ipoRepository.updateReportingHolds(existing.id, set, {
+      door: 'ipo-repository.update:merge',
+      // app-clock-ok: gate-only read time of the exchange list, never stored
+      claim: webClaim(source, exchangeSiteUrl(source), new Date()),
+    });
     ipoId = existing.id;
     written = Object.fromEntries(Object.entries(set).filter(([k]) => !dropped.includes(k)));
     if (Object.keys(written).length === 0) return { outcome: 'unchanged', ipoId, written: {}, fieldSources: [] };
@@ -1476,12 +1493,12 @@ export async function writeOpeningDayIpoFields(params: {
 
 /** Minimal repository surface the post-listing price writes need (item 7 S5). */
 export interface PostListingPriceWriteRepo {
-  update: (ipoId: string, data: Record<string, unknown>, options?: { door?: 'ipo-repository.update:status'; claim?: WriteClaim }) => Promise<unknown>;
+  update: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim }) => Promise<unknown>;
 }
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
 export interface PostListingPriceHoldRepo extends PostListingPriceWriteRepo {
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
 }
 
 /**
@@ -1620,7 +1637,7 @@ export async function writePostListingPrice(params: {
   const set: Record<string, unknown> = samePrice ? { currentPriceUpdatedAt: asOf } : { currentPrice: rounded, currentPriceUpdatedAt: asOf };
   // OD-131 + §9.2 item 19: an admin-held price column was not written; it gets no NSE/BSE provenance row.
   // D48: the price is the exchange's own answer; the gate wants its page and the exchange's own as-of instant.
-  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { claim: webClaim(source, exchangeSiteUrl(source), asOf) });
+  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim(source, exchangeSiteUrl(source), asOf) });
   const writtenFields = Object.keys(set).filter((f) => !dropped.includes(f));
   if (writtenFields.length === 0) return { outcome: 'unchanged', written: [], fieldSources: [] };
   const tracked: string[] = [];
@@ -1694,7 +1711,7 @@ export async function writePostListingState(params: {
   if (patch.nseSeries !== undefined) set.priceNseSeries = patch.nseSeries;
   if (Object.keys(set).length === 0) return [];
   // app-clock-ok: gate-only read time of the NSE quote that named the series, never stored
-  await params.ipoRepository.update(params.ipoId, set, { claim: webClaim('NSE', exchangeSiteUrl('NSE'), new Date()) });
+  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim('NSE', exchangeSiteUrl('NSE'), new Date()) });
   return Object.keys(set);
 }
 
@@ -1723,8 +1740,20 @@ export async function writeDelistingState(params: {
   // The strikes and the DELISTED status come from the latest exchange read the count holds; it names its exchange and instant.
   const last = params.next.reads[params.next.reads.length - 1];
   const claim = last ? webClaim(last.exchange, exchangeSiteUrl(last.exchange), last.at) : undefined;
-  await params.ipoRepository.update(params.ipoId, set, { door: 'ipo-repository.update:status', ...(claim ? { claim } : {}) });
+  // A reset names no door: its cleared counter is no exchange's value, so no enforced door may refuse it.
+  await params.ipoRepository.update(params.ipoId, set, claim ? { door: 'ipo-repository.update:status', claim } : {});
   return Object.keys(set);
+}
+
+/**
+ * The doors that store an exchange payload without the merge step (create, fallback update) leave out what the
+ * exchange does not print: its "issue size" is shares offered x the floor price. The consolidation update still
+ * receives it, and records it as a reading.
+ */
+function withoutValuesTheSourceDoesNotPrint<T extends Record<string, any>>(data: T, source: ScraperSource): T {
+  if (!exchangeHasNoValue('issueSize', source, (data as { offeringType?: string }).offeringType)) return data;
+  const { issueSize: _notPrinted, ...rest } = data;
+  return rest as T;
 }
 
 /**
@@ -2016,7 +2045,8 @@ async function upsertIPOInScope(
         // and never clobbers an existing value with a fresh non-match).
         registrarId: (await resolveRegistrarIdSafe(sanitizeRegistrar(scrapedIPO.registrar))) ?? undefined,
         leadManagers: sanitizeLeadManagers(scrapedIPO.leadManagers),
-        listingExchanges,
+        // Never two boards on a new SME row: a page naming both leaves the exchange unknown.
+        listingExchanges: violatesSmeSingleExchange(scrapedIPO.segment, listingExchanges) ? undefined : listingExchanges,
         lastScrapedAt: new Date(), // Track last successful scrape time (Story 7.4)
         updatedAt: new Date(),
         // Symbol: Only set if scraper explicitly provides it (NSE/BSE have symbols, upcoming IPOs may not)
@@ -2418,7 +2448,7 @@ async function upsertIPOInScope(
           : await getStoredListingExchangesSource((existingIPO as any).id);
         if (storedExchangesProvenance.lookupFailed) provenanceLookupFailed.add('listingExchanges');
         const fallbackData: any = {
-          ...buildNonDestructiveUpdate(existingIPO as any, ipoData),
+          ...buildNonDestructiveUpdate(existingIPO as any, withoutValuesTheSourceDoesNotPrint(ipoData, source)),
           listingExchanges: mergeListingExchangesForSource(
             (existingIPO as any).listingExchanges,
             source,
@@ -2580,7 +2610,7 @@ async function upsertIPOInScope(
         logger.debug({ slug, source }, `Creating new ${source} IPO`);
         // #721: the create door has no stored row, so the merged-record pass never runs here; the
         // same Rule 9 gate drops an impossible lot before the row exists.
-        const { payload: lotGuardedIpoData, violation: createLotViolation } = guardLotEconomics(ipoData as Record<string, any>, null, {
+        const { payload: lotGuardedIpoData, violation: createLotViolation } = guardLotEconomics(withoutValuesTheSourceDoesNotPrint(ipoData as Record<string, any>, source), null, {
           source,
           door: 'persister-create',
           companyName: scrapedIPO.companyName,
@@ -3221,7 +3251,9 @@ export async function updateIPOObjectives(
     sno: number;
     description: string;
     amount: number | null;
-  }>
+  }>,
+  /** Where the objectives were read: a web page (URL + time) or a document (`{ source: 'DRHP' }`). */
+  claim: WriteClaim
 ): Promise<void> {
   const startTime = Date.now();
 
@@ -3242,6 +3274,10 @@ export async function updateIPOObjectives(
       await ipoRepository.update(ipoId, {
         objectives: objectives as any, // Drizzle will serialize to JSONB
         updatedAt: new Date()
+      }, {
+        claim,
+        // A document read carries no quote yet, so it stays on the ungrouped door.
+        ...(isDocumentClaim(claim.source) ? {} : { door: 'ipo-repository.update:fill' as const }),
       });
 
       logger.debug({ ipoId, objectivesCount: objectives.length }, 'IPO objectives updated');
@@ -3327,7 +3363,11 @@ export async function recordBseDiscoveryMetadata(
   if (Object.keys(patch).length === 0) return;
 
   patch.updatedAt = new Date();
-  await ipoRepository.update(ipoId, patch as never);
+  await ipoRepository.update(ipoId, patch as never, {
+    door: 'ipo-repository.update:fill',
+    // app-clock-ok: gate-only read time of the BSE payload, never stored
+    claim: webClaim('BSE', exchangeSiteUrl('BSE'), new Date()),
+  });
   logger.debug({ ipoId, ...patch }, 'Recorded BSE discovery metadata');
 }
 

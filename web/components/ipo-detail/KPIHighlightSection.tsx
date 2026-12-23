@@ -296,12 +296,12 @@ function StatementAndConcentrationKpis({
       {(hasDscr || hasRent) && (
         <div className="overflow-x-auto">
           <p className="text-sm font-semibold mb-3">Other reported metrics</p>
-          <table className="w-full text-sm">
+          <table className="w-full text-[13px]">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="py-3 px-4 text-left font-semibold">Metric</th>
+                <th className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-left">Metric</th>
                 {years.map((y) => (
-                  <th key={y.fiscalYear} className="py-3 px-4 text-right font-semibold">
+                  <th key={y.fiscalYear} className="px-1.5 py-[7px] text-[11px] font-semibold text-muted-foreground text-right">
                     FY{y.fiscalYear}
                   </th>
                 ))}
@@ -310,11 +310,11 @@ function StatementAndConcentrationKpis({
             <tbody>
               {hasDscr && (
                 <tr className="border-b last:border-0">
-                  <td className="py-3 px-4">Debt service coverage ratio (DSCR)</td>
+                  <td className="px-1.5 py-[7px]">Debt service coverage ratio (DSCR)</td>
                   {years.map((y) => {
                     const v = toNumberOrNull(y.dscr);
                     return (
-                      <td key={y.fiscalYear} className="py-3 px-4 text-right font-medium">
+                      <td key={y.fiscalYear} className="px-1.5 py-[7px] text-right font-medium">
                         {v === null ? '—' : v.toFixed(2)}
                       </td>
                     );
@@ -323,12 +323,12 @@ function StatementAndConcentrationKpis({
               )}
               {hasRent && (
                 <tr className="border-b last:border-0">
-                  <td className="py-3 px-4">Rent expense (₹ Cr)</td>
+                  <td className="px-1.5 py-[7px]">Rent expense (₹ Cr)</td>
                   {years.map((y) => {
                     const v = toNumberOrNull(y.rentExpense);
                     const divisor = UNIT_DIVISOR[y.unit] ?? 1;
                     return (
-                      <td key={y.fiscalYear} className="py-3 px-4 text-right font-medium">
+                      <td key={y.fiscalYear} className="px-1.5 py-[7px] text-right font-medium">
                         {v === null
                           ? '—'
                           : (v / divisor).toLocaleString('en-IN', {

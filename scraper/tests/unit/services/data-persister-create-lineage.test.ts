@@ -120,6 +120,17 @@ describe('upsertIPO — create path (T-292)', () => {
     expect(fieldNames).toContain('offeringType');
   });
 
+  // Row E-nse-listed-flag-wrong: the create door wrote a two-board claim straight onto an SME row.
+  it('creates an SME row with no exchange when a page names both (never two on SME)', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'farm-peace-ltd' });
+
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Farm Peace Ltd', listingExchange: 'BOTH' }), 'CHITTORGARH');
+
+    expect(ipoRepository.create.mock.calls[0][0].listingExchanges).toBeUndefined();
+    const [, , fields] = bulkTrackFieldUpdatesMock.mock.calls[0];
+    expect(fields.map((f: any) => f.fieldName)).not.toContain('listingExchanges');
+  });
+
   // ---------------------------------------------------------------- #654
   //
   // The insert path built its provenance rows with
@@ -407,5 +418,33 @@ describe('upsertIPO create path, hard dates (OD-202)', () => {
     expect(created.openDate).toBeUndefined();
     expect(created.closeDate).toBeUndefined();
     expect(created.listingDate).toBeUndefined();
+  });
+});
+
+// W7: the exchanges print no issue size; their readers hold shares offered x the floor price (Sagar Defence,
+// production 23 Dec 2026: BSE Rs 1,901 cr on a Rs 3,409 cr issue). No switch decides this.
+describe('a new IPO never stores the exchange figure as its issue size', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const createdWith = async (source: 'NSE' | 'BSE' | 'CHITTORGARH') => {
+    const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'sagar-defence-engineering' });
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Sagar Defence Engineering Ltd.', issueSize: 19014700000, priceRangeMin: 93, priceRangeMax: 98, segment: 'MAINBOARD', listingExchange: source === 'NSE' ? 'NSE' : 'BSE' }), source);
+    return { data: ipoRepository.create.mock.calls[0][0], tracked: bulkTrackFieldUpdatesMock.mock.calls[0][2].map((f: any) => f.fieldName) };
+  };
+
+  it.each(['NSE', 'BSE'] as const)('%s: left blank, with no provenance row', async (source) => {
+    const { data, tracked } = await createdWith(source);
+    expect(data.issueSize).toBeUndefined();
+    expect(tracked).not.toContain('issueSize');
+  });
+
+  it('CHITTORGARH: stored', async () => {
+    expect((await createdWith('CHITTORGARH')).data.issueSize).toBe('19014700000');
+  });
+
+  it('NSE rights issue: stored, its price is fixed', async () => {
+    const ipoRepository = makeIpoRepository({ id: 'new-rights-id', slug: 'sagar-defence-engineering-rights' });
+    await upsertIPO(ipoRepository, makeScrapedIPO({ companyName: 'Sagar Defence Engineering Ltd.', issueSize: 19014700000, priceRangeMin: 98, priceRangeMax: 98, segment: 'MAINBOARD', offeringType: 'RIGHTS', listingExchange: 'NSE' }), 'NSE');
+    expect(ipoRepository.create.mock.calls[0][0].issueSize).toBe('19014700000');
   });
 });

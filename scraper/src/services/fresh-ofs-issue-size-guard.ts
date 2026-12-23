@@ -12,8 +12,8 @@
  */
 
 /**
- * fresh + OFS is the report's NET issue amount (the public offer, without firm reservations); an exchange issue size
- * is shares x price floor and a document size is gross, so the two are never equal. Measured 16 Dec 2026 on the
+ * The band dates from when the fill compared the report's NET issue amount (without the market maker's part) with a
+ * gross or floor-priced size; a pair with that part added is also held to `WHOLE_ISSUE_TOLERANCE` (`wholeIssue`). Measured 16 Dec 2026 on the
  * public API over 430 stored splits: ratio (fresh + OFS) / issue size is 1.00 for 162 rows (159 of 161 mainboard),
  * 0.95 for 236 SME rows (market-maker reservation), 0.826 at the lowest and 1.114 at the highest (1 row).
  * The band accepts that spread and rejects a size that is far from the split (Kanohar read 1.50 against NSE).
@@ -52,6 +52,8 @@ export interface SplitGuardInput {
   ofs: string | null | undefined;
   /** `field_sources.witnesses` of ipos.issueSize (the other answers seen besides the stored one). */
   issueSizeWitnesses?: ReadonlyArray<IssueSizeWitness> | null;
+  /** A reserved part was added to a leg: the pair is the whole issue, so it must equal the stored size. */
+  wholeIssue?: boolean;
 }
 
 const num = (v: string | null | undefined): number | null => {
@@ -82,6 +84,16 @@ export function splitInBand(fresh: string | null | undefined, ofs: string | null
   return f !== null && o !== null && (f + o) / issueSize >= SPLIT_TO_SIZE_MIN && (f + o) / issueSize <= SPLIT_TO_SIZE_MAX;
 }
 
+/**
+ * OD-261 blanking: does the fill's own pair contradict the stored size? An exchange-stored size is shares offered x
+ * floor price, so it is only ever too small: a larger pair proves nothing against it.
+ */
+export function pairContradictsIssueSize(fresh: string | null | undefined, ofs: string | null | undefined, size: number, source: string | null | undefined): boolean {
+  if (!(size > 0) || splitInBand(fresh, ofs, size)) return false;
+  const exchange = source === 'NSE' || source === 'BSE';
+  return !(exchange && (num(fresh) ?? 0) + (num(ofs) ?? 0) > size);
+}
+
 /** OD-261: how close the reading valued at the cap must be to the split total. */
 export const CAP_MATCH_TOLERANCE = 0.005;
 
@@ -96,6 +108,9 @@ function matchesAtCap(i: SplitGuardInput): boolean {
   });
 }
 
+/** Same 0.5% the page uses to show a split beside its issue size. */
+export const WHOLE_ISSUE_TOLERANCE = 0.005;
+
 export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdict {
   const size = num(i.issueSize);
   if (size === null || !(size > 0)) return 'NO_ISSUE_SIZE';
@@ -108,6 +123,7 @@ export function decideSplitAgainstIssueSize(i: SplitGuardInput): SplitGuardVerdi
   if (num(i.fresh) === null || num(i.ofs) === null) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
   // OD-261: a reading (the exchange's shares offered x lower band, possibly net of anchor) can only be too small, so it
   // never verifies alone: the split must also fit the issue size the page shows.
+  if (i.wholeIssue && Math.abs(Number(i.fresh) + Number(i.ofs) - size) > size * WHOLE_ISSUE_TOLERANCE) return 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
   return (matchesAtCap(i) || readings.some(inBand)) && inBand(size) ? 'WRITE' : 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND';
 }
 
@@ -118,7 +134,7 @@ export interface OwnPairToBlank {
   ofs: string;
   issueSize: string | null;
   issueSizeSource: string | null;
-  verdict: Exclude<SplitGuardVerdict, 'WRITE'>;
+  verdict: Exclude<SplitGuardVerdict, 'WRITE'> | 'NET_OF_RESERVED_PART';
 }
 export interface OwnPairBlanker {
   blankOwnFreshOfsPair?(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;

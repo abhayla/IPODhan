@@ -162,12 +162,35 @@
       "unverifiableWhen": "never — always runs against the ipos and ipo_details tables"
     },
     {
+      "id": "d_bse_only_without_bse_number",
+      "findingClass": "A visible BSE-only IPO (offering_type IPO, hidden_at null, listing_exchanges exactly BSE) that has opened (status OPEN, CLOSED or LISTED, open_date on or before today IST) has no bse_ipo_no. Nothing can ask BSE about it, so it can stay without an official document; a LISTED one past the live lookup window is read as keyless by d_never_settled_keyed_listed.",
+      "round7Findings": [],
+      "failThreshold": "any such IPO. Reported per IPO by slug, never as a bare count.",
+      "severity": "P2",
+      "unverifiableWhen": "the query cannot run.",
+      "note": "Pure predicate checkBseOnlyWithoutBseNumber in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_bseOnlyWithoutBseNumber (scripts/audit-detection-floor.mjs). Blind spots: a row with a blank or wrong listing_exchanges; a wrong (not missing) bse_ipo_no. PR 2080 review warning W2 (an in-window BSE SME row can settle before its number arrives, isDiscoveryCandidate) is not changed here; such a row is named by this check once it has opened.",
+      "owner": "E-bse-no-number-check",
+      "spec_ref": [
+        "§2.7"
+      ]
+    },
+    {
       "id": "d_chittorgarh_closed_on_close_day",
       "findingClass": "an IPO marked CLOSED by CHITTORGARH on or before its own close day (IST): the Chittorgarh date ladder compared the clock with UTC midnight of the close date, so status read CLOSED from 05:30 IST while the offer was open until the IST day changed (E-status-closeday, 15 Dec 2026: govindah-nutrition-ltd, atomberg-technologies-ltd, oravel-stays-ltd, lalbaba-engineering-ltd, each written at about 14:03 IST on its close day, read from field_sources on production). Stored values heal after the close day, so only the write trace shows the class; the floor runs at 03:45 IST the next day and still sees it because an identical restamp keeps source and updated_at (#1311). FAIL lines before the fix reaches production cite tracker row E-status-closeday as the known cause (signal-ownership R2).",
       "round7Findings": [],
       "failThreshold": "any visible ipos row with status CLOSED, a close_date in the last 7 days (IST), a field_sources status row whose source is CHITTORGARH and whose updated_at falls, in IST, on or before the close date",
       "severity": "P2",
       "unverifiableWhen": "never — always runs against the ipos and field_sources tables"
+    },
+    {
+      "id": "d_chittorgarh_in_document_only",
+      "findingClass": "A Chittorgarh value is stored in a column that only the offer document may fill (D52 / OD-262): a write door that does not apply scraper/src/services/document-only-fields.ts.",
+      "round7Findings": [],
+      "failThreshold": "FAIL when the number of field_sources rows with source CHITTORGARH on a document-only table/column is above the lowest number any earlier gated run of this database saw.",
+      "severity": "P1",
+      "unverifiableWhen": "field_sources or scraper/config/document-only-columns.json cannot be read.",
+      "note": "Implemented in scripts/audit-detection-floor.mjs (checkD_documentOnlyChittorgarh), pure part in scripts/lib/document-only-chittorgarh-checks.mjs, tests in scripts/tests/document-only-chittorgarh.test.mjs (run by name in pr-gate.yml). The lowest count is kept in the floor's state file. Values with no provenance row are not counted.",
+      "owner": "row E-d52-followups"
     },
     {
       "id": "d_cin_refusals",
@@ -376,9 +399,9 @@
     },
     {
       "id": "d_never_settled_keyed_listed",
-      "findingClass": "A visible LISTED IPO past the 10-day live window holds an exchange key (bse_ipo_no or a non-blank symbol) but has no documents row and no concluded document fetch outcome (a document_fetch_state row with attempted_at_stage set and a state other than WANTED or BLOCKED_ALL). Class never-discovered-listed-ipo (A53 group 3, E1687): before E1687 the document cycle admitted a LISTED row only within 10 days of listing, so a row created or keyed late never had a document read.",
+      "findingClass": "A visible LISTED IPO past the 10-day live window holds an exchange key (bse_ipo_no, or a non-blank symbol unless the row is BSE-only) but has no held documents row (a retired row or a third-party-site link does not count) and no concluded document fetch outcome (a document_fetch_state row with attempted_at_stage set and a state other than WANTED or BLOCKED_ALL). Class never-discovered-listed-ipo (A53 group 3, E1687): before E1687 the document cycle admitted a LISTED row only within 10 days of listing, so a row created or keyed late never had a document read.",
       "round7Findings": [],
-      "failThreshold": "any visible LISTED IPO with listing_date more than 10 days ago, an exchange key, zero documents rows and zero settled fetch-state rows. Reported per IPO by slug, never as a bare count.",
+      "failThreshold": "any visible LISTED IPO with listing_date more than 10 days ago, an exchange key, zero held documents rows and zero settled fetch-state rows. Reported per IPO by slug, never as a bare count.",
       "severity": "P2",
       "unverifiableWhen": "document_fetch_state does not exist on the database.",
       "note": "Pure predicate checkNeverSettledKeyedListed in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_neverSettledKeyedListed (scripts/audit-detection-floor.mjs). Consumer: the nightly floor-delta diff (scripts/ops/floor-delta.mjs, signal-ownership R3). Blind spots (PASS does not cover them): a LISTED row with no exchange key (key resolution is the E-bse-ipo-no-gap class); a row whose only fetch outcome was BLOCKED_ALL (E1688). The check is expected to FAIL on staging and production until the backlog drains (about 185 rows at one extraction per cycle); the proof is the list shrinking night by night. History: parked as notCoveredByThisManifest on 16 Dec while PR 1731 was withdrawn (revert 14ab3aad); restored to checks with the re-land.",
@@ -436,6 +459,18 @@
       "severity": "P2",
       "unverifiableWhen": "never — always runs against the ipos and field_sources tables",
       "note": "Closes the detection gap left after scripts/repair-segment-provenance.ts repaired the existing 41-62 rows: that tool clears segment ONLY for non-IPO offering types (segment is meaningless there) and REPORTS-only for unsourced IPO rows (clearing a probably-correct label would destroy real information the missing provenance row already expresses). This check is what stops the gap from reopening on the next write path that skips field_sources — measured missing on 2026-09-10: no existing check asserts provenance PRESENCE (checkSegmentPopulatedForIpo measures SHARE; g_provenance_lineage in audit-ipo-coverage.mjs measures a declining-ceiling ratchet on lineage generally, not this specific field/table pair)."
+    },
+    {
+      "id": "d_source_order_exceptions",
+      "findingClass": "a shown value comes from a lower-ranked source while a higher-ranked exchange states a different one (the owner's four source orders are not what decides production)",
+      "round7Findings": [],
+      "failThreshold": "with ENABLE_RANK_TABLE_ORDER=on: any ipos field of a live or last-30-day IPO where a stored NSE or BSE reading ranked above the shown source differs from the shown value; with the switch not on the count is reported and the check passes",
+      "severity": "P2",
+      "unverifiableWhen": "write_path_rank_rules, field_sources or data_conflicts cannot be read",
+      "spec_ref": [
+        "OD-64"
+      ],
+      "note": "E-rank-order-build. Also names mainboard IPOs with no designated exchange. Sees only readings kept in data_conflicts, so a reading that equalled the shown value and later moved without a conflict row is not seen."
     },
     {
       "id": "d_status_closed_before_close_date",
@@ -694,13 +729,13 @@
       "id": "i_identity_held",
       "findingClass": "an incoming IPO record held for review by the OD-68 create-time hold (a same-name, same-segment live row with a differing KNOWN open date or price band) that no human has decided — invisible anywhere else, so the offering it describes never gets a row or a correction",
       "round7Findings": [],
-      "failThreshold": "any audit_logs IDENTITY_HELD_FOR_REVIEW row in the last 2 days whose incoming slug has no later IDENTITY_HOLD_OVERRIDDEN row, EXCLUDING a hold whose details.origin is admin-create (the admin create form refused that admin on the spot, #1299; tagged on every hold path via withHoldOrigin)",
+      "failThreshold": "any OPEN identity_holds row (no age limit, OD-256), or a 30-day audit_logs IDENTITY_HELD_FOR_REVIEW row the holds job never copied and nobody overrode (admin-create holds excluded, #1299)",
       "severity": "P2",
       "unverifiableWhen": "never — always runs against the audit_logs table",
       "spec_ref": [
         "2.3.3.2"
       ],
-      "note": "PR #910 review round 1, MAJOR-2: a warn log alone is not detection (signal-ownership.md R3). IPORepository.create writes one audit_logs row per held record per candidate per day; this check lists every undecided one by name. A human decides by correcting the existing row, or by creating the record through /admin (the web admin route is not held) or IPORepository.create(..., { identityHoldOverride })."
+      "note": "PR #910 review round 1, MAJOR-2: a warn log alone is not detection (signal-ownership.md R3). IPORepository.create writes one audit_logs row per held record per candidate per day; this check lists every undecided one by name. A human decides by correcting the existing row, or by creating the record through /admin (the web admin route is not held) or IPORepository.create(..., { identityHoldOverride }). OD-256 (M-ID): identity_holds is the durable record; the 2-day expiry is gone."
     },
     {
       "id": "i_ipo_title_in_name",
@@ -725,6 +760,18 @@
         "2.3.3.2"
       ],
       "note": "Implements OD-34: 'the nightly audit reports the name-bound rows by name — never as a count.' A name-bound row may not be auto-merged with another name-bound row. E-fl-namebound (14 Dec 2026): carlsberg-india, meta-tech-ventures and hotel-polo-towers read name-bound on staging and prod; not a regression of the identity code - a row announced days ahead has no exchange record or document yet and the plan rows read NOT_PUBLISHED_YET. The check now raises P2 by name when such a row opens within 3 days with zero documents, because the RHP is normally filed by then."
+    },
+    {
+      "id": "i_page_link_unreadable",
+      "findingClass": "a stored Chittorgarh page link whose page cannot be read or parsed keeps its last verdict silently (OD-252)",
+      "round7Findings": [],
+      "failThreshold": "any identity_link_verdicts.read_failed_at in the last day",
+      "severity": "P3",
+      "unverifiableWhen": "never",
+      "spec_ref": [
+        "2.3.3.1"
+      ],
+      "note": "M-ID P2.1; offenders named by slug and page id."
     },
     {
       "id": "i_same_ipo_two_rows",

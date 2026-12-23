@@ -15,6 +15,7 @@
 import { isEquityFaceValue, FACE_VALUE_RULE_TEXT } from '../utils/fabricated-face-value.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { parseNSEDate, parsePriceRange } from './nse-api-client.js';
+import { listingDateForIssue } from '../utils/exchange-listing-date.js';
 import { parseNseLeadManagers } from '../services/nse-party-parser.js';
 
 export type NseDetailField =
@@ -37,7 +38,10 @@ export type NseDetailField =
   | 'maxRetailSubscription'
   | 'maxEmployeeSubscription'
   | 'categoryDetails'
-  | 'subCategoriesUpi';
+  | 'subCategoriesUpi'
+  | 'marketMakerShares'
+  // `metaInfo.listingDate`, not an issueInfo row (listed symbols only).
+  | 'listingDate';
 
 export type NseDetailFieldValue = string | number | string[] | { codes: string[]; original: string };
 
@@ -196,7 +200,7 @@ export function parseNseDetailFields(
         cause: `detail identity unproven: SME reply period ${stated.open}..${stated.close}, stored ${storedOpen}..${storedClose}`,
       };
     }
-    return { kind: 'ok', fields: readNseDetailRowFields(rows) };
+    return { kind: 'ok', fields: withListingDate(rows, payload, sme) };
   }
 
   const nameTitle = typeof rows[0]?.title === 'string' ? rows[0].title.trim() : '';
@@ -209,7 +213,14 @@ export function parseNseDetailFields(
     return { kind: 'identity_mismatch', cause: `detail is a different company: "${nameTitle}", stored "${expectedCompanyName}"` };
   }
 
-  return { kind: 'ok', fields: readNseDetailRowFields(rows) };
+  return { kind: 'ok', fields: withListingDate(rows, payload, sme) };
+}
+
+/** The row fields plus `metaInfo.listingDate`, taken only when it follows this issue's stored close date. */
+function withListingDate(rows: DataRow[], payload: unknown, issue?: NseDetailSmeIdentity): Record<NseDetailField, NseDetailFieldAnswer> {
+  const stated = (payload as { metaInfo?: { listingDate?: unknown } } | null)?.metaInfo?.listingDate;
+  const value = listingDateForIssue(typeof stated === 'string' ? stated : null, storedDay(issue?.storedCloseDate));
+  return { ...readNseDetailRowFields(rows), listingDate: value ? { value } : ABSENT };
 }
 
 /**
@@ -241,6 +252,8 @@ export function readNseDetailRowFields(rows: DataRow[]): Record<NseDetailField, 
     maxEmployeeSubscription: rupees(rows, 'Maximum Subscription Amount for Employee Investor'),
     categoryDetails: categories(rows),
     subCategoriesUpi: subCategories(rows),
+    marketMakerShares: marketMakerShares(rows),
+    listingDate: ABSENT, // not a dataList row: `parseNseDetailFields` reads it from the payload's metaInfo
   };
 }
 
@@ -431,6 +444,20 @@ function categories(rows: DataRow[]): NseDetailFieldAnswer {
     return { error: `ipo-detail "Categories" is not a list of category codes: "${row.value}"` };
   }
   return { value: { codes, original: row.value } };
+}
+
+/**
+ * SME "Issue Size" prose: "... (Including Market Maker portion of 1,62,000 Equity Shares)". A row that does not
+ * name the market maker is absent (mainboard); one that names it without a share count is an error, never a number.
+ */
+function marketMakerShares(rows: DataRow[]): NseDetailFieldAnswer {
+  const row = printed(rows, 'Issue Size');
+  if (!('value' in row)) return row;
+  if (!/market\s+maker/i.test(row.value)) return ABSENT;
+  const m = row.value.match(/market\s+maker\s+portion\s+of\s+([\d,]+)\s+Equity\s+Shares/i);
+  const n = m ? Number(m[1].replace(/,/g, '')) : NaN;
+  if (!Number.isInteger(n) || n <= 0) return { error: `ipo-detail "Issue Size" market maker portion unparseable: "${row.value}"` };
+  return { value: n };
 }
 
 /** "IND and EMP (upto 5 Lakhs)" -> ["IND", "EMP (upto 5 Lakhs)"]: codes with their printed limits kept. */

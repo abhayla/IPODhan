@@ -238,6 +238,15 @@ jobs:
               );
               console.log(`documents rows: ${docs.rows.length}`);
               for (const r of docs.rows) console.log(`  document ${JSON.stringify(r)}`);
+              // Document discovery's own memory per type: a concluded row here is why an IPO is never asked again.
+              const fetch = await client.query(
+                `SELECT doc_type::text AS doc_type, state::text AS state, attempts, attempted_at_stage, last_attempt_at, next_retry_at,
+                        document_id IS NOT NULL AS has_document, left(last_attempt::text, 600) AS last_attempt
+                   FROM document_fetch_state WHERE ipo_id = $1 ORDER BY doc_type`,
+                [id]
+              );
+              console.log(`document fetch rows: ${fetch.rows.length}`);
+              for (const r of fetch.rows) console.log(`  fetch ${cut(JSON.stringify(r), 900)}`);
               const rec = await client.query(
                 `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, left(r.value, 80) AS value, r.source_text
                    FROM document_field_receipts r JOIN documents d ON d.id = r.document_id

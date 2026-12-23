@@ -15,6 +15,8 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
@@ -68,6 +70,7 @@ import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
 import { LeadManagerSection } from '@/components/ipo-detail/LeadManagerSection';
+import { sebiRegistrarContact } from '@/lib/registrars/sebi-registrar-contacts';
 import { getSectorAverage } from '@/lib/utils/sector-averages';
 import { cache } from 'react';
 import { db } from '@/lib/db/index';
@@ -318,7 +321,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     },
   };
 
-  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData, anchorInvestor, documents } = data;
+  const { ipo, subscriptions, listingPerformance, ipoDetails, peerCompanies, financialData: storedFinancialData, anchorInvestor, documents } = data;
 
   // Latest subscription snapshot for the page's subscription figures
   const latestSubscription = subscriptions?.[0];
@@ -411,6 +414,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
   ]);
 
+  // A stored figure that fails the shared check is never printed.
+  const financialData = sanitizeFinancialRatios(storedFinancialData, {
+    priceCap: ipo.priceRangeMax,
+    statements: financialStatementRows,
+  });
+
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
   // for null — so an IPO whose plan has not run shows exactly what it shows
@@ -484,6 +493,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasAnchor = Boolean(anchorInvestor);
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
+  const registrarName = ipo.registrar || ipo.registrarRelation?.name || null;
+  const registrarContact = sebiRegistrarContact(registrarName);
 
   const hasDocuments = (documents?.length ?? 0) > 0;
 
@@ -693,6 +704,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {ipo.status === 'LISTED' &&
              listingPerformance &&
              listingPerformance.issuePrice !== null &&
+             hasExchangeListingDay(listingPerformance) &&
              listingPerformance.listingPrice !== null &&
              listingPerformance.listingGainPercent !== null && (
               <>
@@ -725,9 +737,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 faceValue={ipo.faceValue}
                 freshIssueSize={ipoDetails?.freshIssue ? Number(ipoDetails.freshIssue) : null}
                 offerForSaleSize={ipoDetails?.ofsIssue ? Number(ipoDetails.ofsIssue) : null}
+                marketMakerShares={ipoDetails?.marketMakerShares ?? null}
+                capPrice={ipo.priceRangeMax}
                 employeeDiscount={toNum(ipoDetails?.employeeDiscount ?? null)}
                 exchanges={ipo.listingExchanges ?? null}
-                isin={ipo.status === 'LISTED' ? ipoDetails?.isin ?? null : null}
+                isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </div>
@@ -847,6 +861,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount || null}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
               lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
+              lockInSplitApplies={(anchorInvestor as { lockInSplitApplies?: boolean } | null)?.lockInSplitApplies}
               investorList={anchorInvestor?.investorList || null}
             />
             )}
@@ -885,6 +900,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   companyName={ipo.companyName}
                   status={ipo.status}
                   statements={financialStatementRows}
+                  priceCap={ipo.priceRangeMax}
                 />
                 </section>
               )}
@@ -960,8 +976,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 16 and 17. Registrar and lead manager beside the company contact */}
             <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-              {(ipoDetails?.leadManagers || intermediaryRows.length > 0) && (
+              {(ipoDetails?.leadManagers || intermediaryRows.length > 0 || registrarContact) && (
                 <LeadManagerSection
+                  registrarContact={registrarContact}
+                  registrarName={registrarName}
                   leadManagers={ipoDetails?.leadManagers ?? null}
                   intermediaries={intermediaryRows}
                   brlmTrackRecords={brlmTrackRecordRows}
@@ -979,6 +997,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   complianceOfficerPhone: ipoDetails?.complianceOfficerPhone ?? null,
                   complianceOfficerEmail: ipoDetails?.complianceOfficerEmail ?? null,
                   cin: ipo.cin ?? null,
+                  website: ipo.companyWebsite ?? null,
                 }}
               />
             </div>

@@ -74,12 +74,8 @@ export function getIPODetailKey(slug: string): string {
   return `ipo:detail:${slug}`;
 }
 
-/**
- * Generate cache key for a retired-slug redirect lookup (P3-1, T-278)
- */
-export function getSlugRedirectKey(oldSlug: string): string {
-  return `ipo:slug-redirect:${oldSlug}`;
-}
+/** Retired-slug redirect lookup key: one definition, shared with the writers that must delete it (OD-253). */
+export { getSlugRedirectKey } from '@ipodhan/shared/cache/cache-keys';
 
 /**
  * Generate cache key for a slug-fallback negative result (#350) — a slug

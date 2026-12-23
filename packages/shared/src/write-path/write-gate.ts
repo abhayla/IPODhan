@@ -1,9 +1,11 @@
 import { logger } from '../logger';
+import { istDayIso } from '../utils/ist-day';
 import { doorMode } from './door-enforcement';
 import type { WritePathIssue } from './error-codes';
 import { checkFieldCell, type FieldCell } from './field-cell';
 import { checkWebCell, currentFetchProvenance, isWebApiSource, type FetchProvenance } from './fetch-provenance';
 import type { FieldRuleIssue } from './field-rules';
+import { afterListingLockHits, type ListingLockHit } from './listing-lock';
 import { checkNewFieldValue } from './new-field-contract';
 import { newFieldContext, type NewFieldContext } from './new-field-checks';
 import { newFieldForDoorKey } from './new-field-registry';
@@ -59,6 +61,8 @@ export interface GateVerdict {
   issues: GateIssue[];
   /** New page fields (spec 1a): contract and write-check findings. Counted only; never a refusal. */
   contractIssues?: FieldRuleIssue[];
+  /** D20: claims a lock after listing would refuse. Logged only; never part of `wouldRefuse`. */
+  lockHits?: ListingLockHit[];
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
@@ -84,6 +88,20 @@ function cellFor(field: string, value: unknown, evidence: FieldEvidence | undefi
   };
 }
 
+// Only the columns this write claims; a door without the stored row is not judged.
+function lockHitsOf(candidate: CandidateWrite): ListingLockHit[] {
+  const claimed = Object.fromEntries(
+    Object.entries(candidate.fields).filter(([f]) => (!candidate.onlyFields || candidate.onlyFields.includes(f)) && !candidate.skipFields?.includes(f)),
+  );
+  try {
+    return afterListingLockHits({ source: candidate.source, fields: claimed, stored: candidate.winnerCompare?.stored, today: istDayIso() });
+  } catch (error) {
+    // Log-only: a failure here must not lose the verdict an enforced door refuses on.
+    warnGateError(candidate.door, error);
+    return [];
+  }
+}
+
 /** Pure: runs the W1 contract over one candidate write. Does not log, count or mutate. */
 export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   const issues: GateIssue[] = [];
@@ -94,8 +112,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
   if (!candidate.source || !String(candidate.source).trim()) {
     issues.push({ code: 'GATE_SOURCE_MISSING', message: 'write names no source' });
   }
-  const webApi = isWebApiSource(candidate.source);
   const provenance = candidate.provenance ?? currentFetchProvenance();
+  const webApi = isWebApiSource(provenance?.readFrom ?? candidate.source);
   for (const [field, value] of Object.entries(candidate.fields)) {
     if (value === undefined || BOOKKEEPING_FIELDS.has(field)) continue;
     if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
@@ -110,7 +128,8 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
       : checkFieldCell(spec?.key ?? field, cellFor(field, value, evidence));
     if (issue) issues.push(issue);
   }
-  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}) };
+  const lockHits = lockHitsOf(candidate);
+  return { wouldRefuse: issues.length > 0, issues, ...(contractIssues.length ? { contractIssues } : {}), ...(lockHits.length ? { lockHits } : {}) };
 }
 
 export interface ShadowCounter {
@@ -131,6 +150,56 @@ function counterKey(door: string, source: string | null | undefined): string {
 function summaryLine(key: string, counter: ShadowCounter): void {
   const [door, source] = key.split('|');
   logger.info({ door, source, ...counter }, '[write-gate shadow] would-refuse counts (log only, nothing blocked)');
+}
+
+// The counts alone cannot say whether a refusal is right, so each one is listed by IPO, field and check.
+// No values: a refused value is read from the stored row or the source when it is judged.
+const MAX_LISTED_REFUSALS = 1000;
+const FIELDS_PER_LINE = 15;
+const listedRefusals = new Set<string>();
+let listingCapped = false;
+
+function listRefusals(candidate: CandidateWrite, issues: readonly GateIssue[]): void {
+  const ipoId = candidate.ipoId ?? null;
+  const company = ipoId === null && typeof candidate.fields.companyName === 'string' ? candidate.fields.companyName : null;
+  const refused: { field: string | null; check: GateIssueCode }[] = [];
+  for (const issue of issues) {
+    const field = issue.field ?? null;
+    const key = `${candidate.door}|${candidate.source}|${ipoId ?? company}|${field}|${issue.code}`;
+    if (listedRefusals.has(key)) continue;
+    if (listedRefusals.size >= MAX_LISTED_REFUSALS) {
+      if (!listingCapped) logger.info({ listed: MAX_LISTED_REFUSALS }, '[write-gate shadow] more refusals not listed (counts stay complete)');
+      listingCapped = true;
+      break;
+    }
+    listedRefusals.add(key);
+    refused.push({ field, check: issue.code });
+  }
+  // The log reading cuts a line at 1500 characters, so a wide write is listed over several lines.
+  for (let i = 0; i < refused.length; i += FIELDS_PER_LINE) {
+    logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, company, refused: refused.slice(i, i + FIELDS_PER_LINE) }, '[write-gate shadow] would refuse (log only, nothing blocked)');
+  }
+}
+
+// Same cap and once-per-process rule as the refusals, so a repeating job cannot flood the log.
+const listedLockHits = new Set<string>();
+let lockListingCapped = false;
+
+function listLockHits(candidate: CandidateWrite, hits: readonly ListingLockHit[]): void {
+  const storedId = candidate.winnerCompare?.stored?.id;
+  const ipoId = candidate.ipoId ?? (typeof storedId === 'string' ? storedId : null);
+  const locked = hits.filter((h) => {
+    const key = `${candidate.door}|${candidate.source}|${ipoId}|${h.field}|${h.kind}`;
+    if (listedLockHits.has(key)) return false;
+    if (listedLockHits.size >= MAX_LISTED_REFUSALS) {
+      if (!lockListingCapped) logger.info({ listed: MAX_LISTED_REFUSALS }, '[write-gate shadow] more after-listing lock hits not listed');
+      lockListingCapped = true;
+      return false;
+    }
+    listedLockHits.add(key);
+    return true;
+  });
+  if (locked.length) logger.info({ door: candidate.door, source: candidate.source ?? null, ipoId, locked }, '[write-gate shadow] after-listing lock would refuse (log only, nothing blocked)');
 }
 
 let gateErrors = 0;
@@ -167,11 +236,14 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     if (verdict.wouldRefuse) {
       counter.wouldRefuse += 1;
       for (const issue of verdict.issues) counter.byCode[issue.code] = (counter.byCode[issue.code] ?? 0) + 1;
+      listRefusals(candidate, verdict.issues);
     }
     for (const issue of verdict.contractIssues ?? []) {
       counter.contractByCode ??= {};
       counter.contractByCode[issue.code] = (counter.contractByCode[issue.code] ?? 0) + 1;
     }
+    // Listed by IPO and field, so the count can be resolved to identities before enforcing.
+    if (verdict.lockHits) listLockHits(candidate, verdict.lockHits);
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
     if (candidate.winnerCompare && !candidate.skipWinnerCompare) {
@@ -243,6 +315,8 @@ export function getShadowCounters(): Record<string, ShadowCounter> {
 
 export function resetShadowCounters(): void {
   counters.clear();
+  listedRefusals.clear();
+  listingCapped = false;
   gateErrors = 0;
 }
 

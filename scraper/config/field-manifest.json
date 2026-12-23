@@ -614,26 +614,19 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_NSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no company description, so CG is the only remaining website source"
-        },
-        "CHITTORGARH": {
-          "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no company description, so CG is the only remaining website source"
+          "reason": "D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it"
         }
       },
       "na": [],
@@ -810,26 +803,19 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_NSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no objects-of-issue text, so CG is the only remaining website source"
-        },
-        "CHITTORGARH": {
-          "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no objects-of-issue text, so CG is the only remaining website source"
+          "reason": "D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it"
         }
       },
       "na": [
@@ -901,26 +887,19 @@
       "documentType": "RHP",
       "rank": {
         "MAINBOARD": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_BSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ],
         "SME_NSE": [
-          "DOC",
-          "CHITTORGARH"
+          "DOC"
         ]
       },
       "capability": {
         "DOC": {
           "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no company description, so CG is the only remaining website source"
-        },
-        "CHITTORGARH": {
-          "capable": true,
-          "reason": "Moneycontrol retired 2026-09-09 (MC_SERVES is empty); NSE/BSE payloads carry no company description, so CG is the only remaining website source"
+          "reason": "D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it"
         }
       },
       "na": [],

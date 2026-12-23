@@ -8,7 +8,7 @@ import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.
  * two rows hold the page, a name that folds to nothing cannot be checked, or a same-name relaunch page exists and the window
  * does not agree). LINK_RENAMED is NOT here: it is not proven safe, and the verdict count is how it is measured (E1674 design, OD-204 answer states).
  */
-export const UNSAFE_LINK_VERDICTS: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'LINK_PAGE_SHARED', 'NAME_UNCHECKABLE', 'LINK_NAMESAKE_WINDOW']);
+export const UNSAFE_LINK_VERDICTS: ReadonlySet<LinkedPageVerdict> = new Set<LinkedPageVerdict>(['LINK_NAME_MISMATCH', 'LINK_PAGE_SHARED', 'NAME_UNCHECKABLE', 'LINK_NAMESAKE_WINDOW', 'LINK_SCORE_FAIL', 'LINK_NEVER_JUDGED', 'NO_SECOND_SOURCE']);
 
 /** The slugs of rows whose stored link failed the check. */
 export function unsafeLinkSlugs(checks: ReadonlyArray<Pick<LinkedPageDecision, 'row' | 'verdict'>>): ReadonlySet<string> {
@@ -22,10 +22,10 @@ export function unsafeVerdictCount(counts: Record<LinkedPageVerdict, number>): n
   return n;
 }
 
-/** Count per verdict, all seven always present. Does not call `unsafeLinkSlugs`, so the two can be checked against each other. */
+/** Count per verdict, every verdict always present. Does not call `unsafeLinkSlugs`, so the two can be checked against each other. */
 export function countLinkVerdicts(checks: ReadonlyArray<Pick<LinkedPageDecision, 'verdict'>>): Record<LinkedPageVerdict, number> {
   const counts: Record<LinkedPageVerdict, number> = {
-    LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0,
+    LINK_OK: 0, LINK_RENAMED: 0, LINK_NAME_MISMATCH: 0, LINK_PAGE_SHARED: 0, NAME_UNCHECKABLE: 0, PAGE_NOT_IN_LIST: 0, LINK_NAMESAKE_WINDOW: 0, LINK_SCORE_FAIL: 0, LINK_NEVER_JUDGED: 0, NO_SECOND_SOURCE: 0,
   };
   for (const c of checks) counts[c.verdict]++;
   return counts;

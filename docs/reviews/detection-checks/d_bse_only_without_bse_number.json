@@ -1,0 +1,14 @@
+{
+  "id": "d_bse_only_without_bse_number",
+  "findingClass": "A visible BSE-only IPO (offering_type IPO, hidden_at null, listing_exchanges exactly BSE) that has opened (status OPEN, CLOSED or LISTED, open_date on or before today IST) has no bse_ipo_no. Nothing can ask BSE about it, so it can stay without an official document; a LISTED one past the live lookup window is read as keyless by d_never_settled_keyed_listed.",
+  "round7Findings": [],
+  "failThreshold": "any such IPO. Reported per IPO by slug, never as a bare count.",
+  "severity": "P2",
+  "unverifiableWhen": "the query cannot run.",
+  "note": "Pure predicate checkBseOnlyWithoutBseNumber in scripts/lib/document-state-checks.mjs, tests in scripts/tests/document-state-checks.test.mjs; SQL in checkD_bseOnlyWithoutBseNumber (scripts/audit-detection-floor.mjs). Blind spots: a row with a blank or wrong listing_exchanges; a wrong (not missing) bse_ipo_no. PR 2080 review warning W2 (an in-window BSE SME row can settle before its number arrives, isDiscoveryCandidate) is not changed here; such a row is named by this check once it has opened.",
+  "owner": "E-bse-no-number-check",
+  "section": "checks",
+  "spec_ref": [
+    "§2.7"
+  ]
+}

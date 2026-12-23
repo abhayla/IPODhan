@@ -23,17 +23,18 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Info, AlertCircle } from 'lucide-react';
 import type { MarketHoliday } from '@/lib/db/types';
 import { parseISO, isBefore, isAfter, addDays } from 'date-fns';
+import { currentIstYear } from '@/lib/utils/holiday-years';
 
 // ==================== PAGE COMPONENT ====================
 
 export default function MarketHolidaysPage() {
   // Get current year for default filter
-  const currentYear = new Date().getFullYear();
+  const currentYear = currentIstYear();
 
   // State
   const [holidays, setHolidays] = React.useState<MarketHoliday[]>([]);
   const [filters, setFilters] = React.useState<HolidayFilterState>({
-    year: currentYear >= 2024 && currentYear <= 2026 ? currentYear : 2024,
+    year: currentYear,
     exchange: 'ALL',
     upcoming: false,
   });
@@ -121,6 +122,10 @@ export default function MarketHolidaysPage() {
     });
   }, [holidays]);
 
+  // A year from this one on with no rows at all is a list we do not have yet, not a year without holidays.
+  const isAwaited =
+    holidays.length === 0 && filters.year >= currentYear && filters.exchange === 'ALL' && !filters.upcoming;
+
   /**
    * "Last updated" reflects the most recent row update in the fetched data —
    * never the render/request time, which would falsely imply the data just changed.
@@ -151,7 +156,7 @@ export default function MarketHolidaysPage() {
       <div className="mt-6 mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Market Holidays Calendar</h1>
         <p className="text-muted-foreground mt-2">
-          NSE and BSE trading holidays for 2024-2026. Plan your IPO applications around market closures.
+          NSE and BSE trading holidays. Plan your IPO applications around market closures.
         </p>
       </div>
 
@@ -180,9 +185,11 @@ export default function MarketHolidaysPage() {
       {!isLoading && !error && sortedHolidays.length === 0 && (
         <Alert>
           <Info className="h-4 w-4" />
-          <AlertTitle>No holidays found</AlertTitle>
+          <AlertTitle>{isAwaited ? 'List awaited' : 'No holidays found'}</AlertTitle>
           <AlertDescription>
-            {filters.upcoming
+            {isAwaited
+              ? `The ${filters.year} holiday list from NSE and BSE is awaited.`
+              : filters.upcoming
               ? 'No upcoming holidays in the next 7 days. Try viewing all holidays.'
               : `No market holidays found for ${filters.year}.`}
           </AlertDescription>

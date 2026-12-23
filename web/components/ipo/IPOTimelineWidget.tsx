@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { DATE_AWAITED, dateCanStillArrive } from '@/lib/utils/date-awaited';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { formatInIst } from '@/lib/utils/date-formatter';
 import type { TimelineMilestone } from '@/components/ipo/charts';
@@ -166,8 +167,7 @@ export function IPOTimelineWidget({
     },
   ];
 
-  // "Date awaited" only where a step can still happen: never on a listed, withdrawn or delisted IPO.
-  const datesCanArrive = ['UPCOMING', 'OPEN', 'CLOSED'].includes(String(ipo.status));
+  const datesCanArrive = dateCanStillArrive(ipo.status);
   for (const m of milestones) {
     if (datesCanArrive && m.id !== 'announced' && m.status !== 'completed') m.dateAwaited = true;
   }
@@ -230,7 +230,7 @@ export function IPOTimelineWidget({
               {label ? (
                 <span>{label}</span>
               ) : m.dateAwaited ? (
-                <span className="italic">Date awaited</span>
+                <span className="italic">{DATE_AWAITED}</span>
               ) : null}
             </li>,
           ];

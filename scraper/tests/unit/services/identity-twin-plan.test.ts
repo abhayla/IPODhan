@@ -225,6 +225,19 @@ describe('OD-209 child data and key shape', () => {
   it('merges when the dropped row has none, even if the survivor has some', () => {
     expect(plan(pair(), new Map([['a', 5], ['b', 0]])).pairs[0].verdict).toBe('MERGE');
   });
+  it('OD-266: with both close dates equal, child data moves to the survivor instead of holding', () => {
+    const rows = [row({ id: 'a', lotSize: 1, closeDate: '2026-09-03' }), row({ id: 'b', closeDate: '2026-09-03' })];
+    const p = plan(rows, new Map([['a', 2], ['b', 3]]));
+    expect(p.pairs[0]).toMatchObject({ dropId: 'b', verdict: 'MERGE', moveChildRows: true });
+  });
+  it('OD-266: a close date that differs or is blank keeps the HOLD and never asks for a move', () => {
+    for (const close of ['2026-09-05', null]) {
+      const rows = [row({ id: 'a', lotSize: 1, closeDate: '2026-09-03' }), row({ id: 'b', closeDate: close })];
+      const pair = plan(rows, new Map([['a', 0], ['b', 3]])).pairs[0];
+      expect(pair.verdict).toBe('HOLD');
+      expect(pair.moveChildRows).toBeUndefined();
+    }
+  });
   it('a placeholder CIN or ISIN never groups rows', () => {
     const rows = [row({ id: 'a', cin: 'NA' }), row({ id: 'b', cin: 'NA' }), row({ id: 'c', cin: null, isin: 'n/a' }), row({ id: 'd', cin: null, isin: 'n/a' })];
     expect(plan(rows).pairs).toHaveLength(0);
@@ -288,5 +301,15 @@ describe('OD-209 survivor tie and reader-facing deletes', () => {
     expect((await run({ toDelete: [{ table: 'brand_new_table', col: 'ipo_id', count: 2 }] }))[0].result).toBe('HELD_CHILD_DATA');
     expect((await run({}))[0].result).toBe('HELD_CHILD_DATA');
     expect((await run({ toDelete: [{ table: 'field_sources', col: 'ipo_id', count: 9 }, { table: 'ipo_scores', col: 'ipo_id', count: 1 }] }))[0].result).toBe('MERGED');
+  });
+});
+
+describe('OD-253: the survivor keeps the older page link', () => {
+  it('merges when the more complete row is the newer one, taking the older link', () => {
+    const p = plan([
+      row({ id: 'old', createdAt: new Date('2026-08-01T00:00:00Z') }),
+      row({ id: 'new', lotSize: 10, createdAt: new Date('2026-09-01T00:00:00Z') }),
+    ]);
+    expect(p.pairs[0]).toMatchObject({ keepId: 'new', dropId: 'old', verdict: 'MERGE', takeOlderSlug: true });
   });
 });

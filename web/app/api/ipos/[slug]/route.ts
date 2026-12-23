@@ -8,6 +8,9 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { statementsOf } from '@/lib/services/financial-statements-read';
+import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
 // import * as Sentry from '@sentry/nextjs';
@@ -174,12 +177,15 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
-      financialData: ipoWithRelations.financialData ?? null,
+      financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+        priceCap: ipoWithRelations.priceRangeMax,
+        statements: await statementsOf(ipoWithRelations.id),
+      }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      listingPerformance: ipoWithRelations.listingPerformance ?? null,
+      listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
       ipoScore: ipoWithRelations.ipoScore ?? null, // Story 4.7

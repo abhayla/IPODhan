@@ -17,7 +17,7 @@ async function linkIPOsToRegistrars() {
 
   try {
     // Get registrar IDs
-    const linkIntime = await db.select().from(registrars).where(eq(registrars.shortName, 'Link Intime')).limit(1);
+    const linkIntime = await db.select().from(registrars).where(eq(registrars.shortName, 'MUFG Intime')).limit(1);
     const kfin = await db.select().from(registrars).where(eq(registrars.shortName, 'KFin')).limit(1);
     const bigshare = await db.select().from(registrars).where(eq(registrars.shortName, 'Bigshare')).limit(1);
 

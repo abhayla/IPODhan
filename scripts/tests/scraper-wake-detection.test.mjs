@@ -25,7 +25,12 @@ import {
   SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD,
   PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS,
   expectedWakeScriptFragment,
+  readWakeLogSignalLines,
 } from '../lib/scraper-wake-detection.mjs';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkPriceJobZeroPricedStreak, PRICE_JOB_RUN_COMPLETE_MSG_PREFIX } from '../lib/post-listing-price-checks.mjs';
 import { newestWakeTimestamp } from '../ops/wake-delta.mjs';
 
 // --- crontab line presence, cadence and target (check 1) --------------------
@@ -397,4 +402,43 @@ test('checkIssuerPageVsDocumentMismatch names ipo, column and both values; clean
   const v = checkIssuerPageVsDocumentMismatch('prod', `${line}\nplain text`, now);
   assert.match(v, /ipoId=i1 column=companyPincode page="360004" document="411057"/);
   assert.equal(checkIssuerPageVsDocumentMismatch('prod', '{"msg":"other"}', now), null);
+});
+
+// --- E-floor-wake-log-too-big: the log outgrew one JS string (0x1fffffe8 chars) on the box ----------
+
+function withLog(content, fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'wake-log-'));
+  const file = join(dir, 'wake.log');
+  writeFileSync(file, content);
+  try { return fn(file); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('signal-line reader keeps every line a floor check reads, across chunk boundaries, and drops the rest', () => {
+  const now = '2026-12-23T03:00:00Z';
+  const noise = JSON.stringify({ level: 30, time: now, msg: 'fetched page ₹ ' + 'x'.repeat(200) });
+  const run = JSON.stringify({ time: now, msg: PRICE_JOB_RUN_COMPLETE_MSG_PREFIX, candidates: 4, updated: 0 });
+  const marker = JSON.stringify({ time: now, event: 'provenance-marker-write-failed', ipoId: 'i1', tableName: 't', cause: 'boom ₹' });
+  const mismatch = JSON.stringify({ time: now, msg: 'issuer_page_vs_document_mismatch', ipoId: 'i2', column: 'website' });
+  const full = [noise, run, noise, run, marker, mismatch, noise, run, '2026-12-23T02:30:00Z scraper-wake: wake-skipped: lock held', noise].join('\n');
+  withLog(full, (file) => {
+    const kept = readWakeLogSignalLines(file, { chunkBytes: 64 });
+    assert.ok(!kept.includes('fetched page'));
+    assert.equal(kept.split('\n').length, 6);
+    assert.equal(newestWakeTimestamp(kept), newestWakeTimestamp(full));
+    for (const check of [(r) => checkProvenanceMarkerWriteFailed('prod', r, now), (r) => checkIssuerPageVsDocumentMismatch('prod', r, now), checkPriceJobZeroPricedStreak]) {
+      assert.ok(check(full), 'fixture must trip the check');
+      assert.equal(check(kept), check(full));
+    }
+  });
+});
+
+test('signal-line reader drops an oversized line (NUL holes after a truncate) and still reads what follows', () => {
+  const wake = '2026-12-23T02:30:00Z scraper-wake: wake-complete: ok';
+  withLog(`${'\0'.repeat(5000)}\n${'y'.repeat(5000)}\n${wake}\n`, (file) => {
+    assert.equal(readWakeLogSignalLines(file, { chunkBytes: 512, maxLineBytes: 1000 }), wake);
+  });
+});
+
+test('signal-line reader throws on an unreadable path, so the caller reports UNVERIFIABLE, never a clean log', () => {
+  assert.throws(() => readWakeLogSignalLines(join(tmpdir(), 'no-such-wake-log-xyz')), /ENOENT/);
 });

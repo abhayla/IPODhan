@@ -819,6 +819,34 @@ describe('filing-persister — RHP', () => {
     expect(fy2026.netWorth).toBe('2380.7');
   });
 
+  it('a re-read replaces a stored share-count EPS instead of treating it as a disagreement (E-doc-eps-share-count)', async () => {
+    const s = makeDeps();
+    (s.deps.financialStatements as unknown as { listByIpo: ReturnType<typeof vi.fn> }).listByIpo =
+      vi.fn(async () => [
+        {
+          ipoId: IPO_ID, fiscalYear: 2026, basis: 'RESTATED', unit: 'MILLION',
+          epsBasic: '189000000.00', epsDiluted: '189000000.00', dscr: null,
+        },
+      ]);
+    const extraction = extractionFromOracle('RHP');
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'RHP', apply: true }, s.deps);
+    const fy2026 = s.finStmt.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .find((r) => r.fiscalYear === 2026)!;
+    expect(summary.skipped_cross_document_disagreement).toEqual([]);
+    expect(Number(fy2026.epsBasic)).toBe(Number((ORACLE.RHP.eps_basic_by_fy as Record<string, number>)['2026']));
+  });
+
+  it('never stores a share count read as EPS', async () => {
+    const s = makeDeps();
+    const extraction = extractionFromOracle('RHP', {
+      eps_basic_by_fy: { value: { '2024': 189000000, '2025': 189000000, '2026': 189000000 }, passed: true },
+    });
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'RHP', apply: true }, s.deps);
+    for (const [row] of s.finStmt.mock.calls) expect((row as Record<string, unknown>).epsBasic).toBeNull();
+    for (const [row] of s.finData.mock.calls) expect((row as Record<string, unknown>).eps).toBeUndefined();
+  });
+
   it('writes the RHP financials as a PROSPECTUS-side statement set', async () => {
     const s = makeDeps();
     const extraction = extractionFromOracle('RHP');

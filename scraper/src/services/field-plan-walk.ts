@@ -48,6 +48,7 @@
  * calls a writer when it HAS a value).
  */
 
+import { isDocumentOnlyField } from './document-only-fields.js';
 import { createHash } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 import { isHiddenIpo } from '@ipodhan/shared/services/scraper-write-block';
@@ -71,6 +72,7 @@ import { narrowRanksForReopen } from '@ipodhan/shared/utils/settled-field-overri
 import { OVERRIDE_SOURCE_LOST_TO_PRIORITY } from '@ipodhan/shared/utils/conflict-reasons';
 import { loadFieldManifest } from '../config/field-manifest-loader.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { orderWalkRanks, reportWalkValues, type RankOrderDeps } from './rank-order-live.js';
 import { STRUCTURAL_WRITE_SKIP_REASONS, consolidatedWriterCapability } from './consolidated-writer-capability.js';
 import {
   fieldPlanGapCodeOf,
@@ -531,6 +533,8 @@ export interface FieldPlanWalkIPORepository {
 }
 
 export interface FieldPlanWalkDeps {
+  /** Test seam for the source-order switch; production reads the rank table and the IPO row. */
+  rankOrderDeps?: RankOrderDeps;
   fieldPlanRepository: FieldPlanWalkRepository;
   orchestrator: FieldPlanWalkOrchestrator;
   /** One fetcher per rank-eligible source name, keyed as the manifest names it. */
@@ -1297,6 +1301,10 @@ async function attemptOneField(
   }
   let policy = policyResolution.policy;
   const policyOrigin = policyOriginString(policy.origin);
+  // The owner's source order (D63), when its switch is on. An admin's override of the order wins over it.
+  if (policy.origin.kind === 'registry') {
+    policy = { ...policy, ranks: await orderWalkRanks({ ipoId, fieldName: plan.fieldName, ranks: policy.ranks }, deps.rankOrderDeps) };
+  }
   // The full effective order, before any #968 narrowing: what a restore records as tried.
   const fullRanks: ReadonlyArray<string | null> = [...policy.ranks];
 
@@ -1553,6 +1561,10 @@ async function attemptOneField(
 
   if (winner) {
     if (suppliedAnswers.length > 1) {
+      if (policy.origin.kind === 'registry') {
+        const supplied = suppliedAnswers.map((a) => ({ source: a.source, value: a.answer.value }));
+        await reportWalkValues({ ipoId, table: plan.tableName, fieldName: plan.fieldName, supplied }, deps.rankOrderDeps);
+      }
       logger.info(
         {
           ipoId,
@@ -1690,6 +1702,21 @@ async function attemptOneField(
         },
         'PASS 3: the write was DROPPED — plan row left PENDING with attempts untouched, NOT recorded as SUPPLIED'
       );
+      // A hold found only by the write (IPO-level lock) repeats on every wake: settle it as a held read (OD-99).
+      if (verdict.skipReason.startsWith(HELD_WRITE_SKIP_REASON) && deps.fieldPlanRepository.recordHeldFieldRead) {
+        const claim = { planRowId: plan.id, claimToken: plan.claimToken };
+        let stamped: { released: boolean };
+        try {
+          stamped = await deps.fieldPlanRepository.recordHeldFieldRead(claim);
+        } catch (error) {
+          result.outcomesFailed += 1;
+          await releaseQuietly(deps, claim as RecordOutcomeCallParams, 'held-write stamp threw');
+          throw error;
+        }
+        if (stamped.released) return 'SETTLED';
+        result.outcomesRefused += 1;
+        return 'SUPERSEDED';
+      }
       return recordAndClassify(deps, result, {
         planRowId: plan.id,
         claimToken: plan.claimToken,
@@ -2178,6 +2205,7 @@ export const IDENTIFIER_REFUSED_REASON = IDENTIFIER_HELD_RULE;
  * dropped write (PENDING, attempts untouched, claim released), never a refusal: the claim query no longer
  * offers a hidden row, so it is asked again only after the admin unhides it, and no lower rank is tried.
  */
+export const HELD_WRITE_SKIP_REASON = 'WRITE_HELD';
 export const IPO_HIDDEN_SKIP_REASON = 'IPO_HIDDEN (§9.2 item 23): the scraper writes nothing to a hidden row';
 
 
@@ -2285,6 +2313,10 @@ async function runWriteInner(
     // this slice's own real-data proof, docs/design/s3b2-verdict-writer-plan.md).
     const writerSource = mapManifestSourceToScraperSource(source);
     if (SINGLETON_IPO_TABLES.has(plan.tableName)) {
+      // D52 / OD-262: the same document-only refusal the child-table door applies.
+      if (writerSource === 'CHITTORGARH' && isDocumentOnlyField('ipos', camelFieldName)) {
+        return { happened: true, accepted: false, reason: `DOCUMENT_ONLY_FIELD: ${camelFieldName}`, refused: true };
+      }
       // Review round 2, RCA1: never write `{ id, [field]: value }` alone —
       // computeIpoIdentitySlug needs companyName even with a pre-resolved
       // row, and resolveIpoRow (skipped here) is what a missing
@@ -2322,6 +2354,10 @@ async function runWriteInner(
       // D50: the gate refused this value; recorded as a refusal so the walk asks the next source.
       if (Array.isArray(r?.refusedGateFields) && r.refusedGateFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${GATE_REFUSED_REASON}: ${camelFieldName}`, refused: true, refusalKind: 'VALIDATION' };
+      }
+      // An admin hold dropped it inside the write: not stored, so never recorded as supplied.
+      if (Array.isArray(r?.heldFields) && r.heldFields.includes(camelFieldName)) {
+        return { happened: false, skipReason: `${HELD_WRITE_SKIP_REASON}: ${camelFieldName}` };
       }
       if (Array.isArray(r?.refusedIdentifierFields) && r.refusedIdentifierFields.includes(camelFieldName)) {
         return { happened: true, accepted: false, reason: `${IDENTIFIER_REFUSED_REASON}: ${camelFieldName}`, refused: true };

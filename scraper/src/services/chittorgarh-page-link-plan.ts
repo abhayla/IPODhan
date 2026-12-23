@@ -24,6 +24,11 @@ export interface StoredRow {
   /** OD-235: the row's ISIN, when stored; a second way to reach a list page when the folded names differ. */
   isin?: string | null;
   held: boolean;
+  /** OD-250 score inputs; absent = not scored. */
+  listingDate?: string | null;
+  segment?: string | null;
+  /** Rupees. */
+  issueSize?: number | null;
   /**
    * OD-211: true only when no BSE, NSE or document stated this row's open date (no such provenance row and no such
    * witness). Absent means unknown, which is treated as witnessed.
@@ -31,6 +36,8 @@ export interface StoredRow {
   openDateUnwitnessed?: boolean;
   /** False for a hidden or non-IPO row: it gets no decision but still owns pages and counts as a claimant. */
   inScope?: boolean;
+  /** A visible REIT or InvIT row: out of scope for the link pass, checked like any other by the BSE key fill. */
+  trustRow?: boolean;
 }
 
 export interface ReportPage {
@@ -41,6 +48,10 @@ export interface ReportPage {
   closeDate?: string | null;
   /** OD-235: the list row's own ISIN (report 82 `~isin`), when it prints one. */
   isin?: string | null;
+  altName?: string | null;
+  listingDate?: string | null;
+  /** Rupees. */
+  issueSize?: number | null;
 }
 
 export type PageLinkVerdict =
@@ -96,6 +107,8 @@ export function collectReportPages(
     openDate: (r: Record<string, unknown>) => string | null;
     closeDate?: (r: Record<string, unknown>) => string | null;
     isin?: (r: Record<string, unknown>) => string | null;
+    /** Extra score inputs (OD-250); only values the row prints are kept. */
+    extra?: (r: Record<string, unknown>) => Pick<ReportPage, 'altName' | 'listingDate' | 'issueSize'>;
   }
 ): ReportPage[] {
   const byId = new Map<string, ReportPage>();
@@ -109,7 +122,7 @@ export function collectReportPages(
     const closeDate = read.closeDate ? read.closeDate(r) : undefined;
     const isin = read.isin ? normalizeIsin(read.isin(r)) : null;
     const seen = byId.get(pageId);
-    if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}), ...(isin ? { isin } : {}) });
+    if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}), ...(isin ? { isin } : {}), ...(read.extra ? read.extra(r) : {}) });
     // Two list rows for one page that disagree on a date: the date is not a fact, so it links nothing.
     else {
       if (seen.openDate !== openDate) seen.openDate = null;

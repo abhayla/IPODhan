@@ -15,6 +15,10 @@ Decides which stored IPO a claim belongs to (CIN, symbol, name plus dates), merg
 ## Decisions
 D12 D21 D38 D39 D40 D41 D42 D43 D44 D45 D46 D47. D42/D46: design approved only conditional on a staging replay on the next 10 new IPOs; D45 is a spec change to OD-233 needing its own OD row first.
 
+### Added 22-23 Dec
+- D66: build approved as PR 1 (P2.1-P2.5 and staging test tools, PR 2032, merged), PR 2 (P2.6, P2.7, PR 2049, merged), PR 3 (P2.8, P2.9, not started) only if both staging tests give zero wrong results; any wrong result goes back to Abhay.
+- Spec rows OD-248 to OD-256 are on main (this replaces "needs its own OD row first" above).
+
 ## Gotchas
 - requireSkipSlugs throws unless unsafe-link verdicts are loaded first; the guard is wired into only about 6 writer files, so a new fill job must add it.
 - BSE is never a source on NSE SME (D22): rank-rules/rank-rule-lookup.ts:111.

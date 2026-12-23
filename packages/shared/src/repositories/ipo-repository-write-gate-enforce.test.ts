@@ -7,6 +7,16 @@ import { IPORepository } from './ipo-repository';
 import { WriteGateRefusedError, resetShadowCounters, getShadowCounters } from '../write-path/write-gate';
 import { ENFORCE_FLAG_BY_GROUP, DOOR_GROUPS } from '../write-path/door-enforcement';
 
+// No hold on the row: the patch reaches the UPDATE as the gate left it.
+vi.mock('../services/field-hold', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/field-hold')>()),
+  filterPatchUnderHold: vi.fn(async (_tx: unknown, _id: string, _table: string, patch: Record<string, unknown>) => ({
+    patch: { ...patch },
+    dropped: [],
+    hold: { protectedFields: new Set(), hidden: false },
+  })),
+}));
+
 function makeRepo() {
   const db = {
     select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{ id: 'ipo-1' }]) }) }) }),
@@ -75,10 +85,45 @@ describe('main-merge refusal is per field', () => {
   it('writes the good fields of a merge write and reports the refused one as dropped', async () => {
     enforceThrough('main-merge');
     const { repo, db } = makeRepo();
+    const set = vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'ipo-1', slug: 'acme' }]) }) });
+    db.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({ update: vi.fn().mockReturnValue({ set }) }));
     const claim = { source: 'NSE', provenance: { sourceUrl: 'https://www.nseindia.com/x', fetchedAt: new Date('2026-12-22T10:00:00Z') } };
     const patch = { lotSize: 50, listingExchanges: [] };
-    await expect(repo.updateReportingHolds('ipo-1', patch as never, { door: 'ipo-repository.update:merge', claim: claim as never })).rejects.toThrow('Failed to update IPO');
-    expect(db.transaction).toHaveBeenCalled();
+    const result = await repo.updateReportingHolds('ipo-1', patch as never, { door: 'ipo-repository.update:merge', claim: claim as never });
+    expect(set.mock.calls[0][0]).toEqual({ lotSize: 50, updatedAt: expect.any(Date) });
+    expect(result.dropped).toEqual(['listingExchanges']);
+    expect(result.gateDropped).toEqual(['listingExchanges']);
     expect(patch).toEqual({ lotSize: 50, listingExchanges: [] });
+  });
+});
+
+/** E-W-scope-less-writers: the repository's own writers name themselves and, when web-read, the fill door. */
+describe('repository writers name their source at the gate', () => {
+  beforeEach(() => resetShadowCounters());
+
+  const counted = () => Object.keys(getShadowCounters());
+
+  it.each([
+    ['applyFaceValue', (r: IPORepository) => r.applyFaceValue('ipo-1', 10)],
+    ['applyOfferTerms', (r: IPORepository) => r.applyOfferTerms('ipo-1', { lotSize: 50 } as never)],
+    ['applyBlankedOfferFacts', (r: IPORepository) => r.applyBlankedOfferFacts('ipo-1', ['faceValue'])],
+    ['applySanitizedCompanyName', (r: IPORepository) => r.applySanitizedCompanyName('ipo-1', 'Acme Limited')],
+    ['applyIssueSizeRepair', (r: IPORepository) => r.applyIssueSizeRepair('ipo-1', '1250000000')],
+  ] as const)('%s is counted under its own name, not update()', async (name, write) => {
+    const { repo } = makeRepo();
+    await expect(write(repo)).rejects.toThrow('Failed to update IPO');
+    expect(counted()).toEqual([`ipo-repository.update|${name}`]);
+  });
+
+  it('a web-read document hint goes through the fill door and passes', async () => {
+    const { repo } = makeRepo();
+    await expect(repo.updateDocumentSourceHints('ipo-1', { verifierUrl: 'https://www.chittorgarh.com/ipo/a/1/' })).rejects.toThrow('Failed to update IPO');
+    expect(getShadowCounters()['ipo-repository.update:fill|CHITTORGARH']).toMatchObject({ writes: 1, wouldRefuse: 0 });
+  });
+
+  it('a document-read website with no quote stays ungrouped, so no enforced door refuses it', async () => {
+    const { repo } = makeRepo();
+    await expect(repo.updateDocumentSourceHints('ipo-1', { companyWebsite: 'https://www.acme.in' })).rejects.toThrow('Failed to update IPO');
+    expect(counted()).toEqual(['ipo-repository.update|updateDocumentSourceHints']);
   });
 });

@@ -1,4 +1,4 @@
-// implements: F-233 -- the field-plan walk writes IPO-level financial_data answers (one row per IPO)
+// implements: F-233, D52 -- the field-plan walk writes IPO-level financial_data answers (one row per IPO)
 // through the REAL consolidated child writer against ipodhan_test. Spec: OD-73, Appendix A
 // financial_data rows (DOC above CHITTORGARH), §2.7, #684.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
@@ -122,27 +122,20 @@ describe.skipIf(!DATABASE_URL)('F-233: walk writes financial_data through the co
       .filter((r) => r.tableName === 'financial_data')
       .map((r) => [r.rowKey, r.fieldName, r.source]);
 
-  // Spec §2.4 (OD-103 paragraph): rank 1 (DOC) has not published, so the lower rank's value is stored
-  // PROVISIONALLY and the ask stays open (NOT_AVAILABLE_YET) until DOC answers.
-  it('empty field, no row, DOC not yet available: the CHITTORGARH value is written PROVISIONALLY (row created by ipo_id, crore as supplied, provenance), the ask stays open', async () => {
+  // D52: market cap is a document-only figure, so Chittorgarh may not fill it, not even provisionally.
+  it('empty field, no row, DOC not yet available: the CHITTORGARH value is NOT written (D52) and leaves no provenance', async () => {
     const result = await walkFieldPlanForIPO(IPO_ID, deps(), openBudget());
     expect(result.fieldsSupplied).toBe(0);
-    expect(result.fieldsProvisional).toBe(1);
-    expect(await readMarketCap()).toEqual([{ marketCap: '4507.61' }]);
-    expect(await provenance()).toEqual([['', 'marketCap', 'CHITTORGARH']]);
-    const plan = await db.select({ state: schema.ipoFieldPlan.state }).from(schema.ipoFieldPlan).where(eq(schema.ipoFieldPlan.ipoId, IPO_ID));
-    expect(plan).toEqual([{ state: 'NOT_AVAILABLE_YET' }]);
+    expect(result.fieldsProvisional).toBe(0);
+    expect(await readMarketCap()).toEqual([]);
+    expect(await provenance()).toEqual([]);
   });
 
-  it('a stored value with NO provenance row is kept against a differing CHITTORGARH answer and listed for the admin (OD-168)', async () => {
+  it('a stored value with NO provenance row is left as it is against a differing CHITTORGARH answer (OD-168, D52)', async () => {
     await db.insert(schema.financialData).values({ ipoId: IPO_ID, marketCap: '4000.00' } as never);
     await walkFieldPlanForIPO(IPO_ID, deps(), openBudget());
     expect(await readMarketCap()).toEqual([{ marketCap: '4000.00' }]);
     expect(await provenance()).toEqual([]);
-    const listed = await db.select().from(schema.dataConflicts).where(eq(schema.dataConflicts.ipoId, IPO_ID));
-    expect(listed.map((r) => [r.fieldName, r.value1, r.value2, r.resolutionReason])).toEqual([
-      ['marketCap', '4000.00', '4507.61', 'UNTRACKED_STORED_VALUE_DIFFERS'],
-    ]);
   });
 
   it('a DOC (DRHP) value already stored is NOT replaced by a different CHITTORGARH answer', async () => {

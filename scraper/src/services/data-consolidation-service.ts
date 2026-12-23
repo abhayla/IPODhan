@@ -26,6 +26,8 @@ import type {
   ScraperSource,
   FieldRules,
 } from '../config/field-priority-matrix';
+import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
+import { judgeByOwnersOrder } from './rank-order-live.js';
 import {
   allowsSameSourceRefresh,
   allowsWebsiteSelfCorrection,
@@ -735,6 +737,10 @@ export function fallbackDoorMayReplaceStoredValue(params: {
     return outranksUntrackedValue(fieldName, incomingSource, 'ipos', ipoType)
       ? { allowed: true, reason: 'OUTRANKS_UNTRACKED' }
       : { allowed: false, reason: 'DOES_NOT_OUTRANK_UNTRACKED' };
+  }
+  // With the source order on, only the consolidator knows the IPO's rule set, so this door replaces nothing across sources.
+  if (rankOrderMode() === 'on' && holderSource !== incomingSource && incomingSource !== 'ADMIN') {
+    return { allowed: false, reason: OUTCOME_CODE.SOURCE_PRIORITY };
   }
   // Same trigger as resolveConflict's HOLD (a tracked value only; the untracked branch above has none).
   if (
@@ -2058,6 +2064,22 @@ export class DataConsolidationService {
     });
     if (preRank.status === 'REFUSED') return preRank.result;
 
+    // The exchanges print no issue size: their figure (shares offered x floor price) never fills a blank, an
+    // unsourced value or an older exchange figure, whatever the source-order switch says. Against any other source
+    // it goes on to be recorded as a disagreeing reading (the fresh/OFS split guard reads it, OD-261).
+    if (
+      exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType) &&
+      (storedValue === null || storedValue === undefined || [undefined, 'NSE', 'BSE'].includes(existingSource))
+    ) {
+      return {
+        fieldName,
+        finalValue: storedValue,
+        chosenSource: existingSource || incomingSource,
+        hadConflict: false,
+        rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.NOTHING_TO_RECORD }],
+      };
+    }
+
     // Normalize both values for comparison
     const normalizedIncoming = normalize(fieldName, incomingValue, rules);
     // m-1: a falsy test here read a stored `0` / `''` / `false` as "nothing
@@ -2296,6 +2318,7 @@ export class DataConsolidationService {
             storedSource: existingSource,
             incoming: normalizedIncoming as string[],
             incomingSource,
+            segment: params.segment,
           });
           if (od129.kind === 'DOCUMENT_WRITES' || (od129.kind === 'DOCUMENT_CONFIRMS' && existingSource !== incomingSource)) {
             await this.trackFieldSource({
@@ -2994,7 +3017,66 @@ export class DataConsolidationService {
    * Resolve conflict between two sources
    * Uses priority matrix and time-based rules
    */
-  private async resolveConflict(params: {
+  /**
+   * The owner's source order (ENABLE_RANK_TABLE_ORDER) around the matrix decision. Off: the matrix alone. Report:
+   * the matrix decides and every answer the order would change is logged. On: the order decides.
+   */
+  private async resolveConflict(
+    params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
+  ): Promise<FieldConsolidationResult> {
+    const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
+    const judged = await judgeByOwnersOrder({
+      ipoId,
+      fieldName,
+      existingSource,
+      existingDocType: params.existingDocRef?.docType ?? params.existingDocType,
+      incomingSource,
+      incomingDocType: params.incomingDocRef?.docType ?? params.incomingDocType,
+      incomingValue,
+    });
+    if (judged.mode === 'off') return this.resolveConflictByRules(params);
+
+    if (judged.mode === 'on') {
+      // The table could not be read: keep what is shown rather than decide by an order he did not give. Admin
+      // values and fields the order never ranks (status) do not depend on the table.
+      if ('unavailable' in judged) {
+        const ordered =
+          isOrderedField(fieldName) && existingSource !== incomingSource && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
+        return this.resolveConflictByRules(ordered ? { ...params, ownersWinner: 'EXISTING' } : params);
+      }
+      let winner = judged.verdict?.winner;
+      // A higher-ranked date that would put the timetable out of order is left to the date guards (D14).
+      const dates = params.incomingDates;
+      if (winner === 'INCOMING' && dates && /Date$/.test(fieldName) &&
+          !datesSatisfyOrderInvariant(dates.openDate, dates.closeDate, dates.listingDate, dates.segment)) {
+        winner = undefined;
+      }
+      return this.resolveConflictByRules({ ...params, ownersWinner: winner });
+    }
+
+    const result = await this.resolveConflictByRules(params);
+    if ('verdict' in judged && judged.verdict && (judged.verdict.winner === 'INCOMING') !== (result.chosenSource === incomingSource)) {
+      logger.info(
+        {
+          ipoId,
+          field: `${params.tableName}.${fieldName}`,
+          ruleSet: judged.verdict.ruleSet,
+          designatedMissing: judged.verdict.designatedMissing,
+          orderSays: judged.verdict.winner,
+          shown: { source: result.chosenSource, value: result.finalValue },
+          stored: { source: existingSource, value: existingValue },
+          incoming: { source: incomingSource, value: incomingValue },
+        },
+        '[rank-order report] the owner\'s source order would decide differently (nothing changed)'
+      );
+    }
+    return result;
+  }
+
+  private async resolveConflictByRules(params: {
+    /** Set only with the source-order switch on: his order's answer, which replaces the matrix and the live hold. */
+    ownersWinner?: OrderWinner;
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
@@ -3090,7 +3172,10 @@ export class DataConsolidationService {
     // OD-144: the current type's rank-1 source answering a kept-and-queued field is not a dispute to
     // hold; it is the answer OD-142 waits for.
     const planRankWins = params.planRankWins === true && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
+    const ownersWinner = params.ownersWinner;
+    if (ownersWinner === 'HELD') return this.holdExchangeAgainstDocument(params);
     if (
+      !ownersWinner &&
       !planRankWins &&
       HIGH_VALUE_LIVE_FIELDS.has(fieldName) &&
       !trustedPostponement &&
@@ -3375,6 +3460,10 @@ export class DataConsolidationService {
 
     if (tiebreakResolved) {
       // tie-break already resolved this field — chosenValue/chosenSource/resolutionReason stand.
+    } else if (ownersWinner) {
+      chosenSource = ownersWinner === 'INCOMING' ? incomingSource : existingSource;
+      chosenValue = ownersWinner === 'INCOMING' ? incomingValue : existingValue;
+      resolutionReason = OUTCOME_CODE.SOURCE_PRIORITY;
     } else if (planRankWins) {
       // OD-144 (§2.8): the plan's rank for the IPO's CURRENT type decides this write, not the
       // global matrix; the kept value's source is recorded as previousSource below.
@@ -3578,6 +3667,43 @@ export class DataConsolidationService {
           reason: resolutionReason,
         },
       ],
+    };
+  }
+
+  /** The document stays; the disagreement is recorded for checking. A later advert or corrigendum that agrees with
+   *  the exchange replaces the document value by the document rules, which releases it. */
+  private async holdExchangeAgainstDocument(
+    params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
+  ): Promise<FieldConsolidationResult> {
+    const { ipoId, tableName, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
+    const reason = OUTCOME_CODE.HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT;
+    if (!this.currentShadowMode) {
+      try {
+        await this.dataConflictsRepository.upsertConflict({
+          ipoId,
+          tableName,
+          rowKey: params.rowKey ?? '',
+          fieldName,
+          source1: existingSource,
+          value1: existingValue === null || existingValue === undefined ? null : serializeFieldValue(existingValue),
+          source2: incomingSource,
+          value2: incomingValue === null || incomingValue === undefined ? null : serializeFieldValue(incomingValue),
+          resolvedSource: existingSource,
+          resolutionReason: reason,
+          severity: 'CRITICAL',
+        });
+      } catch (error) {
+        logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, '[rank-order] could not record the held value');
+      }
+    }
+    return {
+      fieldName,
+      finalValue: existingValue,
+      chosenSource: existingSource,
+      hadConflict: true,
+      conflictSeverity: 'CRITICAL',
+      conflictReason: reason,
+      rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT }],
     };
   }
 

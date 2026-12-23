@@ -32,6 +32,7 @@
  *   ... --force-different-name           proceed when the two names do not fold together
  *   ... --unmerge <merge-log-id> --expect-db <name> [--apply] [--partial] [--force-fields a,b]
  *                                        undo one logged merge (OD-92, spec §2.3.3.3; dry run by default)
+ *   ... --list-unrestorable              merges whose moved rows were deleted before the log kept them (read only)
  *
  * Target database: the tunnel env (DATABASE_HOST/DATABASE_PORT/... or
  * DATABASE_URL) that `@ipodhan/shared`'s `db` pool is built from — see
@@ -57,6 +58,7 @@ import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
+import { survivorIsNewer } from '../src/services/identity-twin-plan.js';
 import { createNoopRedisClient, guardCacheInvalidation, openRepairDb, writeLedgerFile } from './lib/repair-tool.js';
 import { notifyOwner, flushOwnerNotify } from '../src/services/owner-notify.js';
 import { loadPlanManifest } from '../src/config/field-manifest-loader.js';
@@ -92,7 +94,9 @@ export function unmergeNotice(r: UnmergeResult): { title: string; body: string }
     body:
       `merge ${r.mergeId} undone${r.partial ? ' (PARTIAL: ' + r.missing.join('; ') + ')' : ''}. ` +
       `statuses: ${r.keepSlug}=${r.keepStatus}, ${r.dropSlug}=${r.dropStatus}. ` +
-      `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.`,
+      `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.` +
+      (r.restoredDeleted.length ? ` put back after a later delete: ${r.restoredDeleted.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
+      (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : ''),
   };
 }
 
@@ -152,6 +156,8 @@ export async function runUnmerge(mergeId: string): Promise<number> {
   if (r.drift.length) console.log(`  survivor columns overwritten (forced): ${r.drift.join(', ')}`);
   r.restoredRows.forEach((t) => console.log(`  re-insert ${t.table}: ${t.count}`));
   r.repointedBack.forEach((t) => console.log(`  moved back ${t.table}: ${t.count} of ${t.logged} logged`));
+  r.restoredDeleted.forEach((t) => console.log(`  deleted since the merge, put back ${t.table}: ${t.count}`));
+  r.keptNewer.forEach((k) => console.log(`  written since the merge, stays on the survivor: ${k.table} ${k.id}: ${k.columns.join(', ')}`));
   if (r.applied) {
     const notice = unmergeNotice(r);
     if (notice) {
@@ -262,7 +268,9 @@ export async function reverifyFromBackup(backupPath: string): Promise<number> {
   const drop = backup.drop as Record<string, unknown>;
   const keepId = keep.id;
   const dropId = drop.id;
-  const droppedSlug = drop.slug;
+  // The backup holds the rows as JSON, so created_at is text here (OD-253: a newer survivor retires its own link).
+  const createdAt = (r: Record<string, unknown>) => ({ createdAt: r.createdAt ? new Date(String(r.createdAt)) : null });
+  const droppedSlug = survivorIsNewer(createdAt(keep) as never, createdAt(drop) as never) ? keep.slug : drop.slug;
   if (typeof keepId !== 'string' || typeof dropId !== 'string' || typeof droppedSlug !== 'string') {
     console.error(`refused: backup file "${backupPath}" is missing keep.id / drop.id / drop.slug`);
     return 1;
@@ -355,7 +363,10 @@ function printPlan(result: MergeDuplicateResult) {
   console.log('\nchild rows REPOINTED to the survivor (person-created, never deleted):');
   if (!result.toRepoint.length) console.log('   (none)');
   result.toRepoint.forEach((x) => console.log(`   ${x.table}: ${x.count}`));
-  console.log(`\nslug redirect: /${result.drop.slug}  ->  /${result.keep.slug}`);
+  // OD-253: a newer survivor takes the older row's link, so the redirect runs the other way.
+  const older = survivorIsNewer(result.keep as never, result.drop as never);
+  const [from, to] = older ? [result.keep.slug, result.drop.slug] : [result.drop.slug, result.keep.slug];
+  console.log(`\nslug redirect: /${from}  ->  /${to}`);
 }
 
 async function main(): Promise<number> {
@@ -368,12 +379,19 @@ async function main(): Promise<number> {
   if (UNMERGE) {
     return runUnmerge(UNMERGE);
   }
+  if (args.includes('--list-unrestorable')) {
+    const merges = await new IPORepository(db, createNoopRedisClient() as unknown as ReturnType<typeof getRedisClient>).listUnrestorableMerges();
+    merges.forEach((m) => console.log(`merge ${m.mergeId} /${m.dropSlug}: ${m.lost.map((l) => `${l.table} ${l.count}`).join(', ')} cannot be restored`));
+    console.log(`${merges.length} merge(s) cannot be fully unmerged`);
+    return 0;
+  }
   if (!KEEP || !DROP) {
     console.error(
       'usage: --keep <uuid> --drop <uuid> [--apply --allow-prod] [--set-issue-size <rupees>]\n' +
         '   or: --reverify <scripts/state/merge-applied-*.json>          (re-checks an already-applied merge from its ledger, writes nothing)\n' +
         '   or: --reverify-from-backup <scripts/state/merge-backup-*.json>  (re-derives the patch from the pre-write backup, writes nothing)\n' +
-        '   or: --unmerge <merge-log-id> --expect-db <name> [--apply [--allow-prod]] [--partial] [--force-fields a,b]  (OD-92)'
+        '   or: --unmerge <merge-log-id> --expect-db <name> [--apply [--allow-prod]] [--partial] [--force-fields a,b]  (OD-92)\n' +
+        '   or: --list-unrestorable                                       (read only)'
     );
     return 1;
   }
@@ -478,6 +496,8 @@ async function main(): Promise<number> {
       // #1402: a merge that fills a plan input rebuilds the survivor's plan (spec §2.8).
       planManifest: loadPlanManifest(),
       apply: true,
+      // OD-253: a newer survivor takes the older row's link.
+      takeOlderSlug: survivorIsNewer(plan.keep as never, plan.drop as never),
       // #1298 (§2.9, OD-139): an OD-86 relaunch merge of a POSTPONED IPO is its relaunch filing.
       isRelaunchDocumentField: (await import('../src/services/relaunch-clear.js')).isRelaunchDocumentField,
       allowProd: ALLOW_PROD,
@@ -505,7 +525,7 @@ async function main(): Promise<number> {
   const readback: MergeReadbackCheck[] = await readbackFromDb({
     keepId: KEEP,
     dropId: DROP,
-    droppedSlug: plan.drop.slug,
+    droppedSlug: applied.droppedSlug,
     patch: applied.patch,
   });
   readback.forEach((c) => console.log(`VERIFY: ${c.pass ? 'PASS' : 'FAIL'} — ${c.name}: ${c.detail}`));

@@ -26,6 +26,7 @@ import { IPORepository } from '@ipodhan/shared/repositories/ipo-repository';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { upsertIPO } from '../services/data-persister.js';
+import { withoutDocumentOnlyIpoFields } from '../services/document-only-fields.js';
 import { withWebRead } from '../services/write-source-claims.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { assembleHistoricalRecord, type HistoricalReportRow } from '../services/historical-ipo-assembler.js';
@@ -126,7 +127,7 @@ async function main() {
     isin: scraped.isin,
     symbol: scraped.symbol,
   });
-  await withWebRead(`https://www.chittorgarh.com/ipo/${SLUG}/${ID}/`, () => upsertIPO(ipoRepo, scraped, 'CHITTORGARH', preResolvedIPO));
+  await withWebRead(`https://www.chittorgarh.com/ipo/${SLUG}/${ID}/`, () => upsertIPO(ipoRepo, withoutDocumentOnlyIpoFields(scraped), 'CHITTORGARH', preResolvedIPO));
   console.log(`\nEXECUTE: upserted ${scraped.companyName} via upsertIPO.`);
   console.log('='.repeat(72));
   process.exit(0);

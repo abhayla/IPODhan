@@ -79,6 +79,9 @@ jobs:
         # Runs in BOTH pr-gate and docs-gate: a rule-only PR is a .md change and starts docs-gate only.
         run: node --test scripts/ci/tests/require-review-lines.test.mjs
 
+      - name: "Required check waits for the other PR checks (E-proc-required-checks)"
+        run: node --test scripts/ci/tests/wait-for-pr-checks.test.mjs
+
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
 
@@ -110,6 +113,9 @@ jobs:
       - name: BSE reference reader test (B20b)
         # Pure functions of scripts/ops/bse-reference-read.mjs on real BSE detail rows; node builtins only.
         run: node --test scripts/tests/bse-reference-read.test.mjs
+
+      - name: Listing price is the opening price (substance check)
+        run: node --test scripts/tests/substance-listing-price.test.mjs
       - name: Readings workflows never print a GMP value (OD-172, E-gmp-readings-guard)
         # The readings run on a public repo: a whole-row print (to_jsonb, SELECT *, alias.*) must be filtered for gmp.
         run: node --test scripts/tests/readings-gmp-guard.test.mjs
@@ -663,6 +669,7 @@ jobs:
             scripts/tests/json-ld-in-html.test.mjs \
             scripts/tests/check-js-budget.test.mjs \
             scripts/tests/vps-data-audit-cron.test.mjs \
+            scripts/tests/document-only-chittorgarh.test.mjs \
             scripts/tests/zip-member-rows.test.mjs \
             scripts/tests/document-of-another-ipo.test.mjs \
             scripts/tests/document-of-another-ipo-invariant.test.mjs \
@@ -1515,9 +1522,12 @@ jobs:
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
+          tests/integration/document-only-clear-d52.integration.test.ts
           tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
           tests/integration/repair-fresh-ofs-unverified.integration.test.ts
+          tests/integration/repair-exchange-issue-size.integration.test.ts
+          tests/integration/repair-listing-venues.integration.test.ts
           tests/integration/repair-legacy-bse-defaults.integration.test.ts
           tests/integration/lone-leg-repair.integration.test.ts
           tests/integration/document-decides-board-1233.integration.test.ts
@@ -1541,6 +1551,8 @@ jobs:
           tests/integration/duplicate-ipo-merge.integration.test.ts
           tests/integration/merge-repoint-conflict.integration.test.ts
           tests/integration/typo-twin-field-rule.integration.test.ts
+          tests/integration/twin-merge-proof-and-slug-rename.integration.test.ts
+          tests/integration/twin-merge-holds.integration.test.ts tests/integration/twin-merge-child-rows.integration.test.ts
           tests/integration/nse-scraper.integration.test.ts
           tests/integration/identity-matching-od68.integration.test.ts
           tests/integration/source-record-keys-od85.integration.test.ts
@@ -1548,6 +1560,8 @@ jobs:
           tests/integration/repair-issue-size-od74.integration.test.ts
           tests/integration/repair-issue-size-report82.integration.test.ts
           tests/integration/link-chittorgarh-page-report82.integration.test.ts
+          tests/integration/identity-cycle.integration.test.ts
+          tests/integration/identity-trust-fill.integration.test.ts
           tests/integration/fill-issue-type-fresh-ofs-report82-years.integration.test.ts
           tests/integration/repair-open-close-dates-report82.integration.test.ts
           tests/integration/issue-size-report82-pass.integration.test.ts
@@ -1573,8 +1587,10 @@ jobs:
           tests/integration/delisting-strikes.integration.test.ts
           tests/integration/repair-bse-subscription-ist-shift.integration.test.ts
           tests/integration/rhp-promoters-peers-persist.integration.test.ts
+          tests/integration/financial-data-numeric-fit.integration.test.ts
           tests/integration/phase-1-e2e.test.ts
           tests/integration/create-provenance-atomic-1196.integration.test.ts
+          tests/integration/market-maker-fill-atomic.integration.test.ts
           tests/integration/repair-create-provenance-1196.integration.test.ts
           tests/integration/prospectus-ratio-reason-ledger.integration.test.ts
           tests/integration/repair-ledger-written-rows.integration.test.ts
@@ -1585,6 +1601,7 @@ jobs:
           tests/integration/brlm-child-rows-follow-column.integration.test.ts
           tests/integration/segment-writers-rebuild-plan-1402.integration.test.ts
           tests/integration/field-plan-walk-held-field-read.integration.test.ts
+          tests/integration/held-read-stamp-release.integration.test.ts
           tests/integration/field-plan-walk-doc-reader-miss-1246.integration.test.ts
           tests/integration/field-plan-walk-receipt-reopen-1498.integration.test.ts
           tests/integration/field-plan-walk-fetcher-change-reask.integration.test.ts
@@ -1960,8 +1977,10 @@ jobs:
   test-first:
     name: Changed tests fail without the change
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once
-    # with the PR's product files put back to the base. The second run must fail.
+    # with the PR's product files put back to the base (HEAD^1 of the merge commit). The second run must
+    # fail, and the log names each test file that stayed green.
     permissions:
       contents: read
       pull-requests: read
@@ -1999,7 +2018,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' > "$RUNNER_TEMP/pr-body.md"
-          node scripts/ci/check-tests-fail-on-base.mjs --base "$BASE_SHA" --body-file "$RUNNER_TEMP/pr-body.md"
+          node scripts/ci/check-tests-fail-on-base.mjs --merge-commit --body-file "$RUNNER_TEMP/pr-body.md"

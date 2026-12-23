@@ -150,7 +150,7 @@ describe('RegistrarLogo', () => {
 
       const placeholder = screen.getByText('LI');
       // Check that it has a bg-color class
-      expect(placeholder.className).toMatch(/bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-500/);
+      expect(placeholder.className).toMatch(/bg-(blue|green|purple|orange|pink|cyan|indigo|teal)-(600|700)/);
     });
 
     it('should apply correct font size for 40px placeholder', () => {

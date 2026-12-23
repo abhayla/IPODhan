@@ -1,0 +1,39 @@
+// What the identity step needs from outside, so a test can stand in for every read.
+import type { Redis } from 'ioredis';
+import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
+import { reportPagesOf } from './chittorgarh-page-link.js';
+import type { ReportPage } from './chittorgarh-page-link-plan.js';
+import type { IdentityDb } from './identity-db.js';
+
+export interface IdentityCycleDeps {
+  db: IdentityDb;
+  redis: Redis | null;
+  now: Date;
+  /** IST calendar day, yyyy-mm-dd. */
+  today: string;
+  logger: { info: (o: unknown, m: string) => void };
+  notify: (title: string, body: string, dedupeKey: string) => Promise<boolean>;
+  dailyDue: () => Promise<boolean>;
+  markDailyRan: () => Promise<void>;
+  fetchReport: () => Promise<ReadonlyArray<Record<string, unknown>>>;
+  fetchScripMaster: () => Promise<BseScripMaster>;
+  /** Defaults to the live read of BSE's daily file. */
+  fetchTrustUnits?: typeof import('../scrapers/bse-trust-units.js').fetchBseTrustUnits;
+  readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
+}
+
+export async function collectReportPagesFor(deps: IdentityCycleDeps): Promise<ReportPage[]> {
+  const pages = reportPagesOf(await deps.fetchReport());
+  if (pages.length === 0) throw new Error('report 82 gave no usable page');
+  return pages;
+}
+
+/** A held-claim notice counts as sent only when the notifier took it; a refusal is logged with its cause and retried. */
+export const ownerNotice = (
+  send: (severity: 'P2', title: string, opts: { body: string; type: string; dedupeKey: string }) => Promise<{ sent: boolean; reason?: string }>,
+  warn: (o: unknown, m: string) => void
+): IdentityCycleDeps['notify'] => async (title, body, dedupeKey) => {
+  const result = await send('P2', title, { body, type: 'identity-hold', dedupeKey });
+  if (!result.sent) warn({ reason: result.reason, dedupeKey }, 'Identity holds: notice not delivered');
+  return result.sent;
+};

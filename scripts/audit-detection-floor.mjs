@@ -48,8 +48,9 @@ import { collectPullFrozen } from './lib/pull-frozen-checks.mjs';
 import { runCheckAgainstIds } from './lib/run-check.mjs';
 import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runListedSourceNeverAsked, runOcrAmountMagnitude } from './lib/doc-yield-checks.mjs';
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
+import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
-import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
+import { parseIpowatchSitemapIndex, parseIpowatchIpoSitemap, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
 import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_TOLERANCE_RUPEES } from './lib/upcoming-source-drift-checks.mjs';
 import {
@@ -76,8 +77,11 @@ import {
   checkBrlmChildRowsHaveColumn,
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
+  checkBseOnlyWithoutBseNumber,
   checkNeverSettledKeyedListed,
+  THIRD_PARTY_URL_PATTERN,
 } from './lib/document-state-checks.mjs';
+import { findSourceOrderExceptions, rankOrderSwitches } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
 import { IPO_FK_CATALOG_SQL, TIMESTAMP_COLUMNS_SQL, planHiddenChildWriteCheck, childWritesAfterHideSql, summariseHiddenChildWrites } from './lib/hidden-ipo-child-writes.mjs';
 import {
@@ -97,7 +101,7 @@ import {
   parseStepNames, checkStepSilence, checkStepConsecutiveFailures,
   STEP_LEDGER_WINDOW_HOURS,
   crossCheckNseStatuses,
-  findSameIpoTwoRows, checkIpoTitleInName, findCompanyTwoLiveRows, findNameBoundLiveRows, findUndecidedIdentityHolds,
+  findSameIpoTwoRows, checkIpoTitleInName, findCompanyTwoLiveRows, findNameBoundLiveRows, findUndecidedIdentityHolds, readIdentityTables,
   evaluateSourceKeyConflicts,
   findSettledFieldRewrites, SETTLED_FIELD_COLUMNS, policyWriterOnFromEnv, settledCurrentValueSql,
   findClosedIpoDoneWithoutWalk,
@@ -107,6 +111,7 @@ import {
   checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
+  detailBodySlug,
 } from './lib/detection-floor-checks.mjs';
 import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
 import { evaluateClosedRowReconcileFreshness } from './lib/closed-row-reconcile-freshness.mjs';
@@ -125,6 +130,7 @@ import {
   checkProvenanceMarkerWriteFailed, checkIssuerPageVsDocumentMismatch, aggregateWakeLogSlotResults,
   SCRAPER_WAKE_CADENCE_BY_SLOT, SCRAPER_WAKE_CADENCE_MINUTES, SCRAPER_WAKE_FRESHNESS_SLACK_MINUTES,
   SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD, PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS,
+  readWakeLogSignalLines,
 } from './lib/scraper-wake-detection.mjs';
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
 import { findListingPriceDisagreements, parseReport25Rows, listingReportUrl, listingReportWindows } from './lib/listing-price-crosscheck.mjs';
@@ -316,7 +322,7 @@ async function tableExists(name) {
 // classes: band, lot size, and issue size wrong. `data_conflicts` is a
 // SECONDARY signal only. A failed oracle fetch is UNVERIFIABLE, which pages
 // (blocker 1) — never a silent PASS.
-const IPOWATCH_LIST_URL = 'https://ipowatch.in/upcoming-ipo-list/';
+const IPOWATCH_SITEMAP_URL = 'https://ipowatch.in/sitemap.xml';
 // Identifies this as the nightly audit, not a scrape masquerading as a browser
 // — ipowatch is a courtesy oracle, not a scraper source, and the fetch volume
 // here is bounded (one page per matched live IPO), so there is no reason to
@@ -344,8 +350,7 @@ async function fetchIpowatchHtml(url) {
 }
 
 // Fetches ipowatch's own figures for the SAME companies our `ipoRows` name —
-// never the whole site. The list-index page (mainboard + SME tables) maps
-// company name -> detail-page URL; only detail pages for names we can match
+// never the whole site. The IPO sitemaps map company name -> detail-page URL; only detail pages for names we can match
 // against our own live IPOs are fetched, so this stays bounded to however
 // many IPOs are actually live tonight, not every IPO ipowatch tracks.
 //
@@ -354,9 +359,12 @@ async function fetchIpowatchHtml(url) {
 // silently contributing nulls: skipping means the company is simply not
 // compared this run (same as "not found"), not a false PASS on a broken parse.
 async function fetchOracleRows(ipoRows) {
-  const listHtml = await fetchIpowatchHtml(IPOWATCH_LIST_URL);
-  const index = parseIpowatchListIndex(listHtml);
-  if (index.length === 0) throw new Error('ipowatch list index returned zero rows — page shape likely changed');
+  const index = [];
+  for (const url of parseIpowatchSitemapIndex(await fetchIpowatchHtml(IPOWATCH_SITEMAP_URL))) {
+    await sleep(IPOWATCH_REQUEST_DELAY_MS);
+    index.push(...parseIpowatchIpoSitemap(await fetchIpowatchHtml(url)));
+  }
+  if (index.length === 0) throw new Error('ipowatch sitemaps name no IPO page — site shape likely changed');
 
   const indexByKey = new Map();
   for (const entry of index) {
@@ -1316,6 +1324,47 @@ async function checkD_loneLegBelowTotal() {
     `${rows.length} row(s)` + (rows.length ? `: ${rows.slice(0, MAX_OFFENDERS).map((r) => r.slug).join('; ')}` : ''));
 }
 
+// d_source_order_exceptions (E-rank-order-build): a shown value, live or listed in the last 30 days, that a stored NSE or
+// BSE reading ranked higher by the owner's order (D26-D30, D63) contradicts. It FAILs only while
+// ENABLE_RANK_TABLE_ORDER=on; before that the old deciders are expected to differ and the count is reported.
+async function checkD_sourceOrderExceptions() {
+  const id = 'd_source_order_exceptions';
+  const title = "shown values follow the owner's source order";
+  const rules = await q('SELECT rule_set AS "ruleSet", field_group AS "fieldGroup", tiers FROM write_path_rank_rules');
+  const fields = await q(
+    `SELECT i.slug, i.segment, i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
+            fs.field_name AS field, fs.source::text AS "shownSource", fs.data_lineage->>'docType' AS "shownDocType",
+            to_jsonb(i)->>lower(regexp_replace(fs.field_name, '([A-Z])', '_\\1', 'g')) AS "shownValue",
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('source', r.src, 'value', r.val))
+                        FROM (SELECT DISTINCT ON (x.src) x.src, x.val
+                                FROM data_conflicts c
+                                CROSS JOIN LATERAL (VALUES (c.source1::text, c.value1), (c.source2::text, c.value2)) AS x(src, val)
+                               WHERE c.ipo_id = i.id AND c.table_name = 'ipos' AND c.row_key = '' AND c.field_name = fs.field_name
+                                 AND x.src IN ('NSE', 'BSE')
+                               ORDER BY x.src, c.detected_at DESC) r), '[]'::jsonb) AS readings
+       FROM field_sources fs
+       JOIN ipos i ON i.id = fs.ipo_id
+       LEFT JOIN ipo_details d ON d.ipo_id = i.id
+      WHERE fs.table_name = 'ipos' AND fs.row_key = '' AND i.hidden_at IS NULL
+        AND (i.status IN ('UPCOMING', 'OPEN', 'CLOSED') OR (i.status = 'LISTED' AND i.listing_date > now() - interval '30 days'))`
+  );
+  const scraperEnv = [process.env.DATA_AUDIT_SCRAPER_ENV, '/var/www/ipodhan/shared/env/prod/scraper.env', join(REPO_ROOT, 'scraper', '.env')]
+    .find((p) => p && existsSync(p));
+  const { on, hold, readable } = rankOrderSwitches(process.env, scraperEnv ? readFileSync(scraperEnv, 'utf8') : null);
+  const { exceptions, held, designatedMissing } = findSourceOrderExceptions(rules, fields, { hold });
+  if (on) {
+    for (const e of exceptions) {
+      notify(id, 'P2', `${e.slug}:${e.field}`, `${e.slug} shows ${e.field} from ${e.shownSource}; ${e.winner} ranks higher and differs`,
+        `shown ${e.shownValue} (${e.shownSource}), ${e.winner} states ${e.winnerValue}`);
+    }
+  }
+  const listed = exceptions.slice(0, MAX_OFFENDERS).map((e) => `${e.slug}.${e.field} ${e.shownSource}=${e.shownValue} ${e.winner}=${e.winnerValue}`);
+  record('d_source_order_exceptions', title, on && exceptions.length ? 'FAIL' : 'PASS',
+    `${on ? '' : 'switch not on, report only: '}${exceptions.length} exception(s)` + (listed.length ? `: ${listed.join('; ')}` : '') +
+    `; held for the offer document: ${held.join(', ') || 'none'}; designated exchange missing: ${designatedMissing.join(', ') || 'none'}` +
+    (readable ? '' : '; scraper.env not found, switch read from this process'));
+}
+
 // ---- (#993, provenance-write-drops-the-document-id): the filing path wrote `ipos`
 // provenance through upsertIPO WITHOUT the document lineage it passes to every
 // child table, so every DRHP-source `ipos` field_sources row named no document
@@ -1500,7 +1549,9 @@ async function checkD_neverSettledKeyedListed() {
   const rows = await q(`
     SELECT i.slug, i.company_name AS "companyName", i.status, i.symbol, i.bse_ipo_no AS "bseIpoNo",
            (CURRENT_DATE - i.listing_date) AS "daysSinceListing",
-           (SELECT count(*) FROM documents dx WHERE dx.ipo_id = i.id)::int AS "documentsRowCount",
+           i.listing_exchanges AS "listingExchanges",
+           (SELECT count(*) FROM documents dx WHERE dx.ipo_id = i.id
+              AND dx.is_active IS NOT FALSE AND dx.url !~* '${THIRD_PARTY_URL_PATTERN}')::int AS "documentsRowCount",
            (SELECT count(*) FROM document_fetch_state sx
              WHERE sx.ipo_id = i.id AND sx.attempted_at_stage IS NOT NULL
                AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL'))::int AS "settledStateRowCount"
@@ -1510,6 +1561,24 @@ async function checkD_neverSettledKeyedListed() {
   for (const f of found) notify(id, 'P2', f.slug, 'LISTED IPO never settled by the document cycle', f.line);
   const offenders = found.map((f) => f.line);
   record('d_never_settled_keyed_listed', text, offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} row(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// ---- (d, BSE-only without a BSE number): E-bse-no-number-check - without bse_ipo_no nothing can ask BSE about the
+// issue, so it can stay without an official document. Listed by slug, never a bare count.
+async function checkD_bseOnlyWithoutBseNumber() {
+  const id = 'd_bse_only_without_bse_number';
+  const text = 'no visible BSE-only IPO that has opened is without its BSE issue number (E-bse-no-number-check)';
+  const rows = await q(`
+    SELECT i.slug, i.company_name AS "companyName", i.status, i.bse_ipo_no AS "bseIpoNo",
+           i.listing_exchanges AS "listingExchanges", to_char(i.open_date, 'YYYY-MM-DD') AS "openDate",
+           to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "today"
+      FROM ipos i
+     WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.bse_ipo_no IS NULL AND i.status IN ('OPEN', 'CLOSED', 'LISTED')`);
+  const found = rows.map((r) => ({ slug: r.slug, line: checkBseOnlyWithoutBseNumber(r) })).filter((f) => f.line);
+  for (const f of found) notify(id, 'P2', f.slug, 'BSE-only IPO without a BSE issue number', f.line);
+  const offenders = found.map((f) => f.line);
+  record('d_bse_only_without_bse_number', text, offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} row(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -1763,9 +1832,10 @@ async function checkE_unknownSlug404() {
       const t = setTimeout(() => ctrl.abort(), 15000);
       const res = await fetch(`${BASE_URL}/api/ipos/${realSlug}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
       const body = res.ok ? await res.json().catch(() => null) : null;
-      realSlugOk = res.ok && body?.data?.ipo?.slug === realSlug;
+      const resolved = detailBodySlug(body);
+      realSlugOk = res.ok && resolved === realSlug;
       if (!realSlugOk) {
-        offenders.push(`${realSlug} (real slug) -> HTTP ${res.status}, resolved slug ${body?.data?.ipo?.slug ?? 'n/a'} (want itself)`);
+        offenders.push(`${realSlug} (real slug) -> HTTP ${res.status}, resolved slug ${resolved ?? 'n/a'} (want itself)`);
       }
     } catch (e) {
       unreachable++;
@@ -2395,11 +2465,18 @@ const SCRAPER_WAKE_LOG_PATH_BY_SLOT = {
 };
 const SCRAPER_WAKE_FRESHNESS_CEILING_MINUTES = SCRAPER_WAKE_CADENCE_MINUTES + SCRAPER_WAKE_FRESHNESS_SLACK_MINUTES;
 
+// Six checks read each slot's log; one pass over a file this size is enough per run.
+const wakeLogCache = new Map();
+function wakeLogSignalLines(logPath) {
+  if (!wakeLogCache.has(logPath)) wakeLogCache.set(logPath, readWakeLogSignalLines(logPath));
+  return wakeLogCache.get(logPath);
+}
+
 function scraperWakeFreshnessViolation(slot) {
   const logPath = SCRAPER_WAKE_LOG_PATH_BY_SLOT[slot];
   try {
     if (!existsSync(logPath)) return `slot ${slot}: log file not present at ${logPath}`;
-    return checkScraperWakeFreshness(slot, newestWakeTimestamp(readFileSync(logPath, 'utf8')), new Date().toISOString());
+    return checkScraperWakeFreshness(slot, newestWakeTimestamp(wakeLogSignalLines(logPath)), new Date().toISOString());
   } catch (e) {
     return `slot ${slot}: could not read the wake log: ${e.message}`;
   }
@@ -2430,7 +2507,7 @@ function scraperWakeLogSlotResult(slot, checkFn) {
     return { violation: null, unverifiable: true, detail: `slot ${slot}: log file not present at ${logPath}` };
   }
   try {
-    const violation = checkFn(readFileSync(logPath, 'utf8'));
+    const violation = checkFn(wakeLogSignalLines(logPath));
     return { violation, unverifiable: false, detail: null };
   } catch (e) {
     return { violation: null, unverifiable: true, detail: `slot ${slot}: could not read the wake log: ${e.message}` };
@@ -2967,18 +3044,36 @@ async function checkIdentity() {
   );
   // origin is read here and excluded inside findUndecidedIdentityHolds (#1299), so one tested function owns the exclusion
   const toIso = (r) => ({ ...r, at: `${String(r.at).replace(' ', 'T').slice(0, 19)}Z` });
-  const undecided = findUndecidedIdentityHolds(
+  const { tracked, unreadable, missing } = await readIdentityTables({ q, tableExists });
+  const open = tracked.filter((h) => h.state === 'OPEN').map((h) => ({ ...h, companyName: h.companyName || h.slug }));
+  const known = new Set(tracked.map((h) => h.slug));
+  // A hold the holds job has not copied yet (or cannot, if it is broken) is still listed, from the last 30 days.
+  const uncopied = findUndecidedIdentityHolds(
     heldRows.filter((r) => r.actionType === 'IDENTITY_HELD_FOR_REVIEW').map(toIso),
     heldRows.filter((r) => r.actionType === 'IDENTITY_HOLD_OVERRIDDEN').map(toIso),
-  );
+    new Date(), 30,
+  ).filter((h) => !known.has(h.slug));
+  const undecided = [...open, ...uncopied];
   for (const h of undecided) {
     notify('i_identity_held', 'P2', h.slug, 'Incoming IPO record held for review (OD-68)', `"${h.companyName}" [${h.slug}] vs ${h.candidates} - ${h.reason || 'a same-name live row has a differing known open date or price band'}; decide: fix the row, or create via /admin (override)`);
   }
-  record('i_identity_held', 'no incoming IPO record has been held for review (OD-68) in the last 2 days without a human decision',
+  record('i_identity_held', 'no held identity claim is open without a human decision (OD-68, OD-256)',
     undecided.length === 0 ? 'PASS' : 'FAIL',
     undecided.length
-      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}`).join('; ')
-      : `0 undecided holds (${heldRows.length} hold/override row(s) in 30 days)`);
+      ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}${h.age == null ? '' : ` (${h.age}d)`}`).join('; ')
+      : `0 open holds (${heldRows.length} hold/override row(s) in 30 days)`);
+
+  const unreadableName = 'every linked Chittorgarh page read in the last day could be parsed (OD-252)';
+  if (unreadable === null) {
+    record('i_page_link_unreadable', unreadableName, 'UNVERIFIABLE', missing);
+    return;
+  }
+  for (const u of unreadable) {
+    notify('i_page_link_unreadable', 'P3', u.slug, 'Linked Chittorgarh page could not be read', `${u.slug}: page ${u.pageId} could not be read or parsed; its last verdict stands (none = no value is written)`);
+  }
+  record('i_page_link_unreadable', unreadableName,
+    unreadable.length === 0 ? 'PASS' : 'FAIL',
+    unreadable.length ? unreadable.slice(0, MAX_OFFENDERS).map((u) => `${u.slug}#${u.pageId}`).join(', ') : '0 unreadable linked pages');
 }
 
 // Mirrors assert-migrations-applied.sh's exact decision (which is drizzle-kit migrate()'s own
@@ -3920,6 +4015,26 @@ async function checkOcrAmountMagnitude() {
   const title = 'no OCR-read amount differs from a text or exchange value by a power of ten';
   const r = await runYieldCheck('ocr_amount_magnitude', title, 'P1', () => runOcrAmountMagnitude(q, readJsonConfig(...FIELD_MANIFEST_PATH)));
   record('ocr_amount_magnitude', title, r.status, r.detail);
+}
+
+// ---- D52 / OD-262: stored Chittorgarh values in document-only columns may only go down ----
+async function checkD_documentOnlyChittorgarh() {
+  const id = 'd_chittorgarh_in_document_only';
+  const title = 'the count of Chittorgarh values stored in document-only columns does not grow (D52)';
+  const previous = readPreviousState()[id];
+  // Carried first, so an unreadable night never resets the baseline.
+  if (typeof previous === 'number') extraState[id] = previous;
+  try {
+    const rule = readJsonConfig('scraper', 'config', 'document-only-columns.json');
+    const refusalServed = isAncestorLocal(REFUSAL_COMMIT, await fetchServedSha(BASE_URL));
+    const verdict = judgeDocumentOnlyChittorgarh(await q(CHITTORGARH_STORED_SQL), rule, previous, { refusalServed });
+    if (verdict.lowest === undefined) delete extraState[id];
+    else extraState[id] = verdict.lowest;
+    if (verdict.status === 'FAIL') notify(id, 'P1', 'aggregate', 'Chittorgarh values in document-only columns grew', verdict.detail);
+    record('d_chittorgarh_in_document_only', title, verdict.status, verdict.detail);
+  } catch (e) {
+    record('d_chittorgarh_in_document_only', title, 'UNVERIFIABLE', `read failed: ${e.message}`);
+  }
 }
 
 // ---- (S) item 3 slice S4: PULL-OVERRIDES -- every active field_source_overrides row still holds
@@ -4943,6 +5058,7 @@ async function main() {
   await runCheck(checkD_listedByAgedRuleOnly, ['d_listed_by_aged_rule_only']);
   await runCheck(checkD_listedButNotOnExchange, ['d_listed_but_not_on_exchange']);
   await runCheck(checkD_toolAdminStamps, ['d_tool_admin_stamps']);
+  await runCheck(checkD_documentOnlyChittorgarh, ['d_chittorgarh_in_document_only']);
   await runCheck(checkD_intermediaryBankNames, ['d_intermediary_bank_names']);
   await runCheck(checkD_typoTwinPair, ['d_typo_twin_pair']);
   await runCheck(checkD_bookBuiltBandCollapsed, ['d_book_built_band_collapsed']);
@@ -4954,6 +5070,7 @@ async function main() {
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
   await runCheck(checkD_cinRefusals, ['d_cin_refusals']);
   await runCheck(checkD_neverSettledKeyedListed, ['d_never_settled_keyed_listed']);
+  await runCheck(checkD_bseOnlyWithoutBseNumber, ['d_bse_only_without_bse_number']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
   await runCheck(checkD_hiddenIpoChildWrites, ['d_hidden_ipo_child_writes']);
@@ -4970,7 +5087,7 @@ async function main() {
   await runCheck(checkH, ['h_pm2_env_tz', 'h_pm2_log_size']);
   await runCheck(checkScraperWake, ['m_scraper_wake_crontab', 'm_scraper_wake_freshness', 'm_scraper_wake_skipped_run', 'm_provenance_marker_write_failed', 'm_price_job_zero_priced_streak', 'issuer_page_vs_document_mismatch']);
   await runCheck(checkI, ['i_wire_or_retire']);
-  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held']);
+  await runCheck(checkIdentity, ['i_same_ipo_two_rows', 'i_ipo_title_in_name', 'i_company_two_live_rows', 'i_name_bound_live', 'i_identity_held', 'i_page_link_unreadable']);
   await runCheck(checkSourceKeyConflicts, ['i_source_key_conflict']);
   await runCheck(checkSettledFieldRewrites, ['s_settled_field_rewritten']);
   await runCheck(checkClosedIpoDoneWithoutWalk, ['closed_ipo_done_without_walk']);
@@ -5022,6 +5139,7 @@ async function main() {
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
   await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkD_loneLegBelowTotal, ['d_lone_leg_below_total']);
+  await runCheck(checkD_sourceOrderExceptions, ['d_source_order_exceptions']);
   await runCheck(checkR_provenanceWithoutValue, ['r_provenance_without_value']);
   await runCheck(checkZipMemberRows, ['zip_member_rows']);
   await runCheck(checkR_childProvenanceOrphan, ['r_child_provenance_orphan']);

@@ -42,7 +42,8 @@ function formatNumber(value: number): string {
  * Format currency with ₹ symbol
  */
 function formatCurrency(value: number): string {
-  return `₹${formatNumber(value)}`;
+  // Paise always show as two digits: ₹175.10, not ₹175.1.
+  return `₹${Number.isInteger(value) ? formatNumber(value) : value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /**
@@ -95,8 +96,14 @@ export function ListingDetailsSection({
   }
 
   const isPositiveGain = listingGainPercent !== null && listingGainPercent > 0;
-  const gainColor = isPositiveGain ? 'text-green-600' : 'text-red-600';
+  const isFlat = listingGainPercent === 0;
+  const gainColor = isFlat ? '' : isPositiveGain ? 'text-green-600' : 'text-red-600';
   const GainIcon = isPositiveGain ? TrendingUp : TrendingDown;
+  const verdict = isFlat
+    ? { title: 'Flat Listing', text: 'The stock opened at the issue price.' }
+    : isPositiveGain
+      ? { title: 'Positive Listing', text: 'The stock opened above the issue price. An allottee who sold at the open made a gain.' }
+      : { title: 'Negative Listing', text: 'The stock opened below the issue price. An allottee who sold at the open made a loss.' };
 
   return (
     <Card>
@@ -138,7 +145,16 @@ export function ListingDetailsSection({
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">Listing Price</p>
               <p className="text-xl font-bold">{formatCurrency(listingPrice)}</p>
-              <p className="text-xs text-muted-foreground">on listing day</p>
+              <p className="text-xs text-muted-foreground">opening price on listing day</p>
+            </div>
+          )}
+
+          {/* The same day's close, beside the listing price */}
+          {listingClosePrice != null && (
+            <div className="space-y-1">
+              <p className="text-sm text-muted-foreground">Listing Day Close</p>
+              <p className="text-xl font-bold">{formatCurrency(listingClosePrice)}</p>
+              <p className="text-xs text-muted-foreground">closing price on listing day</p>
             </div>
           )}
 
@@ -153,7 +169,7 @@ export function ListingDetailsSection({
                 <GainIcon className={`h-6 w-6 ${gainColor}`} />
               </div>
               <p className="text-xs text-muted-foreground">
-                {isPositiveGain ? 'profit' : 'loss'} on listing
+                listing price against issue price
               </p>
             </div>
           )}
@@ -194,14 +210,8 @@ export function ListingDetailsSection({
             carries semantic color (R21 #5, quiet callouts) */}
         {listingGainPercent !== null && (
           <div className="mt-6 p-4 rounded-lg bg-muted/50">
-            <p className={`font-semibold ${gainColor}`}>
-              {isPositiveGain ? 'Positive Listing' : 'Negative Listing'}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {isPositiveGain
-                ? 'Investors who received allotment made profits on listing day — the stock opened above the issue price.'
-                : 'The stock listed below the issue price; allottees experienced losses on listing day.'}
-            </p>
+            <p className={`font-semibold ${gainColor}`}>{verdict.title}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{verdict.text}</p>
           </div>
         )}
 
@@ -209,7 +219,7 @@ export function ListingDetailsSection({
         <div className="mt-4 p-3 bg-muted/50 rounded-lg">
           <p className="text-xs text-muted-foreground">
             <strong>Note:</strong> Listing gain/loss is calculated based on the opening price on the listing day
-            compared to the issue price. Actual gains may vary based on the allotment price and when shares were sold.
+            compared to the issue price, from the exchange&apos;s daily price file. Actual gains may vary based on the allotment price and when shares were sold.
           </p>
         </div>
       </CardContent>

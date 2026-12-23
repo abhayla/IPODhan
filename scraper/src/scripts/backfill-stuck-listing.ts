@@ -28,6 +28,7 @@ import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listi
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { upsertIPO } from '../services/data-persister.js';
+import { withoutDocumentOnlyIpoFields } from '../services/document-only-fields.js';
 import { withWebRead, CHITTORGARH_LISTING_REPORT_URL } from '../services/write-source-claims.js';
 import { fetchChittorgarhListingRows } from '../scrapers/chittorgarh-listing-scraper.js';
 import {
@@ -137,7 +138,7 @@ async function main() {
         isin: ipo.isin,
         symbol: ipo.symbol,
       });
-      await withWebRead(CHITTORGARH_LISTING_REPORT_URL, () => upsertIPO(ipoRepo, scraped, 'CHITTORGARH', preResolvedIPO));
+      await withWebRead(CHITTORGARH_LISTING_REPORT_URL, () => upsertIPO(ipoRepo, withoutDocumentOnlyIpoFields(scraped), 'CHITTORGARH', preResolvedIPO));
       await lpRepo.upsert(lp);
       written++;
     }

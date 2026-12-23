@@ -22,6 +22,7 @@ import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
+import { runMarketMakerFillJob, makeMarketMakerFillDeps } from './services/market-maker-fill.js';
 import { HUNG_PROCESS_CEILING_MS, EXTRACTOR_VERSION } from './services/filing-auto-persist.js';
 import { makeIpoDetailsWriter } from './services/filing-persist-deps.js';
 import { FieldSourcesRepository, filterProtectedFields } from '@ipodhan/shared';
@@ -89,6 +90,12 @@ import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorde
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail } from './scrapers/bse-api-scraper.js';
+import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
+import { runIdentityCycle } from './services/identity-cycle.js';
+import { syncHolidayLists } from './services/holiday-list-sync.js';
+import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
+import { fetchNseHolidayMaster } from '../../scripts/lib/nse-holiday-calendar.mjs';
+import { ownerNotice } from './services/identity-cycle-types.js';
 import { liveExchangeBandDeps, readExchangeBand } from './services/exchange-band-reader.js';
 import {
   createFieldProtectionService,
@@ -391,6 +398,8 @@ const ISSUE_TYPE_FILL_CADENCE_KEY = 'due-step-issue-type-fill';
  * with zero UPCOMING/OPEN IPOs and stamped only when the Chittorgarh scrape succeeds.
  */
 const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
+const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
+const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -1231,6 +1240,35 @@ async function runDueStepCycle(
     }
   }
 
+  // Trading-holiday list against the exchanges, once a day. Before the steps that judge working days.
+  if (await isCatchUpCadenceDue(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const holidaysOk = await runCycleStep('reference:HOLIDAY_LIST', async () => {
+      await syncHolidayLists({
+        db, todayIst: istDayIso(now), apply: FEATURE_FLAGS.ENABLE_HOLIDAY_LIST_SYNC,
+        fetchAnswer: () => fetchNseHolidayMaster(),
+        onChanged: () => new MarketHolidayRepository(db, redis).invalidateHolidayCache(),
+        warn: (title, dedupeKey) => { logger.warn({ step: 'reference:HOLIDAY_LIST' }, title); notifyOwner('P2', title, { type: 'holiday-list', dedupeKey }); },
+        log: (line) => logger.info({ step: 'reference:HOLIDAY_LIST' }, line),
+      });
+      return { success: true };
+    });
+    if (holidaysOk) await markCatchUpCadenceRan(redis, HOLIDAY_LIST_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
+
+  // (c3) M-ID identity step: held claims every wake (OD-256); once a day the BSE number/ISIN fill, the key lookup
+  // in shadow (OD-248) and the early-row recorder (OD-255, records only). After (c2): it reads the judged page links.
+  await runCycleStep('identity', () =>
+    runIdentityCycle({
+      db, redis, now, today: istDayIso(now), logger,
+      notify: ownerNotice(sendOwnerAlert, (o, m) => logger.warn(o, m)),
+      dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
+      markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
+      fetchReport: () => fetchReport82(),
+      fetchScripMaster: () => fetchBseScripMaster(),
+      readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
+    })
+  );
+
   // (d) Chittorgarh list scrape (UPCOMING/OPEN) at every data-job slot (spec 2.1, OD-19; E-aggregator-cadence).
   // This is the step that CREATES a brand-new UPCOMING/OPEN row Chittorgarh lists before NSE/BSE do, so a daily
   // timer left such an IPO missing for up to 24 h. It keeps the read-only check, then stamps the slot boundary only
@@ -1361,9 +1399,20 @@ async function runDueStepCycle(
     return { success: false, errors: reasons.map((r) => (r.startsWith('fresh/OFS') ? r : `issue-type fill: ${r}`)) };
   });
 
+  // SME market maker portion from the IPO's own NSE ipo-detail reply, fill-only. Capped per cycle; its own step.
+  if (fillDue) {
+    await runCycleStep('aggregator:NSE_MARKET_MAKER', async () => {
+      const summary = await runMarketMakerFillJob(makeMarketMakerFillDeps(db, redis, logger));
+      if (summary.systemicFailure) {
+        return { success: false, errors: summary.failed.map((f) => `market maker fill: ${f.slug}: ${f.cause}`) };
+      }
+      return { success: true };
+    });
+  }
+
   // OD-241: the issuer's registered office and contact from the IPO's own Chittorgarh page, fill-only, every status.
   // Its own step so a page problem never fails (and so never retries) the report-82 fills above. Cap per cycle in
-  // ISSUER_CONTACT_PAGES_PER_CYCLE; a row the page cannot fill is not re-read for 24 h.
+  // ISSUER_CONTACT_PAGES_PER_CYCLE, least recently tried row first.
   if (fillDue) {
     await runCycleStep('aggregator:CHITTORGARH_ISSUER_CONTACT', async () => {
       const summary = await runIssuerContactFillJob(
@@ -1373,7 +1422,7 @@ async function runDueStepCycle(
           fieldSources: new FieldSourcesRepository(db, redis), redis: redis as never, fetchHtml: fetchChittorgarhDetailHtml, logger,
         })
       );
-      // A dead page is memoised and named in the log; only a systemic failure (most reads failed) fails the step.
+      // A dead page goes to the back of the queue and is named in the log; only a systemic failure (most reads failed) fails the step.
       if (summary.systemicFailure) return { success: false, errors: summary.failed.map((f) => `issuer contact fill: ${f.slug}: ${f.cause}`) };
       return { success: true };
     });
@@ -2249,7 +2298,7 @@ export async function triggerDuplicateSweep(): Promise<StepResult> {
     return { status: 'skipped', reason: 'outside catch-up cadence window' };
   }
   try {
-    const result = await runDuplicateSweepJob({ dryRun: true, applyTwins: FEATURE_FLAGS.ENABLE_IDENTITY_TWIN_MERGE, applyTypoTwins: FEATURE_FLAGS.ENABLE_TYPO_TWIN_MERGE });
+    const result = await runDuplicateSweepJob({ dryRun: true, applyTwins: FEATURE_FLAGS.ENABLE_IDENTITY_TWIN_MERGE, applyTypoTwins: FEATURE_FLAGS.ENABLE_TYPO_TWIN_MERGE, applySlugRenames: FEATURE_FLAGS.ENABLE_SLUG_RENAME });
     logger.info({ result }, 'Duplicate sweep triggered from one-shot cycle (name clusters report only; identity twins merge only when ENABLE_IDENTITY_TWIN_MERGE is on)');
     return { status: 'ok' };
   } catch (error) {

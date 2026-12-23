@@ -78,14 +78,14 @@ describe('HolidayCard', () => {
   });
 
   describe('Past Holiday Styling', () => {
-    it('should apply opacity styling when isPast is true', () => {
+    it('should tint a past card without fading its text (A40: opacity-60 read 2.45:1)', () => {
       const holiday = mockHoliday();
       const { container } = render(
         <HolidayCard holiday={holiday} isUpcoming={false} isPast={true} />
       );
 
-      const card = container.querySelector('[class*="opacity"]');
-      expect(card).toBeInTheDocument();
+      expect(container.querySelector('[class*="bg-gray-50"]')).toBeInTheDocument();
+      expect(container.querySelector('[class*="opacity"]')).not.toBeInTheDocument();
     });
 
     it('should not apply opacity styling when isPast is false', () => {
@@ -94,8 +94,7 @@ describe('HolidayCard', () => {
         <HolidayCard holiday={holiday} isUpcoming={false} isPast={false} />
       );
 
-      const card = container.querySelector('[class*="opacity-60"]');
-      expect(card).not.toBeInTheDocument();
+      expect(container.querySelector('[class*="bg-gray-50"]')).not.toBeInTheDocument();
     });
   });
 

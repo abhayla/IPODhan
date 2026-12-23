@@ -125,6 +125,13 @@ export const FEATURE_FLAGS = {
   ENABLE_CLOSED_ROW_RECONCILE: slotAwareFlagDefault('ENABLE_CLOSED_ROW_RECONCILE'),
 
   /**
+   * E-holiday-list-wrong: the daily holiday-list step may WRITE market_holidays (the check and its
+   * warnings run with the flag off). §GATE: ON for staging when unset, OFF for production until the
+   * owner sets `ENABLE_HOLIDAY_LIST_SYNC=true` on the server.
+   */
+  ENABLE_HOLIDAY_LIST_SYNC: slotAwareFlagDefault('ENABLE_HOLIDAY_LIST_SYNC'),
+
+  /**
    * OD-187 (owner, 2026-12-13): the daily reconcile also re-corrects value fields (issue size first) of
    * IPOs listed under 30 days ago, not only CLOSED ones. Same slot-aware default as the reconcile itself.
    */
@@ -339,6 +346,13 @@ export const FEATURE_FLAGS = {
    * ENABLE_TYPO_TWIN_MERGE=true on the server after its staging proof; a named line of the release brief.
    */
   ENABLE_TYPO_TWIN_MERGE: slotAwareFlagDefault('ENABLE_TYPO_TWIN_MERGE'),
+
+  /**
+   * OD-253 (P2.7): the daily duplicate sweep renames a provably wrong slug once, with a permanent redirect from the
+   * old link. Flag off: every decision is still logged by name ([slug-rename] plan), nothing is written.
+   * Default: false on every slot until the dry-run list is approved.
+   */
+  ENABLE_SLUG_RENAME: process.env.ENABLE_SLUG_RENAME === 'true',
 
   /**
    * OD-234: the daily listing-existence job records, for LISTED rows that rest on the 30-day rule alone, whether NSE and
@@ -577,6 +591,11 @@ export const FEATURE_FLAGS = {
    * read. Module-load-time flag, so a flip needs a process restart.
    */
   ENABLE_FIELD_EXTRACTION_VALIDATION: process.env.ENABLE_FIELD_EXTRACTION_VALIDATION === 'true',
+
+  // The owner's source order (D26-D30, D63) is switched by two variables read at call time in
+  // packages/shared/src/write-path/rank-rules/source-order.ts, not copied here:
+  //   ENABLE_RANK_TABLE_ORDER = off (default, both slots) | report | on
+  //   ENABLE_RANK_ORDER_DOCUMENT_HOLD = false turns off the exchange-against-offer-document hold
 
   // ==================== ROLLOUT CONTROLS ====================
   // T-297 D9 / #193: this file is the SSOT for which flags gate live logic

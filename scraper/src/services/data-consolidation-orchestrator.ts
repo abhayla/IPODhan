@@ -28,7 +28,7 @@ import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } fr
 import logger from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import { incomingDatesRefusedOnMergedRecord } from '../utils/validators.js';
-import { computeIpoIdentitySlug } from './data-persister.js';
+import { computeIpoIdentitySlug, isProvenanceValueStoredAsDecided } from './data-persister.js';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -43,6 +43,7 @@ import {
 } from '../utils/distributed-lock.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { SINGLETON_ROW_CHILD_TABLES } from './consolidated-writer-capability.js';
+import { isDocumentOnlyField } from './document-only-fields.js';
 import type { ChildRowProbe, ChildRowRefusal, ChildRowWrite, ChildRowTable } from '@ipodhan/shared/repositories/child-row-field-writer';
 import {
   toListingExchangesForSource,
@@ -72,6 +73,8 @@ export interface ConsolidatedUpsertResult {
   refusedLotFields?: string[];
   /** D50: fields the write gate refused on the enforced main merge door: not consolidated, not written. */
   refusedGateFields?: string[];
+  /** Fields an admin hold dropped inside the write transaction (never written, no provenance). */
+  heldFields?: string[];
   /** #1376 (OD-62/OD-99): CIN / ISIN / symbol this write carried that another row of the same offering holds (never written). */
   refusedIdentifierFields?: string[];
 }
@@ -137,7 +140,7 @@ export interface ChildRowConsolidationResult {
   fieldsUpdated: number;
   conflictsDetected: number;
   skipped: boolean;
-  skipReason?: 'MISSING_ROW_KEY' | 'CHILD_TABLE_CONSOLIDATION_DISABLED' | ChildRowRefusal;
+  skipReason?: 'MISSING_ROW_KEY' | 'CHILD_TABLE_CONSOLIDATION_DISABLED' | 'DOCUMENT_ONLY_FIELD' | ChildRowRefusal;
   /**
    * #1419: present only when the caller asked this writer to land the row (`writeRow`). Says whether
    * the decided values reached the child table, so provenance is never reported without its row.
@@ -416,6 +419,8 @@ export class DataConsolidationOrchestrator {
           existingData: existingIPO ? this.mapIPOToRecord(existingIPO) : undefined,
           confidence,
           planRankWinnerFields: options?.planRankWinnerFields,
+          // OD-131: the repository can still refuse a field inside the write, so provenance waits for it.
+          deferProvenance: true,
         });
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
@@ -499,6 +504,8 @@ export class DataConsolidationOrchestrator {
       }
 
       let ipoId: string;
+      let repositoryDropped: string[] = [];
+      let heldFields: string[] = [];
       // #1376 round 2: identifiers the repository dropped because another row of the same offering
       // holds them, recorded here (B5 `refused`, `refusedIdentifierFields`), not only logged.
       const identifierRefusals: { field: string; rule: string }[] = [];
@@ -562,7 +569,7 @@ export class DataConsolidationOrchestrator {
         // Update existing IPO. §9.2 item 19: the protection re-check runs INSIDE the write
         // transaction (IPORepository.updateHonouringProtection), so an admin save that lands after
         // the orchestrator's filterProtectedFields read is never overwritten by this cycle.
-        await this.ipoRepository.update(
+        const { dropped, gateDropped } = await this.ipoRepository.updateReportingHolds(
           existingIPO.id,
           {
             ...consolidatedIPOData,
@@ -570,6 +577,21 @@ export class DataConsolidationOrchestrator {
           },
           { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge' }
         );
+        repositoryDropped = dropped;
+        refusedGateFields = [...refusedGateFields, ...gateDropped];
+        const identifierFields = new Set(identifierRefusals.map((r) => r.field));
+        heldFields = dropped.filter((f) => !gateDropped.includes(f) && !identifierFields.has(f));
+        const { refused } = await this.consolidationService.commitDeferredProvenance(
+          consolidationResult.deferredProvenance,
+          // A guard above can keep the stored offeringType; a source is filed only for the value it gave.
+          (write) => !dropped.includes(write.fieldName) && isProvenanceValueStoredAsDecided(write, consolidatedIPOData as Record<string, unknown>)
+        );
+        if (refused.length > 0) {
+          logger.info(
+            { slug, source, ipoId: existingIPO.id, fields: refused.map((w) => w.fieldName) },
+            '[DataConsolidation] OD-131 - decided value not written, so no field_sources row'
+          );
+        }
 
         ipoId = existingIPO.id;
 
@@ -614,7 +636,7 @@ export class DataConsolidationOrchestrator {
         await recordDiscoverySteps(ipoId, {
           source,
           created: isNew,
-          fields: Object.keys(consolidatedIPOData),
+          fields: Object.keys(consolidatedIPOData).filter((f) => !repositoryDropped.includes(f)),
           offeringType: (consolidatedIPOData as { offeringType?: string }).offeringType ?? null,
           consolidated: true,
           conflictsDetected: consolidationResult.conflictsDetected ?? 0,
@@ -643,6 +665,7 @@ export class DataConsolidationOrchestrator {
         ...(refusedDateFields.length > 0 ? { refusedDateFields } : {}),
         ...(lotRefusals.length > 0 ? { refusedLotFields: lotRefusals.map((r) => r.field) } : {}),
         ...(refusedGateFields.length > 0 ? { refusedGateFields } : {}),
+        ...(heldFields.length > 0 ? { heldFields } : {}),
         ...(identifierRefusals.length > 0 ? { refusedIdentifierFields: identifierRefusals.map((r) => r.field) } : {}),
       };
 
@@ -1002,6 +1025,33 @@ export class DataConsolidationOrchestrator {
           '[DataConsolidation] child row has no natural key — refusing to file it under the singleton sentinel'
         );
         continue;
+      }
+
+      // D52: a Chittorgarh value never fills a document-only column; the rest of the row still goes through.
+      if (source === 'CHITTORGARH') {
+        const refused = Object.keys(row.data ?? {}).filter((f) => isDocumentOnlyField(tableName, f));
+        if (refused.length > 0) {
+          logger.warn(
+            { ipoId, tableName, rowKey, source, reason: 'DOCUMENT_ONLY_FIELD', fields: refused },
+            '[DataConsolidation] D52: Chittorgarh may only check a document-only field, not fill it'
+          );
+          const data = Object.fromEntries(Object.entries(row.data).filter(([f]) => !refused.includes(f)));
+          if (Object.keys(data).length === 0) {
+            result.rowsSkipped += 1;
+            result.rows.push({
+              rowKey,
+              existingRowId: row.existingRowId,
+              consolidatedData: {},
+              fieldsProcessed: 0,
+              fieldsUpdated: 0,
+              conflictsDetected: 0,
+              skipped: true,
+              skipReason: 'DOCUMENT_ONLY_FIELD',
+            });
+            continue;
+          }
+          row = { ...row, data };
+        }
       }
 
       // #1419: refuse, BEFORE any provenance is filed, a row this writer could not land (unknown

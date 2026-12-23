@@ -12,20 +12,20 @@ import { db } from '@ipodhan/shared/db';
 import { FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
 import { sql } from 'drizzle-orm';
 import logger from '../../utils/logger.js';
-import { fetchNseEquityMasters } from '../../scrapers/nse-equity-master.js';
+import { fetchNseEquityMasters, fetchNseTrustMasterRows } from '../../scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../../scrapers/bse-scrip-master.js';
 import { listingExistenceVerdict } from '../../services/listing-existence-verdict.js';
 import { mergeExistenceWitnesses } from '../../services/listing-existence-witness.js';
-import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, nseListIsUp, bseListIsUp, isAmbiguous, type ExistenceCandidate } from '../../services/listing-existence-match.js';
+import { buildNseIndex, buildBseIndex, nseListIsUp, bseListIsUp, existenceInput, LISTING_CHECK_OFFERING_TYPES_SQL, type ExistenceCandidate } from '../../services/listing-existence-match.js';
 
 /** Same predicate as scripts/audit-detection-floor.mjs checkD_listedByAgedRuleOnly and scraper/scripts/read-listing-existence.ts. */
 const candidatesSql = () => sql`
   SELECT i.id::text AS id, i.slug, i.company_name, i.symbol, i.isin, i.bse_scrip_code, i.segment::text AS segment,
          to_char(i.open_date, 'YYYY-MM-DD') AS open_date, to_char(i.close_date, 'YYYY-MM-DD') AS close_date,
-         to_char(i.listing_date, 'YYYY-MM-DD') AS listing_date, fs.source::text AS listing_date_source
+         to_char(i.listing_date, 'YYYY-MM-DD') AS listing_date, fs.source::text AS listing_date_source, i.offering_type::text AS offering_type
     FROM ipos i
     LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
-   WHERE i.hidden_at IS NULL AND i.offering_type = 'IPO'
+   WHERE i.hidden_at IS NULL AND i.offering_type IN ${sql.raw(LISTING_CHECK_OFFERING_TYPES_SQL)}
      AND (i.status = 'LISTED' OR (i.status = 'CLOSED' AND i.listing_date <= (now() AT TIME ZONE 'Asia/Kolkata')::date - 20))
      AND NOT (COALESCE(i.listing_price_historical, 0) > 0
               OR EXISTS (SELECT 1 FROM listing_performance lp WHERE lp.ipo_id = i.id AND COALESCE(lp.listing_price, 0) > 0))
@@ -56,7 +56,8 @@ export async function runListingExistenceJob(opts: { fieldSources?: Pick<FieldSo
     logger.warn({ err: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code }, '[listing-existence] BSE master unavailable, nothing is written');
   }
   result.nseUp = nseListIsUp(nse.rows);
-  const nseIdx = buildNseIndex(nse.rows);
+  const nseRows = [...nse.rows, ...(await fetchNseTrustMasterRows())];
+  const nseIdx = buildNseIndex(nseRows);
   const bseIdx = buildBseIndex(bseRows);
   const res: any = await db.execute(candidatesSql());
   const rows = (res.rows ?? res) as (ExistenceCandidate & { id: string })[];
@@ -64,9 +65,7 @@ export async function runListingExistenceJob(opts: { fieldSources?: Pick<FieldSo
   const repo = opts.fieldSources ?? new FieldSourcesRepository(db, getRedisClient());
   const nowIso = (opts.now ?? new Date()).toISOString();
   for (const c of rows) {
-    const nHit = nseHitFor(c, nse.rows, nseIdx);
-    const bHit = bseHitFor(c, bseIdx);
-    const input = { ambiguous: isAmbiguous(c, nseIdx, bseIdx), companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date, nse: nHit, bse: bHit, nseUp: result.nseUp, bseUp: result.bseUp };
+    const input = existenceInput(c, nseRows, nseIdx, bseIdx, { nseUp: result.nseUp, bseUp: result.bseUp });
     const { verdict, conflicts } = listingExistenceVerdict(input);
     result.tally[verdict] = (result.tally[verdict] ?? 0) + 1;
     const out = await repo.updateWitnessesOnly({

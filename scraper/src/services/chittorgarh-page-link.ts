@@ -11,6 +11,9 @@
  * (OD-85), one transaction per row. No field value is written here.
  */
 import { planLinkedPageChecks, type LinkedPageDecision } from './linked-page-check.js';
+import { judgeLinkedChecks, scorePageOf, subjectOf } from './page-link-judge.js';
+import { loadIdentityRules } from './identity-db.js';
+import { pickLink, type IdentityRules } from '@ipodhan/shared/write-path';
 import { planMissingRows, type MissingRowDecision } from './missing-row-plan.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
@@ -18,7 +21,7 @@ import type { Redis } from 'ioredis';
 import type * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@ipodhan/shared';
 import { recordSourceKeys } from '@ipodhan/shared/repositories';
-import { CREDIBLE_SOURCES } from './timetable-dates-report82-catch-up.js';
+import { openDateUnwitnessedSql } from './open-date-witness.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import { extractHrefFromAnchor, extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
@@ -35,9 +38,16 @@ const isoDay = (raw: unknown): string | null => (typeof raw === 'string' ? /^(\d
 
 export interface PageLinkChange { table: string; rowKey: string; field: string; before: string | null; after: string | null }
 
+function scoreExtrasOf(r: Record<string, unknown>): Pick<ReportPage, 'altName' | 'listingDate' | 'issueSize'> {
+  const alt = typeof r['~compare_name'] === 'string' ? r['~compare_name'].replace(/\s+IPO\s*$/i, '').trim() : '';
+  const listing = isoDay(r['~ListingDate']);
+  const crore = Number(r['Issue Amount (Rs.cr.)']);
+  return { ...(alt ? { altName: alt } : {}), ...(listing ? { listingDate: listing } : {}), ...(Number.isFinite(crore) && crore > 0 ? { issueSize: Math.round(crore * 1e7) } : {}) };
+}
+
 /** List rows reduced to pages (name, link, open and close date). */
 export function reportPagesOf(records: ReadonlyArray<Record<string, unknown>>): ReportPage[] {
-  return collectReportPages(records, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord, closeDate: (r) => isoDay(r['~IssueCloseDate']), isin: (r) => (typeof r['~isin'] === 'string' ? r['~isin'] : null) });
+  return collectReportPages(records, { href: extractHrefFromAnchor, text: extractTextFromAnchor, openDate: openDateFromRecord, closeDate: (r) => isoDay(r['~IssueCloseDate']), isin: (r) => (typeof r['~isin'] === 'string' ? r['~isin'] : null), extra: scoreExtrasOf });
 }
 
 /** Every stored row (linked, hidden and non-IPO too: they say which pages are taken or contested). */
@@ -46,10 +56,12 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     await db.execute(sql`
       SELECT i.id::text AS id, i.slug, i.company_name AS "companyName", i.status::text AS status,
              i.open_date::text AS "openDate", i.close_date::text AS "closeDate", i.verifier_url AS "verifierUrl", i.isin AS isin,
+             i.listing_date::text AS "listingDate", i.segment::text AS segment, i.issue_size::float8 AS "issueSize",
              ${scraperWriteBlockSqlColumns()},
              EXISTS (SELECT 1 FROM field_protection_metadata p
                       WHERE p.ipo_id = i.id AND p.table_name = 'ipos' AND p.field_name = 'verifierUrl' AND p.is_protected) AS protected,
              (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS "inScope",
+             (i.offering_type IN ('REITS', 'INVITS') AND i.hidden_at IS NULL) AS "trustRow",
              ${openDateUnwitnessedSql(sql`i.id`)} AS "openDateUnwitnessed"
         FROM ipos i
        ORDER BY i.slug`)
@@ -63,17 +75,14 @@ export async function loadPageLinkRows(db: Db): Promise<StoredRow[]> {
     closeDate: r.closeDate ? String(r.closeDate).slice(0, 10) : null,
     verifierUrl: (r.verifierUrl as string | null) ?? null,
     isin: (r.isin as string | null) ?? null,
+    listingDate: r.listingDate ? String(r.listingDate).slice(0, 10) : null,
+    segment: (r.segment as string | null) ?? null,
+    issueSize: typeof r.issueSize === 'number' ? r.issueSize : null,
     held: Boolean(r.protected) || scraperWriteBlockedRaw(r as never).blocked,
     inScope: Boolean(r.inScope),
+    trustRow: Boolean(r.trustRow),
     openDateUnwitnessed: Boolean(r.openDateUnwitnessed),
   }));
-}
-
-/** OD-211: no BSE, NSE or document row or witness for this IPO's open date (the same sources the dates step trusts). */
-function openDateUnwitnessedSql(ipoId: ReturnType<typeof sql>) {
-  const list = sql.join(CREDIBLE_SOURCES.map((c) => sql`${c}`), sql`, `);
-  return sql`NOT EXISTS (SELECT 1 FROM field_sources f WHERE f.ipo_id = ${ipoId} AND f.table_name = 'ipos' AND f.field_name = 'openDate' AND f.row_key = ''
-      AND (f.source::text IN (${list}) OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(f.witnesses::jsonb) = 'array' THEN f.witnesses::jsonb ELSE '[]'::jsonb END) w WHERE w->>'source' IN (${list}))))`;
 }
 
 export async function loadPageLinkKeys(db: Db): Promise<{ bound: Map<string, string>; rowsWithKey: Set<string> }> {
@@ -168,6 +177,8 @@ export interface PageLinkPassDeps {
   onlyIpoIds?: ReadonlySet<string>;
   onDecision?: (d: PageLinkDecision) => void;
   onError?: (d: PageLinkDecision, error: unknown) => void;
+  /** OD-252: reads a linked page the list no longer holds, to judge it. */
+  fetchDetailHtml?: (url: string) => Promise<string>;
   /** An IST calendar day; with it the pass also names the list pages that have no stored row. */
   today?: string;
 }
@@ -188,6 +199,28 @@ export interface PageLinkPassResult {
   missing: MissingRowDecision[];
   /** Rows that already carry a link, checked against the list (detection only). */
   linkedChecks: LinkedPageDecision[];
+  /** OD-250 in shadow: where the score disagrees with today's exact-name rule. Read and logged, never acted on. */
+  scoreShadow?: ScoreShadow;
+}
+
+export interface ScoreShadow {
+  compared: number;
+  agree: number;
+  differ: Array<{ slug: string; today: string; score: string }>;
+}
+
+export function scoreShadowOf(decisions: readonly PageLinkDecision[], pages: readonly ReportPage[], rules: IdentityRules): ScoreShadow {
+  const scored = pages.map((p) => ({ ...scorePageOf(p), pageId: p.pageId }));
+  const out: ScoreShadow = { compared: 0, agree: 0, differ: [] };
+  for (const d of decisions) {
+    const pick = pickLink(subjectOf(d.row), scored, rules);
+    const today = d.verdict === 'LINK' && d.page ? `LINK ${d.page.pageId}` : 'NO_LINK';
+    const byScore = pick.verdict === 'LINK' ? `LINK ${pick.page.pageId}` : 'NO_LINK';
+    out.compared++;
+    if (today === byScore) out.agree++;
+    else out.differ.push({ slug: d.row.slug, today: today === 'NO_LINK' ? d.verdict : today, score: pick.verdict === 'LINK' ? `${byScore} (score ${pick.score}, next ${pick.runnerUp})` : pick.verdict === 'HELD' ? `HELD ${pick.reason} (score ${pick.score}, next ${pick.runnerUp})` : pick.verdict });
+  }
+  return out;
 }
 
 /** The whole pass: plan every unlinked row against the list, then (when `apply`) write each proven link. */
@@ -198,7 +231,9 @@ export async function runPageLinkPass(deps: PageLinkPassDeps): Promise<PageLinkP
   const keys = await loadPageLinkKeys(deps.db);
   const only = deps.onlyIpoIds;
   const decisions = planPageLinks(rows, pages, keys.bound, foldListIdentity, keys.rowsWithKey).filter((d) => !only || only.size === 0 || only.has(d.row.id));
-  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldListIdentity, deps.today) : [], linkedChecks: planLinkedPageChecks(rows, pages, foldListIdentity) };
+  const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldListIdentity, deps.today) : [], linkedChecks: [] };
+  out.linkedChecks = await judgeLinkedChecks({ db: deps.db, checks: planLinkedPageChecks(rows, pages, foldListIdentity), pages, apply: deps.apply, fetchDetailHtml: deps.fetchDetailHtml });
+  out.scoreShadow = scoreShadowOf(decisions, pages, await loadIdentityRules(deps.db));
   for (const d of decisions) {
     out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
     deps.onDecision?.(d);

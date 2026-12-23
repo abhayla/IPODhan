@@ -43,6 +43,7 @@
  * `tests/unit/services/document-cycle-pass3-guard.test.ts`.
  */
 
+import { makeNamedPageCheck, makePageJudge } from './page-link-gate.js';
 import { db, getRedisClient } from '@ipodhan/shared';
 import {
   IPORepository,
@@ -175,7 +176,7 @@ export function buildFieldPlanWalkWitnessVerdictWriter(
 }
 
 /** `${tableName}.${fieldName}` -> the manifest entry, built once and reused by every lookup below. */
-function manifestFieldEntry(tableName: string, fieldName: string) {
+export function manifestFieldEntry(tableName: string, fieldName: string) {
   const manifest = loadFieldManifest();
   return manifest.fields[`${tableName}.${fieldName}`];
 }
@@ -269,7 +270,7 @@ export function buildFieldPlanWalkFetchers(
 
   const chittorgarhState = new ChittorgarhFieldFetcherState();
   const chittorgarhFetcher = buildChittorgarhFetcher(
-    { ipoRepository, isChittorgarhCapable: isCapable('CHITTORGARH') },
+    { ipoRepository, isChittorgarhCapable: isCapable('CHITTORGARH'), judgePage: makePageJudge(db as never), checkNamedPage: makeNamedPageCheck(db as never) },
     chittorgarhState
   );
 
@@ -531,9 +532,9 @@ export function buildFieldPlanWalkReopenDeps(
 }
 
 /** Item 41 (OD-97): the mark of one receipt, `document_field_receipts.source_text` (null = unknown). */
-export function makeReceiptMarkReader(): (documentId: string, tableName: string, rowKey: string, camelFieldName: string) => Promise<string | null> {
+export function makeReceiptMarkReader(database: Pick<typeof db, 'select'> = db): (documentId: string, tableName: string, rowKey: string, camelFieldName: string) => Promise<string | null> {
   return async (documentId, tableName, rowKey, camelFieldName) => {
-    const rows = await db
+    const rows = await database
       .select({ mark: documentFieldReceipts.sourceText })
       .from(documentFieldReceipts)
       .where(
@@ -591,9 +592,9 @@ export function docDifferenceEvidence(
  * re-read selection reads it (`document-cycle.ts` loadRereadCandidates): `document_fetch_state` by
  * document id, else by IPO + document type. Read-only.
  */
-export function makeRecordedVersionReader(): (ipoId: string) => Promise<ReadonlyMap<string, string | null>> {
+export function makeRecordedVersionReader(database: Pick<typeof db, 'execute'> = db): (ipoId: string) => Promise<ReadonlyMap<string, string | null>> {
   return async (ipoId) => {
-    const result = await db.execute(sql`
+    const result = await database.execute(sql`
       SELECT d.id AS "documentId",
              COALESCE(
                (SELECT s.extractor_version FROM document_fetch_state s WHERE s.document_id = d.id LIMIT 1),

@@ -2099,3 +2099,35 @@ export function findTypoTwinPairs(rows) {
   }
   return pairs;
 }
+
+/**
+ * The two tables of migration 20261222190353_identity_matching. The nightly audit runs from origin/main and reads
+ * production, so it can be ahead of the database until the next release; a missing table must not throw the whole
+ * identity check away. `tracked` is then empty (held claims are still judged from audit_logs) and `unreadable` is
+ * null (nothing to judge: the check reports UNVERIFIABLE with `missing`).
+ */
+export async function readIdentityTables({ q, tableExists }) {
+  const absent = [];
+  for (const table of ['identity_holds', 'identity_link_verdicts']) if (!(await tableExists(table))) absent.push(table);
+  const missing = absent.length
+    ? `${absent.join(' and ')} not on this database (migration 20261222190353_identity_matching not applied; the audit runs from main, ahead of the served release)`
+    : null;
+  // OD-256: identity_holds keeps every claim until it is decided or closes, so no open hold ages out of this check.
+  const tracked = absent.includes('identity_holds') ? [] : await q(
+    `SELECT incoming_slug AS slug, claim->>'companyName' AS "companyName", reason, state,
+            (SELECT string_agg(c->>'slug', ',') FROM jsonb_array_elements(candidates) c) AS candidates,
+            floor(extract(epoch FROM (now() AT TIME ZONE 'utc') - first_seen_at) / 86400)::int AS age
+       FROM identity_holds`
+  );
+  // OD-252: a linked page that could not be read keeps its last verdict; a page that stays unreadable must be seen.
+  const unreadable = absent.includes('identity_link_verdicts') ? null : await q(
+    `SELECT i.slug, v.page_id AS "pageId" FROM identity_link_verdicts v JOIN ipos i ON i.id = v.ipo_id
+      WHERE i.hidden_at IS NULL AND v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
+  );
+  return { tracked, unreadable, missing };
+}
+
+/** The slug GET /api/ipos/<slug> resolved to: the route answers `{ ipo, ... }` with no `data` wrapper. */
+export function detailBodySlug(body) {
+  return body?.ipo?.slug ?? null;
+}

@@ -1,0 +1,67 @@
+/**
+ * Registrar telephone and e-mail as SEBI publishes them in its list of registrars (a named officer's
+ * address is not shown, only a role mailbox), plus the
+ * company-website rule for the IPO page. The `registrars` table's seeded contacts have no source, so
+ * the IPO page does not use them: a registrar not listed here shows nothing (never a guess).
+ *
+ * Snapshot, not live: re-read the list and update SEBI_RTA_LIST_AS_ON when SEBI changes it.
+ * SEBI publishes no website, and prints no telephone for Purva or Integrated, so those stay blank.
+ */
+export const SEBI_RTA_LIST_URL =
+  'https://www.sebi.gov.in/sebiweb/other/OtherAction.do?doRecognisedFpi=yes&intmId=10';
+export const SEBI_RTA_LIST_AS_ON = '23 Dec 2026';
+
+export interface RegistrarContact {
+  regNo: string;
+  phone: string | null;
+  email: string | null;
+}
+
+const CONTACTS: Array<RegistrarContact & { names: string[] }> = [
+  { names: ['mufgintime', 'linkintime'], regNo: 'INR000004058', phone: '+91 22 4918 6000', email: 'bn.ramakrishnan@in.mpms.mufg.com' },
+  { names: ['bigshare'], regNo: 'INR000001385', phone: '+91 22 6263 8200', email: 'mohan@bigshareonline.com' },
+  { names: ['kfin'], regNo: 'INR000000221', phone: '+91 22 4962 0337', email: 'compliance.corp@kfintech.com' },
+  { names: ['maashitla'], regNo: 'INR000004370', phone: '+91 11 4512 1795', email: 'compliance@maashitla.com' },
+  { names: ['nichetechnologies'], regNo: 'INR000003290', phone: '+91 33 2280 6616', email: 'compliance@nichetechpl.com' },
+  { names: ['skylinefinancial'], regNo: 'INR000003241', phone: '011 3085 7557', email: null },
+  { names: ['beetalfinancial'], regNo: 'INR000000262', phone: '011 2996 1281', email: null },
+];
+
+const ROLE_WORDS = new Set([
+  'ipo', 'ipos', 'investor', 'investors', 'relation', 'relations', 'grievance', 'grievances', 'compliance', 'corp',
+  'rta', 'registrar', 'registry', 'ir', 'info', 'contact', 'support', 'helpdesk', 'care', 'service', 'services',
+]);
+
+/** A role mailbox (ipo@, investor@): every word of the local part names a desk, so no word can be a person's name. */
+export function isRoleMailbox(email: string): boolean {
+  const words = email.split('@')[0].toLowerCase().split(/[._-]+/);
+  return words.every((word) => ROLE_WORDS.has(word));
+}
+
+/** "M/s", "M/s." and "Messrs" are forms of address, not part of a registrar's name. */
+const HONORIFIC = /^\s*(?:m\s*\/\s*s\b\.?|messrs\b\.?)/i;
+
+export function sebiRegistrarContact(name: string | null | undefined): RegistrarContact | null {
+  const key = (name ?? '').replace(HONORIFIC, '').toLowerCase().replace(/[^a-z]/g, '');
+  const hit = key ? CONTACTS.find((c) => c.names.some((n) => key.startsWith(n))) : undefined;
+  if (!hit) return null;
+  return { regNo: hit.regNo, phone: hit.phone, email: hit.email && isRoleMailbox(hit.email) ? hit.email : null };
+}
+
+/** Sites that are never the company's own, whatever a source stored in `ipos.company_website`. */
+const NOT_A_COMPANY_SITE = /(^|\.)(chittorgarh\.com|bseindia\.com|nseindia\.com|sebi\.gov\.in)$/;
+
+export function publicCompanyWebsite(raw: string | null | undefined): { href: string; label: string } | null {
+  const text = (raw ?? '').trim();
+  if (!text) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (!url.hostname.includes('.') || NOT_A_COMPANY_SITE.test(url.hostname)) return null;
+  return { href: url.href, label: url.hostname.replace(/^www\./, '') };
+}

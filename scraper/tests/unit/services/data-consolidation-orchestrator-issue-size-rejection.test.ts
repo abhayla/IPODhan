@@ -274,7 +274,7 @@ describe('W-177 round 3 (MINOR-2) — the real prod door: consolidatedUpsertIPO'
   function makeIpoRepo() {
     return {
       create: vi.fn(),
-      update: vi.fn(),
+      updateReportingHolds: vi.fn(async () => ({ dropped: [] as string[], gateDropped: [] as string[] })),
     };
   }
 
@@ -291,7 +291,7 @@ describe('W-177 round 3 (MINOR-2) — the real prod door: consolidatedUpsertIPO'
 
     expect(upsertResult.isNew).toBe(true);
     expect(ipoRepo.create).toHaveBeenCalledTimes(1);
-    expect(ipoRepo.update).not.toHaveBeenCalled();
+    expect(ipoRepo.updateReportingHolds).not.toHaveBeenCalled();
 
     const createArg = ipoRepo.create.mock.calls[0][0];
     // undefined (not null): extractConsolidatedData's issueSize fallback
@@ -303,7 +303,7 @@ describe('W-177 round 3 (MINOR-2) — the real prod door: consolidatedUpsertIPO'
 
   it('UPDATE row via consolidatedUpsertIPO: a plausible stored issueSize is kept, not overwritten by the incoming share count', async () => {
     const ipoRepo = makeIpoRepo();
-    ipoRepo.update.mockResolvedValue({ id: 'shanti-id' });
+    ipoRepo.updateReportingHolds.mockResolvedValue({ dropped: [] as string[], gateDropped: [] as string[] });
     const orchestrator: any = new DataConsolidationOrchestrator(ipoRepo as any, mockFieldSourcesRepo, mockConflictsRepo, null);
 
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
@@ -326,10 +326,10 @@ describe('W-177 round 3 (MINOR-2) — the real prod door: consolidatedUpsertIPO'
     );
 
     expect(upsertResult.isNew).toBe(false);
-    expect(ipoRepo.update).toHaveBeenCalledTimes(1);
+    expect(ipoRepo.updateReportingHolds).toHaveBeenCalledTimes(1);
     expect(ipoRepo.create).not.toHaveBeenCalled();
 
-    const [updatedId, updateArg] = ipoRepo.update.mock.calls[0];
+    const [updatedId, updateArg] = ipoRepo.updateReportingHolds.mock.calls[0];
     expect(updatedId).toBe('shanti-id');
     expect(updateArg.issueSize?.toString()).toBe('47200000');
   });
