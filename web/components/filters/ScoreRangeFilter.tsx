@@ -15,10 +15,10 @@ export interface ScoreRangeOption {
 
 export const SCORE_RANGE_OPTIONS: ScoreRangeOption[] = [
   { label: 'All Scores', value: 'all' },
-  { label: 'Excellent (76-100)', value: '76-100' },
-  { label: 'Good (51-75)', value: '51-75' },
-  { label: 'Fair (26-50)', value: '26-50' },
-  { label: 'Poor (0-25)', value: '0-25' },
+  { label: '7.5 to 10', value: '7.5-10' },
+  { label: '5.0 to 7.4', value: '5-7.4' },
+  { label: '2.5 to 4.9', value: '2.5-4.9' },
+  { label: '0 to 2.4', value: '0-2.4' },
 ];
 
 interface ScoreRangeFilterProps {

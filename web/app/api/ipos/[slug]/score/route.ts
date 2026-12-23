@@ -1,12 +1,12 @@
 /**
- * Real-Time IPO Score API Endpoint (Phase 5)
+ * IPO Score API Endpoint
  *
  * GET /api/ipos/[slug]/score
  *
- * Returns comprehensive real-time scoring data for an IPO including:
+ * Returns the score worked out from the inputs stored now, or `score: null` when one is missing
+ * or out of date. No verdict, rating word or advice (OD-280). Writes nothing.
  * - Total score (0-10)
  * - Component breakdown (Financial, Valuation, Subscription, Market, Fundamentals)
- * - Rating label and interpretation
  * - Confidence score based on data completeness
  *
  * @route GET /api/ipos/:slug/score
@@ -14,9 +14,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
-import { getRedisClient } from '@/lib/cache/redis-client';
-import { IPOScoreRealtimeRepository } from '@/lib/repositories/ipo-score-realtime-repository';
-import { IPOScoringService } from '@/lib/services/ipo-scoring-realtime';
+import { loadCurrentScore } from '@/lib/services/ipo-current-score';
 import { ipos } from '@/lib/db';
 import { eq, and } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
@@ -41,7 +39,6 @@ export async function GET(
     }
 
     const db = await getDb();
-    const redis = getRedisClient();
 
     // Get IPO by slug
     const [ipo] = await db
@@ -60,13 +57,9 @@ export async function GET(
       );
     }
 
-    // Get or calculate score
-    const scoreRepo = new IPOScoreRealtimeRepository(db, redis);
-    const score = await scoreRepo.getOrCalculateScore(ipo.id);
-
-    // Get interpretation
-    const scoringService = new IPOScoringService(db);
-    const interpretation = scoringService.getScoreInterpretation(score.total);
+    // Worked out from the inputs stored now; a public read writes nothing.
+    const result = await loadCurrentScore(db, ipo.id);
+    const score = result?.components;
 
     const executionTime = Date.now() - startTime;
 
@@ -78,9 +71,9 @@ export async function GET(
           companyName: ipo.companyName,
           slug: ipo.slug,
           status: ipo.status,
-          score: {
+          // null = not available yet: an input is missing or out of date (OD-280).
+          score: score && {
             total: score.total,
-            rating: score.rating,
             confidence: score.confidence,
             components: {
               financialStrength: {
@@ -130,7 +123,7 @@ export async function GET(
               },
             },
           },
-          interpretation,
+          missingInputs: result?.missing ?? [],
           metadata: {
             executionTime: `${executionTime}ms`,
             timestamp: new Date().toISOString(),
@@ -141,7 +134,7 @@ export async function GET(
       {
         status: 200,
         headers: {
-          'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=1800',
+          'Cache-Control': 'public, s-maxage=900',
         },
       }
     );
