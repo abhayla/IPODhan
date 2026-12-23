@@ -1999,17 +1999,22 @@ describe('E-rhp-missing-upcoming: the cycle offers final documents before the re
         ? { rows: [due('ipo-1'), due('ipo-2')] }
         : { rows: [candidateRow('ipo-1'), candidateRow('ipo-2')] });
     const visits: string[] = [];
+    const overdraw: number[] = [];
     processPendingFilingsMock.mockImplementation(async (ipo, deps) => {
-      const budget = deps?.spawnBudget as { phase?: string; finalsOnly?: boolean } | undefined;
-      if (budget?.phase === 'rereads') visits.push(`${ipo.id}:${budget.finalsOnly ? 'final' : 'all'}`);
-      return { ipoId: ipo.id, spawned: 0, failed: 0, skippedBudget: 0, rereadsDeferred: 0 } as never;
+      const budget = deps?.spawnBudget as { phase?: string; finalsOnly?: boolean; pairOverdraw?: number } | undefined;
+      if (budget?.phase === 'rereads') {
+        visits.push(`${ipo.id}:${budget.finalsOnly ? 'final' : 'all'}`);
+        overdraw.push(budget.pairOverdraw ?? 0);
+      }
+      return { ipoId: ipo.id, spawned: 0, failed: 0, skippedBudget: 0, rereadsDeferred: 1 } as never;
     });
 
     await runDocumentCycle({ budgetMs: 999_999, extractionBudgetMs: 999_999 });
 
     // The reservation pass, then the top-up pass over the re-read IPOs the fresh pass left.
     const onePass = ['ipo-1:final', 'ipo-2:final', 'ipo-1:all', 'ipo-2:all'];
-    expect(visits.slice(0, 4)).toEqual(onePass);
-    expect(visits.length === 4 || visits.slice(4).join() === onePass.join()).toBe(true);
+    expect(visits).toEqual([...onePass, ...onePass]);
+    // One reserved slot; a pair may borrow from the cycle's other two, only in the reservation.
+    expect(overdraw).toEqual([2, 2, 2, 2, 0, 0, 0, 0]);
   });
 });

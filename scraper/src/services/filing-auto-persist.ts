@@ -1005,6 +1005,8 @@ export interface SpawnBudget {
   phase?: 'fresh' | 'rereads';
   /** Re-reads only: spawn the final offer documents alone; drafts and adverts wait for a later pass. */
   finalsOnly?: boolean;
+  /** Cycle slots outside `remaining` that a due RHP and its price-band ad may borrow one of. */
+  pairOverdraw?: number;
 }
 
 /** Re-read order inside one IPO: the final offer documents before an advert or a draft. */
@@ -2510,7 +2512,10 @@ export async function processPendingFilings(
   }
   let filingBudgeted = filingOrdered;
   if (deps.spawnBudget) {
-    const allowed = Math.max(0, deps.spawnBudget.remaining);
+    let allowed = Math.max(0, deps.spawnBudget.remaining);
+    // A due RHP and its ad stay in one call, else the W-45 agreement check never sees both.
+    const cutsPair = filingOrdered[allowed - 1]?.type === 'RHP' && filingOrdered[allowed]?.type === 'PRICE_BAND_AD';
+    if (phase === 'rereads' && cutsPair && (deps.spawnBudget.pairOverdraw ?? 0) > 0) allowed += 1;
     if (filingOrdered.length > allowed) {
       filingBudgeted = filingOrdered.slice(0, allowed);
       result.skippedBudget = filingOrdered.length - allowed;

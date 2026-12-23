@@ -2761,6 +2761,7 @@ export async function runDocumentCycle(
         const reservationCap = Math.min(RESERVED_REREAD_SLOTS, spawnBudget.remaining);
         const budgetBeforeReservation = spawnBudget.remaining;
         spawnBudget.remaining = reservationCap;
+        spawnBudget.pairOverdraw = budgetBeforeReservation - reservationCap;
         for (const { ipo, finalsOnly } of rereadVisits(rereadOrder, rereadById)) {
           if (boxBusyThisCycle || spawnBudget.remaining <= 0) break;
           spawnBudget.finalsOnly = finalsOnly;
@@ -2777,6 +2778,7 @@ export async function runDocumentCycle(
         }
         const spentOnReservation = reservationCap - spawnBudget.remaining;
         spawnBudget.remaining = budgetBeforeReservation - spentOnReservation;
+        spawnBudget.pairOverdraw = 0;
         spawnBudget.finalsOnly = false;
 
         spawnBudget.phase = 'fresh';
