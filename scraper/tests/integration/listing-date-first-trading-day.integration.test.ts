@@ -15,12 +15,16 @@ describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading 
   beforeAll(async () => {
     db = await getTestDb();
     await cleanup();
-    for (const slug of ['ld1-moved', 'ld1-admin', 'ld1-locked']) {
+    for (const slug of ['ld1-moved', 'ld1-admin', 'ld1-locked', 'ld1-price-held']) {
       await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, isin, scraper_locked)
         VALUES (${slug}, ${slug}, 'LISTED', 'IPO', '2026-01-22', '2026-01-28', '2026-02-01', NULL, ${slug === 'ld1-locked'})`);
     }
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'listingDate', 'CHITTORGARH'::scraper_source, 60 FROM ipos WHERE slug = 'ld1-moved'`);
     await q(sql`INSERT INTO field_sources (ipo_id, table_name, field_name, source, confidence) SELECT id, 'ipos', 'listingDate', 'ADMIN'::scraper_source, 100 FROM ipos WHERE slug = 'ld1-admin'`);
+    await q(sql`INSERT INTO listing_performance (ipo_id, company_name, listing_date, issue_price, listing_price, data_source)
+      SELECT id, company_name, listing_date, 70, 99, 'MANUAL' FROM ipos WHERE slug = 'ld1-price-held'`);
+    await q(sql`INSERT INTO field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+      SELECT id, 'listing_performance', 'listingPrice', true FROM ipos WHERE slug = 'ld1-price-held'`);
   });
   afterAll(async () => { await cleanup(); await cleanupTestDb(); });
 
@@ -48,5 +52,15 @@ describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading 
     await listingDayWriter(createNoopRedisClient() as never)({ ...c, listingDate: '2026-02-02', movedFrom: c.listingDate }, price);
     const [after] = await q(sql`SELECT listing_date::text AS d, (SELECT count(*)::int FROM listing_performance p WHERE p.ipo_id = i.id) AS n FROM ipos i WHERE slug = 'ld1-locked'`);
     expect(after).toEqual({ d: '2026-02-01', n: 0 });
+  });
+
+  it('moves the listing record date when an admin holds the price, and leaves that price alone', async () => {
+    const c = await row('ld1-price-held');
+    expect(c.adminHeld).toBe(true);
+    await listingDayWriter(createNoopRedisClient() as never)({ ...c, listingDate: '2026-02-02', movedFrom: c.listingDate }, price);
+    const [after] = await q(sql`SELECT i.listing_date::text AS d, p.listing_date::text AS pd, p.listing_price::float8 AS price, p.issue_price::float8 AS issue, p.data_source::text AS source
+      FROM ipos i JOIN listing_performance p ON p.ipo_id = i.id WHERE i.slug = 'ld1-price-held'`);
+    expect(after.pd.slice(0, 10)).toBe('2026-02-02');
+    expect(after).toMatchObject({ d: '2026-02-02', price: 99, issue: 70, source: 'MANUAL' });
   });
 });

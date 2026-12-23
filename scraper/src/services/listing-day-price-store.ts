@@ -63,6 +63,8 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
         listingHighPrice: price.high.toFixed(2),
         listingLowPrice: price.low.toFixed(2),
         listingClosePrice: price.close.toFixed(2),
+        // The admin holds the price, not the day it traded on.
+        ...(c.movedFrom ? { listingDate: c.listingDate } : {}),
       });
       await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
       await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
