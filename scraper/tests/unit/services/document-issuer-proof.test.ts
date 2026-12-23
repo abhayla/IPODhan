@@ -56,3 +56,27 @@ describe('the right document is still accepted', () => {
     expect(accepted(veritas, { expectedCompanyName: 'Veritas Finance Limited', expectedSymbol: 'VERITASFIN' }, nse('ANCHOR_VERITASFIN.zip'))).toBe(true);
   });
 });
+
+describe('the refusal says only what is known', () => {
+  const reason = (coverText: string, opts: Omit<VerifyOptions, 'coverText'>) => {
+    const v = verifyDownload(PDF, { status: 200, contentType: 'application/pdf', url: BSE_URL }, { ...opts, coverText });
+    return v.ok ? v.coverCheck : (v as { reason: string }).reason;
+  };
+  const shree = { expectedCompanyName: 'Shree Ganesh Foods Limited', expectedCin: 'U15100GJ2015PLC000001' };
+
+  it('another CIN on the page = wrong company', () => {
+    expect(reason(modern, shree)).toBe('wrong_company');
+  });
+
+  it('our words are there but the name is not printed whole = not proven', () => {
+    expect(reason(modernNoCin, { expectedCompanyName: 'Modern Diagnostic Limited' })).toBe('unproven_company');
+  });
+
+  it('a scanned page that OCR cannot read is unreadable, never wrong company', () => {
+    expect(reason('~~ 12 ~~', { ...shree, coverFromOcr: true })).toBe('unreadable_cover');
+  });
+
+  it('a scanned page when OCR could not run is stored as before', () => {
+    expect(reason('', shree)).toBe('skipped_no_text_layer');
+  });
+});

@@ -58,6 +58,7 @@ import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir } from './document-store.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
 import { extractCoverText as extractCoverTextFromPdf } from './pdf-cover-text.js';
+import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
 import {
   parseSebiListing,
   matchSebiRow,
@@ -735,6 +736,8 @@ export interface RunnerDeps {
    * the pdf-parse-backed implementation, which is what runs in production.
    */
   extractCoverText?: (pdf: Buffer) => Promise<{ usable: boolean; text?: string }>;
+  /** OCR of a scanned page 1; null = OCR could not run. Injected so a test needs no Python. */
+  ocrCoverText?: CoverOcr;
   /**
    * Override for `ESCALATION_GET_BUDGET_PER_IPO`, so a test can exhaust the
    * budget in one GET instead of manufacturing thirteen. The budget's EFFECT on
@@ -1403,7 +1406,8 @@ export class DocumentDiscoveryRunner {
     doc: DiscoveredDocument,
     ipo: DiscoveryIpo,
     attempts: FetchAttempt[],
-    wantedType: DocumentType
+    wantedType: DocumentType,
+    proveCompany = true
   ): Promise<VerifyResult | null> {
     const url = encodeDocumentUrl(doc.url);
     // MIN-5: an exchange Referer belongs only on that exchange's own host.
@@ -1431,15 +1435,20 @@ export class DocumentDiscoveryRunner {
       // VerifyOptions.coverExtractFailed.
       const coverExtractFailed =
         !cover.usable && (cover as { reason?: string }).reason === 'extract_failed';
+      // A scanned page 1 is read by OCR before the company check decides (OD-275). A stored
+      // document being re-read for its zip members is already ours: its bytes are matched by hash.
+      const scanned = !cover.usable && !coverExtractFailed && proveCompany;
+      const ocrText = scanned ? await (this.deps.ocrCoverText ?? ocrCoverText)(firstPass.pdf) : null;
       verdict = verifyDownload(
         res.body,
         { status: res.status, contentType: res.contentType, url: res.url },
         {
           wantedType,
-          expectedCompanyName: ipo.companyName,
+          expectedCompanyName: proveCompany ? ipo.companyName : undefined,
           expectedCin: ipo.cin,
           expectedSymbol: ipo.symbol,
-          coverText: cover.usable ? cover.text : undefined,
+          coverText: cover.usable ? cover.text : (ocrText ?? undefined),
+          coverFromOcr: ocrText !== null,
           coverExtractFailed,
         }
       );
@@ -2334,7 +2343,7 @@ export class DocumentDiscoveryRunner {
     const attempts: FetchAttempt[] = [];
     const ipo = { id: zip.ipoId, companyName: zip.companyName, symbol: null, segment: null, stage: 'LISTED' } as DiscoveryIpo;
     const source = (['NSE', 'BSE', 'SEBI', 'COMPANY'].includes(zip.exchange) ? zip.exchange : 'UNKNOWN') as DiscoveredDocument['source'];
-    const verdict = await this.fetchAndVerify({ type: zip.type as never, url: zip.url, source, title: zip.title }, ipo, attempts, zip.type);
+    const verdict = await this.fetchAndVerify({ type: zip.type as never, url: zip.url, source, title: zip.title }, ipo, attempts, zip.type, !zip.sha256);
     const http = attempts[attempts.length - 1]?.http ?? 0;
     const done = async (
       result: Omit<StoredZipExpansion, 'zip' | 'attempts' | 'checked'>,
