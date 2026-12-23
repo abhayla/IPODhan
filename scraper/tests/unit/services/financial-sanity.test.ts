@@ -89,3 +89,63 @@ describe('sanitizeFinancialRatios', () => {
     expect(sanitizeFinancialRatios(null, {})).toBeNull();
   });
 });
+
+// E-fin-cashflow-wrong: rows as https://ipodhan.com/ipos/<slug> printed them on 2026-12-23, in crore.
+const cr = (fiscalYear: number, figures: Record<string, string | null>) => ({ unit: 'CRORE', fiscalYear, ...figures });
+const column = (rows: Array<Record<string, unknown>>, field: string) => rows.map((r) => r[field] ?? null);
+
+describe('operating cash flow has to be in proportion to the company', () => {
+  it('blanks the whole series when there is no revenue or profit to size it (transline 2,65,870; skyways 640, RHP says 113.6)', () => {
+    for (const series of [['0.10', '265870.00', '0.50'], ['640.00', '0.01', '9.67']]) {
+      const { rows, dropped } = sanitizeStatementRows(series.map((v, i) => cr(2024 + i, { opCashFlow: v })), {});
+      expect(column(rows, 'opCashFlow')).toEqual([null, null, null]);
+      expect(dropped.map((d) => d.field)).toEqual(['opCashFlow', 'opCashFlow', 'opCashFlow']);
+    }
+  });
+
+  it('blanks the whole series when one year is out of all proportion to revenue (ksh: years read as money)', () => {
+    const { rows } = sanitizeStatementRows(
+      [
+        cr(2023, { revenue: '1049.46', totalIncome: '1056.60', opCashFlow: '202520242023.00' }),
+        cr(2024, { revenue: '1382.82', totalIncome: '1390.50', opCashFlow: '0.50' }),
+      ],
+      {}
+    );
+    expect(column(rows, 'opCashFlow')).toEqual([null, null]);
+    expect(column(rows, 'revenue')).toEqual(['1049.46', '1382.82']);
+  });
+
+  it('keeps a lender whose cash flow is several times its income, and compares across units', () => {
+    const { rows } = sanitizeStatementRows(
+      [cr(2025, { revenue: '100.00', opCashFlow: '-850.00' }), { unit: 'MILLION', fiscalYear: 2024, opCashFlow: '-4000.00' }],
+      {}
+    );
+    expect(column(rows, 'opCashFlow')).toEqual(['-850.00', '-4000.00']);
+  });
+
+  it('sizes against profit, or against other stored rows, when the rows carry no revenue', () => {
+    expect(column(sanitizeStatementRows([cr(2025, { pat: '2.00', opCashFlow: '28.10' })], {}).rows, 'opCashFlow')).toEqual(['28.10']);
+    const sized = sanitizeStatementRows([cr(2025, { opCashFlow: '28.10' })], { scaleRows: [cr(2024, { revenue: '1188.49' })] });
+    expect(column(sized.rows, 'opCashFlow')).toEqual(['28.10']);
+  });
+});
+
+describe('total income far above revenue in one year only', () => {
+  it('blanks both for that year (atomberg FY2026: 1,293.77 read as 293.77)', () => {
+    const { rows } = sanitizeStatementRows(
+      [
+        cr(2025, { revenue: '959.51', totalIncome: '1000.65', pat: '-117.41' }),
+        cr(2026, { revenue: '293.77', totalIncome: '1324.03', pat: '-148.88' }),
+      ],
+      {}
+    );
+    expect(column(rows, 'revenue')).toEqual(['959.51', null]);
+    expect(column(rows, 'totalIncome')).toEqual(['1000.65', null]);
+    expect(column(rows, 'pat')).toEqual(['-117.41', '-148.88']);
+  });
+
+  it('leaves a company whose other income is large every year', () => {
+    const rows = [cr(2024, { revenue: '2.00', totalIncome: '9.00' }), cr(2025, { revenue: '3.00', totalIncome: '11.00' })];
+    expect(sanitizeStatementRows(rows, {}).dropped).toEqual([]);
+  });
+});

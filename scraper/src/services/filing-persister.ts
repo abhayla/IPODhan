@@ -2770,17 +2770,17 @@ export async function persistFilingExtraction(
   // written nor compared, and a stored one is blanked by this write (the admin's stored value is not).
   const sanity = { priceCap: numOrNullNum((existing as unknown as Record<string, unknown>).priceRangeMax) };
   const incomingByColumn: Record<string, Record<string, number>> = {
-    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted,
+    revenue, totalIncome, pat, netWorth, epsBasic, epsDiluted, opCashFlow,
   };
+  // Read before the check: a cash flow is sized against revenue another filing may have stored.
+  const rowsBefore = await deps.financialStatements.listByIpo(ipoId);
   const incomingYears = new Set(Object.values(incomingByColumn).flatMap((m) => Object.keys(m)));
-  const incomingCheck = sanitizeStatementRows(
-    [...incomingYears].map((fy) => ({
-      fiscalYear: Number(fy),
-      unit: unitEnum,
-      ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
-    })),
-    sanity
-  );
+  const incomingRows = [...incomingYears].map((fy) => ({
+    fiscalYear: Number(fy),
+    unit: unitEnum,
+    ...Object.fromEntries(Object.entries(incomingByColumn).map(([col, m]) => [col, m[fy] ?? null])),
+  }));
+  const incomingCheck = sanitizeStatementRows(incomingRows, { ...sanity, scaleRows: rowsBefore });
   for (const d of incomingCheck.dropped) {
     delete incomingByColumn[d.field][String(d.fiscalYear)];
     skippedFailedCheck.push(`financial_statements FY${d.fiscalYear}.${d.field} (${d.reason})`);
@@ -2793,10 +2793,9 @@ export async function persistFilingExtraction(
   // from a DIFFERENT filing already exist, this extraction is checked against
   // them — converted into a common unit first — and every disagreeing metric is
   // withheld, exactly as in paired mode.
-  const priorRowsForAgreement = sanitizeStatementRows(
-    await deps.financialStatements.listByIpo(ipoId),
-    sanity
-  ).rows;
+  // The stored rows are judged with what this filing read, so a later revenue can size an earlier cash flow.
+  const storedSanity = { ...sanity, scaleRows: incomingCheck.rows };
+  const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, storedSanity).rows;
   const withheldMetrics = new Set<string>();
   if (unit !== null && priorRowsForAgreement.length > 0) {
     // MOD-4: each stored row carries its OWN unit. Taking row[0]'s unit for the
@@ -2912,7 +2911,7 @@ export async function persistFilingExtraction(
     // no unit mismatch and no carried-forward columns, so it could report rows
     // the apply would refuse. A dry run must exercise the same decisions.
     const storedStatements = await deps.financialStatements.listByIpo(ipoId);
-    const existingStatements = sanitizeStatementRows(storedStatements, sanity).rows;
+    const existingStatements = sanitizeStatementRows(storedStatements, storedSanity).rows;
 
     // financial_statements is admin-editable like the other tables, and until
     // now it was the ONE table this module wrote with no protection gate at all
