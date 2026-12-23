@@ -1602,6 +1602,8 @@ jobs:
           tests/integration/admin-plan-invalidating-rebuild.integration.test.ts
           tests/integration/scraper-writers-honour-hold.integration.test.ts
           tests/integration/brlm-child-rows-follow-column.integration.test.ts
+          tests/integration/isin-second-source.integration.test.ts
+          tests/integration/stated-returns-proof.integration.test.ts
           tests/integration/segment-writers-rebuild-plan-1402.integration.test.ts
           tests/integration/field-plan-walk-held-field-read.integration.test.ts
           tests/integration/held-read-stamp-release.integration.test.ts
