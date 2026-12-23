@@ -35,11 +35,13 @@ export interface ExchangeSizeRow {
   ofs: string | null;
   /** Website (Chittorgarh) totals: a check only, never written. */
   websiteReadings: readonly number[];
+  /** Sizes stored on other shown rows of the same offer (same CIN, type and open date). */
+  sameOfferSizes?: readonly number[];
 }
 
 export type ExchangeSizeDecision =
   | { action: 'KEEP'; reason: 'RIGHTS' | 'HELD_BY_ADMIN' | 'CONFIRMED_BY_CHECK' | 'UNCHECKED_NEEDS_REVIEW' }
-  | { action: 'BLANK'; reason: 'NO_DOCUMENT_VALUE' | 'DOCUMENTS_DISAGREE' | 'BELOW_EXCHANGE_FIGURE' | 'SPLIT_DISAGREES' | 'OCR_UNCONFIRMED' }
+  | { action: 'BLANK'; reason: 'NO_DOCUMENT_VALUE' | 'SAME_OFFER_ROW_LARGER' | 'DOCUMENTS_DISAGREE' | 'BELOW_EXCHANGE_FIGURE' | 'SPLIT_DISAGREES' | 'OCR_UNCONFIRMED' }
   | { action: 'WRITE'; value: string; documentId: string; docType: string };
 
 const close = (a: number, b: number) => Math.abs(a - b) <= SAME * b;
@@ -52,8 +54,12 @@ export function decideExchangeIssueSize(row: ExchangeSizeRow): ExchangeSizeDecis
     // Not every exchange-filed size is the computed one: a stored figure every website reading agrees with is the
     // issue total (shares x floor falls short of it), so blanking it would only hide a right value.
     const stored = Number(row.stored ?? 0);
-    // Nothing to check against (no page link, or the report has no row): listed for a person, never blanked blind.
-    if (stored > 0 && row.websiteReadings.length === 0) return { action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' };
+    if (stored > 0 && row.websiteReadings.length === 0) {
+      // Shares x price only falls short, so a larger size on a second row of the same offer disproves this one.
+      if (row.sameOfferSizes?.some((s) => stored < s * (1 - SAME))) return { action: 'BLANK', reason: 'SAME_OFFER_ROW_LARGER' };
+      // Nothing to check against (no page link, or the report has no row): listed for a person, never blanked blind.
+      return { action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' };
+    }
     const confirmed = stored > 0 && row.websiteReadings.every((w) => close(stored, w));
     return confirmed ? { action: 'KEEP', reason: 'CONFIRMED_BY_CHECK' } : { action: 'BLANK', reason: 'NO_DOCUMENT_VALUE' };
   }
@@ -96,7 +102,10 @@ export async function findExchangeSizeRows(conn: Executor): Promise<PlannedRow[]
            (SELECT json_agg(json_build_object('docType', doc.type::text, 'value', r.value, 'sourceText', r.source_text, 'documentId', doc.id)
                             ORDER BY doc.uploaded_at DESC)
               FROM document_field_receipts r JOIN documents doc ON doc.id = r.document_id
-             WHERE doc.ipo_id = i.id AND doc.is_active AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'issueSize' AND r.value IS NOT NULL) AS receipts
+             WHERE doc.ipo_id = i.id AND doc.is_active AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'issueSize' AND r.value IS NOT NULL) AS receipts,
+           (SELECT json_agg(o.issue_size::text) FROM ipos o
+             WHERE o.id <> i.id AND o.cin = i.cin AND o.offering_type = i.offering_type AND o.open_date = i.open_date
+               AND o.hidden_at IS NULL AND o.issue_size > 0) AS "sameOfferSizes"
       FROM field_sources f JOIN ipos i ON i.id = f.ipo_id LEFT JOIN ipo_details d ON d.ipo_id = i.id
      WHERE f.table_name = 'ipos' AND f.field_name = 'issueSize' AND f.row_key = '' AND f.source IN ('NSE', 'BSE')
      ORDER BY i.open_date DESC NULLS LAST, i.slug`));
@@ -114,6 +123,7 @@ export async function findExchangeSizeRows(conn: Executor): Promise<PlannedRow[]
     held: r.protected === true || scraperWriteBlockedRaw(r as never).blocked,
     receipts: (r.receipts as SizeReceipt[] | null) ?? [],
     websiteReadings: websiteReadingsOf(r.witnesses),
+    sameOfferSizes: ((r.sameOfferSizes as string[] | null) ?? []).map(Number),
   }));
 }
 
