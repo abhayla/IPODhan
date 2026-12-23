@@ -2595,7 +2595,7 @@ COVER_NO_OFS_RX = re.compile(
 COVER_OFS_NIL_RX = re.compile(
     r"(?:OFFER|ISSUE)\s+FOR\s+SALE\b.{0,400}?\b(?:NOT\s+APPLICABLE|NIL)\b", re.I | re.S)
 COVER_OFS_PRESENT_RX = re.compile(
-    r"OFFER\s+FOR\s+SALE\s+OF\s+(?:UP\s*TO\s+)?[\d,]+\s+EQUITY\s+SHARES", re.I)
+    r"OFFER\s+FOR\s+SALE\s+(?:OF\s+(?:UP\s*TO\s+)?|UP\s*TO\s+)[\d,]+\s*[\^&*#@~$]*\s+EQUITY\s+SHARES", re.I)
 
 _UNIT_RUPEES = {"lakhs": 1e5, "millions": 1e6, "crores": 1e7}
 # Sane issue size per segment, in INR crore. An SME issue is bounded by the SEBI

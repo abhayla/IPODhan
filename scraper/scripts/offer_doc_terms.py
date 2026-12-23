@@ -91,7 +91,15 @@ BID_DATE_RX = {
         r"CLOSE(?:D|S)", r"Closing"),
 }
 # "one Working Day prior to the Bid/Offer Opening Date, Friday, ..." names the anchor day.
-_ANCHOR_DAY_RX = re.compile(r"prior\s+to\s+(?:the\s+)?$", re.I)
+# ... or the label is the anchor investors' own.
+_ANCHOR_DAY_RX = re.compile(r"(?:prior\s+to\s+(?:the\s+)?|anchor(?:\s+investors?)?\s+)$", re.I)
+# A label right after another label is a column header row: the dates that follow belong to all the
+# columns, and the first one is usually the anchor day.
+_LABEL_BEFORE_RX = re.compile(r"(?:Bidding\s+Date|(?:Opens?|Closes?)\s+on|(?:Opening|Closing)\s+Date)[\s:#*^()\d]*$",
+                              re.I)
+# "Issue opened on" without "Bid/" also tells the story of earlier issues.
+_PAST_TENSE_RX = re.compile(r"^(?:ISSUE|OFFER)\s+(?:OPENED|CLOSED)\b", re.I)
+_PROGRAMME_RX = re.compile(r"PROGRAM", re.I)
 
 
 def _iso_date(printed):
@@ -109,7 +117,11 @@ def read_bid_dates(text, offsets, emit):
         readings = []
         for rx in patterns:
             for m in rx.finditer(text):
-                if _ANCHOR_DAY_RX.search(text[max(0, m.start() - 20):m.start()]):
+                before = text[max(0, m.start() - 40):m.start()]
+                if _ANCHOR_DAY_RX.search(before) or _LABEL_BEFORE_RX.search(before):
+                    continue
+                if (_PAST_TENSE_RX.match(m.group(0))
+                        and not _PROGRAMME_RX.search(text[max(0, m.start() - 300):m.start()])):
                     continue
                 iso = _iso_date(m.group(1))
                 if iso:

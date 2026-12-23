@@ -139,3 +139,37 @@ def test_the_dates_of_an_earlier_rights_issue_are_never_read_as_the_bid_dates():
             "Issue closing date June 3, 2020")
     f = ef.run([(0, text)], "RHP", "jio")["fields"]
     assert (_value(f, "open_date"), _value(f, "close_date")) == (None, None)
+
+
+def _dates(text):
+    f = ef.run([(0, text)], "RHP", "x")["fields"]
+    return _value(f, "open_date"), _value(f, "close_date")
+
+
+def test_side_by_side_date_labels_never_give_the_anchor_day_as_a_bid_date():
+    # Page 2 of the A J Packaging RHP: three labels in one row, three dates in the next.
+    text = ("BID / OFFER PROGRAMME\nAnchor Investor Bidding Date^: Bid / Offer Opens on*: Bid / Offer Closes on **:\n"
+            "Monday, November 30, 2026 Tuesday, December 01, 2026 Thursday, December 03, 2026")
+    assert _dates(text) == (None, None)
+
+
+def test_the_anchor_bid_opening_is_not_the_opening_date():
+    assert _dates("ANCHOR INVESTOR BID/ISSUE OPENS ON: WEDNESDAY, DECEMBER 2, 2026")[0] is None
+
+
+def test_an_earlier_issue_that_opened_is_not_the_bid_date():
+    assert _dates("The rights Issue opened on March 3, 2019 and was subscribed.") == (None, None)
+
+
+def test_a_prospectus_programme_in_the_past_tense_is_still_read():
+    assert _dates("ISSUE PROGRAMME ISSUE OPENED ON: DECEMBER 07, 2026 ISSUE CLOSED ON: DECEMBER 09, 2026") == (
+        "2026-12-07", "2026-12-09")
+
+
+def test_a_footnoted_offer_for_sale_count_is_not_read_as_a_fresh_issue_only():
+    text = ("INITIAL PUBLIC OFFER OF UP TO 10,000,000^ EQUITY SHARES OF FACE VALUE OF \u20b910 EACH FOR CASH AT A "
+            "PRICE OF \u20b9100 PER EQUITY SHARE AGGREGATING TO \u20b9 1,000.00 MILLION COMPRISING A FRESH ISSUE AND AN "
+            "OFFER FOR SALE OF 6,000,000^ EQUITY SHARES. Offer for Sale Not Applicable (\u20b9 in million)")
+    f = ef.run([(0, text)], "PROSPECTUS", "x")["fields"]
+    assert _value(f, "issue_structure") != "FRESH_ONLY"
+    assert _value(f, "ofs_amount") != 0
