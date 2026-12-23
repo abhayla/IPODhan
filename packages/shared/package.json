@@ -46,6 +46,7 @@
     "./utils/ist-day": "./src/utils/ist-day.ts",
     "./utils/listing-day": "./src/utils/listing-day.ts",
     "./utils/current-quote": "./src/utils/current-quote.ts",
+    "./utils/price-since-listing": "./src/utils/price-since-listing.ts",
     "./utils/bidding-cutoff": "./src/utils/bidding-cutoff.ts",
     "./utils/registrar-display": "./src/utils/registrar-display.ts",
     "./utils/company-name-normalizer": "./src/utils/company-name-normalizer.ts",
