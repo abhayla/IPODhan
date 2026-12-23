@@ -23,7 +23,7 @@
  */
 
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
-import type { KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
+import type { PeriodStamps } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -4756,10 +4756,10 @@ export async function persistFilingExtraction(
         await deps.financialData.upsert({ ipoId, ...fdWritable } as never);
         for (const col of Object.keys(fdWritable)) await trackField('financial_data', col);
       }
-      // E-kpi-part-year-return: name the full year each period figure was printed for. A stamp only matches the value
-      // stored, so stamping a figure another document holds differently shows nothing.
+      // E-kpi-part-year-return: name the full year each period figure was printed for. The repository takes a stamp
+      // only where it names the stored value, so a figure another document holds differently changes nothing.
       if (apply && latestFy !== undefined) {
-        const periods: KpiPeriods = {};
+        const periods: PeriodStamps = {};
         for (const col of ['ronw', 'eps', 'peRatio'] as const) {
           // From the unprotected set: an admin-held column keeps the admin's own stamp (OD-102).
           const v = fdAllowed[col];
