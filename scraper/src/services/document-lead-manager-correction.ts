@@ -86,7 +86,8 @@ export function decideDocumentLeadManagers(input: {
 
 type Db = NodePgDatabase<typeof schema>;
 const rowsOf = <T>(res: unknown): T[] => (res as { rows?: T[] }).rows ?? (res as T[]);
-const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as never;
+// A cache that holds nothing: the writes run inside the transaction and the real cache is dropped after commit.
+const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async (): Promise<string[]> => [] } as Partial<Redis> as Redis;
 
 interface Row {
   id: string;
