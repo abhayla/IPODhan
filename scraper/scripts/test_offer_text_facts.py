@@ -186,3 +186,25 @@ def test_a_stray_nil_below_an_unread_seller_table_is_not_a_stated_none():
             _line("Some other holder", top=24), _line("Nil", top=36)]
     assert o._seller_table(rows, 0)["state"] == "UNREADABLE"
     assert o._seller_table([_line("Not Applicable")], 0)["state"] == "STATED_NONE"
+
+
+def _cover(*rows):
+    return [(0, "\n".join(rows))], lambda i: [_line(t, top=k * 12) for k, t in enumerate(rows)]
+
+
+def test_a_cover_that_shows_no_offer_for_sale_and_names_no_seller_is_a_stated_none():
+    # Mehta Hitech DRHP cover.
+    pages, lines = _cover("DETAILS OF THE ISSUE TO THE PUBLIC", "TYPE FRESH ISSUE OFFER FOR SALE SIZE",
+                          "Fresh Issue Up to 6,200,000 Not applicable The Issue is being made")
+    assert o.read_selling_shareholders(pages, lines)["state"] == "STATED_NONE"
+
+
+def test_a_not_applicable_on_a_mixed_offers_cover_is_not_a_stated_none():
+    pages, lines = _cover("DETAILS OF THE ISSUE TO THE PUBLIC", "Fresh Issue and Offer for Sale Not applicable",
+                          "THE SELLING SHAREHOLDERS accept responsibility")
+    assert o.read_selling_shareholders(pages, lines)["state"] == "NOT_FOUND"
+
+
+def test_the_sellers_heading_may_name_the_kind_of_seller():
+    # Hotel Polo Towers RHP cover.
+    assert o._OFS_HEAD_RX.search("DETAILS OF THE PROMOTER SELLING SHAREHOLDERS, OFFER FOR SALE AND WEIGHTED AVERAGE")

@@ -37,9 +37,9 @@ def verdict(field, key, got):
     elif field == "strengths":
         same = len(got) == len(want) and all(_norm(g["text"]).startswith(_norm(w)[:30]) for g, w in zip(got, want))
     elif field == "sellers":
-        by = {_norm(i["name"])[:14]: i for i in got}
-        same = set(by) == {_norm(i["name"])[:14] for i in want} and all(
-            i.get("shares") in (None, by[_norm(i["name"])[:14]]["sharesOffered"]) for i in want)
+        by = {_norm(i["name"]): i for i in got}
+        same = len(by) == len(want) and set(by) == {_norm(i["name"]) for i in want} and all(
+            i.get("shares") in (None, by[_norm(i["name"])]["sharesOffered"]) for i in want)
     else:
         figures = sorted(_num(i["amount_printed"]) for i in want
                          if i.get("amount_printed") and re.search(r"\d", i["amount_printed"]))

@@ -259,7 +259,7 @@ def _strength_items(page_texts, pos, lines_for_page):
 
 # --------------------------------------------------------------------------- selling shareholders
 
-_OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
+_OFS_HEAD_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:(?:promoter|investor|corporate)\s+)?(?:selling\s+shareholders?,?\s+(?:and\s+)?)?(?:offer|issue)\s+for\s+sale|"
                           r"details\s+of\s+(?:the\s+)?ofs\b", re.I)
 _OFS_NONE_RX = re.compile(r"not\s+applicable|[-–—:]\s*(?:n\.?\s*a\.?|nil)\b|entire\s+(?:issue|offer)\s+(?:constitutes|is\s+a)\s+fresh", re.I)
 _OFS_END_RX = re.compile(r"^(?:[*^#]|\(\d\)\s*(?:as\b|\w+\s+certified)|as\s+certified|risks?\s+in\s+relation|general\s+risks?)", re.I)
@@ -269,6 +269,19 @@ _AMOUNT_RX = re.compile(r"(?:aggregating|amounting)\s+(?:up\s*)?(?:to\s+)?(?:up\
 _UNIT_INR = {"million": 1e6, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "crore": 1e7, "crores": 1e7}
 _HOLDER_WORD_RX = re.compile(r"^(?:promoter|investor|corporate|individual|other)$", re.I)
 _HOLDER_RX = re.compile(r"^((?:promoter\s+group|promoter|investor|corporate|individual|other))\s+selling", re.I)
+
+
+_PUBLIC_TABLE_RX = re.compile(r"details\s+of\s+(?:the\s+)?(?:issue|offer)\s+to\s+(?:the\s+)?public", re.I)
+_SELLER_NAMED_RX = re.compile(r"selling\s+share\s*holder|offer\s+for\s+sale\s+(?:of|by)\b|and\s+(?:an\s+)?offer\s+for\s+sale", re.I)
+
+
+def _fresh_issue_only(page_texts):
+    """The cover's "details of the issue to the public" table has an empty offer for sale, and neither cover
+    page names a seller anywhere. Both are needed: this answer removes a stored seller list."""
+    cover = re.sub(r"\s+", " ", " ".join(t or "" for _i, t in page_texts[:2]))
+    table = _PUBLIC_TABLE_RX.search(cover)
+    return bool(table and not _SELLER_NAMED_RX.search(cover)
+                and re.search(r"not\s+applicable", cover[table.end():table.end() + 700], re.I))
 
 
 def read_selling_shareholders(page_texts, lines_for_page):
@@ -291,6 +304,8 @@ def read_selling_shareholders(page_texts, lines_for_page):
                          _join(_text(x) for x in lines[n + 1:]), re.I):
                 return _unreadable("cover_lists_only_top_sellers", index)
             return _seller_table(lines[n + 1:], index)
+    if _fresh_issue_only(page_texts):
+        return {"state": "STATED_NONE", "items": [], "reason": "no_offer_for_sale", "page": page_texts[0][0]}
     return {"state": "NOT_FOUND", "items": [], "reason": "offer_for_sale_table_not_found", "page": None}
 
 
