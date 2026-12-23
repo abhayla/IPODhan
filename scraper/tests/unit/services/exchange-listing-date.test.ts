@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildBseFetcher, BseFieldFetcherState } from '../../../src/services/field-plan-walk-bse-fetcher.js';
 import { buildNseFetcher, NseFieldFetcherState } from '../../../src/services/field-plan-walk-nse-fetcher.js';
 
@@ -25,6 +25,10 @@ const askBse = (ipo: Record<string, unknown>, rows: unknown[] = listings) =>
   )('i1', 'ipos', '', 'listing_date');
 
 describe('BSE listing date from Listing/w', () => {
+  // 23 Dec 2026, 10:00 IST: the listing day printed in the capture.
+  beforeAll(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T04:30:00Z') }));
+  afterAll(() => vi.useRealTimers());
+
   it('supplies the printed day for the IPO the row names', async () => {
     expect(await askBse(svatantra)).toEqual({ outcome: 'SUPPLIED', value: '2026-12-23' });
   });
@@ -43,6 +47,16 @@ describe('BSE listing date from Listing/w', () => {
     ['no stored close date', { ...svatantra, closeDate: null }],
   ])('answers nothing for %s', async (_label, ipo) => {
     expect(await askBse(ipo)).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+  });
+  it('waits for the listing day: a scheduled date can still be postponed, and LISTED does not go back', async () => {
+    vi.setSystemTime(new Date('2026-12-22T17:00:00Z')); // 22 Dec 22:30 IST
+    expect(await askBse(svatantra)).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+    vi.setSystemTime(new Date('2026-12-22T19:00:00Z')); // 23 Dec 00:30 IST
+    expect((await askBse(svatantra)).outcome).toBe('SUPPLIED');
+  });
+  it('a reply whose rows no longer read (changed shape) is CHECK_FAILED, not a quiet "none"', async () => {
+    const answer = await askBse(svatantra, listings.map((r: Record<string, unknown>) => ({ ...r, LISTING_DATE: '23-Dec-2026' })));
+    expect(answer.outcome).toBe('CHECK_FAILED');
   });
   it('a failed read is CHECK_FAILED, never "not listed"', async () => {
     const answer = await buildBseFetcher(

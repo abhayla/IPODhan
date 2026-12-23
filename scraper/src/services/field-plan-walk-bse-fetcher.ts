@@ -39,8 +39,9 @@ import {
   parseBSEDate,
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
-import { fetchBSEListings, findBseListing, parseBseListingDay, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
+import { fetchBSEListings, findBseListing, parseBseListingDay, assertListingShape, type BSEListingRow, type ListingSubject } from '../scrapers/bse-listings.js';
 import { listingDateForIssue } from '../utils/exchange-listing-date.js';
+import { istDateIso } from '../scheduler/due-step-cycle.js';
 // `plan.fieldName` is the manifest's snake_case key; `mapBSEToScrapedIPO`'s
 // ScrapedIPO fields are camelCase.
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
@@ -179,9 +180,13 @@ async function answerListingDate(deps: BseFetcherDeps, state: BseFieldFetcherSta
   try {
     const ipo = (await deps.ipoRepository.findById(ipoId)) as (ListingSubject & { closeDate?: unknown }) | null;
     if (!ipo) return { outcome: 'NOT_AVAILABLE_YET' };
-    const row = findBseListing(await state.getListings(deps), ipo);
+    const rows = await state.getListings(deps);
+    assertListingShape(rows);
+    const row = findBseListing(rows, ipo);
     const value = row && listingDateForIssue(parseBseListingDay(row.LISTING_DATE), ipo.closeDate);
-    return value ? { outcome: 'SUPPLIED', value } : { outcome: 'NOT_AVAILABLE_YET' };
+    // Only on or after the listing day: a scheduled listing can be postponed, the answer settles the plan
+    // row, and a passed listing date makes the IPO LISTED, which does not go back.
+    return value && value <= istDateIso(new Date()) ? { outcome: 'SUPPLIED', value } : { outcome: 'NOT_AVAILABLE_YET' };
   } catch (error) {
     return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error) };
   }

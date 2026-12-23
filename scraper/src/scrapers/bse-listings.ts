@@ -22,6 +22,13 @@ export async function fetchBSEListings(): Promise<BSEListingRow[]> {
   return body.Table as BSEListingRow[];
 }
 
+/** Rows that no longer carry a readable date and quote URL mean BSE changed the reply: fail, never "none". */
+export function assertListingShape(rows: BSEListingRow[]): void {
+  if (rows.length > 0 && !rows.some((r) => parseBseListingDay(r.LISTING_DATE) && r.URL)) {
+    throw new Error(`BSE Listing/w shape changed: none of ${rows.length} rows has a DD/MM/YYYY LISTING_DATE and a URL`);
+  }
+}
+
 export function parseBseListingDay(raw: string | null | undefined): string | null {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(raw ?? '').trim());
   if (!m) return null;
