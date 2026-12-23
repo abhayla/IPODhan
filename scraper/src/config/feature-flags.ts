@@ -468,6 +468,12 @@ export const FEATURE_FLAGS = {
   ENABLE_SME_FILING_AUTO_PERSIST: process.env.ENABLE_SME_FILING_AUTO_PERSIST === 'true',
 
   /**
+   * Write `ipo_details.pre_ipo_placement` as read from the RHP or prospectus. The price band
+   * advert's answer is written either way. Default: false
+   */
+  ENABLE_DOC_PRE_IPO_PLACEMENT: process.env.ENABLE_DOC_PRE_IPO_PLACEMENT === 'true',
+
+  /**
    * T-478 round 2 (issue #225 follow-up): gates the NSE OFS category fetch
    * (`fetchAllIPOs('ofs')`) wired into the discovery step. The live OFS
    * payload SHAPE is unverified — no real OFS book has been observed since
