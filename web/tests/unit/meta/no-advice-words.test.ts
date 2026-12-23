@@ -25,6 +25,8 @@ const BANNED: RegExp[] = [
   /IPODhan Score: /,
   /verdict-?badge/i,
   /\.verdict\b.*(<|label|text)/i,
+  /\b(Excellent|Good|Fair|Poor) \(\d/,
+  /indicates better value|suggests better/i,
 ];
 
 function files(dir: string): string[] {
@@ -48,6 +50,8 @@ describe('no verdict or advice wording on public pages and APIs', () => {
       "return 'Poor (Avoid)';",
       "SKIP: 'Skip',",
       'Below average IPO. ',
+      "{ label: 'Excellent (76-100)', value: '76-100' },",
+      '<li>Lower P/E ratio generally indicates better value</li>',
     ]) expect(adviceHits(s), s).not.toEqual([]);
   });
 

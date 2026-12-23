@@ -41,7 +41,7 @@ describe('realtime score', () => {
       step.then = (resolve: (v: unknown) => unknown) => Promise.resolve(rows).then(resolve);
       return step;
     };
-    return new IPOScoringService({ select: chain } as never).calculateScore('ipo-1');
+    return new IPOScoringService({ select: chain, selectDistinctOn: chain } as never).calculateScore('ipo-1');
   }
 
   it.each([

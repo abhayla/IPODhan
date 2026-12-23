@@ -150,11 +150,12 @@ export class IPOScoringService {
       this.db.select().from(financialData).where(inArray(financialData.ipoId, ipoIds)),
       this.db.select().from(ipoFinancials).where(inArray(ipoFinancials.ipoId, ipoIds)),
       // #358: the same tie-break as the detail page's "latest" reading.
+      // One row per IPO: subscriptions holds thousands of readings.
       this.db
-        .select()
+        .selectDistinctOn([subscriptions.ipoId])
         .from(subscriptions)
         .where(inArray(subscriptions.ipoId, ipoIds))
-        .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
+        .orderBy(subscriptions.ipoId, desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
       this.db.select().from(listingPerformance).where(inArray(listingPerformance.ipoId, ipoIds)),
     ]);
 
