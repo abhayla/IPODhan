@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 /** On small screens the filters sit behind a toggle. */
 async function openFilters(page: Page) {
-  const toggle = page.locator('button:has-text("Filters")');
+  const toggle = page.getByRole('button', { name: 'Toggle filters' });
   if (await toggle.isVisible()) await toggle.click();
 }
 
@@ -18,12 +18,8 @@ test.describe('Score Range Filtering', () => {
   });
 
   test('should display score range filter', async ({ page }) => {
-    // Wait for filter bar to load
-    await page.waitForSelector('[data-testid="filter-bar"]', { timeout: 10000 });
-
-    // Look for score range filter (it should have "All Scores" or similar options)
-    const scoreFilter = page.locator('text=/All Scores/i').first();
-    await expect(scoreFilter).toBeVisible({ timeout: 5000 });
+    await openFilters(page);
+    await expect(page.getByLabel('Filter IPOs by score range')).toHaveValue('all');
   });
 
   test('should filter IPOs by the top score range', async ({ page }) => {
@@ -41,6 +37,7 @@ test.describe('Score Range Filtering', () => {
     expect(page.url()).toContain('scoreRange=7.5-10');
 
     // The list may be empty: an IPO without a current score matches no range.
+    await openFilters(page);
     await expect(page.locator('[data-testid="filter-bar"]')).toBeVisible({ timeout: 10000 });
   });
 
@@ -71,8 +68,8 @@ test.describe('Score Range Filtering', () => {
     expect(page.url()).toContain('category=MAINBOARD');
     expect(page.url()).toContain('scoreRange=5-7.4');
 
-    // Page should load without errors
-    const ipoCards = page.locator('[data-testid="ipo-card"]');
-    await expect(ipoCards.first()).toBeVisible({ timeout: 10000 });
+    // The list may be empty, so only the filter itself is checked.
+    await openFilters(page);
+    await expect(page.getByLabel('Filter IPOs by score range')).toHaveValue('5-7.4');
   });
 });
