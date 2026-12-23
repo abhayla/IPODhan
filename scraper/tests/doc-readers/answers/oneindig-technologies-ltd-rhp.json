@@ -158,6 +158,39 @@
       },
       "page": 47,
       "quote": "Basic / Diluted (in ₹) 28 7.66 5.22 9.16 0.84"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 8044160,
+      "page": 44,
+      "quote": "Equity Shares outstanding prior to the Issue                      80,44,160 Equity Shares of ₹ 10.00 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 10924160,
+      "page": 44,
+      "quote": "Equity Shares outstanding after the Issue                         1,09,24,160 Equity Shares of ₹ 10.00 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 44,
+      "quote": "Pre-and Post-Issue Equity Shares:"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 144000,
+      "page": 43,
+      "quote": "Reserved for Market Makers 1,44,000 Equity Shares of face value of ₹ 10.00 each"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 2880000,
+      "page": 1,
+      "quote": "Fresh Issue 28,80,000"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [

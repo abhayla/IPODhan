@@ -14,6 +14,7 @@
  * field-protection filter.
  */
 
+import { ReservationRepository } from '../repositories/reservation-repository.js';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
@@ -306,6 +307,7 @@ export function buildFilingPersistDeps(
     fieldSources,
     ipoDetailsWriter: makeIpoDetailsWriter(),
     riskFactors: new IpoRiskFactorsRepository(db, redis),
+    reservation: new ReservationRepository(db),
     documentFilingDateWriter: makeDocumentFilingDateWriter(new DocumentRepository(db, redis)),
     childRowConsolidator,
     rankOrderDeps: liveRankOrderDeps,

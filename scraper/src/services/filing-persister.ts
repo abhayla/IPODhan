@@ -80,6 +80,9 @@ import {
   CROSS_DOC_TOLERANCE,
 } from './cross-document-agreement.js';
 import logger from '../utils/logger.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import type { ReservationRepository } from '../repositories/reservation-repository.js';
+import { shareFactSwitches, shareFactsFromExtraction, type ShareFactSwitches } from './filing-share-facts.js';
 import { issuerValuesDisagree } from './issuer-contact-mismatch.js';
 import { DocumentBelongsToAnotherIpoError, otherIpoOwningDocument, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { clearRereadAnswers, type RereadClearResult, type RereadExecutor } from './reread-answer-clear.js';
@@ -285,6 +288,9 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
+  /** Document reading PR 3a: the reservation rows and their switches (absent = env, off by default). */
+  reservation?: Pick<ReservationRepository, 'replaceForIpo'>;
+  shareFactSwitches?: ShareFactSwitches;
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -2627,6 +2633,29 @@ export async function persistFilingExtraction(
   // BEFORE the #1016 E-1 filter below, so a refused field still gets a receipt recording what
   // the document printed — the same treatment an OCR-losing field gets a few lines down — even
   // though it is never written or tracked.
+  const storedNumber = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+  const shareFacts = shareFactsFromExtraction({
+    fields: extraction.fields ?? {},
+    docType: options.docType,
+    context: {
+      segment: existing.segment ?? null,
+      priceMin: storedNumber(existing.priceRangeMin),
+      priceMax: storedNumber(existing.priceRangeMax),
+      lotSize: storedNumber(existing.lotSize),
+      issueSizeInr: storedNumber(existing.issueSize),
+    },
+    switches: deps.shareFactSwitches ?? shareFactSwitches(),
+    today: istDayIso(),
+  });
+  Object.assign(details, shareFacts.details);
+  for (const reason of shareFacts.refused) skippedFailedCheck.push(`share facts: ${reason}`);
+  if (shareFacts.fillOnly.some((col) => col in details)) {
+    const stored = await loadStoredDetails();
+    for (const col of shareFacts.fillOnly) {
+      // Unreadable or already filled: the stored value stays.
+      if (!stored.ok || (stored.row?.[col] !== null && stored.row?.[col] !== undefined)) delete details[col];
+    }
+  }
   for (const [col, v] of Object.entries(details)) receiptFields.push(receipt('ipo_details', col, v));
 
   // #1016 (RCA of #862's follow-on): E-1 fields (the exchange-stated timetable/status/
@@ -3335,6 +3364,8 @@ export async function persistFilingExtraction(
   vset('ronwWeighted3y', num(extraction, 'weighted_average_ronw'));
   vset('faceValueMultipleFloor', num(extraction, 'floor_multiple_of_face'));
   vset('faceValueMultipleCap', num(extraction, 'cap_multiple_of_face'));
+
+  for (const [col, v] of Object.entries(shareFacts.valuation)) valuation[col] ??= v;
 
   if (options.docType === 'DRHP' && (await drhpOutranked('ipo_valuation', 'PROSPECTUS'))) {
     for (const col of ['sharesAtFloor', 'sharesAtCap', 'freshSharesAtFloor', 'freshSharesAtCap', 'ofsShares', 'totalSharesAtCap'])
@@ -4138,6 +4169,15 @@ export async function persistFilingExtraction(
       for (const col of ['face_value', 'closing_price', 'revenue_from_operations', 'market_cap']) {
         skippedNoColumn.push(`peer_companies.${col} (no column on peer_companies)`);
       }
+    }
+  }
+
+  if (shareFacts.reservation.length > 0 && deps.reservation) {
+    if (options.docType === 'DRHP' && (await finalDocumentRead())) {
+      skippedLowerPriority.push('ipo_reservation (a final document is on file)');
+    } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
+      if (apply) await deps.reservation.replaceForIpo(ipoId, shareFacts.reservation);
+      bump(written, 'ipo_reservation', shareFacts.reservation.length);
     }
   }
 

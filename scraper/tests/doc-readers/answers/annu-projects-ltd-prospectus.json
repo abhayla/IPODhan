@@ -182,6 +182,75 @@
       },
       "page": 69,
       "quote": "Basic 6.91 4.65 4.07"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 17683000,
+      "page": 64,
+      "quote": "Issue of Equity Shares of face value of ₹ 10 each(1)            17,683,000* Equity Shares of ₹ 10 each aggregating to"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 64,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 1768300,
+      "page": 64,
+      "quote": "- QIB Portion                                                   1,768,300* Equity Shares of ₹ 10 each"
+    },
+    "rsv_anchor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 64,
+      "quote": "THE ISSUE"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 7073200,
+      "page": 64,
+      "quote": "Non-Institutional Portion(4)(5)                                 7,073,200* Equity Shares of ₹ 10 each"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 4715467,
+      "page": 64,
+      "quote": "Two-thirds of the Non-Institutional Portion, available          4,715,467* Equity Shares of ₹ 10 each"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 2357733,
+      "page": 64,
+      "quote": "One-third of the Non-Institutional Portion, available           2,357,733* Equity Shares of ₹ 10 each"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 8841500,
+      "page": 64,
+      "quote": "Retail Portion(5)                                               8,841,500* Equity Shares of ₹ 10 each"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 47809670,
+      "page": 64,
+      "quote": "Equity Shares outstanding prior to the Issue (as on the         47,809,670 Equity Shares of face value of ₹ 10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 65482670,
+      "page": 64,
+      "quote": "Equity Shares outstanding after the Issue                       65,482,670* Equity Shares of ₹ 10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 64,
+      "quote": "SECTION III: INTRODUCTION"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [
@@ -200,6 +269,10 @@
     {
       "field": "lot_size",
       "reason": "minimum bid lot is not printed on the pack pages (page 2 says the lot was decided, without a number)"
+    },
+    {
+      "field": "rsv_net_qib",
+      "reason": "the two readings disagreed"
     }
   ]
 }

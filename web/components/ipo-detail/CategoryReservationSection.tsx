@@ -36,6 +36,8 @@ interface CategoryReservationSectionProps {
   allocationPct?: Record<string, number> | null;
   /** Exchange designated for the basis of allotment (`ipo_details`). */
   designatedExchange?: string | null;
+  /** SME only: the portion the categories below do not include. */
+  marketMakerShares?: number | null;
 }
 
 /** Human labels for the keys the price-band ad uses. */
@@ -77,6 +79,7 @@ export function CategoryReservationSection({
   reservationData,
   allocationPct = null,
   designatedExchange = null,
+  marketMakerShares = null,
 }: CategoryReservationSectionProps) {
   const allocationEntries = allocationPct
     ? Object.entries(allocationPct).filter(([, v]) => Number.isFinite(v))
@@ -251,6 +254,12 @@ export function CategoryReservationSection({
             </table>
           </div>
           )}
+
+          {categories.length > 0 && marketMakerShares ? (
+            <p className="text-xs text-muted-foreground">
+              Excludes the market maker portion of {formatNumber(marketMakerShares)} shares.
+            </p>
+          ) : null}
 
           {/* Visual Percentage Bars */}
           {categories.length > 0 && (

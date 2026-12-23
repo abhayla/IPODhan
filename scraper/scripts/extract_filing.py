@@ -28,6 +28,7 @@ import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 from answer_states import judge, missed, refused  # noqa: E402
 
@@ -3058,6 +3059,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # `unit` (the document-level unit the persister multiplies by) is passed in so
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
+    for name, cell in read_issue_share_facts(page_texts).items():
+        emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
+        emit.fields[name]["quote"] = cell["quote"]
 
     # #545. The promoters, from the cover statement every offer document prints.
     # Only the price band ad read it before, so an IPO filed as RHP/DRHP alone
