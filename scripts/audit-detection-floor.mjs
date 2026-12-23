@@ -50,7 +50,7 @@ import { runDocYieldPerDocument, runDocRank1Unanswered, runWitnessMissing, runLi
 import { judgePromotersPeersYield } from './lib/prospectus-yield-checks.mjs';
 import { CHITTORGARH_STORED_SQL, judgeDocumentOnlyChittorgarh, REFUSAL_COMMIT } from './lib/document-only-chittorgarh-checks.mjs';
 import { evaluateShiftedHolidayCopies } from './lib/shifted-holiday-copies.mjs';
-import { parseIpowatchListIndex, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
+import { parseIpowatchSitemapIndex, parseIpowatchIpoSitemap, parseIpowatchDetail, computeOracleCoverageWarning } from './lib/ipowatch-oracle-parser.mjs';
 import { fetchOracleCalendar } from './lib/chittorgarh-oracle-parser.mjs';
 import { parseChittorgarhIssueSizeDetail, evaluateUpcomingSourceDrift, ROUNDING_TOLERANCE_RUPEES } from './lib/upcoming-source-drift-checks.mjs';
 import {
@@ -99,7 +99,7 @@ import {
   parseStepNames, checkStepSilence, checkStepConsecutiveFailures,
   STEP_LEDGER_WINDOW_HOURS,
   crossCheckNseStatuses,
-  findSameIpoTwoRows, checkIpoTitleInName, findCompanyTwoLiveRows, findNameBoundLiveRows, findUndecidedIdentityHolds,
+  findSameIpoTwoRows, checkIpoTitleInName, findCompanyTwoLiveRows, findNameBoundLiveRows, findUndecidedIdentityHolds, readIdentityTables,
   evaluateSourceKeyConflicts,
   findSettledFieldRewrites, SETTLED_FIELD_COLUMNS, policyWriterOnFromEnv, settledCurrentValueSql,
   findClosedIpoDoneWithoutWalk,
@@ -128,6 +128,7 @@ import {
   checkProvenanceMarkerWriteFailed, checkIssuerPageVsDocumentMismatch, aggregateWakeLogSlotResults,
   SCRAPER_WAKE_CADENCE_BY_SLOT, SCRAPER_WAKE_CADENCE_MINUTES, SCRAPER_WAKE_FRESHNESS_SLACK_MINUTES,
   SCRAPER_WAKE_SKIPPED_RUN_THRESHOLD, PROVENANCE_MARKER_WRITE_FAILED_WINDOW_HOURS,
+  readWakeLogSignalLines,
 } from './lib/scraper-wake-detection.mjs';
 import { newestWakeTimestamp } from './ops/wake-delta.mjs';
 import { findListingPriceDisagreements, parseReport25Rows, listingReportUrl, listingReportWindows } from './lib/listing-price-crosscheck.mjs';
@@ -319,7 +320,7 @@ async function tableExists(name) {
 // classes: band, lot size, and issue size wrong. `data_conflicts` is a
 // SECONDARY signal only. A failed oracle fetch is UNVERIFIABLE, which pages
 // (blocker 1) — never a silent PASS.
-const IPOWATCH_LIST_URL = 'https://ipowatch.in/upcoming-ipo-list/';
+const IPOWATCH_SITEMAP_URL = 'https://ipowatch.in/sitemap.xml';
 // Identifies this as the nightly audit, not a scrape masquerading as a browser
 // — ipowatch is a courtesy oracle, not a scraper source, and the fetch volume
 // here is bounded (one page per matched live IPO), so there is no reason to
@@ -347,8 +348,7 @@ async function fetchIpowatchHtml(url) {
 }
 
 // Fetches ipowatch's own figures for the SAME companies our `ipoRows` name —
-// never the whole site. The list-index page (mainboard + SME tables) maps
-// company name -> detail-page URL; only detail pages for names we can match
+// never the whole site. The IPO sitemaps map company name -> detail-page URL; only detail pages for names we can match
 // against our own live IPOs are fetched, so this stays bounded to however
 // many IPOs are actually live tonight, not every IPO ipowatch tracks.
 //
@@ -357,9 +357,12 @@ async function fetchIpowatchHtml(url) {
 // silently contributing nulls: skipping means the company is simply not
 // compared this run (same as "not found"), not a false PASS on a broken parse.
 async function fetchOracleRows(ipoRows) {
-  const listHtml = await fetchIpowatchHtml(IPOWATCH_LIST_URL);
-  const index = parseIpowatchListIndex(listHtml);
-  if (index.length === 0) throw new Error('ipowatch list index returned zero rows — page shape likely changed');
+  const index = [];
+  for (const url of parseIpowatchSitemapIndex(await fetchIpowatchHtml(IPOWATCH_SITEMAP_URL))) {
+    await sleep(IPOWATCH_REQUEST_DELAY_MS);
+    index.push(...parseIpowatchIpoSitemap(await fetchIpowatchHtml(url)));
+  }
+  if (index.length === 0) throw new Error('ipowatch sitemaps name no IPO page — site shape likely changed');
 
   const indexByKey = new Map();
   for (const entry of index) {
@@ -2440,11 +2443,18 @@ const SCRAPER_WAKE_LOG_PATH_BY_SLOT = {
 };
 const SCRAPER_WAKE_FRESHNESS_CEILING_MINUTES = SCRAPER_WAKE_CADENCE_MINUTES + SCRAPER_WAKE_FRESHNESS_SLACK_MINUTES;
 
+// Six checks read each slot's log; one pass over a file this size is enough per run.
+const wakeLogCache = new Map();
+function wakeLogSignalLines(logPath) {
+  if (!wakeLogCache.has(logPath)) wakeLogCache.set(logPath, readWakeLogSignalLines(logPath));
+  return wakeLogCache.get(logPath);
+}
+
 function scraperWakeFreshnessViolation(slot) {
   const logPath = SCRAPER_WAKE_LOG_PATH_BY_SLOT[slot];
   try {
     if (!existsSync(logPath)) return `slot ${slot}: log file not present at ${logPath}`;
-    return checkScraperWakeFreshness(slot, newestWakeTimestamp(readFileSync(logPath, 'utf8')), new Date().toISOString());
+    return checkScraperWakeFreshness(slot, newestWakeTimestamp(wakeLogSignalLines(logPath)), new Date().toISOString());
   } catch (e) {
     return `slot ${slot}: could not read the wake log: ${e.message}`;
   }
@@ -2475,7 +2485,7 @@ function scraperWakeLogSlotResult(slot, checkFn) {
     return { violation: null, unverifiable: true, detail: `slot ${slot}: log file not present at ${logPath}` };
   }
   try {
-    const violation = checkFn(readFileSync(logPath, 'utf8'));
+    const violation = checkFn(wakeLogSignalLines(logPath));
     return { violation, unverifiable: false, detail: null };
   } catch (e) {
     return { violation: null, unverifiable: true, detail: `slot ${slot}: could not read the wake log: ${e.message}` };
@@ -3012,13 +3022,7 @@ async function checkIdentity() {
   );
   // origin is read here and excluded inside findUndecidedIdentityHolds (#1299), so one tested function owns the exclusion
   const toIso = (r) => ({ ...r, at: `${String(r.at).replace(' ', 'T').slice(0, 19)}Z` });
-  // OD-256: identity_holds keeps every claim until it is decided or closes, so no open hold ages out of this check.
-  const tracked = await q(
-    `SELECT incoming_slug AS slug, claim->>'companyName' AS "companyName", reason, state,
-            (SELECT string_agg(c->>'slug', ',') FROM jsonb_array_elements(candidates) c) AS candidates,
-            floor(extract(epoch FROM (now() AT TIME ZONE 'utc') - first_seen_at) / 86400)::int AS age
-       FROM identity_holds`
-  );
+  const { tracked, unreadable, missing } = await readIdentityTables({ q, tableExists });
   const open = tracked.filter((h) => h.state === 'OPEN').map((h) => ({ ...h, companyName: h.companyName || h.slug }));
   const known = new Set(tracked.map((h) => h.slug));
   // A hold the holds job has not copied yet (or cannot, if it is broken) is still listed, from the last 30 days.
@@ -3037,15 +3041,15 @@ async function checkIdentity() {
       ? undecided.slice(0, MAX_OFFENDERS).map((h) => `"${h.companyName}" [${h.slug}] vs ${h.candidates}${h.age == null ? '' : ` (${h.age}d)`}`).join('; ')
       : `0 open holds (${heldRows.length} hold/override row(s) in 30 days)`);
 
-  // OD-252: a linked page that could not be read keeps its last verdict; a page that stays unreadable must be seen.
-  const unreadable = await q(
-    `SELECT i.slug, v.page_id AS "pageId" FROM identity_link_verdicts v JOIN ipos i ON i.id = v.ipo_id
-      WHERE i.hidden_at IS NULL AND v.read_failed_at > (now() AT TIME ZONE 'utc') - interval '1 day' ORDER BY i.slug`
-  );
+  const unreadableName = 'every linked Chittorgarh page read in the last day could be parsed (OD-252)';
+  if (unreadable === null) {
+    record('i_page_link_unreadable', unreadableName, 'UNVERIFIABLE', missing);
+    return;
+  }
   for (const u of unreadable) {
     notify('i_page_link_unreadable', 'P3', u.slug, 'Linked Chittorgarh page could not be read', `${u.slug}: page ${u.pageId} could not be read or parsed; its last verdict stands (none = no value is written)`);
   }
-  record('i_page_link_unreadable', 'every linked Chittorgarh page read in the last day could be parsed (OD-252)',
+  record('i_page_link_unreadable', unreadableName,
     unreadable.length === 0 ? 'PASS' : 'FAIL',
     unreadable.length ? unreadable.slice(0, MAX_OFFENDERS).map((u) => `${u.slug}#${u.pageId}`).join(', ') : '0 unreadable linked pages');
 }
