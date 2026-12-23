@@ -13,13 +13,13 @@
       "status": "STATED",
       "value": 10,
       "page": 3,
-      "quote": "THE FACE VALUE OF EQUITY SHARES IS \u20b910 EACH."
+      "quote": "THE FACE VALUE OF EQUITY SHARES IS ₹10 EACH."
     },
     "issue_structure": {
       "status": "STATED",
       "value": "FRESH_ONLY",
       "page": 1,
-      "quote": "Fresh Issue Up to [\u25cf] Not Applicable"
+      "quote": "Fresh Issue Up to [●] Not Applicable"
     },
     "issue_price_type": {
       "status": "STATED",
@@ -43,7 +43,7 @@
       "status": "NOT_PRINTED",
       "value": null,
       "page": 1,
-      "quote": "the purposes of the Issue, [\u25cf] is the Designated Stock Exchange."
+      "quote": "the purposes of the Issue, [●] is the Designated Stock Exchange."
     },
     "qib_pct": {
       "status": "STATED",
@@ -71,7 +71,23 @@
         "unit": "million"
       },
       "page": 3,
-      "quote": "AGGREGATING UP TO \u20b926,000 MILLION (THE \u201cISSUE\u201d)."
+      "quote": "AGGREGATING UP TO ₹26,000 MILLION (THE “ISSUE”)."
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2025": 7312.05,
+        "2024": 2932.36,
+        "2023": 4415.09
+      },
+      "unit": "million",
+      "printed": {
+        "2025": "7,312.05",
+        "2024": "2,932.36",
+        "2023": "4,415.09"
+      },
+      "page": 26,
+      "quote": "Net worth (E= A+B-C-D)(1) 7,868.05 7,312.05 2,932.36 4,415.09"
     }
   },
   "leftOut": [

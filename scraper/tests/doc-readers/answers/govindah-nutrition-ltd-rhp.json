@@ -70,6 +70,86 @@
       "value": "17:00",
       "page": 2,
       "quote": "UPI mandate end time and date shall be at 5:00 pm on the Bid/Issue Closing Date."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1391.483,
+        "2025": 1766.144,
+        "2026": 2246.187
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "13,914.83",
+        "2025": "17,661.44",
+        "2026": "22,461.87"
+      },
+      "page": 83,
+      "quote": "1. Revenue from Operations 6,430.39 22,461.87 17,661.44 13,914.83"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1395.656,
+        "2025": 1771.968,
+        "2026": 2253.678
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "13,956.56",
+        "2025": "17,719.68",
+        "2026": "22,536.78"
+      },
+      "page": 83,
+      "quote": "Total Income 6,454.10 22,536.78 17,719.68 13,956.56"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 96.416,
+        "2025": 160.726,
+        "2026": 208.746
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "964.16",
+        "2025": "1,607.26",
+        "2026": "2,087.46"
+      },
+      "page": 133,
+      "quote": "EBITDA(2) 695.64 2,087.46 1,607.26 964.16"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 89.059,
+        "2025": 266.127,
+        "2026": 384.416
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "890.59",
+        "2025": "2,661.27",
+        "2026": "3,844.16"
+      },
+      "page": 133,
+      "quote": "4,264.95 3,844.16 2,661.27 890.59"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2026": 10.87,
+        "2025": 8.07,
+        "2024": 3.3
+      },
+      "unit": "rupee",
+      "printed": {
+        "2026": "10.87",
+        "2025": "8.07",
+        "2024": "3.30"
+      },
+      "page": 131,
+      "quote": "Basis for Issue Price, Basic & Diluted EPS as restated: FY 2025-26 10.87, FY 2024-25 8.07, FY 2023-24 3.30"
     }
   },
   "leftOut": [
@@ -96,6 +176,10 @@
     {
       "field": "lot_size",
       "reason": "minimum bid lot not fixed in this RHP; no number printed"
+    },
+    {
+      "field": "pat_by_fy",
+      "reason": "FY2026 PAT is 1,221.31 in the P&L and 1,222.31 in the KPI table"
     }
   ]
 }

@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const rawDir = process.argv[2];
 const write = process.argv.includes('--write');
 const manifest = JSON.parse(readFileSync(path.join(here, 'manifest.json'), 'utf8'));
-const FACTOR = { million: 1, crore: 10, lakh: 0.1 };
+const FACTOR = { million: 1, crore: 10, lakh: 0.1, thousand: 0.001 };
 const flat = (s) => String(s).replace(/[\s ]+/g, ' ').trim().toLowerCase();
 const digits = (s) => flat(s).replace(/[,₹]|rs\.?/g, '');
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -31,6 +31,16 @@ function valueInQuote(field, cell) {
   if (['issue_structure', 'issue_price_type'].includes(field)) return true; // a classification; the quote is the evidence a human reads
   if (['designated_stock_exchange'].includes(field)) return /bse|bombay|nse|national stock/i.test(quote);
   if (field === 'lead_managers') return Array.isArray(value) && value.length > 0 && value.every((n) => flat(quote).includes(flat(n)));
+  if (field.endsWith('_by_fy')) {
+    // Every year's printed figure must be on the quoted row and convert to the value (per-share: no conversion).
+    const factor = cell.unit === 'rupee' ? 1 : FACTOR[cell.unit];
+    const years = Object.keys(value || {});
+    return factor !== undefined && years.length > 0 && years.every((y) => {
+      const printed = String(cell.printed?.[y] ?? '');
+      const n = Number(printed.replace(/[(),]/g, '')) * (printed.startsWith('(') ? -1 : 1);
+      return printed !== '' && digits(quote).includes(digits(printed)) && Math.abs(n * factor - value[y]) < 0.01;
+    });
+  }
   if (field === 'fresh_issue_amount' || field === 'ofs_amount') {
     const { printed, unit, value: v } = value;
     return FACTOR[unit] !== undefined && digits(quote).includes(digits(printed)) && Math.abs(Number(String(printed).replace(/,/g, '')) * FACTOR[unit] - v) < 0.01;

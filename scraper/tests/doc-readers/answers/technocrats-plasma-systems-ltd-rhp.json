@@ -13,7 +13,7 @@
       "status": "STATED",
       "value": 10,
       "page": 1,
-      "quote": "The face value of the Equity Shares is \u20b9 10/-"
+      "quote": "The face value of the Equity Shares is ₹ 10/-"
     },
     "issue_structure": {
       "status": "STATED",
@@ -45,19 +45,19 @@
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "AGGREGATING TO \u20b9 [\u25cf] LAKHS"
+      "quote": "AGGREGATING TO ₹ [●] LAKHS"
     },
     "price_band_floor": {
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "AT A PRICE OF \u20b9 [\u25cf]/- PER EQUITY SHARE"
+      "quote": "AT A PRICE OF ₹ [●]/- PER EQUITY SHARE"
     },
     "price_band_cap": {
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "AT A PRICE OF \u20b9 [\u25cf]/- PER EQUITY SHARE"
+      "quote": "AT A PRICE OF ₹ [●]/- PER EQUITY SHARE"
     },
     "open_date": {
       "status": "STATED",
@@ -76,6 +76,86 @@
       "value": "17:00",
       "page": 1,
       "quote": "UPI mandate end time and date shall be at 5.00 p.m. on the Bid Issue Closing Date."
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 60.623,
+        "2025": 493.568,
+        "2026": 1313.09
+      },
+      "unit": "thousand",
+      "printed": {
+        "2024": "60,623",
+        "2025": "4,93,568",
+        "2026": "13,13,090"
+      },
+      "page": 152,
+      "quote": "Revenue from Operations(1) 13,13,090 4,93,568 60,623"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 12.984,
+        "2025": 85.925,
+        "2026": 262.852
+      },
+      "unit": "thousand",
+      "printed": {
+        "2024": "12,984",
+        "2025": "85,925",
+        "2026": "2,62,852"
+      },
+      "page": 153,
+      "quote": "EBITDA(3) 2,62,852 85,925 12,984"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 22.051,
+        "2025": 81.096,
+        "2026": 149.36
+      },
+      "unit": "thousand",
+      "printed": {
+        "2024": "22,051",
+        "2025": "81,096",
+        "2026": "1,49,360"
+      },
+      "page": 153,
+      "quote": "Profit for the year (PAT) 1,49,360 81,096 22,051"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 37.352,
+        "2025": 142.448,
+        "2026": 390.06
+      },
+      "unit": "thousand",
+      "printed": {
+        "2024": "37,352",
+        "2025": "1,42,448",
+        "2026": "3,90,060"
+      },
+      "page": 381,
+      "quote": "Net Worth 3,90,060 1,42,448 37,352"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 2.05,
+        "2025": 7.46,
+        "2026": 11.63
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "2.05",
+        "2025": "7.46",
+        "2026": "11.63"
+      },
+      "page": 78,
+      "quote": "(a) Basic (in ₹) 11.63 7.46 2.05"
     }
   },
   "leftOut": [

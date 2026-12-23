@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/Paptech_RHP&GID_151220260939.zip",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "d651ef928c846a6a18e3bcefd88caa137d2de06435e65aa88f69139802addb05",
+  "company": "Paptech Corp Limited",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [105, 106, 181, 61]."
+}

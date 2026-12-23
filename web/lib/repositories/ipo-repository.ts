@@ -1108,6 +1108,14 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             );
           }
 
+          // Gain/loss filters in SQL on the gain the page shows, so the total and every page are cut from the filtered list.
+          // A blank gain compares as unknown, so it is in neither.
+          if (performance === 'Positive') {
+            conditions.push(sql`${servedListingGainSql()} > 0`);
+          } else if (performance === 'Negative') {
+            conditions.push(sql`${servedListingGainSql()} < 0`);
+          }
+
           const whereClause = and(...conditions);
 
           // Get total count
@@ -1131,7 +1139,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 ? asc(ipos.listingDate)
                 : desc(ipos.listingDate);
           } else if (sort === 'listing_gain') {
-            // Sort by computed listing_gain_percent
+            // Blank gains last both ways: Postgres puts NULLs first on DESC.
             orderByClause =
               sortOrder === 'asc'
                 ? sql`${servedListingGainSql()} ASC NULLS LAST`
@@ -1177,8 +1185,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .limit(limit)
             .offset(offset);
 
-          // Transform results to include computed year and filter by performance
-          let data = results.map((row) => {
+          // Transform results to include computed year
+          const data = results.map((row) => {
             const year = row.ipo.listingDate
               ? new Date(row.ipo.listingDate).getFullYear()
               : 0;
@@ -1195,22 +1203,6 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               year,
             };
           });
-
-          // Apply performance filter after fetching (since it depends on computed field)
-          if (performance && performance !== 'All') {
-            data = data.filter((ipo) => {
-              if (performance === 'Positive') {
-                return (
-                  ipo.listingGainPercent !== null && ipo.listingGainPercent > 0
-                );
-              } else if (performance === 'Negative') {
-                return (
-                  ipo.listingGainPercent !== null && ipo.listingGainPercent < 0
-                );
-              }
-              return true;
-            });
-          }
 
           const totalPages = Math.ceil(count / limit);
 
@@ -1236,7 +1228,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     // The key has no search term, so a searched list is never stored under (or read from) it.
     if (search && search.trim() !== '') return load();
-    return this.getFromCache(getHistoricalIPOsKey(filters, now) + notConfirmedKey(unconfirmed), load, CacheTTL.HISTORICAL_IPOS);
+    // `:sql` keeps a deploy from serving the short pages cached by the old filter for up to a day.
+    return this.getFromCache(`${getHistoricalIPOsKey(filters, now)}${notConfirmedKey(unconfirmed)}:sql`, load, CacheTTL.HISTORICAL_IPOS);
   }
 
   /**

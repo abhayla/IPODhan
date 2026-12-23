@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode } from '../lib/reference-diff.mjs';
+import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs } from '../lib/reference-diff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rows = JSON.parse(readFileSync(join(here, 'fixtures', 'chittorgarh-report82-2026-12-12.json'), 'utf8'));
@@ -482,4 +482,43 @@ test('count delta: a worsened IPO is printed even when a fixed one keeps the cou
     { field: 'freshIssueCr', kind: 'blank', before: 1, after: 1, worse: ['beta-ipo'], newEntities: [] },
     { field: 'ofsIssueCr', kind: 'blank', before: 2, after: 1, worse: ['beta-ipo'], newEntities: [] },
   ]);
+});
+
+// PR 2077's rule: on SME rows report 82 prints each leg WITHOUT the market maker part.
+const smeRef = (over) => ({ segment: 'SME', freshIssueCr: 12.14, ofsIssueCr: 0, firmReservationCr: 0.81, ...over });
+
+test('smeSplit: a single SME leg stored as the net figure is named; the full figure or a mainboard row is not', () => {
+  assert.deepEqual(smeSplit(smeRef(), { freshIssue: '121400000', ofsIssue: null }), { storedNet: ['freshIssueCr'], blankTwoLeg: false });
+  assert.deepEqual(smeSplit(smeRef({ freshIssueCr: 0, ofsIssueCr: 12.14 }), { freshIssue: null, ofsIssue: '121400000' }), { storedNet: ['ofsIssueCr'], blankTwoLeg: false });
+  assert.equal(smeSplit(smeRef(), { freshIssue: '129500000', ofsIssue: null }), null);
+  assert.equal(smeSplit(smeRef(), { freshIssue: null, ofsIssue: null }), null);
+  assert.equal(smeSplit(smeRef({ segment: 'MAINBOARD' }), { freshIssue: '121400000' }), null);
+  assert.equal(smeSplit(smeRef({ firmReservationCr: 0 }), { freshIssue: '121400000' }), null);
+  assert.equal(smeSplit(smeRef({ firmReservationCr: 0.04 }), { freshIssue: '121400000' }), null, 'reserved part inside rounding: net and full cannot be told apart');
+  assert.equal(smeSplit(smeRef(), undefined), null);
+});
+
+test('smeSplit: two SME legs: blank is counted on its own, a stored net pair is named', () => {
+  const two = smeRef({ freshIssueCr: 12.14, ofsIssueCr: 3.23, firmReservationCr: 0.82 });
+  assert.deepEqual(smeSplit(two, { freshIssue: null, ofsIssue: null }), { storedNet: [], blankTwoLeg: true });
+  assert.deepEqual(smeSplit(two, { freshIssue: '129600000', ofsIssue: null }), { storedNet: [], blankTwoLeg: true });
+  assert.deepEqual(smeSplit(two, { freshIssue: '121400000', ofsIssue: '32300000' }), { storedNet: ['freshIssueCr', 'ofsIssueCr'], blankTwoLeg: false });
+  assert.equal(smeSplit(two, { freshIssue: '129600000', ofsIssue: '32300000' }), null, 'the reserved part sits in the fresh leg');
+});
+
+const splitReport = (rows, extra = {}) => ({ results: rows.map((r) => ({ refSlug: r, siteSlug: r, fields: [] })), ...extra });
+
+test('smeSplit standing counts: identities listed, never a failing item; NEW only against a baseline that holds the list', () => {
+  const results = [
+    { name: 'A', refSlug: 'a', smeSplit: { storedNet: ['freshIssueCr'], blankTwoLeg: false } },
+    { name: 'B', refSlug: 'b', smeSplit: { storedNet: [], blankTwoLeg: true } },
+    { name: 'C', refSlug: 'c' },
+  ];
+  const summary = summarizeSmeSplit(results);
+  assert.deepEqual(summary, { storedNet: ['freshIssueCr | a'], blankTwoLeg: ['b'] });
+  const now = splitReport(['a', 'b'], { smeSplit: summary });
+  assert.equal(failureItems(now).size, 0);
+  assert.deepEqual(newStoredNetLegs(now, splitReport(['a', 'b'])), [], 'a baseline written before this count regresses nothing');
+  assert.deepEqual(newStoredNetLegs(now, splitReport(['a'], { smeSplit: { storedNet: ['freshIssueCr | a'], blankTwoLeg: [] } })), []);
+  assert.deepEqual(newStoredNetLegs(now, splitReport(['a'], { smeSplit: { storedNet: [], blankTwoLeg: [] } })), ['freshIssueCr | a']);
 });

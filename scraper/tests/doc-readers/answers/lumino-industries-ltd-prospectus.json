@@ -104,6 +104,86 @@
       "value": "2026-08-31",
       "page": 2,
       "quote": "Monday, August 31, 2026"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 14073.15,
+        "2025": 19179.68,
+        "2026": 20410.73
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "14,073.15",
+        "2025": "19,179.68",
+        "2026": "20,410.73"
+      },
+      "page": 62,
+      "quote": "Revenue from Operations (C = A + B) 20,410.73 19,179.68 14,073.15"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 14246.27,
+        "2025": 19466.81,
+        "2026": 20893.13
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "14,246.27",
+        "2025": "19,466.81",
+        "2026": "20,893.13"
+      },
+      "page": 62,
+      "quote": "Total Income 20,893.13 19,466.81 14,246.27"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 1450.92,
+        "2025": 2229.37,
+        "2026": 2389.47
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "1,450.92",
+        "2025": "2,229.37",
+        "2026": "2,389.47"
+      },
+      "page": 62,
+      "quote": "Operating EBITDA 2,389.47 2,229.37 1,450.92"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 866.07,
+        "2025": 1245.86,
+        "2026": 1599.99
+      },
+      "unit": "million",
+      "printed": {
+        "2024": "866.07",
+        "2025": "1,245.86",
+        "2026": "1,599.99"
+      },
+      "page": 62,
+      "quote": "Restated profit for the year 1,599.99 1,245.86 866.07"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 3.56,
+        "2025": 5.11,
+        "2026": 6.57
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "3.56",
+        "2025": "5.11",
+        "2026": "6.57"
+      },
+      "page": 62,
+      "quote": "Basic and Diluted earnings per share (in ₹) 6.57 5.11 3.56"
     }
   },
   "leftOut": [

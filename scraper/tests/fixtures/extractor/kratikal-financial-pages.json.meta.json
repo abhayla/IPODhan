@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/downloads/ipo/RHP_290620261852.zip",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "01649933e5921ff3ea27a3138d4d3d9227127f8cffafba19902eea8406e09f75",
+  "company": "Kratikal Tech Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [55, 129, 282, 292]."
+}

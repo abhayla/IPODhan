@@ -1,0 +1,8 @@
+{
+  "sourceUrl": "https://www.bseindia.com/corporates/download/359954/IPO%20BasisOfAllotment/Prospectus_20260320161326.pdf",
+  "sourceUrlFrom": "scraper/tests/doc-readers/manifest.json (public filing)",
+  "capturedAt": "2026-12-23",
+  "sourceSha256": "96cdc677df1946d04b9b5e250dfdde0ebaa28a0c975a4e9b778edada7d10f57c",
+  "company": "GSP Crop Science Ltd.",
+  "note": "E-DOC-pr1a. [pageIndex, text] pairs from pdfplumber page.extract_text(); 0-based pages [98]."
+}

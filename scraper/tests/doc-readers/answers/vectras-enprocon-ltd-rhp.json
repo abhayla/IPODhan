@@ -88,6 +88,102 @@
       "value": null,
       "page": 3,
       "quote": "BID CAN BE MADE FOR MINIMUM OF [●] EQUITY SHARES AND THE MULTIPLES OF [●] EQUITY SHARES"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 543.189,
+        "2025": 804.803,
+        "2026": 1198.02
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "5,431.89",
+        "2025": "8,048.03",
+        "2026": "11,980.20"
+      },
+      "page": 230,
+      "quote": "I Revenue from Operations II. 17 7,193.86 11,980.20 8,048.03 5,431.89"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 543.677,
+        "2025": 805.329,
+        "2026": 1199.009
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "5,436.77",
+        "2025": "8,053.29",
+        "2026": "11,990.09"
+      },
+      "page": 230,
+      "quote": "III Total Income (I+II) 7,219.63 11,990.09 8,053.29 5,436.77"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 86.717,
+        "2025": 150.488,
+        "2026": 240.129
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "867.17",
+        "2025": "1,504.88",
+        "2026": "2,401.29"
+      },
+      "page": 165,
+      "quote": "EBITDA ₹ in Lakhs 2,401.29 1,504.88 867.17"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 58.119,
+        "2025": 101.677,
+        "2026": 154.327
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "581.19",
+        "2025": "1,016.77",
+        "2026": "1,543.27"
+      },
+      "page": 230,
+      "quote": "IX Profit After Tax for the Period/Year (VII-VIII) 910.25 1,543.27 1,016.77 581.19"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 121.492,
+        "2025": 223.169,
+        "2026": 377.495
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,214.92",
+        "2025": "2,231.69",
+        "2026": "3,774.95"
+      },
+      "page": 297,
+      "quote": "Net Worth, as restated 3,774.95 2,231.69 1,214.92"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 4.17,
+        "2025": 6.78,
+        "2026": 10.29
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "4.17",
+        "2025": "6.78",
+        "2026": "10.29"
+      },
+      "page": 230,
+      "quote": "(a) Basic (in Rs.) 6.07 10.29 6.78 4.17"
     }
   },
   "leftOut": [

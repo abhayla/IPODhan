@@ -77,6 +77,7 @@ import {
   checkBrlmChildRowsHaveColumn,
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
+  checkBseOnlyWithoutBseNumber,
   checkNeverSettledKeyedListed,
   THIRD_PARTY_URL_PATTERN,
 } from './lib/document-state-checks.mjs';
@@ -1560,6 +1561,24 @@ async function checkD_neverSettledKeyedListed() {
   for (const f of found) notify(id, 'P2', f.slug, 'LISTED IPO never settled by the document cycle', f.line);
   const offenders = found.map((f) => f.line);
   record('d_never_settled_keyed_listed', text, offenders.length === 0 ? 'PASS' : 'FAIL',
+    `${offenders.length} row(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
+}
+
+// ---- (d, BSE-only without a BSE number): E-bse-no-number-check - without bse_ipo_no nothing can ask BSE about the
+// issue, so it can stay without an official document. Listed by slug, never a bare count.
+async function checkD_bseOnlyWithoutBseNumber() {
+  const id = 'd_bse_only_without_bse_number';
+  const text = 'no visible BSE-only IPO that has opened is without its BSE issue number (E-bse-no-number-check)';
+  const rows = await q(`
+    SELECT i.slug, i.company_name AS "companyName", i.status, i.bse_ipo_no AS "bseIpoNo",
+           i.listing_exchanges AS "listingExchanges", to_char(i.open_date, 'YYYY-MM-DD') AS "openDate",
+           to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') AS "today"
+      FROM ipos i
+     WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND i.bse_ipo_no IS NULL AND i.status IN ('OPEN', 'CLOSED', 'LISTED')`);
+  const found = rows.map((r) => ({ slug: r.slug, line: checkBseOnlyWithoutBseNumber(r) })).filter((f) => f.line);
+  for (const f of found) notify(id, 'P2', f.slug, 'BSE-only IPO without a BSE issue number', f.line);
+  const offenders = found.map((f) => f.line);
+  record('d_bse_only_without_bse_number', text, offenders.length === 0 ? 'PASS' : 'FAIL',
     `${offenders.length} row(s)` + (offenders.length ? `: ${offenders.slice(0, MAX_OFFENDERS).join('; ')}` : ''));
 }
 
@@ -5051,6 +5070,7 @@ async function main() {
   await runCheck(checkD_coverNameRefusals, ['d_cover_name_refusals']);
   await runCheck(checkD_cinRefusals, ['d_cin_refusals']);
   await runCheck(checkD_neverSettledKeyedListed, ['d_never_settled_keyed_listed']);
+  await runCheck(checkD_bseOnlyWithoutBseNumber, ['d_bse_only_without_bse_number']);
   await runCheck(checkD_extractionStatusDeclared, ['d_extraction_status_declared']);
   await runCheck(checkD_delistedReads, ['d_delisted_reads']);
   await runCheck(checkD_hiddenIpoChildWrites, ['d_hidden_ipo_child_writes']);
