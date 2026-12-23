@@ -26,7 +26,7 @@ A document that cannot be downloaded is not scored: the run prints `DOWNLOAD FAI
 
 ## In CI
 One job fills a cache of the documents (files named by sha256), six jobs read one share each, and the job
-`Reader accuracy vs baseline` combines them. A push to `main` only refreshes the cache that all PRs restore.
+`Reader accuracy vs baseline` combines them. A push to `main` only refreshes the cache that all PRs restore. A draft PR skips the reader shards; they run when it is marked ready for review, and "Review lines" waits for them. To read a draft branch earlier, start the workflow by hand on it.
 Run the workflow by hand with `offline: true` to prove it passes without downloads.
 Amount fields are scored in rupees million. Lists (lead managers) are compared as sets of names: a dropped name is WRONG.
 
