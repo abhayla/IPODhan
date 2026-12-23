@@ -74,10 +74,10 @@
     },
     "DRHP.lead_managers": {
       "expected": 8,
-      "correct": 0,
-      "wrong": 2,
-      "missed": 6,
-      "score": 0
+      "correct": 3,
+      "wrong": 0,
+      "missed": 5,
+      "score": 0.375
     },
     "DRHP.net_worth_by_fy": {
       "expected": 3,
@@ -319,10 +319,10 @@
     },
     "PROSPECTUS.lead_managers": {
       "expected": 10,
-      "correct": 3,
-      "wrong": 2,
-      "missed": 5,
-      "score": 0.3
+      "correct": 4,
+      "wrong": 0,
+      "missed": 6,
+      "score": 0.4
     },
     "PROSPECTUS.qib_pct": {
       "expected": 12,
