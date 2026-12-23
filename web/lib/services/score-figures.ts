@@ -8,7 +8,7 @@ import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { hideUnprovenPeriodFigures } from '@ipodhan/shared/utils/kpi-period';
 import { UNIT_DIVISOR, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
-import { printedValuation } from './read-time-valuation';
+import { printedValuation } from './printed-valuation';
 import type { IPODataBundle } from './ipo-scoring-realtime';
 
 export interface ScoreFigures {
