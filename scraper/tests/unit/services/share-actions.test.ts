@@ -10,10 +10,12 @@ import { priceSinceListing, type DailyClose } from '@ipodhan/shared/utils/price-
 import { describeShareAction } from '@ipodhan/shared/utils/share-action';
 import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { parseDailyFile } from '../../../src/services/listing-day-price.js';
-import { fetchNseActions, parseBseActions, parseNseActions, type ActionRead } from '../../../src/scrapers/share-action-source.js';
+import { fetchBseActions, fetchNseActions, parseBseActions, parseNseActions, type ActionRead } from '../../../src/scrapers/share-action-source.js';
 import {
-  NSE_FILES_PER_RUN, firstActionSinceListing, needsShareActions, runShareActions, type ShareActionCandidate, type ShareActionDeps,
+  MAX_DAY_FAILURES, NSE_FILES_PER_RUN, firstActionSinceListing, needsShareActions, runShareActions, type ShareActionCandidate, type ShareActionDeps,
 } from '../../../src/scrapers/share-action-step.js';
+import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
+import { shareActionDeps } from '../../../src/services/share-action-store.js';
 import { reworkDayPrices } from '../../../src/services/daily-close-store.js';
 
 const fixture = (name: string) => readFileSync(new URL(`../../fixtures/share-actions/${name}`, import.meta.url), 'utf8');
@@ -29,7 +31,7 @@ function orientCloses(): DailyClose[] {
 
 const orient: ShareActionCandidate = {
   id: 'orient', slug: 'orient-technologies', listingDate: '2024-08-28', symbol: 'ORIENTTECH', bseScripCode: '544235',
-  listingExchanges: ['NSE', 'BSE'], storedExDate: null, issuePrice: 206, hasDailyCloses: true,
+  listingExchanges: ['NSE', 'BSE'], storedExDate: null, storedNote: null, issuePrice: 206, hasDailyCloses: true,
 };
 
 describe('describeShareAction', () => {
@@ -152,31 +154,34 @@ describe('the stored end-of-day block', () => {
   });
 });
 
+function harness(over: Partial<ShareActionDeps> = {}, cursor: string | null = '2025-12-31') {
+  const saved: string[] = [];
+  const cursors: string[] = [];
+  const days: string[] = [];
+  const value: ShareActionDeps = {
+    bse: async () => ({ state: 'ok', actions: [] }),
+    nse: async (day): Promise<ActionRead> => { days.push(day); return { state: 'ok', actions: nse() }; },
+    readCursor: async () => cursor,
+    writeCursor: async (day) => { cursors.push(day); },
+    save: async (c, a) => { saved.push(a ? `${c.slug} ${a.exDate} ${a.note}` : `${c.slug} cleared`); },
+    noteFailedDay: async () => 1,
+    ...over,
+  };
+  return { value, saved, cursors, days };
+}
+
 describe('runShareActions', () => {
-  function deps(over: Partial<ShareActionDeps> = {}, cursor: string | null = '2025-12-31') {
-    const saved: string[] = [];
-    const cursors: string[] = [];
-    const days: string[] = [];
-    const value: ShareActionDeps = {
-      bse: async () => ({ state: 'ok', actions: [] }),
-      nse: async (day): Promise<ActionRead> => { days.push(day); return { state: 'ok', actions: nse() }; },
-      readCursor: async () => cursor,
-      writeCursor: async (day) => { cursors.push(day); },
-      save: async (c, a) => { saved.push(`${c.slug} ${a.exDate}`); },
-      ...over,
-    };
-    return { value, saved, cursors, days };
-  }
+  const deps = harness;
 
   it('records the action once and re-reads the last ten days', async () => {
     const d = deps();
     const summary = await runShareActions([orient], '2026-01-05', d.value);
-    expect(d.saved).toEqual(['orient-technologies 2026-01-05']);
+    expect(d.saved).toEqual(['orient-technologies 2026-01-05 Bonus issue 1:10']);
     expect(summary.errors).toEqual([]);
     expect(d.days[0]).toBe('2025-12-26');
     expect(d.cursors).toEqual(['2026-01-05']);
     const again = deps();
-    await runShareActions([{ ...orient, storedExDate: '2026-01-05' }], '2026-01-05', again.value);
+    await runShareActions([{ ...orient, storedExDate: '2026-01-05', storedNote: 'Bonus issue 1:10' }], '2026-01-05', again.value);
     expect(again.saved).toEqual([]);
   });
 
@@ -196,5 +201,112 @@ describe('runShareActions', () => {
     const unsaved = deps({ save: async () => { throw new Error('write refused'); } });
     await runShareActions([orient], '2026-01-05', unsaved.value);
     expect(unsaved.cursors).toEqual([]);
+  });
+});
+
+describe('a day file that never reads (review PR2104 W1)', () => {
+  const bad = async (day: string): Promise<ActionRead> =>
+    day === '2026-01-01' ? { state: 'failed', reason: 'no bc file' } : { state: 'ok', actions: day >= '2026-01-02' ? nse() : [] };
+
+  it('holds the walk at it at first, and passes it once it has failed on enough days', async () => {
+    const early = harness({ nse: bad, noteFailedDay: async () => MAX_DAY_FAILURES - 1 });
+    await runShareActions([orient], '2026-01-05', early.value);
+    expect(early.cursors).toEqual(['2025-12-31']);
+    const later = harness({ nse: bad, noteFailedDay: async () => MAX_DAY_FAILURES });
+    const summary = await runShareActions([orient], '2026-01-05', later.value);
+    expect(later.cursors).toEqual(['2026-01-05']);
+    expect(later.saved).toEqual(['orient-technologies 2026-01-05 Bonus issue 1:10']);
+    expect(summary.skippedDays).toEqual(['no bc file']);
+  });
+});
+
+describe('an exchange that stops answering with data (review PR2104 W2)', () => {
+  it('an empty BSE list is a failed read, not a day with no actions', async () => {
+    const read = await fetchBseActions('2026-01-01', '2026-02-01', async () => new Response('[]'));
+    expect(read.state).toBe('failed');
+  });
+
+  it('no NSE file for a week is reported', async () => {
+    const d = harness({ nse: async () => ({ state: 'absent' }) });
+    const summary = await runShareActions([orient], '2026-01-05', d.value);
+    expect(summary.errors.join()).toMatch(/no NSE action file/);
+  });
+});
+
+describe('an action the exchange moves or withdraws (review PR2104 W3)', () => {
+  const bonus = (exDate: string) => ({ exchange: 'NSE' as const, code: 'ORIENTTECH', exDate, note: 'Bonus issue 1:10' });
+  const stored = { ...orient, storedExDate: '2026-01-09', storedNote: 'Bonus issue 1:10' };
+
+  it('a cancelled action still to come is cleared once both exchanges were read', async () => {
+    const d = harness({ nse: async () => ({ state: 'ok', actions: [] }) });
+    const summary = await runShareActions([stored], '2026-01-05', d.value);
+    expect(d.saved).toEqual(['orient-technologies cleared']);
+    expect(summary.cleared).toEqual(['orient-technologies']);
+  });
+
+  it('is kept when an exchange that lists the IPO could not be read, and once its ex-date has come', async () => {
+    const d = harness({ bse: async () => ({ state: 'failed', reason: 'HTTP 503' }), nse: async () => ({ state: 'ok', actions: [] }) });
+    await runShareActions([stored], '2026-01-05', d.value);
+    expect(d.saved).toEqual([]);
+    const past = harness({ nse: async () => ({ state: 'ok', actions: [] }) });
+    await runShareActions([stored], '2026-01-09', past.value);
+    expect(past.saved).toEqual([]);
+  });
+
+  it('a postponed date wins over the old one still printed in older files', async () => {
+    const d = harness({ nse: async (day) => ({ state: 'ok', actions: [bonus(day < '2026-01-02' ? '2026-01-09' : '2026-01-16')] }) });
+    await runShareActions([stored], '2026-01-05', d.value);
+    expect(d.saved).toEqual(['orient-technologies 2026-01-16 Bonus issue 1:10']);
+  });
+
+  it('an old date that has since passed is not taken back from old files', async () => {
+    const d = harness({ nse: async (day) => ({ state: 'ok', actions: [bonus(day < '2026-01-02' ? '2026-01-05' : '2026-01-16')] }) });
+    await runShareActions([orient], '2026-01-08', d.value);
+    expect(d.saved).toEqual(['orient-technologies 2026-01-16 Bonus issue 1:10']);
+  });
+});
+
+describe('every change of share basis (review PR2104 W4)', () => {
+  // "Reduction of Capital " is BSE's own wording, trailing space included (scrip 531775, ex 6 Mar 2026).
+  it('a capital reduction blanks the comparisons too', () => {
+    expect(describeShareAction('Reduction of Capital ')).toBe('Capital reduction');
+    expect(parseBseActions([{ scrip_code: 531775, Purpose: 'Reduction of Capital ', exdate: '20260306' }]))
+      .toEqual([{ exchange: 'BSE', code: '531775', exDate: '2026-03-06', note: 'Capital reduction' }]);
+  });
+
+  // Bosch, ex 23 Dec 2026: a bonus and a split on the same day, in BSE's list and in NSE's bc file.
+  const bosch = { ...orient, slug: 'bosch', symbol: 'BOSCHLTD', bseScripCode: '500530' };
+  const split = { exchange: 'NSE' as const, code: 'BOSCHLTD', exDate: '2026-12-23', note: 'Share split (face value ₹10 to ₹2)' };
+  const issue = { exchange: 'BSE' as const, code: '500530', exDate: '2026-12-23', note: 'Bonus issue 3:1' };
+  const both = 'Bonus issue 3:1 and share split (face value ₹10 to ₹2)';
+
+  it('names a same-day bonus and split together', () => {
+    expect(firstActionSinceListing(bosch, [split, issue, { ...issue, exchange: 'NSE', code: 'BOSCHLTD' }])!.note).toBe(both);
+  });
+
+  it('adds the second one to a stored note, and does not drop it when one exchange is unread', async () => {
+    const add = harness({ bse: async () => ({ state: 'ok', actions: [issue] }) , nse: async () => ({ state: 'ok', actions: [split] }) });
+    await runShareActions([{ ...bosch, storedExDate: '2026-12-23', storedNote: 'Bonus issue 3:1' }], '2026-12-23', add.value);
+    expect(add.saved).toEqual([`bosch 2026-12-23 ${both}`]);
+    const keep = harness({ bse: async () => ({ state: 'failed', reason: 'HTTP 503' }), nse: async () => ({ state: 'ok', actions: [split] }) });
+    await runShareActions([{ ...bosch, storedExDate: '2026-12-23', storedNote: both }], '2026-12-23', keep.value);
+    expect(keep.saved).toEqual([]);
+  });
+});
+
+describe('a read or a write that only half happens (review PR2129)', () => {
+  it('a bc file with its header and no rows is a failed read, so it cannot withdraw an action', async () => {
+    const zip = zipOf([['Bc020126.csv', fixture('nse-bc-rows.csv').split('\n')[0] + '\n']]);
+    const read = await fetchNseActions('2026-01-02', async () => new Response(new Uint8Array(zip)));
+    expect(read.state).toBe('failed');
+  });
+
+  it('the action is not stored when the end-of-day block cannot be worked with it, so the next run tries again', async () => {
+    const closes = vi.spyOn(ListingPerformanceRepository.prototype, 'findDailyCloses').mockRejectedValue(new Error('read timeout'));
+    const write = vi.spyOn(ListingPerformanceRepository.prototype, 'writeShareAction').mockResolvedValue();
+    await expect(shareActionDeps({} as never).save(orient, { exDate: '2026-01-05', note: 'Bonus issue 1:10' })).rejects.toThrow('read timeout');
+    expect(write).not.toHaveBeenCalled();
+    closes.mockRestore();
+    write.mockRestore();
   });
 });

@@ -69,6 +69,7 @@ const EXPECTED_CANDIDATE_FILES = [
   '(protected)/page.tsx',
   '(protected)/pipeline/page.tsx',
   '(protected)/rank-rules/page.tsx',
+  '(protected)/refused-values/page.tsx',
   '(protected)/settings/page.tsx',
   '(protected)/layout.tsx',
 ];
