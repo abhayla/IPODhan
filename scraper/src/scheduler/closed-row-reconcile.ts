@@ -97,7 +97,7 @@ export interface ClosedRowReconcileResult {
   leadManagers?: LeadManagerFillResult;
   leadManagerCorrections?: LeadManagerCorrectionResult;
   dateHeal?: DateHealResult;
-  bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
+  bseKey?: Pick<BseKeyPassResult, 'counts' | 'linked' | 'linkedSlugs' | 'filledSlugs' | 'read' | 'readFailed' | 'fetchAborted' | 'failed' | 'failedSlugs' | 'refusedSlugs' | 'changedSinceRead' | 'numbersPlanned'>;
   /** Rows a person must look at, `slug:field:verdict`; the run is still a success, the list is the signal. */
   review?: string[];
   /** Page ids of closed list pages with no stored row (own alert, not part of `review`). */
@@ -107,7 +107,7 @@ export interface ClosedRowReconcileResult {
 }
 
 /** BSE key verdicts a person must look at; NO_MATCH, NO_DATE and LINK are routine. */
-const BSE_KEY_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['TWIN', 'AMBIGUOUS', 'TAKEN', 'DATE_DIFFERS', 'HAS_KEY']);
+const BSE_KEY_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['TWIN', 'AMBIGUOUS', 'INCOMPLETE', 'TAKEN', 'DATE_DIFFERS', 'HAS_KEY', 'KEY_COLUMN_DIFFERS', 'NUMBER_DIFFERS']);
 
 /**
  * E-bse-ipo-no-gap: runs before the report-82 read on purpose, so a short Chittorgarh list does not skip it. A BSE read
@@ -124,11 +124,11 @@ async function runBseKeyStep(deps: ClosedRowReconcileDeps, today: string, review
     for (const slug of res.refusedSlugs) review.push(`${slug}:bseKey:BIND_REFUSED`);
     if (res.fetchAborted || res.readFailed > 0) review.push(`bse:bseKey:READ_FAILED:${res.readFailed}of${res.read + res.readFailed}`);
     if (res.failed > 0) errors.push(`closed-row reconcile: BSE key write failed for ${res.failedSlugs.join(', ')}`);
-    deps.logger.info({ counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, read: res.read, readFailed: res.readFailed, planned: res.numbersPlanned, refused: res.refusedSlugs }, 'Closed-row reconcile: BSE key pass complete');
+    deps.logger.info({ counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, filledSlugs: res.filledSlugs, incomplete: res.incomplete, read: res.read, readFailed: res.readFailed, planned: res.numbersPlanned, refused: res.refusedSlugs }, 'Closed-row reconcile: BSE key pass complete');
     for (const d of res.decisions.filter((x) => x.verdict === 'LINK' && res.linkedSlugs.includes(x.row.slug))) {
       deps.logger.info({ slug: d.row.slug, rowName: d.row.companyName, bseName: d.detail?.name, ipoNo: d.detail?.ipoNo, open: d.detail?.open, close: d.detail?.close }, 'Closed-row reconcile: BSE key bound');
     }
-    return { counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, read: res.read, readFailed: res.readFailed, fetchAborted: res.fetchAborted, failed: res.failed, failedSlugs: res.failedSlugs, refusedSlugs: res.refusedSlugs, changedSinceRead: res.changedSinceRead, numbersPlanned: res.numbersPlanned };
+    return { counts: res.counts, linked: res.linked, linkedSlugs: res.linkedSlugs, filledSlugs: res.filledSlugs, read: res.read, readFailed: res.readFailed, fetchAborted: res.fetchAborted, failed: res.failed, failedSlugs: res.failedSlugs, refusedSlugs: res.refusedSlugs, changedSinceRead: res.changedSinceRead, numbersPlanned: res.numbersPlanned };
   } catch (e) {
     deps.logger.warn({ error: e instanceof Error ? e.message : String(e) }, 'Closed-row reconcile: BSE key pass failed (non-fatal)');
     review.push('bse:bseKey:PASS_FAILED');
