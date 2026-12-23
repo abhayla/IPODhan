@@ -198,8 +198,8 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
     expect((await pool.query(`SELECT document_id FROM document_fetch_state WHERE ipo_id = $1`, [NSE])).rows).toEqual([{ document_id: fresh }]);
   });
 
-  const PLAN = `INSERT INTO ipo_field_plan (ipo_id, table_name, field_name, state, chosen_source, chosen_document_id, superseded_by, manifest_version)
-    VALUES ($1, 'ipo_details', $3, 'SUPPLIED', 'DRHP', $2, $2, 1)`;
+  const PLAN = `INSERT INTO ipo_field_plan (ipo_id, table_name, field_name, state, chosen_source, chosen_document_id, superseded_by, reopened_under_policy, manifest_version)
+    VALUES ($1, 'ipo_details', $3, 'SUPPLIED', 'DRHP', $2, $2, 'override:t', 1)`;
   /** What the survivor wrote since the merge about the exchange RHP it was holding. */
   const survivorReads = async (documentId: string) => {
     await pool.query(
@@ -213,22 +213,22 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
       [AGG, documentId]
     );
     await pool.query(
-      `INSERT INTO data_conflicts (ipo_id, table_name, field_name, source1, source2, document_id, resolved_at) VALUES
-         ($1, 'ipos', 'lot_size', 'BSE', 'DRHP', $2, NULL), ($1, 'ipos', 'face_value', 'BSE', 'DRHP', $2, now())`,
+      `INSERT INTO data_conflicts (ipo_id, table_name, field_name, source1, source2, document_id, resolved_at, suggestion_key) VALUES
+         ($1, 'ipos', 'lot_size', 'BSE', 'DRHP', $2, NULL, 't-9904-open'), ($1, 'ipos', 'face_value', 'BSE', 'DRHP', $2, now(), 't-9904-decided')`,
       [AGG, documentId]
     );
   };
   const pointers = async () => ({
     state: (await pool.query(`SELECT state, document_id, attempts, extracted_at FROM document_fetch_state WHERE ipo_id = $1`, [AGG])).rows,
-    plan: (await pool.query(`SELECT state, chosen_source, chosen_document_id, superseded_by, next_due_at IS NOT NULL AS due FROM ipo_field_plan WHERE ipo_id = $1`, [AGG])).rows,
+    plan: (await pool.query(`SELECT state, chosen_source, chosen_document_id, superseded_by, reopened_under_policy AS policy, next_due_at IS NOT NULL AS due FROM ipo_field_plan WHERE ipo_id = $1`, [AGG])).rows,
     failures: (await pool.query(`SELECT document_id FROM field_extraction_failures WHERE ipo_id = $1`, [AGG])).rows,
-    conflicts: (await pool.query(`SELECT field_name, document_id FROM data_conflicts WHERE ipo_id = $1`, [AGG])).rows,
+    conflicts: (await pool.query(`SELECT field_name, document_id, suggestion_key FROM data_conflicts WHERE ipo_id = $1`, [AGG])).rows,
   });
   const released = {
     state: [{ state: 'WANTED', document_id: null, attempts: 0, extracted_at: null }],
-    plan: [{ state: 'PENDING', chosen_source: null, chosen_document_id: null, superseded_by: null, due: true }],
+    plan: [{ state: 'PENDING', chosen_source: null, chosen_document_id: null, superseded_by: null, policy: null, due: true }],
     failures: [],
-    conflicts: [{ field_name: 'face_value', document_id: null }],
+    conflicts: [{ field_name: 'face_value', document_id: null, suggestion_key: null }],
   };
   const exchangeDoc = async () =>
     (await pool.query(`SELECT id, url FROM documents WHERE ipo_id = $1 AND exchange = 'NSE'`, [AGG])).rows[0] as { id: string; url: string };
@@ -255,7 +255,7 @@ describe.skipIf(!DATABASE_URL)('a proven twin merges with its child rows (E-A36i
     await unmerge();
     const after = await pointers();
     const mine = after.plan.filter((p) => p.chosen_document_id === own);
-    expect(mine).toEqual([{ state: 'SUPPLIED', chosen_source: 'DRHP', chosen_document_id: own, superseded_by: own, due: false }]);
+    expect(mine).toEqual([{ state: 'SUPPLIED', chosen_source: 'DRHP', chosen_document_id: own, superseded_by: own, policy: 'override:t', due: false }]);
     expect({ ...after, plan: after.plan.filter((p) => p.chosen_document_id !== own) }).toEqual(released);
   });
 

@@ -214,12 +214,13 @@ export async function releaseSurvivorDocumentPointers(
     await run('ipo_field_plan', sql`
       update ipo_field_plan set state = 'PENDING', next_due_at = now(), reason_code = null, cause = 'unmerge: its document went back to the restored IPO',
         chosen_source = null, chosen_rank = null, chosen_document_id = null, chosen_document_type = null, chosen_sha256 = null,
-        chosen_page = null, chosen_confirmed_at = null, superseded_by = null, updated_at = now()
+        chosen_page = null, chosen_confirmed_at = null, superseded_by = null, reopened_under_policy = null, updated_at = now()
       where ${own} and (chosen_document_id in ${gone} or superseded_by in ${gone}) returning id`),
     await run('field_extraction_failures', sql`delete from field_extraction_failures where ${own} and document_id in ${gone} returning id`),
-    // an open suggestion read from that document could still be applied to the survivor; a decided one is history
+    // an open suggestion read from that document could still be applied to the survivor; a decided one is history, and
+    // gives up its key so a re-read for the restored IPO can suggest the same thing again
     await run('data_conflicts', sql`delete from data_conflicts where ${own} and resolved_at is null and document_id in ${gone} returning id`),
-    await run('data_conflicts', sql`update data_conflicts set document_id = null where ${own} and document_id in ${gone} returning id`),
+    await run('data_conflicts', sql`update data_conflicts set document_id = null, suggestion_key = null where ${own} and document_id in ${gone} returning id`),
   ];
   return released.filter((r) => r.count > 0);
 }
