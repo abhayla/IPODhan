@@ -60,10 +60,10 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
     ]);
   });
 
-  it('a closed IPO whose files are purged within 24 hours is still read before them', () => {
-    // Last read 16 Dec: the purge takes it at 00:00 UTC on 24 Dec.
-    const dying = ipo('closed-dying', 'CLOSED', '2026-12-14', '2026-12-16', '2026-12-16T01:00:00Z');
-    const expired = ipo('closed-expired', 'LISTED', '2026-12-01', '2026-12-03', '2026-12-10T01:00:00Z');
+  it('a closed IPO at the 30-day hard cap is still read before them', () => {
+    // Last read 23 Nov: the hard cap takes it at 00:00 UTC on 24 Dec.
+    const dying = ipo('closed-dying', 'CLOSED', '2026-11-18', '2026-11-20', '2026-11-23T01:00:00Z');
+    const expired = ipo('closed-expired', 'LISTED', '2026-11-01', '2026-11-03', '2026-11-10T01:00:00Z');
     expect(order([...queue, dying, expired]).slice(0, 3)).toEqual(['closed-expired', 'closed-dying', 'open-now']);
   });
 

@@ -20,6 +20,8 @@
  * alert thresholds cover documents like any other source.
  */
 
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { sql } from 'drizzle-orm';
@@ -1679,8 +1681,9 @@ export function selectRereadCandidates(
       pending = true;
     }
     if (!pending) continue;
+    // Every IPO here has a re-read pending, so the purge holds it to the hard cap (OD-279).
     const purgeDueAt = ipo.purgeInputs
-      ? projectPurgeDueAt(ipo.purgeInputs, { retentionDays, maxRetentionDays, now })
+      ? projectPurgeDueAt({ ...ipo.purgeInputs, rereadPending: true }, { retentionDays, maxRetentionDays, now })
       : null;
     const day = (v: Date | string | null | undefined): Date | null => {
       const d = v ? new Date(v) : null;
@@ -1705,7 +1708,8 @@ export function selectRereadCandidates(
  *  3. closed IPOs, soonest purged first, then those the purge will not take, latest closed first
  *     (OD-22);
  *  4. IPOs with no re-read, in the caller's (lifecycle) order.
- * One re-read restarts the IPO's purge clock, so tier 1 does not hold an IPO for long. Stable, never
+ * The purge holds a pending re-read to the hard cap (OD-279), so tier 1 is files near that cap or of
+ * a withdrawn issue. Stable, never
  * mutates input.
  */
 export function orderForRereads<T extends { id: string }>(
@@ -3268,6 +3272,8 @@ export interface PurgeSummary {
   purged: number;
   filesDeleted: number;
   bytesFreed: number;
+  /** Past the retention window but kept because a re-read is pending (OD-279). */
+  rereadHeld?: number;
 }
 
 /**
@@ -3380,6 +3386,19 @@ export function buildPurgeCandidatesSql(retentionDays: number): string {
  * `documents` and `document_fetch_state` rows and everything extracted from the
  * PDFs are retained, so nothing we learned is lost with the bytes.
  */
+/** Bytes on disk under these IPOs' store folders; an unreadable folder counts as 0. */
+function storedBytes(ipoIds: readonly string[], storeDir: string = getStoreDir()): number {
+  let total = 0;
+  for (const id of ipoIds) {
+    try {
+      for (const f of readdirSync(join(storeDir, id))) total += statSync(join(storeDir, id, f)).size;
+    } catch {
+      // the figure is for the log only
+    }
+  }
+  return total;
+}
+
 export async function runDocumentPurge(): Promise<PurgeSummary> {
   const retentionDays = getRetentionDays();
   const maxRetentionDays = getMaxRetentionDays();
@@ -3390,14 +3409,28 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
     unknown
   >[];
 
-  const summary: PurgeSummary = { candidates: 0, purged: 0, filesDeleted: 0, bytesFreed: 0 };
+  // OD-279: IPOs with a re-read still to run keep their files. With extraction switched off no
+  // re-read can run, so nothing is held. A failed read leaves COMPLETED and drops out of this set.
+  // If the query fails, the error stops this purge: deleting cannot be undone, the next wake retries.
+  const rereadPending = new Set(
+    FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST && rows.length > 0
+      ? (await loadRereadCandidates()).candidates.map((c) => c.id)
+      : []
+  );
+  const held: string[] = [];
+
+  const summary: PurgeSummary = { candidates: 0, purged: 0, filesDeleted: 0, bytesFreed: 0, rereadHeld: 0 };
   for (const row of rows) {
     const status = String(row.status ?? '').toUpperCase();
     // PR #1472 r1 (MAJOR-2): ONE decision — `decideIpoPurge` is `decidePurge` (withdrawn, the
     // textless veto, OD-32's last-extraction clock, the hard cap) AND item 18 s2b's per-document
     // window — so the re-read ordering's "when do these files go" is this purge's own answer.
-    const decision = decideIpoPurge(purgeInputsFromRow(row), { retentionDays, maxRetentionDays });
+    const decision = decideIpoPurge(
+      { ...purgeInputsFromRow(row), rereadPending: rereadPending.has(String(row.id)) },
+      { retentionDays, maxRetentionDays }
+    );
     if (!decision.purge) {
+      if (decision.reason === 'reread_pending') held.push(String(row.id));
       if (decision.reason === 'held_own_window') {
         logger.info(
           { ipoId: String(row.id), unextracted: Number(row.unextracted_count ?? 0), latest: row.latest_extracted_at },
@@ -3422,6 +3455,13 @@ export async function runDocumentPurge(): Promise<PurgeSummary> {
         anchor: row.latest_extracted_at ? 'last_successful_extraction' : 'close_date',
       },
       'Purged IPO document PDFs'
+    );
+  }
+  summary.rereadHeld = held.length;
+  if (held.length > 0) {
+    logger.info(
+      { held: held.length, bytesHeld: storedBytes(held), ipoIds: held.slice(0, REREAD_LOG_IDS_CAP) },
+      'Purge held past the retention window: a re-read is pending (OD-279)'
     );
   }
   return summary;
