@@ -52,6 +52,7 @@ import { normalizeCin } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
+import { withoutRefused } from '../write-path/new-field-write';
 import type { FieldEvidence } from '../write-path/write-gate';
 import type { FetchProvenance } from '../write-path/fetch-provenance';
 import { fieldsToDrop, isDocumentClaim, type RepositoryDoorOption } from '../write-path/door-enforcement';
@@ -1872,6 +1873,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const gateDropped = gate.refused && doorOption?.door === 'ipo-repository.update:merge' ? fieldsToDrop(data as Record<string, unknown>, gate.issues) : null;
     if (gate.refused && !gateDropped) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);
     if (gateDropped) data = Object.fromEntries(Object.entries(data).filter(([k]) => !gateDropped.includes(k))) as Partial<IPOInsert>;
+    // D56: under the new-field switch a bad new page field is left out; the rest of the write stands.
+    const newFieldRefused = gate.newFieldRefused ?? [];
+    if (newFieldRefused.length > 0) data = withoutRefused(data, newFieldRefused);
     let dropped: string[] = [];
     let identifierRefusals: IdentifierRefusal[] = [];
     let ipo: IPO;
@@ -1881,7 +1885,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         const { updatedAt: _ignored, ...incoming } = data as Record<string, unknown>;
         const filtered = await filterPatchUnderHold(tx, id, 'ipos', incoming, { honourScraperLock: true });
         if (!filtered.hold) throw new EntityNotFoundError('IPO', id);
-        dropped = [...filtered.dropped, ...(gateDropped ?? [])];
+        dropped = [...filtered.dropped, ...(gateDropped ?? []), ...newFieldRefused];
         // #1233 round 2: the type slice as it stood under this write's row lock, for `inTx`.
         const [typeBefore] = inTx
           ? await tx

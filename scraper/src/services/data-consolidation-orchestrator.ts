@@ -24,7 +24,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
-import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, newFieldContext, withoutRefused } from '@ipodhan/shared/write-path';
 import logger from '../utils/logger.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -171,6 +171,9 @@ export interface ConsolidatedChildRowsResult {
  * Data Consolidation Orchestrator
  * Manages the complete consolidation workflow
  */
+/** The values a claim actually states: a null never hides a stored fact from a cross-check. */
+const stated = (values: Record<string, unknown>) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
+
 export class DataConsolidationOrchestrator {
   private consolidationService: DataConsolidationService;
   // E-A36b: where a gate refusal held for a brand-new IPO is recorded once its row exists.
@@ -413,6 +416,14 @@ export class DataConsolidationOrchestrator {
           }
         }
       }
+
+      // D56: under the new-field switch a bad new page field never reaches consolidation either, so no
+      // provenance is filed for it, on a new row as on a stored one.
+      const claim = { door: 'consolidation', source, values: incomingData as Record<string, unknown>, context: stated(newFieldContext(incomingData as Record<string, unknown>) as Record<string, unknown>) };
+      const newFieldGate = existingIPO
+        ? await gateStoredNewFields((this.ipoRepository as unknown as { db: unknown }).db, { ...claim, ipoId: existingIPO.id })
+        : gateNewFieldWrite(claim);
+      for (const key of newFieldGate.refused) delete (incomingData as Record<string, unknown>)[key];
 
       // Consolidate IPO main table data
       const consolidationResult =
@@ -1094,11 +1105,18 @@ export class DataConsolidationOrchestrator {
         }
       }
 
+      // D56: an ipo_details value landed by this call is checked first; a refused one files no provenance.
+      let incomingRow: Record<string, unknown> = row.data ?? {};
+      if (options?.writeRow && tableName === 'ipo_details') {
+        const gate = await gateStoredNewFields((this.ipoRepository as unknown as { db: unknown }).db, { door: 'consolidation.child-row', source, ipoId, values: incomingRow });
+        incomingRow = withoutRefused(incomingRow, gate.refused);
+      }
+
       const consolidation = await this.consolidationService.consolidateIPOData({
         ipoId,
         tableName,
         rowKey,
-        incomingData: row.data ?? {},
+        incomingData: incomingRow,
         source,
         existingData: row.existingData,
         confidence,

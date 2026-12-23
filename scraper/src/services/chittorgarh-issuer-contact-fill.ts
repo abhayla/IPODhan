@@ -8,6 +8,7 @@
  * company as the stored row; only what the page prints is stored; an admin hold or hidden row is left alone.
  * A document read later replaces a value filled here (filing-persister `dropIssuerOutranked`).
  */
+import { gateNewFieldWrite, withoutRefused } from '@ipodhan/shared/write-path';
 import { makePageJudge } from './page-link-gate.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import { sql } from 'drizzle-orm';
@@ -126,7 +127,11 @@ export async function runIssuerContactFillJob(
         if ('value' in r) values[col] = String(r.value);
         else if ('refused' in r) s.refused.push({ slug: c.slug, column: col, reason: r.refused });
       }
-      const wrote = Object.keys(values).length > 0 ? await deps.fillIfNull(c.id, values) : [];
+      // D56: address, phone and email are new page fields; one that fails its check is not stored.
+      const gate = gateNewFieldWrite({ door: 'issuer-contact-fill', source: 'CHITTORGARH', ipoId: c.id, values });
+      for (const f of gate.findings) if (gate.refused.includes(f.field)) s.refused.push({ slug: c.slug, column: f.field as IssuerContactColumn, reason: f.message });
+      const passed = withoutRefused(values, gate.refused);
+      const wrote = Object.keys(passed).length > 0 ? await deps.fillIfNull(c.id, passed) : [];
       if (wrote.length === 0) {
         s.nothingPrinted.push(c.slug);
         continue;

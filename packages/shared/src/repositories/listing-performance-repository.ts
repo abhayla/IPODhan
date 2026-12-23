@@ -5,6 +5,7 @@
  * Implements caching for frequently accessed listing metrics.
  */
 
+import { gateNewFieldWrite, withoutRefused } from '../write-path/new-field-write';
 import { filterPatchUnderHold } from '../services/field-hold';
 import { servedCurrentQuotes, withoutJobOwnedQuotes } from '../utils/current-quote';
 import { eq, sql } from 'drizzle-orm';
@@ -104,8 +105,14 @@ export class ListingPerformanceRepository
    * hidden IPOs are left as stored.
    */
   async writeDayPrices(ipoId: string, view: PriceSinceListing): Promise<void> {
+    // D56/D62: the end-of-day block is one new page field; a block that fails its check is left out whole.
+    const block = {
+      previousClosePrice: view.previousClose, dayLowPrice: view.dayLow, dayHighPrice: view.dayHigh, dayVolume: view.volume,
+      sinceListingLowPrice: view.sinceListing?.low ?? null, sinceListingHighPrice: view.sinceListing?.high ?? null,
+    };
+    const { refused } = gateNewFieldWrite({ door: 'listing-performance.writeDayPrices', source: view.exchange, ipoId, values: { priceBlock: block } });
     await this.db.transaction(async (tx) => {
-      const { patch, hold } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+      const { patch, hold } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', withoutRefused({
         lastTradedPrice: view.close.toFixed(2),
         previousClosePrice: view.previousClose?.toFixed(2) ?? null,
         dayLowPrice: view.dayLow.toFixed(2),
@@ -113,7 +120,7 @@ export class ListingPerformanceRepository
         dayVolume: view.volume,
         sinceListingLowPrice: view.sinceListing?.low.toFixed(2) ?? null,
         sinceListingHighPrice: view.sinceListing?.high.toFixed(2) ?? null,
-      });
+      }, refused.length > 0 ? Object.keys(block) : []));
       if (hold?.hidden || Object.keys(patch).length === 0) return;
       await tx
         .update(listingPerformance)
