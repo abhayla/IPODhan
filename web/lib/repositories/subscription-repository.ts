@@ -67,7 +67,7 @@ export class SubscriptionRepository
             .from(subscriptions)
             .where(whereClause)
             // #358: timestamp ties reshuffled which rows the limit returned; id breaks the tie.
-            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.id))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id))
             .limit(limit);
 
           return results;
@@ -97,7 +97,7 @@ export class SubscriptionRepository
             .select()
             .from(subscriptions)
             .where(eq(subscriptions.ipoId, ipoId))
-            .orderBy(desc(subscriptions.timestamp))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(1);
 
           return latest || null;

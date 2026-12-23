@@ -79,6 +79,8 @@ export interface SubscriptionDashboardProps {
   showAdvanced?: boolean;
   /** Default expanded state (default: true) */
   defaultExpanded?: boolean;
+  /** The issue lists on both NSE and BSE, so a one-exchange reading is labelled. */
+  bothExchanges?: boolean;
 }
 
 /**

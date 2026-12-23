@@ -107,7 +107,7 @@ export class SubscriptionRepository
             .select()
             .from(subscriptions)
             .where(whereClause)
-            .orderBy(desc(subscriptions.timestamp))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(limit);
 
           return results;
@@ -147,7 +147,7 @@ export class SubscriptionRepository
             .select()
             .from(subscriptions)
             .where(and(...conditions))
-            .orderBy(desc(subscriptions.timestamp))
+            .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription))
             .limit(1);
 
           return latest || null;
