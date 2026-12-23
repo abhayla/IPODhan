@@ -100,6 +100,14 @@ describe.skipIf(!DATABASE_URL)('a twin merge holds', () => {
     expect(dropped).toEqual(['companyName']);
   });
 
+  it('refuses only the wrong spelling: "Indian" proven wrong does not refuse "India"', async () => {
+    await seed('2025-12-10T00:00:00Z', '2025-12-12T00:00:00Z');
+    await pool.query(`UPDATE ipos SET company_name = 'Global Ocean Logistics Indian Limited' WHERE id = $1`, [KEEP]);
+    await provenMerge();
+    expect((await repo().updateReportingHolds(KEEP, { companyName: 'Global Ocean Logistics India Ltd.' })).dropped).toEqual([]);
+    expect((await repo().updateReportingHolds(KEEP, { companyName: 'Global Ocean Logistics Indian Ltd.' })).dropped).toEqual(['companyName']);
+  });
+
   it('an undone merge takes the refusal with it', async () => {
     await seed('2025-12-10T00:00:00Z', '2025-12-12T00:00:00Z');
     await provenMerge();

@@ -73,7 +73,7 @@ import {
   type MergeCapture,
   type NulledRef,
 } from './ipo-merge-restore';
-import { foldCompanyIdentity } from '../utils/company-identity-fold';
+import { foldCompanySpelling } from '../utils/company-identity-fold';
 
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
 export const IDENTITY_HELD_ACTION = 'IDENTITY_HELD_FOR_REVIEW';
@@ -1861,8 +1861,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         // OD-254: a spelling a standing merge proved wrong is not a reading of this IPO's name, whoever sends it.
         // Source order is untouched: any other name still ranks as before.
         if (typeof patch.companyName === 'string' && patch.companyName) {
-          const incomingFold = foldCompanyIdentity(sanitizeDisplayCompanyName(patch.companyName));
-          if ((await namesProvenWrong(tx as never, id)).some((n) => foldCompanyIdentity(n) === incomingFold)) {
+          const incomingFold = foldCompanySpelling(sanitizeDisplayCompanyName(patch.companyName));
+          if ((await namesProvenWrong(tx as never, id)).some((n) => foldCompanySpelling(n) === incomingFold)) {
             logger.info({ ipoId: id, source, refused: patch.companyName }, '[OD-254] name proven wrong by a merge: not written');
             delete patch.companyName;
             dropped = [...dropped, 'companyName'];
@@ -2510,6 +2510,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // only correct while the survivor's column is still absent; if a concurrent writer filled it
       // in the meantime, applying the stale patch would overwrite that write. Refuse instead.
       const keepLocked = JSON.parse(keepRowText) as Record<string, unknown>;
+      // OD-253: both links were read before the lock; a rename since then would leave one of them unresolved.
+      if (opts.takeOlderSlug && (keepLocked.slug !== keep.slug || (JSON.parse(dropRowText) as { slug?: string }).slug !== drop.slug)) {
+        throw new DatabaseError('mergeDuplicateInto: a link changed after the plan was made — re-run the plan', undefined);
+      }
       const raced = patch.filter((p) => {
         const now = keepLocked[p.column];
         if (p.mode) {

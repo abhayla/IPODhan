@@ -57,6 +57,7 @@ import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import logger from '../src/utils/logger.js';
+import { survivorIsNewer } from '../src/services/identity-twin-plan.js';
 import { createNoopRedisClient, guardCacheInvalidation, openRepairDb, writeLedgerFile } from './lib/repair-tool.js';
 import { notifyOwner, flushOwnerNotify } from '../src/services/owner-notify.js';
 import { loadPlanManifest } from '../src/config/field-manifest-loader.js';
@@ -478,6 +479,8 @@ async function main(): Promise<number> {
       // #1402: a merge that fills a plan input rebuilds the survivor's plan (spec §2.8).
       planManifest: loadPlanManifest(),
       apply: true,
+      // OD-253: a newer survivor takes the older row's link.
+      takeOlderSlug: survivorIsNewer(plan.keep as never, plan.drop as never),
       // #1298 (§2.9, OD-139): an OD-86 relaunch merge of a POSTPONED IPO is its relaunch filing.
       isRelaunchDocumentField: (await import('../src/services/relaunch-clear.js')).isRelaunchDocumentField,
       allowProd: ALLOW_PROD,
