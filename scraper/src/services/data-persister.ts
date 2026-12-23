@@ -2810,6 +2810,16 @@ export async function createSubscriptionSnapshot(
     return null;
   }
 
+  // D59: once an exchange reading exists (its row carries a scope), no other source's figure is stored after it,
+  // so an aggregator's number is never shown for this IPO again.
+  if (lastPersisted?.scope && options.source && !resolveSubscriptionScope(scrapedSubscription, options)) {
+    logger.warn(
+      { ipoId, source: options.source, storedScope: lastPersisted.scope },
+      'subscription snapshot refused: an exchange reading exists, so only an exchange may follow it (D59)'
+    );
+    return null;
+  }
+
   // W-38: honour the source's own observation time instead of always stamping
   // "now" — a stale re-write must not masquerade as a fresh reading.
   const resolvedTimestamp = resolveSubscriptionSnapshotTimestamp(scrapedSubscription.timestamp, {
