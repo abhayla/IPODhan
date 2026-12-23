@@ -1309,6 +1309,10 @@ def litigation_notices(lines):
 _GLYPH_SLOT = r"(?:[^\s\d]\s*)?"
 
 
+# No company filing an IPO has promoters holding fewer shares than this.
+MIN_PROMOTER_SHARES = 10_000
+
+
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
     all_lines = [(i, _normalize_numbers(ln)) for i, t in page_texts for ln in (t or "").split("\n")]
     lines = [ln for _i, ln in all_lines]
@@ -1900,9 +1904,17 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
                 shares_held, pre_pct = vals[1], vals[2]
                 post_pct_cap = vals[6]
             sh_page = page_for(si)
-    emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
-             judge(shares_held is not None, shares_held is not None and shares_held > 0,
-                   "%s" % shares_held))
+    # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
+    # column of the row is shifted, so none of them is kept.
+    split_count = shares_held if shares_held is not None and shares_held < MIN_PROMOTER_SHARES else None
+    if split_count is not None:
+        shares_held = pre_pct = post_pct_cap = None
+        emit.refuse("promoter_shares_held", split_count, sh_page, "promoter_shares_plausible",
+                    "promoter_shares_below_%d" % MIN_PROMOTER_SHARES)
+    else:
+        emit.put("promoter_shares_held", shares_held, sh_page, "promoter_shares_positive",
+                 judge(shares_held is not None, shares_held is not None and shares_held > 0,
+                       "%s" % shares_held))
     sold_by_prom = next((r["shares_offered"] for r in pss
                          if prom and r["name"].lower() == prom.lower()), 0.0)
     dil = check_holding_dilution(pre_pct, post_pct_cap, shares_held, shares_cap,

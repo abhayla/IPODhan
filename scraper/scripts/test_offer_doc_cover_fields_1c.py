@@ -70,3 +70,15 @@ def test_unfilled_draft_dates_are_blank():
             "[\u25cf]. Bid/Offer Opening Date [\u25cf]")
     f = ef.run([(0, text)], "DRHP", "x")["fields"]
     assert _value(f, "open_date") is None
+
+
+def test_a_share_count_split_by_the_scan_is_refused_not_stored_as_28():
+    """Travelstack's advertisement prints 28,61,460 shares; the scan reads "28 1 .6 1 .460" and the live
+    page showed "Total shares held: 28". The scan also lost this row's serial "1.", which the row
+    reader needs, so the test puts it back."""
+    with open(os.path.join(_FIXTURES, "travelstack-price-band-ad-pages.json"), encoding="utf-8") as fh:
+        pages = [(i, t.replace("Vaibhav Aggarwal 28 1", "1. Vaibhav Aggarwal 28 1")) for i, t in json.load(fh)]
+    f = ef.run(pages, "PRICE_BAND_AD", "travelstack")["fields"]
+    assert _value(f, "promoter_shares_held") is None
+    assert f["promoter_shares_held"]["state"] == "REFUSED"
+    assert (_value(f, "promoter_holding_pre_pct"), _value(f, "promoter_holding_post_pct_at_cap")) == (None, None)
