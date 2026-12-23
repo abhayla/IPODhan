@@ -16,6 +16,7 @@ import json
 import os
 
 from peer_companies import (
+    check_against_printed_summary,
     NOT_IN_DOCUMENT,
     NO_TABLE_ON_PAGE,
     TABLE_EXTRACTION_FAILED,
@@ -167,3 +168,20 @@ def test_a_provider_that_raises_does_not_take_down_the_extraction():
     # The CAUSE is carried, not just the fact of failure - a reason that cannot
     # be classified from its own text is a defect of the reporter.
     assert "pdfplumber fell over" in reason
+
+
+def test_a_table_that_runs_onto_the_next_page_keeps_every_peer():
+    """Oswal Cables RHP pp.146-147: two peers on the first page, three under a repeated header."""
+    with io.open(os.path.join(FIXTURES, "oswal-peer-cells.json"), encoding="utf-8") as handle:
+        by_page = json.load(handle)["pages"]
+    pages = text_pages("oswal-peer-table.txt")
+    result, reason = extract_peer_companies(pages, lambda i: by_page[i], "Oswal Cables Limited")
+    assert reason is None, reason
+    assert [(p["name"], p["pe"]) for p in result["peers"]] == [
+        ("Dynamic Cables Limited", "19.37"),
+        ("Universal Cables Limited", "22.84"),
+        ("Diamond Power Infrastructure Limited", "140.10"),
+        ("Apar Industries Limited", "63.80"),
+        ("KEI Industries Limited", "38.56"),
+    ]
+    assert check_against_printed_summary(result["peers"], pages)[0] is True

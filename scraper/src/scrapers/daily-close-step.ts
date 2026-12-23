@@ -21,6 +21,9 @@ export interface DailyCloseCandidate {
   listingExchanges: readonly string[] | null;
   designatedExchange: string | null;
   issuePrice: number | null;
+  /** Bonus or split since listing, as stored. */
+  shareActionExDate: string | null;
+  shareActionNote: string | null;
   /** Newest stored day, traded or not. */
   lastDate: string | null;
 }

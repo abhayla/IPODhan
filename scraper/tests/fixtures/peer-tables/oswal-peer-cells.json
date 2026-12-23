@@ -1,0 +1,429 @@
+{
+ "pages": [
+  [
+   [
+    [
+     "",
+     "Particulars",
+     "",
+     "",
+     "P/E ratio*",
+     "",
+     "",
+     "Name of the Company",
+     ""
+    ],
+    [
+     "Highest",
+     null,
+     null,
+     "63.80",
+     null,
+     null,
+     "Apar Industries Limited",
+     null,
+     null
+    ],
+    [
+     "Lowest",
+     null,
+     null,
+     "19.37",
+     null,
+     null,
+     "Dynamic Cables Limited",
+     null,
+     null
+    ],
+    [
+     "Average",
+     null,
+     null,
+     "36.15",
+     null,
+     null,
+     "",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "",
+     "Financial Year/Period",
+     "",
+     "",
+     "RoNW* (%)",
+     "",
+     "",
+     "Weight",
+     ""
+    ],
+    [
+     "",
+     "Fiscal 2026",
+     "",
+     "",
+     "21.05",
+     "",
+     "",
+     "3",
+     ""
+    ],
+    [
+     "Fiscal 2025",
+     null,
+     null,
+     "27.42",
+     null,
+     null,
+     "2",
+     null,
+     null
+    ],
+    [
+     "Fiscal 2024",
+     null,
+     null,
+     "33.87",
+     null,
+     null,
+     "1",
+     null,
+     null
+    ],
+    [
+     "Weighted Average",
+     null,
+     null,
+     "25.31",
+     null,
+     null,
+     "",
+     null,
+     null
+    ],
+    [
+     "For the six months period ended September 30, 2026**",
+     null,
+     null,
+     "24.33",
+     null,
+     null,
+     "",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "Financial Year/Period Ended",
+     null,
+     "",
+     "NAV derived from the Restated Financial",
+     ""
+    ],
+    [
+     null,
+     null,
+     null,
+     "Information (₹)#",
+     null
+    ],
+    [
+     "",
+     "As on September 30, 2026#",
+     "",
+     "9.62",
+     ""
+    ],
+    [
+     "",
+     "As on March 31, 2026",
+     "",
+     "7.27",
+     ""
+    ],
+    [
+     "As on March 31, 2025##",
+     null,
+     "5.74",
+     null,
+     null
+    ],
+    [
+     "As on March 31, 2024##",
+     null,
+     "4.18",
+     null,
+     null
+    ],
+    [
+     "After the completion of the Offer",
+     null,
+     "",
+     null,
+     null
+    ],
+    [
+     "- At the Floor Price",
+     null,
+     "[●]*",
+     null,
+     null
+    ],
+    [
+     "- At the Cap Price",
+     null,
+     "[●]*",
+     null,
+     null
+    ],
+    [
+     "- At the Offer Price",
+     null,
+     "[●]*",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "Name of the",
+     "Face value",
+     "Closing",
+     "Revenue\nfrom\noperations\nfor Fiscal\n2026\n(in ₹\nmillion)",
+     "EPS",
+     "EPS",
+     "NAV per",
+     "P/E",
+     "RoNW"
+    ],
+    [
+     "company",
+     "per equity",
+     "Price as",
+     null,
+     "(Basic)",
+     "(Dilute)",
+     "Equity",
+     "Ratio",
+     "(%)"
+    ],
+    [
+     "",
+     "share (₹)",
+     "on",
+     null,
+     "for Fiscal",
+     "For",
+     "share on",
+     "",
+     "Fiscal"
+    ],
+    [
+     null,
+     "",
+     "Decembe",
+     null,
+     "2026",
+     "Fiscal",
+     "March 31,",
+     null,
+     "2026"
+    ],
+    [
+     null,
+     null,
+     "r 17, 2026",
+     null,
+     "(₹)",
+     "2026",
+     "2026",
+     null,
+     ""
+    ],
+    [
+     null,
+     null,
+     "",
+     null,
+     "",
+     "(₹)",
+     "",
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     null,
+     null,
+     "",
+     null,
+     null,
+     null
+    ],
+    [
+     "Oswal Cables Limited",
+     "5.00",
+     "[●]#",
+     "6,147.69",
+     "1.53",
+     "1.53",
+     "7.27",
+     "[●]#",
+     "21.05"
+    ],
+    [
+     "Peer Group",
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    [
+     "Dynamic Cables Limited",
+     "10.00",
+     "337.50",
+     "11,978.17",
+     "17.42",
+     "17.42",
+     "94.36",
+     "19.37",
+     "18.47"
+    ],
+    [
+     "Universal Cables Limited",
+     "10.00",
+     "1,073.90",
+     "30,226.73",
+     "47.01",
+     "47.01",
+     "545.03",
+     "22.84",
+     "8.63"
+    ]
+   ]
+  ],
+  [
+   [
+    [
+     "Name of the",
+     "Face value",
+     "Closing",
+     "Revenue",
+     "EPS",
+     "EPS",
+     "NAV per",
+     "P/E",
+     "RoNW"
+    ],
+    [
+     "company",
+     "per equity",
+     "Price as",
+     "from",
+     "(Basic)",
+     "(Dilute)",
+     "Equity",
+     "Ratio",
+     "(%)"
+    ],
+    [
+     "",
+     "share (₹)",
+     "on",
+     "operations",
+     "for Fiscal",
+     "For",
+     "share on",
+     "",
+     "Fiscal"
+    ],
+    [
+     null,
+     "",
+     "Decembe",
+     "for Fiscal",
+     "2026",
+     "Fiscal",
+     "March 31,",
+     null,
+     "2026"
+    ],
+    [
+     null,
+     null,
+     "r 17, 2026",
+     "2026",
+     "(₹)",
+     "2026",
+     "2026",
+     null,
+     ""
+    ],
+    [
+     null,
+     null,
+     "",
+     "(in ₹",
+     "",
+     "(₹)",
+     "",
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null,
+     "million)",
+     null,
+     "",
+     null,
+     null,
+     null
+    ],
+    [
+     "Diamond Power\nInfrastructure Limited",
+     "1.00",
+     "420.30",
+     "19,101.02",
+     "3.00",
+     "3.00",
+     "(11.47)",
+     "140.10",
+     "(26.18)"
+    ],
+    [
+     "Apar Industries Limited",
+     "10.00",
+     "15,492.00",
+     "2,29,021.20",
+     "243.21",
+     "242.81",
+     "1,342.70",
+     "63.80",
+     "18.11"
+    ],
+    [
+     "KEI Industries Limited",
+     "2.00",
+     "3,703.00",
+     "1,17,477.65",
+     "96.09",
+     "96.02",
+     "697.17",
+     "38.56",
+     "13.78"
+    ]
+   ]
+  ]
+ ]
+}
