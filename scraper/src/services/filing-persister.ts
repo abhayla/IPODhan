@@ -3075,7 +3075,8 @@ export async function persistFilingExtraction(
     };
     if (statementReceipts) {
       const figures: FinalFigure[] = [];
-      const heldBefore: string[] = [];
+      const heldBefore: Array<{ cell: string; column: string }> = [];
+      const draftPrinted = new Set<string>();
       for (const fy of fyKeys) {
         const rowKey = financialStatementsRowKey(Number(fy), basis);
         if (rowKey === null) continue;
@@ -3090,17 +3091,19 @@ export async function persistFilingExtraction(
           const perShare = column === 'epsBasic' || column === 'epsDiluted' || column === 'dscr';
           const incoming = perShare ? value : convertUnit(value, unitEnum!, rowUnit);
           const stored = rank.storedDocument?.docType === 'DRHP' ? numOrNullNum(prior?.[column]) : null;
-          const draft = draftFigure(statementReceipts, rowKey, column, toRowUnit) ?? stored;
+          const printedByDraft = draftFigure(statementReceipts, rowKey, column, toRowUnit);
+          if (printedByDraft !== null) draftPrinted.add(column);
+          const draft = printedByDraft ?? stored;
           figures.push({ rowKey, column, incoming, draft });
           if (draft === null && prior && prior[column] === null &&
               heldOnEarlierRead(statementReceipts, options.documentId, rowKey, column, round2(incoming))) {
-            heldBefore.push(statementCell(rowKey, column));
+            heldBefore.push({ cell: statementCell(rowKey, column), column });
           }
         }
       }
       for (const cell of grosslyMisreadCells(figures)) heldCells.add(cell);
-      // Only when the draft can judge nothing here: otherwise a read the fixed reader got right would stay blank.
-      if (figures.every((x) => x.draft === null)) for (const cell of heldBefore) heldCells.add(cell);
+      // Where a draft record judges the column, this read is judged afresh; a stored figure is no draft record.
+      for (const h of heldBefore) if (!draftPrinted.has(h.column)) heldCells.add(h.cell);
       for (const cell of heldCells) {
         skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (about 10x or more from the draft's figure; held blank)`);
       }

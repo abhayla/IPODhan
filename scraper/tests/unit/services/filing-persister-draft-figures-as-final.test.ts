@@ -271,6 +271,26 @@ describe('a later, better read', () => {
   });
 });
 
+describe('a second read of a misread document', () => {
+  const misread = extraction({ revenue_by_fy: series(1259661, 666048.8, 1359447.9), pat_by_fy: series(3391.31, 1447.87, 4276.11) });
+  const own = [2023, 2024, 2025].flatMap((y, i) => [
+    receipt('RHP', `${y}:RESTATED`, 'revenue', String([1259661, 666048.8, 1359447.9][i]), 'RHP-9'),
+    receipt('RHP', `${y}:RESTATED`, 'pat', String([3391.31, 1447.87, 4276.11][i]), 'RHP-9'),
+  ]);
+  const afterFirstRead = [row(2023, null, '3391.31'), row(2024, null, '1447.87'), row(2025, null, '4276.11')];
+  const blank = { 2023: null, 2024: null, 2025: null };
+
+  it.each([
+    ['no draft record at all', [] as Receipt[]],
+    ['a draft record for another column only', statementReceipts('DRHP', DRAFT_ROWS).filter((r) => r.fieldName === 'pat')],
+  ])('stays blank with %s', async (_name, draftRecords) => {
+    const s = makeDeps({ rows: afterFirstRead, statements: [...draftRecords, ...own], financial: [] });
+    await persist(s.deps, misread, 'RHP');
+    expect(s.column('revenue')).toEqual(blank);
+    expect(s.fd.revenueFy2023 ?? null).toBeNull();
+  });
+});
+
 describe('a figure the column cannot hold', () => {
   it('does not leave the draft figure in its place', async () => {
     const s = makeDeps({ financial: [receipt('DRHP', '', 'netWorth', '237.21')] });
