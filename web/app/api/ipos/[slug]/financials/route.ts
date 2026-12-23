@@ -11,6 +11,7 @@
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
+import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
@@ -138,10 +139,13 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: sanitizeFinancialRatios(gateFinancialData(ipo, financialData, evidence), {
-          priceCap: ipo.priceRangeMax,
-          statements: gateStatements(ipo, await statementsOf(ipo.id), evidence),
-        }),
+        data: withReadTimeValuation(
+          sanitizeFinancialRatios(gateFinancialData(ipo, financialData, evidence), {
+            priceCap: ipo.priceRangeMax,
+            statements: gateStatements(ipo, await statementsOf(ipo.id), evidence),
+          }),
+          await readTimeValuationFor(ipo)
+        ),
         metadata: {
           ipoId: ipo.id,
           companyName: ipo.companyName,

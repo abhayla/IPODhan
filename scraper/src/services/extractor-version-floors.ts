@@ -55,10 +55,13 @@
  *
  * E-link-check-refuses-good-pages shares '@2026-12-24e': the offer document's ISIN reader.
  *
- * E-doc-draft-value-stays bumped it to '@2026-12-24f': a final document now clears the draft values of what
+ * E-mockup-mcap-pe takes '@2026-12-24f' (the group merges; '24d' was taken): the price-band advert's
+ * market-cap row is read in its own unit and its shares after the issue are stored.
+ *
+ * E-doc-draft-value-stays bumped it to '@2026-12-24g': a final document now clears the draft values of what
  * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24f';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24g';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -125,9 +128,11 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-link-check-refuses-good-pages: the company's own equity ISIN is read from the offer document (OD-286).
   // "e" sorts above 24d, which more than one branch of the group merge had taken.
   'extract_filing.py@2026-12-24e': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // E-mockup-mcap-pe: the advert's market-cap row is read in its own unit, and its share counts are stored.
+  'extract_filing.py@2026-12-24f': ['PRICE_BAND_AD'],
   // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
   // series and judges the balance sheet columns against the draft.
-  'extract_filing.py@2026-12-24f': ['RHP', 'DRHP', 'PROSPECTUS'],
+  'extract_filing.py@2026-12-24g': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

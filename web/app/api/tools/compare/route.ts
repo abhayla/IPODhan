@@ -18,6 +18,7 @@
  * }
  */
 
+import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -142,7 +143,7 @@ async function fetchIPOComparisonData(
       total: num(latestSubscription?.totalSubscription) ?? num(ipo.subscriptionTotal),
     },
     financials: {
-      peRatio: financialData?.peRatio ? parseFloat(financialData.peRatio) : null,
+      peRatio: (await readTimeValuationFor(ipo)).peRatio,
       roe: financialData?.roe ? parseFloat(financialData.roe) : null,
       revenueGrowth: calculateRevenueGrowth(financialData),
       eps: financialData?.eps ? parseFloat(financialData.eps) : null,

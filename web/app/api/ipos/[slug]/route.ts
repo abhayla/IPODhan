@@ -12,6 +12,7 @@ import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
+import { readTimeValuationFor, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -180,10 +181,13 @@ export async function GET(
         ...shownIpo,
         registrarRelation,
       },
-      financialData: sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
-        priceCap: ipoWithRelations.priceRangeMax,
-        statements: gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence),
-      }),
+      financialData: withReadTimeValuation(
+        sanitizeFinancialRatios(gateFinancialData(ipoWithRelations, ipoWithRelations.financialData ?? null, evidence), {
+          priceCap: ipoWithRelations.priceRangeMax,
+          statements: gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence),
+        }),
+        await readTimeValuationFor(ipoWithRelations)
+      ),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
       documents: ipoWithRelations.documents || [],

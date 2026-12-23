@@ -92,6 +92,7 @@ import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
 import { fetchExchangeLists, runListedExchangeSync } from './services/listed-exchange-sync.js';
+import { fetchNseEquityMasters } from './scrapers/nse-equity-master.js';
 import { runIdentityCycle } from './services/identity-cycle.js';
 import { syncHolidayLists } from './services/holiday-list-sync.js';
 import { MarketHolidayRepository } from '@ipodhan/shared/repositories';
@@ -1267,7 +1268,8 @@ async function runDueStepCycle(
       notify: ownerNotice(sendOwnerAlert, (o, m) => logger.warn(o, m)),
       dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
       markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
-      fetchReport: () => fetchReport82(),
+      fetchReport: (lookbackDays, onFailedYears) => fetchReport82({ lookbackDays, onFailedYears }),
+      fetchNseMaster: () => fetchNseEquityMasters(),
       fetchScripMaster: () => fetchBseScripMaster(),
       readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
     })

@@ -64,7 +64,6 @@ describe('financial_data from the live detail pages (crore table, stored as prin
     ['debt_to_equity', 3.29, 1.01, 0.13],
     ['pre_ipo_eps', 14.14, 12.61, 12.28],
     ['post_ipo_eps', 12.57, 9.46, 9.6],
-    ['market_cap', 4507.61, 580.6, 270.69],
     ['promoter_holding_pre_issue', 95.16, 73.42, 74.32],
     ['promoter_holding_post_issue', 84.6, 49.4, 53.73],
   ])('financial_data.%s -> Runwal %s / Vishal %s / Dove %s', async (field, runwal, vishal, dove) => {
@@ -99,8 +98,8 @@ describe('financial_data from the live detail pages (crore table, stored as prin
     expect(await ask('runwal', 'financial_data', 'eps', RUNWAL)).toMatchObject({ outcome: 'CHECK_FAILED', gap: 'NO_MAPPING' });
   });
 
-  it('market cap is the POST IPO column (spec row 72), not the Pre IPO 4007.44', async () => {
-    expect(await ask('runwal', 'financial_data', 'market_cap', RUNWAL)).not.toEqual(supplied(4007.44));
+  it('OD-284: market cap is never taken from the Chittorgarh page -> NO_MAPPING gap', async () => {
+    expect(await ask('runwal', 'financial_data', 'market_cap', RUNWAL)).toMatchObject({ outcome: 'CHECK_FAILED', gap: 'NO_MAPPING' });
   });
 });
 
@@ -152,12 +151,6 @@ describe('the table unit line is read, converted once, or refused', () => {
       reason: 'FAILED_VALIDATION: financial table unit line not found',
     });
     expect(await ask('runwal', 'financial_data', 'debt_to_equity', html)).toEqual(supplied(3.29));
-  });
-
-  it('a market cap cell without "Cr" is refused', async () => {
-    const html = RUNWAL.replace('<td>₹4,507.61 Cr</td></tr>', '<td>₹4,507.61</td></tr>');
-    expect(html).not.toBe(RUNWAL);
-    expect(await ask('runwal', 'financial_data', 'market_cap', html)).toMatchObject({ outcome: 'CHECK_FAILED' });
   });
 });
 
@@ -270,17 +263,6 @@ describe('unit and identifier guards (review round 1, MINORs)', () => {
   it('"Amount Invested" near the table is not a unit line (word boundary)', () => {
     const html = RUNWAL.split('Amount in &#8377; Crore').join('Amount Invested');
     expect(readChittorgarhFinancialData(html).get('netWorth')).toEqual({ refused: 'financial table unit line not found' });
-  });
-
-  it.each([
-    ['₹4,507.61 Crore', { value: 4507.61 }],
-    ['₹4,50,761 Lakh', { value: 4507.61 }],
-    ['₹4,507.61', { refused: 'market cap "₹4,507.61" carries no crore or lakh unit' }],
-    ['₹4,507.61 Bn', { refused: 'market cap "₹4,507.61 Bn" is unreadable' }],
-  ])('market cap "%s" -> %j (converted or refused, never silently absent)', (cell, expected) => {
-    const html = RUNWAL.replace('<td>₹4,507.61 Cr</td></tr>', `<td>${cell}</td></tr>`);
-    expect(html).not.toBe(RUNWAL);
-    expect(readChittorgarhFinancialData(html).get('marketCap')).toEqual(expected);
   });
 
   it('ISIN check digit: real INE804W01029 passes, a one-digit change fails', () => {

@@ -329,8 +329,6 @@ export function extractFinancialsFromDetailHtml(html: string): ExtractedFinancia
         } else if (/promoter\s*holding/.test(label)) {
           setIf('promoterHoldingPreIssue', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.promoterHolding));
           setIf('promoterHoldingPostIssue', gate(parseFinancialNumber(cells[2]), FINANCIAL_FIELD_BOUNDS.promoterHolding));
-        } else if (/market\s*cap/.test(label)) {
-          setIf('marketCap', gate(parseFinancialNumber(cells[1]), FINANCIAL_FIELD_BOUNDS.marketCap));
         }
       }
     }
