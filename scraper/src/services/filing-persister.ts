@@ -64,6 +64,7 @@ import type { FieldExtractionFailuresRepository } from '@ipodhan/shared/reposito
 import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
+import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import { COVER_COLUMNS, laterDocumentSupersedes, printingDocument, type CoverColumn } from './cover-column-supersede.js';
 import { columnsTheOwnersOrderKeeps, type RankOrderDeps } from './rank-order-live.js';
 import { documentFieldRuleDrops } from './filing-field-rules.js';
@@ -284,7 +285,8 @@ export interface FilingPersisterDeps {
   promoters: PromotersRepository;
   intermediaries: IpoIntermediariesRepository;
   brlmTrackRecord: BrlmTrackRecordRepository;
-  peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> & Partial<Pick<PeerCompanyRepository, 'findByIPOId'>>;
+  peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
+    Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
    * #545 (C): where an attempted-but-empty list section records its reason (OD-62), and
    * where a later read that supplies rows resolves it. Optional: absent means no reason
@@ -381,6 +383,8 @@ export interface FilingPersisterDeps {
     textReceipts(ipoId: string, tableName: string, fieldName: string): Promise<TextReceipt[]>;
     /** Every value the IPO's active documents printed for one table, with its row and document. */
     tableReceipts?(ipoId: string, tableName: string): Promise<TableReceipt[]>;
+    /** A completed RHP or prospectus is on file for this IPO. */
+    finalDocumentRead?(ipoId: string): Promise<boolean>;
     /** The OCR value's own document (type, filing_date, sha256), or null when it has no row. */
     documentRef(documentId: string): Promise<RuleDocumentRef | null>;
     /** The stored ipo_details row (camelCase keys), or null. */
@@ -1281,6 +1285,44 @@ export async function persistFilingExtraction(
       return false;
     }
     return true;
+  };
+
+  let finalRead: Promise<boolean> | undefined;
+  const finalDocumentRead = (): Promise<boolean> =>
+    (finalRead ??= deps.ocrPrecedence?.finalDocumentRead?.(ipoId) ?? Promise.resolve(false));
+  const tableReceipts = async (tableName: string): Promise<TableReceipt[] | undefined> => {
+    try {
+      return await deps.ocrPrecedence?.tableReceipts?.(ipoId, tableName);
+    } catch (error) {
+      logger.warn(
+        { ipoId, tableName, cause: error instanceof Error ? error.message : String(error) },
+        '[FilingPersister] could not read document receipts; no draft row is removed'
+      );
+      return undefined;
+    }
+  };
+
+  /** Whether this document writes a list table, leaves it, or empties the draft's rows. */
+  const listTableAction = async (tableName: string, rowsRead: number, extractorFields: readonly string[]) => {
+    const attempted = extractorFields.some((f) => extraction.fields?.[f] != null);
+    const receipts = rowsRead === 0 && attempted ? await tableReceipts(tableName) : undefined;
+    const action = decideListTable({
+      docType: options.docType,
+      rowsRead,
+      attempted,
+      finalDocumentRead: options.docType === 'DRHP' && (await finalDocumentRead()),
+      onlyDraftPrintedTable: receipts === undefined ? undefined : printedOnlyByDraft(receipts),
+    });
+    if (action === 'skip-draft') skippedLowerPriority.push(`${tableName} (a final document is on file)`);
+    return action;
+  };
+  const clearDraftRows = async (tableName: string, remove: () => Promise<unknown>): Promise<void> => {
+    if (!apply) return;
+    await remove();
+    logger.info(
+      { ipoId, tableName, docType: options.docType, documentId: options.documentId ?? null },
+      '[FilingPersister] the final document table could not be read; the draft rows are no longer shown'
+    );
   };
 
   /**
@@ -2663,6 +2705,14 @@ export async function persistFilingExtraction(
   // BEFORE it reaches the writer, exactly as the orchestrators do for `ipos`.
   const detailsWritable =
     Object.keys(details).length > 0 ? await filterFields('ipo_details', details) : {};
+  if (options.docType === 'DRHP' && Object.keys(detailsWritable).length > 0) {
+    const final = (await tableReceipts('ipo_details'))?.filter((r) => isFinalDocumentType(r.document.docType)) ?? [];
+    for (const col of new Set(final.map((r) => r.fieldName))) {
+      if (!(col in detailsWritable)) continue;
+      delete detailsWritable[col];
+      skippedLowerPriority.push(`ipo_details.${col} (a final document printed it)`);
+    }
+  }
 
   // W-151: the row exists for every IPO whose filing was persisted, even when
   // the extraction yielded ZERO writable detail columns (which is the norm for
@@ -2852,6 +2902,31 @@ export async function persistFilingExtraction(
   // without one (only the advert reader emits cash flow, so nothing would ever replace a misread).
   const priorRowsForAgreement = sanitizeStatementRows(rowsBefore, sanity).rows;
   const statementRank = await financialRanker('financial_statements');
+  const writtenYears = new Set<number>();
+  // The final document restates the last three years; an older year only the draft printed goes with it.
+  const removeDraftOnlyYears = async (): Promise<void> => {
+    if (!apply || !isFinalDocumentType(options.docType) || writtenYears.size < 3) return;
+    if (!deps.financialStatements.deleteYears) return;
+    const receipts = await tableReceipts('financial_statements');
+    if (!receipts) return;
+    const draftRow = (year: number): boolean => {
+      const key = financialStatementsRowKey(year, basis);
+      return key !== null && printedOnlyByDraft(receipts.filter((r) => r.rowKey === key));
+    };
+    const oldest = Math.min(...writtenYears);
+    const years = rowsBefore
+      .filter((r) => r.basis === basis && r.fiscalYear < oldest)
+      // A year this document printed stays, even if its own figures were refused.
+      .filter((r) => !fyKeys.has(String(r.fiscalYear)) && draftRow(r.fiscalYear))
+      .map((r) => r.fiscalYear);
+    const everyFigure = {
+      revenue: null, totalIncome: null, ebitda: null, pat: null, netWorth: null,
+      epsBasic: null, epsDiluted: null, opCashFlow: null, dscr: null, rentExpense: null,
+    };
+    if (years.length === 0 || !(await replaceAllowed('financial_statements', everyFigure))) return;
+    await deps.financialStatements.deleteYears(ipoId, basis, years);
+    logger.info({ ipoId, basis, years, documentId: options.documentId ?? null }, '[FilingPersister] removed draft-only years');
+  };
   // A final document restates the draft, so the draft's figures do not vouch against it. An advert
   // is not excused: its OCR misreads are what this check catches.
   const restatesDraft = options.docType === 'RHP' || options.docType === 'PROSPECTUS';
@@ -3203,12 +3278,14 @@ export async function persistFilingExtraction(
         const stored = await deps.financialStatements.upsert(statementRow as never);
         if (stored === null) continue;
       }
+      writtenYears.add(fiscalYear);
       n += 1;
     }
     if (n > 0) {
       bump(written, 'financial_statements', n);
       await trackField('financial_statements', 'rows');
     }
+    await removeDraftOnlyYears();
   }
 
   // ------------------------------------------------------- 4. ipo_valuation
@@ -3405,6 +3482,7 @@ export async function persistFilingExtraction(
       return true;
     });
 
+  const promoterAction = await listTableAction('promoters', namesWithKeys.length, ['promoter_names', 'promoter_name']);
   if (namesWithKeys.length > 0) {
     const rows: PromoterInsert[] = namesWithKeys.map(({ name, key }) => ({
       ipoId,
@@ -3426,7 +3504,7 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
-    if (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null })) {
+    if (promoterAction === 'write' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
       if (apply) {
         // Item 1 slice s7a. Row key = `rowKeyForName(name)`, matching
         // `unique_promoters_ipo_id_normalized_name` on (ipo_id, normalized_name).
@@ -3447,6 +3525,9 @@ export async function persistFilingExtraction(
       bump(written, 'promoters', rows.length);
     }
   } else {
+    if (promoterAction === 'clear-draft' && (await replaceAllowed('promoters', { name: null, sharesHeld: null, waca: null }))) {
+      await clearDraftRows('promoters', () => deps.promoters.replacePromoters(ipoId, []));
+    }
     await recordEmptySection('promoters', ['promoter_names', 'promoter_name']);
   }
 
@@ -3492,7 +3573,15 @@ export async function persistFilingExtraction(
       'capMultiple',
     ], ACQUISITION_PERIOD_FIELDS[row.period] ?? []);
   }
-  if (acquisitionRows.length > 0) {
+  const acquisitionAction = await listTableAction(
+    'promoter_acquisition_ranges',
+    acquisitionRows.length,
+    ACQUISITION_PERIODS.map((p) => p.wacaField)
+  );
+  if (acquisitionAction === 'clear-draft' && (await replaceAllowed('promoter_acquisition_ranges', { period: null, waca: null }))) {
+    await clearDraftRows('promoter_acquisition_ranges', () => deps.promoters.replaceAcquisitionRanges(ipoId, []));
+  }
+  if (acquisitionAction === 'write') {
     if (
       await replaceAllowed('promoter_acquisition_ranges', {
         period: null,
@@ -3593,20 +3682,17 @@ export async function persistFilingExtraction(
     riskKeysSeen.add(key);
     childReceipts('ipo_risk_factors', key, row as unknown as Record<string, unknown>, ['heading', 'body', 'kpis']);
   }
-  if (riskRows.length > 0) {
+  const riskAction = await listTableAction('ipo_risk_factors', riskRows.length, ['risk_factors']);
+  const riskProbe = { seq: null, heading: null, headingHash: null, body: null, kpis: null };
+  if (riskAction === 'clear-draft' && deps.riskFactors && (await replaceAllowed('ipo_risk_factors', riskProbe))) {
+    await clearDraftRows('ipo_risk_factors', () => deps.riskFactors!.replaceForIpo(ipoId, []));
+  }
+  if (riskAction === 'write') {
     if (!deps.riskFactors) {
       skippedNoColumn.push(
         `risk_factors (${riskRows.length} rows: no ipo_risk_factors repository wired into this run)`
       );
-    } else if (
-      await replaceAllowed('ipo_risk_factors', {
-        seq: null,
-        heading: null,
-        headingHash: null,
-        body: null,
-        kpis: null,
-      })
-    ) {
+    } else if (await replaceAllowed('ipo_risk_factors', riskProbe)) {
       if (apply) {
         // Item 1 slice s7a. Row key = `headingHashForRiskFactor(heading)`,
         // matching `unique_ipo_risk_factors_ipo_heading_hash` — NOT `seq`,
@@ -3890,6 +3976,15 @@ export async function persistFilingExtraction(
 
   // ------------------------------------------------------ 9. peer_companies
   const peers = list<Record<string, unknown>>(extraction, 'peer_companies');
+  const peerAction = await listTableAction('peer_companies', peers.length, ['peer_companies']);
+  if (peerAction === 'clear-draft') {
+    await clearDraftRows('peer_companies', async () =>
+      deps.peerCompanies.removeDraftDocumentRows?.(
+        ipoId,
+        `the ${options.docType} peer table could not be read (document ${options.documentId ?? 'unknown'})`
+      )
+    );
+  }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
   if (peers.length > 0) {
     const peerRows = peers
@@ -3980,7 +4075,7 @@ export async function persistFilingExtraction(
         'pbvRatio',
       ]);
     }
-    if (peerRows.length > 0) {
+    if (peerRows.length > 0 && peerAction === 'write') {
       if (
         await replaceAllowed('peer_companies', {
           companyName: null,
