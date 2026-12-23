@@ -1278,6 +1278,11 @@ async function runDueStepCycle(
     const synced = await runCycleStep('listed-exchange-sync', async () => {
       const result = await runListedExchangeSync(db, redis, await fetchExchangeLists());
       logger.info({ result }, 'Listed exchange sync complete');
+      if (result.aborted) {
+        const title = `Listed exchange sync wrote nothing: ${result.aborted} rows would change, check the NSE and BSE lists`;
+        notifyOwner('P2', title, { type: 'listed-exchange-sync', dedupeKey: 'listed-exchange-sync:over-limit' });
+        return { success: false, errors: [title] };
+      }
       return { success: result.failed.length === 0, errors: result.failed };
     });
     if (synced) await markCatchUpCadenceRan(redis, LISTED_EXCHANGE_SYNC_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);

@@ -13,6 +13,8 @@ export interface ListedRow {
   stored: readonly string[];
   /** Source of `ipos.listingExchanges`, null when untracked. */
   storedSource: string | null;
+  /** Source of `ipos.symbol`, null when untracked. */
+  symbolSource?: string | null;
   /** `ipo_details.exchanges`: what an offer document or a page states. */
   documentExchanges: readonly string[] | null;
 }
@@ -29,6 +31,8 @@ export interface ListedDecision {
   /** The new exchange list; absent when nothing is added. Never shorter than the stored one. */
   exchanges?: ListingExchange[];
   symbol?: string;
+  /** Stored boards whose list does not hold the ISIN: reported, never removed. */
+  unlisted?: ListingExchange[];
   held: HeldReason[];
 }
 
@@ -42,7 +46,12 @@ export function decideListedIdentity(row: ListedRow, listed: ListedRecords, name
   const nse = listed.nse && same(listed.nse.name) ? listed.nse : null;
   const bse = listed.bse && same(listed.bse.name) ? listed.bse : null;
   const out: ListedDecision = { held: [] };
-  if (nse && nse.symbol !== row.symbol) out.symbol = nse.symbol;
+  if (nse && nse.symbol !== row.symbol) {
+    if (row.symbolSource === 'ADMIN') held.add('ADMIN_HELD');
+    else out.symbol = nse.symbol;
+  }
+  const unlisted = (row.stored as ListingExchange[]).filter((e) => !(e === 'NSE' ? listed.nse : listed.bse));
+  if (unlisted.length > 0) out.unlisted = unlisted;
 
   const found: ListingExchange[] = [...(nse ? (['NSE'] as const) : []), ...(bse ? (['BSE'] as const) : [])];
   let add = found.filter((e) => !row.stored.includes(e));

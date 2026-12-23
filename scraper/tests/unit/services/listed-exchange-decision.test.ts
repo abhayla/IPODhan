@@ -22,7 +22,7 @@ describe('decideListedIdentity', () => {
       { nse: { symbol: 'MKJEWELS', name: 'M. K. Sons Fine Jewels Limited', board: 'MAIN' }, bse: null },
       MIN,
     );
-    expect(d).toEqual({ symbol: 'MKJEWELS', held: [] });
+    expect(d).toEqual({ symbol: 'MKJEWELS', unlisted: ['BSE'], held: [] });
   });
 
   it('adds nothing and changes no symbol when the ISIN names another company', () => {
@@ -60,10 +60,16 @@ describe('decideListedIdentity', () => {
     const unknown = row({ segment: null, stored: ['BSE'], storedSource: null });
     expect(decideListedIdentity(unknown, both, MIN).exchanges).toEqual(['BSE', 'NSE']);
     const bseOnly = row({ segment: null, stored: ['NSE'], storedSource: null });
-    expect(decideListedIdentity(bseOnly, { nse: null, bse: both.bse }, MIN)).toEqual({ held: ['SME_ONE_BOARD'] });
+    expect(decideListedIdentity(bseOnly, { nse: null, bse: both.bse }, MIN)).toEqual({ unlisted: ['NSE'], held: ['SME_ONE_BOARD'] });
   });
 
-  it('never removes a board a list does not show', () => {
-    expect(decideListedIdentity(row({ stored: ['NSE', 'BSE'] }), { nse: both.nse, bse: null }, MIN)).toEqual({ held: [] });
+  it('reports a stored board its list does not hold, and removes nothing', () => {
+    const d = decideListedIdentity(row({ stored: ['NSE', 'BSE'] }), { nse: both.nse, bse: null }, MIN);
+    expect(d).toEqual({ held: [], unlisted: ['BSE'] });
+  });
+
+  it('never replaces a symbol an admin set', () => {
+    const d = decideListedIdentity(row({ symbol: 'OURS', stored: ['NSE', 'BSE'], symbolSource: 'ADMIN' }), both, MIN);
+    expect(d).toEqual({ held: ['ADMIN_HELD'] });
   });
 });

@@ -60,6 +60,14 @@ afterAll(async () => {
 const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379/15', { lazyConnect: true });
 
 describe('listed exchange sync on Postgres', () => {
+  it('writes nothing when one run would change more rows than the limit', async () => {
+    const result = await runListedExchangeSync(db, redis, LISTS, { maxRows: 1 });
+    expect(result.aborted).toBeGreaterThan(1);
+    expect(result.changed).toEqual([]);
+    expect((await stored('lsync-deepa')).exchanges).toEqual(['NSE']);
+    expect((await stored('lsync-mksons')).symbol).toBe('MKSONS');
+  });
+
   it('adds the missing board, takes the NSE list symbol past the issue key, and is quiet on a second run', async () => {
     const first = await runListedExchangeSync(db, redis, LISTS);
     expect(first.failed).toEqual([]);

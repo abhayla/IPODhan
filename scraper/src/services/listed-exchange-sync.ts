@@ -1,6 +1,7 @@
 /**
  * Once a day: every LISTED row against the exchanges' own lists (`decideListedIdentity`), so a board or the NSE
- * symbol the issue feeds never state after the close still reaches the page. Adds only; admin holds win.
+ * symbol the issue feeds never state after the close still reaches the page. Adds only; admin holds win. A run that would change
+ * more rows than `MAX_ROWS_PER_RUN` writes nothing, so a broken exchange file cannot rewrite the site.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -16,11 +17,13 @@ import { decideListedIdentity, type ListedDecision } from './listed-exchange-dec
 import { holdsListingSet, type ListingExchange } from './listing-exchange-resolution.js';
 import { sqlRows, type IdentityDb } from './identity-db.js';
 import { webClaim } from './write-source-claims.js';
+import { logger } from '../utils/logger.js';
 
 export const LISTED_SYNC_TOOL = 'listed-exchange-sync';
 /** A list shorter than this was not read in full; syncing from it would report a partial day as done. */
 const MIN_NSE_ROWS_PER_BOARD = 100;
 const MIN_BSE_SCRIPS = 3000;
+export const MAX_ROWS_PER_RUN = 25;
 const NSE_LIST_URL: Record<NseMasterRow['board'], string> = {
   MAIN: 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv',
   SME: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv',
@@ -43,7 +46,7 @@ export async function fetchExchangeLists(): Promise<ExchangeLists> {
 
 interface SyncRow {
   id: string; slug: string; companyName: string; segment: string | null; isin: string; symbol: string | null;
-  stored: string[]; storedSource: string | null; documentExchanges: string[] | null;
+  stored: string[]; storedSource: string | null; symbolSource: string | null; documentExchanges: string[] | null;
 }
 
 async function listedRows(db: IdentityDb): Promise<SyncRow[]> {
@@ -52,6 +55,8 @@ async function listedRows(db: IdentityDb): Promise<SyncRow[]> {
            i.symbol, COALESCE(i.listing_exchanges, '[]'::jsonb) AS stored,
            (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
                AND f.row_key = '' AND f.field_name = 'listingExchanges') AS "storedSource",
+           (SELECT f.source::text FROM field_sources f WHERE f.ipo_id = i.id AND f.table_name = 'ipos'
+               AND f.row_key = '' AND f.field_name = 'symbol') AS "symbolSource",
            (SELECT d.exchanges FROM ipo_details d WHERE d.ipo_id = i.id) AS "documentExchanges"
       FROM ipos i
      WHERE i.status = 'LISTED' AND i.offering_type IN ('IPO', 'FPO', 'REITS', 'INVITS') AND i.hidden_at IS NULL
@@ -119,25 +124,44 @@ export interface ListedSyncResult {
   changed: Array<{ slug: string; symbol?: string; exchanges?: ListingExchange[] }>;
   held: Array<{ slug: string; reasons: string[] }>;
   failed: string[];
+  /** Rows the run would have changed, when that exceeded the limit and nothing was written. */
+  aborted?: number;
+  /** Stored boards no exchange list holds; kept on the row. */
+  unlisted: Array<{ slug: string; exchanges: ListingExchange[] }>;
 }
 
 export async function runListedExchangeSync(
   db: IdentityDb, redis: Redis, lists: ExchangeLists,
-  rules: Pick<IdentityRules, 'link.name_min'> = DEFAULT_IDENTITY_RULES,
+  opts: { maxRows?: number; rules?: Pick<IdentityRules, 'link.name_min'> } = {},
 ): Promise<ListedSyncResult> {
   // app-clock-ok: read time of the lists for the gate's provenance, never ordered against a database time
   const readAt = new Date();
   const nseByIsin = new Map(lists.nse.filter((r) => r.isin).map((r) => [r.isin, r]));
   const rows = await listedRows(db);
-  const out: ListedSyncResult = { candidates: rows.length, changed: [], held: [], failed: [] };
+  const out: ListedSyncResult = { candidates: rows.length, changed: [], held: [], failed: [], unlisted: [] };
+  const planned: Array<{ row: SyncRow; decision: ListedDecision; nse: NseMasterRow | null }> = [];
   for (const row of rows) {
     const nse = nseByIsin.get(row.isin) ?? null;
-    const decision = decideListedIdentity(row, { nse, bse: lists.bse.byIsin.get(row.isin) ?? null }, rules['link.name_min']);
+    const decision = decideListedIdentity(row, { nse, bse: lists.bse.byIsin.get(row.isin) ?? null }, (opts.rules ?? DEFAULT_IDENTITY_RULES)['link.name_min']);
     if (decision.held.length > 0) out.held.push({ slug: row.slug, reasons: decision.held });
-    if (!decision.symbol && !decision.exchanges) continue;
+    if (decision.unlisted) out.unlisted.push({ slug: row.slug, exchanges: decision.unlisted });
+    if (decision.symbol || decision.exchanges) planned.push({ row, decision, nse });
+  }
+  if (out.unlisted.length > 0) logger.warn({ rows: out.unlisted }, 'Listed rows show a board whose list does not hold them; kept');
+  if (planned.length > (opts.maxRows ?? MAX_ROWS_PER_RUN)) {
+    out.aborted = planned.length;
+    return out;
+  }
+  for (const { row, decision, nse } of planned) {
     try {
       await applyRow(db, redis, row, decision, { nse: nse ? NSE_LIST_URL[nse.board] : null }, readAt);
       out.changed.push({ slug: row.slug, symbol: decision.symbol, exchanges: decision.exchanges });
+      // A document-held set gets no new provenance row, so this line is the record of old, new and source.
+      logger.info({
+        slug: row.slug,
+        ...(decision.symbol ? { symbol: { old: row.symbol, new: decision.symbol, source: nse ? NSE_LIST_URL[nse.board] : null } } : {}),
+        ...(decision.exchanges ? { listingExchanges: { old: row.stored, new: decision.exchanges, source: [nse ? NSE_LIST_URL[nse.board] : null, BSE_SCRIP_LIST_URL] } } : {}),
+      }, 'Listed exchange sync changed a row');
       await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
       await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
     } catch (error) {
