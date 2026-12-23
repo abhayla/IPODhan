@@ -26,6 +26,16 @@ describe('unmergeNotice', () => {
     expect(unmergeNotice({ ...base, keepStatus: 'OPEN' })?.title).toBe('IPO unmerge: /acme-ltd-o restored from /acme-ltd');
     expect(unmergeNotice({ ...base, dropStatus: 'UPCOMING' })?.body).toMatch(/gmp_records 3/);
   });
+  it('says which rows were put back and what stayed on the survivor', () => {
+    const body = unmergeNotice({
+      ...base,
+      keepStatus: 'OPEN',
+      restoredDeleted: [{ table: 'documents', count: 1 }],
+      keptNewer: [{ table: 'listing_performance', id: 'l1', columns: ['current_price'] }],
+    })?.body;
+    expect(body).toContain('put back after a later delete: documents 1.');
+    expect(body).toContain('newer values left on the survivor: listing_performance current_price.');
+  });
   it('stays silent for CLOSED / LISTED pairs', () => {
     expect(unmergeNotice(base)).toBeNull();
     expect(unmergeNotice({ ...base, keepStatus: 'LISTED' })).toBeNull();

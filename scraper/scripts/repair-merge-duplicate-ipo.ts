@@ -94,7 +94,9 @@ export function unmergeNotice(r: UnmergeResult): { title: string; body: string }
     body:
       `merge ${r.mergeId} undone${r.partial ? ' (PARTIAL: ' + r.missing.join('; ') + ')' : ''}. ` +
       `statuses: ${r.keepSlug}=${r.keepStatus}, ${r.dropSlug}=${r.dropStatus}. ` +
-      `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.`,
+      `rows restored: ${r.restoredRows.map((t) => `${t.table} ${t.count}`).join(', ') || 'none'}.` +
+      (r.restoredDeleted.length ? ` put back after a later delete: ${r.restoredDeleted.map((t) => `${t.table} ${t.count}`).join(', ')}.` : '') +
+      (r.keptNewer.length ? ` newer values left on the survivor: ${r.keptNewer.map((k) => `${k.table} ${k.columns.join(' ')}`).join(', ')}.` : ''),
   };
 }
 
