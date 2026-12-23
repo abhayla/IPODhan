@@ -76,7 +76,8 @@ def _bid_date_patterns(accepting, past, noun):
     return (
         re.compile(accepting + r",\s*being,?\s*" + _DATE, re.I),
         re.compile(r"(?:BID\s?/\s?(?:OFFER|ISSUE)|ISSUE|OFFER)\s+" + past + r"\s+ON" + _MARKS + _DATE, re.I),
-        re.compile(r"(?:Bid\s?/\s?(?:Offer|Issue)|Issue)\s+" + noun + r"\s+Date\s*(?:\(\d\)\s*)?"
+        # "Bid/" is required: a bare "Issue opening date" also heads the tables of earlier issues.
+        re.compile(r"Bid\s?/\s?(?:Offer|Issue)\s+" + noun + r"\s+Date\s*(?:\(\d\)\s*)?"
                    + _MARKS + _DATE, re.I),
     )
 

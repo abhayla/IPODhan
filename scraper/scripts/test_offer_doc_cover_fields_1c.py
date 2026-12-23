@@ -131,3 +131,11 @@ def test_an_offer_for_sale_only_cover_is_never_read_as_a_fresh_issue():
     assert _value(f, "ofs_shares") == 26284500
     # The page captures carry no "in million" statement, so the amount may be blank here.
     assert _value(f, "ofs_amount") in (None, pytest.approx(7121.32))
+
+
+def test_the_dates_of_an_earlier_rights_issue_are_never_read_as_the_bid_dates():
+    # Printed in the Jio Platforms RHP's table of the promoter's 2020 rights issue.
+    text = ("Type of issue Rights issue Issue opening date May 20, 2020 "
+            "Issue closing date June 3, 2020")
+    f = ef.run([(0, text)], "RHP", "jio")["fields"]
+    assert (_value(f, "open_date"), _value(f, "close_date")) == (None, None)
