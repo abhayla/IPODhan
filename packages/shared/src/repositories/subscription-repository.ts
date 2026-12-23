@@ -181,10 +181,10 @@ export class SubscriptionRepository
   }
 
   /** The IPO's segment and exchanges, which decide what a subscription reading may claim. Not cached. */
-  async findIssueContext(ipoId: string): Promise<{ segment: string | null; listingExchanges: string[] | null } | null> {
+  async findIssueContext(ipoId: string): Promise<{ segment: string | null; listingExchanges: string[] | null; closeDate: string | null } | null> {
     try {
       const [row] = await this.db
-        .select({ segment: ipos.segment, listingExchanges: ipos.listingExchanges })
+        .select({ segment: ipos.segment, listingExchanges: ipos.listingExchanges, closeDate: ipos.closeDate })
         .from(ipos)
         .where(eq(ipos.id, ipoId))
         .limit(1);

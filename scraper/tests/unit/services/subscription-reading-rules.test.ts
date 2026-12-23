@@ -16,7 +16,7 @@ const neptune = () => ({
   marketMakerShares: 368000, timestamp: new Date().toISOString(),
 });
 
-function repo(context: { segment: string; listingExchanges: string[] }) {
+function repo(context: { segment: string; listingExchanges: string[]; closeDate?: string | null }) {
   const createSnapshot = vi.fn(async (_row: any) => ({ id: 'snap' }));
   return {
     createSnapshot,
@@ -39,7 +39,7 @@ describe("BSE's detail gives the SME market maker's reserved shares", () => {
 });
 
 describe('an SME reading: the market maker is never part of NII', () => {
-  const sme = { segment: 'SME', listingExchanges: ['BSE'] };
+  const sme = { segment: 'SME', listingExchanges: ['BSE'], closeDate: '2026-01-01' };
 
   it('takes the 3,68,000 shares out of NII offered and bid, and leaves the total as the exchange states it', async () => {
     const { repository, createSnapshot } = repo(sme);
@@ -65,7 +65,7 @@ describe('an SME reading: the market maker is never part of NII', () => {
 });
 
 describe('a mainboard IPO on both exchanges', () => {
-  const dual = { segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] };
+  const dual = { segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'], closeDate: null };
   const krishna = () => mapBSESubscription(Object.values<any>(fixture('bse-subscription-krishna-8163-2026-12-23.json'))[0], 'Krishna Buildspace')!;
 
   it("never stores BSE's book alone (real BSE answer: 0.25x of a book that was 0.92x on both)", async () => {
@@ -92,11 +92,42 @@ describe('a reading with nothing in it', () => {
   const zero = { ipoCompanyName: 'Maharaja Polyfab', totalSubscription: 0, totalSharesBid: 0, niiSubscription: 0, retailSubscription: 0, timestamp: '2026-12-23T10:33:00.000Z' };
 
   it('is not stored', () => {
-    expect(applySubscriptionReadingRules(zero, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'] })).toEqual({ refused: 'NOTHING_READ' });
+    expect(applySubscriptionReadingRules(zero, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'], closeDate: null })).toEqual({ refused: 'NOTHING_READ' });
   });
 
   it('keeps a small real figure that rounds to 0.00', () => {
     const small = { ...zero, totalSharesBid: 1200 };
-    expect('store' in applySubscriptionReadingRules(small, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'] })).toBe(true);
+    expect('store' in applySubscriptionReadingRules(small, 'BSE_ONLY', { segment: 'SME', listingExchanges: ['BSE'], closeDate: null })).toBe(true);
+  });
+});
+
+describe('market maker: has it bid yet?', () => {
+  const sme = { segment: 'SME', listingExchanges: ['BSE'], closeDate: '2026-12-23' };
+  const at = (niiSharesBid: number, timestamp: string) => {
+    const r = applySubscriptionReadingRules({ ...neptune(), niiSharesBid, timestamp }, 'BSE_ONLY', sme);
+    if (!('store' in r)) throw new Error('refused');
+    return r.store;
+  };
+
+  // Neptune, 23 Dec 2026: about 3,99,616 NII shares bid at 11:04 IST, above the reserved 3,68,000,
+  // but up only about 1,14,176 since 10:34: the market maker had not bid.
+  it('is blank during bidding once the bids reach the reserved count', () => {
+    const stored = at(399616, '2026-12-23T05:34:00.000Z');
+    expect(stored.niiSubscription).toBeUndefined();
+    expect(stored.niiSharesBid).toBeUndefined();
+    expect(stored.niiSharesOffered).toBe(1059200);
+  });
+
+  it('is the public figure while the bids are below the reserved count', () => {
+    expect(at(285440, '2026-12-23T05:04:00.000Z')).toMatchObject({ niiSharesBid: 285440, niiSubscription: 0.27 });
+  });
+
+  it('is netted once bidding is over', () => {
+    expect(at(4235200, '2026-12-23T11:30:00.000Z')).toMatchObject({ niiSharesBid: 3867200, niiSubscription: 3.65 });
+  });
+
+  it('leaves a reading that is not from the BSE book alone', () => {
+    const r = applySubscriptionReadingRules(neptune(), null, sme);
+    expect(r).toEqual({ store: expect.objectContaining({ niiSharesOffered: 1427200 }) });
   });
 });

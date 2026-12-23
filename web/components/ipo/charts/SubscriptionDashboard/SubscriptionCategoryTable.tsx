@@ -39,7 +39,10 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
     bid: snapshot[bidKey],
   })).filter(
     // Rows stored before the share counts carry a filled-in 0.00 for a category that was never read.
-    (r) => present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))
+    // NII keeps its row with blank times when only the offered count is known (market maker rule).
+    (r) =>
+      (present(r.times) && (Number(r.times) > 0 || present(r.offered) || present(r.bid))) ||
+      (r.label === 'NII' && present(r.offered))
   );
 }
 

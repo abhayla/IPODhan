@@ -100,7 +100,7 @@ export function keyValueSpellings(keyType: string, keyValue: string): string[] {
   return m ? [keyValue, `${m[1]}|${m[2] === 'EQ' ? 'EQUITY' : 'EQ'}`] : [keyValue];
 }
 
-const sameKeyValue = (keyType: string, a: string, b: string): boolean => keyValueSpellings(keyType, a).includes(b);
+export const sameKeyValue = (keyType: string, a: string, b: string): boolean => keyValueSpellings(keyType, a).includes(b);
 
 /** The Chittorgarh page id from a page URL "/ipo/<slug>/<id>/" — the slug is ignored (F-148). */
 export function chittorgarhPageId(url: unknown): string | null {

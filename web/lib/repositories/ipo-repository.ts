@@ -154,7 +154,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .execute(
           sql`SELECT DISTINCT ON (ipo_id) ipo_id, total_subscription, retail_subscription,
                      qib_subscription, nii_subscription, "timestamp"::text AS ts_text
-              FROM subscriptions WHERE ipo_id IN (${idList})
+              FROM subscriptions WHERE ipo_id IN (${idList}) AND ${readerVisibleSubscription()}
               ORDER BY ipo_id, "timestamp" DESC`
         )
         .catch((error) => {
@@ -1150,8 +1150,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // This requires a subquery to get the latest subscription
             orderByClause =
               sortOrder === 'asc'
-                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) ASC NULLS LAST`
-                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) DESC NULLS LAST`;
+                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) ASC NULLS LAST`
+                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) DESC NULLS LAST`;
           } else {
             // Default to listing_date desc
             orderByClause = desc(ipos.listingDate);
@@ -1174,7 +1174,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               listingClose: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingClosePrice} END)`,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: sql<string | null>`${servedListingGainSql()}`,
-              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id})`,
+              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()})`,
             })
             .from(ipos)
             .leftJoin(

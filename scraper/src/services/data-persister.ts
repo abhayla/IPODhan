@@ -2778,7 +2778,7 @@ export async function createSubscriptionSnapshot(
   if (context) {
     const ruled = applySubscriptionReadingRules(scrapedSubscription, resolveSubscriptionScope(scrapedSubscription, options), context);
     if ('refused' in ruled) {
-      logger.warn({ ipoId, source: options.source, reason: ruled.refused }, 'subscription snapshot refused: one exchange of two is only part of the bids');
+      logger.warn({ ipoId, source: options.source, reason: ruled.refused }, 'subscription snapshot refused');
       return null;
     }
     scrapedSubscription = ruled.store;
