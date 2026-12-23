@@ -245,3 +245,30 @@ Particulars As at April 1, As at April 1,
 2023 2022
 Total assets 6,642.35 4,789.29"""
     assert rows(page, page) == []
+
+
+def test_a_first_day_printed_on_the_year_line_is_not_a_period_end():
+    page = """(Rs in lakhs)
+Particulars As at March As at March As at April
+31, 2025 31, 2024 1, 2023
+Total assets 6,642.35 4,789.29 3,000.00"""
+    assert rows(page, page) == []
+
+
+def test_a_one_word_cover_name_is_not_trusted():
+    other = PEER.replace("Jyoti CNC Automation LTD", "Reliance Industries Limited")
+    assert rows("ANNU\nINDUSTRIES LIMITED", other, other) == []
+
+
+def test_more_headings_of_another_measure_stop_a_down_table():
+    for heading in ("Return on Average Equity (%)", "Price-to-Earnings", "P.E. Ratio", "E.P.S.", "Current Ratio",
+                    "Capital Employed (%)", "NAV per share (prior to bonus issue)"):
+        table = "Net Asset Value per Equity Share\n%s\nFiscal 2026 18.20" % heading
+        assert rows(table, table) == [], heading
+
+
+def test_more_narrowing_brackets_are_refused():
+    for label in ("Total debt (net of cash, Rs in lakhs)", "Total debt (Rs in lakhs) (net of cash)",
+                  "Total assets* (Segment A)", "Total assets [Segment A]", "Total borrowings (NC)"):
+        page = "(Rs in lakhs)\nParticulars March 31, 2026 March 31, 2025\n%s 6,642.35 4,789.29" % label
+        assert rows(page, page) == [], label

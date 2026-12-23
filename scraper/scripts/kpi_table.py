@@ -137,7 +137,8 @@ def _issuer_key(page_texts):
         for line in (text or "").split("\n"):
             m = _COVER_NAME.search(line.strip())
             if m and not re.search(r"\bPRIVATE$", m.group(1).strip()):
-                return _name_key(m.group(1))
+                key = _name_key(m.group(1))
+                return key if " " in key else None
     return None
 
 
@@ -155,6 +156,11 @@ def _other_company(line, issuer):
 def _names_a_company(lines, issuer):
     """A short heading line naming another company marks a listed-peer table, not the issuer's own."""
     return any(_other_company(x, issuer) and len(x) < 90 and not x.rstrip().endswith((".", ",")) for x in lines)
+
+
+# A year and the day printed before it on the same line ("31, 2025"); the day decides if it is a period end.
+_YEAR_WITH_DAY = re.compile(
+    r"(?:(?<![\d,.])(\d{1,2})(?!\d)(?:st|nd|rd|th)?\s*[,\s]\s*)?(?:(?<![\d,])|(?<=,))(20\d{2})(?!\d)")
 
 
 def _zip_years(lines, i, row_at):
@@ -177,7 +183,7 @@ def _zip_years(lines, i, row_at):
             marks_below = [m for m in more if not m.group("y")]
             if marks_below:
                 return None
-        spare += [int(y) for y in re.findall(r"(?<![\d,])20\d{2}(?!\d)|(?<=,)20\d{2}(?!\d)", lines[j])]
+        spare += [(int(y), int(d) if d else None) for d, y in _YEAR_WITH_DAY.findall(lines[j])]
         if len(spare) >= wanted:
             break
     if len(spare) != wanted:
@@ -186,8 +192,8 @@ def _zip_years(lines, i, row_at):
     dates = []
     for m in marks:
         month = _MONTH_NUMBER[m.group("month")[:3].lower()]
-        year = int(m.group("y")) if m.group("y") else next(rest)
-        day = m.group("d") or m.group("d2")
+        year, below = (int(m.group("y")), None) if m.group("y") else next(rest)
+        day = m.group("d") or m.group("d2") or below
         if not day and not m.group("y") and re.match(r"[\^*#]*\s*\d{1,2}(?!\d)", lines[i][m.end():]):
             return None  # "April 1," is a first day, not a month end
         day = int(day) if day else _MONTH_LAST[month]
@@ -293,10 +299,18 @@ _DOWN_ROW = re.compile(
 _DOWN_REACH = 14
 # A heading of any other measure between the row and its own heading means the column is that measure.
 _OTHER_MEASURE = re.compile(
-    r"\b(?:eps|earnings?\s+per|return\s+on\s+(?:equity|capital|assets)|roe|roce|price\s*(?:/|-|to)\s*(?:earnings?|book)|"
-    r"p\s*/\s*[eb]|ebitda|margin|debt|peer)\b", re.I)
-# A bracket holding a word narrows a total ("Segment A", "net of cash"); a unit or "(A+B)" does not.
-_NARROWED = re.compile(r"\s*\((?![^)]*(?:lakh|lac|crore|million|₹))[^)]*[A-Za-z]{3,}[^)]*\)", re.I)
+    r"\b(?:eps|earnings?\s+per|return\s+on\s+(?:average\s+)?(?:equity|capital|assets)|roe|roce|price[\s/-]*(?:to[\s-]*)?(?:earnings?|book)|"
+    r"p\s*/\s*[eb]|p\.\s*/?\s*e|e\.p\.s|ebitda|margin|debt|peer|current\s+ratio|quick\s+ratio|capital\s+employed)\b", re.I)
+# A bracket holding a word narrows a total ("Segment A", "net of cash", "NC"); a unit or "(A+B)" does not.
+_BRACKETS = re.compile(r"(?:[\s*^#]*[(\[][^)\]]*[)\]])+")
+_BRACKET_UNITS = re.compile(r"₹|\b(?:rs|inr|in|amount|lakhs?|lacs?|crores?|millions?|[ivx]+)\b", re.I)
+
+
+def _narrowed(rest):
+    found = _BRACKETS.match(rest)
+    return bool(found) and bool(re.search(r"[A-Za-z]{2,}", _BRACKET_UNITS.sub("", found.group(0))))
+
+
 
 
 def _down_rows(lines):
@@ -374,7 +388,7 @@ def _rows(page_texts):
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
-                if not m or (key == "nav" and _PRE_BONUS.search(line)) or (money and _NARROWED.match(line[m.end():])):
+                if not m or (key == "nav" and _PRE_BONUS.search(line)) or (money and _narrowed(line[m.end():])):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.
@@ -439,7 +453,7 @@ _BELOW_ASSETS = ("totalLiabilities", "totalBorrowing", "reserves")
 
 # Same ranges the shared financial checks allow; a return on negative net worth means nothing.
 _RATIO_BOUNDS = {"roe": (-100, 300), "ronw": (-100, 300), "roce": (-100, 300), "debtToEquity": (0, 1000)}
-_PRE_BONUS = re.compile(r"(?:pre|before)[\s-]*bonus", re.I)
+_PRE_BONUS = re.compile(r"(?:pre|before|prior\s+to(?:\s+the)?)[\s-]*bonus", re.I)
 
 
 def _plausible(cells):
