@@ -65,6 +65,34 @@ function getFinancialStatementsKey(ipoId: string): string {
   return `financial-statements:ipo:${ipoId}`;
 }
 
+/** The proofs of many IPOs in one query; each row names its IPO. */
+export async function loadReturnProofs(
+  executor: NodePgDatabase<typeof schema>,
+  ipoIds: readonly string[]
+): Promise<(ReturnProof & { ipoId: string })[]> {
+  if (ipoIds.length === 0) return [];
+  return executor
+    .select({
+      ipoId: documents.ipoId,
+      rowKey: documentFieldReceipts.rowKey,
+      fieldName: documentFieldReceipts.fieldName,
+      value: documentFieldReceipts.value,
+    })
+    .from(documentFieldReceipts)
+    .innerJoin(documents, eq(documents.id, documentFieldReceipts.documentId))
+    .innerJoin(documentFetchState, eq(documentFetchState.documentId, documents.id))
+    .where(
+      and(
+        inArray(documents.ipoId, [...ipoIds]),
+        eq(documents.isActive, true),
+        eq(documents.extractionStatus, 'COMPLETED'),
+        eq(documentFieldReceipts.tableName, 'financial_statements'),
+        inArray(documentFieldReceipts.fieldName, ['roe', 'ronw']),
+        gte(documentFetchState.extractorVersion, RETURNS_READER_SINCE)
+      )
+    ) as Promise<(ReturnProof & { ipoId: string })[]>;
+}
+
 export class FinancialStatementsRepository extends BaseRepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
     super(db, redis);
@@ -144,25 +172,7 @@ export class FinancialStatementsRepository extends BaseRepository {
    */
   async listReturnProofs(ipoId: string): Promise<ReturnProof[]> {
     try {
-      return await this.db
-        .select({
-          rowKey: documentFieldReceipts.rowKey,
-          fieldName: documentFieldReceipts.fieldName,
-          value: documentFieldReceipts.value,
-        })
-        .from(documentFieldReceipts)
-        .innerJoin(documents, eq(documents.id, documentFieldReceipts.documentId))
-        .innerJoin(documentFetchState, eq(documentFetchState.documentId, documents.id))
-        .where(
-          and(
-            eq(documents.ipoId, ipoId),
-            eq(documents.isActive, true),
-            eq(documents.extractionStatus, 'COMPLETED'),
-            eq(documentFieldReceipts.tableName, 'financial_statements'),
-            inArray(documentFieldReceipts.fieldName, ['roe', 'ronw']),
-            gte(documentFetchState.extractorVersion, RETURNS_READER_SINCE)
-          )
-        );
+      return await loadReturnProofs(this.db, [ipoId]);
     } catch (error) {
       throw new DatabaseError(`Failed to list return proofs for IPO: ${ipoId}`, undefined, error);
     }

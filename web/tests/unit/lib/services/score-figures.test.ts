@@ -67,6 +67,11 @@ describe('score inputs are the page figures', () => {
     expect(scoreFigures(bundle({ financial: { roe: '18' } }), NOW).roe).toBeNull();
   });
 
+  it('the return the offer document states wins over the stored one, as on the tiles (E-roe-tile-blank)', () => {
+    const rows = [statements[0], { ...statements[1], periodEnd: '2026-03-31', roe: '22.00' }];
+    expect(scoreFigures(bundle({ statements: rows }), NOW).roe).toBe(22);
+  });
+
   it('two years that are not consecutive give no growth', () => {
     const rows = [year(2023, { revenue: '1000.00', pat: '50.00' }), statements[1]];
     expect(currentScore(bundle({ statements: rows }), NOW).missing).toEqual(['revenue']);
