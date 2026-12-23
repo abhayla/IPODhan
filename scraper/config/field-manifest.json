@@ -698,19 +698,19 @@
       "capability": {
         "NSE": {
           "capable": true,
-          "reason": "OD-276: an exchange ISIN outranks the offer document; the document fills a blank."
+          "reason": "OD-281: an exchange ISIN outranks the offer document; the document fills a blank."
         },
         "BSE": {
           "capable": true,
-          "reason": "OD-276: an exchange ISIN outranks the offer document; the document fills a blank."
+          "reason": "OD-281: an exchange ISIN outranks the offer document; the document fills a blank."
         },
         "DOC": {
           "capable": true,
-          "reason": "OD-276: an exchange ISIN outranks the offer document; the document fills a blank."
+          "reason": "OD-281: an exchange ISIN outranks the offer document; the document fills a blank."
         },
         "CHITTORGARH": {
           "capable": true,
-          "reason": "OD-276: an exchange ISIN outranks the offer document; the document fills a blank."
+          "reason": "OD-281: an exchange ISIN outranks the offer document; the document fills a blank."
         }
       },
       "na": [],

@@ -85,6 +85,9 @@ jobs:
       - name: "Test-first gate self-test (rule tdd-rule.md)"
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
 
+      - name: "Nightly document-gaps list (document reading PR 1b)"
+        run: node --test scripts/tests/document-value-gaps.test.mjs
+
       - name: "Review mechanical checks (rule independent-review.md R3)"
         run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs
 

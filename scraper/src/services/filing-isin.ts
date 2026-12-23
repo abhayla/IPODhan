@@ -48,7 +48,7 @@ export async function documentIsin(input: {
       try {
         await deps.adminListing.listForAdmin({
           ipoId, documentId: options.documentId, source: input.source, tableName: 'ipos', fieldName: 'isin', value: printed,
-          rule: 'OD-276', detail: { why, stored, page: field.page, quote: field.check.detail ?? null },
+          rule: 'OD-281', detail: { why, stored, page: field.page, quote: field.check.detail ?? null },
         });
       } catch (error) {
         logger.warn({ ipoId, error: error instanceof Error ? error.message : String(error) }, 'document ISIN listing failed (non-fatal); the value is still not written');

@@ -201,6 +201,25 @@ export class PeerCompanyRepository {
    * because the unit test that asserted the old wipe-on-empty behaviour
    * had to be updated to match.
    */
+  /** Removes the draft document's peers when the final document's table could not be read. */
+  async removeDraftDocumentRows(ipoId: string, replacedBy: string): Promise<number> {
+    const retired: RetiredSourceRef[] = [];
+    const removed = await this.db.transaction(async (tx) => {
+      const t = tx as unknown as NodePgDatabase<typeof schema> & HoldExecutor;
+      const holds = await lockAndReadRowHolds(t, ipoId, 'peer_companies');
+      if (holds.hidden || (await lockAndReadListOwnership(t, ipoId, 'peer_companies')).owned) return 0;
+      const stored = await tx.select().from(schema.peerCompanies).where(eq(schema.peerCompanies.ipoId, ipoId));
+      const keys = stored
+        .filter((row) => !holds.rows.has(row.normalizedName))
+        .filter((row) => documentPeerMayBeRemoved(row, 'DRHP'))
+        .map((row) => row.normalizedName);
+      retired.push(...(await this.deleteAndRetire(tx, ipoId, keys, replacedBy)));
+      return keys.length;
+    });
+    await this.dropCaches(ipoId, retired);
+    return removed;
+  }
+
   async replaceForIpo(
     ipoId: string,
     rows: PeerCompanyInsert[],
