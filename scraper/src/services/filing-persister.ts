@@ -1152,6 +1152,7 @@ const NO_COLUMN_FIELDS: Record<string, string> = {
     'anchor_investors.bid_date is NOT NULL on a row with 5 further NOT NULL columns no filing carries; an existing row holds the date from the anchor allocation report, which must not be overwritten',
   brlm_issues_3y_total: 'totals row; the per-BRLM rows carry the figures',
   brlm_closed_below_total: 'totals row; the per-BRLM rows carry the figures',
+  brlm_sole_manager_sentence: 'a flag on the sentence, used to name the one manager row',
   promoter_name: 'covered by the promoters table',
   promoter_names: 'covered by the promoters table',
   promoter_selling_shareholders: 'no selling-shareholder table',
@@ -4206,7 +4207,7 @@ export async function persistFilingExtraction(
   }
 
   // ------------------------------------------------- 7. ipo_intermediaries
-  const trackRows = list<{ brlm?: string; issues_3y?: number; closed_below?: number }>(
+  let trackRows = list<{ brlm?: string; issues_3y?: number; closed_below?: number }>(
     extraction,
     'brlm_track_record'
   );
@@ -4387,7 +4388,37 @@ export async function persistFilingExtraction(
   }
 
   // -------------------------------------------------- 8. brlm_track_record
-  const asOfDate = str(extraction, 'rhp_filing_date');
+  // A sentence that names one manager ("The BRLM ... has handled N") is that manager's row when the
+  // IPO holds exactly one name and the advert does not name a different one. A one-manager row is
+  // named from the IPO's list too, so an OCR slip in the name cannot hide it from the page.
+  const soleManager =
+    bool(extraction, 'brlm_sole_manager_sentence') === true &&
+    brlmNames.length === 1 &&
+    (docBrlms === null || docBrlmsHeld)
+      ? brlmNames[0]
+      : null;
+  const sentenceTotal = num(extraction, 'brlm_issues_3y_total');
+  const sentenceClosed = num(extraction, 'brlm_closed_below_total');
+  if (soleManager !== null && trackRows.length === 0 && sentenceTotal !== null && sentenceClosed !== null) {
+    trackRows = [{ brlm: soleManager, issues_3y: sentenceTotal, closed_below: sentenceClosed }];
+  } else if (soleManager !== null && trackRows.length === 1) {
+    trackRows = [{ ...trackRows[0], brlm: soleManager }];
+  } else {
+    const heldByKey = new Map(brlmNames.map((n) => [rowKeyForName(n), n]));
+    trackRows = trackRows.map((r) => ({ ...r, brlm: (r.brlm && heldByKey.get(rowKeyForName(r.brlm))) || r.brlm }));
+  }
+  // The advert often prints no readable RHP date (and a zip-member advert has no filing date of its
+  // own): the figures are then dated from the RHP on file, else from the advert.
+  let asOfDate = str(extraction, 'rhp_filing_date');
+  if (!asOfDate && trackRows.length > 0 && options.docType !== 'DRHP' && deps.listingPrecedence) {
+    try {
+      const docs = await deps.listingPrecedence.listingDocuments(ipoId, options.documentId ?? null);
+      const filed = docs.others.find((d) => d.docType === 'RHP' && d.filingDate)?.filingDate ?? docs.selfFilingDate;
+      asOfDate = filed instanceof Date ? filed.toISOString().slice(0, 10) : filed || null;
+    } catch (e) {
+      logger.warn({ ipoId, err: e instanceof Error ? e.message : String(e) }, 'brlm track record left blank: filing dates unreadable');
+    }
+  }
   const brlmAllowed = await replaceAllowed('brlm_track_record', {
     brlmName: null,
     issues3y: null,
@@ -4427,7 +4458,7 @@ export async function persistFilingExtraction(
     }
     if (n > 0) bump(written, 'brlm_track_record', n);
   } else if (trackRows.length > 0) {
-    skippedFailedCheck.push('brlm_track_record: no trusted as-of date (rhp_filing_date)');
+    skippedFailedCheck.push('brlm_track_record: no as-of date (rhp_filing_date, RHP or advert filing date)');
   }
 
   // ------------------------------------------------------ 8b. ipo_shareholding
