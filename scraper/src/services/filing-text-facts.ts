@@ -36,8 +36,10 @@ export interface TextFacts {
   sellers: SellingShareholderRow[];
   /** A final document states there is no offer for sale: an older list is now wrong. */
   clearSellers: boolean;
-  /** True when the objects table failed its quoted check and must not be saved. */
+  /** True when the objects switch is on: the text-read table must not be saved in its place. */
   dropObjectives: boolean;
+  /** Objects read from the ruled table, when the objects switch is on and every check passed. */
+  objectives: Array<{ sno: number; description: string; amount: number | null }> | null;
   refused: string[];
 }
 
@@ -52,7 +54,7 @@ export interface TextFactsInput {
 type Item = Record<string, unknown>;
 
 export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
-  const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, refused: [] };
+  const out: TextFacts = { about: null, strengths: null, sellers: [], clearSellers: false, dropObjectives: false, objectives: null, refused: [] };
   // The readers run on offer documents only; the advertisement keeps its own readers.
   if (input.docType === 'PRICE_BAND_AD') return out;
 
@@ -109,7 +111,9 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
       read?.value === null &&
       read.check?.detail === 'no_offer_for_sale';
   };
-  const objects = input.switches.objectsQuoted ? items('objects_of_offer') : null;
+  // Switch on: only the ruled-table reading may be saved; with none, the stored list is kept.
+  out.dropObjectives = input.switches.objectsQuoted;
+  const objects = input.switches.objectsQuoted ? items('objects_table') : null;
   if (objects && input.context.freshIssueInr == null) {
     // The total cannot be checked against the fresh issue, so the switch's promise is not met.
     out.dropObjectives = true;
@@ -119,7 +123,7 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     out.dropObjectives = true;
     out.refused.push('objectives: a row is broken (no amount from its own line, or a cut label)');
   } else if (objects) {
-    const page = input.fields.objects_of_offer?.page;
+    const page = input.fields.objects_table?.page;
     cells.objectives = listCell(
       objects.map((r) => ({
         sno: r.serial,
@@ -165,7 +169,13 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     if (keys.size === rows.length && !keys.has('')) out.sellers = rows;
     else out.refused.push('selling_shareholders: two rows carry the same name');
   }
-  if (cells.objectives && !passed('objectives')) out.dropObjectives = true;
+  if (cells.objectives && passed('objectives')) {
+    out.objectives = objects!.map((r) => ({
+      sno: r.serial as number,
+      description: String(r.label),
+      amount: typeof r.amount_cr === 'number' ? r.amount_cr : null,
+    }));
+  }
   finishSellers();
   return out;
 }

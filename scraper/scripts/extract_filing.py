@@ -3100,6 +3100,44 @@ def extract_offering_headline(page_texts, emit, segment="MAINBOARD", doc_unit=No
              share_check)
 
 
+def _emit_offer_text_facts(page_texts, emit, lines_for_page, tables_for_page=None):
+    """The company's own summary, its strengths and who is selling (document reading PR 3b)."""
+    def read(name, reader):
+        # One reader failing on an odd layout must not lose the price, dates and financials of the document.
+        try:
+            return reader(page_texts, lines_for_page)
+        except Exception as exc:  # noqa: BLE001 - the cause is kept in the null's reason
+            emit.null(name, "reader_error: %s: %s" % (type(exc).__name__, exc))
+            return None
+
+    about = read("about_company", offer_text_facts.read_about)
+    if about and about["value"]:
+        emit.put("about_company", about["value"], about["page"], "business_summary_read", (True, "read"))
+        emit.fields["about_company"]["quote"] = about["quote"]
+    elif about:
+        emit.null("about_company", about["reason"])
+    strengths = read("competitive_strengths", offer_text_facts.read_strengths)
+    if strengths and strengths["items"]:
+        emit.put("competitive_strengths", strengths["items"], strengths["page"], "strengths_section_read",
+                 (True, "%d strengths" % len(strengths["items"])))
+    elif strengths:
+        emit.null("competitive_strengths", strengths["reason"])
+    sellers = read("selling_shareholders", offer_text_facts.read_selling_shareholders)
+    if sellers and sellers["state"] == "TABLE":
+        emit.put("selling_shareholders", sellers["items"], sellers["page"], "offer_for_sale_table_read",
+                 (True, "%d sellers" % len(sellers["items"])))
+    elif sellers:
+        emit.null("selling_shareholders", sellers["reason"], sellers["page"])
+    if tables_for_page is None:
+        return
+    table = read("objects_table", lambda pages, _lines: offer_text_facts.read_objects_table(pages, tables_for_page))
+    if table and table["items"]:
+        emit.put("objects_table", table["items"], table["page"], "objects_ruled_table_read",
+                 (True, "%d objects" % len(table["items"])))
+    elif table:
+        emit.null("objects_table", table["reason"], table["page"])
+
+
 def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", words_by_page=None,
                 doc_type=None, tables_for_page=None, lines_for_page=None):
     # Strip the rupee glyphs before the shared core: prospectuses write
@@ -3221,7 +3259,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
             emit.put(name, None, None, "plausibility_rejected", (False, reason))
 
     if lines_for_page is not None:
-        _emit_offer_text_facts(page_texts, emit, lines_for_page)
+        _emit_offer_text_facts(page_texts, emit, lines_for_page, tables_for_page)
 
     # E5: objects of the offer — the price band advertisement has no objects
     # section at all, so this is an RHP-only field.

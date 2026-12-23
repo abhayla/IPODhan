@@ -87,6 +87,7 @@ export const REREAD_SINCE_DEFAULT = 'extract_filing.py@2026-09-26';
  * tests/unit/services/extractor-version-floors.test.ts, and an entry naming a
  * type raises that type's floor automatically. Versions at or before
  * REREAD_SINCE_DEFAULT are the baseline every type was read at.
+ * '@2026-12-24e': the objects table is read from its ruled rows.
  */
 export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[]>> = {
   // #771: issuer-ratio reader (prospectus family only).

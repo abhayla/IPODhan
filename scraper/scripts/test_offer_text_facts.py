@@ -83,3 +83,128 @@ def test_a_capitals_heading_right_under_the_strengths_heading_does_not_crash():
              _line("Our promoters have run the business for years.", bold=False, top=40)]
     answer = o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda i: lines)
     assert answer["items"] == []
+
+
+def _objects(rows, unit_line="(₹ in million)"):
+    pages = [(9, "Utilisation of Net Proceeds\n%s\n" % unit_line)]
+    return o.read_objects_table(pages, lambda i: [rows])
+
+
+def test_objects_rows_with_wrapped_labels_keep_their_amounts():
+    # Appl Containers RHP, page 128.
+    got = _objects([["", "Particulars", "", "", "Amount (₹ in lakhs)", ""],
+                    ["Funding of incremental working capital requirements", "", "", "5,500.00", "", ""],
+                    ["Pre-payment or re-payment, in full or in part, of all\nborrowings", "", "", "1,600.00", "", ""],
+                    ["General corporate purposes (1)", "", "", "[●]", "", ""],
+                    ["Net Proceeds from the Fresh Issue", "", "", "[●]", "", ""]], "")
+    assert [(i["printed_amount"], i["printed_unit"]) for i in got["items"]] == [(5500.0, "lakhs"), (1600.0, "lakhs"), (None, "lakhs")]
+    assert got["items"][1]["label"].startswith("Pre-payment or re-payment") and "1,600.00" in got["items"][1]["quote"]
+
+
+def test_lettered_sub_rows_are_the_objects_when_their_heading_has_no_amount():
+    # Lalithaa Jewellery prospectus, page 127.
+    got = _objects([["Particulars", "Estimated amount(2)"], ["Funding expenditure towards setting up new stores", ""],
+                    ["(a) Capital expenditure for fit-outs", "345.50"], ["(b) Expenditure towards inventory", "9,986.81"],
+                    ["Sub-Total", "10,332.31"], ["General corporate purposes", "845.82"], ["Net Proceeds(1)(2)", "11,178.13"]])
+    assert [i["printed_amount"] for i in got["items"]] == [345.5, 9986.81, 845.82]
+
+
+def test_a_table_that_does_not_add_up_or_is_not_the_objects_table_is_refused():
+    short = [["Particulars", "Amount"], ["Capital expenditure", "100.00"], ["Net Proceeds", "900.00"]]
+    calculation = [["Particulars", "Amount"], ["Gross Proceeds", "900.00"], ["(Less) Offer expenses", "90.00"], ["Net Proceeds", "810.00"]]
+    schedule = [["Particulars", "Amount", "Fiscal 2027"], ["Capital expenditure", "100.00", "100.00"], ["Total", "100.00", "100.00"]]
+    no_end = [["Particulars", "Amount"], ["Capital expenditure", "100.00"]]
+    for rows in (short, calculation, schedule, no_end):
+        assert _objects(rows)["items"] == []
+    assert _objects([["Particulars", "Amount"], ["General corporate purposes", "100.00"], ["Total", "100.00"]], "")["items"] == []
+
+
+def test_a_header_reading_net_proceeds_is_not_the_end_of_the_table():
+    # Annu Projects prospectus, page 107.
+    got = _objects([["Sr. No.", "Particulars", "Amount (in ₹ million)", "Percentage of"], ["Net Proceeds"], ["(%)"],
+                    ["1.", "Funding capital expenditure requirements", "154.08", "9.97"],
+                    ["2.", "Funding working capital requirements", "1,150.00", "74.40"],
+                    ["3.", "General corporate purposes", "241.60", "15.63"], ["Net Proceeds", "1,545.68", "100.00"]])
+    assert [i["printed_amount"] for i in got["items"]] == [154.08, 1150.0, 241.6]
+
+
+def test_a_liabilities_table_and_the_tail_of_a_split_table_are_refused():
+    # Fusion CX DRHP contingent liabilities; Gaja DRHP second page.
+    liabilities = [["Particulars", "Amount"], ["Income tax demand (under dispute)", "34.89"], ["Total", "34.89"]]
+    tail = [["S. No.", "Particulars", "Amount"], ["2.", "Pre-payment of borrowings", "249.09"], ["3.", "General corporate purposes", "[●]"]]
+    assert _objects(liabilities)["items"] == [] and _objects(tail)["items"] == []
+
+
+def test_of_which_rows_are_not_counted_twice():
+    # Hotel Polo Towers RHP, page 129.
+    got = _objects([["S. No.", "Particulars", "Estimated amount"], ["1.", "Expansion of existing properties", "628.83"], ["Of which:"],
+                    ["a.", "Lakeside Resort Project", "85.00"], ["b.", "Dimapur Project", "543.83"],
+                    ["2.", "Capital expenditure requirements", "284.07"], ["3.", "General corporate purposes", "[●]"]])
+    assert [i["printed_amount"] for i in got["items"]] == [628.83, 284.07, None]
+
+
+def test_a_project_cost_table_is_not_read_and_an_unlabelled_total_is_not_a_heading():
+    # Govindah Nutrition RHP page 115; Apar Advertisers RHP page 86.
+    cost = [["Particulars", "Total Estimated Cost", "Amount to be funded from Net Proceeds"], ["General Corporate Purposes", "3,330.00", "3,300.00"]]
+    assert _objects(cost)["items"] == []
+    got = _objects([["Sr. No", "Particulars", "Amount"], ["Capital expenditure", "1,020.00"],
+                    ["Inorganic growth and General corporate purposes", "370.70"], ["[●]"]])
+    assert [i["printed_amount"] for i in got["items"]] == [1020.0, 370.7]
+
+
+def test_percentage_column_headings_letter_serials_and_upto_amounts_are_read():
+    # Western Overseas DRHP page 74; Shipwaves DRHP page 73.
+    got = _objects([["S.No.", "Particulars", "Amounts", "% of Gross Proceeds"], ["A", "Advertisement expenses", "Upto 392.50", "[●]"],
+                    ["B", "General corporate purposes", "[●]", "[●]"]])
+    assert [(i["label"], i["printed_amount"]) for i in got["items"]] == [("Advertisement expenses", 392.5), ("General corporate purposes", None)]
+
+
+def test_a_deployment_schedule_is_read_only_when_each_row_adds_up_and_expenses_are_not_an_object():
+    # Armee Infotech DRHP page 96; Shipwaves DRHP page 73.
+    head = ["Sr. No.", "Particulars", "Total estimated amount", "Fiscal 2027", "Fiscal 2028"]
+    good = [head, ["1.", "Expansion of business", "15,500", "9,000", "6,500"], ["2.", "Issue related expenses", "697.32", "697.32"],
+            ["3.", "Funding working capital", "6,000", "6,000", "-"], ["4.", "General corporate purposes", "[●]", "[●]"]]
+    assert [i["printed_amount"] for i in _objects(good)["items"]] == [15500.0, 6000.0, None]
+    bad = [head, ["1.", "Expansion of business", "15,500", "9,000", "5,000"], ["2.", "General corporate purposes", "[●]"]]
+    assert _objects(bad)["items"] == []
+
+
+def test_the_wrapped_second_line_of_a_heading_does_not_end_the_list():
+    # Hotel Polo Towers RHP, pages 243-244.
+    lines = [_line("OUR COMPETITIVE STRENGTHS"), _line("Largest hotel group in the region", top=20),
+             _line("Our hotels serve guests across the region.", bold=False, top=40),
+             _line("Focused management approach resulting in efficient", top=60), _line("operations", top=72),
+             _line("We manage every property with one central team.", bold=False, top=90),
+             _line("OUR BUSINESS STRATEGIES", top=120)]
+    got = o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda i: lines)
+    assert [i["text"].split(".")[0] for i in got["items"]] == ["Largest hotel group in the region",
+                                                            "Focused management approach resulting in efficient operations"]
+
+
+def test_a_stray_nil_below_an_unread_seller_table_is_not_a_stated_none():
+    rows = [_line("Name of selling shareholder Type Quantity", top=0), _line("A B Promoter 25,00,000", top=12),
+            _line("Some other holder", top=24), _line("Nil", top=36)]
+    assert o._seller_table(rows, 0)["state"] == "UNREADABLE"
+    assert o._seller_table([_line("Not Applicable")], 0)["state"] == "STATED_NONE"
+
+
+def _cover(*rows):
+    return [(0, "\n".join(rows))], lambda i: [_line(t, top=k * 12) for k, t in enumerate(rows)]
+
+
+def test_a_cover_that_shows_no_offer_for_sale_and_names_no_seller_is_a_stated_none():
+    # Mehta Hitech DRHP cover.
+    pages, lines = _cover("DETAILS OF THE ISSUE TO THE PUBLIC", "TYPE FRESH ISSUE OFFER FOR SALE SIZE",
+                          "Fresh Issue Up to 6,200,000 Not applicable The Issue is being made")
+    assert o.read_selling_shareholders(pages, lines)["state"] == "STATED_NONE"
+
+
+def test_a_not_applicable_on_a_mixed_offers_cover_is_not_a_stated_none():
+    pages, lines = _cover("DETAILS OF THE ISSUE TO THE PUBLIC", "Fresh Issue and Offer for Sale Not applicable",
+                          "THE SELLING SHAREHOLDERS accept responsibility")
+    assert o.read_selling_shareholders(pages, lines)["state"] == "NOT_FOUND"
+
+
+def test_the_sellers_heading_may_name_the_kind_of_seller():
+    # Hotel Polo Towers RHP cover.
+    assert o._OFS_HEAD_RX.search("DETAILS OF THE PROMOTER SELLING SHAREHOLDERS, OFFER FOR SALE AND WEIGHTED AVERAGE")
