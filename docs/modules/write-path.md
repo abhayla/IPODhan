@@ -15,6 +15,11 @@ One guarded door for every write to ipos / ipo_details: schema check, source lab
 ## Decisions
 D1 D5 D7 D8 D10 D14 D20 D23 D24 D31-prod-home D34 D48 D49 D50 D51 D54 D56 D57 D58. Enforcement order (D50): main merge, documents, fill jobs, status, admin.
 
+### Added 22-23 Dec (state on main, 23 Dec 11:00 IST)
+- D64 (OD-272): build approved (new-field preparation, spec top-up, block bad writes door by door). Old-row blank fill only for IPOs closed in the last month.
+- D51-D55, D62: decided by the coordinator on 19 Dec, not by Abhay.
+- D63 (OD-263): one source order per IPO, own exchange first (see merge-rules.md).
+
 ## Gotchas
 - Enforce flags are env vars read in door-enforcement.ts:13-18 (WRITE_GATE_ENFORCE_MAIN_MERGE/_DOCUMENTS/_FILL_JOBS/_STATUS/_ADMIN); a door enforces only when the value is 'enforce', else shadow. They are not in feature-flags.ts.
 - A door in no group list (ipo-repository.update) stays shadow whatever the flags; a ratchet test fails if a new door is in neither list.

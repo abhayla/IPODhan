@@ -12,6 +12,10 @@
  * open date, a split that does not reconcile is withheld. Class, by rule: every stored IPO whose
  * column is blank and whose list row is in those three years.
  *
+ * `--repair-net-pairs` instead corrects the fresh/OFS pairs this fill stored NET of the reserved (market maker)
+ * part, LISTED rows included: replaced by the full figure where the list proves it, blanked otherwise. It fills
+ * nothing and leaves issue type alone.
+ *
  * DRY-RUN by default (the dry run reads holds and locks itself, because the live probe files an
  * admin notification). `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  *   npx tsx scripts/fill-issue-type-fresh-ofs-from-report82-years.ts
@@ -86,8 +90,9 @@ async function loadRefusals(): Promise<{ noOpenDate: Set<string>; held: Set<stri
 
 async function main(): Promise<number> {
   const APPLY = process.argv.includes('--apply');
+  const REPAIR_NET = process.argv.includes('--repair-net-pairs');
   const expectDb = readExpectDbFlag(process.argv);
-  console.log(`${YEARS_FILL_TOOL} ${APPLY ? 'APPLY' : 'DRY-RUN'}`);
+  console.log(`${YEARS_FILL_TOOL} ${APPLY ? 'APPLY' : 'DRY-RUN'}${REPAIR_NET ? ' repair-net-pairs' : ''}`);
   if (APPLY && !expectDb) {
     console.error(`${YEARS_FILL_TOOL}: --apply needs --expect-db <name>; refusing.`);
     return 1;
@@ -105,9 +110,10 @@ async function main(): Promise<number> {
     filterProtectedFields(id, table, data, scraperName, db, redis);
   const writer = makeIpoDetailsWriter();
   const changes: RepairLedgerFieldChange[] = [];
-  const note = (ipoId: string, field: string, after: string) => {
-    changes.push({ table: 'ipo_details', rowKey: ipoId, field, before: null, after });
-    console.log(`${APPLY ? 'FILLED' : 'WOULD_FILL'} ${ipoId} ${field} = ${after}`);
+  const note = (ipoId: string, field: string, after: string, before: string | null = null) => {
+    changes.push({ table: 'ipo_details', rowKey: ipoId, field, before, after });
+    const verb = before === null ? (APPLY ? 'FILLED' : 'WOULD_FILL') : APPLY ? 'REPAIRED' : 'WOULD_REPAIR';
+    console.log(`${verb} ${ipoId} ${field} = ${after}${before === null ? '' : ` (was ${before})`}`);
   };
 
   const refuse = await loadRefusals();
@@ -123,9 +129,27 @@ async function main(): Promise<number> {
     return wrote;
   };
   const split = makeFreshOfsJobDeps(base, writer, { upsertConflict: async () => undefined }, protect);
-  // This tool only fills blanks (OD-180 refresh is the live job's work): never refresh or record from here.
-  split.refreshFreshOfsFromOwnReport = async () => ({ wrote: false, reason: 'tool' });
-  split.blankOwnPair = async () => 'HELD';
+  if (REPAIR_NET) {
+    const liveRefresh = split.refreshFreshOfsFromOwnReport;
+    const liveBlank = split.blankOwnPair;
+    split.refreshFreshOfsFromOwnReport = async (ipoId, old, next, opts) => {
+      if (refuse.noOpenDate.has(ipoId) || refuse.held.has(ipoId)) return { wrote: false, reason: 'held' };
+      const res = APPLY ? await liveRefresh(ipoId, old, next, opts) : { wrote: true as const, old };
+      if (res.wrote) note(ipoId, 'fresh_issue+ofs_issue', `${next.freshIssue}+${next.ofsIssue}`, `${old.fresh}+${old.ofs}`);
+      return res;
+    };
+    split.blankOwnPair = async (pair) => {
+      if (refuse.noOpenDate.has(pair.ipoId) || refuse.held.has(pair.ipoId)) return 'HELD';
+      const out = APPLY ? await liveBlank(pair) : 'BLANKED';
+      if (out === 'BLANKED') note(pair.ipoId, 'fresh_issue+ofs_issue', 'blank', `${pair.fresh}+${pair.ofs}`);
+      return out;
+    };
+    if (!APPLY) split.trackFieldUpdate = async () => undefined;
+  } else {
+    // This tool only fills blanks (OD-180 refresh is the live job's work): never refresh or record from here.
+    split.refreshFreshOfsFromOwnReport = async () => ({ wrote: false, reason: 'tool' });
+    split.blankOwnPair = async () => 'HELD';
+  }
   const liveFillSplit = split.fillFreshOfsIfNull;
   split.fillFreshOfsIfNull = async (ipoId, values) => {
     if (refuse.noOpenDate.has(ipoId)) return { fresh: false, ofs: false };
@@ -152,11 +176,11 @@ async function main(): Promise<number> {
   let issueType: Awaited<ReturnType<typeof runIssueTypeFillJob>> | undefined;
   let freshOfs: Awaited<ReturnType<typeof runFreshOfsFillJob>> | undefined;
   try {
-    issueType = await runIssueTypeFillJob(base);
-    freshOfs = await runFreshOfsFillJob(split);
+    if (!REPAIR_NET) issueType = await runIssueTypeFillJob(base);
+    freshOfs = await runFreshOfsFillJob(split, { repairNetPairs: REPAIR_NET });
   } finally {
     // Written even when a job throws: values already filled must be on record.
-    if (!issueType || !freshOfs) writeLedgerFile(path.join(here, 'state', `${YEARS_FILL_TOOL}-${dbName}-partial-${Date.now()}.json`), { tool: YEARS_FILL_TOOL, mode: APPLY ? 'apply' : 'dry-run', generatedAt: readAt, changes, dbName });
+    if ((!issueType && !REPAIR_NET) || !freshOfs) writeLedgerFile(path.join(here, 'state', `${YEARS_FILL_TOOL}-${dbName}-partial-${Date.now()}.json`), { tool: YEARS_FILL_TOOL, mode: APPLY ? 'apply' : 'dry-run', generatedAt: readAt, changes, dbName });
   }
   const ledger = writeLedgerFile(path.join(here, 'state', `${YEARS_FILL_TOOL}-${dbName}-${APPLY ? 'apply' : 'dryrun'}-${Date.now()}.json`), {
     tool: YEARS_FILL_TOOL,
@@ -169,8 +193,8 @@ async function main(): Promise<number> {
   });
   console.log(`issue type: ${JSON.stringify(issueType)}`);
   console.log(`fresh/OFS: ${JSON.stringify(freshOfs)}`);
-  const failed = issueType.failed + freshOfs.failed;
-  const aborted = issueType.abortedReason ?? freshOfs.abortedReason;
+  const failed = (issueType?.failed ?? 0) + freshOfs.failed;
+  const aborted = issueType?.abortedReason ?? freshOfs.abortedReason;
   console.log(`ledger ${ledger}; values ${APPLY ? 'filled' : 'to fill'} ${changes.length}; failed ${failed}${aborted ? `; ABORTED: ${aborted}` : ''}${APPLY ? '' : ' (dry run, nothing written)'}`);
   return failed > 0 || aborted ? 2 : 0;
 }

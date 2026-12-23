@@ -126,6 +126,34 @@ describe.skipIf(!DATABASE_URL)('fill-issue-type-fresh-ofs-from-report82-years on
     expect(await snapshot()).toEqual(before);
   });
 
+  // A LISTED SME row holding the pair this fill stored NET of the market maker part (real figures: Sobo, 26.39 of 27.80 cr).
+  it('--repair-net-pairs replaces a stored net pair on a LISTED row, dry run first', async () => {
+    const rows = await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, segment, open_date, issue_size)
+      VALUES ('Yr82 Sigma Films Limited', 'yr82-net', 'LISTED', 'IPO', 'SME', '2025-12-09', 278000000) RETURNING id`);
+    const id = rows[0].id as string;
+    await q(sql`INSERT INTO ipo_details (ipo_id, fresh_issue, ofs_issue, data_source) VALUES (${id}, 263900000, 0, 'CHITTORGARH')`);
+    await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by) VALUES (${id}, 'ipos', '', 'issueSize', 'BSE', 90, 'seed')`);
+    for (const field of ['freshIssue', 'ofsIssue']) {
+      await q(sql`INSERT INTO field_sources (ipo_id, table_name, row_key, field_name, source, confidence, updated_by, data_lineage)
+        VALUES (${id}, 'ipo_details', '', ${field}, 'CHITTORGARH', 80, 'seed', '{"method":"CHITTORGARH_REPORT_82"}'::jsonb)`);
+    }
+    fs.writeFileSync(reportFile, JSON.stringify([...REPORT, {
+      ...listRow('Yr82 Sigma Films', '2025-12-09'), 'Issue Category': 'SME', 'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': '27.80',
+      'Fresh Capital (Rs.cr.)': '26.39', 'Offer for sale (Rs.cr.)': '', 'Issue Amount (Rs.cr.)': '26.39',
+    }]));
+    const before = await snapshot();
+    const dry = run(['--repair-net-pairs']);
+    expect(dry.code, dry.out).toBe(0);
+    expect(dry.out).toContain(`WOULD_REPAIR ${id} fresh_issue+ofs_issue = 278000000+0`);
+    expect(dry.out).not.toContain('WOULD_FILL');
+    expect(await snapshot()).toEqual(before);
+    const applied = run(['--repair-net-pairs', '--apply', '--expect-db', 'ipodhan_test']);
+    expect(applied.code, applied.out).toBe(0);
+    expect((await snapshot())['yr82-net']).toMatchObject({ fresh: '278000000.00', ofs: '0.00' });
+    expect((await snapshot())['yr82-has-value']).toEqual(before['yr82-has-value']);
+    expect(run(['--repair-net-pairs', '--apply', '--expect-db', 'ipodhan_test']).out).toContain('values filled 0;');
+  });
+
   it('apply without --expect-db is refused', () => {
     expect(run(['--apply']).code).toBe(1);
   });
