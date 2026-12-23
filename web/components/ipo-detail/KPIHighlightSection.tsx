@@ -3,7 +3,7 @@
  * Displays critical financial KPIs in a prominent, visually distinct section
  * Features:
  * - 6 key metrics (Market Cap, ROE, RoNW, P/BV, EPS Comparison, P/E Comparison)
- * - Responsive grid layout (3 cols → 2 cols → 1 col)
+ * - Responsive grid: as many columns as fit a tile of 15rem (the section also sits in a narrow column)
  * - Pre/Post IPO comparisons with change percentages
  * - Color-coded indicators
  */
@@ -183,7 +183,7 @@ export function KPIHighlightSection({
         </p>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
           {/* 1. Market Capitalization */}
           {showMarketCap && (
             <KPICard
