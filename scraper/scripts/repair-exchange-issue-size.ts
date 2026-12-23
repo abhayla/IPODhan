@@ -27,12 +27,14 @@ import { guardCacheInvalidation, openRepairDb, readExpectDbFlag, collectFlagValu
 import { fetchReport82CurrentYear } from './lib/chittorgarh-report82-discovery.js';
 import { chittorgarhPageIdOf, collectIssueTotalsByPageId } from './lib/issue-size-report82-catch-up.js';
 
-/** Adds each row's website total to its readings. A year the report cannot serve leaves those rows unchecked. */
+/** Adds each row's website total to its readings. A year or category that answers empty refuses the whole run. */
 async function withWebsiteTotals(rows: PlannedRow[]): Promise<PlannedRow[]> {
   const records: Array<Record<string, unknown>> = [];
   for (const year of new Set(rows.flatMap((r) => (r.openYear ? [r.openYear] : [])))) {
     for (const category of ['mainboard', 'sme'] as const) {
-      records.push(...((await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>));
+      const part = (await fetchReport82CurrentYear(category, year)) as Array<Record<string, unknown>>;
+      if (part.length === 0) throw new Error(`report 82 ${year} ${category} returned no rows; refusing a partial list`);
+      records.push(...part);
     }
   }
   const totals = collectIssueTotalsByPageId(records);

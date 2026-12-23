@@ -42,7 +42,7 @@ describe.skipIf(!process.env.DATABASE_URL)('exchange issue size repair on real P
 
   it('plans, writes the document figure, blanks the rest, and finds nothing on a second run', async () => {
     const mine = async () => (await findExchangeSizeRows(db as never)).filter((r) => r.slug.startsWith('xis-'));
-    const rows = await mine();
+    const rows = (await mine()).map((r) => (r.slug === 'xis-blank' ? { ...r, websiteReadings: [900000000] } : r));
     expect(rows.map((r) => r.slug).sort()).toEqual(['xis-blank', 'xis-doc', 'xis-rights']);
     for (const row of rows) {
       const decision = decideExchangeIssueSize(row);
@@ -65,5 +65,11 @@ describe.skipIf(!process.env.DATABASE_URL)('exchange issue size repair on real P
     const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xis-doc'`))[0].id;
     expect(await loadFiledDocumentValue(id, 'face_value')).toBe('1');
     expect(await loadFiledDocumentValue(id, 'lot_size')).toBeNull();
+    // A corrigendum filed after the RHP wins even when the RHP was fetched later (review W3).
+    const doc = (await q(sql`INSERT INTO documents (ipo_id, type, title, url, is_active, filing_date, uploaded_at)
+      VALUES (${id}, 'CORRIGENDUM', 'c', 'https://example.invalid/xis-c', true, '2099-01-01', '2020-01-01') RETURNING id`))[0].id;
+    await q(sql`INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value, source_text)
+      VALUES (${doc}, 'ipos', '', 'faceValue', '10', 'TEXT')`);
+    expect(await loadFiledDocumentValue(id, 'face_value')).toBe('10');
   });
 });

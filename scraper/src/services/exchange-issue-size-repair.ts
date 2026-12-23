@@ -38,7 +38,7 @@ export interface ExchangeSizeRow {
 }
 
 export type ExchangeSizeDecision =
-  | { action: 'KEEP'; reason: 'RIGHTS' | 'HELD_BY_ADMIN' | 'CONFIRMED_BY_CHECK' }
+  | { action: 'KEEP'; reason: 'RIGHTS' | 'HELD_BY_ADMIN' | 'CONFIRMED_BY_CHECK' | 'UNCHECKED_NEEDS_REVIEW' }
   | { action: 'BLANK'; reason: 'NO_DOCUMENT_VALUE' | 'DOCUMENTS_DISAGREE' | 'BELOW_EXCHANGE_FIGURE' | 'SPLIT_DISAGREES' | 'OCR_UNCONFIRMED' }
   | { action: 'WRITE'; value: string; documentId: string; docType: string };
 
@@ -52,7 +52,9 @@ export function decideExchangeIssueSize(row: ExchangeSizeRow): ExchangeSizeDecis
     // Not every exchange-filed size is the computed one: a stored figure every website reading agrees with is the
     // issue total (shares x floor falls short of it), so blanking it would only hide a right value.
     const stored = Number(row.stored ?? 0);
-    const confirmed = stored > 0 && row.websiteReadings.length > 0 && row.websiteReadings.every((w) => close(stored, w));
+    // Nothing to check against (no page link, or the report has no row): listed for a person, never blanked blind.
+    if (stored > 0 && row.websiteReadings.length === 0) return { action: 'KEEP', reason: 'UNCHECKED_NEEDS_REVIEW' };
+    const confirmed = stored > 0 && row.websiteReadings.every((w) => close(stored, w));
     return confirmed ? { action: 'KEEP', reason: 'CONFIRMED_BY_CHECK' } : { action: 'BLANK', reason: 'NO_DOCUMENT_VALUE' };
   }
   const best = docs.find((r) => r.sourceText === 'TEXT') ?? docs[0];

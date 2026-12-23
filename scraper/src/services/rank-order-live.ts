@@ -32,7 +32,7 @@ export async function loadFiledDocumentValue(ipoId: string, field: string): Prom
     SELECT r.value FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
      WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active AND d.type::text IN (${sql.join(HOLDING_DOCUMENT_TYPES.map((t) => sql`${t}`), sql`, `)})
        AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = ${camel} AND r.value IS NOT NULL
-     ORDER BY d.uploaded_at DESC, r.created_at DESC LIMIT 1`)) as unknown as { rows?: { value: string }[] } | { value: string }[];
+     ORDER BY COALESCE(d.filing_date, d.uploaded_at::date) DESC, d.uploaded_at DESC, r.created_at DESC LIMIT 1`)) as unknown as { rows?: { value: string }[] } | { value: string }[];
   return (Array.isArray(res) ? res : (res.rows ?? []))[0]?.value ?? null;
 }
 
