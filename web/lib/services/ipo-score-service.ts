@@ -8,7 +8,7 @@ import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPOScoreRepository } from '@/lib/repositories/ipo-score-repository';
 import type { IPOScore, NewIPOScore, IPOVerdict } from '@/lib/db/types';
 import type { ScoreRange } from '@/lib/utils/score-utils';
-import { isScoreInRange } from '@/lib/utils/score-utils';
+import { parseScoreRange } from '@/lib/utils/score-utils';
 
 /**
  * Get IPO score by IPO ID
@@ -48,10 +48,10 @@ export async function getFilteredScores(filters?: {
   let minScore: number | undefined;
   let maxScore: number | undefined;
 
-  if (filters?.scoreRange && filters.scoreRange !== 'all') {
-    const [min, max] = filters.scoreRange.split('-').map(Number);
-    minScore = min;
-    maxScore = max;
+  const bounds = parseScoreRange(filters?.scoreRange);
+  if (bounds) {
+    // The stored column is 0-100; the range is on the 0-10 scale a reader sees.
+    [minScore, maxScore] = [bounds[0] * 10, bounds[1] * 10];
   }
 
   return repository.findAll({

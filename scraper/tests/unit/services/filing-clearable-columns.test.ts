@@ -34,6 +34,14 @@ const DYNAMIC_SITES: Record<string, { table: string; columns: string[] }> = {
     table: 'financial_data',
     columns: ['currentRatio', 'quickRatio', 'inventoryTurnover'],
   },
+  // the share facts loop: the columns filing-share-facts.ts can return in `details`
+  'details[shareCol] = shareValue': {
+    table: 'ipo_details',
+    columns: [
+      'marketMakerShares', 'employeeDiscount', 'sharesPreIssue', 'sharesPostIssue',
+      'qibSharesOffered', 'niiSharesOffered', 'retailSharesOffered', 'employeeSharesOffered',
+    ],
+  },
   // the body of mark(): its columns are the literal mark('<col>', ...) calls, enumerated separately
   'details[col] = v': { table: 'ipo_details', columns: [] },
   // E3: the issuer address and contact loop, one mark(col, value) call per ISSUER_DETAIL_COLUMNS entry

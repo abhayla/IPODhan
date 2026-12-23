@@ -491,6 +491,321 @@
       "wrong": 0,
       "missed": 1,
       "score": 0
+    },
+    "PROSPECTUS.offer_shares_total": {
+      "expected": 13,
+      "correct": 13,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.offer_shares_fresh": {
+      "expected": 12,
+      "correct": 12,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.offer_shares_ofs": {
+      "expected": 12,
+      "correct": 12,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_employee": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_qib": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_anchor": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_net_qib": {
+      "expected": 13,
+      "correct": 13,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_nii": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_bnii": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_snii": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.rsv_retail": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.shares_pre_issue": {
+      "expected": 14,
+      "correct": 13,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.929
+    },
+    "PROSPECTUS.shares_post_issue": {
+      "expected": 14,
+      "correct": 13,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.929
+    },
+    "PROSPECTUS.employee_discount": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "PROSPECTUS.market_maker_shares": {
+      "expected": 14,
+      "correct": 14,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.offer_shares_total": {
+      "expected": 8,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.market_maker_shares": {
+      "expected": 10,
+      "correct": 10,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.rsv_employee": {
+      "expected": 9,
+      "correct": 9,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.rsv_qib": {
+      "expected": 9,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.889
+    },
+    "RHP.rsv_anchor": {
+      "expected": 9,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.889
+    },
+    "RHP.rsv_net_qib": {
+      "expected": 8,
+      "correct": 6,
+      "wrong": 0,
+      "missed": 2,
+      "score": 0.75
+    },
+    "RHP.rsv_nii": {
+      "expected": 9,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.889
+    },
+    "RHP.rsv_bnii": {
+      "expected": 9,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.889
+    },
+    "RHP.rsv_snii": {
+      "expected": 9,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.889
+    },
+    "RHP.rsv_retail": {
+      "expected": 8,
+      "correct": 8,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.shares_pre_issue": {
+      "expected": 9,
+      "correct": 9,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.shares_post_issue": {
+      "expected": 9,
+      "correct": 9,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.employee_discount": {
+      "expected": 10,
+      "correct": 10,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.offer_shares_fresh": {
+      "expected": 9,
+      "correct": 9,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "RHP.offer_shares_ofs": {
+      "expected": 9,
+      "correct": 9,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.offer_shares_fresh": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.market_maker_shares": {
+      "expected": 3,
+      "correct": 3,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_employee": {
+      "expected": 3,
+      "correct": 3,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_qib": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_anchor": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_net_qib": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_bnii": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_snii": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_retail": {
+      "expected": 2,
+      "correct": 1,
+      "wrong": 0,
+      "missed": 1,
+      "score": 0.5
+    },
+    "DRHP.shares_pre_issue": {
+      "expected": 3,
+      "correct": 3,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.shares_post_issue": {
+      "expected": 3,
+      "correct": 3,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.employee_discount": {
+      "expected": 3,
+      "correct": 3,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.offer_shares_ofs": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.offer_shares_total": {
+      "expected": 2,
+      "correct": 2,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
+    },
+    "DRHP.rsv_nii": {
+      "expected": 1,
+      "correct": 1,
+      "wrong": 0,
+      "missed": 0,
+      "score": 1
     }
   }
 }

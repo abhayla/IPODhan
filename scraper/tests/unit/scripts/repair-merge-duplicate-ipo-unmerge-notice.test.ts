@@ -20,6 +20,7 @@ const base = {
   keptNewer: [],
   released: [],
   refetched: [],
+  documentValues: { blanked: [], setByHand: [], sourceUnknown: [], cannotBlank: [], rereadDocumentIds: [] },
   applied: true,
 };
 
@@ -46,6 +47,19 @@ describe('unmergeNotice', () => {
   it('names a row fetched again since the merge that moved back', () => {
     const body = unmergeNotice({ ...base, keepStatus: 'OPEN', refetched: [{ table: 'documents', id: 'doc-9' }] })?.body;
     expect(body).toContain('fetched again since the merge, moved back: documents doc-9.');
+  });
+  it('lists blanked values and those to check by hand', () => {
+    const body = unmergeNotice({
+      ...base,
+      keepStatus: 'OPEN',
+      documentValues: {
+        ...base.documentValues,
+        blanked: [{ tableName: 'ipos', rowKey: '', fieldName: 'issueSize' }],
+        sourceUnknown: [{ tableName: 'financial_statements', rowKey: '2025:RESTATED', fieldName: 'pat' }],
+      },
+    })?.body;
+    expect(body).toContain('blanked and asked again, read from a returned document: ipos.issueSize.');
+    expect(body).toContain('CHECK BY HAND, source document not recorded: financial_statements[2025:RESTATED].pat.');
   });
   it('stays silent for CLOSED / LISTED pairs', () => {
     expect(unmergeNotice(base)).toBeNull();

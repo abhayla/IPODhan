@@ -33,6 +33,7 @@ const WRITERS: Record<string, Listed> = {
   [`${R}/ipo-repository.ts`]: { sites: 1, none: 'ipo_details.exchanges only, not a new field' },
   'scraper/src/repositories/anchor-investor-repository.ts': { sites: 2, check: `${S}/anchor-persister.ts` },
   'scraper/src/repositories/peer-company-repository.ts': { sites: 5, pending: PR_B },
+  'scraper/src/repositories/reservation-repository.ts': { sites: 1, check: `${S}/filing-share-facts.ts` },
   'scraper/src/repositories/selling-shareholder-repository.ts': { sites: 1, check: `${S}/filing-text-facts.ts` },
   // Services.
   'packages/shared/src/services/admin-field-write.ts': { sites: 2, check: 'packages/shared/src/services/admin-field-write.ts' },
@@ -44,7 +45,7 @@ const WRITERS: Record<string, Listed> = {
   [`${S}/market-maker-fill.ts`]: { sites: 1, check: `${S}/market-maker-fill.ts` },
   [`${S}/filing-persist-deps.ts`]: { sites: 6, pending: PR_B },
   // The seller rows' and shareholding replaceForIpo write only what their readers passed.
-  [`${S}/filing-persister.ts`]: { sites: 7, pending: PR_B },
+  [`${S}/filing-persister.ts`]: { sites: 8, pending: PR_B },
   // Web copies and one-off code.
   'web/lib/repositories/anchor-investor-repository.ts': { sites: 3, none: 'the admin route writes totals and bid date only; no rule covers them' },
   'web/lib/repositories/ipo-details-repository.ts': { sites: 1, none: 'no caller writes through it' },

@@ -39,7 +39,94 @@
       "status": "NOT_PRINTED",
       "value": null,
       "page": 2,
-      "quote": "AGGREGATING TO RS. [\u25cf] LAKHS (\u201cTHE ISSUE\u201d)"
+      "quote": "AGGREGATING TO RS. [●] LAKHS (“THE ISSUE”)"
+    },
+    "offer_shares_total": {
+      "status": "STATED",
+      "value": 1800000,
+      "page": 48,
+      "quote": "Equity Shares Issued (1):                     Upto 18,00,000 Equity Shares of face value of Rs.10/- each fully"
+    },
+    "market_maker_shares": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_qib": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_anchor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_net_qib": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_nii": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_bnii": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_snii": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "rsv_retail": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 4214000,
+      "page": 48,
+      "quote": "Equity shares outstanding prior to the        42,14,000 Equity Shares of face value of Rs.10/- each fully paid-"
+    },
+    "shares_post_issue": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "THE ISSUE"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 48,
+      "quote": "Western Overseas Study Abroad Limited"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 1800000,
+      "page": 1,
+      "quote": "Fresh Issue Upto 18,00,000"
+    },
+    "offer_shares_ofs": {
+      "status": "NOT_PRINTED"
     }
   },
   "leftOut": [
