@@ -256,6 +256,9 @@ export const checkWebsite: NewFieldCheck = (url: string, ctx) => {
 export const checkEmployeeDiscount: NewFieldCheck = (v: number, ctx) =>
   ctx.priceMin != null && v >= ctx.priceMin ? [reject('employee_discount', 'DISCOUNT_NOT_BELOW_PRICE', `discount ${v} is not below the price ${ctx.priceMin}`)] : [];
 
+export const checkCombinedRecord: NewFieldCheck = (v: { issues: number; closedBelow?: number | null }) =>
+  (v.closedBelow ?? 0) > v.issues ? [reject('lead_managers_combined_record', 'CLOSED_BELOW_ABOVE_ISSUES', `closed below ${v.closedBelow} is above ${v.issues} issues`)] : [];
+
 export const checkAnchor: NewFieldCheck = (rows: any[]) => {
   const pct = sum(rows.map((r) => r.percentOfIssue));
   // Each row is printed to two decimals, so the sum may round up by 0.005 a row.

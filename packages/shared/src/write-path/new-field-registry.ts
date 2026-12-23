@@ -162,6 +162,13 @@ export const NEW_FIELDS: readonly NewFieldSpec[] = [
     storage: { ipo_details: ['employee_discount'] }, doorKeys: ['employeeDiscount'], schema: amount, check: check.checkEmployeeDiscount,
   }),
   entry({
+    // D88: one figure for all of an IPO's lead managers together, printed by the price band advert only.
+    key: 'lead_managers_combined_record', specRows: [], shape: 'scalar', group: 'other', sources: ['ADVERT'],
+    storage: { ipo_details: ['lead_managers_combined_record'] }, doorKeys: ['leadManagersCombinedRecord'],
+    schema: z.object({ issues: count, closedBelow: opt(count) }),
+    check: check.checkCombinedRecord,
+  }),
+  entry({
     key: 'company_address', specRows: [25], shape: 'scalar', group: 'other', sources: [...DOCUMENTS, 'CHITTORGARH'],
     storage: { ipo_details: ['company_address'] }, doorKeys: ['companyAddress'], schema: z.string().trim().min(10).max(1000), check: check.noCrossCheck,
   }),

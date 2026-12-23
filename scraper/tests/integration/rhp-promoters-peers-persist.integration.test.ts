@@ -868,3 +868,42 @@ describe.skipIf(!DATABASE_URL || !PYTHON_OK)(
   });
   }
 );
+
+// E-lm-combined-track-record: two IPOs whose adverts name the same lead manager and carry the same RHP
+// date must each keep their own row; keyed on (name, date) alone, the second took the first one's row.
+describe.skipIf(!DATABASE_URL)('brlm_track_record keeps one row per IPO', () => {
+  const A = '00000000-0000-4000-8000-0000000d88a1';
+  const B = '00000000-0000-4000-8000-0000000d88b2';
+  const noRedis = { get: async () => null, set: async () => 'OK', setex: async () => 'OK', del: async () => 0, keys: async () => [] } as never;
+  let pool2: Pool;
+  let db2: ReturnType<typeof drizzle<typeof schema>>;
+  const clear = () => db2.delete(schema.ipos).where(inArray(schema.ipos.id, [A, B]));
+
+  beforeAll(async () => {
+    pool2 = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+    const { rows } = await pool2.query('select current_database()');
+    if (rows[0].current_database !== 'ipodhan_test') throw new Error(`Refusing: connected to ${rows[0].current_database}`);
+    db2 = drizzle(pool2, { schema });
+    await clear();
+    for (const [id, slug] of [[A, 'd88-a'], [B, 'd88-b']]) {
+      await db2.insert(schema.ipos).values({
+        id, companyName: `D88 ${slug} Fixture Ltd.`, normalizedName: slug, slug, segment: 'MAINBOARD', offeringType: 'IPO', status: 'OPEN',
+      } as never);
+    }
+  });
+  afterAll(async () => {
+    await clear();
+    await pool2.end();
+  });
+
+  it('writes a second row for the second IPO and updates only its own on a re-read', async () => {
+    const repo = new BrlmTrackRecordRepository(db2 as never, noRedis);
+    const row = (sourceIpoId: string, issues3y: number) =>
+      ({ brlmName: 'D88 Shared Capital Limited', asOfDate: '2026-12-15', issues3y, closedBelowIssuePrice: 1, sourceIpoId });
+    await repo.upsert(row(A, 10));
+    await repo.upsert(row(B, 10));
+    await repo.upsert(row(B, 11));
+    expect((await repo.listBySourceIpo(A)).map((r) => r.issues3y)).toEqual([10]);
+    expect((await repo.listBySourceIpo(B)).map((r) => r.issues3y)).toEqual([11]);
+  });
+});

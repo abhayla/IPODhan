@@ -1067,6 +1067,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   leadManagers={ipoDetails?.leadManagers ?? null}
                   intermediaries={intermediaryRows}
                   brlmTrackRecords={brlmTrackRecordRows}
+                  combinedRecord={ipoDetails?.leadManagersCombinedRecord ?? null}
                 />
               )}
               <CompanyContactSection
