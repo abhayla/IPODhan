@@ -53,7 +53,7 @@ _SECTION_MARKER = re.compile(r"^\s*(\d{1,2}|[IVXLC]{1,5}|[a-z])[.)]\s+", re.I)
 # peers" (RHP p184). The second also satisfies _PEER_HEADING, so without this
 # alternative it was taken for the peer table (#545).
 _KPI_HEADING = re.compile(
-    r"comparison\s+of\s+(?:kpis?\b|key\s+performance\s+indicators?)", re.I
+    r"comparison\s+of\s+(?:(?:our|the|its)\s+)?(?:kpis?\b|key\s+performance\s+indicators?)", re.I
 )
 
 _NOTES_TERMINATOR = re.compile(r"^notes?\s*:", re.I)
