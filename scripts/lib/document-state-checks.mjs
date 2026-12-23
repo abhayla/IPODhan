@@ -900,3 +900,21 @@ export function checkNeverSettledKeyedListed(row) {
   if ((row.documentsRowCount ?? 0) > 0 || (row.settledStateRowCount ?? 0) > 0) return null;
   return `${row.companyName ?? row.slug} (${row.slug ?? 'no-slug'}) is LISTED ${days.toFixed(0)}d ago with an exchange key, no document and no concluded fetch outcome (never_settled_keyed_listed)`;
 }
+
+/** Statuses in which an issue has opened, so BSE has already given it a number. */
+const OPENED_STATUSES = new Set(['OPEN', 'CLOSED', 'LISTED']);
+
+/**
+ * FAIL - bse_only_without_bse_number (E-bse-no-number-check). A visible BSE-only IPO that has opened and has no
+ * bse_ipo_no cannot be asked about at BSE: no official document is found for it, and once it is LISTED and past
+ * the live lookup window nothing else names it (checkNeverSettledKeyedListed reads it as keyless). Dates are IST
+ * 'YYYY-MM-DD' strings.
+ */
+export function checkBseOnlyWithoutBseNumber(row) {
+  const status = String(row.status ?? '').toUpperCase();
+  if (!OPENED_STATUSES.has(status)) return null;
+  const exchanges = row.listingExchanges ?? [];
+  if (exchanges.length !== 1 || exchanges[0] !== 'BSE') return null;
+  if (row.bseIpoNo != null || !row.openDate || !row.today || row.openDate > row.today) return null;
+  return `${row.companyName ?? row.slug} (${row.slug ?? 'no-slug'}) is BSE-only, ${status}, opened ${row.openDate}, with no BSE issue number (bse_only_without_bse_number)`;
+}

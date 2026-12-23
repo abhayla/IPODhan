@@ -18,7 +18,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -179,7 +179,7 @@ async function main() {
     } catch (err) {
       detailError = err.message;
     }
-    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details, issuePrice) });
+    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details, issuePrice), smeSplit: smeSplit(ref, details) ?? undefined });
     await sleep(350);
   }
 
@@ -209,7 +209,7 @@ async function main() {
   results.splice(0, results.length, ...excepted.results);
   const summary = summarize(results);
   const version = await getJson(`${base}/api/version`).catch(() => null);
-  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, results };
+  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, smeSplit: summarizeSmeSplit(results), results };
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(report, null, 2));
 
   console.log(`Reference diff: Chittorgarh report 82 vs ${base} (sha ${report.sha ?? 'unread'}), IPOs opened since ${cutoff} or upcoming`);
@@ -230,6 +230,8 @@ async function main() {
   for (const d of summary.detailReadFailed) console.log(`  FAILED ${d.name} (${d.slug}): ${d.cause}`);
   console.log(`\nWhole-site invariants broken (${invariants.length}):`);
   for (const v of invariants) console.log(`  ${v.check} ${v.slug}: ${v.detail}`);
+  console.log(`\nSME net legs stored (the list figure without the market maker part) (${report.smeSplit.storedNet.length}): ${report.smeSplit.storedNet.join('; ') || 'none'}`);
+  console.log(`SME two-leg splits blank on site (counted only, the list cannot state them) (${report.smeSplit.blankTwoLeg.length}): ${report.smeSplit.blankTwoLeg.join('; ') || 'none'}`);
   let baselineNew = 0;
   let worseCount = 0;
   const baselinePath = arg('baseline', null);
@@ -250,7 +252,9 @@ async function main() {
     for (const k of d.notCompared) console.log(`  NOT-COMPARED ${k}`);
     // A count is not a reading (signal-ownership R1): a rise in a field's failing count is printed with the IPOs behind it, split into WORSE (compared in both runs) and NEW-ENTITY (created after the baseline).
     for (const c of fieldCountDelta(report, baseline)) console.log(`  COUNT ${c.field} ${c.kind}: ${c.before} -> ${c.after} | WORSE (in both runs): ${c.worse.join(', ') || 'none'} | NEW-ENTITY (not in baseline): ${c.newEntities.join(', ') || 'none'}`);
-    baselineNew = d.added.length + d.changed.length + d.newIpos.reduce((n, i) => n + i.items.length, 0);
+    const newNet = newStoredNetLegs(report, baseline);
+    for (const k of newNet) console.log(`  NEW  sme_net_leg ${k}`);
+    baselineNew = d.added.length + d.changed.length + d.newIpos.reduce((n, i) => n + i.items.length, 0) + newNet.length;
     if (baselineNew > 0) console.error(`BASELINE FAIL: ${baselineNew} failing item(s) are NEW or CHANGED since the last accepted run (each named above)`);
   }
   const otherPath = arg('no-worse-than', null);
