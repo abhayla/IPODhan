@@ -58,7 +58,7 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
     const { withoutJobOwnedQuotes } = await import('./current-quote');
     const out = withoutJobOwnedQuotes({
       ipoId: 'a', listingPrice: 120, currentPrice: 1, currentPriceBse: 2, currentPriceNse: 3,
-      currentPriceBseAsOf: new Date(), currentPriceNseAsOf: new Date(), currentGainPercent: '4', shareActionExDate: null,
+      currentPriceBseAsOf: new Date(), currentPriceNseAsOf: new Date(), currentGainPercent: '4',
     });
     expect(out).toEqual({ ipoId: 'a', listingPrice: 120 });
   });
@@ -67,7 +67,7 @@ describe('withoutJobOwnedQuotes (OD-246)', () => {
 describe('headline price picks the newer as-of (W2)', () => {
   const row = (nseH: number, bseH: number) => ({
     currentPriceNse: 100, currentPriceBse: 110,
-    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5', shareActionExDate: null,
+    currentPriceNseAsOf: hoursAgo(nseH), currentPriceBseAsOf: hoursAgo(bseH), currentGainPercent: '5',
   });
 
   it('takes BSE when its quote is newer than NSE', () => {
