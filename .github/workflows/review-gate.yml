@@ -27,7 +27,7 @@ jobs:
     # draft's skipped run let a PR merge seconds after ready_for_review, before the real run finished. The checker
     # now FAILS on a draft, and ready_for_review makes the real run that replaces it.
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,10 +48,11 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/ci/require-review-lines.mjs
 
-      # Row E-proc-required-checks: this job is the only required check on main, so it stays pending until every
-      # other pull_request workflow on this head has finished green. The file test is only for the PR that adds
+      # Row E-proc-required-checks: this job is the only required check on main, so it passes only when every other
+      # pull_request workflow on this head has finished green. It does not wait (row E-ci-runner-queue): an unfinished
+      # check fails it, and review-rerun.yml runs it again when they finish. The file test is only for the PR that adds
       # the script (main does not have it yet); main is what is checked out, so a PR cannot remove it.
-      - name: Wait for the other PR checks to pass
+      - name: Require the other PR checks to have passed
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

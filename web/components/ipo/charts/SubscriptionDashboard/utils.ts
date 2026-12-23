@@ -323,7 +323,8 @@ export function getCategoryTrend(
           value = sub.qibSubscription ? Number(sub.qibSubscription) : 0;
           break;
         case 'nii':
-          value = sub.niiSubscription ? Number(sub.niiSubscription) : 0;
+          if (!sub.niiSubscription) return null; // blank is not zero
+          value = Number(sub.niiSubscription);
           break;
         case 'retail':
           value = sub.retailSubscription ? Number(sub.retailSubscription) : 0;

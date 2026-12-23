@@ -11,6 +11,7 @@ import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { toPublicIpo } from '@/lib/db/public-ipo-view';
 import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import type Redis from 'ioredis';
 import Fuse from 'fuse.js';
 import { SLUG_FALLBACK_MIN_SIMILARITY } from '../config/search';
@@ -152,7 +153,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .execute(
           sql`SELECT DISTINCT ON (ipo_id) ipo_id, total_subscription, retail_subscription,
                      qib_subscription, nii_subscription, "timestamp"::text AS ts_text
-              FROM subscriptions WHERE ipo_id IN (${idList})
+              FROM subscriptions WHERE ipo_id IN (${idList}) AND ${readerVisibleSubscription()}
               ORDER BY ipo_id, "timestamp" DESC`
         )
         .catch((error) => {
@@ -452,7 +453,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             this.db
               .select()
               .from(subscriptions)
-              .where(eq(subscriptions.ipoId, ipo.id))
+              .where(and(eq(subscriptions.ipoId, ipo.id), readerVisibleSubscription()))
               // #358: timestamp ties (bulk-scraped rows at the same instant)
               // reshuffled which 10 rows this "latest" limit returned; id breaks ties.
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id))
@@ -1145,8 +1146,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             // This requires a subquery to get the latest subscription
             orderByClause =
               sortOrder === 'asc'
-                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) ASC NULLS LAST`
-                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id}) DESC NULLS LAST`;
+                ? sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) ASC NULLS LAST`
+                : sql`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()}) DESC NULLS LAST`;
           } else {
             // Default to listing_date desc
             orderByClause = desc(ipos.listingDate);
@@ -1169,7 +1170,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               listingClose: sql<string | null>`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingClosePrice} END)`,
               issuePrice: listingPerformance.issuePrice,
               listingGainPercent: sql<string | null>`${servedListingGainSql()}`,
-              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id})`,
+              subscription: sql<number | null>`(SELECT MAX(total_subscription) FROM subscriptions WHERE ipo_id = ${ipos.id} AND ${readerVisibleSubscription()})`,
             })
             .from(ipos)
             .leftJoin(
@@ -1991,7 +1992,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                 retailSubscription: subscriptions.retailSubscription,
               })
               .from(subscriptions)
-              .where(inArray(subscriptions.ipoId, ipoIds))
+              .where(and(inArray(subscriptions.ipoId, ipoIds), readerVisibleSubscription()))
               // #358: the map below keeps the first row per ipoId ("latest wins");
               // timestamp ties reshuffled which row was "first" between requests.
               .orderBy(desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id));
