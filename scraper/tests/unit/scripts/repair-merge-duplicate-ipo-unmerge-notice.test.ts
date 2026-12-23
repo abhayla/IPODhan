@@ -18,6 +18,7 @@ const base = {
   repointedBack: [],
   restoredDeleted: [],
   keptNewer: [],
+  released: [],
   refetched: [],
   applied: true,
 };

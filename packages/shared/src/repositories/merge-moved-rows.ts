@@ -190,3 +190,36 @@ export async function restoreFill(tx: Exec, d: FillPart): Promise<void> {
     throw new Error(`unmergeDuplicate: ${d.table} filled columns did not restore exactly (${off.map((c) => `${c.id}.${c.col}`).join(', ')}) — rolled back`);
   }
 }
+
+/**
+ * After an unmerge, the survivor must not point at a document that went back to the restored IPO (row
+ * E-id-unmerge-refetch-state): what it wrote since the merge about that document is another row's now. Its fetch
+ * state goes back to WANTED and its plan rows are asked again, so it reads its own copy. `asBeforeMerge` are the
+ * rows the unmerge has just put back as they stood: those keep their pointer (OD-92 exact restore).
+ */
+export async function releaseSurvivorDocumentPointers(
+  tx: Exec,
+  keepId: string,
+  dropId: string,
+  asBeforeMerge: string[]
+): Promise<{ table: string; count: number }[]> {
+  const gone = sql`(select id from documents where ipo_id = ${dropId})`;
+  const own = sql`ipo_id = ${keepId} and id::text <> all (${textList(asBeforeMerge)})`;
+  const run = async (table: string, q: Sql) => ({ table, count: rowsOf(await tx.execute(q)).length });
+  const released = [
+    await run('document_fetch_state', sql`
+      update document_fetch_state set state = 'WANTED', document_id = null, attempts = 0, attempted_at_stage = null,
+        next_retry_at = null, blocked_since_at = null, extracted_at = null, extractor_version = null, filing_date = null, updated_at = now()
+      where ${own} and document_id in ${gone} returning id`),
+    await run('ipo_field_plan', sql`
+      update ipo_field_plan set state = 'PENDING', next_due_at = now(), reason_code = null, cause = 'unmerge: its document went back to the restored IPO',
+        chosen_source = null, chosen_rank = null, chosen_document_id = null, chosen_document_type = null, chosen_sha256 = null,
+        chosen_page = null, chosen_confirmed_at = null, superseded_by = null, updated_at = now()
+      where ${own} and (chosen_document_id in ${gone} or superseded_by in ${gone}) returning id`),
+    await run('field_extraction_failures', sql`delete from field_extraction_failures where ${own} and document_id in ${gone} returning id`),
+    // an open suggestion read from that document could still be applied to the survivor; a decided one is history
+    await run('data_conflicts', sql`delete from data_conflicts where ${own} and resolved_at is null and document_id in ${gone} returning id`),
+    await run('data_conflicts', sql`update data_conflicts set document_id = null where ${own} and document_id in ${gone} returning id`),
+  ];
+  return released.filter((r) => r.count > 0);
+}
