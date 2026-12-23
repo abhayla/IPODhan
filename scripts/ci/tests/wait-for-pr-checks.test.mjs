@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluate, waitForChecks } from '../wait-for-pr-checks.mjs';
+import { GATE_FILES } from '../review-tiers.mjs';
 
 const run = (path, status, conclusion, id) => ({ id, workflow_id: path, path: `.github/workflows/${path}`, name: path, status, conclusion });
 
@@ -69,4 +70,8 @@ test('loop: repeated API errors fail; a single one is retried', async () => {
   const always = await waitForChecks({ fetchRuns: async () => { throw new Error('HTTP 403'); }, ...clock(), log: () => {} });
   assert.equal(always.state, 'fail');
   assert.match(always.detail, /HTTP 403/);
+});
+
+test('the script decides the required check, so changing it alone is tier 1', () => {
+  assert.ok(GATE_FILES.includes('scripts/ci/wait-for-pr-checks.mjs'));
 });

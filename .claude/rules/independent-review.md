@@ -34,7 +34,7 @@ points at the REL record of that sha.
 `scripts/deploy/**`, `scripts/deploy-linux.sh`, `scripts/assert-*`, `scripts/backup-database.sh`,
 `scripts/scraper-wake.sh`, `scripts/vps-*.sh`, `scripts/fix-*`, workflows that deploy or write data
 (`deploy-linux`, `release-preflight`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`,
-`scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`,
+`scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`, `scripts/ci/wait-for-pr-checks.mjs`,
 `scripts/ci/tests/require-review-lines.test.mjs`, `scripts/ci/require-detection-change.mjs`,
 `scripts/ci/check-security-boundary-wired.mjs`, `scripts/ci/local-gate-shell-allowlist.mjs`, `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
 `.claude/hooks/**`, `.claude/settings.json`, `docs/ops/*.json`, the spec file only when the diff changes a rule in
@@ -135,7 +135,7 @@ runs the same IST day and a BLOCK opens a P1 row.
 `.github/workflows/review-gate.yml` runs on every PR, a draft fails it (`pull_request`, B27): it checks out main only and
 runs its checker, recomputes the tier from the real file list (`scripts/ci/review-tiers.mjs`) and fails the check unless the PR
 body carries `Review tier:` (at least as strict as computed) and, for tier 1 or 2, `Tracker row: <ID>` and
-`Review: PASS @ <sha>` (`Review: SCRIPT @ <sha>` for scriptOnly PRs; the older `Diff review:` is accepted; the sha is a prefix of the live head sha). It then waits for all other PR checks (`wait-for-pr-checks.mjs`). A tier 1 PR
+`Review: PASS @ <sha>` (`Review: SCRIPT @ <sha>` for scriptOnly PRs; the older `Diff review:` is accepted; the sha is a prefix of the live head sha). It then waits for all other PR checks. A tier 1 PR
 no longer needs a `Design review:` line; if one is present it must match the row. A `HOTFIX:` line (20+ characters) is
 checked on the row by the red-team. The gate checks the author's claim; the record and its PASS stay with the red-team. A parity test (`scripts/ci/tests/require-review-lines.test.mjs`) fails when the tier 1 list
 above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` covers the mechanical script.
