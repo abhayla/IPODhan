@@ -67,6 +67,46 @@ export async function lostMovedRows(
   return lost;
 }
 
+/** Links no two rows may share, whatever IPO they sit on: a later re-read of one makes a NEW row under it. */
+const GLOBAL_LINK: Readonly<Record<string, string>> = { documents: 'url' };
+
+export interface RefetchedRow {
+  table: string;
+  /** The logged row that is gone. */
+  oldId: string;
+  /** The row the survivor fetched under its link after the merge: the same thing, so it is what goes back. */
+  newId: string;
+}
+
+/**
+ * Of the moved rows that are gone, those the survivor has since fetched again. Only a row the survivor got AFTER the
+ * merge counts; a link held by any other row stays a collision.
+ */
+export async function refetchedMovedRows(
+  tx: Exec,
+  gone: { index: number; row: LoggedMovedRow }[],
+  mergeId: string,
+  keepId: string
+): Promise<RefetchedRow[]> {
+  const out: RefetchedRow[] = [];
+  for (const { index, row } of gone) {
+    const link = GLOBAL_LINK[row.table];
+    if (!link) continue;
+    const t = sql.identifier(row.table);
+    const own = row.rows.findIndex((x) => x.table === row.table);
+    const [held] = rowsOf<{ id: string }>(
+      await tx.execute(sql`
+        select t.id::text as id from ipo_merge_log m
+        cross join lateral jsonb_populate_recordset(null::${t}, m.restore_data->'movedRows'->${index}::int->'rows'->${own}::int->'rows') r
+        join ${t} t on t.${sql.identifier(link)} = r.${sql.identifier(link)}
+        where m.id = ${mergeId} and r.id::text = ${row.id} and t.ipo_id = ${keepId} and t.created_at > m.merged_at
+      `)
+    );
+    if (held) out.push({ table: row.table, oldId: row.id, newId: held.id });
+  }
+  return out;
+}
+
 export const countByTable = (tables: string[]) =>
   [...new Set(tables)].map((table) => ({ table, count: tables.filter((t) => t === table).length }));
 

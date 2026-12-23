@@ -10,6 +10,7 @@
  */
 
 import { foldCompanyIdentity, OPEN_DATE_TOLERANCE_DAYS, isoDay, daysBetween } from './company-identity-fold';
+import { resolveRegistrarId, type RegistrarLookupRow } from './registrar-matcher';
 
 export { OPEN_DATE_TOLERANCE_DAYS };
 
@@ -265,6 +266,37 @@ export function planCarryFields(
     });
   }
   return patch;
+}
+
+/**
+ * `registrar` and `registrar_id` are one fact (the page prints the name and links the firm), so a merge never takes
+ * them from two places. A carried name brings the firm it resolves to, or no link; a link is carried on its own only
+ * where the survivor's name resolves to that firm, or the survivor names none.
+ */
+export function pairRegistrarCarry(
+  patch: CarryFieldPatch[],
+  keep: { registrar?: unknown; registrarId?: unknown },
+  registrars: RegistrarLookupRow[],
+  droppedId: string
+): CarryFieldPatch[] {
+  const name = patch.find((p) => p.column === 'registrar');
+  if (!name) {
+    const kept = typeof keep.registrar === 'string' ? keep.registrar.trim() : '';
+    return patch.filter((p) => p.column !== 'registrar_id' || !kept || resolveRegistrarId(kept, registrars) === p.value);
+  }
+  const rest = patch.filter((p) => p.column !== 'registrar_id');
+  const stored = (keep.registrarId ?? null) as string | null;
+  const linked = resolveRegistrarId(String(name.value), registrars);
+  if (linked === stored) return rest;
+  rest.push({
+    column: 'registrar_id',
+    value: linked,
+    source: name.source,
+    confidence: name.confidence,
+    note: `follows the registrar name carried from the merged duplicate row ${droppedId}`,
+    ...(stored === null ? {} : { mode: linked === null ? ('blank' as const) : ('override' as const) }),
+  });
+  return rest;
 }
 
 /**
