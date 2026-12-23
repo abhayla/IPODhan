@@ -28,8 +28,12 @@ interface RefusalContext {
 /** Rule ids this module writes; only rows it wrote are closed by it. */
 const OWN_RULE = /^(DOC_CHECK|DOC_HOLD|FIELD_RULE|WRITE_GATE):/;
 
-// An extractor field with no one-to-one column is listed under its own name.
+// The offer for sale is read from more than one field, so it is not in the one-to-one map.
+const OFS_FIELDS: ReadonlySet<string> = new Set(['ofs_amount_at_cap', 'ofs_amount']);
+
+// An extractor field with no column is listed under its own name.
 function targetOf(extractorField: string): { tableName: string; fieldName: string } {
+  if (OFS_FIELDS.has(extractorField)) return { tableName: 'ipo_details', fieldName: 'ofsIssue' };
   const column = FILING_CLEARABLE_COLUMNS.find((c) => c.extractorField === extractorField);
   return column ? { tableName: column.tableName, fieldName: column.column } : { tableName: 'document', fieldName: extractorField };
 }

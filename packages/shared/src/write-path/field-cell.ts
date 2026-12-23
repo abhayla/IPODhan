@@ -118,7 +118,7 @@ const DERIVED_CHECKS: Readonly<Record<string, (value: unknown, inputs: readonly 
       inputs.some((i) => re.test(i.quote))
     );
     if (value === 'BOTH') return named[0] && named[1];
-    return (value === 'BSE' && named[0]) || (value === 'NSE' && named[1]);
+    return (value === 'BSE' && named[0] && !named[1]) || (value === 'NSE' && named[1] && !named[0]);
   },
   segment: (value, inputs) => {
     const sme = inputs.some((i) => /\bSME\b|\bEmerge\b/i.test(i.quote));

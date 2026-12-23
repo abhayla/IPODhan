@@ -47,6 +47,14 @@ describe('recordDocumentRefusals', () => {
     ]);
   });
 
+  it('closes a held offer-for-sale figure once a later document reads it', async () => {
+    const r = repo([
+      { tableName: 'ipo_details', fieldName: 'ofsIssue', ruleId: 'DOC_HOLD:FRESH_OFS_TOTAL', extractedValue: '5' },
+    ]);
+    await recordDocumentRefusals(r as never, { fields: { ofs_amount_at_cap: { value: 2097.16, state: 'VALUE' } } } as never, [], ctx, []);
+    expect(r.markResolved.mock.calls).toEqual([['ipo-1', 'ipo_details', 'ofsIssue', '']]);
+  });
+
   it('never fails the document write when the store is down', async () => {
     const r = repo();
     r.findUnresolvedForIPO.mockRejectedValueOnce(new Error('down'));

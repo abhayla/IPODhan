@@ -2815,3 +2815,27 @@ describe('PR 1d: a refused document value is kept for the admin list', () => {
     );
   });
 });
+
+describe('PR 1d: an issue size added up from its legs passes the documents door', () => {
+  beforeEach(() => {
+    upsertIPOMock.mockClear();
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) process.env[`WRITE_GATE_ENFORCE_${g}`] = 'enforce';
+  });
+  afterEach(() => {
+    for (const g of ['MAIN_MERGE', 'DOCUMENTS']) delete process.env[`WRITE_GATE_ENFORCE_${g}`];
+  });
+
+  // The reader's own field names (the oracle's), so the evidence lookup cannot drift from them.
+  it('writes it when both printed legs are on the page', async () => {
+    const extraction = extractionFromOracle('PRICE_BAND_AD');
+    delete extraction.fields.total_offer_amount_at_cap;
+    const fresh = extraction.fields.fresh_issue_amount.value as number;
+    const ofs = extraction.fields.ofs_amount_at_cap.value as number;
+    const print = (n: number) => n.toFixed(2);
+    (extraction as FilingExtraction & { page_texts: Array<[number, string]> }).page_texts = [
+      [1, `Fresh Issue of up to ${print(fresh)} million and an Offer for Sale of up to ${print(ofs)} million`],
+    ];
+    const summary = await persistFilingExtraction(IPO_ID, extraction, { docType: 'PRICE_BAND_AD', apply: true }, makeDeps().deps);
+    expect(summary.ipos_fields).toContain('issueSize');
+  });
+});

@@ -1,7 +1,7 @@
 import { quoteContainsValue, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { parseFilingUnit, toRupees } from './filing-persister.js';
 import { readListingSentence } from './listing-sentence.js';
-import { FILING_CLEARABLE_COLUMNS } from './filing-clearable-columns.js';
+import { FILING_CLEARABLE_COLUMNS, mappedField } from './filing-clearable-columns.js';
 import type { ExtractedField } from './filing-persister.js';
 
 // D36: a value read from an offer document is written with the quote that prints it and its page.
@@ -57,15 +57,15 @@ function fieldQuote(field: ExtractedField, value: unknown, texts: PageTexts, col
 }
 
 // The printed total, else the two legs: the same figures the persister adds up.
-const ISSUE_SIZE_INPUTS: readonly (readonly string[])[][] = [
+const issueSizeInputs = (): readonly (readonly string[])[][] => [
   [['total_offer_amount_at_cap']],
-  [['fresh_issue'], ['ofs_amount_at_cap', 'ofs_amount']],
+  [[mappedField('ipo_details', 'freshIssue')], ['ofs_amount_at_cap', 'ofs_amount']],
 ];
 
 function issueSizeEvidence(extraction: EvidenceSource, value: unknown, texts: PageTexts): FieldEvidence | undefined {
   const unit = parseFilingUnit(extraction.unit);
   if (unit === null) return undefined;
-  for (const legs of ISSUE_SIZE_INPUTS) {
+  for (const legs of issueSizeInputs()) {
     const fields = legs.map((names) => names.map((n) => extraction.fields[n]).find((f) => typeof f?.value === 'number'));
     if (fields.some((f) => !f)) continue;
     // A leg the document states as nil has no figure to quote and adds nothing.
