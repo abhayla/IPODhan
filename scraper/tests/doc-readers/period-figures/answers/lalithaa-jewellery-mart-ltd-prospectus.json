@@ -1,0 +1,205 @@
+{
+ "docId": "lalithaa-jewellery-mart-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.49,
+   "unit": null,
+   "page": 143,
+   "quote": "15. Debt to Equity in number 0.53 0.51 0.49"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.51,
+   "unit": null,
+   "page": 143,
+   "quote": "15. Debt to Equity in number 0.53 0.51 0.49"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 31.29,
+   "unit": null,
+   "page": 380,
+   "quote": "Net Asset Value per Equity Share (in ₹)4 58.60 38.51 31.29"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 38.51,
+   "unit": null,
+   "page": 380,
+   "quote": "Net Asset Value per Equity Share (in ₹)4 58.60 38.51 31.29"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 58.6,
+   "unit": null,
+   "page": 380,
+   "quote": "Net Asset Value per Equity Share (in ₹)4 58.60 38.51 31.29"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 15524.62,
+   "unit": "millions",
+   "page": 325,
+   "quote": "b) Other equity 14 2 6,797.36 16,753.94 15,524.62"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 16753.94,
+   "unit": "millions",
+   "page": 325,
+   "quote": "b) Other equity 14 2 6,797.36 16,753.94 15,524.62"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 26797.36,
+   "unit": "millions",
+   "page": 325,
+   "quote": "b) Other equity 14 2 6,797.36 16,753.94 15,524.62"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 30.44,
+   "unit": null,
+   "page": 143,
+   "quote": "13. ROCE in % 42.60% 25.58% 30.44%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 25.58,
+   "unit": null,
+   "page": 143,
+   "quote": "13. ROCE in % 42.60% 25.58% 30.44%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 42.6,
+   "unit": null,
+   "page": 143,
+   "quote": "13. ROCE in % 42.60% 25.58% 30.44%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 25.96,
+   "unit": null,
+   "page": 143,
+   "quote": "12. ROE in % 41.60% 20.90% 25.96%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 20.9,
+   "unit": null,
+   "page": 143,
+   "quote": "12. ROE in % 41.60% 20.90% 25.96%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 41.6,
+   "unit": null,
+   "page": 143,
+   "quote": "12. ROE in % 41.60% 20.90% 25.96%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 24.16,
+   "unit": null,
+   "page": 380,
+   "quote": "Return on Net worth3 (in %) 39.90% 19.73% 24.16%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 19.73,
+   "unit": null,
+   "page": 380,
+   "quote": "Return on Net worth3 (in %) 39.90% 19.73% 24.16%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 39.9,
+   "unit": null,
+   "page": 380,
+   "quote": "Return on Net worth3 (in %) 39.90% 19.73% 24.16%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 51822.55,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total assets 1,09,451.42 6 9,296.84 51,822.55"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 69296.84,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total assets 1,09,451.42 6 9,296.84 51,822.55"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 109451.42,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total assets 1,09,451.42 6 9,296.84 51,822.55"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 16041.36,
+   "unit": "millions",
+   "page": 383,
+   "quote": "Total Borrowings (C) 16,041.36 16,041.36"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2024-03-31",
+   "value": 36178.89,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total liabilities 8 0,154.17 50,043.01 36,178.89"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2025-03-31",
+   "value": 50043.01,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total liabilities 8 0,154.17 50,043.01 36,178.89"
+  },
+  {
+   "metric": "totalLiabilities",
+   "periodEnd": "2026-03-31",
+   "value": 80154.17,
+   "unit": "millions",
+   "page": 325,
+   "quote": "Total liabilities 8 0,154.17 50,043.01 36,178.89"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 0.55 p383"
+  }
+ ]
+}

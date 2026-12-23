@@ -1,0 +1,37 @@
+{
+ "docId": "panchatv-bharat-drhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 92.91,
+   "page": 67,
+   "quote": "Promoters and Promoter Group 2 38,04,570 - - 38,04,570 92.91%"
+  },
+  "promoter_shares_pre": {
+   "value": 3804570,
+   "page": 67,
+   "quote": "Promoters and Promoter Group 2 38,04,570 - - 38,04,570 92.91%"
+  },
+  "public_pct_pre": {
+   "value": 7.09,
+   "page": 67,
+   "quote": "(B) Public 15 2,90,430 - - 2,90,430 7.09%"
+  },
+  "public_shares_pre": {
+   "value": 290430,
+   "page": 67,
+   "quote": "(B) Public 15 2,90,430 - - 2,90,430 7.09%"
+  },
+  "promoter_pct_post": {
+   "value": 65.93,
+   "page": 73,
+   "quote": "Grand Total (A+B) 38,04,570 92.91% 38,04,570 65.93%"
+  },
+  "promoter_shares_post": {
+   "value": 3804570,
+   "page": 73,
+   "quote": "Grand Total (A+B) 38,04,570 92.91% 38,04,570 65.93%"
+  }
+ },
+ "shareholdingNotes": "This is a DRHP (draft). Capital Structure table (p.67): Promoters and Promoter Group (2 holders) 38,04,570 / 92.91%; Public (B) 15 holders 2,90,430 / 7.09%; total 40,95,000. Pre/post table (p.73): Total - A (promoters) 38,04,570 / 92.91% pre and 38,04,570 / 65.93% post; Total - B (promoter group) 0 / 0.00%; Grand Total (A+B) 38,04,570 / 92.91% pre and 65.93% post. Post-issue is a single column. Post-issue total share count is not printed here, so the 65.93% is as printed; the share count is the same 38,04,570 printed in the post column. Draft-stage figures: the DRHP may not match the eventual RHP."
+}

@@ -1,0 +1,197 @@
+{
+ "docId": "augmont-enterprises-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 0.29,
+   "unit": null,
+   "page": 147,
+   "quote": "Debt to Equity(15) 0.01 0.05 0.29"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.05,
+   "unit": null,
+   "page": 147,
+   "quote": "Debt to Equity(15) 0.01 0.05 0.29"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.01,
+   "unit": null,
+   "page": 147,
+   "quote": "Debt to Equity(15) 0.01 0.05 0.29"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 25.29,
+   "unit": null,
+   "page": 386,
+   "quote": "Net Asset Value Per Equity Share (₹) 111.00 52.21 25.29"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 52.21,
+   "unit": null,
+   "page": 386,
+   "quote": "Net Asset Value Per Equity Share (₹) 111.00 52.21 25.29"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 111.0,
+   "unit": null,
+   "page": 386,
+   "quote": "Net Asset Value Per Equity Share (₹) 111.00 52.21 25.29"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2024-03-31",
+   "value": 1803.86,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Other equity (III) 8,651.36 3,984.58 1,803.86"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2025-03-31",
+   "value": 3984.58,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Other equity (III) 8,651.36 3,984.58 1,803.86"
+  },
+  {
+   "metric": "reserves",
+   "periodEnd": "2026-03-31",
+   "value": 8651.36,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Other equity (III) 8,651.36 3,984.58 1,803.86"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 49.27,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Capital Employed(7) (“ROCE”) (%) 40.27% 70.10% 49.27%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 70.1,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Capital Employed(7) (“ROCE”) (%) 40.27% 70.10% 49.27%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 40.27,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Capital Employed(7) (“ROCE”) (%) 40.27% 70.10% 49.27%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 49.94,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Equity(6) (“ROE”) (%) 51.04% 74.19% 49.94%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 74.19,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Equity(6) (“ROE”) (%) 51.04% 74.19% 49.94%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 51.04,
+   "unit": null,
+   "page": 242,
+   "quote": "Return on Equity(6) (“ROE”) (%) 51.04% 74.19% 49.94%"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "value": 43.98,
+   "unit": null,
+   "page": 386,
+   "quote": "Return on Net Worth (%) 49.52 69.47 43.98"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "value": 69.47,
+   "unit": null,
+   "page": 386,
+   "quote": "Return on Net Worth (%) 49.52 69.47 43.98"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "value": 49.52,
+   "unit": null,
+   "page": 386,
+   "quote": "Return on Net Worth (%) 49.52 69.47 43.98"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 7602.93,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Total assets (I) 12,569.79 18,573.13 7,602.93"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 18573.13,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Total assets (I) 12,569.79 18,573.13 7,602.93"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 12569.79,
+   "unit": "millions",
+   "page": 408,
+   "quote": "Total assets (I) 12,569.79 18,573.13 7,602.93"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2024-03-31",
+   "value": 548.64,
+   "unit": "millions",
+   "page": 147,
+   "quote": "Total borrowings(13) 126.72 215.43 548.64"
+  },
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2026-03-31",
+   "value": 126.72,
+   "unit": "millions",
+   "page": 147,
+   "quote": "Total borrowings(13) 126.72 215.43 548.64"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "totalBorrowing",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 215.42 p408"
+  }
+ ]
+}

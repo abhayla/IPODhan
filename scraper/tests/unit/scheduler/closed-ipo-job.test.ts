@@ -24,6 +24,7 @@ import {
 import { loadFieldManifest } from '../../../src/config/field-manifest-loader.js';
 import { fieldManifestFingerprint } from '@ipodhan/shared/utils/field-manifest-fingerprint';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 
 /** The EXECUTED selection, rendered to text the way node-postgres receives it. */
 function renderedSelection() {
@@ -667,5 +668,37 @@ describe('runClosedIpoJob — reader-change lane stop (OD-245 ruling)', () => {
       snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
     });
     expect(walked).toHaveLength(4);
+  });
+});
+
+describe('runClosedIpoJob — writer-refused picks (OD-290)', () => {
+  it('walks every refused pick ahead of the reader lane, on its own cap and outside the lane stop', async () => {
+    const was = FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION;
+    Object.assign(FEATURE_FLAGS, { ENABLE_CHILD_TABLE_CONSOLIDATION: true });
+    try {
+      const pick = (id: string) => ({ id, closeDate: '2026-12-11', status: 'LISTED', offeringType: 'IPO' });
+      const refused = Array.from({ length: 6 }, (_, i) => pick(`refused-${i}`));
+      const lane = Array.from({ length: 8 }, (_, i) => pick(`lane-${i}`));
+      const stub = makeStubDb([]);
+      stub.execute
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: refused })
+        .mockResolvedValueOnce({ rows: lane })
+        .mockResolvedValue({ rows: [{ unreachable: true }] });
+      const walked: string[] = [];
+      await runClosedIpoJob({
+        db: stub.db,
+        isCycleLockHeld: async () => false,
+        resourceIpo: async (id: string) => {
+          walked.push(id);
+          return { outcome: 'PARTIAL' as const, causeClass: 'SOURCE_UNREACHABLE' as const, fieldsWritten: 0, fieldsLeftEmpty: 1 };
+        },
+        resourcedAtVersion: 'v1',
+        snapshotFieldSources: async () => ({ path: 'snap.json', rows: 0 }),
+      });
+      expect(walked).toEqual([...refused, ...lane.slice(0, 4)].map((c) => c.id));
+    } finally {
+      Object.assign(FEATURE_FLAGS, { ENABLE_CHILD_TABLE_CONSOLIDATION: was });
+    }
   });
 });

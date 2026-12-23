@@ -1,0 +1,189 @@
+{
+  "docId": "a-j-packaging-ltd-rhp",
+  "docType": "RHP",
+  "awaitingHumanSpotCheck": true,
+  "fields": {
+    "cin": {
+      "status": "STATED",
+      "value": "U74999TG1995PLC020965",
+      "page": 1,
+      "quote": "CORPORATE IDENTIFICATION NUMBER: U74999TG1995PLC020965"
+    },
+    "face_value": {
+      "status": "STATED",
+      "value": 10,
+      "page": 1,
+      "quote": "This being the first public issue of our Company, there has been no formal market for Equity Shares. The face value of the Equity Shares is ₹10 each. The Floor Price, Cap Price"
+    },
+    "issue_structure": {
+      "status": "STATED",
+      "value": "FRESH_AND_OFS",
+      "page": 1,
+      "quote": "Fresh Issue and Up to 27,50,000 Equity Shares of Up to 2,50,000 Equity Shares of Up to 30,00,000 Equity Shares The Issue is being made pursuant to"
+    },
+    "issue_price_type": {
+      "status": "STATED",
+      "value": "BOOK_BUILDING",
+      "page": 1,
+      "quote": "100% Book Building Issue"
+    },
+    "lead_managers": {
+      "status": "STATED",
+      "value": [
+        "D & A Financial Services Private Limited"
+      ],
+      "page": 1,
+      "quote": "D & A Financial Services Private Limited"
+    },
+    "designated_stock_exchange": {
+      "status": "STATED",
+      "value": "NSE",
+      "page": 1,
+      "quote": "India (“NSE”) shall be the Designated Stock Exchange."
+    },
+    "open_date": {
+      "status": "STATED",
+      "value": "2026-12-01",
+      "page": 1,
+      "quote": "Anchor Investor Bidding Date^: Monday, November Bid / Offer Opens on: Tuesday, December 01, 2026 Bid / Offer Closes on * Thursday, December 03, 2026"
+    },
+    "close_date": {
+      "status": "STATED",
+      "value": "2026-12-03",
+      "page": 1,
+      "quote": "Anchor Investor Bidding Date^: Monday, November Bid / Offer Opens on: Tuesday, December 01, 2026 Bid / Offer Closes on * Thursday, December 03, 2026"
+    },
+    "upi_cutoff_time": {
+      "status": "STATED",
+      "value": "17:00",
+      "page": 1,
+      "quote": "*The UPI mandate end time and date shall be at 5:00 p.m. on the Offer Closing Day."
+    },
+    "price_band_floor": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "INITIAL PUBLIC OFFERING OF UP TO 30,00,000 EQUITY SHARES OF FACE VALUE OF ₹10 EACH (“EQUITY SHARES”) OF OUR COMPANY FOR CASH AT A PRICE OF ₹[●] PER EQUITY SHARE"
+    },
+    "price_band_cap": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 2,
+      "quote": "INITIAL PUBLIC OFFERING OF UP TO 30,00,000 EQUITY SHARES OF FACE VALUE OF ₹10 EACH (“EQUITY SHARES”) OF OUR COMPANY FOR CASH AT A PRICE OF ₹[●] PER EQUITY SHARE"
+    },
+    "revenue_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 2100.321,
+        "2025": 1934.583,
+        "2026": 2230.306
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "21,003.21",
+        "2025": "19,345.83",
+        "2026": "22,303.06"
+      },
+      "page": 265,
+      "quote": "Revenue from Operations 7,886.25 22,303.06 19,345.83 21,003.21"
+    },
+    "total_income_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 2104.007,
+        "2025": 1939.403,
+        "2026": 2236.942
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "21,040.07",
+        "2025": "19,394.03",
+        "2026": "22,369.42"
+      },
+      "page": 265,
+      "quote": "Total Income 7,924.10 22,369.42 19,394.03 21,040.07"
+    },
+    "ebitda_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 186.891,
+        "2025": 214.728,
+        "2026": 266.279
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "1,868.91",
+        "2025": "2,147.28",
+        "2026": "2,662.79"
+      },
+      "page": 265,
+      "quote": "EBITDA 865.94 2,662.79 2,147.28 1,868.91"
+    },
+    "pat_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 37.848,
+        "2025": 51.183,
+        "2026": 79.112
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "378.48",
+        "2025": "511.83",
+        "2026": "791.12"
+      },
+      "page": 265,
+      "quote": "Profit After Tax 348.74 791.12 511.83 378.48"
+    },
+    "net_worth_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 266.997,
+        "2025": 373.262,
+        "2026": 444.614
+      },
+      "unit": "lakh",
+      "printed": {
+        "2024": "2,669.97",
+        "2025": "3,732.62",
+        "2026": "4,446.14"
+      },
+      "page": 265,
+      "quote": "Total Equity (Net worth) 4,794.88 4,446.14 3,732.62 2,669.97"
+    },
+    "eps_basic_by_fy": {
+      "status": "STATED",
+      "value": {
+        "2024": 5.22,
+        "2025": 6.96,
+        "2026": 10.2
+      },
+      "unit": "rupee",
+      "printed": {
+        "2024": "5.22",
+        "2025": "6.96",
+        "2026": "10.20"
+      },
+      "page": 107,
+      "quote": "EPS Basic & Diluted (6) 4.50 10.20 6.96 5.22"
+    }
+  },
+  "leftOut": [
+    {
+      "field": "qib_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "nii_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "retail_pct",
+      "reason": "SME offer; the set limits this field to mainboard book-built offers"
+    },
+    {
+      "field": "lot_size",
+      "reason": "not printed ([●])"
+    }
+  ]
+}

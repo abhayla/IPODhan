@@ -1,0 +1,143 @@
+{
+ "docId": "technocrats-plasma-systems-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "cells": [
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2024-03-31",
+   "value": 1.78,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2025-03-31",
+   "value": 0.72,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "debtToEquity",
+   "periodEnd": "2026-03-31",
+   "value": 0.38,
+   "unit": null,
+   "page": 153,
+   "quote": "Debt to equity ratio (times) (11) 0.38 0.72 1.78"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2024-03-31",
+   "value": 3.47,
+   "unit": null,
+   "page": 150,
+   "quote": "Weighted Average No. of Shares outstanding (After 30.38 13.11 3.47"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2025-03-31",
+   "value": 13.11,
+   "unit": null,
+   "page": 150,
+   "quote": "Weighted Average No. of Shares outstanding (After 30.38 13.11 3.47"
+  },
+  {
+   "metric": "nav",
+   "periodEnd": "2026-03-31",
+   "value": 30.38,
+   "unit": null,
+   "page": 150,
+   "quote": "Weighted Average No. of Shares outstanding (After 30.38 13.11 3.47"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2024-03-31",
+   "value": 11.33,
+   "unit": null,
+   "page": 153,
+   "quote": "48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2025-03-31",
+   "value": 34.6,
+   "unit": null,
+   "page": 153,
+   "quote": "48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "roce",
+   "periodEnd": "2026-03-31",
+   "value": 48.55,
+   "unit": null,
+   "page": 153,
+   "quote": "48.55% 34.60% 11.33%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2024-03-31",
+   "value": 83.76,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2025-03-31",
+   "value": 90.21,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "roe",
+   "periodEnd": "2026-03-31",
+   "value": 56.1,
+   "unit": null,
+   "page": 153,
+   "quote": "Return on Equity (ROE) (%)(10) 56.10% 90.21% 83.76%"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2026-03-31",
+   "value": 720553,
+   "unit": "thousands",
+   "page": 290,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2025-03-31",
+   "value": 367152,
+   "unit": "thousands",
+   "page": 290,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  },
+  {
+   "metric": "totalAssets",
+   "periodEnd": "2024-03-31",
+   "value": 135544,
+   "unit": "thousands",
+   "page": 290,
+   "quote": "Total 7 ,20,553 3,67,152 1,35,544"
+  }
+ ],
+ "leftOut": [
+  {
+   "metric": "ronw",
+   "periodEnd": "2024-03-31",
+   "why": "two places differ: 59.03% p328"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2025-03-31",
+   "why": "two places differ: 56.93% p328"
+  },
+  {
+   "metric": "ronw",
+   "periodEnd": "2026-03-31",
+   "why": "two places differ: 38.29% p328"
+  }
+ ]
+}

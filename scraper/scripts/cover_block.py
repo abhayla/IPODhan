@@ -70,8 +70,10 @@ PHONE_LABEL = re.compile(r"(?:Tel(?:ephone)?\.?(?:\s*No\.?)?|Mobile\s*No\.?|Phon
 BRLM_HEADING = re.compile(r"^\s*(?:BOOK\s+RUNNING\s+)?LEAD\s+MANAGERS?\b(?!.*REGISTRAR)", re.I)
 # A heading, not a sentence that happens to start with the same words: Oswal Cables DRHP p.1 begins a line
 # "Book Running Lead Manager, in accordance with ...", which hid the real table on p.2.
+# A sentence can start with the words: "book running lead manager (“BRLM”), on the basis of ..." (Annu
+# Projects PROSPECTUS p.1). The bracketed term is skipped before the comma / lower-case test.
 BRLM_COVER_HEADING = re.compile(r"^\s*(?i:BOOK\s+RUNNING\s+LEAD\s+MANAGERS?)\b"
-                                r"(?![,;.]|\s+(?!to\s+the\s+(?i:offer|issue)\s*(?:$|(?i:registrar)))[a-z])")
+                                r"(?!(?:\s*\([^)\n]*\))?(?:[,;.]|\s+(?!to\s+the\s+(?i:offer|issue)\s*(?:$|(?i:registrar)))[a-z]))")
 REGISTRAR_COVER_HEADING = re.compile(r"^\s*(?:REGISTRAR\s+TO\s+THE\s+(?:OFFER|ISSUE)\b|Name\s+of\s+(?:the\s+)?Registrar\b)", re.I)
 COVER_SECTION_END = re.compile(r"^\s*(?:BID\s*/\s*(?:OFFER|ISSUE)|ANCHOR|ISSUE\s+PROGRAMME|OFFER\s+PROGRAMME|BID/\s*OFFER)", re.I)
 TWO_COLUMN_HEADING = re.compile(r"LEAD\s+MANAGER.*REGISTRAR", re.I)
@@ -175,10 +177,18 @@ def check_website(site):
     return answer_states.refused("%r has no valid host" % site)
 
 
+def _is_prose(name):
+    """A sentence that happens to end in 'Limited' ("... proposed to be listed on the stock
+    exchanges being BSE Limited") carries lower-case words no firm name has."""
+    words = re.sub(r"\([^)]*\)", " ", name).split()
+    return any(re.fullmatch(r"[a-z]{2,}", w) and w not in ("and", "of", "the", "for") for w in words)
+
+
 def check_firm_names(names):
     if not names:
         return answer_states.missed("no firm name")
-    bad = [n for n in names if not re.search(_FIRM_END + r"$", n) or len(n.split()) < 2]
+    bad = [n for n in names
+           if not re.search(_FIRM_END + r"$", n) or len(n.split()) < 2 or _is_prose(n)]
     if bad:
         return answer_states.refused("not a company name: %r" % bad)
     return (True, "%d name(s)" % len(names))
@@ -397,11 +407,23 @@ def _starts_unquoted_row(prev, line):
             and len(line.split()) >= 6 and not FIRM_ANYWHERE.search(line))
 
 
+def _is_own_second_term(prev, line):
+    """A two-column row's second term starts its second line ("“BRLMs” and Systematix Corporate
+    Services Limited", ESDS DRHP p.10): a BRLM term followed by 'and', or following a list that
+    ended mid-way, continues the row. A new row never does either."""
+    m = DEF_ROW.match(line)
+    if not m or m.group(1).lower().startswith("registrar"):
+        return False
+    return (re.match(r"\s*(?:and\b|&|,)", line[m.end():]) is not None
+            or re.search(r"(?:\band|&|,)\s*$", prev) is not None)
+
+
 def _collect_row(lines, body):
     """Append a Definitions row's lines to body until the next row or a footnote line.
     -> True when one of those closed the row, None when the lines ran out first."""
     for nxt in lines:
-        if DEF_NEXT_ROW.match(nxt) or DEF_FOOTNOTE_LINE.match(nxt) or _starts_unquoted_row(body[-1], nxt):
+        if not _is_own_second_term(body[-1], nxt) and (
+                DEF_NEXT_ROW.match(nxt) or DEF_FOOTNOTE_LINE.match(nxt) or _starts_unquoted_row(body[-1], nxt)):
             return True
         body.append(nxt)
     return None

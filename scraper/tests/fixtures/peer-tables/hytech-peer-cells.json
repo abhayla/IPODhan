@@ -1,0 +1,94 @@
+{
+ "table": [
+  [
+   "Name of the",
+   "For the year ended March 31, 2026",
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  [
+   "Company",
+   "Face",
+   "Revenue from",
+   "Basic",
+   "Diluted EPS",
+   "P/E (based",
+   "Return on",
+   "NAV per"
+  ],
+  [
+   null,
+   "value (₹)",
+   "operations",
+   "EPS (1)",
+   "(1)",
+   "on Diluted",
+   "net worth",
+   "Equity Share"
+  ],
+  [
+   null,
+   "",
+   "(₹ in million)",
+   "(₹)",
+   "(₹)",
+   "EPS)",
+   "(%)",
+   "(₹)"
+  ],
+  [
+   "Hy-Tech Engineers\nLimited",
+   "5",
+   "1,894.04",
+   "2.70",
+   "2.70",
+   "19.63",
+   "20.24",
+   "14.61"
+  ],
+  [
+   "Listed peers",
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ],
+  [
+   "Aeroflex Industries\nLimited",
+   "2",
+   "4,419.35",
+   "4.28",
+   "4.28",
+   "107.04",
+   "14.06",
+   "33.80"
+  ],
+  [
+   "Dynamatic\nTechnologies Limited",
+   "10",
+   "16,213.40",
+   "47.73",
+   "47.73",
+   "230.32",
+   "7.89",
+   "1,168.41"
+  ],
+  [
+   "Yuken India Limited",
+   "10",
+   "4,621.73",
+   "10.81",
+   "10.81",
+   "69.32",
+   "4.27",
+   "274.66"
+  ]
+ ]
+}
