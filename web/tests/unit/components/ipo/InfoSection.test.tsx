@@ -62,12 +62,31 @@ describe('InfoSection — Basis of Allotment (P3-15)', () => {
     expect(within(getBasisOfAllotmentValue()).getByText('16 Oct 2025')).toBeInTheDocument();
   });
 
-  it('still shows "To be declared" for a CLOSED IPO with no allotment date anywhere yet', () => {
+  it('shows "Date awaited", the timetable wording, for a CLOSED IPO with no allotment date yet', () => {
     const ipo = buildListedIPO({ status: 'CLOSED', allotmentDate: null });
 
     render(<InfoSection ipo={ipo} ipoDetails={null} />);
 
-    expect(within(getBasisOfAllotmentValue()).getByText('To be declared')).toBeInTheDocument();
+    expect(within(getBasisOfAllotmentValue()).getByText('Date awaited')).toBeInTheDocument();
+  });
+});
+
+describe('InfoSection — unknown dates use the timetable wording', () => {
+  const rowOf = (label: string) => screen.getByText(label).parentElement as HTMLElement;
+  const DATE_ROWS = ['Basis of Allotment', 'Refunds Initiated', 'Shares Credited', 'Listing Date'];
+
+  it('says "Date awaited" on every date row of a CLOSED IPO with no dates', () => {
+    render(<InfoSection ipo={buildListedIPO({ status: 'CLOSED', allotmentDate: null, listingDate: null })} ipoDetails={null} />);
+    for (const label of DATE_ROWS) expect(within(rowOf(label)).getByText('Date awaited')).toBeInTheDocument();
+  });
+
+  it.each(['LISTED', 'WITHDRAWN'])('promises no date on a %s IPO: a row with no date is left out', (status) => {
+    const { container } = render(
+      <InfoSection ipo={buildListedIPO({ status, allotmentDate: null, listingDate: null })} ipoDetails={null} />
+    );
+    for (const label of DATE_ROWS) expect(screen.queryByText(label)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('Date awaited');
+    expect(container.textContent).not.toContain('TBA');
   });
 });
 
