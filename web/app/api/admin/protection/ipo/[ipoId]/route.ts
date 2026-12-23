@@ -10,6 +10,7 @@ import { getDb } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { ipos } from '@ipodhan/shared/db/schema';
 import { eq, sql } from 'drizzle-orm';
+import { clearHeldReadStamps } from '@ipodhan/shared/repositories/ipo-field-plan-repository';
 import { invalidateProtectionCache } from '@/lib/admin/field-protection-checker';
 import { sendNotification } from '@/lib/services/notification-service';
 import { logAudit, AuditActionTypes, getClientIP, getUserAgent } from '@/lib/services/audit-log-service';
@@ -94,21 +95,25 @@ export const PATCH = withAdminSessionAuth(async (request: NextRequest, adminCont
 
     const db = await getDb();
 
-    // Update IPO lock status
-    const result = await db
-      .update(ipos)
-      .set({
-        scraperLocked,
-        scraperLockNote: scraperLockNote || null,
-        lastManualEditAt: sql`now()`,
-      })
-      .where(eq(ipos.id, ipoId))
-      .returning({
-        id: ipos.id,
-        companyName: ipos.companyName,
-        scraperLocked: ipos.scraperLocked,
-        scraperLockNote: ipos.scraperLockNote,
-      });
+    // Update IPO lock status. An unlock also releases the walk's held-read stamps, in the same transaction.
+    const result = await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(ipos)
+        .set({
+          scraperLocked,
+          scraperLockNote: scraperLockNote || null,
+          lastManualEditAt: sql`now()`,
+        })
+        .where(eq(ipos.id, ipoId))
+        .returning({
+          id: ipos.id,
+          companyName: ipos.companyName,
+          scraperLocked: ipos.scraperLocked,
+          scraperLockNote: ipos.scraperLockNote,
+        });
+      if (!scraperLocked && rows.length > 0) await clearHeldReadStamps(tx as never, ipoId);
+      return rows;
+    });
 
     if (result.length === 0) {
       return NextResponse.json(

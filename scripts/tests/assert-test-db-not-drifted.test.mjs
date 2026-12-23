@@ -9,6 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveDatabaseUrl, decideOutcome, OVERRIDE_ENV_VAR } from '../assert-test-db-not-drifted.mjs';
+import { describeUnmigrated, findUnmigrated } from '../lib/migrated-test-db.mjs';
 
 test('#558 resolveDatabaseUrl prefers an explicit DATABASE_URL env var over the .env.test file', () => {
   const result = resolveDatabaseUrl(
@@ -102,4 +103,31 @@ test('#558 mutation guard: an inverted overrideSet branch would flip exit codes 
   const withOverride = decideOutcome({ hadDrift: true, findingsText: 'x', overrideSet: true });
   const withoutOverride = decideOutcome({ hadDrift: true, findingsText: 'x', overrideSet: false });
   assert.notEqual(withOverride.exitCode, withoutOverride.exitCode);
+});
+
+// Row E-ci-walk-integration-red: a database built by `drizzle-kit push` passed this
+// check ("matches the migration journal") while 50+ seeded tests failed on it with
+// 'column "category" of relation "ipos" does not exist'. Schema drift compares
+// schema.ts with the database; only the migration ledger says migrations built it.
+test('a database with no migration ledger is refused, and the message says how to build one', () => {
+  const msg = describeUnmigrated([{ tag: '0000_a', when: 1 }, { tag: '0001_b', when: 2 }], null);
+  assert.match(msg, /2 of 2 migrations/);
+  assert.match(msg, /db:migrate/);
+});
+
+test('a database missing one migration is refused and names it', () => {
+  const msg = describeUnmigrated([{ tag: '0000_a', when: 1 }, { tag: '0001_b', when: 2 }], ['1']);
+  assert.match(msg, /1 of 2 migrations/);
+  assert.match(msg, /0001_b/);
+});
+
+test('a fully migrated database passes (ledger timestamps arrive as strings)', () => {
+  assert.equal(describeUnmigrated([{ tag: '0000_a', when: 1 }], ['1']), null);
+});
+
+test('an unreachable database returns null and says why', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const pool = { connect: async () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); } };
+  assert.equal(await findUnmigrated(pool), null);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /ECONNREFUSED/);
 });
