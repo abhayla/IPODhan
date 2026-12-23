@@ -741,7 +741,7 @@ async function checkUpcomingSourceDrift() {
   }
   if (result.allUnreachable) {
     record('c_upcoming_source_drift', name, 'UNVERIFIABLE',
-      `all ${result.examined} matched Chittorgarh detail page(s) were unreachable/unparseable — this check is BLIND tonight, not passing${dashboardNote}`);
+      `all ${result.examined} matched Chittorgarh detail page(s) were unreachable/unparseable — this check is BLIND tonight, not passing${dashboardNote}: ${result.unreadable.slice(0, MAX_OFFENDERS).join(', ')}`);
     return;
   }
 
@@ -750,6 +750,7 @@ async function checkUpcomingSourceDrift() {
   }
   const detail = `${result.violations.length} violation(s) over ${result.consideredForVerdict} of ${result.examined} matched-and-readable `
     + `Chittorgarh detail page(s) (${ipoRows.length} live IPOs total, ${result.unreachable} unreachable, ${result.unparseable} unparseable, excluded not passed)${dashboardNote}`
+    + (result.unreadable.length ? `; not read: ${result.unreadable.slice(0, MAX_OFFENDERS).join(', ')}` : '')
     + (result.violations.length ? `: ${result.violations.slice(0, MAX_OFFENDERS).map((v) => v.message).join('; ')}` : '');
   record('c_upcoming_source_drift', name, result.violations.length === 0 ? 'PASS' : 'FAIL', detail);
 }
@@ -3821,7 +3822,8 @@ async function readUnclaimedNonTerminalRows() {
   const rows = await q(
     `SELECT p.id, i.slug, p.table_name AS "tableName", p.row_key AS "rowKey", p.field_name AS "fieldName",
             p.state, p.attempts, p.last_attempt_at AS "lastAttemptAt", p.cause,
-            i.status::text AS "ipoStatus", i.listing_date AS "listingDate"
+            i.status::text AS "ipoStatus", i.listing_date AS "listingDate",
+            i.offering_type::text AS "offeringType"
        FROM ipo_field_plan p
        LEFT JOIN ipos i ON i.id = p.ipo_id
       WHERE (
@@ -3847,6 +3849,10 @@ async function checkS_pullPlanStuckReclaim() {
     return;
   }
   const rows = all.filter((r) => r.kind === 'claimable');
+  const notWalked = all.filter((r) => r.kind === 'not_walked_type').length;
+  const byIpo = new Map();
+  for (const r of rows) byIpo.set(r.slug ?? '(no ipo)', (byIpo.get(r.slug ?? '(no ipo)') ?? 0) + 1);
+  const worstIpos = [...byIpo].sort((a, b) => b[1] - a[1]).slice(0, MAX_OFFENDERS).map(([slug, n]) => `${slug}=${n}`);
   const gap = all.filter((r) => r.kind === 'gap').length;
   const closedDomain = all.filter((r) => r.kind === 'closed_job_domain').length;
   for (const row of rows) {
@@ -3856,8 +3862,9 @@ async function checkS_pullPlanStuckReclaim() {
   }
   record('pull_plan_stuck_reclaim', `${rows.length} non-terminal plan row(s) unclaimed for 2+ discovery slots`,
     rows.length === 0 ? 'PASS' : 'FAIL',
-    `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` (sample: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : '') +
-      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED (past live window) row(s) (pull_plan_closed_ipo_unasked)`);
+    `0 stuck rows expected; found ${rows.length}` + (rows.length ? ` on ${byIpo.size} IPO(s): ${worstIpos.join('; ')} (sample fields: ${rows.slice(0, MAX_OFFENDERS).map(r => `${r.tableName}.${r.fieldName}`).join('; ')})` : '') +
+      `; not counted here: ${gap} gap-stamped row(s) (pull_plan_gap_stalled) and ${closedDomain} LISTED (past live window) row(s) (pull_plan_closed_ipo_unasked)` +
+      ` and ${notWalked} row(s) of non-IPO offerings (no data job walks them, OD-169)`);
 }
 
 // Rows of LISTED (past live window) IPOs (past close) that are NOT_AVAILABLE_YET or retryable CHECK_FAILED and have not been

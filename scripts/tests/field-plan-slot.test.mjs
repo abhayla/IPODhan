@@ -309,6 +309,15 @@ test('classifyStuckReclaimRow: UPCOMING, OPEN and orphan rows stay "claimable" (
   assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: null }), 'claimable');
 });
 
+test('classifyStuckReclaimRow: a non-IPO offering (NCD) is walked by no data job, so it is not a stuck candidate', () => {
+  // prod 23 Dec 2026: 184 NOT_AVAILABLE_YET rows of 2 CLOSED NCD offerings were counted as stuck; PASS 3 and the
+  // document worklist select offering_type = 'IPO' only (OD-169).
+  const row = { state: 'NOT_AVAILABLE_YET', cause: null, ipoStatus: 'CLOSED' };
+  assert.equal(classifyStuckReclaimRow({ ...row, offeringType: 'NCD' }), 'not_walked_type');
+  assert.equal(classifyStuckReclaimRow({ ...row, offeringType: 'IPO' }), 'claimable');
+  assert.equal(classifyStuckReclaimRow({ ...row, offeringType: null }), 'claimable');
+});
+
 // Real rows, prod 23 Dec 2026 (floor run 51225390905, plan readings runs 51229189097 and 51230209452):
 // the price band advert reopened these two rows at 19:29 UTC on 22 Dec (00:59 IST), after the last
 // 00:00 IST slot. The floor called them stranded; the 08:00 IST walk then supplied both.
