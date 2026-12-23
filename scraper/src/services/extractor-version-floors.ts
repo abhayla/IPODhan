@@ -73,8 +73,11 @@
  *
  * E-doc-draft-value-stays bumped it to '@2026-12-24i': a final document now clears the draft values of what
  * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
+ *
+ * Group merge 7 takes '@2026-12-24k' (group merge 6 has '24j'): E-DOC-pr3, E-bse-market-maker-doc (PR 2128) read the share counts of the
+ * offer document's issue table. They are stored only while their switches are on.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24i';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24k';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -150,6 +153,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
   // series and judges the balance sheet columns against the draft.
   'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Group merge 7: PR 2128's share counts come from the issue table of the prospectus family.
+  'extract_filing.py@2026-12-24k': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
