@@ -134,6 +134,10 @@ export function checkListingPerformance(row) {
   if (price !== null && price <= 0) {
     return `listing_price (${price}) must be > 0`;
   }
+  const open = toNumber(row.listing_open_price);
+  if (price !== null && open !== null && open > 0 && Math.abs(price - open) >= 0.005) {
+    return `listing_price (${price}) is not the opening price on listing day (${open})`;
+  }
   const gain = toNumber(row.listing_gain_percent);
   if (gain !== null && (gain < LISTING_GAIN_MIN_PCT || gain > LISTING_GAIN_MAX_PCT)) {
     return `listing_gain_percent (${gain}%) outside plausible range [${LISTING_GAIN_MIN_PCT}..${LISTING_GAIN_MAX_PCT}]`;

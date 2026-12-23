@@ -13,6 +13,7 @@
  * an em dash, never a fabricated value.
  */
 
+import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { db } from '@/lib/db';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { ListingPerformanceRepository } from '@/lib/repositories/listing-performance-repository';
@@ -55,7 +56,7 @@ export async function getListingGainsByIds(ipoIds: string[]): Promise<ListingGai
       // OD-246: no quote without a fresh exchange as-of.
       const quotes = servedCurrentQuotes(row, now);
       map[row.ipoId] = {
-        listingGainPercent: toNum(row.listingGainPercent),
+        listingGainPercent: toNum(servedListingDay(row).listingGainPercent),
         currentGainPercent: quotes.gainPercent,
         currentPrice: quotes.price,
         currentPriceAsOf: quotes.asOf,

@@ -14,6 +14,7 @@ import { BaseRepository } from './base-repository';
 import { listingPerformance } from '../db/schema';
 import type * as schema from '../db/schema';
 import { CacheTTL, getListingPerformanceKey } from '../cache/cache-keys';
+import { keepExchangeListingDay } from '../utils/listing-day';
 import { DatabaseError } from '../errors/repository-errors';
 import { formatDbCause } from '../errors/db-cause';
 import type {
@@ -75,13 +76,14 @@ export class ListingPerformanceRepository
           const [cur] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
           return cur as ListingPerformance;
         }
+        const [stored] = await tx.select().from(listingPerformance).where(eq(listingPerformance.ipoId, data.ipoId)).limit(1);
         const [row] = await tx
           .insert(listingPerformance)
           .values(data)
           .onConflictDoUpdate({
             target: listingPerformance.ipoId,
             set: {
-              ...(patch as Partial<ListingPerformanceInsert>),
+              ...(keepExchangeListingDay(stored, patch) as Partial<ListingPerformanceInsert>),
               lastUpdated: new Date(),
             },
           })

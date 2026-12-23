@@ -83,6 +83,7 @@ import {
 import { MOVABLE_CHILD_TABLES, applyChildMove, readChildMovePlans } from './merge-child-move';
 import { foldCompanySpelling } from '../utils/company-identity-fold';
 
+import { registrarIdForNameChange } from '../utils/registrar-matcher';
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
 export const IDENTITY_HELD_ACTION = 'IDENTITY_HELD_FOR_REVIEW';
 /** §9.2 item 15 (OD-111): the audit action that marks a row an admin created by hand. */
@@ -414,6 +415,20 @@ export interface WriteClaim {
   provenance?: FetchProvenance;
   /** The real document type behind a filing door's coarse `source` (DRHP for every filing document). */
   winnerSource?: string;
+}
+
+/** Sets `patch.registrarId` when the write changes `ipos.registrar` (`registrarIdForNameChange`). */
+async function followRegistrarName(
+  tx: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  patch: Record<string, unknown>
+): Promise<void> {
+  const [current] = await tx.select({ registrar: ipos.registrar }).from(ipos).where(eq(ipos.id, ipoId)).limit(1);
+  const rows = await tx
+    .select({ id: registrars.id, name: registrars.name, shortName: registrars.shortName })
+    .from(registrars);
+  const registrarId = registrarIdForNameChange(current?.registrar, patch.registrar, rows);
+  if (registrarId !== undefined) patch.registrarId = registrarId;
 }
 
 /**
@@ -1876,6 +1891,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             dropped = [...dropped, 'companyName'];
           }
         }
+        // A name an admin hold kept out must not move the link either.
+        if (dropped.includes('registrar')) delete patch.registrarId;
+        if (patch.registrar !== undefined && !filtered.hold.protectedFields.has('registrarId')) {
+          await followRegistrarName(tx, id, patch);
+        }
         const runInTx = async (row: IPO): Promise<IPO> => {
           if (inTx) {
             await inTx(tx, {
@@ -2171,9 +2191,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     fieldName: string,
     value: unknown
   ): Promise<void> {
+    const patch: Record<string, unknown> = { [fieldName]: value };
+    if (fieldName === 'registrar') await followRegistrarName(tx, id, patch);
     await tx
       .update(ipos)
-      .set({ [fieldName]: value, lastManualEditAt: sql`now()` } as never)
+      .set({ ...patch, lastManualEditAt: sql`now()` } as never)
       .where(eq(ipos.id, id));
     if (fieldName === 'leadManagers') await syncBrlmChildRows(tx, id, Array.isArray(value) ? value : []);
   }
