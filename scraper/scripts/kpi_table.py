@@ -301,9 +301,14 @@ def _down_rows(lines):
 
 
 def _balance_totals(lines):
-    """The two "TOTAL" rows of a balance sheet: equal figures, one under each side."""
-    text = " ".join(lines).lower()
-    if "assets" not in text or "liabilit" not in text:
+    """The two "TOTAL" rows of a balance sheet: equal figures, one closing each of its two sides.
+
+    A note or segment table can also print two equal "Total" rows, so both side headings are required
+    and the rows must fall one under each.
+    """
+    sides = [n for n, x in enumerate(lines) if _SIDE_HEADING.match(x)]
+    kinds = {"assets" if "liabilit" not in lines[n].lower() else "liabilities" for n in sides}
+    if kinds != {"assets", "liabilities"}:
         return
     found = {}
     for n, line in enumerate(lines):
@@ -313,9 +318,15 @@ def _balance_totals(lines):
             if values:
                 found.setdefault(tuple(values), []).append(n)
     for values, at in found.items():
-        if len(at) == 2:
+        if len(at) == 2 and any(at[0] < n < at[1] for n in sides):
             for n in at:
                 yield n, list(values)
+
+
+# "ASSETS", "II. ASSETS", "EQUITY AND LIABILITIES:", "A) EQUITY AND LIABILITIES" alone on a line.
+_SIDE_HEADING = re.compile(
+    r"^\s*(?:\(?[ivxab0-9]{1,3}\s*[).]?\s+)?(?:assets|(?:equity|shareholders?.?\s+funds?)\s+(?:and|&)\s+liabilit\w*)\s*:?\s*$",
+    re.I)
 
 
 _BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
