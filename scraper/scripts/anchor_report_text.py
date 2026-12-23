@@ -33,6 +33,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 # Round 4: import (and thereby pin BLAS/OMP thread env vars) BEFORE pdfplumber
@@ -1366,6 +1367,10 @@ def extract(path, ocr=True):
         import ocr_pages  # local: the OCR stack is only needed on damaged scans
 
         if ocr_pages.backend_available():
+            import anchor_cell_reader
+
+            anchor_cell_reader.set_up_memory()
+            anchor_cell_reader.calm_engine(ocr_pages._rapidocr_engine())
             retry_pages = []
             for page in ocr_pages.ocr_pdf_page_boxes(path, scanned, dpi=OCR_DPI):
                 idx = page["page"]
@@ -1420,19 +1425,31 @@ def ruled_table_texts(path, page_count, started):
         return None
     import numpy as np
     from PIL import ImageDraw
+    import anchor_cell_reader
     import anchor_grid
 
+    anchor_cell_reader.set_up_memory()
     engine = ocr_pages._rapidocr_engine()
+    reader = anchor_cell_reader.cell_reader(engine)
+    anchor_cell_reader.calm_engine(engine)
     deadline = started + GRID_DEADLINE_S
-    pages = [(i, anchor_grid.deskew(image), scale) for i, image, scale in
-             ocr_pages.render_pages_scaled(path, list(range(page_count)), OCR_DPI)]
+    # pdfium is not thread-safe: pages are drawn one at a time, straightened
+    # side by side, a few at a time so a long letter holds few extra pictures.
+    drawing = threading.Lock()
 
-    def name_page(index):
-        _i, image, scale = next(iter(ocr_pages.render_pages_scaled(
-            path, [index], anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX)))
+    def upright(index, dpi, **limits):
+        with drawing:
+            _i, image, scale = next(iter(
+                ocr_pages.render_pages_scaled(path, [index], dpi, **limits)))
         return anchor_grid.deskew(image), scale
 
-    rebuilt = anchor_grid.rebuild(pages, engine, repair_numeric_cell, name_page,
+    pages = [(i, image, scale) for i, (image, scale) in enumerate(
+        reader.each(lambda i: upright(i, OCR_DPI), range(page_count)))]
+
+    def name_page(index):
+        return upright(index, anchor_grid.NAME_DPI, max_edge=NAME_MAX_EDGE_PX)
+
+    rebuilt = anchor_grid.rebuild(pages, reader, repair_numeric_cell, name_page,
                                   started + GRID_FIGURES_DEADLINE_S, deadline)
     print("ruled tables: %s at %.0fs" % ("read" if rebuilt else "refused",
                                        time.monotonic() - started),

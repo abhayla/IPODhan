@@ -323,3 +323,32 @@ Tata Consumer Products Limited
 Fiscal 2026 18.20
 Fiscal 2025 17.10"""
     assert rows("VISHWAS REFOILS & CONSUMER LIMITED", table, table) == []
+
+
+# Integris Medtech RHP p177: the KPI table of an unaudited pro forma is not the restated figure.
+def test_a_pro_forma_table_is_not_read():
+    page = """Key Performance Indicators based on Unaudited Pro Forma Consolidated Financial Information
+Key performance Units March 31, 2026 March 31, 2025
+Return on Equity (%) NA 4.45%"""
+    page = page.replace("March 31, 2026 March 31, 2025\n", "March 31, 2026 March 31, 2025\nGross Margin (%) 43.65% 43.34%\n")
+    assert rows(page, page) == []
+
+
+# The rows-are-periods table of a pro forma set is refused like the rows-across one (E-roe-tile-blank).
+def test_a_pro_forma_down_table_is_not_read():
+    page = """Unaudited Pro Forma Consolidated Financial Information
+Return on Net Worth (RoNW) (%)
+Fiscal 2026 18.20
+Fiscal 2025 4.45"""
+    assert rows(page, page) == []
+    assert rows(page.replace("Unaudited Pro Forma", "Restated"), page.replace("Unaudited Pro Forma", "Restated"))
+
+
+# A pro forma table that runs onto the next page is still pro forma; a restated heading ends it.
+def test_a_pro_forma_heading_at_the_end_of_the_page_before_still_applies():
+    heading = "Unaudited Pro Forma Consolidated Financial Information"
+    table = """Particulars March 31, 2026 March 31, 2025
+Return on Equity (%) 6.10% 4.45%"""
+    assert kpi_table.period_rows([(1, heading), (2, table), (3, heading), (4, table)])[0] == []
+    restated = "Restated Consolidated Financial Information\n" + table
+    assert kpi_table.period_rows([(1, heading), (2, restated), (3, heading), (4, restated)])[0]

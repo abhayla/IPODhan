@@ -52,6 +52,24 @@ _OWN_STATEMENT = re.compile(
 _NOT_OWN_STATEMENT = re.compile(r"did\s+not\s+audit|Ind\s*AS\s*105|insured\s+assets", re.I)
 
 
+# A pro forma table restates the year as if an acquisition had already happened: not the year's figure.
+_PRO_FORMA = re.compile(r"pro[\s-]*forma", re.I)
+_PRO_FORMA_REACH = 45
+
+
+def page_tails(page_texts):
+    """{page number: its last lines}: a table that runs on keeps the heading printed a page earlier."""
+    return {i: (text or "").split("\n")[-_PRO_FORMA_REACH:] for i, text in page_texts}
+
+
+def _pro_forma(lines, n, before=()):
+    """True when line `n` sits under a pro forma heading, on its page or at the end of the one before."""
+    if _PRO_FORMA.search(" ".join(lines[max(0, n - _PRO_FORMA_REACH):n])):
+        return True
+    carried = list(before)[-(_PRO_FORMA_REACH - n):] if n < _PRO_FORMA_REACH else []
+    return bool(_PRO_FORMA.search(" ".join(carried))) and not re.search(r"restated", " ".join(lines[:n]), re.I)
+
+
 def _wrong_unit(key, line):
     if key in _RETURNS:
         return "%" not in line or bool(_AS_MULTIPLE.search(line))
@@ -396,6 +414,7 @@ _BARE_TOTAL = re.compile(r"^\s*total(?:\s*\([^)]*\))?(?=\s+\(?-?\d)", re.I)
 def _rows(page_texts):
     """Every readable data row: (metric, period, value, basis, page, line number, quote)."""
     issuer = _issuer_key(page_texts)
+    tails = page_tails(page_texts)
     for page, text in page_texts:
         if not text or not re.search(r"20\d{2}", text):
             continue
@@ -403,19 +422,24 @@ def _rows(page_texts):
         basis = financial_ratios.statement_basis(text)
         unit = detect_unit_detail(text)[0]
         own_statement = bool(_OWN_STATEMENT.search(text)) and not _NOT_OWN_STATEMENT.search(text)
+        before = tails.get(page - 1, ())
         for key, period, value, n in _down_rows(lines, issuer):
-            yield key, period, value, basis, page, n, lines[n].strip(), False, False
+            if not _pro_forma(lines, n, before):
+                yield key, period, value, basis, page, n, lines[n].strip(), False, False
         if own_statement and unit in UNIT_CRORE:
             for n, values in _balance_totals(lines):
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
                 for period, value in zip(columns or (), values):
                     if value is not None:
-                        yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
+                        if not _pro_forma(lines, n, before):
+                            yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
         for n, line in enumerate(lines):
             for key, rx, money in _LABELS:
                 m = rx.match(line)
                 if (not m or (key == "nav" and _PRE_BONUS.search(line))
                         or (money and (not own_statement or _narrowed(line[m.end():])))):
+                    continue
+                if _pro_forma(lines, n, before):
                     continue
                 # The statutory (Schedule III) ratio table may define ROE, ROCE and debt to equity differently
                 # from the KPIs the issue discloses, so its row can confirm a KPI row but never decides.

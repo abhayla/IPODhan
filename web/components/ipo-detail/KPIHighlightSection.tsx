@@ -24,7 +24,7 @@ import {
   formatEPS,
   formatPE,
 } from '@/lib/utils/kpi-formatters';
-import { hasStatementFigure, UNIT_DIVISOR } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, UNIT_DIVISOR, type StatedReturns } from '@/lib/ipo-detail/document-financials';
 
 export interface FinancialData {
   marketCap?: number | null;
@@ -65,6 +65,8 @@ export interface KPIHighlightSectionProps {
   ipoData: IPOData | null;
   /** Per-year statement extras (DSCR, rent, reporting basis). */
   statements?: StatementKpiView[];
+  /** ROE / RoNW the offer document states; they stand over the stored ones and name their year. */
+  stated?: StatedReturns | null;
   /** Customer / product / geography concentration, from the risk factors. */
   concentrationKpis?: ConcentrationKpiView[];
 }
@@ -83,6 +85,7 @@ export function KPIHighlightSection({
   ipoData,
   statements: allStatements = [],
   concentrationKpis = [],
+  stated = null,
 }: KPIHighlightSectionProps) {
   const statements = allStatements.filter(hasStatementFigure);
   const statementExtras = (
@@ -96,7 +99,7 @@ export function KPIHighlightSection({
     concentrationKpis.length > 0;
 
   // Case 1: No data available
-  if ((!financialData || !ipoData) && !hasExtras) {
+  if ((!financialData || !ipoData) && !hasExtras && !stated) {
     return (
       <Card className="border-dashed">
         <CardContent className="pt-6">
@@ -122,12 +125,20 @@ export function KPIHighlightSection({
     peRatio,
     preIpoEps,
     postIpoEps,
-    ronw,
-    roe,
+    ronw: storedRonw,
+    roe: storedRoe,
     netWorth,
     periodYears = {},
   } = financialData ?? ({} as FinancialData);
-  const named = (label: string, year: number | undefined) => (year ? `${label}, FY${year}` : label);
+  const roe = stated?.roe ?? storedRoe;
+  const ronw = stated?.ronw ?? storedRonw;
+  const named = (label: string, year: number | undefined, basis?: string) =>
+    year ? `${label}, FY${year}${basis ? `, ${basis}` : ''}` : label;
+  // A figure the offer document states names its own year and basis.
+  const returnTitle = (label: string, value: number | null | undefined, year: number | undefined) =>
+    stated && value !== null && value !== undefined
+      ? named(label, stated.fiscalYear, stated.basis)
+      : named(label, year);
 
   // Calculate derived metrics
   const epsChange = calculateEPSChange(preIpoEps ?? null, postIpoEps ?? null);
@@ -187,7 +198,7 @@ export function KPIHighlightSection({
           {showRoe && (
             <KPICard
               icon={TrendingUp}
-              title={named('Return on Equity (ROE)', periodYears.roe)}
+              title={returnTitle('Return on Equity (ROE)', stated?.roe, periodYears.roe)}
               value={formatPercentage(num(roe))}
               tooltip="Return on Equity - measures profitability relative to shareholder equity."
             />
@@ -197,7 +208,7 @@ export function KPIHighlightSection({
           {showRonw && (
             <KPICard
               icon={DollarSign}
-              title={named('Return on Net Worth (RoNW)', periodYears.ronw)}
+              title={returnTitle('Return on Net Worth (RoNW)', stated?.ronw, periodYears.ronw)}
               value={formatPercentage(num(ronw))}
               tooltip="Return on Net Worth - net profit as percentage of net worth. Similar to ROE, it shows how effectively the company uses its net worth to generate profits."
             />

@@ -1,6 +1,7 @@
 /**
  * Whether the ISIN an offer document states (scripts/company_isin.py) may fill `ipos.isin`.
- * Blank only: an exchange's or admin's ISIN is never overwritten, and an ISIN another IPO holds is refused,
+ * Fills a blank, or replaces an ISIN a draft printed with the RHP's or prospectus's (E-isin-draft-kept).
+ * An exchange's or admin's ISIN is never overwritten, and an ISIN another IPO holds is refused,
  * because the column feeds identity matching, twin merging and the page link's second source (OD-252).
  */
 import { mappedField } from './filing-clearable-columns.js';
@@ -13,6 +14,27 @@ export interface DocumentIsin {
   write: string | null;
   /** Why the document's ISIN is not used, when that needs saying. */
   refused: string | null;
+  /** The stored ISIN this document also prints: recorded so it counts as a second source. */
+  confirmed?: string;
+}
+
+const FINAL_DOC_TYPES: ReadonlySet<string> = new Set(['RHP', 'PROSPECTUS']);
+
+/** True only when every document known to have printed the stored ISIN is a draft. Unknown keeps the value. */
+async function storedCameFromDraft(ipoId: string, stored: string, deps: FilingPersisterDeps): Promise<boolean> {
+  try {
+    const provenance = await deps.fieldSources.findByField(ipoId, 'ipos', 'isin');
+    // Every filing document type writes `field_sources.source` as DRHP.
+    if (provenance?.source !== 'DRHP') return false;
+    const lineage = (provenance.dataLineage ?? null) as { docType?: string } | null;
+    const receipts = (await deps.ocrPrecedence?.textReceipts(ipoId, 'ipos', 'isin')) ?? [];
+    const printers = receipts.filter((r) => r.value.toUpperCase() === stored).map((r) => r.document.docType);
+    if (lineage?.docType) printers.push(lineage.docType);
+    return printers.length > 0 && printers.every((type) => type === 'DRHP');
+  } catch (error) {
+    logger.warn({ ipoId, error: error instanceof Error ? error.message : String(error) }, '[FilingPersister] stored ISIN kept: its source is unreadable');
+    return false;
+  }
 }
 
 /** ISO 6166 check digit, and security type 01 (an equity share; 04 preference, 07/08 debt). */
@@ -40,7 +62,9 @@ export async function documentIsin(input: {
   if (!field?.check?.passed || typeof field.value !== 'string') return nothing;
   const printed = field.value.trim().toUpperCase();
   const stored = input.stored?.trim().toUpperCase() || null;
-  if (printed === stored) return nothing;
+  const mark = columnMark(extraction, 'ipos', 'isin');
+  const readByOcr = mark?.sourceText === 'OCR' || mark?.sourceText === 'MIXED';
+  if (printed === stored) return isEquityIsin(printed) && !readByOcr ? { ...nothing, confirmed: printed } : nothing;
 
   const refuse = async (why: string): Promise<DocumentIsin> => {
     logger.warn({ ipoId, printed, stored, docType: options.docType, page: field.page }, `[FilingPersister] document ISIN not used: ${why}`);
@@ -58,9 +82,10 @@ export async function documentIsin(input: {
   };
 
   if (!isEquityIsin(printed)) return refuse(`'${printed}' is not an equity share ISIN with a right check digit`);
-  const mark = columnMark(extraction, 'ipos', 'isin');
-  if (mark?.sourceText === 'OCR' || mark?.sourceText === 'MIXED') return refuse(`'${printed}' was read by OCR`);
-  if (stored) return refuse(`the document states '${printed}', the stored ISIN '${stored}' is kept`);
+  if (readByOcr) return refuse(`'${printed}' was read by OCR`);
+  if (stored && !(FINAL_DOC_TYPES.has(options.docType) && (await storedCameFromDraft(ipoId, stored, deps)))) {
+    return refuse(`the document states '${printed}', the stored ISIN '${stored}' is kept`);
+  }
   const holder = await deps.ipoRepository.findByIsin(printed);
   if (holder && holder.id !== ipoId) return refuse(`'${printed}' is already held by ${holder.slug} (${holder.id})`);
   return { write: printed, refused: null };

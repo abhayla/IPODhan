@@ -101,8 +101,9 @@ import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { figureEvidenceOf } from '@/lib/services/final-figures-read';
+import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
 import { DocumentFinancialTables } from '@/components/ipo-detail/DocumentFinancialTables';
-import { documentFinancialTablesOn, hasStatementFigure, withDocumentRatios } from '@/lib/ipo-detail/document-financials';
+import { documentFinancialTablesOn, hasStatementFigure, statedReturns, withDocumentRatios, withoutAdminFinal } from '@/lib/ipo-detail/document-financials';
 import { BrlmTrackRecordRepository } from '@ipodhan/shared/repositories/brlm-track-record-repository';
 import { SEARCH_CONFIG, SLUG_FALLBACK_MIN_SIMILARITY } from '@/lib/config/search';
 import { FieldProvenanceLine, LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
@@ -392,6 +393,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     fieldProvenance,
     openFailures,
     sellerRows,
+    returnProofs,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -418,12 +420,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     process.env.ENABLE_IPO_SELLING_SHAREHOLDERS === 'true' && ipo.segment !== 'SME'
       ? safeLoad(() => new SellingShareholderRepository(db, redis).listByIpo(ipo.id), [])
       : Promise.resolve([]),
+    // Empty on any failure: an unproven ROE or RoNW stays blank.
+    safeLoad(() => new FinancialStatementsRepository(db, redis).listReturnProofs(ipo.id), []),
   ]);
   const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
   // Once the final prospectus is out, a figure not tied to a final document is never shown as final.
   const evidence = await figureEvidenceOf(ipo);
-  const financialStatementRows = gateStatements(ipo, storedStatementRows, evidence);
+  // An ROE or RoNW also needs a read by the current reader behind it (E-roe-tile-blank).
+  const financialStatementRows = gateStatements(
+    ipo,
+    withProvenReturns(storedStatementRows, returnProofs, evidence.adminHeld),
+    evidence
+  );
 
   // Market cap and P/E are worked out now from their inputs, never read from a stored figure (OD-284).
   const readTime = computeValuation({
@@ -435,20 +444,34 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   });
   // A stored figure that fails the shared check is never printed.
   // 4a: with the document tables on, the ratios printed below come from the document, never a refresh.
-  // A return or earnings figure is then printed only with a proven full fiscal year behind it.
-  const financialData = withReadTimeValuation(
+  const checkedFinancialData = withReadTimeValuation(
     hideUnprovenPeriodFigures(
-    withDocumentRatios(
-      sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
-        priceCap: ipo.priceRangeMax,
-        statements: financialStatementRows,
-      }),
-      financialStatementRows
-    ),
+      withDocumentRatios(
+        sanitizeFinancialRatios(gateFinancialData(ipo, storedFinancialData, evidence), {
+          priceCap: ipo.priceRangeMax,
+          statements: financialStatementRows,
+        }),
+        financialStatementRows
+      ),
       financialStatementRows
     ),
     readTime
   );
+  // E-roe-tile-blank: a return the offer document states reaches the tiles whatever the switch says.
+  const stated = withoutAdminFinal(statedReturns(financialStatementRows), storedFinancialData);
+  const financialData =
+    checkedFinancialData && stated
+      ? {
+          ...checkedFinancialData,
+          roe: stated.roe?.toString() ?? checkedFinancialData.roe,
+          ronw: stated.ronw?.toString() ?? checkedFinancialData.ronw,
+          periodYears: {
+            ...checkedFinancialData.periodYears,
+            ...(stated.roe === null ? {} : { roe: stated.fiscalYear }),
+            ...(stated.ronw === null ? {} : { ronw: stated.fiscalYear }),
+          },
+        }
+      : checkedFinancialData;
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
   // the block's fields have no plan rows yet, and the component renders nothing
@@ -960,7 +983,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             <SellingShareholders sellers={sellerRows} />
 
             {/* 11 and 12. Objects of the issue beside the key performance indicators */}
-            {(hasObjectives || hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+            {(hasObjectives || hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {hasObjectives && (
                   <IPOObjectivesSection
@@ -968,7 +991,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     totalIssueSize={ipo.issueSize ? Number(ipo.issueSize) : undefined}
                   />
                 )}
-                {(hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
+                {(hasKpis || stated || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
                     financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null ? {
                       marketCap: readTime.marketCapCr,
@@ -985,6 +1008,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                       issueSize: ipo.issueSize ? Number(ipo.issueSize) : null,
                     }}
                     statements={financialStatementRows}
+                    stated={stated}
                     concentrationKpis={concentrationKpis}
                   />
                 )}
