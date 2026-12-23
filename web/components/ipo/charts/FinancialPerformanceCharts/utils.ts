@@ -5,7 +5,7 @@
  * for financial chart components.
  */
 
-import { hasStatementFigure } from '@/lib/ipo-detail/document-financials';
+import { hasStatementFigure, isFullYear } from '@/lib/ipo-detail/document-financials';
 import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { calculateGrowth } from '@/lib/utils/chart-data';
 import type {
@@ -628,6 +628,22 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
     return n;
   };
 
+  // The document's own return on net worth wins; a figure worked out here is another basis
+  // (closing net worth, exceptional items in) and says so.
+  const stated = years.map((y) => (isFullYear(y.periodEnd) ? toNumber(y.ronw ?? null) : null));
+  const returnOnNetWorth = stated.some((v) => v !== null)
+    ? { label: 'RoNW (%), as stated in the offer document', suffix: '%', values: stated }
+    : {
+        label: 'Return on net worth (%), worked out: profit after tax ÷ year-end net worth',
+        suffix: '%',
+        values: years.map((y) => {
+          if (!isFullYear(y.periodEnd)) return null;
+          const pat = toNumber(y.pat);
+          const nw = toNumber(y.netWorth);
+          return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;
+        }),
+      };
+
   const rows: Array<{ label: string; values: Array<number | null>; suffix?: string }> = [
     { label: 'Revenue from operations (₹ Cr)', values: years.map((y) => toCrore(y.revenue, y.unit)) },
     { label: 'Total income (₹ Cr)', values: years.map((y) => toCrore(y.totalIncome, y.unit)) },
@@ -639,15 +655,7 @@ export function restatedStatementTable(stored: FinancialStatementView[], priceCa
       values: years.map((y) => toCrore(y.opCashFlow, y.unit)),
     },
     { label: 'Basic EPS (₹)', values: years.map((y) => toNumber(y.epsBasic)) },
-    {
-      label: 'RoNW (%)',
-      suffix: '%',
-      values: years.map((y) => {
-        const pat = toNumber(y.pat);
-        const nw = toNumber(y.netWorth);
-        return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;
-      }),
-    },
+    returnOnNetWorth,
     { label: 'DSCR', values: years.map((y) => toNumber(y.dscr)) },
     { label: 'Rent expense (₹ Cr)', values: years.map((y) => toCrore(y.rentExpense, y.unit)) },
   ].filter((r) => r.values.some((v) => v !== null));

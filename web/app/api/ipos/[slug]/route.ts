@@ -177,7 +177,7 @@ export async function GET(
 
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
     const evidence = await figureEvidenceOf(ipoWithRelations);
-    const statements = gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id), evidence);
+    const statements = gateStatements(ipoWithRelations, await statementsOf(ipoWithRelations.id, evidence.adminHeld), evidence);
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,

@@ -2231,6 +2231,7 @@ export async function persistFilingExtraction(
   if (cinForWrite !== null) iposCandidate.cin = cinForWrite;
   const isin = await documentIsin({ ipoId, extraction, stored: existing.isin, source, options, deps });
   if (isin.write) iposCandidate.isin = isin.write;
+  if (isin.confirmed) receiptFields.push(receipt('ipos', 'isin', isin.confirmed));
   if (isin.refused) {
     skippedFailedCheck.push(isin.refused);
     heldBack.set(mappedField('ipos', 'isin'), `persister hold-back: ${isin.refused} (OD-160)`);

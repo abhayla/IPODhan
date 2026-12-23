@@ -313,3 +313,30 @@ describe('round-3 M3: the WRITE gate uses exact normalized equality (stricter th
     expect(valuesEqualForWrite(['NSE', 'BSE'], ['NSE'])).toBe(false);
   });
 });
+
+describe('E-lead-manager-child-drift: lead manager list corrections', () => {
+  const a = ['Axis Capital Limited', 'ICICI Securities Limited'];
+  it.each([
+    ['order', ['ICICI Securities Limited', 'Axis Capital Limited']],
+    ['letter case', ['AXIS Capital Limited', 'ICICI Securities Limited']],
+  ])('a change of %s only is a change to store', (_what, b) => {
+    expect(valuesEqualForWrite(a, b, 'leadManagers')).toBe(false);
+    expect(diffFieldsForWrite({ leadManagers: b }, { leadManagers: a })).toEqual(['leadManagers']);
+  });
+
+  it('the same list is not a change', () => {
+    expect(valuesEqualForWrite(a, [...a], 'leadManagers')).toBe(true);
+  });
+
+  it('a no-change cycle still asks for the child rows to be checked against the column', async () => {
+    const row = existingRow({ listingExchanges: ['BSE'], registrarId: 'registrar-1', leadManagers: a });
+    const repo = makeIpoRepository();
+    repo.syncLeadManagerRows = vi.fn().mockResolvedValue(undefined);
+    repo.findByNormalizedName.mockResolvedValue(row);
+    repo.findByIdUncached.mockResolvedValue(row);
+    consolidateIPODataMock.mockResolvedValue(consolidationResult({ ...row }, 0));
+    await upsertIPO(repo, scrape(), 'BSE' as never, row);
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.syncLeadManagerRows).toHaveBeenCalledWith('ipo-1');
+  });
+});

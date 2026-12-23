@@ -36,10 +36,10 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('keeps today\'s floors exactly (the draft-value clearing bump re-opens no price band advert)', () => {
-    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24g');
+  it('keeps today\'s floors exactly (group merge 6 re-opens the advert and the prospectus family)', () => {
+    expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe(persist.EXTRACTOR_VERSION);
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe(persist.EXTRACTOR_VERSION);
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-24j');
     }
   });
 });
@@ -72,10 +72,18 @@ describe('DOC_FETCHER_LOGIC_SINCE / buildDocFetcherChangeReask', () => {
   });
 });
 
-describe('group merge 2: price band adverts are read again', () => {
-  it("the advert's floor is the version that changed its reader (PRs 2103 and 2135)", async () => {
+describe('E-roe-tile-blank: the page trusts returns from the running reader', () => {
+  it('the running extractor version is at or after the version the page requires', async () => {
     const floors = await import('../../../src/services/extractor-version-floors.js');
-    expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24g']).toContain('PRICE_BAND_AD');
-    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24g');
+    const { RETURNS_READER_SINCE } = await import('@ipodhan/shared/utils/stated-returns');
+    expect(floors.versionAtLeast(floors.EXTRACTOR_VERSION, RETURNS_READER_SINCE)).toBe(true);
+  });
+});
+
+describe('group merge 6: price band adverts are read again', () => {
+  it("the advert's floor is the version that last changed its reader (the money row guards)", async () => {
+    const floors = await import('../../../src/services/extractor-version-floors.js');
+    expect(floors.EXTRACTOR_VERSION_CHANGES['extract_filing.py@2026-12-24j']).toContain('PRICE_BAND_AD');
+    expect(floors.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-24j');
   });
 });

@@ -73,8 +73,12 @@
  *
  * E-doc-draft-value-stays bumped it to '@2026-12-24i': a final document now clears the draft values of what
  * it was refused, blanks a refused series and judges the balance sheet columns against the draft.
+ *
+ * Group merge 6 takes '@2026-12-24j': ratio rows of a pro forma table are refused (E-roe-tile-blank), and
+ * a price-band advert's percent line or split figure is no longer read as money
+ * (E-listed-figures-far-too-small).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24i';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24j';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -150,6 +154,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   // E-doc-draft-value-stays: a final document clears the draft values of what it was refused, blanks a refused
   // series and judges the balance sheet columns against the draft.
   'extract_filing.py@2026-12-24i': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Group merge 6: E-roe-tile-blank (pro forma ratio tables), E-listed-figures-far-too-small (advert money rows).
+  'extract_filing.py@2026-12-24j': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

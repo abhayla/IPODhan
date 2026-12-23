@@ -252,6 +252,8 @@ def test_install_memory_ceiling_skips_when_env_off(monkeypatch):
 
 
 def test_install_memory_ceiling_installs_by_default(monkeypatch):
+    # restored after the test: a later test must not run as if under a 512 MB ceiling
+    monkeypatch.setattr(memory_guard, "_installed_ceiling_mb", None)
     """The default (env unset) must still install the ceiling — the opt-out
     must never silently change production behaviour."""
     import builtins

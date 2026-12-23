@@ -136,7 +136,7 @@ export async function GET(
       'Financial data fetched successfully'
     );
 
-    const statements = gateStatements(ipo, await statementsOf(ipo.id), evidence);
+    const statements = gateStatements(ipo, await statementsOf(ipo.id, evidence.adminHeld), evidence);
 
     // Shared caches (CDN) hold the answer 5 minutes, so a corrected value is not kept there for days
     return NextResponse.json(

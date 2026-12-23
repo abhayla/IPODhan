@@ -390,6 +390,7 @@ def position_rows(pages):
     units = collections.Counter(u for u in (K.detect_unit_detail(p["text"])[0] for p in pages if p["text"])
                                 if u in K.UNIT_CRORE)
     usual = units.most_common(1)[0][0] if units else None
+    tails = K.page_tails([(p["i"], p["text"]) for p in pages])
     for page in pages:
         text = page["text"]
         if not text or not re.search(r"20\d{2}", text):
@@ -405,9 +406,13 @@ def position_rows(pages):
         own_statement = bool(K._OWN_STATEMENT.search(text)) and not (
             K._NOT_OWN_STATEMENT.search(text) or _NOT_STATEMENT_TABLE.search(text))
         down = list(K._down_rows(plain, issuer)) + list(down_table_reads(rows, issuer))
+        before = tails.get(page["i"] - 1, ())
         for key, period, value, n in dict.fromkeys(down):
-            yield key, period, value, basis, page["i"], ("pos", n), plain[n], False, False
+            if not K._pro_forma(plain, n, before):
+                yield key, period, value, basis, page["i"], ("pos", n), plain[n], False, False
         for n, (line, _raw) in enumerate(lines):
+            if K._pro_forma(plain, n, before):
+                continue
             clean = drop_notes(rows, n, K._STATEMENT_LINES)
             if clean is not rows[n]:
                 patched = rows[:n] + [clean] + rows[n + 1:]
@@ -447,6 +452,8 @@ def position_rows(pages):
                         yield key, period, value, basis, page["i"], ("pos", n), plain[n], money, statutory
         if own_statement and unit in K.UNIT_CRORE:
             for n, values in K._balance_totals(plain):
+                if K._pro_forma(plain, n, before):
+                    continue
                 columns = value_columns(split_row(rows[n])[1], True)
                 if columns is None or len(columns) < len(values):
                     continue

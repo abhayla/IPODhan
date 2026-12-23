@@ -104,6 +104,8 @@ export function valuesEqualForWrite(a: unknown, b: unknown, fieldName?: string):
 
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
+    // E-lead-manager-child-drift: a lead manager list is printed as filed, so a change of case or order is a correction.
+    if (fieldName === 'leadManagers') return a.every((v, i) => (typeof v === 'string' ? v.trim() : JSON.stringify(v)) === (typeof b[i] === 'string' ? (b[i] as string).trim() : JSON.stringify(b[i])));
     const key = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : JSON.stringify(v));
     const sortedA = a.map(key).sort();
     const sortedB = b.map(key).sort();

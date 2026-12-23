@@ -111,7 +111,7 @@ async function fetchIPOComparisonData(
   ]);
   // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
   const evidence = await figureEvidenceOf(ipo);
-  const statements = gateStatements(ipo, await statementsOf(ipo.id), evidence);
+  const statements = gateStatements(ipo, await statementsOf(ipo.id, evidence.adminHeld), evidence);
   const financialData = hideUnprovenPeriodFigures(sanitizeFinancialRatios(
     gateFinancialData(ipo, hideNotApplicableRows(ipo, 'financial_data', rawFinancialData), evidence),
     { priceCap: ipo.priceRangeMax, statements }
