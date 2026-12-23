@@ -184,6 +184,90 @@
       },
       "page": 230,
       "quote": "(a) Basic (in Rs.) 6.07 10.29 6.78 4.17"
+    },
+    "offer_shares_fresh": {
+      "status": "STATED",
+      "value": 4056000,
+      "page": 54,
+      "quote": "Fresh Issue(2)                                           Offer of 40,56,000 Equity Shares of face value of ₹ 10 each aggregating"
+    },
+    "offer_shares_ofs": {
+      "status": "STATED",
+      "value": 996000,
+      "page": 54,
+      "quote": "Offer for Sale(3)                                        Offer of 9,96,000 Equity Shares of face value of ₹ 10 aggregating to ₹"
+    },
+    "market_maker_shares": {
+      "status": "STATED",
+      "value": 253200,
+      "page": 54,
+      "quote": "Offer Reserved for the Market Makers                     2,53,200 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_employee": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 54,
+      "quote": "THE OFFER"
+    },
+    "rsv_qib": {
+      "status": "STATED",
+      "value": 2398800,
+      "page": 54,
+      "quote": "A. Allocation to Qualified Institutional                 23,98,800 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_anchor": {
+      "status": "STATED",
+      "value": 1438800,
+      "page": 54,
+      "quote": "(i) Anchor Investor Portion                              14,38,800 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_net_qib": {
+      "status": "STATED",
+      "value": 960000,
+      "page": 54,
+      "quote": "(ii) Net QIB portion (assuming Anchor                    960,000 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_nii": {
+      "status": "STATED",
+      "value": 720000,
+      "page": 54,
+      "quote": "B.    Allocation      to    Non-Institutional            7,20,000 Equity Shares of face value of ₹ 10 each aggregating up to ₹"
+    },
+    "rsv_bnii": {
+      "status": "STATED",
+      "value": 480000,
+      "page": 54,
+      "quote": "b) Two-thirds available for allocation to                4,80,000 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_snii": {
+      "status": "STATED",
+      "value": 240000,
+      "page": 54,
+      "quote": "a) One-third available for allocation to                 2,40,000 Equity Shares of face value of ₹ 10 each aggregating to ₹ [●]"
+    },
+    "rsv_retail": {
+      "status": "STATED",
+      "value": 1680000,
+      "page": 54,
+      "quote": "C. Allocation to Individual Investor who                 16,80,000 Equity Shares of face value of ₹ 10 each aggregating up to ₹"
+    },
+    "shares_pre_issue": {
+      "status": "STATED",
+      "value": 15000000,
+      "page": 54,
+      "quote": "(as on the date of this Red Herring                      1,50,00,000 Equity Shares of face value of ₹ 10 each"
+    },
+    "shares_post_issue": {
+      "status": "STATED",
+      "value": 19056000,
+      "page": 54,
+      "quote": "Equity Shares outstanding after the Offer                1,90,56,000 Equity Shares of face value of ₹ 10 each"
+    },
+    "employee_discount": {
+      "status": "NOT_PRINTED",
+      "value": null,
+      "page": 54,
+      "quote": "SECTION III – INTRODUCTION"
     }
   },
   "leftOut": [

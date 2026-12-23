@@ -1,0 +1,152 @@
+/**
+ * Document reading PR 3a: the share counts of an offer document's "The Issue" table and the cover's
+ * employee discount (scripts/issue_share_facts.py), judged by the new-field gate. Pure.
+ *
+ * Each group writes only while its switch is on (all off by default), after live IPOs are
+ * hand-checked. A value read off a scanned page is never used: one misread digit in a share count
+ * is a wrong figure on the page.
+ */
+import { gateNewFields, type FieldCell, type NewFieldContext } from '@ipodhan/shared/write-path';
+import type { ExtractedField } from './filing-persister';
+
+export const SHARE_FACT_SWITCHES = {
+  marketMaker: 'ENABLE_DOC_MARKET_MAKER_SHARES',
+  employeeDiscount: 'ENABLE_DOC_EMPLOYEE_DISCOUNT',
+  shareCounts: 'ENABLE_DOC_SHARE_COUNTS',
+  reservation: 'ENABLE_DOC_RESERVATION',
+  issueSizeShares: 'ENABLE_DOC_ISSUE_SIZE_SHARES',
+} as const;
+export type ShareFactSwitches = Record<keyof typeof SHARE_FACT_SWITCHES, boolean>;
+
+export const shareFactSwitches = (env: NodeJS.ProcessEnv = process.env): ShareFactSwitches =>
+  Object.fromEntries(
+    Object.entries(SHARE_FACT_SWITCHES).map(([key, name]) => [key, env[name] === 'true'])
+  ) as ShareFactSwitches;
+
+export interface ReservationRow {
+  category: string;
+  shares: number;
+}
+
+export interface ShareFacts {
+  /** ipo_details columns. */
+  details: Record<string, number>;
+  /** Columns an exchange reading outranks (spec row 23 and the market-maker fill): never overwritten. */
+  fillOnly: string[];
+  /** ipo_reservation rows; empty when the categories are not all proven. */
+  reservation: ReservationRow[];
+  /** ipo_valuation share counts, used only where the document's other readers gave none. */
+  valuation: Record<string, number>;
+  refused: string[];
+}
+
+const RESERVATION: ReadonlyArray<[field: string, category: string]> = [
+  ['rsv_qib', 'QIB'],
+  ['rsv_anchor', 'ANCHOR'],
+  ['rsv_net_qib', 'QIB_EX_ANCHOR'],
+  ['rsv_nii', 'NII'],
+  ['rsv_bnii', 'BNII'],
+  ['rsv_snii', 'SNII'],
+  ['rsv_retail', 'RETAIL'],
+  ['rsv_employee', 'EMPLOYEE'],
+  ['market_maker_shares', 'MARKET_MAKER'],
+];
+// No anchor column: the page lists it beside QIB, which already contains it, and would count it twice.
+const OFFERED_COLUMNS: ReadonlyArray<[category: string, column: string]> = [
+  ['QIB', 'qibSharesOffered'],
+  ['NII', 'niiSharesOffered'],
+  ['RETAIL', 'retailSharesOffered'],
+  ['EMPLOYEE', 'employeeSharesOffered'],
+];
+
+export interface ShareFactsInput {
+  fields: Readonly<Record<string, ExtractedField>>;
+  docType: 'RHP' | 'DRHP' | 'PROSPECTUS' | 'PRICE_BAND_AD';
+  context: NewFieldContext;
+  switches: ShareFactSwitches;
+  today: string;
+}
+
+export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
+  const out: ShareFacts = { details: {}, fillOnly: [], reservation: [], valuation: {}, refused: [] };
+  // The reader runs on offer documents only.
+  if (input.docType === 'PRICE_BAND_AD') return out;
+
+  const read = (name: string): { value: number; quote: string; page: number } | null => {
+    const f = input.fields[name] as (ExtractedField & { quote?: unknown }) | undefined;
+    if (!f?.check?.passed || typeof f.value !== 'number' || !f.page || typeof f.quote !== 'string') return null;
+    if (f.source_text && f.source_text !== 'TEXT') return null;
+    return { value: f.value, quote: f.quote, page: f.page };
+  };
+
+  const total = read('offer_shares_total');
+  const fresh = read('offer_shares_fresh');
+  const ofs = read('offer_shares_ofs');
+  const rows = RESERVATION.flatMap(([field, category]) => {
+    const cell = read(field);
+    return cell ? [{ category, shares: cell.value, quote: cell.quote, page: cell.page }] : [];
+  });
+  const has = (category: string) => rows.some((r) => r.category === category);
+
+  const cells: Record<string, FieldCell> = {};
+  const scalar = (key: string, name: string) => {
+    const cell = read(name);
+    if (cell) cells[key] = { status: 'STATED', value: cell.value, quote: cell.quote, page: cell.page };
+  };
+  scalar('market_maker_shares', 'market_maker_shares');
+  scalar('employee_discount', 'employee_discount');
+  scalar('shares_pre_issue', 'shares_pre_issue');
+  scalar('shares_post_issue', 'shares_post_issue');
+  if (has('QIB') && has('NII') && has('RETAIL')) cells.reservation = { status: 'STATED', items: rows };
+  if (total) {
+    // An unprinted part is left out: a null would be read as zero shares.
+    const size = { total: total.value, ...(fresh && { fresh: fresh.value }), ...(ofs && { ofs: ofs.value }) };
+    const quote = [total, fresh, ofs].flatMap((c) => (c ? [c.quote] : [])).join(' / ');
+    cells.issue_size_shares = { status: 'STATED', value: size, quote, page: total.page };
+  }
+  if (Object.keys(cells).length === 0) return out;
+
+  const verdicts = gateNewFields({
+    door: 'filing-share-facts',
+    source: input.docType,
+    cells,
+    context: { ...input.context, offerShares: total?.value ?? null, freshShares: fresh?.value ?? (total && ofs ? total.value - ofs.value : null) },
+    today: input.today,
+  });
+  const passed = (key: string): boolean => {
+    const verdict = verdicts[key];
+    if (!verdict) return false;
+    if (!verdict.ok) out.refused.push(`${key}: ${verdict.issues.map((i) => i.message).join('; ')}`);
+    return verdict.ok;
+  };
+  const detail = (key: string, column: string) => {
+    if (passed(key)) out.details[column] = cells[key].value as number;
+  };
+
+  const on = input.switches;
+  if (on.marketMaker) {
+    detail('market_maker_shares', 'marketMakerShares');
+    out.fillOnly.push('marketMakerShares');
+  }
+  if (on.employeeDiscount) {
+    detail('employee_discount', 'employeeDiscount');
+    out.fillOnly.push('employeeDiscount');
+  }
+  if (on.shareCounts) {
+    detail('shares_pre_issue', 'sharesPreIssue');
+    detail('shares_post_issue', 'sharesPostIssue');
+  }
+  if (on.reservation && passed('reservation')) {
+    out.reservation = rows.map(({ category, shares }) => ({ category, shares }));
+    for (const [category, column] of OFFERED_COLUMNS) {
+      const row = rows.find((r) => r.category === category);
+      if (row) out.details[column] = row.shares;
+    }
+  }
+  if (on.issueSizeShares && passed('issue_size_shares')) {
+    out.valuation.totalSharesAtCap = total!.value;
+    if (ofs) out.valuation.ofsShares = ofs.value;
+    if (fresh) out.valuation.freshSharesAtCap = fresh.value;
+  }
+  return out;
+}

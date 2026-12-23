@@ -33,6 +33,7 @@ import company_isin  # noqa: E402 — pure-python, stdlib only
 import advert_market_cap  # noqa: E402 — pure-python, stdlib only
 import cover_block  # noqa: E402 — pure-python, stdlib only (item 39)
 import objects_of_offer  # noqa: E402 — pure-python, stdlib only (item 40)
+from issue_share_facts import read_issue_share_facts  # noqa: E402 — stdlib only
 import offer_text_facts  # noqa: E402 — pure-python, stdlib only (document reading PR 3b)
 import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
@@ -3182,6 +3183,9 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     # `unit` (the document-level unit the persister multiplies by) is passed in so
     # the cover's own lakh/crore figures are converted into it exactly.
     extract_offering_headline(page_texts, emit, segment, unit, doc_type=doc_type)
+    for name, cell in read_issue_share_facts(page_texts).items():
+        emit.put(name, cell["value"], cell["page"], "issue_table_arithmetic", (True, "figures add up"))
+        emit.fields[name]["quote"] = cell["quote"]
 
     # A placement can still happen after a DRHP, so only a final document answers.
     if doc_type in pre_ipo_placement.FINAL_DOC_TYPES:

@@ -6,7 +6,7 @@
  * BSE's detail API prints no market maker figure, so a BSE-only SME issue is not a candidate here.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { canonicalNseSeries } from '../utils/nse-series.js';
 import { gateNewFields } from '@ipodhan/shared/write-path';
@@ -131,7 +131,10 @@ export async function runMarketMakerFillJob(deps: MarketMakerFillDeps): Promise<
   return s;
 }
 
-/** SME IPOs with no stored portion and an NSE key, newest open date first. Hidden rows are left alone. */
+/**
+ * SME IPOs with an NSE key whose portion is empty, or was read from an offer document (the exchange is
+ * asked first, so its figure replaces the document's), newest open date first. Hidden rows are left alone.
+ */
 export async function loadMarketMakerCandidates(db: any): Promise<MarketMakerCandidate[]> {
   const rows: any[] = await db
     .select({
@@ -144,7 +147,11 @@ export async function loadMarketMakerCandidates(db: any): Promise<MarketMakerCan
     .where(and(
       eq(schema.ipos.segment, 'SME'),
       isNull(schema.ipos.hiddenAt),
-      isNull(schema.ipoDetails.marketMakerShares),
+      or(
+        isNull(schema.ipoDetails.marketMakerShares),
+        // Documents are recorded as DRHP whatever their type.
+        sql`exists (select 1 from ${schema.fieldSources} fs where fs.ipo_id = ${schema.ipos.id} and fs.table_name = 'ipo_details' and fs.field_name = 'marketMakerShares' and fs.source = 'DRHP')`
+      ),
       ne(schema.ipos.status, 'WITHDRAWN'),
     ));
   if (rows.length === 0) return [];
@@ -172,7 +179,7 @@ export async function loadMarketMakerCandidates(db: any): Promise<MarketMakerCan
  * The shared child-row writer (holds, hidden rows, insert when there is no details row yet) plus an NSE source
  * row, in one transaction: a failed source row rolls the value back, so the column stays empty and the IPO is a
  * candidate again. Not the consolidator in front of it: ENABLE_CHILD_TABLE_CONSOLIDATION is off on production, so that door
- * would write nothing there. Fill-only comes from the candidate query (column empty).
+ * would write nothing there. What it may write over comes from the candidate query.
  */
 export function makeMarketMakerFillDeps(db: any, redis: any, logger: MarketMakerFillDeps['logger']): MarketMakerFillDeps {
   const fieldSources = new FieldSourcesRepository(db, redis);
