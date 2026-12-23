@@ -3980,7 +3980,7 @@ export async function persistFilingExtraction(
   // ------------------------------------------------------ 8b. ipo_shareholding
   const holding = list<ShareholdingRow>(extraction, 'shareholding');
   const holdingAction = await listTableAction('ipo_shareholding', holding.length, ['shareholding']);
-  if (holdingAction === 'clear-draft') {
+  if (holdingAction === 'clear-draft' && (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null }))) {
     await clearDraftRows('ipo_shareholding', async () => deps.shareholding?.replaceForIpo(ipoId, []));
   }
   if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
@@ -4010,6 +4010,15 @@ export async function persistFilingExtraction(
         ipoId,
         `the ${options.docType} peer table could not be read (document ${options.documentId ?? 'unknown'})`
       )
+    );
+  }
+  // Part 4b: a table this document proves incomplete must not leave an earlier read of it on the page.
+  const peerDetail = extraction.fields?.peer_companies?.check?.detail ?? '';
+  if (apply && peerAction === 'leave' && peerDetail.startsWith('peer_comparison_table_incomplete')) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
+      options.docType
     );
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);

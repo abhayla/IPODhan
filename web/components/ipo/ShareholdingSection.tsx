@@ -26,6 +26,17 @@ export function isCompleteShareholding(rows: ShareholdingRowView[]): boolean {
   return rows.length === 2 && rows.every((r) => r.pctPre !== null);
 }
 
+/** Whether the older promoter card has anything left to say once the block replaces its percentages. */
+export function showPromoterSection(input: {
+  hasPromoterHolding: boolean;
+  promoterRows: number;
+  acquisitionRanges: number;
+  shareholding: ShareholdingRowView[];
+}): boolean {
+  if (input.promoterRows > 0 || input.acquisitionRanges > 0) return true;
+  return input.hasPromoterHolding && !isCompleteShareholding(input.shareholding);
+}
+
 export function ShareholdingSection({ rows }: { rows: ShareholdingRowView[] }) {
   if (!isCompleteShareholding(rows)) return null;
   const ordered = [...rows].sort((a, b) => Number(a.holderClass.startsWith('Public')) - Number(b.holderClass.startsWith('Public')));

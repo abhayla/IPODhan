@@ -84,7 +84,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { ShareholdingRepository } from '@ipodhan/shared/repositories/shareholding-repository';
-import { isCompleteShareholding, ShareholdingSection } from '@/components/ipo/ShareholdingSection';
+import { isCompleteShareholding, ShareholdingSection, showPromoterSection } from '@/components/ipo/ShareholdingSection';
 import { isShareholdingBlockEnabled } from '@/lib/config/feature-flags';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
@@ -466,6 +466,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasPromoterHolding = Boolean(
     financialData?.promoterHoldingPreIssue && financialData?.promoterHoldingPostIssue
   );
+  const showPromoter = showPromoterSection({
+    hasPromoterHolding,
+    promoterRows: promoterRows.length,
+    acquisitionRanges: acquisitionRangeRows.length,
+    shareholding: shareholdingRows,
+  });
   const hasAnchor = Boolean(anchorInvestor);
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
@@ -920,7 +926,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {!isFrozen && <ShareholdingSection rows={shareholdingRows} />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
-            {(valuation || hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && !isFrozen && (
+            {(valuation || showPromoter) && !isFrozen && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
@@ -928,7 +934,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     faceValue={ipo.faceValue ?? null}
                   />
                 )}
-                {(hasPromoterHolding || promoterRows.length > 0 || acquisitionRangeRows.length > 0) && (
+                {showPromoter && (
                   <PromoterHoldingSection
                     promoterHoldingPreIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}

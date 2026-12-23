@@ -48,3 +48,38 @@ describe('shareholding write', () => {
     expect(replaceForIpo).not.toHaveBeenCalled();
   });
 });
+
+describe('shareholding clear (admin hold)', () => {
+  it('does not clear a held table', async () => {
+    const { deps, replaceForIpo } = makeDeps();
+    Object.assign(deps, {
+      ocrPrecedence: { tableReceipts: vi.fn(async () => [{ rowKey: 'promoter', document: { docType: 'DRHP' } }]) },
+      protectionFilter: vi.fn(async (_i: string, table: string, probe: Record<string, unknown>) => ({
+        filtered: table === 'ipo_shareholding' ? {} : probe,
+      })),
+    });
+    await persist(deps, []);
+    expect(replaceForIpo).not.toHaveBeenCalled();
+  });
+});
+
+describe('peer table refused as incomplete', () => {
+  const refused = (detail: string) =>
+    ({ unit: 'MILLION', fields: { peer_companies: { value: null, check: { name: 'not_extractable', passed: true, detail } } } }) as never;
+  const run = async (detail: string) => {
+    const { deps } = makeDeps();
+    const remove = vi.fn(async () => 2);
+    Object.assign(deps, { peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: remove } });
+    await persistFilingExtraction(IPO_ID, refused(detail), { apply: true, docType: 'RHP' } as never, deps);
+    return remove;
+  };
+
+  it('removes the rows this document type or an older one stored', async () => {
+    const remove = await run('peer_comparison_table_incomplete: highest P/E 56.3 not among the parsed rows');
+    expect(remove).toHaveBeenCalledWith(IPO_ID, expect.stringContaining('incomplete'), 'RHP');
+  });
+
+  it('keeps stored rows when the table was simply not found', async () => {
+    expect(await run('peer_comparison_table_not_in_document')).not.toHaveBeenCalled();
+  });
+});
