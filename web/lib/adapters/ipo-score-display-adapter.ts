@@ -4,75 +4,41 @@
  */
 
 import type { CurrentScore } from '@/lib/services/ipo-current-score';
+import { SCORE_MAX_POINTS } from '@/lib/services/score-points';
 
 export interface IPOScoreDisplayComponent {
   label: string;
   score: number;
   maxScore: number;
-  /** Set when the value is not a real measurement (e.g. an untracked placeholder). */
-  note?: string;
 }
 
 export interface IPOScoreDisplayModel {
   /** 0-10, one decimal — the API's own scale. */
   totalScore: number;
   maxScore: 10;
-  confidencePercent: number;
   components: IPOScoreDisplayComponent[];
   calculatedAt: Date;
   algorithmVersion: string;
 }
 
-/**
- * Confidence-level -> percentage. Mirrors
- * IPOScoreRealtimeRepository.getConfidencePercentage (the repository's own
- * inverse of this mapping) so a stored row's confidence band renders the
- * same percentage the realtime path would have reported.
- */
-function confidenceLevelToPercent(level: CurrentScore['confidence']): number {
-  switch (level) {
-    case 'HIGH':
-      return 85;
-    case 'MEDIUM':
-      return 65;
-    case 'LOW':
-      return 40;
-    default:
-      return 50;
-  }
-}
+const round = (value: number, decimals: number) => Math.round(value * 10 ** decimals) / 10 ** decimals;
 
-function round1(value: number): number {
-  return Math.round(value * 10) / 10;
-}
-
-/**
- * Adapt a stored `ipo_scores` row (0-100 total, 0-25 components) into the
- * section's 0-10 display model. The 4 real columns map onto 4 of the 5
- * realtime components — Valuation reads `sentimentScore` and Market
- * Performance reads `sectorScore` (a deliberate swap, not a bug: the stored
- * schema's 4 columns don't line up 1:1 by name with the realtime 5, so the
- * mapping pairs them by the closest semantic match instead of by name).
- * There is no 5th stored column for Fundamentals, so unlike
- * IPOScoreRealtimeRepository.parseStoredScore (which reuses fundamentalScore
- * a second time, double-counting it against Financial Strength) this adapter
- * uses the SAME 0.5 placeholder the repository's own saveScore path treats
- * as "no fundamentals data" and marks it with an explicit note, rather than
- * silently double-counting a real column as two different bars.
- */
+/** A current score (0-100 total, 0-25 components) as the section's 0-10 display model. */
 export function adaptStoredScore(row: CurrentScore): IPOScoreDisplayModel {
-  const totalScore = round1((row.totalScore / 100) * 10);
+  const points = (of25: number, component: keyof typeof SCORE_MAX_POINTS, label: string) => ({
+    label,
+    score: round((of25 / 25) * SCORE_MAX_POINTS[component], 2),
+    maxScore: SCORE_MAX_POINTS[component],
+  });
 
   return {
-    totalScore,
+    totalScore: round(row.totalScore / 10, 1),
     maxScore: 10,
-    confidencePercent: confidenceLevelToPercent(row.confidence),
     components: [
-      { label: 'Financial Strength', score: round1((row.fundamentalScore / 25) * 3), maxScore: 3 },
-      { label: 'Valuation', score: round1((row.sentimentScore / 25) * 2), maxScore: 2 },
-      { label: 'Subscription Demand', score: round1((row.subscriptionScore / 25) * 2), maxScore: 2 },
-      { label: 'Market Performance', score: round1((row.sectorScore / 25) * 2), maxScore: 2 },
-      { label: 'Fundamentals', score: 0.5, maxScore: 1, note: 'Not tracked yet: placeholder' },
+      points(row.fundamentalScore, 'financialStrength', 'Financial Strength'),
+      points(row.sentimentScore, 'valuation', 'Valuation (P/E)'),
+      points(row.subscriptionScore, 'subscriptionDemand', 'Subscription Demand'),
+      points(row.issueSizeScore, 'fundamentals', 'Issue Size'),
     ],
     calculatedAt: row.calculatedAt,
     algorithmVersion: row.algorithmVersion,

@@ -3,7 +3,13 @@
  * Tests score range filter functionality on dashboard
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+/** On small screens the filters sit behind a toggle. */
+async function openFilters(page: Page) {
+  const toggle = page.locator('button:has-text("Filters")');
+  if (await toggle.isVisible()) await toggle.click();
+}
 
 test.describe('Score Range Filtering', () => {
   test.beforeEach(async ({ page }) => {
@@ -21,32 +27,9 @@ test.describe('Score Range Filtering', () => {
   });
 
   test('should filter IPOs by the top score range', async ({ page }) => {
-    // Open filter if on mobile
-    const filterToggle = page.locator('button:has-text("Filters")');
-    if (await filterToggle.isVisible()) {
-      await filterToggle.click();
-    }
-
-    // Find and click score range filter
-    // This may need adjustment based on actual UI structure
-    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /All Scores|7.5 to 10/ }).first();
-
-    if (await scoreFilterTrigger.isVisible()) {
-      await scoreFilterTrigger.click();
-
-      // Select "7.5 to 10"
-      const topOption = page.locator('[role="option"]').filter({ hasText: /7.5 to 10/ });
-      if (await topOption.count() > 0) {
-        await topOption.first().click();
-
-        // Wait for URL to update with filter param
-        await page.waitForTimeout(500);
-        expect(page.url()).toContain('scoreRange');
-
-        // IPO list should update
-        await page.waitForLoadState('networkidle');
-      }
-    }
+    await openFilters(page);
+    await page.getByLabel('Filter IPOs by score range').selectOption('7.5-10');
+    await expect(page).toHaveURL(/scoreRange=7\.5-10/);
   });
 
   test('should update URL with scoreRange parameter', async ({ page }) => {
@@ -62,37 +45,20 @@ test.describe('Score Range Filtering', () => {
   });
 
   test('should clear score filter when "All Scores" selected', async ({ page }) => {
-    // Start with a filter
     await page.goto('/dashboard?scoreRange=7.5-10');
     await page.waitForLoadState('networkidle');
+    await openFilters(page);
 
-    // Open filter
-    const filterToggle = page.locator('button:has-text("Filters")');
-    if (await filterToggle.isVisible()) {
-      await filterToggle.click();
-    }
+    const select = page.getByLabel('Filter IPOs by score range');
+    await expect(select).toHaveValue('7.5-10');
+    await select.selectOption('all');
+    await expect(page).not.toHaveURL(/scoreRange=7/);
+  });
 
-    // Click score filter
-    const scoreFilterTrigger = page.locator('[role="combobox"]').filter({ hasText: /7.5 to 10/ }).first();
-
-    if (await scoreFilterTrigger.isVisible()) {
-      await scoreFilterTrigger.click();
-
-      // Select "All Scores"
-      const allOption = page.locator('[role="option"]').filter({ hasText: /All Scores/i });
-      if (await allOption.count() > 0) {
-        await allOption.first().click();
-
-        // Wait for URL update
-        await page.waitForTimeout(500);
-
-        // URL should not have scoreRange or it should be 'all'
-        const url = page.url();
-        if (url.includes('scoreRange')) {
-          expect(url).toContain('scoreRange=all');
-        }
-      }
-    }
+  test('should read an old 0-100 range link as the matching range', async ({ page }) => {
+    await page.goto('/dashboard?scoreRange=76-100');
+    await openFilters(page);
+    await expect(page.getByLabel('Filter IPOs by score range')).toHaveValue('7.5-10');
   });
 
   test('should work with other filters combined', async ({ page }) => {

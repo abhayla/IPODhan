@@ -2,25 +2,25 @@
  * Real-Time IPO Scoring Service (Phase 5)
  *
  * Implements dynamic, data-driven IPO quality scoring (0-10 scale) to replace static seed values.
- * Scoring methodology based on 5 key components:
+ * Only points an IPO can earn before it lists are scored (OD-291); the raw points
+ * are scaled to a total out of 10:
  * 1. Financial Strength (3 points) - Revenue growth, Profitability, ROE
- * 2. Valuation (2 points) - P/E Ratio, Price-to-Book
+ * 2. Valuation (1 point) - P/E Ratio
  * 3. Subscription Demand (2 points) - Overall subscription, QIB subscription
- * 4. Market Performance (2 points) - Listing gains (no grey market premium input, OD-172)
- * 5. Company Fundamentals (1 point) - Issue size, Company age
+ * 4. Issue Size (0.5 points)
  *
  * @module ipo-scoring-realtime
  */
 
 import { getDb } from '@/lib/db';
-import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
-import { ipos, financialData, subscriptions, listingPerformance, ipoFinancials } from '@/lib/db';
+import { ipos, financialData, subscriptions, ipoFinancials } from '@/lib/db';
 import { and, desc, inArray } from 'drizzle-orm';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import { RUPEES_PER_CRORE } from '@/lib/utils';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
-import type { IPO, FinancialData, Subscription, ListingPerformance, IpoFinancials } from '@/lib/db/types';
+import type { IPO, FinancialData, Subscription, IpoFinancials } from '@/lib/db/types';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
+import { SCORE_MAX_TOTAL_POINTS } from './score-points';
 
 // ==================== TYPES ====================
 
@@ -29,23 +29,19 @@ import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
  */
 export interface ScoreComponents {
   financialStrength: number;  // 0-3
-  valuation: number;          // 0-2
+  valuation: number;          // 0-1
   subscriptionDemand: number; // 0-2
-  marketPerformance: number;  // 0-2
-  fundamentals: number;       // 0-1
-  total: number;              // 0-10
+  fundamentals: number;       // 0-0.5 (issue size)
+  total: number;              // 0-10, the points above scaled by SCORE_MAX_POINTS
   confidence: number;         // 0-100 (data completeness)
   breakdown: {
     revenueGrowth?: number;
     profitability?: number;
     roe?: number;
     peValuation?: number;
-    priceToBook?: number;
     overallSubscription?: number;
     qibSubscription?: number;
-    listingGains?: number;
     issueSize?: number;
-    companyAge?: number;
   };
 }
 
@@ -57,7 +53,6 @@ export interface IPODataBundle {
   financial: FinancialData | null;
   enhancedFinancial: IpoFinancials | null;
   latestSubscription: Subscription | null;
-  listing: ListingPerformance | null;
 }
 
 // ==================== CONSTANTS ====================
@@ -104,18 +99,12 @@ export class IPOScoringService {
     const financialStrength = this.calculateFinancialStrength(data);
     const valuation = this.calculateValuation(data);
     const subscriptionDemand = this.calculateSubscriptionDemand(data);
-    const marketPerformance = this.calculateMarketPerformance(data);
     const fundamentals = this.calculateFundamentals(data);
 
     // Calculate total score
-    const total = this.roundToDecimal(
-      financialStrength.score +
-      valuation.score +
-      subscriptionDemand.score +
-      marketPerformance.score +
-      fundamentals.score,
-      1
-    );
+    const points =
+      financialStrength.score + valuation.score + subscriptionDemand.score + fundamentals.score;
+    const total = this.roundToDecimal((points / SCORE_MAX_TOTAL_POINTS) * 10, 1);
 
     // Calculate confidence (data completeness)
     const confidence = this.calculateConfidence(data);
@@ -124,7 +113,6 @@ export class IPOScoringService {
       financialStrength: financialStrength.score,
       valuation: valuation.score,
       subscriptionDemand: subscriptionDemand.score,
-      marketPerformance: marketPerformance.score,
       fundamentals: fundamentals.score,
       total,
       confidence,
@@ -132,21 +120,20 @@ export class IPOScoringService {
         ...financialStrength.breakdown,
         ...valuation.breakdown,
         ...subscriptionDemand.breakdown,
-        ...marketPerformance.breakdown,
         ...fundamentals.breakdown,
       },
     };
   }
 
   /**
-   * The inputs of many IPOs in five queries.
+   * The inputs of many IPOs in four queries.
    */
   async fetchBundles(ipoIds: string[]): Promise<Map<string, IPODataBundle>> {
     const bundles = new Map<string, IPODataBundle>();
     if (ipoIds.length === 0) return bundles;
     await this.ensureDb();
 
-    const [ipoRows, financial, enhanced, subs, listing] = await Promise.all([
+    const [ipoRows, financial, enhanced, subs] = await Promise.all([
       this.db.select(PUBLIC_IPO_COLUMNS).from(ipos).where(inArray(ipos.id, ipoIds)),
       this.db.select().from(financialData).where(inArray(financialData.ipoId, ipoIds)),
       this.db.select().from(ipoFinancials).where(inArray(ipoFinancials.ipoId, ipoIds)),
@@ -157,7 +144,6 @@ export class IPOScoringService {
         .from(subscriptions)
         .where(and(inArray(subscriptions.ipoId, ipoIds), readerVisibleSubscription()))
         .orderBy(subscriptions.ipoId, desc(subscriptions.timestamp), desc(subscriptions.totalSubscription), desc(subscriptions.id)),
-      this.db.select().from(listingPerformance).where(inArray(listingPerformance.ipoId, ipoIds)),
     ]);
 
     const first = <T extends { ipoId: string | null }>(rows: T[], id: string): T | null =>
@@ -173,7 +159,6 @@ export class IPOScoringService {
           ? { ...enhancedRow, roePercentage: sanitizeFinancialRatios({ roe: enhancedRow.roePercentage }, {})!.roe }
           : null,
         latestSubscription: first(subs, ipo.id),
-        listing: servedListingDay(first(listing, ipo.id)) ?? null,
       });
     }
     return bundles;
@@ -233,9 +218,8 @@ export class IPOScoringService {
   }
 
   /**
-   * Component 2: Valuation (0-2 points)
-   * - P/E Ratio vs Industry (1 point)
-   * - Price-to-Book (1 point)
+   * Component 2: Valuation (0-1 point) - P/E Ratio vs Industry.
+   * Price-to-book is not an input: no job writes it (OD-291).
    */
   private calculateValuation(data: IPODataBundle): { score: number; breakdown: any } {
     const { financial, enhancedFinancial } = data;
@@ -244,9 +228,7 @@ export class IPOScoringService {
 
     const peRatio = this.toNumber(enhancedFinancial?.peRatio || financial?.peRatio);
     const industryPE = this.toNumber(enhancedFinancial?.industryPe) || INDUSTRY_BENCHMARKS.PE_RATIO;
-    const pbRatio = this.toNumber(enhancedFinancial?.pbRatio);
 
-    // 1. P/E Ratio comparison (1 point)
     if (peRatio !== null && industryPE > 0) {
       const peDiff = Math.abs(peRatio - industryPE) / industryPE;
       breakdown.peValuation = this.roundToDecimal(peDiff * 100, 2);
@@ -254,16 +236,6 @@ export class IPOScoringService {
       if (peDiff < 0.1) score += 1.0;        // Within ±10%
       else if (peDiff < 0.2) score += 0.7;   // Within ±20%
       else if (peDiff < 0.3) score += 0.4;   // Within ±30%
-      // else 0
-    }
-
-    // 2. Price-to-Book (1 point)
-    if (pbRatio !== null) {
-      breakdown.priceToBook = this.roundToDecimal(pbRatio, 2);
-
-      if (pbRatio < 3) score += 1.0;
-      else if (pbRatio < 5) score += 0.7;
-      else if (pbRatio < 8) score += 0.4;
       // else 0
     }
 
@@ -313,35 +285,7 @@ export class IPOScoringService {
   }
 
   /**
-   * Component 4: Market Performance (0-2 points) - listing gains only.
-   * Grey market premium is not an input (OD-172), so an IPO that has not listed
-   * scores 0 here.
-   */
-  private calculateMarketPerformance(data: IPODataBundle): { score: number; breakdown: any } {
-    const { listing } = data;
-    let score = 0;
-    const breakdown: any = {};
-
-    if (listing) {
-      const gains = this.toNumber(listing.listingGainPercent);
-      if (gains !== null) {
-        breakdown.listingGains = this.roundToDecimal(gains, 2);
-
-        if (gains > 50) score += 2.0;
-        else if (gains > 30) score += 1.6;
-        else if (gains > 10) score += 1.0;
-        else if (gains > 0) score += 0.4;
-        // else 0 (negative listing)
-      }
-    }
-
-    return { score: this.roundToDecimal(score, 2), breakdown };
-  }
-
-  /**
-   * Component 5: Company Fundamentals (0-1 point)
-   * - Issue size (0.5 points)
-   * - Company age (0.5 points)
+   * Component 4: Issue size (0-0.5 points). Company age is not scored: no field holds it.
    */
   private calculateFundamentals(data: IPODataBundle): { score: number; breakdown: any } {
     const { ipo } = data;
@@ -373,12 +317,6 @@ export class IPOScoringService {
       else score += 0.2;
     }
 
-    // 2. Company age (0.5 points)
-    // Note: Company age field doesn't exist in schema, skip for now
-    // In production, calculate from incorporation date or founded year
-    // For now, award partial credit
-    score += 0.25; // Placeholder
-
     return { score: this.roundToDecimal(score, 2), breakdown };
   }
 
@@ -386,18 +324,17 @@ export class IPOScoringService {
    * Calculate confidence score based on data completeness
    */
   private calculateConfidence(data: IPODataBundle): number {
+    const { financial: f, enhancedFinancial: e, latestSubscription: s, ipo } = data;
+    // The scored inputs, each from whichever table supplies it.
     const fields = [
-      data.financial?.revenueFy2023,
-      data.financial?.revenueFy2024,
-      data.financial?.profitFy2023,
-      data.financial?.profitFy2024,
-      data.financial?.roe,
-      data.financial?.peRatio,
-      data.enhancedFinancial?.pbRatio,
-      data.latestSubscription?.totalSubscription,
-      data.latestSubscription?.qibSubscription,
-      data.listing?.listingGainPercent,
-      data.ipo.issueSize,
+      e?.revenueFy2 ?? f?.revenueFy2023,
+      e?.revenueFy3 ?? f?.revenueFy2024,
+      e?.profitFy3 ?? f?.profitFy2024,
+      e?.roePercentage ?? f?.roe,
+      e?.peRatio ?? f?.peRatio,
+      s?.totalSubscription,
+      s?.qibSubscription,
+      ipo.issueSize,
     ];
 
     const completed = fields.filter((f) => f !== null && f !== undefined).length;

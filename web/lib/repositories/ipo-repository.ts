@@ -73,6 +73,7 @@ import type {
   HistoricalIPOQueryParams,
 } from './types';
 import { loadCurrentScores } from '@/lib/services/ipo-current-score';
+import { parseScoreRange } from '@/lib/utils/score-utils';
 import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
 /** Cache-key part for the rows a Listed list leaves out, so a new witness answer is not hidden by the cache. */
@@ -295,8 +296,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           // Story 4.7: Score range filter. The score is worked out from current inputs, never
           // read from a stored row, so the match is made here and passed to SQL as ids.
-          if (scoreRange && scoreRange !== 'all') {
-            const [minScore, maxScore] = scoreRange.split('-').map(Number);
+          const scoreBounds = parseScoreRange(scoreRange);
+          if (scoreBounds) {
+            const [minScore, maxScore] = scoreBounds;
             const candidates = await this.db
               .select({ id: ipos.id })
               .from(ipos)
@@ -973,8 +975,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
 
       // Score range filter
-      if (scoreRange && scoreRange !== 'all') {
-        const [minScore, maxScore] = scoreRange.split('-').map(Number);
+      const scoreBounds = parseScoreRange(scoreRange);
+      if (scoreBounds) {
+        const [minScore, maxScore] = scoreBounds;
         const candidates = await this.db
           .select({ id: ipos.id })
           .from(ipos)

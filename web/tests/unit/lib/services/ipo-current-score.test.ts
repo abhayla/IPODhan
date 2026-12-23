@@ -62,8 +62,10 @@ describe('currentScore', () => {
     expect(currentScore(closed, NOW).missing).toEqual([]);
   });
 
-  it('listed: needs the listing gain', () => {
+  // OD-291: the listing gain is not an input, so a listed IPO is not held back for it.
+  it('listed: does not need the listing gain', () => {
     const listed = { ...full, ipo: { ...full.ipo, status: 'LISTED', closeDate: '2026-12-15' } } as IPODataBundle;
-    expect(currentScore(listed, NOW).missing).toEqual(['listingGain']);
+    expect(currentScore(listed, NOW).missing).toEqual([]);
+    expect(currentScore(listed, NOW).score!.totalScore).toBe(currentScore(full, NOW).score!.totalScore);
   });
 });

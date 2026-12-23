@@ -4,11 +4,15 @@
  * No verdict and no advice text. The `ipo_scores` table is not read.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { SCORE_MAX_POINTS } from './score-points';
 import { IPOScoringService, type IPODataBundle, type ScoreComponents } from './ipo-scoring-realtime';
 import { SCORE_ALGORITHM_VERSION } from './score-algorithm-version';
 import type { IPOScore } from '@/lib/db/types';
 
-export type CurrentScore = Omit<IPOScore, 'verdict' | 'reasoning'>;
+/** The four component fields are each on 0-25, a share of that component's most points. */
+export type CurrentScore = Omit<IPOScore, 'verdict' | 'reasoning' | 'sectorScore'> & {
+  issueSizeScore: number;
+};
 
 export interface CurrentScoreResult {
   score: CurrentScore | null;
@@ -29,12 +33,9 @@ function subscriptionIsCurrent({ ipo, latestSubscription: s }: IPODataBundle, no
   return Boolean(ipo.closeDate) && istDayIso(readAt) >= String(ipo.closeDate).slice(0, 10);
 }
 
-/**
- * The inputs without which the number would understate an IPO. Price-to-book is scored but no
- * job writes it, so it is not required.
- */
+/** The inputs without which the number would understate an IPO: every scored one (OD-280, OD-291). */
 export function missingScoreInputs(data: IPODataBundle, now: Date): string[] {
-  const { ipo, financial: f, enhancedFinancial: e, listing } = data;
+  const { ipo, financial: f, enhancedFinancial: e } = data;
   const has = (a: unknown, b: unknown) => present(a) || present(b);
   const missing: string[] = [];
   if (!has(e?.revenueFy2, f?.revenueFy2023) || !has(e?.revenueFy3, f?.revenueFy2024)) missing.push('revenue');
@@ -43,7 +44,6 @@ export function missingScoreInputs(data: IPODataBundle, now: Date): string[] {
   if (!has(e?.peRatio, f?.peRatio)) missing.push('peRatio');
   if (!present(ipo.issueSize)) missing.push('issueSize');
   if (!subscriptionIsCurrent(data, now)) missing.push('subscription');
-  if (ipo.status === 'LISTED' && !present(listing?.listingGainPercent)) missing.push('listingGain');
   return missing;
 }
 
@@ -53,7 +53,7 @@ export function currentScore(data: IPODataBundle, now: Date = new Date()): Curre
   const missing = missingScoreInputs(data, now);
   if (missing.length > 0) return { score: null, components: null, missing };
   const c = scorer.scoreBundle(data);
-  const of25 = (v: number, max: number) => Math.round((v / max) * 25);
+  const of25 = (v: number, component: keyof typeof SCORE_MAX_POINTS) => (v / SCORE_MAX_POINTS[component]) * 25;
   return {
     missing,
     components: c,
@@ -61,10 +61,10 @@ export function currentScore(data: IPODataBundle, now: Date = new Date()): Curre
       id: data.ipo.id,
       ipoId: data.ipo.id,
       totalScore: Math.round(c.total * 10),
-      fundamentalScore: of25(c.financialStrength, 3),
-      sentimentScore: of25(c.valuation, 2),
-      subscriptionScore: of25(c.subscriptionDemand, 2),
-      sectorScore: of25(c.marketPerformance, 2),
+      fundamentalScore: of25(c.financialStrength, 'financialStrength'),
+      sentimentScore: of25(c.valuation, 'valuation'),
+      subscriptionScore: of25(c.subscriptionDemand, 'subscriptionDemand'),
+      issueSizeScore: of25(c.fundamentals, 'fundamentals'),
       confidence: c.confidence >= 75 ? 'HIGH' : c.confidence >= 50 ? 'MEDIUM' : 'LOW',
       algorithmVersion: SCORE_ALGORITHM_VERSION,
       calculatedAt: now,
