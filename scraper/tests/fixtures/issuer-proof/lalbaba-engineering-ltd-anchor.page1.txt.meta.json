@@ -1,6 +1,7 @@
 {
-  "source_url": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_LALBABA.zip",
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_LALBABA.zip",
+  "capturedAt": "2026-12-23",
+  "company": "Lalbaba Engineering",
   "sha256": "8bc9e9e5fc741e3ed4436902d58c963fd42c239adcc38a2b1c0d14b782eac30e",
-  "captured": "2026-12-23",
   "how": "page 1 text of the stored document, via extractCoverText (pdf-parse)"
 }
