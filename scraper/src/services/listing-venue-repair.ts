@@ -50,7 +50,7 @@ export async function applyListingVenueRepair(
           dataLineage: { tool: LISTING_VENUE_REPAIR_TOOL, method: 'EXCHANGE_LISTS' } as never,
         });
       }
-      await repo.mirrorListingExchangesToDetails(txRaw, row.id, value);
+      await repo.mirrorListingExchangesToDetails(txRaw as never, row.id, value);
     },
   });
   return dropped.includes('listingExchanges') ? 'HELD' : 'WRITTEN';
