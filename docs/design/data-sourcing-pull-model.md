@@ -2418,6 +2418,10 @@ an anchor's allotment is locked for 30 days **from the date of allotment**, the 
 days from allotment — the split rule for issues opening on or after 1 April 2022. Verified against
 the regulation on 2026-09-08 rather than taken from memory.
 
+**Fixed (row E-anchor-lockin-date, 2026-12-23):** the web computes both dates at read time from
+`ipos.allotment_date` (`packages/shared/src/utils/anchor-lock-in.ts`); nothing computes them from the bid
+date and the two columns are written empty. An IPO with no allotment date shows "Awaited".
+
 **Measured impact.** ESDS Software: bid 27 Aug, allotment 2 Sep. We publish a 50% lock-in expiry of
 **26 Sep**; the correct date is **2 Oct** — **six days early**, on a date traders watch because it is
 when anchor shares become sellable and supply reaches the stock. Three more rows carry the same wrong
