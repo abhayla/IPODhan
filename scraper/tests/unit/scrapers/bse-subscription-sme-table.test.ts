@@ -96,4 +96,15 @@ describe('fetchBSESubscription: the SME demand table', () => {
     const sub = await fetchBSESubscription(8167, 'Maharaja Polyfab', {} as never);
     expect(sub?.totalSubscription).toBe(0);
   });
+
+  it('asks the older SME table when the newer one has nothing', async () => {
+    stubBse({
+      Pubissues_GetBkbldgCatdem_ng: ZERO,
+      Pubissues_BSEDemSchd_GrShoe_ng: { table: [{ is_green_shoe: 'S' }] },
+      Pubissues_GetBkbldgCatdem_PAR_bbnew_ng: { table1: [] },
+      Pubissues_GetBkbldgCatdem_PAR_ng: { table1: [row('', 'Total', '1000', '64590', '64.5900')] },
+    });
+    const sub = await fetchBSESubscription(8144, 'Meta Tech Ventures', {} as never);
+    expect(sub?.totalSubscription).toBe(64.59);
+  });
 });

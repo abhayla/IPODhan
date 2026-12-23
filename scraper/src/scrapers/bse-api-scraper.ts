@@ -616,22 +616,34 @@ async function fetchBSEDemand(endpoint: string, ipoNo: number): Promise<Record<s
 }
 
 /**
+ * BSE has two SME demand tables; its page picks one by the issue's `ISFormat`. Both have the same
+ * columns (`table1`, like the book-built `table2`), so the newer is asked first, then the older.
+ */
+const BSE_SME_DEMAND_TABLES = [
+  'Pubissues_GetBkbldgCatdem_PAR_bbnew_ng',
+  'Pubissues_GetBkbldgCatdem_PAR_ng',
+] as const;
+
+/**
  * The SME demand table. BSE's own demand-schedule page reads an issue whose
- * `is_green_shoe` flag is S or BS from here (`table1`, same columns as `table2`).
- * Null when the issue is not flagged or the table states no total with bids.
+ * `is_green_shoe` flag is S or BS from there, not from the book-built table.
+ * Null when the issue is not flagged or neither table states a total with bids.
  */
 async function fetchBSESmeSubscription(ipoNo: number, companyName: string): Promise<ScrapedSubscription | null> {
   const schedule = await fetchBSEDemand('Pubissues_BSEDemSchd_GrShoe_ng', ipoNo);
   const flag = String(asArray<{ is_green_shoe?: unknown }>(schedule?.table)[0]?.is_green_shoe ?? '').trim();
   if (flag !== 'S' && flag !== 'BS') return null;
-  const json = await fetchBSEDemand('Pubissues_GetBkbldgCatdem_PAR_bbnew_ng', ipoNo);
-  const rows = asArray<BSESubscriptionRow>(json?.table1);
-  const reading = mapBSESubscription(rows, companyName, { checkLabels: true });
-  logger.info(
-    { ipoNo, flag, rows: rows.length, total: reading?.totalSubscription, sharesBid: reading?.totalSharesBid },
-    'BSE SME demand table read (book-built table had nothing)'
-  );
-  return reading && !isNothingRead(reading) ? reading : null;
+  for (const table of BSE_SME_DEMAND_TABLES) {
+    const json = await fetchBSEDemand(table, ipoNo);
+    const rows = asArray<BSESubscriptionRow>(json?.table1);
+    const reading = mapBSESubscription(rows, companyName, { checkLabels: true });
+    logger.info(
+      { ipoNo, flag, table, rows: rows.length, total: reading?.totalSubscription, sharesBid: reading?.totalSharesBid },
+      'BSE SME demand table read (book-built table had nothing)'
+    );
+    if (reading && !isNothingRead(reading)) return reading;
+  }
+  return null;
 }
 
 /** Fetch + map the bid-demand subscription for one IPO; null if unavailable. */
@@ -645,7 +657,8 @@ export async function fetchBSESubscription(
   if (!reading || isNothingRead(reading)) {
     // A failed read here leaves the first answer: nothing is stored from a zero one.
     const sme = await fetchBSESmeSubscription(ipoNo, companyName).catch((err) => {
-      logger.warn({ ipoNo, error: err instanceof Error ? err.message : String(err) }, 'BSE SME demand table read failed');
+      const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
+      logger.warn({ ipoNo, error: err instanceof Error ? err.message : String(err), cause }, 'BSE SME demand table read failed');
       return null;
     });
     reading = sme ?? reading;
