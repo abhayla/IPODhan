@@ -48,3 +48,15 @@ test('a peer, risk or promoter table left empty by the final document is listed'
   const gaps = classifyGaps([], [], [], [{ slug: 'f-ltd', status: 'UPCOMING', peers: '0', risks: '12', promoters: '0' }]);
   assert.deepEqual(gaps.map((g) => [g.field, g.kind]), [['peer_companies', 'missed'], ['promoters', 'missed']]);
 });
+
+test('second-site cross-check rows get their own kinds, never "refused"', () => {
+  const row = (rule_id, field_name, extracted_value = null) =>
+    fail({ table_name: 'financial_statements', field_name, rule_id, extracted_value, cause: 'why' });
+  const gaps = classifyGaps(
+    [row('SECOND_SITE_MISMATCH', 'ebitda', '39.48'), row('NEWER_DOCUMENT_MISSING', 'newer_periods'), row('SECOND_SITE_UNWITNESSED', 'unwitnessed')],
+    []
+  );
+  assert.deepEqual(gaps.map((g) => g.kind), ['mismatch', 'newer_missing', 'unwitnessed']);
+  assert.match(formatGaps(gaps), /mismatch=1 newer_missing=1 unwitnessed=1/);
+  assert.match(formatGaps(gaps), /a-ltd \(OPEN\) mismatch financial_statements\.ebitda: SECOND_SITE_MISMATCH: why \[read: 39\.48\]/);
+});

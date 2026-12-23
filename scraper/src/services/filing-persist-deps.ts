@@ -14,6 +14,7 @@
  * field-protection filter.
  */
 
+import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
 import { filterPatchUnderHold, lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import {
   db,
@@ -302,6 +303,7 @@ export function buildFilingPersistDeps(
     peerCompanies: new PeerCompanyRepository(db, redis),
     // #545 (C): an attempted-but-empty promoters/peers section records its reason here (OD-62).
     fieldExtractionFailures,
+    secondSiteFetch: fetchChittorgarhDetailHtml,
     financialData: new FinancialDataRepository(db, redis),
     fieldSources,
     ipoDetailsWriter: makeIpoDetailsWriter(),

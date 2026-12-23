@@ -1,6 +1,6 @@
 // Turns two reads of the database into one list: what a live IPO's documents did not give us, and why.
 // `NOT_PRINTED` is left out: the document does not print the value, so nothing of ours failed.
-import { splitExtractionFailureRows } from './field-extraction-failures-split.mjs';
+import { CROSS_CHECK_KINDS, splitExtractionFailureRows } from './field-extraction-failures-split.mjs';
 
 // Statement rows of live IPOs whose final document (RHP or prospectus) was read. A figure that document
 // did not give stays blank (never refilled from the draft), so the blank is listed here. An IPO with
@@ -26,12 +26,13 @@ function emptyTables(tableRows) {
 }
 
 export function classifyGaps(failureRows, documentRows, figureRows, tableRows) {
-  const values = splitExtractionFailureRows(failureRows).rejections.map((r) => ({
+  const { rejections, crossChecks } = splitExtractionFailureRows(failureRows);
+  const values = [...rejections, ...crossChecks].map((r) => ({
     slug: r.slug,
     status: r.status,
     field: `${r.table_name}.${r.field_name}`,
     // A value was read and a rule rejected it, or no value was read at all.
-    kind: r.extracted_value === null || r.extracted_value === '' ? 'missed' : 'refused',
+    kind: CROSS_CHECK_KINDS.get(r.rule_id) ?? (r.extracted_value === null || r.extracted_value === '' ? 'missed' : 'refused'),
     detail: `${r.rule_id}: ${r.cause}`,
     ...(r.extracted_value ? { read: r.extracted_value } : {}),
   }));
@@ -47,7 +48,7 @@ export function classifyGaps(failureRows, documentRows, figureRows, tableRows) {
 
 export function formatGaps(gaps) {
   const count = (kind) => gaps.filter((g) => g.kind === kind).length;
-  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')}`;
+  const head = `DOCUMENT_GAPS ipos=${new Set(gaps.map((g) => g.slug)).size} refused=${count('refused')} missed=${count('missed')} unread=${count('unread')} mismatch=${count('mismatch')} newer_missing=${count('newer_missing')} unwitnessed=${count('unwitnessed')}`;
   const lines = gaps.map(
     (g) => `${g.slug} (${g.status}) ${g.kind} ${g.field}: ${String(g.detail).slice(0, 200)}${g.read ? ` [read: ${String(g.read).slice(0, 80)}]` : ''}`
   );
