@@ -459,6 +459,16 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
         document: { documentId: String(r.id), docType: String(r.doc_type), filingDate: (r.filing_date as string | null) ?? null },
       }));
     },
+    async finalDocumentRead(ipoId: string): Promise<boolean> {
+      const res = await db.execute(sql`
+        SELECT 1 FROM documents d
+         WHERE d.ipo_id = ${ipoId}::uuid
+           AND d.is_active IS NOT FALSE
+           AND d.type::text IN ('RHP', 'PROSPECTUS')
+           AND d.extraction_status = 'COMPLETED'
+         LIMIT 1`);
+      return rowsOf(res).length > 0;
+    },
     async documentRef(documentId: string) {
       const res = await db.execute(sql`
         SELECT d.id::text AS id, d.type::text AS doc_type, d.filing_date::text AS filing_date, d.sha256

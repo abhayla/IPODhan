@@ -23,6 +23,7 @@ function fromFixtures(overrides: Record<string, DailyFileRead> = {}) {
 const fibe: DailyCloseCandidate = {
   id: 'fibe', slug: 'fibe', listingDate: '2026-12-17', isin: 'INE563X01029', bseScripCode: '545067',
   listingExchanges: ['NSE', 'BSE'], designatedExchange: null, issuePrice: 179, lastDate: null,
+  shareActionExDate: null, shareActionNote: null,
 };
 
 async function run(candidate: DailyCloseCandidate, today: string, overrides: Record<string, DailyFileRead> = {}) {
@@ -103,6 +104,7 @@ describe('priceSinceListing', () => {
       dayChange: -2.3, dayChangePercent: -1.19, dayLow: 187.85, dayHigh: 196.7, volume: 537201,
       sinceListing: { low: 175.1, high: 196.7 }, changeSinceIssuePercent: 6.54,
       chart: [{ date: '2026-12-17', close: 193 }, { date: '2026-12-18', close: 190.7 }],
+      shareAction: null,
     });
   });
 
