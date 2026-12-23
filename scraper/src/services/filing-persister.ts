@@ -4248,6 +4248,8 @@ export async function persistFilingExtraction(
         { ipoId, table: 'ipo_intermediaries', role, name: bank.name, reason: shapeViolation },
         'skipping ipo_intermediaries row: bank name is not shaped like a bank name (garbled read)'
       );
+      // E-c21: kept as a refused value, so the admin list and the nightly check show what was left blank.
+      refusals.push({ tableName: 'ipo_intermediaries', fieldName: role, ruleId: 'DOC_HOLD:BANK_NAME', value: bank.name, cause: shapeViolation });
       continue;
     }
     intermediaries.push({

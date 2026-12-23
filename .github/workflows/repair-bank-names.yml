@@ -1,10 +1,10 @@
-name: Repair joined bank names in ipo_intermediaries (A31b)
+name: Repair joined or misread bank names in ipo_intermediaries (A31b)
 
 # Runs scraper/scripts/repair-bank-names.ts inside the release a slot is serving, on the VPS runner, against
 # that slot's own database through web/.env.local (DATABASE_URL). Manual only.
 #
-# apply=false (default) is a dry run: lists the sponsor, escrow and public-issue bank rows whose name holds a label
-# or separator glyph, writes nothing. apply=true deletes them (expect_db must equal current_database()). For
+# apply=false (default) is a dry run: lists every sponsor, escrow and public-issue bank row the live write would refuse
+# today (IPO, role, name, reason) with counts before and after, and writes nothing. apply=true deletes them (expect_db must equal current_database()). For
 # slot=prod, apply=true is refused unless this run is on a release/prod-* branch, the same line as the deploy.
 on:
   workflow_dispatch:
