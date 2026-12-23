@@ -500,8 +500,8 @@ def _parse_pnl_page(text):
     year_header = None
     for i in range(len(window) - 1, -1, -1):
         candidate = window[i]
-        if _PROSE_LINE.search(candidate) or (i + 1 < len(window) and _PROSE_LINE.search(window[i + 1])):
-            continue
+        prose = bool(_PROSE_LINE.search(candidate)
+                     or (i + 1 < len(window) and _PROSE_LINE.search(window[i + 1])))
         if i + 1 < len(window):
             candidate = candidate + "\n" + window[i + 1]
         if _year_header_years(candidate):
@@ -518,6 +518,10 @@ def _parse_pnl_page(text):
         return None
 
     interim = _count_interim_columns(header, "\n".join(window))
+    # A sentence is only trusted as the column header when the table has no part period: with one,
+    # the sentence names periods the table may not print.
+    if prose and interim and _PART_PERIOD.search("\n".join(window)):
+        return None
     column_fy = ([None] * interim) + annual_years
     return _finish_pnl_page(text, lines, column_fy, annual_years, is_kpi_table)
 
@@ -536,6 +540,7 @@ _YEARS_ONLY_LINE = re.compile(r"^\s*(?:20\d{2}\s*){2,}$")
 _INLINE_YEAR = re.compile(r"\s*,?\s*(20\d{2})")
 # A sentence naming fiscal years is not a column header (Sobo Films p179 read "March 31, 2026,
 # March 31, 2025 and March 31, 2024 from our Restated Financial Statements" as three columns).
+_PART_PERIOD = re.compile(r"\b(?:period|months)\s+ended\b", re.I)
 _PROSE_LINE = re.compile(r"\b(?:our|we|are|were|has|have|been|below)\b", re.I)
 
 
@@ -564,7 +569,8 @@ def _stacked_header_columns(window):
         if not _YEARS_ONLY_LINE.match(window[i]):
             continue
         at = i - 1
-        if at and not _PERIOD_END.search(window[at]) and not re.search(r"\d", window[at]):
+        skipped = bool(at and not _PERIOD_END.search(window[at]) and not re.search(r"\d", window[at]))
+        if skipped:
             at -= 1
         periods = list(_PERIOD_END.finditer(window[at]))
         if not periods:
@@ -576,6 +582,10 @@ def _stacked_header_columns(window):
         if (sum(1 for y in inline if y is None) != len(years)
                 or any(y and is_march for y, is_march in zip(inline, march))
                 or len(re.findall(r"20\d{2}", window[at])) != sum(1 for y in inline if y)):
+            if skipped:
+                # Across a label line only an exact pairing counts; a title such as "For the Year
+                # ended on March 31" above bare years is left to the single-line reading.
+                continue
             return "UNRESOLVED"
         below = iter(years)
         column_fy = []
@@ -628,6 +638,9 @@ def _in_peer_table(lines, i):
                for ln in lines[max(0, i - 40):i])
 
 
+_CAPITALISATION = re.compile(
+    r"capitali[sz]ation\s+statement|as\s+adjusted\s+for\s+(?:the\s+)?(?:issue|offer)|pre[\s-]*issue\s+as\s+at",
+    re.I)
 _HEADER_YEAR = re.compile(r"\bFY\s?'?(\d{2})\b|\b(20[12]\d)\b")
 
 
@@ -636,6 +649,9 @@ def _in_other_table(lines, i, columns):
     (a peer in an industry report: Kanohar read Hitachi Energy's EBITDA), or lists the years in the
     opposite order, so mapping by the statement's columns would swap them."""
     years = [y for y in columns if y is not None]
+    # A capitalisation statement's two columns are "before" and "after the issue", not two years.
+    if any(_CAPITALISATION.search(ln) for ln in lines[max(0, i - 25):i]):
+        return True
     for ln in reversed(lines[max(0, i - 40):i]):
         found = [int(b) if b else 2000 + int(a) for a, b in _HEADER_YEAR.findall(ln)]
         if len(set(found)) < 2 or len(ln.split()) > 14:

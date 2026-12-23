@@ -103,3 +103,53 @@ Net worth 1,754.75 1,576.55 1,376.09 1,019.85
 Less: Intangible Assets 2.98 3.09 2.42 -
 Net Tangible Assets 1,751.77 1,573.46 1,373.67 1,019.85
 335
+<<<PAGE 307>>>
+CAPITALISATION STATEMENT
+Based on Restated Consolidated Financial Statement
+(Rs. in lakhs)
+Pre-Issue as at As adjusted
+Particulars
+July 31, 2026 for Issue
+Borrowings
+Short-term borrowings including Current Maturities of long term 932.86 932.86
+borrowing
+Long-term borrowings (A) 223.09 223.09
+Total borrowings (B) 1,155.95 1,155.95
+Shareholder's fund (Net worth)
+Equity share capital 801.00 1,144.20
+Reserves & Surplus 953.75 3,390.47
+Total shareholder's fund (Net worth) (C) 1,754.75 4,534.67
+Long-term borrowings/shareholder's fund (Net worth) ratio 0.13 0.05
+(A/C)
+Total borrowings / shareholder's fund (Net worth) ratio (B/C) 0.66 0.25
+As certified by CGCA & Associates LLP, Chartered Accountants, pursuant to their certificate dated October 30, 2026
+Note:
+1. Short-term borrowings are debts which are due for repayment within 12 months from reporting period.
+2. Long-term borrowings are considered as borrowing other than short-term borrowing.
+3. The above has been computed on the basis on amounts derived from Restated consolidated / standalone
+statements as on July 31, 2026.
+4. The above Statement should be read with the Restated Summary Statement of Significant Accounting Policies
+in Annexure, Restated Summary Statement of Notes to Restated Summary Statements in Annexure and the
+Restated Summary Statement of Reconciliation of Restated Profit/ (Loss) to Profit/ (Loss) as per Audited
+Financial Statements in Annexure.
+Based on Restated Standalone Financial Statement
+(Rs. in lakhs)
+Pre-Issue as at As adjusted
+Particulars
+July 31, 2026 for Issue
+Borrowings
+Short-term borrowings including Current maturities of long-term 772.86 772.86
+borrowings
+Long-term borrowings (A) 223.09 223.09
+Total borrowings (B) 995.95 995.95
+Shareholder's fund (Net worth)
+Equity share capital 801.00 1,144.20
+Reserves & Surplus 1,029.75 3,466.47
+Total shareholder's fund (Net worth) (C) 1,830.75 4,610.67
+Long-term borrowings/shareholder's fund (Net worth) ratio 0.12 0.05
+(A/C)
+Total borrowings/shareholder's fund (Net worth) ratio (B/C) 0.54 0.22
+As certified by CGCA & Associates LLP, Chartered Accountants, pursuant to their certificate dated October 30, 2026
+Note:
+1. Short-term borrowings are debts which are due for repayment within 12 months from reporting period.
+305

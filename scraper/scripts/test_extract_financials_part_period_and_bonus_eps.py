@@ -38,14 +38,20 @@ def test_sobo_part_period_column_is_dropped_not_read_as_a_fiscal_year():
     assert result["metrics"].get("netWorth") in (None, {2026: 1576.55, 2025: 1376.09})
 
 
-def test_a_prose_sentence_naming_years_is_never_the_column_header():
+def test_a_prose_sentence_is_not_the_header_of_a_table_with_a_part_period():
     page = (
         "Key Performance Indicators (Rs. in Lakhs)\n"
-        "Some of our details for March 31, 2026, March 31, 2025 and March 31, 2024 are below:\n"
+        "Some of our details for the period ended July 31, 2026, March 31, 2026, March 31, 2025\n"
+        "and March 31, 2024 are below:\n"
         "Particulars Unit\n"
         "Revenue from Operations Lakhs 2,145.39 2,207.29 6,829.96\n"
     )
     assert extract_from_texts([(0, page)], segment="SME")["metrics"] == {}
+
+
+def test_capitalisation_columns_are_not_read_as_two_fiscal_years():
+    result = extract_from_texts(pages("sobo-prospectus-kpi-part-period-header"), segment="SME")
+    assert result["metrics"].get("netWorth", {}).get(2025) != 4534.67
 
 
 def test_cloud_basis_table_gives_the_post_bonus_column():
