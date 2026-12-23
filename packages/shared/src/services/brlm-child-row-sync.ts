@@ -20,6 +20,8 @@ export interface BrlmSyncResult {
   skipped: 'ADMIN_OWNED' | 'NO_IPO' | null;
   inserted: number;
   deleted: number;
+  /** Kept rows whose name was re-spelled to the column's. */
+  renamed: number;
 }
 
 export async function syncBrlmChildRows(
@@ -34,8 +36,8 @@ export async function syncBrlmChildRows(
     if (key !== null && !wanted.has(key)) wanted.set(key, n.trim());
   }
   const { exists, owned } = await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries');
-  if (!exists) return { skipped: 'NO_IPO', inserted: 0, deleted: 0 };
-  if (owned) return { skipped: 'ADMIN_OWNED', inserted: 0, deleted: 0 };
+  if (!exists) return { skipped: 'NO_IPO', inserted: 0, deleted: 0, renamed: 0 };
+  if (owned) return { skipped: 'ADMIN_OWNED', inserted: 0, deleted: 0, renamed: 0 };
 
   const stored = await tx
     .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
@@ -45,10 +47,14 @@ export async function syncBrlmChildRows(
   const keep = new Set<string>();
   const drop: string[] = [];
   const droppedKeys: string[] = [];
+  const rename: Array<{ id: string; name: string }> = [];
   for (const r of stored) {
     const key = r.key !== '' ? r.key : rowKeyForName(r.name);
-    if (key !== null && wanted.has(key) && !keep.has(key)) keep.add(key);
-    else {
+    if (key !== null && wanted.has(key) && !keep.has(key)) {
+      keep.add(key);
+      const spelled = wanted.get(key) as string;
+      if (r.name !== spelled) rename.push({ id: r.id, name: spelled });
+    } else {
       drop.push(r.id);
       // The filing persister files a source record per BRLM row under `BRLM:<key>` (OD-157): a deleted row
       // takes its records to field_sources_retired, so no live record points at a deleted child row.
@@ -57,6 +63,7 @@ export async function syncBrlmChildRows(
     }
   }
   for (const id of drop) await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.id, id));
+  for (const r of rename) await tx.update(ipoIntermediaries).set({ name: r.name }).where(eq(ipoIntermediaries.id, r.id));
   await retireChildRowSources(tx, {
     ipoId,
     tableName: 'ipo_intermediaries',
@@ -79,5 +86,5 @@ export async function syncBrlmChildRows(
       }))
     );
   }
-  return { skipped: null, inserted: add.length, deleted: drop.length };
+  return { skipped: null, inserted: add.length, deleted: drop.length, renamed: rename.length };
 }
