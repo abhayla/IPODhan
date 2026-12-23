@@ -1,3 +1,5 @@
+import { sanitizeStatementRows } from './financial-sanity';
+
 /**
  * Market cap and P/E, worked out when a page or API is read and never stored (D51, OD-284).
  *
@@ -74,7 +76,9 @@ export function computeValuation(input: ValuationInputs): ReadTimeValuation {
   }
 
   let peRatio: number | null = null;
-  const latest = latestFullYear(input.statements, input.todayIst);
+  // An earnings figure the shared check refuses (e.g. above the issue price) is not used.
+  const checked = sanitizeStatementRows(input.statements, { priceCap: cap }).rows;
+  const latest = latestFullYear(checked, input.todayIst);
   const eps = num(latest?.epsDiluted);
   const pat = num(latest?.pat);
   if (eps !== null && eps > 0 && !(pat !== null && pat <= 0)) {

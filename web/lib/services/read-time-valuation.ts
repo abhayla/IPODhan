@@ -3,15 +3,37 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FinancialStatementsRepository } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import { db } from '@/lib/db/index';
+import { logger } from '@/lib/logger';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IpoDetailsRepository } from '@/lib/repositories/ipo-details-repository';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 
 type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] & { id: string; priceRangeMax: number | null };
 
-/** The prospectus supersedes the price band advert when both printed a valuation. */
-export function printedValuation<T extends { pricingEvent: string }>(rows: readonly T[]): T | null {
-  return rows.find((v) => v.pricingEvent === 'PROSPECTUS') ?? rows.find((v) => v.pricingEvent === 'PRICE_BAND_AD') ?? null;
+type PrintedRow = {
+  pricingEvent: string;
+  mcapAtFloor?: unknown;
+  mcapAtCap?: unknown;
+  peAtFloor?: unknown;
+  peAtCap?: unknown;
+};
+
+/**
+ * The prospectus supersedes the price band advert, figure by figure: an offer document that prints
+ * only share counts must not hide the advert's market cap and P/E from the cross-check (OD-284).
+ */
+export function printedValuation<T extends PrintedRow>(rows: readonly T[]): T | null {
+  const ordered = ['PROSPECTUS', 'PRICE_BAND_AD'].flatMap((e) => rows.filter((v) => v.pricingEvent === e));
+  if (ordered.length === 0) return null;
+  const mcap = ordered.find((v) => v.mcapAtCap != null) ?? ordered[0];
+  const pe = ordered.find((v) => v.peAtCap != null) ?? ordered[0];
+  return {
+    ...ordered[0],
+    mcapAtFloor: mcap.mcapAtFloor,
+    mcapAtCap: mcap.mcapAtCap,
+    peAtFloor: pe.peAtFloor,
+    peAtCap: pe.peAtCap,
+  };
 }
 
 /** Market cap and P/E for one IPO, loaded for an API route. A read that fails shows blank. */
@@ -30,7 +52,11 @@ export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeV
       statements: hideNotApplicableRows(ipo, 'financial_statements', statements),
       todayIst: istDayIso(new Date()),
     });
-  } catch {
+  } catch (error) {
+    logger.error({
+      ipoId: ipo.id,
+      error: error instanceof Error ? error.message : String(error),
+    }, '[readTimeValuationFor] valuation inputs could not be read');
     return { marketCapCr: null, peRatio: null };
   }
 }

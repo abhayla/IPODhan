@@ -1080,8 +1080,6 @@ const NO_COLUMN_FIELDS: Record<string, string> = {
   total_offer_amount_at_floor: 'no floor-total-amount column (issue_size is the cap total)',
   post_offer_shares_at_floor:
     'no post-issue share-capital column (the ipo_valuation share columns are offer-side) — W-88',
-  post_offer_shares_at_cap:
-    'no post-issue share-capital column (the ipo_valuation share columns are offer-side) — W-88',
   issue_structure: 'issue_type enum is BOOK_BUILDING/FIXED_PRICE/HYBRID, not fresh/OFS',
   headline_source:
     'W-147 provenance marker, not data — it ranks the cover headline below a price band ad (see coverOutrankedByAd)',

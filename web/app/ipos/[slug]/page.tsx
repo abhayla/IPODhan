@@ -921,14 +921,14 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 )}
                 {(hasKpis || financialStatementRows.some(hasStatementFigure) || concentrationKpis.length > 0) && (
                   <KPIHighlightSection
-                    financialData={financialData ? {
+                    financialData={financialData || readTime.marketCapCr !== null || readTime.peRatio !== null ? {
                       marketCap: readTime.marketCapCr,
                       peRatio: readTime.peRatio,
-                      preIpoEps: financialData.preIpoEps ? Number(financialData.preIpoEps) : null,
-                      postIpoEps: financialData.postIpoEps ? Number(financialData.postIpoEps) : null,
-                      ronw: financialData.ronw ? Number(financialData.ronw) : null,
-                      roe: financialData.roe ? Number(financialData.roe) : null,
-                      netWorth: financialData.netWorth ? Number(financialData.netWorth) : null,
+                      preIpoEps: financialData?.preIpoEps ? Number(financialData.preIpoEps) : null,
+                      postIpoEps: financialData?.postIpoEps ? Number(financialData.postIpoEps) : null,
+                      ronw: financialData?.ronw ? Number(financialData.ronw) : null,
+                      roe: financialData?.roe ? Number(financialData.roe) : null,
+                      netWorth: financialData?.netWorth ? Number(financialData.netWorth) : null,
                     } : null}
                     ipoData={{
                       priceRangeMax: ipo.priceRangeMax,

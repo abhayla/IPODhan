@@ -48,3 +48,16 @@ describe('computeValuation (D51, OD-284)', () => {
     expect(computeValuation({ ...adroit, printed: null, statements }).peRatio).toBeNull();
   });
 });
+
+describe('computeValuation earnings sanity', () => {
+  it('leaves P/E blank when the stored diluted EPS is above the issue price', () => {
+    const out = computeValuation({
+      priceCap: 134,
+      sharesPostIssue: null,
+      printed: null,
+      statements: [{ fiscalYear: 2026, basis: 'RESTATED', periodEnd: null, epsDiluted: '44808', pat: '100' }],
+      todayIst: '2026-12-23',
+    });
+    expect(out.peRatio).toBeNull();
+  });
+});
