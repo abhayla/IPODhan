@@ -298,6 +298,8 @@ export const ScrapedSubscriptionSchema = z.object({
   // (NSE /api/ipo-current-issue, or the BSE API). A partial figure must never
   // be published as the whole-market number - see data-persister.ts.
   coverage: z.enum(['CONSOLIDATED', 'EXCHANGE_ONLY']).optional(),
+  // The source sent no time of its own, so `timestamp` is when we fetched it.
+  fetchTimed: z.boolean().optional(),
   timestamp: z.string().refine(
     (date) => !isNaN(Date.parse(date)),
     'Timestamp must be a valid ISO 8601 date string'

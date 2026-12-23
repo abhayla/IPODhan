@@ -498,6 +498,7 @@ export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: stri
   }
   if (total === undefined) return null;
 
+  const exchangeTimed = Boolean(maxdt && parseIstMdyToUtcIso(maxdt));
   const timestamp = (maxdt && parseIstMdyToUtcIso(maxdt)) || new Date().toISOString();
 
   return {
@@ -505,6 +506,7 @@ export function mapBSESubscription(rows: BSESubscriptionRow[], companyName: stri
     ipoCompanyName: companyName,
     totalSubscription: total,
     timestamp,
+    ...(exchangeTimed ? {} : { fetchTimed: true }),
   };
 }
 

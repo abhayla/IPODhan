@@ -51,6 +51,11 @@ describe('subscription category detail (BSE, real captures)', () => {
     expect(validateSubscriptionData(sub).success).toBe(true);
   });
 
+  it('marks a reading that carries no exchange time', () => {
+    const rows = bse('krishna-8163').map((r: any) => ({ ...r, Maxdt: '' }));
+    expect(mapBSESubscription(rows, 'Krishna Buildspace Limited')!.fetchTimed).toBe(true);
+  });
+
   it('returns no snapshot when there is no Total row', () => {
     const rows = bse('krishna-8163').filter((r: any) => r.col2 !== 'Total');
     expect(mapBSESubscription(rows, 'Krishna Buildspace Limited')).toBeNull();

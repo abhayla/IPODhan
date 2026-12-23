@@ -161,6 +161,21 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         continue;
       }
       const previous = await deps.latestTotal(c);
+      // An unproven source's answer is frozen only when it cannot be a blanked or older book: a
+      // total above zero, not below what was read while bidding, and stamped by the exchange.
+      const doubt = !c.unproven
+        ? null
+        : !(fetched.totalSubscription > 0)
+          ? 'the exchange answered a zero total'
+          : previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON
+            ? `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`
+            : fetched.fetchTimed
+              ? 'the answer carries no exchange time'
+              : null;
+      if (doubt) {
+        items.push({ ...base, outcome: 'SUPPRESSED', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription, cause: doubt });
+        continue;
+      }
       if (previous !== null && Math.abs(previous - fetched.totalSubscription) < SAME_FIGURE_EPSILON) {
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', attempt, previousTotal: previous, finalTotal: fetched.totalSubscription });

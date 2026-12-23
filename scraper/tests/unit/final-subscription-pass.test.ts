@@ -205,6 +205,25 @@ describe('final pass for SME and BSE-only IPOs', () => {
     expect(r.items[0].outcome).toBe('WRITTEN');
   });
 
+  // Review of PR 2087 (B1): BSE's answer for a closed issue is unproven, so it must fail safe.
+  it.each([
+    ['a zero total', sub(0), null],
+    ['a zero total over a stored figure', sub(0), 1.5],
+    ['a total below the stored one', sub(1.2), 1.5],
+    ['a reading with no exchange time', { ...sub(2), fetchTimed: true } as ScrapedSubscription, 1.5],
+  ])('does not freeze %s as final', async (_name, fetched, previous) => {
+    const { deps, done } = makeDeps({
+      loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]),
+      fetchFinal: vi.fn().mockResolvedValue(fetched),
+      latestTotal: vi.fn().mockResolvedValue(previous),
+    });
+    const r = await runFinalSubscriptionPass(deps, nextMorning);
+    expect(r.items[0].outcome).toBe('SUPPRESSED');
+    expect(deps.persist).not.toHaveBeenCalled();
+    expect(done.size).toBe(0);
+    expect(r.errors).toEqual([]);
+  });
+
   it('never fails the live job when the unproven source has no answer', async () => {
     const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]), fetchFinal: vi.fn().mockResolvedValue(null) });
     let r = await runFinalSubscriptionPass(deps, nextMorning);
