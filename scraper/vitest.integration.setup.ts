@@ -22,6 +22,14 @@
  * docs/ops/prod-ops-recipes.md, section 12 "Integration tests: the only
  * sanctioned target" (issue #690).
  */
-import { assertSafeIntegrationTargets } from './tests/helpers/db-safety-guard';
+import { assertSafeIntegrationTargets, resolveTestPoolTarget } from './tests/helpers/db-safety-guard';
+import { checkTestDbMigrated } from '../scripts/lib/test-db-journal.mjs';
 
 assertSafeIntegrationTargets('vitest.integration.setup.ts (global guard)');
+
+// `npx vitest` skips the npm `pretest:integration` hook, so the migration check
+// runs here too: on a database built any other way the tests fail for reasons
+// that say nothing about the code.
+const { host, port, database, user, password } = resolveTestPoolTarget();
+const unmigrated = await checkTestDbMigrated({ host, port, database, user, password });
+if (unmigrated && process.env.IPODHAN_ACCEPT_TEST_DB_DRIFT !== '1') throw new Error(unmigrated);
