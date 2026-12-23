@@ -137,3 +137,15 @@ describe('getSMEPerformanceData', () => {
     expect(result).toBeUndefined();
   });
 });
+
+describe('performance rows carry what the quote link needs', () => {
+  it('passes symbol and listingExchanges through', async () => {
+    mockFindHistorical.mockResolvedValue({
+      data: [{ id: 'mb-1', companyName: 'Acme', slug: 'acme', segment: 'MAINBOARD', listingDate: '2026-01-10',
+        listingGainPercent: 1, symbol: 'ACME', listingExchanges: ['NSE'] }],
+    });
+    mockFindByIPOIds.mockResolvedValue([]);
+    const rows = await getMainboardPerformanceData('2026');
+    expect(rows?.[0]).toMatchObject({ symbol: 'ACME', listingExchanges: ['NSE'] });
+  });
+});
