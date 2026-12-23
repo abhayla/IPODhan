@@ -319,6 +319,8 @@ export interface ConsolidateIPODataInput {
    * this document on a value another source owns would name the wrong evidence.
    */
   incomingLineage?: Record<string, unknown> | null;
+  /** Per field, the document the stored value came from, used only when its provenance names none. */
+  storedDocumentRefs?: Record<string, FieldDocumentRef>;
   /**
    * OD-131 ("Rejected = never set", 2026-09-27): hold every `field_sources` write this call
    * decides and return it in `ConsolidationResult.deferredProvenance` instead of writing it.
@@ -1770,7 +1772,7 @@ export class DataConsolidationService {
         const e = existingSourceMap.get(fieldName);
         return e?.docType
           ? { docType: e.docType, documentId: e.documentId ?? null, filingDate: e.documentId ? filingDates.get(e.documentId) ?? null : null }
-          : undefined;
+          : input.storedDocumentRefs?.[fieldName];
       };
 
       // Process each field in incoming data

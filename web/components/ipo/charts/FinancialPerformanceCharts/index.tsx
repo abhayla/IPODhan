@@ -13,9 +13,10 @@ import type { FinancialPerformanceChartsProps, FinancialStatementView } from './
 import {
   transformFinancialDataWithMargins,
   hasMinimumFinancialData,
+  hasFinancialsContent,
+  restatedStatementTable,
   calculateDataCompleteness,
 } from './utils';
-import { sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { RevenueChart } from './RevenueChart';
 import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
@@ -62,8 +63,8 @@ export default function FinancialPerformanceCharts({
 
   const hasCharts = hasMinimumFinancialData(financialData);
 
-  // No chart series and no restated statements: the block hides.
-  if (!hasCharts && statements.length === 0) {
+  // Nothing to print: the block hides, and so does its tab (same predicate).
+  if (!hasFinancialsContent(financialData, statements, priceCap)) {
     return null;
   }
 
@@ -291,56 +292,11 @@ function RestatedStatementsTable({
   statements: FinancialStatementView[];
   priceCap?: number | null;
 }): React.ReactElement | null {
-  if (!stored || stored.length === 0) return null;
-  // A stored figure that is impossible or contradicts its neighbours is never printed.
-  const { rows: statements } = sanitizeStatementRows(stored, { priceCap });
-
-  const years = [...statements].sort((a, b) => a.fiscalYear - b.fiscalYear);
-
-  const toNumber = (v: string | null): number | null => {
-    if (v === null || v === '') return null;
-    const n = parseFloat(v);
-    return Number.isFinite(n) ? n : null;
-  };
-
-  // Amount columns are stored in the row's own unit; show every figure in the
-  // crores the rest of the page uses so years can be compared at a glance.
-  const toCrore = (v: string | null, unit: string): number | null => {
-    const n = toNumber(v);
-    if (n === null) return null;
-    if (unit === 'MILLION') return n / 10;
-    if (unit === 'LAKH') return n / 100;
-    return n;
-  };
+  const { years, rows } = restatedStatementTable(stored, priceCap);
+  if (rows.length === 0) return null;
 
   const fmt = (n: number | null, suffix = ''): string =>
     n === null ? 'Not available' : `${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${suffix}`;
-
-  const rows: Array<{ label: string; values: Array<number | null>; suffix?: string }> = [
-    { label: 'Revenue from operations (₹ Cr)', values: years.map((y) => toCrore(y.revenue, y.unit)) },
-    { label: 'Total income (₹ Cr)', values: years.map((y) => toCrore(y.totalIncome, y.unit)) },
-    { label: 'EBITDA (₹ Cr)', values: years.map((y) => toCrore(y.ebitda, y.unit)) },
-    { label: 'Profit after tax (₹ Cr)', values: years.map((y) => toCrore(y.pat, y.unit)) },
-    { label: 'Net worth (₹ Cr)', values: years.map((y) => toCrore(y.netWorth, y.unit)) },
-    {
-      label: 'Operating cash flow (₹ Cr)',
-      values: years.map((y) => toCrore(y.opCashFlow, y.unit)),
-    },
-    { label: 'Basic EPS (₹)', values: years.map((y) => toNumber(y.epsBasic)) },
-    {
-      label: 'RoNW (%)',
-      suffix: '%',
-      values: years.map((y) => {
-        const pat = toNumber(y.pat);
-        const nw = toNumber(y.netWorth);
-        return pat === null || nw === null || nw <= 0 ? null : (pat / nw) * 100;
-      }),
-    },
-    { label: 'DSCR', values: years.map((y) => toNumber(y.dscr)) },
-    { label: 'Rent expense (₹ Cr)', values: years.map((y) => toCrore(y.rentExpense, y.unit)) },
-  ].filter((r) => r.values.some((v) => v !== null));
-
-  if (rows.length === 0) return null;
 
   const bases = Array.from(new Set(years.map((y) => y.basis))).join(' / ');
 
