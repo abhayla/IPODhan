@@ -12,24 +12,25 @@ export async function loadIdentityRules(db: IdentityDb): Promise<IdentityRules> 
   return identityRulesFrom(sqlRows<{ ruleKey: string; value: string }>(await db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`)));
 }
 
-export async function loadPageVerdicts(db: IdentityDb): Promise<Map<string, { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; attemptedAt: string }>> {
-  const rows = sqlRows<{ ipoId: string; pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; attemptedAt: string | null }>(
-    await db.execute(sql`SELECT ipo_id::text AS "ipoId", page_id AS "pageId", page_verdict AS "pageVerdict", greatest(judged_at, read_failed_at)::text AS "attemptedAt" FROM identity_link_verdicts`)
+export async function loadPageVerdicts(db: IdentityDb): Promise<Map<string, { pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; judgedRow: string | null; attemptedAt: string }>> {
+  const rows = sqlRows<{ ipoId: string; pageId: string; pageVerdict: 'PASS' | 'FAIL' | null; judgedRow: string | null; attemptedAt: string | null }>(
+    await db.execute(sql`SELECT ipo_id::text AS "ipoId", page_id AS "pageId", page_verdict AS "pageVerdict", judged_row AS "judgedRow", greatest(judged_at, read_failed_at)::text AS "attemptedAt" FROM identity_link_verdicts`)
   );
-  return new Map(rows.map((r) => [r.ipoId, { pageId: r.pageId, pageVerdict: r.pageVerdict, attemptedAt: r.attemptedAt ?? '' }]));
+  return new Map(rows.map((r) => [r.ipoId, { pageId: r.pageId, pageVerdict: r.pageVerdict, judgedRow: r.judgedRow ?? null, attemptedAt: r.attemptedAt ?? '' }]));
 }
 
 /** `verdict` null = the page could not be read: the last verdict is kept and the failure is stamped. */
-export async function savePageVerdict(db: IdentityDb, ipoId: string, pageId: string, verdict: 'PASS' | 'FAIL' | null, score: number | null): Promise<void> {
+export async function savePageVerdict(db: IdentityDb, ipoId: string, pageId: string, verdict: 'PASS' | 'FAIL' | null, score: number | null, judgedRow: string | null): Promise<void> {
   if (verdict) {
-    await db.execute(sql`INSERT INTO identity_link_verdicts (ipo_id, page_id, page_verdict, score, judged_at) VALUES (${ipoId}, ${pageId}, ${verdict}, ${score}, now())
-      ON CONFLICT (ipo_id) DO UPDATE SET page_id = excluded.page_id, page_verdict = excluded.page_verdict, score = excluded.score, judged_at = now(), read_failed_at = NULL`);
+    await db.execute(sql`INSERT INTO identity_link_verdicts (ipo_id, page_id, page_verdict, score, judged_at, judged_row) VALUES (${ipoId}, ${pageId}, ${verdict}, ${score}, now(), ${judgedRow})
+      ON CONFLICT (ipo_id) DO UPDATE SET page_id = excluded.page_id, page_verdict = excluded.page_verdict, score = excluded.score, judged_at = now(), judged_row = excluded.judged_row, read_failed_at = NULL`);
     return;
   }
   // A verdict belongs to one page: a relinked row starts unjudged.
   await db.execute(sql`INSERT INTO identity_link_verdicts (ipo_id, page_id, read_failed_at) VALUES (${ipoId}, ${pageId}, now())
     ON CONFLICT (ipo_id) DO UPDATE SET read_failed_at = now(),
       page_verdict = CASE WHEN identity_link_verdicts.page_id = excluded.page_id THEN identity_link_verdicts.page_verdict END,
+      judged_row = CASE WHEN identity_link_verdicts.page_id = excluded.page_id THEN identity_link_verdicts.judged_row END,
       page_id = excluded.page_id`);
 }
 

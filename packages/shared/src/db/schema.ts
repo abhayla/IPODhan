@@ -3449,6 +3449,8 @@ export const identityLinkVerdicts = pgTable(
     score: numeric('score', { precision: 6, scale: 2 }),
     judgedAt: timestamp('judged_at'),
     readFailedAt: timestamp('read_failed_at'),
+    /** The row's dates and link when `pageVerdict` was read: a FAIL holds only while these stand. */
+    judgedRow: varchar('judged_row', { length: 64 }),
   },
   (table) => ({
     verdictCheck: check('identity_link_verdicts_verdict_check', sql`${table.pageVerdict} IN ('PASS','FAIL')`),
