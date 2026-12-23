@@ -13,6 +13,13 @@ Release trains, review gates, CI and working rules. No product code; changes her
 ## Decisions
 D11 (every design discussion is logged in designlog/ with module and category).
 
+### Added 22-23 Dec
+- D65: fewest PRs per module, one Opus review per finished PR; re-check only for wrong data or security.
+- D68: check every answer against current code, settings or site; tracker notes and memory are not proof.
+- D69: test first for every task (`.claude/rules/tdd-rule.md`).
+- D72: at night, hold questions for Abhay until morning and keep working.
+- Time-bound: D67 use as many threads as coordination allows until the 25 Dec 13:30 IST reset; D73 no usage-screenshot requests this week, daily token report stays deleted.
+
 ## Gotchas
 - A new file under scripts/tests/ runs in CI only if pr-gate.yml names it.
 - CI skips a CONFLICTING PR entirely: no checks means rebase.

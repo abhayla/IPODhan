@@ -14,6 +14,10 @@ Pages and read-only APIs that show stored values. It must never compute or inven
 ## Decisions
 None logged yet.
 
+### Added 22-23 Dec
+- D61 (OD-270): strengths and RHP About are verbatim with the label "As stated by the company in the offer document". Label not built.
+- Remaining blank mockup fields (market cap, P/E, price after listing, subscription detail, industry peers): plan `document-reading/mockup-rest-plan-2026-12-23.md` is NOT approved by Abhay. Its listing-price part is open as PR 2068 on a coordinator decision.
+
 ## Gotchas
 - Never GMP on any public page or API (OD-172).
 - web/lib/db/schema.ts is a stale copy; schema lives in packages/shared/src/db/schema.ts.

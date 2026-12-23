@@ -14,6 +14,10 @@ Chooses which source's value wins per field: rank tables per rule set (NSE/BSE x
 ## Decisions
 D2 D3 D6 D9 D13 D15 D16 D17 D18 D19 D22 D26 D27 D28 D29 D30 D31 D52 D59. Production is the one writable home of the rank table (D31-prod-home).
 
+### Added 22-23 Dec
+- D59 (OD-268): subscription by category takes own exchange, other exchange (mainboard), Chittorgarh; freezes on the final table; never falls back to Chittorgarh after an exchange reading. Not built in full.
+- D63 (OD-263): one order per IPO for every field, own exchange first; document-only fields come from RHP then DRHP. Built in PR 2041 behind `ENABLE_RANK_TABLE_ORDER`, off by default.
+
 ## Gotchas
 - In composeHeldFieldHooks the exchange hook must run first; the newer-document suggestion runs only while the hold stands (ordering was untested).
 - Rule set is chosen per IPO type and venue (chooseRuleSet); WRITER_SOURCES and SETTLED_IPO_FIELDS are in writer-source-ranking.ts:24-33.
