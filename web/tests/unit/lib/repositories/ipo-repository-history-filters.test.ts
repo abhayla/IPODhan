@@ -24,7 +24,8 @@ async function run(filters: Parameters<IPORepository['findHistorical']>[0]) {
 describe('findHistorical SQL', () => {
   it.each([['Positive', '>'], ['Negative', '<']] as const)('%s is in the WHERE that the total counts', async (performance, op) => {
     const { countWhere } = await run({ performance });
-    expect(countWhere).toContain(`"listing_performance"."listing_gain_percent" ${op}`);
+    // The served gain: stored gain only on a row with an exchange opening price.
+    expect(countWhere).toMatch(new RegExp(`listing_open_price" > 0 THEN "listing_performance"."listing_gain_percent" END\\) ${op}`));
   });
 
   it('listing gain descending puts blank gains last', async () => {

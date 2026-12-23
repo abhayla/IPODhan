@@ -33,7 +33,7 @@ const ipo = {
 };
 const financialRow = { id: 'f1', ipoId: ipo.id, revenueFy2024: '900', eps: '4.5', peRatio: '20', roe: '12' };
 const peerRows = [{ id: 'p1', ipoId: ipo.id, companyName: 'Peer Ltd', peRatio: '15', eps: '2' }];
-const listingRow = { id: 'l1', ipoId: ipo.id, listingPrice: '120', currentPrice: '130', listingDate: '2026-10-01' };
+const listingRow = { id: 'l1', ipoId: ipo.id, listingPrice: '120', listingOpenPrice: '120', currentPrice: '130', listingDate: '2026-10-01' };
 const ipoFinancialsRow = { id: 'x1', ipoId: ipo.id, pbRatio: '3', rocePercentage: '18', industryPe: '25' };
 
 vi.mock('@/lib/repositories/ipo-repository', () => ({

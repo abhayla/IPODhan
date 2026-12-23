@@ -167,6 +167,9 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                 Allotment Date
               </TableHead>
               <TableHead className="text-right min-w-[120px]">
+                Listing Price (₹)
+              </TableHead>
+              <TableHead className="text-right min-w-[120px]">
                 Listing Close (₹)
               </TableHead>
               <TableHead className="text-right min-w-[100px]">
@@ -230,6 +233,7 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                   {ipo.subscriptionRetail ? `${ipo.subscriptionRetail.toFixed(2)}x` : '-'}
                 </TableCell>
                 <TableCell>{formatDate(ipo.allotmentDate)}</TableCell>
+                <TableCell className="text-right">{formatNumber(ipo.listingPrice)}</TableCell>
                 <TableCell className="text-right">{formatNumber(ipo.listingDayClosePrice)}</TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.listingDayGainPercent)}</TableCell>
                 <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf)}</TableCell>

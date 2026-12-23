@@ -16,11 +16,8 @@
  * layer's graceful-degrade (T-300) hides the CTA for inactive/unhealthy
  * registrars instead of rendering a dead link.
  *
- * MUST NOT rename the "Link Intime India Pvt Ltd" row to "MUFG Intime India"
- * — `registrar-matcher.ts`'s alias table maps NEW-name inputs onto the OLD
- * row name; renaming the row would break matching for historical scraped
- * rows still labeled "Link Intime" (see registrar-matcher.ts REGISTRAR_ALIASES).
- * Only the URL/website change; name and shortName stay as-is.
+ * The MUFG Intime row is matched by its name since migration "registrar_mufg_intime"; this tool changes only
+ * the URL and website, never a name.
  *
  * Idempotent (matches by current name, upserts allotmentCheckUrl/website/
  * active only when they differ) and backup-first: writes the pre-image of
@@ -84,10 +81,10 @@ const REFRESHES: UrlRefresh[] = [
     verifiedNote: 'unchanged — live-verified 200',
   },
   {
-    name: 'Link Intime India Pvt Ltd',
+    name: 'MUFG Intime India Pvt Ltd',
     allotmentCheckUrl: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
     website: 'https://in.mpms.mufg.com',
-    verifiedNote: 'REBRAND: linkintime.co.in no longer resolves (Link Intime -> MUFG Intime India, 2023). New domain + allotment-status entry point confirmed live (200) with PAN/App-No/DP-ID lookup; row name/shortName intentionally left as "Link Intime" — see file header',
+    verifiedNote: 'REBRAND: linkintime.co.in no longer resolves (Link Intime -> MUFG Intime India, 2023). New domain + allotment-status entry point confirmed live (200) with PAN/App-No/DP-ID lookup; the row is named MUFG Intime',
   },
   {
     name: 'Maheshwari Datamatics Pvt Ltd',

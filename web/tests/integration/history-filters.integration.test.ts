@@ -39,7 +39,7 @@ describe.skipIf(!DATABASE_URL)('findHistorical: filters apply before pages are c
         offeringType: 'IPO', listingDate: `2025-03-${20 - i}`, sector: SECTOR,
       } as never).returning({ id: schema.ipos.id });
       await db.insert(schema.listingPerformance).values({
-        ipoId: row.id, listingPrice: gain === null ? null : 100 + Number(gain), issuePrice: 100,
+        ipoId: row.id, listingPrice: gain === null ? null : 100 + Number(gain), listingOpenPrice: gain === null ? null : 100 + Number(gain), issuePrice: 100,
         listingGainPercent: gain, dataSource: 'SCRAPER',
       } as never);
     }
@@ -47,6 +47,26 @@ describe.skipIf(!DATABASE_URL)('findHistorical: filters apply before pages are c
   afterAll(async () => {
     await clean();
     await pool.end();
+  });
+
+  it('a stored gain with no exchange opening price is not shown, so it is in neither filter and sorts last', async () => {
+    const [row] = await db.insert(schema.ipos).values({
+      companyName: `${PREFIX} Gamma Unproven`, slug: 'history-filter-fixture-unproven', status: 'LISTED', segment: 'MAINBOARD',
+      offeringType: 'IPO', listingDate: '2025-03-01', sector: SECTOR,
+    } as never).returning({ id: schema.ipos.id });
+    await db.insert(schema.listingPerformance).values({
+      ipoId: row.id, listingPrice: 150, issuePrice: 100, listingGainPercent: '50', dataSource: 'SCRAPER',
+    } as never);
+    try {
+      for (const performance of ['Positive', 'Negative'] as const) {
+        expect(names(await repo.findHistorical({ sector: SECTOR, performance }))).not.toContain('Gamma Unproven');
+      }
+      const sorted = names(await repo.findHistorical({ sector: SECTOR, sort: 'listing_gain', sortOrder: 'desc' }));
+      expect(sorted[0]).toBe('Beta Gain');
+      expect(sorted.slice(-2).sort()).toEqual(['Beta NoPrice', 'Gamma Unproven']);
+    } finally {
+      await db.delete(schema.ipos).where(like(schema.ipos.companyName, `${PREFIX} Gamma%`));
+    }
   });
 
   const names = (res: Awaited<ReturnType<IPORepository['findHistorical']>>) =>

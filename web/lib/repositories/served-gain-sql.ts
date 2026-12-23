@@ -12,3 +12,7 @@ export function servedGainSql(now: Date) {
     sql`(${price} > 0 AND ${asOf} IS NOT NULL AND ${asOf} <= ${nowTs}::timestamp + interval '5 minutes' AND ${asOf} >= ${nowTs}::timestamp - ${CURRENT_QUOTE_MAX_AGE_MS / 1000} * interval '1 second')`;
   return sql`(CASE WHEN ${fresh(listingPerformance.currentPriceNse, listingPerformance.currentPriceNseAsOf)} OR ${fresh(listingPerformance.currentPriceBse, listingPerformance.currentPriceBseAsOf)} THEN ${listingPerformance.currentGainPercent} END)`;
 }
+
+/** SQL twin of `servedListingDay`: the listing gain of an exchange-backed row, NULL otherwise. */
+export const servedListingGainSql = () =>
+  sql`(CASE WHEN ${listingPerformance.listingOpenPrice} > 0 THEN ${listingPerformance.listingGainPercent} END)`;

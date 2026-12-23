@@ -8,6 +8,7 @@
 import { sql } from 'drizzle-orm';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { db, ipos, listingPerformance } from '@/lib/db';
+import { servedListingGainSql } from '@/lib/repositories/served-gain-sql';
 import { getRedisClient } from '@/lib/cache/redis-client';
 
 /**
@@ -71,7 +72,7 @@ export async function getSectorAverage(sector: string | null): Promise<number> {
     // Join ipos with listing_performance to get listing gain data
     const result = await db
       .select({
-        average: sql<string>`AVG(${listingPerformance.listingGainPercent})`,
+        average: sql<string>`AVG(${servedListingGainSql()})`,
       })
       .from(ipos)
       .innerJoin(listingPerformance, sql`${ipos.id} = ${listingPerformance.ipoId}`)
