@@ -8,18 +8,24 @@
  * harmless instead of ranked. It fills only where BOTH columns are NULL (so a
  * filing / NSE / admin value is never overwritten), refuses an admin-held or
  * locked IPO, and refuses a split that does not reconcile (the report-side
- * check lives in `collectFreshOfsFromReport`). Pair is written whole or not.
+ * check, including the reserved-part rule, lives in `collectFreshOfsFromReport`).
+ * Pair is written whole or not.
  */
 
-import { shouldRefreshOwnSplit, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
+import { shouldRefreshOwnSplit, decideNetOwnPair, SPLIT_TOLERANCE } from './fresh-ofs-refresh-decision.js';
 import { decideSplitAgainstIssueSize, pairContradictsIssueSize, type OwnPairToBlank } from './fresh-ofs-issue-size-guard.js';
 import { openDateIdentity } from './open-date-identity.js';
 import { foldListIdentity } from './list-name-fold.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { extractTextFromAnchor } from '../scrapers/chittorgarh-scraper.js';
-import { collectFreshOfsFromReport, type Report82FreshOfs } from '../scrapers/chittorgarh-report82-fields.js';
+import { collectFreshOfsFromReport, type Report82FreshOfs, type Report82UnprovableSplit } from '../scrapers/chittorgarh-report82-fields.js';
 import { buildFoldedIndex, resolveByFoldedName, REPORT82_CONFIDENCE } from './chittorgarh-issue-type-fill.js';
 import { REPORT82_MIN_ROWS, unsafeIdsOf, type IssueTypeJobDeps } from './chittorgarh-issue-type-job.js';
+
+export interface FreshOfsJobOptions {
+  /** One-time repair of stored net pairs, LISTED rows included. Nothing else is written. */
+  repairNetPairs?: boolean;
+}
 
 export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   'loadCandidates' | 'loadUnsafeLinks' | 'ensureDetailsRow' | 'trackFieldUpdate' | 'fetchReport' | 'logger'> {
@@ -28,7 +34,8 @@ export interface FreshOfsJobDeps extends Pick<IssueTypeJobDeps,
   /** Guarded writer: fills NULL legs only (a stored leg must agree with the report); true when it wrote. */
   fillFreshOfsIfNull(ipoId: string, values: { freshIssue: string; ofsIssue: string }): Promise<{ fresh: boolean; ofs: boolean }>;
   /** OD-180: replace the fill's own earlier pair (compare-and-swap, silent hold check). */
-  refreshFreshOfsFromOwnReport(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string })
+  refreshFreshOfsFromOwnReport(ipoId: string, expectedOld: { fresh: string; ofs: string }, next: { freshIssue: string; ofsIssue: string },
+    opts?: { anyStatus?: boolean })
     : Promise<{ wrote: false; reason: string } | { wrote: true; old: { fresh: string; ofs: string } }>;
   /** OD-261: blank the fill's own pair (and its provenance) because it contradicts the stored issue size. */
   blankOwnPair(pair: OwnPairToBlank): Promise<'BLANKED' | 'HELD' | 'CHANGED'>;
@@ -41,6 +48,10 @@ export interface FreshOfsFillSummary {
   withSplit: number;
   /** Split printed but fresh + OFS did not match the issue amount: withheld, with reasons logged. */
   refusedReconciliation: number;
+  /** A reserved part neither leg can be shown to hold: no figure stored. */
+  unprovableReservedPart: number;
+  /** Own net pairs on LISTED rows, waiting for the repair run. */
+  netKeptListedIds: string[];
   matched: number;
   unmatched: number;
   /** Matched, but the row's stored page link failed the link check (E1675): nothing written. */
@@ -73,9 +84,10 @@ export interface FreshOfsFillSummary {
   abortedReason?: string;
 }
 
-export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOfsFillSummary> {
+export async function runFreshOfsFillJob(deps: FreshOfsJobDeps, options: FreshOfsJobOptions = {}): Promise<FreshOfsFillSummary> {
+  const repair = options.repairNetPairs === true;
   const s: FreshOfsFillSummary = {
-    reportRows: 0, withSplit: 0, refusedReconciliation: 0, matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
+    reportRows: 0, withSplit: 0, refusedReconciliation: 0, unprovableReservedPart: 0, netKeptListedIds: [], matched: 0, unmatched: 0, skippedUnsafeLink: 0, writtenIds: [],
     filled: 0, alreadySet: 0, refreshedIds: [], keptListedIds: [], refreshNotWritten: [], blankedContradictingIds: [], blockedByAdmin: 0, dateMismatch: 0, dateUnknown: 0, reportAmbiguous: 0, withheldByIssueSize: {}, failed: 0,
     unsafeLinkWrites: [], unsafeSetSizeMismatch: false,
   };
@@ -89,6 +101,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
 
   const read = collectFreshOfsFromReport(records, extractTextFromAnchor);
   s.withSplit = read.rows.length;
+  s.unprovableReservedPart = read.unprovable.length;
   s.refusedReconciliation = read.refused.length;
   for (const r of read.refused) deps.logger.warn(r, 'fresh/OFS fill: split does not reconcile with the issue amount - withheld');
 
@@ -113,16 +126,47 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   const byId0 = new Map(candidates.map((c) => [c.id, c]));
   const openDates = new Map(candidates.map((c) => [c.id, c.openDate ?? null]));
 
-  const byKey = new Map<string, Report82FreshOfs[]>();
-  for (const row of read.rows) {
+  type Row = Report82FreshOfs | Report82UnprovableSplit;
+  const figure = (r: Row) => ('freshIssue' in r ? `${r.freshIssue}|${r.ofsIssue}` : `?|${r.totalIssue}`);
+  const byKey = new Map<string, Row[]>();
+  for (const row of [...read.rows, ...read.unprovable]) {
     const k = row.pageId ?? dropIpo(row.companyName);
     byKey.set(k, [...(byKey.get(k) ?? []), row]);
   }
   const handled = new Set<string>();
 
+  const applyRefresh = async (
+    ipoId: string, c: { storedFresh?: string | null; storedOfs?: string | null }, companyName: string,
+    values: { freshIssue: string; ofsIssue: string }, anyStatus: boolean
+  ): Promise<void> => {
+    try {
+      const old = { fresh: String(c.storedFresh), ofs: String(c.storedOfs) };
+      const res = anyStatus
+        ? await deps.refreshFreshOfsFromOwnReport(ipoId, old, values, { anyStatus })
+        : await deps.refreshFreshOfsFromOwnReport(ipoId, old, values);
+      if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; return; }
+      s.refreshedIds.push(ipoId);
+      for (const [fieldName, column, oldV, newV] of [['freshIssue', 'Fresh Capital (Rs.cr.)', res.old.fresh, values.freshIssue], ['ofsIssue', 'Offer for sale (Rs.cr.)', res.old.ofs, values.ofsIssue]] as const) {
+        if (Number(oldV) === Number(newV)) continue; // OD-73: an unchanged leg is never re-stamped
+        try {
+          await deps.trackFieldUpdate({
+            ipoId, tableName: 'ipo_details', fieldName, source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE,
+            dataLineage: { method: 'CHITTORGARH_REPORT_82', field: column }, updatedBy: 'CHITTORGARH_FRESH_OFS_FILL',
+            previousValue: oldV, previousSource: 'CHITTORGARH', incomingValue: newV,
+          });
+        } catch (err) {
+          deps.logger.warn({ ipoId, fieldName, err }, 'fresh/OFS refresh: value written but its provenance row was NOT');
+        }
+      }
+    } catch (err) {
+      s.failed++;
+      deps.logger.warn({ ipoId, companyName, err }, 'fresh/OFS refresh: failed');
+    }
+  };
+
   for (const [key, group] of byKey) {
     const row = group[0];
-    if (group.some((g) => g.freshIssue !== row.freshIssue || g.ofsIssue !== row.ofsIssue)) {
+    if (group.some((g) => figure(g) !== figure(row))) {
       s.reportAmbiguous++;
       deps.logger.warn({ companyName: row.companyName }, 'fresh/OFS fill: two report rows fold together and disagree - refusing both');
       continue;
@@ -156,15 +200,18 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
     }
     handled.add(ipoId);
 
-    const values = { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue };
+    // null: the report cannot state this IPO's full fresh / OFS figures.
+    const values = 'freshIssue' in row ? { freshIssue: row.freshIssue, ofsIssue: row.ofsIssue } : null;
+    const wholeIssue = 'reservedPartAdded' in row && row.reservedPartAdded;
     // OD-237: the report's split is checked against the STORED issue size, not against the report's own total.
     // Applied where a value would be written (fill, OD-180 replace); a row that keeps what it holds is not judged here.
     const withheldByIssueSize = (): boolean => {
+      if (!values) return true;
       const cand = byId0.get(ipoId);
       const guard = decideSplitAgainstIssueSize({
         issueSize: cand?.issueSize, issueSizeSource: cand?.issueSizeSource,
         issueSizeWitnesses: Array.isArray(cand?.issueSizeWitnesses) ? (cand?.issueSizeWitnesses as never) : null,
-        openCriticalIssueSizeConflict: cand?.openCriticalIssueSizeConflict === true, fresh: values.freshIssue, ofs: values.ofsIssue,
+        openCriticalIssueSizeConflict: cand?.openCriticalIssueSizeConflict === true, fresh: values.freshIssue, ofs: values.ofsIssue, wholeIssue,
       });
       if (guard === 'WRITE') return false;
       s.withheldByIssueSize[guard] = (s.withheldByIssueSize[guard] ?? 0) + 1;
@@ -178,7 +225,31 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       // OD-180 refresh branch. No isWriteAllowed probe here (it files a notification per call): the writer's
       // hold check is silent. Only the fill's own earlier pair is ever replaced.
       const c = byId0.get(ipoId);
-      const verdict = c ? shouldRefreshOwnSplit({
+      const blank = async (verdict: OwnPairToBlank['verdict']) => {
+        try {
+          const out = await deps.blankOwnPair({
+            ipoId, fresh: String(c?.storedFresh), ofs: String(c?.storedOfs), issueSize: c?.issueSize ?? null,
+            issueSizeSource: c?.issueSizeSource ?? null, verdict,
+          });
+          if (out === 'BLANKED') s.blankedContradictingIds.push(ipoId);
+          else { s.refreshNotWritten.push({ id: ipoId, reason: out === 'HELD' ? 'held' : 'pair_changed' }); s.alreadySet++; }
+        } catch (err) {
+          s.failed++;
+          deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: blanking a wrong pair failed');
+        }
+      };
+      const net = c ? decideNetOwnPair({
+        ownFill: c.ownFill === true, stored: { fresh: c.storedFresh ?? null, ofs: c.storedOfs ?? null },
+        totalIssue: row.totalIssue, status: c.status, repair, reservedPart: !values || wholeIssue,
+      }) : 'NOT_NET';
+      if (c && net === 'KEEP_LISTED') { s.netKeptListedIds.push(ipoId); s.alreadySet++; continue; }
+      if (c && net === 'CORRECT') {
+        if (values && !withheldByIssueSize()) await applyRefresh(ipoId, c, row.companyName, values, repair);
+        else await blank('NET_OF_RESERVED_PART');
+        continue;
+      }
+      if (repair) continue;
+      const verdict = c && values ? shouldRefreshOwnSplit({
         stored: { fresh: c.storedFresh ?? null, ofs: c.storedOfs ?? null },
         report: { fresh: values.freshIssue, ofs: values.ofsIssue }, status: c.status, ownFill: c.ownFill === true,
       }) : 'KEEP';
@@ -187,20 +258,10 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
       const size = Number(c?.issueSize);
       const contradicts = c?.ownFill === true && pairContradictsIssueSize(c.storedFresh, c.storedOfs, size, c.issueSizeSource);
       if (c && contradicts && !(verdict === 'REFRESH' && !withheldByIssueSize())) {
-        try {
-          const out = await deps.blankOwnPair({
-            ipoId, fresh: String(c.storedFresh), ofs: String(c.storedOfs), issueSize: c.issueSize ?? null,
-            issueSizeSource: c.issueSizeSource ?? null, verdict: 'SPLIT_OUTSIDE_ISSUE_SIZE_BAND',
-          });
-          if (out === 'BLANKED') s.blankedContradictingIds.push(ipoId);
-          else { s.refreshNotWritten.push({ id: ipoId, reason: out === 'HELD' ? 'held' : 'pair_changed' }); s.alreadySet++; }
-        } catch (err) {
-          s.failed++;
-          deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS fill: blanking a contradicting pair failed');
-        }
+        await blank('SPLIT_OUTSIDE_ISSUE_SIZE_BAND');
         continue;
       }
-      if (verdict === 'KEEP' || !c) { s.alreadySet++; continue; }
+      if (verdict === 'KEEP' || !c || !values) { s.alreadySet++; continue; }
       try {
         if (verdict === 'KEEP_LISTED') {
           s.keptListedIds.push(ipoId);
@@ -212,27 +273,14 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
         }
         // A contradicting pair reaches here only after the guard already passed above.
         if (!contradicts && withheldByIssueSize()) continue;
-        const res = await deps.refreshFreshOfsFromOwnReport(ipoId, { fresh: String(c.storedFresh), ofs: String(c.storedOfs) }, values);
-        if (res.wrote === false) { s.refreshNotWritten.push({ id: ipoId, reason: res.reason }); s.alreadySet++; continue; }
-        s.refreshedIds.push(ipoId);
-        for (const [fieldName, column, oldV, newV] of [['freshIssue', 'Fresh Capital (Rs.cr.)', res.old.fresh, values.freshIssue], ['ofsIssue', 'Offer for sale (Rs.cr.)', res.old.ofs, values.ofsIssue]] as const) {
-          if (Number(oldV) === Number(newV)) continue; // OD-73: an unchanged leg is never re-stamped
-          try {
-            await deps.trackFieldUpdate({
-              ipoId, tableName: 'ipo_details', fieldName, source: 'CHITTORGARH', confidence: REPORT82_CONFIDENCE,
-              dataLineage: { method: 'CHITTORGARH_REPORT_82', field: column }, updatedBy: 'CHITTORGARH_FRESH_OFS_FILL',
-              previousValue: oldV, previousSource: 'CHITTORGARH', incomingValue: newV,
-            });
-          } catch (err) {
-            deps.logger.warn({ ipoId, fieldName, err }, 'fresh/OFS refresh: value written but its provenance row was NOT');
-          }
-        }
+        await applyRefresh(ipoId, c, row.companyName, values, false);
       } catch (err) {
         s.failed++;
         deps.logger.warn({ ipoId, companyName: row.companyName, err }, 'fresh/OFS refresh: failed');
       }
       continue;
     }
+    if (repair || !values) continue;
     try {
       if (withheldByIssueSize()) continue;
       if (!(await deps.isWriteAllowed(ipoId, values))) { s.blockedByAdmin++; continue; }
@@ -263,7 +311,7 @@ export async function runFreshOfsFillJob(deps: FreshOfsJobDeps): Promise<FreshOf
   }
   s.unsafeLinkWrites = s.writtenIds.filter((id) => unsafe.has(id));
   deps.logger.info({ ...s, writtenIds: s.writtenIds.length }, 'fresh/OFS fill complete');
-  deps.logger.info({ refreshedIds: s.refreshedIds, keptListedIds: s.keptListedIds, refreshNotWritten: s.refreshNotWritten, blankedContradictingIds: s.blankedContradictingIds }, 'fresh/OFS refresh (OD-180): ids this run');
+  deps.logger.info({ refreshedIds: s.refreshedIds, keptListedIds: s.keptListedIds, refreshNotWritten: s.refreshNotWritten, blankedContradictingIds: s.blankedContradictingIds, netKeptListedIds: s.netKeptListedIds }, 'fresh/OFS refresh (OD-180): ids this run');
   return s;
 }
 
@@ -292,9 +340,9 @@ export function makeFreshOfsJobDeps(
       if (!writer.fillFreshOfsIfNull) throw new Error('ipoDetailsWriter.fillFreshOfsIfNull is not implemented - fresh/OFS fill cannot write');
       return writer.fillFreshOfsIfNull(ipoId, values);
     },
-    async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next) {
+    async refreshFreshOfsFromOwnReport(ipoId, expectedOld, next, opts) {
       if (!writer.refreshFreshOfsFromOwnReport) throw new Error('ipoDetailsWriter.refreshFreshOfsFromOwnReport is not implemented - fresh/OFS refresh cannot write');
-      return writer.refreshFreshOfsFromOwnReport(ipoId, expectedOld, next);
+      return opts ? writer.refreshFreshOfsFromOwnReport(ipoId, expectedOld, next, opts) : writer.refreshFreshOfsFromOwnReport(ipoId, expectedOld, next);
     },
     async blankOwnPair(pair) {
       return base.blankOwnPair(pair);

@@ -29,8 +29,8 @@ describe('collectFreshOfsFromReport (real report-82 rows)', () => {
     expect(byName('Hotel Polo')).toBeUndefined();
     expect(read().refused.map((x) => x.companyName)).toContain('Hotel Polo Towers IPO');
   });
-  it('does not compare to the total that includes firm reservations (Dasra: 69.08 vs 72.75 is fine)', () => {
-    expect(byName('Dasra')!.freshIssue).toBe('690800000');
+  it('a fresh-only SME row carries the reserved part the report leaves out of its legs (Dasra: 72.75, not 69.08)', () => {
+    expect(byName('Dasra')).toMatchObject({ freshIssue: '727500000', ofsIssue: '0', reservedPartAdded: true });
   });
   it('a row with no split at all yields nothing and is not a refusal', () => {
     expect(byName('Ujin')).toBeUndefined();

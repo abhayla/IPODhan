@@ -42,3 +42,22 @@ export function shouldRefreshOwnSplit(i: RefreshInput): RefreshVerdict {
   if ((rf === 0 && freshDiffers) || (ro === 0 && ofsDiffers)) return 'KEEP';
   return i.status && REFRESHABLE_STATUSES.has(i.status) ? 'REFRESH' : 'KEEP_LISTED';
 }
+
+export type NetPairVerdict = 'NOT_NET' | 'CORRECT' | 'KEEP_LISTED';
+
+/**
+ * Did the fill store its own pair NET of the reserved (market maker) part? Such a pair falls short of the
+ * report's total. It is a wrong figure, not an older reading, so it is corrected (replaced when the full figure
+ * is proven, else blanked). The live cycle does this until the IPO lists (OD-180); a LISTED row is corrected
+ * only by the repair run (`repair`).
+ */
+export function decideNetOwnPair(i: {
+  ownFill: boolean; stored: { fresh: string | null; ofs: string | null }; totalIssue: string;
+  status: string | null | undefined; repair: boolean;
+  /** The report row's legs leave a reserved part out; without one a short pair is an ordinary revision. */
+  reservedPart: boolean;
+}): NetPairVerdict {
+  const f = num(i.stored.fresh), o = num(i.stored.ofs), total = num(i.totalIssue);
+  if (!i.reservedPart || !i.ownFill || f === null || o === null || total === null || f + o >= total * (1 - SPLIT_TOLERANCE)) return 'NOT_NET';
+  return i.repair || (i.status && REFRESHABLE_STATUSES.has(i.status)) ? 'CORRECT' : 'KEEP_LISTED';
+}
