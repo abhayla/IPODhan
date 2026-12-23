@@ -22,6 +22,7 @@
  * still detected; the provenance timestamp changes on every scraper write that records provenance.
  * Neither depends on the value, and no migration is needed.
  */
+import { gateStoredNewFields } from '../write-path/new-field-context-db';
 import { isHiddenIpo, IPO_HIDDEN_ADMIN_REASON } from './scraper-write-block';
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -807,6 +808,18 @@ export async function writeAdminFieldValue(
           throw new Refusal({
             kind: 'INVALID',
             reason: `${tableName}.${fieldName} fails its check: ${checkFailure}. Save again with a written reason to keep it.`,
+          });
+        }
+      }
+
+      // D56: the new page fields pass the same value check as every source. A typed value that fails can
+      // be kept with a written reason, like the field's other checks. Read on `db`, never on `tx`.
+      if (effectiveMode.kind === 'typed' && !input.empty && (tableName === 'ipos' || tableName === 'ipo_details')) {
+        const verdict = await gateStoredNewFields(db, { door: 'admin-field-write', source: 'ADMIN', ipoId, values: { [fieldName]: newValue } });
+        if (verdict.refused.length > 0 && !input.overrideReason?.trim()) {
+          throw new Refusal({
+            kind: 'INVALID',
+            reason: `${tableName}.${fieldName} fails its check: ${verdict.findings.map((f) => f.message).join('; ')}. Save again with a written reason to keep it.`,
           });
         }
       }

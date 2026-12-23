@@ -96,6 +96,12 @@ function isExcludedPath(path) {
   return false;
 }
 
+// An applied migration cannot be edited (deploy compares its hash, scripts/deploy/skipped-migrations.mjs),
+// so a `--` comment there naming a since-deleted file is history, not a live reference.
+function isAppliedMigrationComment(path, content) {
+  return /(^|\/)drizzle\/migrations\/[^/]+\.sql$/.test(path) && content.trimStart().startsWith('--');
+}
+
 // Escape a literal string for use inside a POSIX extended-regex (git grep -E).
 function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -191,6 +197,7 @@ export function findReferences(deletedPath, { cwd, head }) {
       const { path, lineno, content } = parseGrepLine(line, head);
       if (path === deletedPath) continue; // can't self-reference; it's deleted anyway
       if (isExcludedPath(path)) continue;
+      if (isAppliedMigrationComment(path, content)) continue;
       const key = `${path}:${lineno}`;
       if (seen.has(key)) continue;
       seen.add(key);

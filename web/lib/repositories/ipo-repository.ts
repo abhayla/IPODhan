@@ -30,7 +30,6 @@ import {
   listingPerformance,
   peerCompanies,
   registrars,
-  ipoScores,
   anchorInvestors,
   ipoDemandGraph,
   type ipoStatusEnum,
@@ -73,7 +72,7 @@ import type {
   HistoricalIPO,
   HistoricalIPOQueryParams,
 } from './types';
-import { SCORE_ALGORITHM_VERSION } from '@/lib/services/score-algorithm-version';
+import { loadCurrentScores } from '@/lib/services/ipo-current-score';
 import { loadListingNotConfirmedIds } from '@/lib/services/listing-not-confirmed-rows';
 
 /** Cache-key part for the rows a Listed list leaves out, so a new witness answer is not hidden by the cache. */
@@ -294,18 +293,16 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             conditions.push(lte(ipos.listingDate, listingDateTo.toISOString()));
           }
 
-          // Story 4.7: Score range filter
+          // Story 4.7: Score range filter. The score is worked out from current inputs, never
+          // read from a stored row, so the match is made here and passed to SQL as ids.
           if (scoreRange && scoreRange !== 'all') {
             const [minScore, maxScore] = scoreRange.split('-').map(Number);
-            conditions.push(
-              sql`EXISTS (
-                SELECT 1 FROM ipo_scores
-                WHERE ipo_scores.ipo_id = ${ipos.id}
-                AND ipo_scores.algorithm_version = ${SCORE_ALGORITHM_VERSION}
-                AND ipo_scores.total_score >= ${minScore}
-                AND ipo_scores.total_score <= ${maxScore}
-              )`
-            );
+            const candidates = await this.db
+              .select({ id: ipos.id })
+              .from(ipos)
+              .where(conditions.length > 0 ? and(...conditions) : undefined);
+            const inRange = await this.idsWithScoreBetween(candidates.map((c) => c.id), minScore, maxScore);
+            conditions.push(inRange.length > 0 ? inArray(ipos.id, inRange) : sql`false`);
           }
 
           const whereClause =
@@ -317,7 +314,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
             .from(ipos)
             .where(whereClause);
 
-          // Get paginated data with ipoScore join (Story 4.7)
+          // Get paginated data
           const offset = (page - 1) * limit;
           const sortColumn = ipos[sortBy] || ipos.createdAt;
           const orderBy = sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
@@ -331,10 +328,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           const results = await this.db
             .select({
               ipo: PUBLIC_IPO_COLUMNS,
-              ipoScore: ipoScores,
             })
             .from(ipos)
-            .leftJoin(ipoScores, and(eq(ipos.id, ipoScores.ipoId), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
             .where(whereClause)
             .orderBy(...tiebreakOrder)
             .limit(limit)
@@ -345,6 +340,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           // demonstrably have data (#89 / T-261). Stored values still win.
           const liveMetrics = await this.fetchLiveMetricsFor(results.map(row => row.ipo.id));
 
+          const currentScores = await loadCurrentScores(this.db, results.map(row => row.ipo.id));
+
           // Transform results to include ipoScore as a property
           // §9.2 item 18 / §1.11: the list shows each row's applicable fields only, like the detail.
           const data = results.map(row =>
@@ -352,7 +349,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               mergeLiveMetrics(
                 {
                   ...omitRetiredIpoColumns(row.ipo),
-                  ipoScore: row.ipoScore || null,
+                  ipoScore: currentScores.get(row.ipo.id) ?? null,
                 },
                 liveMetrics.get(row.ipo.id)
               )
@@ -479,12 +476,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
                   .limit(1)
                   .then((r) => r[0] || null)
               : Promise.resolve(null),
-            this.db
-              .select()
-              .from(ipoScores)
-              .where(and(eq(ipoScores.ipoId, ipo.id), eq(ipoScores.algorithmVersion, SCORE_ALGORITHM_VERSION)))
-              .limit(1)
-              .then((r) => r[0] || null),
+            loadCurrentScores(this.db, [ipo.id]).then((m) => m.get(ipo.id) ?? null),
             this.db
               .select()
               .from(anchorInvestors)
@@ -874,6 +866,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     }
   }
 
+  /** Filter bounds are on the 0-10 scale a reader sees; the current score is held as 0-100. */
+  private async idsWithScoreBetween(ids: string[], min: number, max: number): Promise<string[]> {
+    const scores = await loadCurrentScores(this.db, ids);
+    return [...scores].filter(([, s]) => s.totalScore / 10 >= min && s.totalScore / 10 <= max).map(([id]) => id);
+  }
+
   /**
    * Count IPOs with optional filters
    * Used for getting total count without fetching all data
@@ -977,14 +975,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       // Score range filter
       if (scoreRange && scoreRange !== 'all') {
         const [minScore, maxScore] = scoreRange.split('-').map(Number);
-        conditions.push(
-          sql`EXISTS (
-            SELECT 1 FROM ipo_scores
-            WHERE ipo_scores.ipo_id = ${ipos.id}
-            AND ipo_scores.total_score >= ${minScore}
-            AND ipo_scores.total_score <= ${maxScore}
-          )`
-        );
+        const candidates = await this.db
+          .select({ id: ipos.id })
+          .from(ipos)
+          .where(conditions.length > 0 ? and(...conditions) : undefined);
+        const inRange = await this.idsWithScoreBetween(candidates.map((c) => c.id), minScore, maxScore);
+        conditions.push(inRange.length > 0 ? inArray(ipos.id, inRange) : sql`false`);
       }
 
       const whereClause =
