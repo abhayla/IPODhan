@@ -68,11 +68,6 @@ def test_a_second_printed_line_follows_the_first():
     assert [f[1] for f in anchor_grid.reading_order(found)] == ["GROWTH", "FUND"]
 
 
-def test_rows_with_no_percentage_count_as_unreadable():
-    assert not anchor.has_readable_row(["# 1 | FUND | 1,000 | | 539.00", "100% of the portion"])
-    assert anchor.has_readable_row(["# 1 | FUND | 1,000 | 2.42% | 539.00"])
-
-
 @pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
 def test_real_scanned_letter_is_read_end_to_end():
     pages = anchor.extract(os.path.join(FIXTURES, "krishna-buildspace-anchor.pdf"))
@@ -127,3 +122,115 @@ def test_a_cell_border_does_not_join_two_printed_lines():
     draw.rectangle([40, 20, 200, 40], fill=0)
     draw.rectangle([40, 60, 250, 80], fill=0)
     assert len(anchor_grid.text_lines(crop)) == 2
+
+
+with open(os.path.join(FIXTURES, "lines.json"), encoding="utf-8") as handle:
+    LINES = json.load(handle)
+
+
+@pytest.mark.parametrize("letter", sorted(LINES))
+def test_a_real_letter_adds_up_to_its_own_total(letter):
+    assert anchor_grid.mismatch(LINES[letter]["lines"]) is None
+
+
+@pytest.mark.parametrize("letter,investors,shares", [
+    ("appl-containers", 8, "11,23,500"),
+    ("anjali-labtech", 35, "61,22,447"),
+    ("sagar-defence", 70, "15,39,05,452"),
+])
+def test_real_letters_give_every_investor(letter, investors, shares):
+    rows = [line[2:].split(" | ") for line in LINES[letter]["lines"]]
+    total = next(i for i, r in enumerate(rows) if not r[0].strip() and not r[1].strip())
+    assert total == investors and rows[total][2] == shares
+
+
+def changed(index, column, value):
+    lines = list(LINES["appl-containers"]["lines"])
+    fields = lines[index][2:].split(" | ")
+    fields[column] = value
+    lines[index] = "# " + " | ".join(fields)
+    return lines
+
+
+@pytest.mark.parametrize("lines", [
+    LINES["appl-containers"]["lines"][1:],                  # first investor lost
+    LINES["appl-containers"]["lines"][:3] + LINES["appl-containers"]["lines"][4:],
+    LINES["appl-containers"]["lines"][:-1],                 # no total row
+    changed(1, 2, "1,83,169"),                              # one share misread
+    changed(1, 3, "16.80%"),                                # one percentage misread
+    changed(1, 5, "15,00,14,000"),                          # one amount misread
+    changed(1, 1, ""),                                      # one name missing
+])
+def test_anything_that_does_not_add_up_is_refused(lines):
+    assert not anchor_grid.verified(lines)
+
+
+def test_a_total_unlike_the_stated_allocation_is_refused():
+    lines = LINES["appl-containers"]["lines"]
+    assert anchor_grid.verified(lines, "allocation of 11,23,500 Equity Shares")
+    assert not anchor_grid.verified(lines, "allocation of 12,23,500 Equity Shares")
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_a_read_that_lost_its_last_letter_confirms_nothing(part):
+    assert anchor_grid.respace("VINEY GROWTH FUN", "VINEY GROWTH FUND", part=part) is None
+
+
+def test_part_of_a_name_confirms_only_against_the_whole_cell_read():
+    assert anchor_grid.respace("GROWTHFUND", "VINEY GROWTH FUND") is None
+    assert anchor_grid.respace("GROWTHFUND", "VINEY GROWTH FUND", part=True) == "GROWTH FUND"
+
+
+def test_a_word_split_into_lone_letters_takes_the_cell_reads_spacing():
+    assert anchor_grid.spacing("THE VI N TAG E", "THE VINTAGE") == "THE VINTAGE"
+    assert anchor_grid.spacing("SHARE CLASS P", "SHARE CLASSP") == "SHARE CLASS P"
+
+
+def test_no_name_is_read_after_the_deadline():
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    crop = Image.new("L", (300, 60), 255)
+    ImageDraw.Draw(crop).rectangle([20, 20, 200, 40], fill=0)
+    assert anchor_grid.read_name(crop, None, "FUND", deadline=0) is None
+
+
+def test_the_amount_header_that_also_says_price_is_the_amount_column():
+    header = [["S. No.", "Name of the Anchor Investor", "No. of Equity Shares allocated",
+               "No. of Equity Shares Allocated as a % of Anchor Investor Portion",
+               "Bid Price / Anchor Investor Allocation Price",
+               "Total Amount Allocated at the Anchor Investor Allocation Price"]]
+    assert anchor_grid.column_roles(header) == {
+        "name": 1, "shares": 2, "percent": 3, "price": 4, "amount": 5}
+
+
+@pytest.mark.parametrize("text,two", [
+    ("37,098 61,22,447", True),
+    ("No. of Equity Shares Allocated 92,765", True),
+    ("92,765", False),
+    ("ICICI PRUDENTIAL LIFE CYCLE FUND 2036", False),
+])
+def test_a_cell_holding_two_rows_is_noticed(text, two):
+    assert anchor_grid.holds_two_rows(text) is two
+
+
+def test_a_mark_down_a_name_column_is_not_a_column_rule():
+    pytest.importorskip("numpy")
+    from PIL import Image, ImageDraw
+
+    page = Image.new("L", (400, 200), 255)
+    draw = ImageDraw.Draw(page)
+    for top in (20, 70, 120, 170):
+        for x in range(40, 300, 16):
+            draw.rectangle([x, top, x + 9, top + 20], fill=0)
+    assert anchor_grid.cuts_column(page, [0, 50, 100, 150, 200], 0, 100, 400, 1)
+    assert not anchor_grid.cuts_column(page, [0, 50, 100, 150, 200], 0, 320, 400, 1)
+
+
+@pytest.mark.skipif(not ocr_pages.backend_available(), reason="no OCR backend")
+@pytest.mark.parametrize("letter", ["anjali-labtech", "appl-containers"])
+def test_a_scanned_letter_keeps_every_name_whole(letter):
+    pages = anchor.extract(os.path.join(FIXTURES, letter + "-anchor.pdf"))
+    rows = [line for page in pages for line in page.split("\n") if line.startswith("# ")]
+    want = [line.split(" | ")[1:4] for line in LINES[letter]["lines"]]
+    assert [r.split(" | ")[1:4] for r in rows] == want

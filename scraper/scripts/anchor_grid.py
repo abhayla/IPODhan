@@ -7,12 +7,14 @@ as one OCR box, or a sub-table's header outranks the investor table's. Those
 letters then read as ZERO investors. Their tables are ruled, so the printed
 lines give the columns exactly and no inference is needed.
 
-Used only when the other routes rebuilt no readable row at all. Nothing here
-decides a value is right: the TypeScript parser still checks every row's
-percentage against its shares and refuses the letter when they disagree.
+Used for a letter with no text layer, and all or nothing: `verified` accepts
+the rebuild only when the printed serial numbers, shares, percentages and
+amounts all agree with the letter's own total row. Otherwise the letter is
+left to the other route.
 """
 
 import re
+import sys
 import time
 from difflib import SequenceMatcher
 
@@ -22,6 +24,12 @@ MIN_H_RULE_PT = 60
 MIN_V_RULE_PT = 25
 MIN_TABLE_W_PT = 300
 MIN_TABLE_H_PT = 60
+# Ruling detection, tried in order: (threshold offset, widest break bridged in
+# points). The second finds pale dashed row rules; it also picks up more noise,
+# so it is only used when the first does not reconcile.
+RULE_PASSES = ((10, 2), (3, 3))
+# A tilt smaller than this moves a rule by less than its own width.
+MIN_SKEW_DEG = 0.05
 # A column (row) edge must be inked over this share of the table's height (width).
 EDGE_COVER = 0.3
 # Wider than the two insets together, so no cell box can turn inside out.
@@ -36,12 +44,20 @@ RULE_COVER = 0.9
 MIN_LIKENESS = 0.85
 # Fewer dark pixels than this and a cell holds no character.
 MIN_INK_PIXELS = 20
+# Ink columns closer than this belong to one word; a cell's padding is wider.
+CHAR_GAP_PX = 14
+# A printed percentage is rounded to two decimals.
+PERCENT_ROUNDING = 0.011
+# Rounded percentages of a long list need not add up to exactly 100.
+PERCENT_SUM_TOLERANCE = 1.0
 
 # Header role of one column, tested on its header text with whitespace removed
 # (the OCR splits words at random). First match wins: "% of anchor investor
 # portion" also says "investor", and "amount of shares" is an amount.
 COLUMN_ROLES = (
     ("percent", r"%|percent|asa%|portion\(%|ofanchorinvestorportion"),
+    # "Total Amount ... at the Anchor Investor Allocation Price" is the amount.
+    ("amount", r"tota[l1i]am[o0]u?nt"),
     ("price", r"price"),
     ("amount", r"am[o0]u?nt|tota[l1i]a"),
     ("shares", r"sh(a|are|res|ares)|equity"),
@@ -50,7 +66,8 @@ COLUMN_ROLES = (
 # The canonical order the parser reads: name, shares, percent, price, amount.
 VALUE_ROLES = ("shares", "percent", "price", "amount")
 _SHARE_CELL_RE = re.compile(r"^\d{1,3}([,.]\d{2,3})+$|^\d{4,}$")
-_TOTAL_WORD_RE = re.compile(r"^(grand)?tota[l1i]?s?$", re.IGNORECASE)
+# "TOTAL" is often one merged cell over two ruled columns, read "TO7" + "AL".
+_TOTAL_WORD_RE = re.compile(r"^(grand)?t[o0][t7][a-z]{0,3}$", re.IGNORECASE)
 
 
 def _clusters(values, gap):
@@ -63,7 +80,45 @@ def _clusters(values, gap):
     return [sum(g) / len(g) for g in out]
 
 
-def find_tables(image, scale):
+def skew_angle(image):
+    """Degrees to turn the page so its printed lines run level.
+
+    Level lines pile their ink onto few pixel rows, so the right angle is the
+    one whose row sums vary most: searched coarsely, then finely.
+    """
+    import cv2
+    import numpy as np
+
+    gray = np.asarray(image.convert("L").reduce(2))
+    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                                cv2.THRESH_BINARY_INV, 31, 10)
+    height, width = ink.shape
+
+    def score(angle):
+        turn = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
+        rows = cv2.warpAffine(ink, turn, (width, height), flags=cv2.INTER_NEAREST).sum(
+            axis=1, dtype=np.float64)
+        return float((rows * rows).sum())
+
+    best = max((a / 5 for a in range(-10, 11)), key=score)
+    return max((best + a / 50 for a in range(-5, 6)), key=score)
+
+
+def deskew(image):
+    """The page turned upright.
+
+    A third of a degree moves a ruled line by a whole text row across the page,
+    which cuts through the letters of closely set rows.
+    """
+    from PIL import Image
+
+    angle = skew_angle(image)
+    if abs(angle) < MIN_SKEW_DEG:
+        return image
+    return image.convert("RGB").rotate(angle, resample=Image.BICUBIC, fillcolor=(255, 255, 255))
+
+
+def find_tables(image, scale, rules_pass=RULE_PASSES[0]):
     """[(xs, ys)] cell edges of every ruled table, in PDF points, top first."""
     import cv2
     import numpy as np
@@ -71,16 +126,20 @@ def find_tables(image, scale):
     gray = np.asarray(image)
     if gray.ndim == 3:
         gray = cv2.cvtColor(gray, cv2.COLOR_RGB2GRAY)
-    ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
-                                cv2.THRESH_BINARY_INV, 31, 10)
-
-    def rules(width_pt, height_pt):
+    def rules(width_pt, height_pt, offset, gap_pt):
+        ink = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C,
+                                    cv2.THRESH_BINARY_INV, 31, offset)
         size = (max(1, int(width_pt * scale)), max(1, int(height_pt * scale)))
-        return cv2.morphologyEx(ink, cv2.MORPH_OPEN,
+        gap = max(1, int(gap_pt * scale))
+        bridged = cv2.morphologyEx(
+            ink, cv2.MORPH_CLOSE, cv2.getStructuringElement(
+                cv2.MORPH_RECT, (gap, 1) if width_pt > height_pt else (1, gap)))
+        return cv2.morphologyEx(bridged, cv2.MORPH_OPEN,
                                 cv2.getStructuringElement(cv2.MORPH_RECT, size))
 
-    horizontal = rules(MIN_H_RULE_PT, 1 / scale)
-    vertical = rules(1 / scale, MIN_V_RULE_PT)
+    horizontal = rules(MIN_H_RULE_PT, 1 / scale, *rules_pass)
+    # Column rules are unbroken: the faint pass would only add false ones.
+    vertical = rules(1 / scale, MIN_V_RULE_PT, *RULE_PASSES[0])
     joined = cv2.dilate(horizontal | vertical, np.ones((3, 3), np.uint8))
     _n, _labels, stats, _c = cv2.connectedComponentsWithStats(joined)
     tables = []
@@ -120,6 +179,22 @@ def read_cell(crop, engine):
     return " ".join(f[1] for f in reading_order(found or []))
 
 
+def read_value(crop, engine):
+    """A header or figure cell, each printed line recognised whole.
+
+    Box detection breaks up a tightly ruled cell ("1,83,168" read as "83 68");
+    recognising the trimmed line does not.
+    """
+    import numpy as np
+
+    out = []
+    for line in text_lines(crop):
+        big = line.resize((line.width * 2, line.height * 2)).convert("RGB")
+        found, _elapsed = engine.text_recognizer([np.asarray(big)[:, :, ::-1].copy()])
+        out.append(found[0][0])
+    return " ".join(out)
+
+
 def reading_order(found):
     """OCR boxes top line first, left to right within a line.
 
@@ -143,8 +218,12 @@ def _letters(text):
     return re.sub(r"[^A-Za-z0-9]", "", text or "").upper()
 
 
-def respace(exact, spaced):
+def respace(exact, spaced, part=False):
     """`exact` with the word breaks of `spaced`, or None if their letters differ.
+
+    With `part`, `spaced` is a read of the whole cell and `exact` one line of
+    it: the line must then start and end where words of the cell do, so a read
+    that lost a last letter confirms nothing.
 
     Whole-line recognition gets the letters right but drops most spaces; the
     word-by-word read gets the spaces. Neither is trusted unless the letters
@@ -154,8 +233,19 @@ def respace(exact, spaced):
     if not wanted or not spaced:
         return None
     positions = [i for i, c in enumerate(spaced) if c.isalnum()]
-    start = "".join(spaced[i] for i in positions).upper().find(wanted)
-    if start < 0:
+    letters = "".join(spaced[i] for i in positions).upper()
+
+    def whole_words(at):
+        first, last = positions[at], positions[at + len(wanted) - 1]
+        return ((first == 0 or not spaced[first - 1].isalnum())
+                and (last + 1 == len(spaced) or not spaced[last + 1].isalnum()))
+
+    if part:
+        start = next((m.start() for m in re.finditer("(?=%s)" % wanted, letters)
+                      if whole_words(m.start())), None)
+    else:
+        start = 0 if letters == wanted else None
+    if start is None:
         return None
     breaks, count = set(), 0
     previous = positions[start]
@@ -174,10 +264,22 @@ def respace(exact, spaced):
     return "".join(out).strip()
 
 
-def text_lines(crop):
-    """The crop cut into its printed lines, each trimmed to its ink."""
+def spacing(by_words, by_cell):
+    """The word read's spacing, unless it splits a word into lone letters that
+    the whole-cell read keeps together ("VI N TAG E" for "VINTAGE").
+    """
+    if by_words and by_cell:
+        def lone(name):
+            return sum(len(w) == 1 and w.isalnum() for w in name.split())
+
+        if len(by_cell.split()) < len(by_words.split()) and lone(by_words) - lone(by_cell) >= 2:
+            return by_cell
+    return by_words or by_cell
+
+
+def _unruled(crop):
+    """The crop with any ruled line inside it painted out, and its ink mask."""
     import numpy as np
-    from PIL import Image
 
     gray = np.array(crop.convert("L"))
     # A cell border left inside the crop inks every row and would join all the
@@ -185,24 +287,42 @@ def text_lines(crop):
     ink = gray < 150
     gray[:, ink.mean(axis=0) > RULE_COVER] = 255
     gray[ink.mean(axis=1) > RULE_COVER, :] = 255
-    crop = Image.fromarray(gray)
-    ink = gray < 150
-    lines, start = [], None
+    return gray, gray < 150
+
+
+def line_spans(crop):
+    """(top, bottom) pixel rows of each printed line of the crop."""
+    _gray, ink = _unruled(crop)
+    spans, start = [], None
     for y, inked in enumerate(list(ink.any(axis=1)) + [False]):
         if inked and start is None:
             start = y
         elif not inked and start is not None:
             if y - start > MIN_LINE_PX:
-                cols = np.where(ink[start:y].any(axis=0))[0]
-                lines.append(crop.crop((max(0, int(cols[0]) - 8), max(0, start - 5),
-                                        min(crop.width, int(cols[-1]) + 9),
-                                        min(crop.height, y + 5))))
+                spans.append((start, y))
             start = None
+    return spans
+
+
+def text_lines(crop):
+    """The crop cut into its printed lines, each trimmed to its ink."""
+    import numpy as np
+    from PIL import Image
+
+    gray, ink = _unruled(crop)
+    trimmed = Image.fromarray(gray)
+    lines = []
+    for top, bottom in line_spans(crop):
+        cols = np.where(ink[top:bottom].any(axis=0))[0]
+        lines.append(trimmed.crop((max(0, int(cols[0]) - 8), max(0, top - 5),
+                                   min(crop.width, int(cols[-1]) + 9),
+                                   min(crop.height, bottom + 5))))
     return lines
 
 
-def read_name(crop, engine, cell_text):
-    """The printed name, or None when two readings do not agree on its letters.
+def read_name(crop, engine, cell_text, deadline=None):
+    """The printed name, or None when two readings do not agree on its letters
+    or `deadline` passes.
 
     Box detection loses a lone letter ("EIF I" read as "EIF"), so each printed
     line is recognised whole, then checked against a second read of it.
@@ -216,42 +336,50 @@ def read_name(crop, engine, cell_text):
 
     parts = []
     for line in text_lines(crop):
+        if deadline is not None and time.monotonic() > deadline:
+            return None
         big = line.resize((line.width * 2, line.height * 2)).convert("RGB")
         pixels = np.asarray(big)[:, :, ::-1].copy()
         exact = recognise(pixels)
         words = " ".join(recognise(w) for w in ocr_pages.split_words(pixels))
-        named = respace(exact, words) or respace(exact, cell_text)
+        named = spacing(respace(exact, words), respace(exact, cell_text, part=True))
         if named is None:
             return None
         parts.append(named)
-    name = " ".join(parts)
+    name = " ".join(" ".join(parts).split())
     # The cell read sees the whole cell at once: if a line was cut wrong, both
     # line reads can agree on nonsense that is nothing like it.
-    likeness = SequenceMatcher(None, _letters(name), _letters(cell_text), autojunk=False).ratio()
-    return name if name and likeness >= MIN_LIKENESS else None
+    return name if _like(name, cell_text) else None
 
 
-def page_lines(image, name_image, scale, name_scale, engine, repair, deadline):
-    """Investor rows of every ruled table on one page, or None to refuse.
+def agreed_name(sharp, small, engine, deadline=None):
+    """The name two readings confirm, or None.
 
-    None means time ran out or a name could not be confirmed. A partly read
-    table must never be returned: its missing investors would be
-    indistinguishable from a letter that names fewer.
+    First the sharp render against the plain render's line reads, which is
+    cheap. Only when they differ is the plain cell read with box detection (slow)
+    and each render tried against that; closely set lines that touch at one
+    resolution part at the other.
     """
-    lines = []
-    for xs, ys in find_tables(image, scale):
-        cells = []
-        for row in cell_boxes(xs, ys, scale):
-            if time.monotonic() > deadline:
-                return None
-            cells.append([read_cell(image.crop(box), engine) for box in row])
-        sharp = cell_boxes(xs, ys, name_scale)
-        rows = table_rows(cells, repair, lambda r, c, text: read_name(
-            name_image.crop(sharp[r][c]), engine, text))
-        if rows is None:
+    plain = read_value(small, engine)
+    name = read_name(sharp, engine, plain, deadline)
+    if name and _letters(name) == _letters(plain):
+        return name
+    cell_text = read_cell(small, engine)
+    for crop in (sharp, small):
+        if deadline is not None and time.monotonic() > deadline:
             return None
-        lines.extend(rows)
-    return lines
+        name = read_name(crop, engine, cell_text, deadline)
+        if name:
+            return name
+    first = read_value(sharp, engine)
+    if _letters(first) != _letters(plain) or not _like(first, cell_text):
+        return None
+    return max(first, plain, key=lambda n: len(n.split()))
+
+
+def _like(name, cell_text):
+    likeness = SequenceMatcher(None, _letters(name), _letters(cell_text), autojunk=False).ratio()
+    return bool(name) and likeness >= MIN_LIKENESS
 
 
 def _squash(text):
@@ -263,24 +391,39 @@ def column_roles(header_rows):
     roles = {}
     for col in range(len(header_rows[0])):
         text = _squash("".join(row[col] for row in header_rows)).lower()
-        role = next((r for r, p in COLUMN_ROLES if re.search(p, text)), None)
-        if role and role not in roles:
+        role = next((r for r, p in COLUMN_ROLES
+                     if r not in roles and re.search(p, text)), None)
+        if role:
             roles[role] = col
     return roles if {"name", "shares", "percent"} <= set(roles) else None
 
 
-def table_rows(cells, repair, name_of=None):
+def header_of(cells, carried=None):
+    """(index of the first data row, column roles), or (None, None).
+
+    A table continued on the next page prints no header: it takes the roles of
+    the table before it (`carried` = (column count, roles)).
+    """
+    first = next((i for i, row in enumerate(cells)
+                  if any(_SHARE_CELL_RE.match(_squash(c)) for c in row)), None)
+    if first is None:
+        return None, None
+    roles = column_roles(cells[:first]) if first else None
+    if roles:
+        return first, roles
+    if carried and len(cells[0]) == carried[0]:
+        return 0, carried[1]
+    return None, None
+
+
+def table_rows(cells, repair, name_of=None, carried=None):
     """`# serial | name | shares | percent | price | amount` lines.
 
     Empty when the table is not an investor table; None when `name_of` cannot
     confirm an investor's name. `repair` is the OCR separator-damage repair
     applied to numeric cells; `name_of(row, column, text)` rereads a name.
     """
-    first = next((i for i, row in enumerate(cells)
-                  if any(_SHARE_CELL_RE.match(_squash(c)) for c in row)), None)
-    if not first:
-        return []
-    roles = column_roles(cells[:first])
+    first, roles = header_of(cells, carried)
     if roles is None:
         return []
     lines = []
@@ -296,10 +439,9 @@ def table_rows(cells, repair, name_of=None):
             percent += "%"
         values["percent"] = percent
         name = row[roles["name"]].strip()
-        serial = ""
-        if roles["name"] > 0:
-            serial = re.sub(r"\D", "", row[roles["name"] - 1])[:2]
-        if any(_TOTAL_WORD_RE.match(_squash(c)) for c in row[:roles["shares"]]):
+        found = re.search(r"\d{1,3}", " ".join(row[:roles["name"]]))
+        serial = found.group(0) if found else ""
+        if _TOTAL_WORD_RE.match(_squash("".join(row[:roles["shares"]]))):
             name, serial = "", ""
         elif name and name_of is not None:
             name = name_of(index, roles["name"], name)
@@ -307,3 +449,225 @@ def table_rows(cells, repair, name_of=None):
                 return None
         lines.append("# " + " | ".join([serial, name] + [values[r] for r in VALUE_ROLES]))
     return lines
+
+
+def _number(text):
+    """A printed figure as a float, or None. A last group of two digits is paise."""
+    cleaned = re.sub(r"[^0-9.,]", "", text or "")
+    decimals = re.match(r"^(.*)[.,](\d\d)$", cleaned)
+    whole, paise = decimals.groups() if decimals else (cleaned, "0")
+    whole = re.sub(r"[.,]", "", whole)
+    return float(whole + "." + paise) if whole else None
+
+
+def _stated_allocation(prose):
+    found = re.search(r"allocation\s+of\s+([0-9][0-9,\s]{3,}[0-9])\s*,?\s*"
+                      r"(?:equity\s+shares|to\s+anchor)", prose, re.IGNORECASE)
+    return float(re.sub(r"\D", "", found.group(1))) if found else None
+
+
+def mismatch(lines, prose=""):
+    """Why the rows before the first total row do not add up, or None if they do.
+
+    Investors are numbered 1..N with none missing, their shares add up to the
+    total row (and to the allocation the letter's text states, when it does),
+    each percentage is that row's share of the total, and each amount is its
+    shares at one price.
+    """
+    rows = [[f.strip() for f in line[2:].split("|")] for line in lines]
+    if any(len(row) != 6 for row in rows):
+        return "a row is not an investor row"
+    end = next((i for i, r in enumerate(rows) if not r[0] and not r[1]), None)
+    if not end:
+        return "no total row (%d rows)" % len(rows)
+    total = _number(rows[end][2])
+    if not total:
+        return "total row prints no share count"
+    if _stated_allocation(prose) not in (None, total):
+        return "total row differs from the stated allocation"
+    shares_sum, percent_sum, amount_sum, prices = 0.0, 0.0, 0.0, set()
+    for number, row in enumerate(rows[:end], start=1):
+        serial, name, shares, percent, price, amount = row
+        shares, amount = _number(shares), _number(amount)
+        printed = re.match(r"^(\d{1,3}(?:\.\d+)?)%$", percent)
+        if serial != str(number) or not name or not shares or not amount or not printed:
+            return "investor %d unreadable: %s" % (number, " | ".join(row))
+        if abs(float(printed.group(1)) - shares * 100 / total) > PERCENT_ROUNDING:
+            return "investor %d percentage is not its share of the total" % number
+        each = round(amount / shares, 2)
+        if abs(amount - each * shares) > 1 or _number(price) not in (None, each):
+            return "investor %d amount is not shares at the price" % number
+        prices.add(each)
+        shares_sum += shares
+        percent_sum += float(printed.group(1))
+        amount_sum += amount
+    total_amount = _number(rows[end][5])
+    if total_amount is not None and abs(total_amount - amount_sum) > 1:
+        return "amounts do not add up to the total amount"
+    if shares_sum != total:
+        return "shares add up to %d of %d" % (shares_sum, total)
+    if len(prices) != 1:
+        return "rows print different prices"
+    if abs(percent_sum - 100) > PERCENT_SUM_TOLERANCE:
+        return "percentages add up to %.2f" % percent_sum
+    return None
+
+
+def verified(lines, prose=""):
+    return mismatch(lines, prose) is None
+
+
+def cuts_text(image, xs, above, y, below, scale):
+    """Does the boundary at `y` run through printed characters?
+
+    A printed line of some cell then continues well above and well below it; a
+    ruling has blank paper on at least one side.
+    """
+    for box in cell_boxes(xs, [above, below], scale)[0]:
+        at = y * scale - box[1]
+        if any(top < at - MIN_LINE_PX and bottom > at + MIN_LINE_PX
+               for top, bottom in line_spans(image.crop(box))):
+            return True
+    return False
+
+
+def straddles(image, box, at):
+    """Does a printed word of this crop run through pixel column `at` of it?"""
+    crop = image.crop(box)
+    _gray, ink = _unruled(crop)
+    for top, bottom in line_spans(crop):
+        cols = ink[top:bottom].any(axis=0).nonzero()[0]
+        start = previous = None
+        for x in list(cols) + [None]:
+            if start is not None and (x is None or x - previous > CHAR_GAP_PX):
+                if start < at - MIN_LINE_PX and previous > at + MIN_LINE_PX:
+                    return True
+                start = None
+            if x is not None and start is None:
+                start = x
+            previous = x
+    return False
+
+
+def cuts_column(image, ys, left, x, right, scale):
+    """Is the boundary at `x` a mark across the text rather than a column rule?
+
+    Words then run through it row after row (a scanner streak down the name
+    column). One row alone may be a merged cell such as "TOTAL".
+    """
+    rows = cell_boxes([left, right], ys, scale)
+    crossed = sum(straddles(image, row[0], x * scale - row[0][0]) for row in rows)
+    return crossed > max(1, len(rows) // 3)
+
+
+def holds_two_rows(text):
+    """Does a cell read show the figure of a row below a missed ruling?
+
+    A figure cell holds one figure: two of them, or one under words (a header
+    that swallowed the first investor), mean two rows.
+    """
+    tokens = text.split()
+    # Grouped figures only: "FUND 2036" is a name, not a second row.
+    figures = [t for t in tokens if _SHARE_CELL_RE.match(t) and re.search(r"[,.]", t)]
+    return len(figures) > 1 or bool(
+        figures and tokens[-1] == figures[-1] and re.search(r"[A-Za-z]{3}", text))
+
+
+def read_tables(image, scale, engine, rules_pass, deadline):
+    """[(xs, ys, cells)] of one upright page, or None when time runs out.
+
+    A row found to hold two printed rows (a ruling too pale to detect) is cut
+    in the blank between them and both halves are read again.
+    """
+    tables = []
+    for xs, ys in find_tables(image, scale, rules_pass):
+        kept = [ys[0]]
+        for y, below in zip(ys[1:], ys[2:]):
+            if not cuts_text(image, xs, kept[-1], y, below, scale):
+                kept.append(y)
+        ys, cells, r = kept + [ys[-1]], [], 0
+        columns = [xs[0]]
+        for x, right in zip(xs[1:], xs[2:]):
+            if not cuts_column(image, ys, columns[-1], x, right, scale):
+                columns.append(x)
+        xs = columns + [xs[-1]]
+        while r < len(ys) - 1:
+            if time.monotonic() > deadline:
+                return None
+            boxes = cell_boxes(xs, ys[r:r + 2], scale)[0]
+            row = [read_value(image.crop(box), engine) for box in boxes]
+            merged = next((box for box, text in zip(boxes, row) if holds_two_rows(text)), None)
+            spans = line_spans(image.crop(merged)) if merged else []
+            if len(spans) > 1:
+                cut = (merged[1] + (spans[-2][1] + spans[-1][0]) / 2) / scale
+                ys.insert(r + 1, cut)
+                continue
+            cells.append(row)
+            r += 1
+        tables.append((xs, ys, cells))
+    return tables
+
+
+def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
+    """{page index: (lines, table boxes in points)} for a whole letter, or None.
+
+    `pages` is [(index, upright image, scale)]; `name_page(index)` gives the
+    sharper (upright image, scale) names are read from. Figures are checked
+    first, so a letter that does not add up costs no name reading.
+    """
+    for rules_pass in RULE_PASSES:
+        kept, lines, carried = [], [], None
+        for index, image, scale in pages:
+            tables = read_tables(image, scale, engine, rules_pass, figures_deadline)
+            if tables is None:
+                return None
+            for xs, ys, cells in tables:
+                found = table_rows(cells, repair, carried=carried)
+                if not found:
+                    continue
+                kept.append((index, image, scale, xs, ys, cells, carried))
+                carried = (len(cells[0]), header_of(cells, carried)[1])
+                lines.extend(found)
+            # The first investor table starts at investor 1; if it does not,
+            # rows are already lost and later pages cannot bring them back.
+            if lines and lines[0].split("|")[0].strip() != "# 1":
+                break
+        reason = mismatch(lines)
+        if reason is None:
+            break
+        print("ruled tables pass %s: %s" % (rules_pass, reason), file=sys.stderr)
+    else:
+        return None
+
+    out, sharp = {}, {}
+    for index, image, scale, xs, ys, cells, before in kept:
+        if index not in sharp:
+            sharp[index] = name_page(index)
+        name_image, name_scale = sharp[index]
+        boxes = cell_boxes(xs, ys, name_scale)
+        small = cell_boxes(xs, ys, scale)
+
+        def name_of(r, c, _text):
+            if time.monotonic() > deadline:
+                return None
+            # A word running past the cell's edge means the crop holds only
+            # part of the name, and every read of it would agree on that part.
+            for edge in (c, c + 1):
+                if 0 < edge < len(xs) - 1:
+                    around = cell_boxes([xs[edge - 1], xs[edge + 1]], ys[r:r + 2], scale)[0][0]
+                    if straddles(image, around, xs[edge] * scale - around[0]):
+                        print("ruled tables: name %r runs past its cell" % _text, file=sys.stderr)
+                        return None
+            name = agreed_name(name_image.crop(boxes[r][c]), image.crop(small[r][c]),
+                               engine, deadline)
+            if name is None:
+                print("ruled tables: name %r not confirmed" % _text, file=sys.stderr)
+            return name
+
+        named = table_rows(cells, repair, name_of, carried=before)
+        if named is None:
+            return None
+        page_lines, page_boxes = out.setdefault(index, ([], []))
+        page_lines.extend(named)
+        page_boxes.append((xs[0], ys[0], xs[-1], ys[-1]))
+    return out
