@@ -116,6 +116,7 @@ import { sanitizeLeadManagers } from '../utils/validators.js';
 import { parsePrintedNumber } from './printed-number.js';
 import { isStatedAbsenceReason } from '../config/stated-absence-reasons.js';
 import { FRESH_OFS_TOLERANCE, legExceedsWholeIssue } from './fresh-ofs-arithmetic.js';
+import { splitFromCoverShares } from './cover-share-split.js';
 
 // ---------------------------------------------------------------- extraction
 
@@ -2661,6 +2662,20 @@ export async function persistFilingExtraction(
         round2(reconciliation.ofsRupeesResolved as number).toString()
       )
     );
+  }
+
+  // D75: a cover with share counts but no rupee legs. Both legs or neither, and only when they add up.
+  if (freshMn === null && ofsAtCapMn === null) {
+    const split = splitFromCoverShares({
+      freshShares: num(extraction, 'cover_fresh_shares'),
+      ofsShares: num(extraction, 'cover_ofs_shares'),
+      price: cap ?? rawCap ?? numOrNullNum(existing.priceRangeMax),
+      issueSizeRupees: storedIssueSizeRupees ?? inRupees(statedTotalMn),
+    });
+    if (split !== null) {
+      mark('freshIssue', round2(split.freshRupees).toString());
+      mark('ofsIssue', round2(split.ofsRupees).toString());
+    }
   }
 
   // The ad cites SEBI ICDR Reg 6(1)/6(2) only for a book-built offer.
