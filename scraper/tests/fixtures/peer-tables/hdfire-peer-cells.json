@@ -1,0 +1,173 @@
+{
+ "table": [
+  [
+   "Name of\nCompany",
+   "Face",
+   "Total",
+   "EPS -\nBasic (₹)",
+   "EPS - Diluted",
+   "P/E – (based\non basic\nEPS)",
+   "P/E –",
+   "RoNW\n(%)",
+   "NAV"
+  ],
+  [
+   null,
+   "Value",
+   "income (₹",
+   null,
+   "(₹)",
+   null,
+   "(based on",
+   null,
+   "(₹ per share)"
+  ],
+  [
+   null,
+   "(₹ per",
+   "in",
+   null,
+   "",
+   null,
+   "diluted",
+   null,
+   ""
+  ],
+  [
+   null,
+   "share)",
+   "million)",
+   null,
+   null,
+   null,
+   "EPS)",
+   null,
+   null
+  ],
+  [
+   "HD Fire\nProtect\nLimited",
+   "5",
+   "5,051.15",
+   "6.66",
+   "6.6",
+   "6 NA",
+   "NA",
+   "31.07%",
+   "21.45"
+  ],
+  [
+   "Listed peers",
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null,
+   null
+  ]
+ ],
+ "nextTables": [
+  [
+   [
+    "Name of\nCompany",
+    "Face",
+    "Total",
+    "EPS -\nBasic (₹)",
+    "EPS - Diluted\n(₹)",
+    "P/E – (based\non basic\nEPS)",
+    "P/E –",
+    "RoNW\n(%)",
+    "NAV"
+   ],
+   [
+    null,
+    "Value",
+    "income (₹",
+    null,
+    null,
+    null,
+    "(based on",
+    null,
+    "(₹ per share)"
+   ],
+   [
+    null,
+    "(₹ per",
+    "in",
+    null,
+    null,
+    null,
+    "diluted",
+    null,
+    ""
+   ],
+   [
+    null,
+    "share)",
+    "million)",
+    null,
+    null,
+    null,
+    "EPS)",
+    null,
+    null
+   ],
+   [
+    "Azad\nEngineering\nLimited",
+    "2",
+    "6,486.29",
+    "20.57",
+    "20.57",
+    "145.13",
+    "145.13",
+    "8.74%",
+    "236.74"
+   ],
+   [
+    "KSB Limited",
+    "2",
+    "27,548.69",
+    "15.54",
+    "15.54",
+    "50.08",
+    "50.08",
+    "16.11%",
+    "96.46"
+   ],
+   [
+    "Kirloskar\nPneumatic\nCompany\nLimited",
+    "2",
+    "18,144.60",
+    "39.45",
+    "39.39",
+    "16.46",
+    "16.48",
+    "20.36%",
+    "192.25"
+   ],
+   [
+    "Elgi\nEquipment\nLimited",
+    "1",
+    "40,685.00",
+    "13.65",
+    "13.61",
+    "43.00",
+    "43.13",
+    "19.28%",
+    "70.41"
+   ],
+   [
+    "Ingersoll-\nRand (India)\nLimited",
+    "10",
+    "14,307.97",
+    "81.10",
+    "81.10",
+    "50.74",
+    "50.74",
+    "41.58%",
+    "195.04"
+   ]
+  ]
+ ]
+}

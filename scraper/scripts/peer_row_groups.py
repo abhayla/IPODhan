@@ -28,6 +28,8 @@ def is_issuer_name(row_name, issuer_name):
     ignored, a wrapped or truncated name accepted as a prefix of at least two
     words)."""
     a, b = _norm(row_name), _norm(issuer_name)
+    if a == "our company":  # PNGS Reva prospectus p150 names itself this way
+        return True
     if not a or not b:
         return False
     if a == b:

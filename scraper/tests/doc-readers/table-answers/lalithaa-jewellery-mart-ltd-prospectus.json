@@ -1,0 +1,123 @@
+{
+ "docId": "lalithaa-jewellery-mart-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 97.72,
+   "page": 112,
+   "quote": "Total (A+B) 488,574,576 97.72 463,698,955 82.85"
+  },
+  "promoter_shares_pre": {
+   "value": 488574576,
+   "page": 112,
+   "quote": "Total (A+B) 488,574,576 97.72 463,698,955 82.85"
+  },
+  "public_pct_pre": {
+   "value": 2.28,
+   "page": 120,
+   "quote": "(B) Public 31 11,402,580 - - 11,402,580 2.28"
+  },
+  "public_shares_pre": {
+   "value": 11402580,
+   "page": 120,
+   "quote": "(B) Public 31 11,402,580 - - 11,402,580 2.28"
+  },
+  "promoter_pct_post": {
+   "value": 82.85,
+   "page": 112,
+   "quote": "Total (A+B) 488,574,576 97.72 463,698,955 82.85"
+  },
+  "promoter_shares_post": {
+   "value": 463698955,
+   "page": 112,
+   "quote": "Total (A+B) 488,574,576 97.72 463,698,955 82.85"
+  }
+ },
+ "shareholdingNotes": "Pre/post table (p.112, section 7): Promoters Total (A) 488,574,156 / 97.72% pre and 463,698,535 / 82.85% post; Promoter Group Total (B) 420 / 0.00% pre and 420 / 0.00% post; Total (A+B) 488,574,576 / 97.72% pre and 463,698,955 / 82.85% post. These are the promoter-and-group figures used. Post-offer is one column (no price band). Capital Structure table (p.120) prints Promoter (A) 97.72% with its share count split across lines in the text layer ('488,574,57' plus '6'), Public (B) 11,402,580 / 2.28%, Total 499,977,156 / 100%; promoter count 488,574,576 = 499,977,156 - 11,402,580, matching p.112. Page 116 has a different 87.29% figure in the share-history table (post-offer share history); not used. Pre-offer promoter figure in the capital table is shown at 97.72% for the promoter row.",
+ "peers": {
+  "page": 142,
+  "rows": [
+   {
+    "name": "Kalyan Jewellers India Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 46.85,
+    "eps_basic": 13.08,
+    "eps_diluted": 13.05,
+    "ronw_pct": 24.63,
+    "nav": 61.09
+   },
+   {
+    "name": "Manoj Vaibhav Gems N Jewellers Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 7.12,
+    "eps_basic": 23.54,
+    "eps_diluted": 23.54,
+    "ronw_pct": 14.82,
+    "nav": 170.6
+   },
+   {
+    "name": "PC Jeweller Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 9.26,
+    "eps_basic": 1.0,
+    "eps_diluted": 0.83,
+    "ronw_pct": 10.32,
+    "nav": 9.45
+   },
+   {
+    "name": "P N Gadgil Jewellers Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 22.18,
+    "eps_basic": 30.2,
+    "eps_diluted": 30.2,
+    "ronw_pct": 23.21,
+    "nav": 144.63
+   },
+   {
+    "name": "Senco Gold Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 11.5,
+    "eps_basic": 35.08,
+    "eps_diluted": 35.06,
+    "ronw_pct": 26.07,
+    "nav": 153.45
+   },
+   {
+    "name": "Thangamayil Jewellery Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 46.26,
+    "eps_basic": 113.14,
+    "eps_diluted": 113.14,
+    "ronw_pct": 27.93,
+    "nav": 455.6
+   },
+   {
+    "name": "Titan Company Limited",
+    "face_value": 1,
+    "closing_price": null,
+    "pe": 85.25,
+    "eps_basic": 57.19,
+    "eps_diluted": 57.16,
+    "ronw_pct": 36.48,
+    "nav": 179.75
+   },
+   {
+    "name": "Tribhovandas Bhimji Zaveri Limited",
+    "face_value": 10,
+    "closing_price": null,
+    "pe": 9.14,
+    "eps_basic": 30.32,
+    "eps_diluted": 30.32,
+    "ronw_pct": 27.06,
+    "nav": 125.6
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of accounting ratios with listed industry peers' (text p142). Issuer row (Lalithaa Jewellery Mart) excluded. The table prints no closing price column, so closing_price is null. Peer P/E is on basic EPS as stated in the source notes (prices as on July 31, 2026). Highest 85.25, lowest 7.12 and average 29.69 are from the Industry Peer Group P/E section on p141-142 and reconcile to the eight peer values. Standalone/consolidated basis per peer is in the source; Manoj Vaibhav and Thangamayil are standalone."
+}

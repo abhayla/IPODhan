@@ -1,0 +1,110 @@
+{
+ "docId": "paras-healthcare-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "peers": {
+  "page": 150,
+  "rows": [
+   {
+    "name": "Aster DM Quality Care Limited",
+    "face_value": 10,
+    "closing_price": 691.0,
+    "pe": 91.89,
+    "eps_basic": 7.53,
+    "eps_diluted": 7.52,
+    "ronw_pct": 9.7,
+    "nav": 88.32
+   },
+   {
+    "name": "Apollo Hospitals Enterprise Limited",
+    "face_value": 5,
+    "closing_price": 8010.0,
+    "pe": 59.36,
+    "eps_basic": 135.04,
+    "eps_diluted": 134.94,
+    "ronw_pct": 21.95,
+    "nav": 657.58
+   },
+   {
+    "name": "Fortis Healthcare Limited",
+    "face_value": 10,
+    "closing_price": 765.0,
+    "pe": 55.43,
+    "eps_basic": 13.8,
+    "eps_diluted": 13.8,
+    "ronw_pct": 11.08,
+    "nav": 131.07
+   },
+   {
+    "name": "Global Health Limited",
+    "face_value": 2,
+    "closing_price": 1331.7,
+    "pe": 64.46,
+    "eps_basic": 20.71,
+    "eps_diluted": 20.66,
+    "ronw_pct": 15.15,
+    "nav": 147.06
+   },
+   {
+    "name": "Jupiter Lifeline Hospitals Limited",
+    "face_value": 2,
+    "closing_price": 254.0,
+    "pe": 42.92,
+    "eps_basic": 5.92,
+    "eps_diluted": 5.92,
+    "ronw_pct": 13.41,
+    "nav": 47.1
+   },
+   {
+    "name": "Krishna Institute of Medical Sciences Limited",
+    "face_value": 2,
+    "closing_price": 701.95,
+    "pe": 116.41,
+    "eps_basic": 6.03,
+    "eps_diluted": 6.03,
+    "ronw_pct": 11.01,
+    "nav": 56.17
+   },
+   {
+    "name": "Manipal Health Enterprises Limited",
+    "face_value": 2,
+    "closing_price": 667.3,
+    "pe": 87.0,
+    "eps_basic": 7.71,
+    "eps_diluted": 7.67,
+    "ronw_pct": 12.37,
+    "nav": 63.26
+   },
+   {
+    "name": "Max Healthcare Institute Limited",
+    "face_value": 10,
+    "closing_price": 916.6,
+    "pe": 62.1,
+    "eps_basic": 14.83,
+    "eps_diluted": 14.76,
+    "ronw_pct": 14.33,
+    "nav": 109.53
+   },
+   {
+    "name": "Narayana Hrudayalaya Limited",
+    "face_value": 10,
+    "closing_price": 1721.9,
+    "pe": 43.41,
+    "eps_basic": 39.67,
+    "eps_diluted": 39.67,
+    "ronw_pct": 19.74,
+    "nav": 222.02
+   },
+   {
+    "name": "Yatharth Hospital and Trauma Care Services Limited",
+    "face_value": 10,
+    "closing_price": 1003.95,
+    "pe": 55.16,
+    "eps_basic": 18.2,
+    "eps_diluted": 18.2,
+    "ronw_pct": 10.36,
+    "nav": 184.79
+   }
+  ]
+ },
+ "peerNotes": "Table 'F. Comparison of accounting ratios with Listed Industry Peers' (heading on text p148; table on p150, Yatharth row and 'Average of Listed Peers' on p151 for the remaining lines; text p149 is blank). Issuer row (Paras Healthcare) excluded. Peer P/E P/E stats (highest 116.41, lowest 42.92, average 67.81) are on p147 and reconcile to the ten P/E values. Closing prices are as on October 5, 2026. Peer EV/EBITDA column is not part of this schema and is omitted."
+}

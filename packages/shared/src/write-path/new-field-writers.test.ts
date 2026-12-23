@@ -28,6 +28,7 @@ const WRITERS: Record<string, Listed> = {
   [`${R}/financial-statements-repository.ts`]: { sites: 1, pending: PR_B },
   [`${R}/ipo-valuation-repository.ts`]: { sites: 1, pending: PR_B },
   [`${R}/subscription-repository.ts`]: { sites: 1, check: `${S}/data-persister.ts` },
+  [`${R}/shareholding-repository.ts`]: { sites: 1, pending: PR_B },
   [`${R}/listing-performance-repository.ts`]: { sites: 4, check: `${R}/listing-performance-repository.ts` },
   [`${R}/ipo-repository.ts`]: { sites: 1, none: 'ipo_details.exchanges only, not a new field' },
   'scraper/src/repositories/anchor-investor-repository.ts': { sites: 2, check: `${S}/anchor-persister.ts` },
@@ -42,8 +43,8 @@ const WRITERS: Record<string, Listed> = {
   [`${S}/data-persister.ts`]: { sites: 3, check: `${S}/data-persister.ts` },
   [`${S}/market-maker-fill.ts`]: { sites: 1, check: `${S}/market-maker-fill.ts` },
   [`${S}/filing-persist-deps.ts`]: { sites: 6, pending: PR_B },
-  // The seller rows' replaceForIpo (the fifth site) writes only what filing-text-facts.ts passed.
-  [`${S}/filing-persister.ts`]: { sites: 5, pending: PR_B },
+  // The seller rows' and shareholding replaceForIpo write only what their readers passed.
+  [`${S}/filing-persister.ts`]: { sites: 7, pending: PR_B },
   // Web copies and one-off code.
   'web/lib/repositories/anchor-investor-repository.ts': { sites: 3, none: 'the admin route writes totals and bid date only; no rule covers them' },
   'web/lib/repositories/ipo-details-repository.ts': { sites: 1, none: 'no caller writes through it' },

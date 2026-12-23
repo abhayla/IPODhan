@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import memory_guard  # noqa: E402 — light (no heavy deps), safe to import first
 import box_lock  # noqa: E402 — light, safe to import first (W-178c round 2)
 import peer_companies  # noqa: E402 — pure-python, no heavy deps (item 8a)
+import shareholding_tables  # noqa: E402 — pure-python, no heavy deps (part 4b)
 import kpi_table  # noqa: E402 — pure-python (document reading 4a)
 import financial_ratios  # noqa: E402 — pure-python, no heavy deps (item 8b)
 import answer_states  # noqa: E402 — pure-python, stdlib only (#1420)
@@ -3293,6 +3294,13 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD",
     # no table reader is supplied, so adding this cannot regress a field that
     # already worked.
     if tables_for_page is not None:
+        holding, why = shareholding_tables.extract_shareholding(page_texts, tables_for_page)
+        if holding is None:
+            emit.null("shareholding", why)
+        else:
+            emit.put("shareholding", holding["rows"], holding["page"], "shareholding_adds_to_100",
+                     (True, "read from page %d" % (holding["page"] + 1)))
+
         found, reason = peer_companies.extract_peer_companies(
             page_texts, tables_for_page, issuer_name=read_cover_company_name(page_texts))
         if found is None:

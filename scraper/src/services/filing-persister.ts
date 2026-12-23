@@ -88,6 +88,7 @@ import {
   type SecondSiteFailureStore,
 } from './second-site-financials.js';
 import { normalizeCompanyUrl } from './company-host-source.js';
+import { shareholdingIssues, type ShareholdingRow } from './shareholding-persist.js';
 import { rowKeyForName } from '@ipodhan/shared/utils/company-name-normalizer';
 import { fitNumericColumns } from '@ipodhan/shared/utils/numeric-fit';
 import { BANK_ROLES, bankNameWriteViolation } from './bank-name-shape.js';
@@ -308,6 +309,8 @@ export interface FilingPersisterDeps {
   /** Document reading PR 3b: the seller rows and the switches (absent = env, off by default). */
   sellingShareholders?: Pick<SellingShareholderRepository, 'replaceForIpo'>;
   textFactSwitches?: TextFactSwitches;
+  /** Spec row 8. Absent in a caller that does not store shareholding. */
+  shareholding?: { replaceForIpo(ipoId: string, rows: readonly ShareholdingRow[]): Promise<void> };
   peerCompanies: Pick<PeerCompanyRepository, 'replaceForIpo'> &
     Partial<Pick<PeerCompanyRepository, 'findByIPOId' | 'removeDraftDocumentRows'>>;
   /**
@@ -4198,6 +4201,30 @@ export async function persistFilingExtraction(
     skippedFailedCheck.push('brlm_track_record: no trusted as-of date (rhp_filing_date)');
   }
 
+  // ------------------------------------------------------ 8b. ipo_shareholding
+  const holding = list<ShareholdingRow>(extraction, 'shareholding');
+  const holdingAction = await listTableAction('ipo_shareholding', holding.length, ['shareholding']);
+  if (holdingAction === 'clear-draft' && (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null }))) {
+    await clearDraftRows('ipo_shareholding', async () => deps.shareholding?.replaceForIpo(ipoId, []));
+  }
+  if (holding.length > 0 && holdingAction === 'write' && deps.shareholding) {
+    const issues = shareholdingIssues(holding);
+    if (issues.length > 0) {
+      skippedFailedCheck.push(`ipo_shareholding (${issues.join('; ')})`);
+    } else if (await replaceAllowed('ipo_shareholding', { pctPre: null, pctPost: null })) {
+      for (const row of holding) {
+        childReceipts('ipo_shareholding', row.holderClass, row as unknown as Record<string, unknown>, [
+          'sharesPre', 'pctPre', 'sharesPost', 'pctPost',
+        ]);
+      }
+      if (apply) {
+        await deps.shareholding.replaceForIpo(ipoId, holding);
+        await trackField('ipo_shareholding', 'rows');
+      }
+      bump(written, 'ipo_shareholding', holding.length);
+    }
+  }
+
   // ------------------------------------------------------ 9. peer_companies
   const peers = list<Record<string, unknown>>(extraction, 'peer_companies');
   const peerAction = await listTableAction('peer_companies', peers.length, ['peer_companies']);
@@ -4207,6 +4234,15 @@ export async function persistFilingExtraction(
         ipoId,
         `the ${options.docType} peer table could not be read (document ${options.documentId ?? 'unknown'})`
       )
+    );
+  }
+  // Part 4b: a table this document proves incomplete must not leave an earlier read of it on the page.
+  const peerDetail = extraction.fields?.peer_companies?.check?.detail ?? '';
+  if (apply && peerAction === 'leave' && peerDetail.startsWith('peer_comparison_table_incomplete')) {
+    await deps.peerCompanies.removeDraftDocumentRows?.(
+      ipoId,
+      `the ${options.docType} peer table is incomplete: ${peerDetail} (document ${options.documentId ?? 'unknown'})`,
+      options.docType
     );
   }
   if (peers.length === 0) await recordEmptySection('peer_companies', ['peer_companies']);
@@ -4238,7 +4274,7 @@ export async function persistFilingExtraction(
         // #1165: the table reader returns printed text ('1,19,694.32', '22.85%',
         // '(3.45)'); parsePrintedNumber is the one place it becomes a number. A
         // combined "EPS (basic and diluted)" column fills both EPS columns, and a
-        // P/E printed as "P/E (basic)" is the peer's P/E when no bare P/E column exists.
+        // P/E printed as "P/E (basic)", else "(diluted)", is the peer's P/E when no bare P/E column exists.
         const fig = (col: string, ...keys: string[]): string | null => {
           for (const k of keys) {
             const parsed = parsePrintedNumber(p[k]);
@@ -4265,7 +4301,7 @@ export async function persistFilingExtraction(
         // carries no group). Undefined keeps the stored value, else true: the
         // ICDR basis-for-price comparison is of LISTED industry peers.
         isListed: typeof p.is_listed === 'boolean' ? p.is_listed : undefined,
-        peRatio: fig('peRatio', 'pe', 'pe_basic'),
+        peRatio: fig('peRatio', 'pe', 'pe_basic', 'pe_diluted'),
         eps: fig('eps', 'eps_basic', 'eps_basic_and_diluted'),
         dilutedEps: fig('dilutedEps', 'eps_diluted', 'eps_basic_and_diluted'),
         ronw: fig('ronw', 'ronw_pct'),

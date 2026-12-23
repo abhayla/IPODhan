@@ -1,0 +1,51 @@
+{
+ "docId": "wiscon-industries-ltd-rhp",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 94.18,
+   "page": 116,
+   "quote": "1,47,61,857 94.18% 1,47,61,857 -"
+  },
+  "promoter_shares_pre": {
+   "value": 14761857,
+   "page": 116,
+   "quote": "1,47,61,857 94.18% 1,47,61,857 -"
+  },
+  "public_pct_pre": {
+   "value": 5.82,
+   "page": 116,
+   "quote": "5.82%"
+  },
+  "public_shares_pre": {
+   "value": 911643,
+   "page": 116,
+   "quote": "9,11,643"
+  },
+  "promoter_pct_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] (page 119)"
+  },
+  "promoter_shares_post": {
+   "value": null,
+   "reason": "not printed: post-offer columns are [●] (page 119)"
+  }
+ },
+ "shareholdingNotes": "Capital Structure shareholding pattern (p.116, Regulation 31 table as on the RHP date): (A) Promoter & Promoter Group 1,47,61,857 / 94.18%; (B) Public 9,11,643 / 5.82%; total 1,56,73,500 / 100%. The promoter group has no separate subtotal (Sidhant Dalmia is the sole promoter). Pre/post table on p.119 has [●] in every post-offer column. Narrative on p.77 says the promoter 'is expected to hold 68.46 % of the Post Offer Equity Share Capital'; not used because it is not in the table. Pre-issue share count is Mr Sidhant Dalmia's holding; the p.119 table shows the same 1,47,61,857 as pre-offer. Quotes: p.116 text layer (the 5.82% and 9,11,643 figures are on separate lines in the text layer).",
+ "peers": {
+  "page": 152,
+  "rows": [
+   {
+    "name": "Cellecor Gadgets Limited",
+    "face_value": 1,
+    "closing_price": 28.6,
+    "pe": 15.89,
+    "eps_basic": 1.8,
+    "eps_diluted": 1.8,
+    "ronw_pct": 19.35,
+    "nav": 9.27
+   }
+  ]
+ },
+ "peerNotes": "Table '6. Comparison of Accounting Ratios with listed Industry Peers' (text p152). Issuer row (Wiscon Industries, CMP and P/E [●]) excluded. The table has one peer, Cellecor Gadgets Limited. Closing price is on NSE/BSE as on October 19, 2026; the table gives one basic and diluted EPS column, so both are set to 1.80. Highest, lowest and average (all 15.89) are printed on p151."
+}

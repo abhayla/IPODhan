@@ -60,6 +60,7 @@
  * - E-DOC-pr4a2 (PR 2132): the period-figure reader reads more headings and tables and refuses more wrong shapes.
  * - E-DOC-pr1c (PR 2103): prospectus fields, shares held, bid window, EPS and objects unit are read or blanked.
  * - E-doc-city-country-word (PR 2135): no state word as city; both lead managers are read.
+ * - E-peer-table-incomplete (PR 2134): shareholding and peer tables are read from offer documents.
  */
 export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-24f';
 

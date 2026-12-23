@@ -1,0 +1,42 @@
+{
+ "docId": "leap-india-ltd-prospectus",
+ "awaitingHumanSpotCheck": true,
+ "shareholding": {
+  "promoter_pct_pre": {
+   "value": 90.39,
+   "page": 100,
+   "quote": "(A) Promoter 5 370,910,4 - - 370,910,4 90.39"
+  },
+  "promoter_shares_pre": {
+   "value": 370910412,
+   "page": 109,
+   "quote": "Total (A+B) 370,910,412 90.04 245,124,250 55.44"
+  },
+  "public_pct_pre": {
+   "value": 9.61,
+   "page": 100,
+   "quote": "(B) Public 25 39,437,36 - - 39,437,36 9.61"
+  },
+  "public_shares_pre": {
+   "value": 39437368,
+   "page": 100,
+   "quote": "(B) Public 25 39,437,36 - - 39,437,36 9.61"
+  },
+  "promoter_pct_post": {
+   "value": 55.44,
+   "page": 109,
+   "quote": "Total (A+B) 370,910,412 90.04 245,124,250 55.44"
+  },
+  "promoter_shares_post": {
+   "value": 245124250,
+   "page": 109,
+   "quote": "Total (A+B) 370,910,412 90.04 245,124,250 55.44"
+  }
+ },
+ "shareholdingNotes": "Capital Structure table (p.100): (A) Promoter (5 holders) 370,910,412 / 90.39% on the basic count; (B) Public (25) 39,437,368 / 9.61%; total 410,347,780. The same table also prints a fully diluted column (90.03% / 9.97%, total 411,985,348), not used. Pre/post table (section 11, p.109): Promoters Total (A) 367,153,296 / 89.12% pre and 241,453,737 / 54.60% post (Sunu Mathew 86,766,360 / 21.06%; Vertical Holdings II Pte. Ltd. 280,386,936 / 68.06%); Members of Promoter Group Total (B) 3,757,116 / 0.91% pre and 3,670,513 / 0.83% post; Total (A+B) 370,910,412 / 90.04% pre (fully diluted basis, as the table states) and 245,124,250 / 55.44% post (single post-offer column). The post-offer total (A+B) row is used. Pre-issue percentage: the capital table gives 90.39% (basic); the pre/post table gives 90.04% (fully diluted); the basic figure is the one in the capital-structure table and is used. Pledge text on p.109 is not used.",
+ "peers": {
+  "page": 135,
+  "rows": []
+ },
+ "peerNotes": "Section 'Comparison with listed industry peers' (p135) says there are no listed comparable companies in India or globally in terms of business and scale, so no suitable peers are available for the accounting-ratio comparison (sub-item a). No peer table is printed."
+}
