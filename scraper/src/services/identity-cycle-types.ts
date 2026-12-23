@@ -16,7 +16,8 @@ export interface IdentityCycleDeps {
   notify: (title: string, body: string, dedupeKey: string) => Promise<boolean>;
   dailyDue: () => Promise<boolean>;
   markDailyRan: () => Promise<void>;
-  fetchReport: (lookbackDays: number) => Promise<ReadonlyArray<Record<string, unknown>>>;
+  /** A prior year that could not be read is reported through `onFailedYears`; the years read are still returned. */
+  fetchReport: (lookbackDays: number, onFailedYears?: (years: number[]) => void) => Promise<ReadonlyArray<Record<string, unknown>>>;
   fetchNseMaster: () => Promise<NseMasterIndex>;
   fetchScripMaster: () => Promise<BseScripMaster>;
   /** Defaults to the live read of BSE's daily file. */
@@ -24,8 +25,8 @@ export interface IdentityCycleDeps {
   readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
 }
 
-export async function collectReportPagesFor(deps: IdentityCycleDeps, lookbackDays: number): Promise<ReportPage[]> {
-  const pages = reportPagesOf(await deps.fetchReport(lookbackDays));
+export async function collectReportPagesFor(deps: IdentityCycleDeps, lookbackDays: number, onFailedYears?: (years: number[]) => void): Promise<ReportPage[]> {
+  const pages = reportPagesOf(await deps.fetchReport(lookbackDays, onFailedYears));
   if (pages.length === 0) throw new Error('report 82 gave no usable page');
   return pages;
 }

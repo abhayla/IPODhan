@@ -35,7 +35,7 @@ const clean = async () => {
   await db.execute(sql`DELETE FROM ipos WHERE slug LIKE 'midt-%'`);
 };
 
-const run = () => runIdentityCycle({
+const deps = (over: Partial<Parameters<typeof runIdentityCycle>[0]> = {}): Parameters<typeof runIdentityCycle>[0] => ({
   db, redis: null, now: new Date(), today: day(0), logger: { info: () => undefined },
   notify: async (title) => { notices.push(title); return true; },
   dailyDue: async () => true, markDailyRan: async () => undefined,
@@ -46,7 +46,9 @@ const run = () => runIdentityCycle({
     { Company: '<a href="/ipo/midt-zeta-ipo/939007/">Midt Zeta Solar Infrastructure Technologies IPO</a>', '~Issue_Open_Date': '2025-05-26T00:00:00', '~IssueCloseDate': '2025-05-29T00:00:00', '~isin': OTHER.isin }]),
   fetchNseMaster: async () => ({ rows: [NSE_ONLY, { ...NSE_ONLY, symbol: 'MIDTMAIN', isin: 'INE939M01019', name: 'Midt Mainco Limited', board: 'MAIN' as const }], bySymbol: new Map(), byName: new Map(), ambiguousNames: new Map() }),
   fetchScripMaster: async () => ({ rows: [SCRIP, NAME_ONLY, OTHER, OLD], byIsin: new Map([[SCRIP.isin, SCRIP], [NAME_ONLY.isin, NAME_ONLY], [OTHER.isin, OTHER], [OLD.isin, OLD]]), byName: new Map(), ambiguousNames: new Map() }),
+  ...over,
 });
+const run = () => runIdentityCycle(deps());
 
 beforeAll(async () => {
   db = (await getTestDb()) as unknown as IdentityDb;
@@ -103,6 +105,18 @@ describe('identity cycle on Postgres', () => {
     // One lookup a day per claim, however many wakes.
     expect(rows(await db.execute(sql`SELECT 1 FROM identity_observations WHERE kind = 'KEY_PROOF' GROUP BY claim_key HAVING count(*) > 1`))).toHaveLength(0);
     expect(rows(await db.execute(sql`SELECT 1 FROM ipos WHERE slug LIKE 'midt-beta%'`))).toHaveLength(0);
+  });
+
+  it('keeps the pages it could read when an earlier year fails, and leaves the day not done', async () => {
+    await db.execute(sql`UPDATE ipos SET isin = NULL, bse_scrip_code = NULL WHERE id = ${ids['midt-nseco']}`);
+    let done = false;
+    const result = await runIdentityCycle(deps({
+      markDailyRan: async () => { done = true; },
+      fetchReport: async (days, onFailedYears) => { onFailedYears?.([2025]); return deps().fetchReport(days); },
+    }));
+    expect(result.errors.join(' ')).toContain('2025');
+    expect(done).toBe(false);
+    expect(rows(await db.execute(sql`SELECT 1 FROM ipos WHERE id = ${ids['midt-nseco']} AND isin = ${NSE_ONLY.isin}`))).toHaveLength(1);
   });
 
   it('closes a hold a person overrode', async () => {

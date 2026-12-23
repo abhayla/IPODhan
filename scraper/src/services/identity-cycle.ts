@@ -56,7 +56,7 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
 
   let ok = true;
   let pages: Awaited<ReturnType<typeof collectReportPagesFor>> = [];
-  ok = (await part('list', async () => { const lookbackDays = await keyFillReportLookbackDays(deps.db, rules, deps.today); pages = await collectReportPagesFor(deps, lookbackDays); return { pages: pages.length, lookbackDays }; })) && ok;
+  ok = (await part('list', async () => { const lookbackDays = await keyFillReportLookbackDays(deps.db, rules, deps.today); pages = await collectReportPagesFor(deps, lookbackDays, (years) => { errors.push(`identity list: report 82 could not be read for ${years.join(', ')}`); ok = false; }); return { pages: pages.length, lookbackDays }; })) && ok;
   let nseRows: Awaited<ReturnType<IdentityCycleDeps['fetchNseMaster']>>['rows'] = [];
   ok = (await part('nse-master', async () => {
     nseRows = (await deps.fetchNseMaster()).rows;

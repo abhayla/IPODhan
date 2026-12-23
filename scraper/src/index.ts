@@ -1266,7 +1266,7 @@ async function runDueStepCycle(
       notify: ownerNotice(sendOwnerAlert, (o, m) => logger.warn(o, m)),
       dailyDue: () => isCatchUpCadenceDue(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now),
       markDailyRan: () => markCatchUpCadenceRan(redis, IDENTITY_DAILY_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt),
-      fetchReport: (lookbackDays) => fetchReport82({ requireAllYears: true, lookbackDays }),
+      fetchReport: (lookbackDays, onFailedYears) => fetchReport82({ lookbackDays, onFailedYears }),
       fetchNseMaster: () => fetchNseEquityMasters(),
       fetchScripMaster: () => fetchBseScripMaster(),
       readBseIssueName: async (bseIpoNo) => String((await fetchBSEDetail(bseIpoNo))?.ScripName ?? '').trim() || null,
