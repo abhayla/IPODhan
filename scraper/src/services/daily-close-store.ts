@@ -13,6 +13,7 @@ export async function loadDailyCloseCandidates(today: string): Promise<DailyClos
     SELECT i.id::text AS id, i.slug, i.listing_date::text AS "listingDate", NULLIF(i.isin, '') AS isin,
            NULLIF(i.bse_scrip_code, '') AS "bseScripCode", i.listing_exchanges AS "listingExchanges",
            d.designated_exchange AS "designatedExchange",
+           p.share_action_ex_date::text AS "shareActionExDate", p.share_action_note AS "shareActionNote",
            COALESCE(p.issue_price, CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
            c.last_date::text AS "lastDate"
       FROM ipos i
@@ -25,12 +26,28 @@ export async function loadDailyCloseCandidates(today: string): Promise<DailyClos
   return rows as unknown as DailyCloseCandidate[];
 }
 
+export interface DayPriceSubject {
+  id: string;
+  listingDate: string;
+  issuePrice: number | null;
+  shareActionExDate: string | null;
+  shareActionNote: string | null;
+}
+
+/** Works the stored end-of-day block again from the daily rows, with the bonus or split that applies to them. */
+export async function reworkDayPrices(repository: ListingPerformanceRepository, c: DayPriceSubject, today: string): Promise<void> {
+  const shareAction = c.shareActionExDate ? { exDate: c.shareActionExDate, note: c.shareActionNote ?? 'Bonus or share split' } : null;
+  const view = priceSinceListing(await repository.findDailyCloses(c.id), {
+    listingDate: c.listingDate, issuePrice: c.issuePrice, today, shareAction,
+  });
+  if (view) await repository.writeDayPrices(c.id, view);
+}
+
 export function dailyCloseWriter(redis: Redis, today: string) {
   return async (c: DailyCloseCandidate, rows: DailyClose[]): Promise<void> => {
     const repository = new ListingPerformanceRepository(db, redis);
     await repository.saveDailyCloses(c.id, rows);
-    const view = priceSinceListing(await repository.findDailyCloses(c.id), { listingDate: c.listingDate, issuePrice: c.issuePrice, today });
-    if (view) await repository.writeDayPrices(c.id, view);
+    await reworkDayPrices(repository, c, today);
     await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
     await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
   };
