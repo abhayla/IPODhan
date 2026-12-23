@@ -1,0 +1,30 @@
+import { anchorLockInDates } from '@ipodhan/shared/utils/anchor-lock-in';
+import { INTERNAL_IPO_COLUMNS } from './internal-ipo-columns';
+import { publicDocuments } from './public-documents';
+
+/** Which source a row came from is internal (it can name a third-party site). */
+export function withoutDataSource<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  delete out.dataSource;
+  return out as T;
+}
+
+/**
+ * The one shaping step between a stored IPO with its relations and a reader. Applied after the
+ * cache, so a cached row written before a rule change is shaped too.
+ */
+export function toPublicIpo<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, any>;
+  for (const column of INTERNAL_IPO_COLUMNS) delete out[column];
+  if (out.ipoDetails) out.ipoDetails = withoutDataSource(out.ipoDetails);
+  if (Array.isArray(out.peerCompanies)) out.peerCompanies = out.peerCompanies.map(withoutDataSource);
+  if (Array.isArray(out.documents)) out.documents = publicDocuments(out.documents);
+  if (out.anchorInvestor) {
+    // Computed here and nowhere stored: the stored lock-in columns are not read.
+    out.anchorInvestor = {
+      ...out.anchorInvestor,
+      ...anchorLockInDates({ allotmentDate: out.allotmentDate, openDate: out.openDate }),
+    };
+  }
+  return out as T;
+}

@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Alert } from '@/components/ui/alert';
-import { Plus, Trash, CheckCircle, RotateCw, Search, Users as HiAnchor, Lock, Calendar } from 'lucide-react';
+import { Plus, Trash, CheckCircle, RotateCw, Search, Users as HiAnchor, Calendar } from 'lucide-react';
 import type { IPO } from '@/lib/db/types';
 import type { IndividualInvestor } from '@/lib/db';
 
@@ -320,27 +320,6 @@ export default function AnchorInvestorsAdminPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const calculateLockInDates = () => {
-    if (!formData.bidDate) return { lockIn50: 'N/A', lockIn90: 'N/A' };
-
-    const bid = new Date(formData.bidDate);
-    const lockIn50 = new Date(bid);
-    lockIn50.setDate(lockIn50.getDate() + 30);
-
-    const lockIn90 = new Date(bid);
-    lockIn90.setDate(lockIn90.getDate() + 90);
-
-    const formatDate = (date: Date) =>
-      date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-
-    return {
-      lockIn50: formatDate(lockIn50),
-      lockIn90: formatDate(lockIn90),
-    };
-  };
-
-  const lockInDates = calculateLockInDates();
-
   // ==================== RENDER ====================
 
   return (
@@ -533,37 +512,10 @@ export default function AnchorInvestorsAdminPage() {
                     </div>
                   </div>
 
-                  {/* Lock-in Dates (Auto-calculated, Display-only) */}
-                  <div className="p-4 rounded-lg border bg-blue-50 dark:bg-blue-950/20">
-                    <div className="flex items-start gap-3">
-                      <Lock className="h-5 w-5 mt-0.5 text-blue-600 dark:text-blue-400" />
-                      <div className="flex-1">
-                        <p className="text-sm font-semibold text-foreground mb-3">
-                          Lock-in Period (Auto-calculated)
-                        </p>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div className="space-y-1">
-                            <p className="text-xs text-muted-foreground">
-                              50% Lock-in Expires (30 days)
-                            </p>
-                            <p className="text-sm font-medium text-foreground flex items-center gap-2">
-                              <Calendar className="h-4 w-4" />
-                              {lockInDates.lockIn50}
-                            </p>
-                          </div>
-                          <div className="space-y-1">
-                            <p className="text-xs text-muted-foreground">
-                              Remaining 50% Lock-in Expires (90 days)
-                            </p>
-                            <p className="text-sm font-medium text-foreground flex items-center gap-2">
-                              <Calendar className="h-4 w-4" />
-                              {lockInDates.lockIn90}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Lock-in ends 30 days and 90 days after the allotment date. The IPO page works
+                    both dates out itself and shows &quot;Awaited&quot; until the allotment date is known.
+                  </p>
 
                   {/* Investor List Section */}
                   <div>

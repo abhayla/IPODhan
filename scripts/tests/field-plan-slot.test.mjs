@@ -308,3 +308,24 @@ test('classifyStuckReclaimRow: UPCOMING, OPEN and orphan rows stay "claimable" (
   assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: 'UPCOMING' }), 'claimable');
   assert.equal(classifyStuckReclaimRow({ cause: null, ipoStatus: null }), 'claimable');
 });
+
+// Real rows, prod 23 Dec 2026 (floor run 51225390905, plan readings runs 51229189097 and 51230209452):
+// the price band advert reopened these two rows at 19:29 UTC on 22 Dec (00:59 IST), after the last
+// 00:00 IST slot. The floor called them stranded; the 08:00 IST walk then supplied both.
+const TRANSLINE_REOPENED = Object.freeze({
+  state: 'PENDING',
+  claimedAt: null,
+  ipoStatus: 'UPCOMING',
+  createdAt: '2026-12-18T08:41:03.046Z',
+  lastAttemptAt: '2026-12-20T18:36:31.756Z',
+  nextDueAt: '2026-12-22T19:29:40.942Z',
+});
+
+test('isStrandedPendingRow: a row reopened after the last slot has not been due for two slots, so it is not stranded', () => {
+  assert.equal(isStrandedPendingRow(TRANSLINE_REOPENED, new Date('2026-12-22T23:30:00.000Z')), false);
+});
+
+test('isStrandedPendingRow: the same row still PENDING after two later slots is stranded', () => {
+  // 09:00 and 14:30 IST on 23 Dec have passed; two slots ago is 08:00 IST, after the reopen.
+  assert.equal(isStrandedPendingRow(TRANSLINE_REOPENED, new Date('2026-12-23T09:00:00.000Z')), true);
+});

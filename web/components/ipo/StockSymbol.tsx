@@ -21,7 +21,7 @@ interface StockSymbolProps {
  */
 export function StockSymbol({
   symbol,
-  exchange = 'NSE',
+  exchange,
   className,
   size = 'md'
 }: StockSymbolProps) {
@@ -44,9 +44,11 @@ export function StockSymbol({
   };
 
   // Display symbol with exchange
-  const displayText = exchange === 'BOTH'
-    ? `${symbol} (NSE/BSE)`
-    : `${symbol} (${exchange})`;
+  const displayText = !exchange
+    ? symbol
+    : exchange === 'BOTH'
+      ? `${symbol} (NSE/BSE)`
+      : `${symbol} (${exchange})`;
 
   return (
     <Badge

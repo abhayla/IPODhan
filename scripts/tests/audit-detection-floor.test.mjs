@@ -3171,3 +3171,16 @@ test('identity tables present: both are read and their rows returned', async () 
   assert.deepEqual(res.unreadable, [{ slug: 'b', pageId: '1' }]);
   assert.equal(res.missing, null);
 });
+
+import { detailBodySlug } from '../lib/detection-floor-checks.mjs';
+
+// GET /api/ipos/<slug> answers { ipo, ... } with no `data` wrapper (body cut from prod, 23 Dec 2026). The check
+// read body.data.ipo.slug, so every real slug failed as "resolved slug n/a" (oswal-cables, run 51225390905).
+test('e_unknown_slug_404 reads the resolved slug from the real detail body', () => {
+  const body = { ipo: { id: '6238beb5-0b91-4cc4-b341-fb554dfc350c', companyName: 'Oswal Cables', slug: 'oswal-cables' } };
+  assert.equal(detailBodySlug(body), 'oswal-cables');
+  assert.equal(detailBodySlug({ error: { code: 'NOT_FOUND' } }), null);
+  assert.equal(detailBodySlug(null), null);
+  const audit = readFileSync(fileURLToPath(new URL('../audit-detection-floor.mjs', import.meta.url)), 'utf8');
+  assert.match(audit, /const resolved = detailBodySlug\(body\);/);
+});

@@ -109,6 +109,7 @@ import {
   checkClosedPastListingDate, checkClosedWithoutCloseDate, checkBandEqualsFaceValue, checkFaceValueContradictsPage, checkLivePastListingDate, checkLiveListingBeforeOpen, checkOcrValueOverWebsite, checkListedByAgedRuleOnly, checkListedButNotOnExchange, exchangeWitnessHoldsListing, checkToolAdminStamp, checkIntermediaryBankName, findTypoTwinPairs, checkBookBuiltBandCollapsed, checkChittorgarhClosedOnCloseDay, checkStatusRowOlderThanDrivingDate,
   evaluateChildProvenanceOrphans,
   evaluatePlanNotPrintedOverFailedRead,
+  detailBodySlug,
 } from './lib/detection-floor-checks.mjs';
 import { evaluateOrphanAdminOverrideRows } from './lib/orphan-admin-override-rows.mjs';
 import { evaluateClosedRowReconcileFreshness } from './lib/closed-row-reconcile-freshness.mjs';
@@ -1809,9 +1810,10 @@ async function checkE_unknownSlug404() {
       const t = setTimeout(() => ctrl.abort(), 15000);
       const res = await fetch(`${BASE_URL}/api/ipos/${realSlug}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
       const body = res.ok ? await res.json().catch(() => null) : null;
-      realSlugOk = res.ok && body?.data?.ipo?.slug === realSlug;
+      const resolved = detailBodySlug(body);
+      realSlugOk = res.ok && resolved === realSlug;
       if (!realSlugOk) {
-        offenders.push(`${realSlug} (real slug) -> HTTP ${res.status}, resolved slug ${body?.data?.ipo?.slug ?? 'n/a'} (want itself)`);
+        offenders.push(`${realSlug} (real slug) -> HTTP ${res.status}, resolved slug ${resolved ?? 'n/a'} (want itself)`);
       }
     } catch (e) {
       unreachable++;
