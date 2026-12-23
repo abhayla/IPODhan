@@ -10,6 +10,8 @@
 
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
 import { statementsOf } from '@/lib/services/financial-statements-read';
+import { figureEvidenceOf } from '@/lib/services/final-figures-read';
+import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
 import { sanitizeFinancialRatios } from '@ipodhan/shared/utils/financial-sanity';
 import { NextRequest, NextResponse } from 'next/server';
 // TEMPORARILY DISABLED: Sentry causing module loading errors
@@ -172,14 +174,15 @@ export async function GET(
     const { financialData: _, ipoFinancials: __, ipoDetails: ___, documents: ____, subscriptions: _____, listingPerformance: _______, peerCompanies: ________, registrarRelation, ipoScore: _________, anchorInvestor: __________, ...ipoData } = ipoWithRelations;
 
     const [shownIpo] = markListingNotConfirmed([ipoData], await loadListingNotConfirmedIds(db));
+    const evidence = await figureEvidenceOf(ipoWithRelations);
     const response: IPODetailResponse = {
       ipo: {
         ...shownIpo,
         registrarRelation,
       },
-      financialData: sanitizeFinancialRatios(ipoWithRelations.financialData ?? null, {
+      financialData: sanitizeFinancialRatios(gateFinancialData(ipoWithRelations.status, ipoWithRelations.financialData ?? null, evidence), {
         priceCap: ipoWithRelations.priceRangeMax,
-        statements: await statementsOf(ipoWithRelations.id),
+        statements: gateStatements(ipoWithRelations.status, await statementsOf(ipoWithRelations.id), evidence).final,
       }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
       ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
