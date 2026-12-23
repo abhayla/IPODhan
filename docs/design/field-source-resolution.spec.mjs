@@ -55,7 +55,7 @@ add('ipos','face_value','D',['DOC','BSE','NSE'],{doc:'A2',na:['INVITS','REITS']}
 add('ipos','allotment_date','T',['NSE','BSE','CG'],{e1:1,na:['OFS']});
 add('ipos','company_description','D',['DOC'],{doc:'F1',note:'D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it',only:'D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it',incapable:{CG:'D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it'}});
 add('ipos','lead_managers','D',['DOC','NSE','BSE'],{doc:'E1',note:'VERIFIED: NSE returns "Book Running Lead Managers"; BSE returns Book_Running_Lead_Manager'});
-add('ipos','isin','D',['DOC','NSE','BSE'],{doc:'E7'});
+add('ipos','isin','D',['NSE','BSE','DOC'],{doc:'E7',note:'OD-286: an exchange ISIN outranks the offer document; the document fills a blank.'});
 add('ipos','segment','D',['DOC','NSE','BSE'],{doc:'A15',na:['INVITS','REITS']});
 add('ipos','offering_type','D',['DOC','BSE','CG'],{doc:'A11'});
 add('ipos','scraper_locked','I',['ADMIN','—','—'],{only:'admin-only by design; no external source exists'});

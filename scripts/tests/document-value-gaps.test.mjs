@@ -38,3 +38,25 @@ test('a figure a read RHP or prospectus left blank is listed as missed (PR 2102 
   ]);
   assert.match(formatGaps(gaps), /ipos=2 refused=0 missed=3 unread=0/);
 });
+
+test('a blank EBITDA after the final document is listed (a figure held as misread is found here)', () => {
+  const gaps = classifyGaps([], [], [{ slug: 'e-ltd', status: 'OPEN', fiscal_year: 2025, basis: 'RESTATED', revenue: '1', ebitda: null, pat: '1', eps_basic: '1' }]);
+  assert.deepEqual(gaps.map((g) => g.field), ['financial_statements FY2025/RESTATED ebitda']);
+});
+
+test('a peer, risk or promoter table left empty by the final document is listed', () => {
+  const gaps = classifyGaps([], [], [], [{ slug: 'f-ltd', status: 'UPCOMING', peers: '0', risks: '12', promoters: '0' }]);
+  assert.deepEqual(gaps.map((g) => [g.field, g.kind]), [['peer_companies', 'missed'], ['promoters', 'missed']]);
+});
+
+test('second-site cross-check rows get their own kinds, never "refused"', () => {
+  const row = (rule_id, field_name, extracted_value = null) =>
+    fail({ table_name: 'financial_statements', field_name, rule_id, extracted_value, cause: 'why' });
+  const gaps = classifyGaps(
+    [row('SECOND_SITE_MISMATCH', 'ebitda', '39.48'), row('NEWER_DOCUMENT_MISSING', 'newer_periods'), row('SECOND_SITE_UNWITNESSED', 'unwitnessed')],
+    []
+  );
+  assert.deepEqual(gaps.map((g) => g.kind), ['mismatch', 'newer_missing', 'unwitnessed']);
+  assert.match(formatGaps(gaps), /mismatch=1 newer_missing=1 unwitnessed=1/);
+  assert.match(formatGaps(gaps), /a-ltd \(OPEN\) mismatch financial_statements\.ebitda: SECOND_SITE_MISMATCH: why \[read: 39\.48\]/);
+});

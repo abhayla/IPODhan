@@ -1,0 +1,7 @@
+{
+  "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_CARLINDIA.zip",
+  "capturedAt": "2026-12-23",
+  "company": "Carlsberg India",
+  "sha256": "e4b8596ef05ac3c3fe4cc19665a1849947f7d39abaa958c64166ddebec817eb8",
+  "how": "page 1 text of the stored document, via extractCoverText (pdf-parse)"
+}
