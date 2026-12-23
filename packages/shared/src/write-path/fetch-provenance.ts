@@ -16,6 +16,8 @@ export function isWebApiSource(source: string | null | undefined): boolean {
 export interface FetchProvenance {
   sourceUrl?: string | null;
   fetchedAt?: Date | string | null;
+  /** The web/API source the values were read from, when a tool stamps them with another name (ADMIN). */
+  readFrom?: string | null;
 }
 
 const store = new AsyncLocalStorage<FetchProvenance>();
