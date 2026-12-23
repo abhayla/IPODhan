@@ -80,3 +80,46 @@ describe('the refusal says only what is known', () => {
     expect(reason('', shree)).toBe('skipped_no_text_layer');
   });
 });
+
+// Row E-id-doc-name-proof-edges: two ways another company's page still proved ours by name.
+describe('a page that prints only another company\'s CIN is not proven by our name', () => {
+  // The real Modern Diagnostic cover, read as if it were the document of a company it merely mentions.
+  const mentions = `${modern}\nOUR PROMOTER: ACME HOLDINGS LIMITED`;
+  const acme = { expectedCompanyName: 'Acme Holdings Limited', expectedCin: 'U74999MH2012PLC111111' };
+
+  it('refuses it', () => {
+    expect(accepted(mentions, acme)).toBe(false);
+  });
+
+  it('still accepts the name when no CIN is stored for us', () => {
+    expect(accepted(mentions, { expectedCompanyName: 'Acme Holdings Limited' })).toBe(true);
+  });
+
+  it('still accepts OCR text, where one misread character changes a CIN', () => {
+    expect(accepted(mentions, { ...acme, coverFromOcr: true })).toBe(true);
+  });
+
+  it('still accepts the exchange archive named for our symbol', () => {
+    expect(accepted(mentions, { ...acme, expectedSymbol: 'ACME' }, nse('ANCHOR_ACME.zip'))).toBe(true);
+  });
+});
+
+describe('a longer name wrapped over two lines does not prove the shorter one', () => {
+  const rama = { expectedCompanyName: 'Rama Steel Limited' };
+  const page = (head: string) => `${modernNoCin}\n${head}\n`;
+
+  it('refuses a short name line that the next line completes', () => {
+    expect(accepted(page('Offer Document.\nShree\nRama Steel Limited'), rama)).toBe(false);
+    expect(accepted(page('Offer Document.\nShree Sai\nRama Steel Limited'), rama)).toBe(false);
+  });
+
+  it('still accepts a name that starts its own line', () => {
+    for (const before of ['Companies Act, 2013', 'Please read the risk factors with care before investing', '1 | P a g e', 'TEAR HERE', 'Application Form', 'Our Promoters.', 'Shree\n']) {
+      expect(accepted(page(`${before}\nRama Steel Limited`), rama), before).toBe(true);
+    }
+  });
+
+  it('still accepts when the name is also printed on its own elsewhere', () => {
+    expect(accepted(page('Offer Document.\nShree\nRama Steel Limited\n(Rama Steel Limited)'), rama)).toBe(true);
+  });
+});

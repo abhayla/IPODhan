@@ -61,7 +61,7 @@ function datelessCover(): FilingExtraction {
   };
 }
 
-function makeDeps(listingPrecedence?: FilingPersisterDeps['listingPrecedence']): FilingPersisterDeps {
+function makeDeps(listingPrecedence?: FilingPersisterDeps['listingPrecedence'], segment = 'MAINBOARD'): FilingPersisterDeps {
   return {
     listingPrecedence,
     ipoRepository: {
@@ -69,7 +69,7 @@ function makeDeps(listingPrecedence?: FilingPersisterDeps['listingPrecedence']):
         id: IPO_ID,
         companyName: 'Autofurnish Limited',
         slug: 'autofurnish-ltd',
-        segment: 'MAINBOARD',
+        segment,
         offeringType: 'IPO',
         status: 'UPCOMING',
         listingExchanges: STORED_EXCHANGES,
@@ -217,5 +217,20 @@ describe('RC6 (spec row 41): the claimed listing sentence also answers ipo_detai
 
   it('an outranked sentence (DRHP after a completed RHP) writes no exchanges either', async () => {
     expect((await persistWith('DRHP', completedDocs(['RHP']))).exchanges).toBeUndefined();
+  });
+});
+
+describe('an SME issue lists on one board: a two-exchange sentence is not its set (E-ipo-details-exchanges-both)', () => {
+  it('claims no exchange for ipos, ipo_details or provenance on a stored SME row', async () => {
+    upsertIPOMock.mockClear();
+    const deps = makeDeps(completedDocs([]), 'SME');
+    const extraction = { ...datelessCover(), page_texts: [page('a-one-steels-india-ltd', 'RHP')] } as FilingExtraction;
+    await persistFilingExtraction(IPO_ID, extraction, { docType: 'RHP', apply: true }, deps);
+    const contextFields = (upsertIPOMock.mock.calls[0] as unknown[])[4] as string[];
+    expect(contextFields).toContain('listingExchange');
+    const upsert = deps.ipoDetailsWriter.upsert as unknown as ReturnType<typeof vi.fn>;
+    expect((upsert.mock.calls[0]?.[1] as Record<string, unknown> | undefined)?.exchanges).toBeUndefined();
+    const tracked = deps.fieldSources.trackFieldUpdate as unknown as ReturnType<typeof vi.fn>;
+    expect(tracked.mock.calls.map((c) => (c[0] as { fieldName: string }).fieldName)).not.toContain('exchanges');
   });
 });

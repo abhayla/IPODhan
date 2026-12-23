@@ -9,7 +9,7 @@
  * Proven means, in order:
  *   1. the page prints the IPO's own CIN (same state + year + registration number, so an L/U or
  *      industry-code change does not refuse it); or
- *   2. the page prints this company's name WHOLE, as a company name of its own: the name's words
+ *   2. the page prints no CIN that contradicts the IPO's stored one, and prints this company's name WHOLE, as a company name of its own: the name's words
  *      together and in order, followed by "Limited"/"Ltd"/"Private"/"Pvt", and not preceded by
  *      another name word.
  *   3. the file is the NSE archive named for this IPO's own symbol (ANCHOR_<SYMBOL>.zip), which is
@@ -66,13 +66,34 @@ function coreWords(companyName: string): string[] {
 /** "Holdings" on the file, "Holding" on the cover: a plural "s" is the only spelling slack. */
 const sameWord = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && (a === `${b}s` || b === `${a}s`));
 
+/** Short lines that are headings or form furniture, never the first half of a wrapped company name. */
+const HEADING_LINE_WORDS = new Set([
+  'tear', 'here', 'form', 'application', 'page', 'prospectus', 'announcement', 'herring', 'draft', 'red', 'notice',
+]);
+
+/** The longest first line of a wrapped name ("Shree Sai Balaji / Agro Foods Limited"). */
+const MAX_WRAPPED_WORDS = 3;
+
+/** True when the line above the token at `i` is a few bare words, so the two lines read as one longer name. */
+function followsAWrappedName(all: Token[], i: number): boolean {
+  for (let at = i - 1; at >= 0 && i - at <= MAX_WRAPPED_WORDS; at--) {
+    const { word, gap } = all[at];
+    if (!/^[a-z]+$/.test(word) || HEADING_LINE_WORDS.has(word)) return false;
+    if (at === 0 || /[\n\r]/.test(gap)) return true;
+    if (!/^[ \t-]+$/.test(gap)) return false;
+  }
+  return false;
+}
+
 /** True when the token at `i` does not continue a longer name to its left. */
 function startsAName(all: Token[], i: number): boolean {
   if (i === 0) return true;
-  // A line break, bracket, quote or list punctuation ends what came before. A hyphen, a dot or
-  // plain spaces do not ("Indo-Asian", "A. B. Traders").
-  if (/[\n\r()[\]{}"'“”‘’:;,|/<>•*]/.test(all[i].gap)) return true;
-  return LEAD_IN_WORDS.has(all[i - 1].word);
+  const { gap } = all[i];
+  // A bracket, quote or list punctuation ends what came before, as does a blank line or a sentence that stops at
+  // the end of its line. A hyphen, a dot or plain spaces do not ("Indo-Asian", "A. B. Traders").
+  if (/[()[\]{}"'“”‘’:;,|/<>•*]/.test(gap) || /\n[ \t\r]*\n|[.!?][ \t\r]*\n/.test(gap) || LEAD_IN_WORDS.has(all[i - 1].word)) return true;
+  // A single line break ends it too, unless the line above is the first half of the same name.
+  return /[\n\r]/.test(gap) && !followsAWrappedName(all, i);
 }
 
 export function namesIssuerWhole(pageText: string, companyName: string): boolean {
@@ -101,10 +122,14 @@ function isNseArchiveOfSymbol(url: string, symbol: string): boolean {
 
 export function proveIssuer(
   pageText: string,
-  ipo: { companyName: string; cin?: string | null; symbol?: string | null; url?: string }
+  ipo: { companyName: string; cin?: string | null; symbol?: string | null; url?: string; fromOcr?: boolean }
 ): IssuerProof {
   const stored = String(ipo.cin ?? '').replace(/\s+/g, '').toUpperCase();
-  if (stored.length === 21 && readCins(pageText).some((c) => cinRegistration(c) === cinRegistration(stored))) return 'cin';
-  if (namesIssuerWhole(pageText, ipo.companyName)) return 'name';
+  const printed = stored.length === 21 ? readCins(pageText) : [];
+  if (printed.some((c) => cinRegistration(c) === cinRegistration(stored))) return 'cin';
+  // Only other companies' CINs: our name on that page is a mention (a promoter, a subsidiary). OCR text is
+  // exempt, because one misread character turns our own CIN into another one.
+  const otherIssuers = printed.length > 0 && !ipo.fromOcr;
+  if (!otherIssuers && namesIssuerWhole(pageText, ipo.companyName)) return 'name';
   return isNseArchiveOfSymbol(ipo.url ?? '', ipo.symbol ?? '') ? 'symbol' : null;
 }
