@@ -17,14 +17,14 @@ describe('buildInShort', () => {
     expect(s).toContain('Bigshare Services is the registrar');
   });
   it('says To be declared for an undeclared price band, lot and dates', () => {
-    const s = buildInShort({ ...base, priceRangeMin: null, priceRangeMax: null, lotSize: null, openDate: null, closeDate: null, allotmentDate: null, listingDate: null, registrar: null });
+    const s = buildInShort({ ...base, status: 'UPCOMING', priceRangeMin: null, priceRangeMax: null, lotSize: null, openDate: null, closeDate: null, allotmentDate: null, listingDate: null, registrar: null });
     expect(s).toContain('Price band: To be declared');
     expect(s).toContain('Lot size: To be declared');
     expect(s).toContain('Bidding dates: To be declared');
     expect(s).not.toContain('registrar');
   });
   it('never invents an issue size', () => {
-    expect(buildInShort({ ...base, issueSize: null })).toContain('with the size to be declared');
+    expect(buildInShort({ ...base, status: 'UPCOMING', issueSize: null })).toContain('with the size to be declared');
   });
   it('uses past tense once listed', () => {
     const s = buildInShort({ ...base, status: 'LISTED' });

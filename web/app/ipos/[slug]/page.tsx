@@ -45,6 +45,8 @@ import { Breadcrumbs } from '@/components/layout/Breadcrumbs';
 import { AffiliateSection } from '@/components/affiliate/AffiliateSection';
 import { ListingPerformance } from '@/components/ipo/ListingPerformance';
 import { InfoSection } from '@/components/ipo/InfoSection';
+import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extraction-failures-repository';
+import { blankLabels, refusedColumns, TO_BE_DECLARED } from '@/lib/ipo-detail/blank-label';
 import { PeerComparisonSection } from '@/components/ipo/PeerComparisonSection';
 import { SectorAverageComparison } from '@/components/ipo/SectorAverageComparison';
 import { PromoterHoldingSection } from '@/components/ipo/PromoterHoldingSection';
@@ -374,6 +376,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     brlmTrackRecordRows,
     minApplicationRows,
     fieldProvenance,
+    openFailures,
   ] = await Promise.all([
     adminLookup,
     // Sector average for listed IPOs (Story 6.3)
@@ -393,7 +396,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     // still shows the number. The provenance line is a caveat on the facts, not
     // a gate on them (safeLoad, same as every other block above).
     safeLoad(() => fieldPlanRepository.getIPOProvenanceMap(ipo.id, ipo.slug), {}),
+    // Empty on any failure: a blank then reads by the IPO's status alone.
+    safeLoad(() => new FieldExtractionFailuresRepository(db, redis).findUnresolvedForIPO(ipo.id), []),
   ]);
+  const blank = blankLabels(ipo.status, refusedColumns(openFailures));
 
   // A stored figure that fails the shared check is never printed.
   const financialData = sanitizeFinancialRatios(storedFinancialData, {
@@ -643,6 +649,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 registrar: ipo.registrarRelation?.shortName || ipo.registrar || null,
                 status: ipo.status,
                 todayIst: istDayIso(new Date()),
+                blank,
               }}
             />
 
@@ -659,7 +666,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               />
             )}
 
-            {/* 3. IPO details: five tiles; an undeclared value reads "To be declared" */}
+            {/* 3. IPO details: five tiles; an empty one says whose gap it is */}
             {!isFrozen && (
               <>
                 <IpoDetailsTiles
@@ -670,6 +677,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   minRetailLots={minRetailLots}
                   issueSize={ipo.issueSize ? Number(ipo.issueSize) : null}
                   marketCap={financialData?.marketCap ? Number(financialData.marketCap) : null}
+                  blank={blank}
                 />
                 <FieldProvenanceLine provenance={provenanceFor('factRibbon')} />
               </>
@@ -790,7 +798,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </section>
             )}
 
-            {/* 8. IPO lot size. Upcoming with no lot yet says so; a withdrawn offer never reached it. */}
+            {/* 8. IPO lot size. With no lot it says whose gap it is; a withdrawn offer never reached it. */}
             {!isFrozen && (ipo.lotSize && ipo.priceRangeMax ? (
               <section id="lot" className="scroll-mt-28 space-y-5">
                 <LotDetailsSection
@@ -820,7 +828,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             ) : (
               <section id="lot" className="ds-card scroll-mt-28">
                 <h2 className="ds-card-title">IPO lot size</h2>
-                <p className="text-sm italic text-muted-foreground">Not announced yet. The lot table appears here when the company declares the lot size.</p>
+                <p className="text-sm italic text-muted-foreground">
+                  {(ipo.lotSize ? blank.price : blank.lot) === TO_BE_DECLARED
+                    ? 'Not announced yet. The lot table appears here when the company declares the lot size.'
+                    : 'Not available yet. The lot table appears here once we have the lot size and price.'}
+                </p>
               </section>
             ))}
 
@@ -992,7 +1004,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} />
+                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">
