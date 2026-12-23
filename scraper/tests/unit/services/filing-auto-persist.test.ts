@@ -2952,6 +2952,56 @@ describe('#771 r3 — re-read scope and never-read-first order', () => {
     expect(spawnedTypes(d)).toEqual(['RHP']);
   });
 
+  it('finalsOnly re-reads the prospectus before an older draft and leaves the draft for later', async () => {
+    const d = deps({
+      loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('r', 'RHP')]),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 1, phase: 'rereads', finalsOnly: true },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
+  it('finalsOnly reads a due price-band ad straight after its RHP, so the two are checked against each other', async () => {
+    const docs = [completedAt('d', 'DRHP'), completedAt('a', 'PRICE_BAND_AD'), completedAt('r', 'RHP')];
+    const d = deps({
+      loadDocuments: vi.fn(async () => docs),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('a', 'PRICE_BAND_AD', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 3, phase: 'rereads', finalsOnly: true },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP', 'PRICE_BAND_AD']);
+  });
+
+  const trio = () => ({
+    loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('a', 'PRICE_BAND_AD'), completedAt('r', 'RHP')]),
+    loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('a', 'PRICE_BAND_AD', OLD), stateAt('r', 'RHP', OLD)]),
+  });
+
+  it('the one-slot reservation borrows a second slot so a due RHP and its ad are read in one call', async () => {
+    const budget = { remaining: 1, phase: 'rereads' as const, finalsOnly: true, pairOverdraw: 2 };
+    const d = deps({ ...trio(), spawnBudget: budget });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP', 'PRICE_BAND_AD']);
+    expect(budget.remaining).toBe(-1);
+  });
+
+  it('with no second slot in the cycle the RHP is still read, alone', async () => {
+    const d = deps({ ...trio(), spawnBudget: { remaining: 1, phase: 'rereads', finalsOnly: true, pairOverdraw: 0 } });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
+  it('a re-read takes the prospectus first even when the draft is listed first', async () => {
+    const d = deps({
+      loadDocuments: vi.fn(async () => [completedAt('d', 'DRHP'), completedAt('r', 'RHP')]),
+      loadStates: vi.fn(async () => [stateAt('d', 'DRHP', OLD), stateAt('r', 'RHP', OLD)]),
+      spawnBudget: { remaining: 1, phase: 'rereads' },
+    });
+    await processPendingFilings(IPO, d);
+    expect(spawnedTypes(d)).toEqual(['RHP']);
+  });
+
   it('no phase, one slot: the never-read document gets it even when listed second', async () => {
     const d = deps({ ...twoDocs(), spawnBudget: { remaining: 1 } });
     const r = await processPendingFilings(IPO, d);
