@@ -45,6 +45,7 @@ function run(
         id: IPO_ID,
         companyName: 'Oswal Cables',
         status: o.status ?? 'UPCOMING',
+        listingDate: o.listingDate ?? null,
         verifierUrl: o.verifierUrl === undefined ? URL_ : o.verifierUrl,
         registrar: null,
       })),
@@ -99,7 +100,7 @@ describe('persistFilingExtraction: second-site cross-check', () => {
   });
 
   it('a listed IPO, or one with no page link, is not checked', async () => {
-    for (const o of [{ status: 'LISTED' }, { verifierUrl: null }, { verifierUrl: 'https://example.com/ipo/x/' }]) {
+    for (const o of [{ status: 'LISTED', listingDate: '2020-01-01' }, { verifierUrl: null }, { verifierUrl: 'https://example.com/ipo/x/' }]) {
       const r = run(o);
       await r.done;
       expect(r.fetch).not.toHaveBeenCalled();

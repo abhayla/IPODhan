@@ -3263,7 +3263,7 @@ export async function persistFilingExtraction(
         skippedFailedCheck.push(`financial_statements FY${cell.replace(':', '/').replace('|', ' ')} (about 10x or more from the draft's figure; held blank)`);
       }
     }
-    // E-DOC-pr2: what is about to be stored is compared with a second site's table (upcoming and open only).
+    // E-DOC-pr2: what is about to be stored is compared with a second site's table (up to 30 days after listing).
     const witness = deps.secondSiteFetch && fyKeys.size > 0 ? await loadWitness(existing, deps.secondSiteFetch) : null;
     if (witness) {
       secondSite = createSecondSiteCheck({
@@ -3271,7 +3271,7 @@ export async function persistFilingExtraction(
         open: ((await (deps.fieldExtractionFailures as unknown as SecondSiteFailureStore | undefined)
           ?.findUnresolvedForIPO?.(ipoId)) ?? []),
         enabled: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
-        status: existing.status,
+        ipo: existing,
       });
     }
     let n = 0;

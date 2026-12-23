@@ -7,6 +7,7 @@ import {
   compareWithSecondSite,
   secondSiteFindings,
   createSecondSiteCheck,
+  secondSiteApplies,
   recordSecondSiteFindings,
   type DocumentStatementRow,
   type OpenSecondSiteFailure,
@@ -134,7 +135,7 @@ describe('compareWithSecondSite', () => {
 describe('applySecondSiteHold', () => {
   const cells = compareWithSecondSite(OSWAL_DOC, OSWAL).cells;
   const stored = { fiscalYear: 2024, basis: 'RESTATED', totalIncome: '504.46', ebitda: '39.48', pat: '26.74' };
-  const on = { enabled: true, status: 'UPCOMING' };
+  const on = { enabled: true, ipo: { status: 'UPCOMING' } };
 
   it('switch on: only the mismatched value of that year goes blank', () => {
     const r = applySecondSiteHold(stored, cells, on);
@@ -143,8 +144,8 @@ describe('applySecondSiteHold', () => {
   });
 
   it('switch off (the default), a closed IPO, or an admin lock holds nothing', () => {
-    expect(applySecondSiteHold(stored, cells, { enabled: false, status: 'UPCOMING' }).row).toEqual(stored);
-    expect(applySecondSiteHold(stored, cells, { enabled: true, status: 'LISTED' }).row).toEqual(stored);
+    expect(applySecondSiteHold(stored, cells, { enabled: false, ipo: { status: 'UPCOMING' } }).row).toEqual(stored);
+    expect(applySecondSiteHold(stored, cells, { enabled: true, ipo: { status: 'LISTED', listingDate: '2020-01-01' } }).row).toEqual(stored);
     expect(applySecondSiteHold(stored, cells, { ...on, protectedColumns: new Set(['ebitda']) }).row).toEqual(stored);
   });
 });
@@ -181,7 +182,7 @@ const DOWN = { refused: 'HTTP 503' };
 
 describe('the hold when the second site cannot be read (W2)', () => {
   const check = (failures: OpenSecondSiteFailure[], witness = DOWN as Parameters<typeof createSecondSiteCheck>[0]['witness']) =>
-    createSecondSiteCheck({ witness, open: failures, enabled: true, status: 'OPEN' });
+    createSecondSiteCheck({ witness, open: failures, enabled: true, ipo: { status: 'OPEN' } });
 
   it('keeps a value with an open mismatch blank', () => {
     expect(check([open()]).hold(statement()).row).toMatchObject({ ebitda: null, totalIncome: '504.46' });
@@ -252,5 +253,50 @@ describe('recordSecondSiteFindings', () => {
     await recordSecondSiteFindings(args(s, [ebitdaRow], { witness: DOWN as never, held: ['2024:RESTATED|ebitda'] }));
     const written = s.recordFailure.mock.calls.map(([r]) => r as OpenSecondSiteFailure);
     expect(written.find((r) => r.ruleId === 'SECOND_SITE_MISMATCH')?.cause).toContain('held blank');
+  });
+});
+
+describe('secondSiteApplies: up to 30 IST days after listing (OD-293)', () => {
+  // 00:30 IST on 24 Dec 2026.
+  const now = new Date('2026-12-23T19:00:00Z');
+  it.each([
+    [{ status: 'UPCOMING' }, true],
+    [{ status: 'OPEN' }, true],
+    [{ status: 'CLOSED', closeDate: '2026-08-01' }, true],
+    [{ status: 'LISTED', listingDate: '2026-11-24' }, true],
+    [{ status: 'LISTED', listingDate: '2026-11-23' }, false],
+    [{ status: 'LISTED', listingDate: null, closeDate: '2026-12-01' }, true],
+    [{ status: 'LISTED', listingDate: null, closeDate: '2026-10-01' }, false],
+    [{ status: 'LISTED' }, true],
+    [{ status: 'WITHDRAWN' }, false],
+  ])('%j -> %s', (ipo, expected) => {
+    expect(secondSiteApplies(ipo, now)).toBe(expected);
+  });
+});
+
+describe('compareWithSecondSite: their net worth row contradicts their own reserves', () => {
+  // Vishwas Refoils: their table prints FY26 net worth 3.87 beside reserves 8.38 (the net worth years are
+  // swapped). Its RHP prints 3.88 (FY24) and 15.06 (FY26), which is what we hold.
+  const VISHWAS = readChittorgarhFinancialPeriods(
+    readFileSync(
+      fileURLToPath(new URL('../../fixtures/chittorgarh/chittorgarh-vishwas-refoils-financials-2026-12-24.html', import.meta.url)),
+      'utf8'
+    )
+  );
+  const doc: DocumentStatementRow[] = [
+    { fiscalYear: 2024, basis: 'RESTATED', unit: 'LAKH', netWorth: 387.69, totalIncome: 7979 },
+    { fiscalYear: 2026, basis: 'RESTATED', unit: 'LAKH', netWorth: 1506.2, totalIncome: 31027 },
+  ];
+
+  it('does not use any of their net worth figures, and still checks the other rows', () => {
+    const result = compareWithSecondSite(doc, VISHWAS);
+    for (const fy of [2024, 2026]) {
+      expect(cellOf(result, fy, 'netWorth')).toMatchObject({ verdict: 'unwitnessed', theirs: null });
+      expect(cellOf(result, fy, 'totalIncome')?.verdict).toBe('match');
+    }
+  });
+
+  it('keeps witnessing a net worth row that is consistent', () => {
+    expect(cellOf(compareWithSecondSite(OSWAL_DOC, OSWAL), 2025, 'netWorth')?.verdict).not.toBe('unwitnessed');
   });
 });

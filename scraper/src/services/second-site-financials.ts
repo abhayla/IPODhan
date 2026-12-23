@@ -3,8 +3,11 @@
  *
  * The document stays the source. The other site is only a witness: its number is never stored, and the most a
  * disagreement can do is leave the document value blank, behind `ENABLE_SECOND_SITE_HOLD` (default OFF).
- * Upcoming and open IPOs only: older rows carry ratios that came from that site, so it cannot witness them.
+ * Upcoming, open and closed IPOs, and listed ones for 30 days after listing (OD-293). Only statement money
+ * figures read from our document are compared, never the ratios that older rows took from that site.
  */
+import { RECENT_LISTING_DAYS } from '@ipodhan/shared/utils/final-figures';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   readChittorgarhFinancialPeriods,
   type WitnessMetric,
@@ -59,8 +62,20 @@ function agrees(ours: number, theirs: number): boolean {
 
 const isFullYear = (end: string) => end.endsWith('-03-31');
 
+/**
+ * Net worth is share capital plus reserves. A table that prints less net worth than reserves in any period
+ * contradicts itself (swapped years, or another definition), so its net worth row witnesses nothing.
+ */
+function netWorthRowUnusable(table: Extract<WitnessTable, { periods: unknown }>): boolean {
+  return table.periods.some(({ values: { netWorth, reserves } }) => {
+    if (netWorth === undefined || reserves === undefined) return false;
+    return netWorth < reserves && !agrees(netWorth, reserves);
+  });
+}
+
 export function compareWithSecondSite(rows: DocumentStatementRow[], witness: WitnessTable): SecondSiteResult {
   const table = 'periods' in witness ? witness : null;
+  const noNetWorth = table !== null && netWorthRowUnusable(table);
   const cells: SecondSiteCell[] = [];
   const ourEnds: string[] = [];
   for (const row of rows) {
@@ -75,7 +90,7 @@ export function compareWithSecondSite(rows: DocumentStatementRow[], witness: Wit
       if (raw === null || raw === undefined || raw === '') continue;
       const ours = Math.round(Number(raw) * TO_CRORE[row.unit] * 100) / 100;
       if (!Number.isFinite(ours)) continue;
-      const theirs = column?.values[field] ?? null;
+      const theirs = field === 'netWorth' && noNetWorth ? null : (column?.values[field] ?? null);
       const verdict = theirs === null ? 'unwitnessed' : agrees(ours, theirs) ? 'match' : 'mismatch';
       cells.push({ fiscalYear: row.fiscalYear, basis: row.basis, periodEnd, field, verdict, ours, theirs });
       ourEnds.push(periodEnd);
@@ -113,14 +128,26 @@ const statementKey = (fiscalYear: number, basis: string) => financialStatementsR
 
 export interface SecondSiteHoldOptions {
   enabled: boolean;
-  status: string;
+  ipo: SecondSiteSubject;
   /** Admin-locked columns keep what is stored. */
   protectedColumns?: ReadonlySet<string>;
   openFailures?: readonly OpenSecondSiteFailure[];
 }
 
-export function secondSiteApplies(status: string): boolean {
-  return status === 'UPCOMING' || status === 'OPEN';
+export interface SecondSiteSubject {
+  status: string;
+  listingDate?: string | Date | null;
+  closeDate?: string | Date | null;
+}
+
+/** The window of OD-287: every stage up to listing, then 30 IST days. No date on a listed row counts as recent. */
+export function secondSiteApplies(ipo: SecondSiteSubject, now: Date = new Date()): boolean {
+  if (['UPCOMING', 'OPEN', 'CLOSED'].includes(ipo.status)) return true;
+  if (ipo.status !== 'LISTED') return false;
+  const since = ipo.listingDate ?? ipo.closeDate;
+  if (!since) return true;
+  const listed = since instanceof Date ? istDayIso(since) : since.slice(0, 10);
+  return listed >= istDayIso(new Date(now.getTime() - RECENT_LISTING_DAYS * 86_400_000));
 }
 
 /** A listed mismatch still stands while their page cannot confirm the same figure: their silence clears nothing. */
@@ -144,7 +171,7 @@ export function applySecondSiteHold<T extends Record<string, unknown>>(
   cells: SecondSiteCell[],
   options: SecondSiteHoldOptions
 ): { row: T; held: WitnessMetric[] } {
-  if (!options.enabled || !secondSiteApplies(options.status)) return { row: statementRow, held: [] };
+  if (!options.enabled || !secondSiteApplies(options.ipo)) return { row: statementRow, held: [] };
   const held = cells
     .filter(
       (c) =>
@@ -167,7 +194,7 @@ export function createSecondSiteCheck(args: {
   witness: WitnessTable;
   open: readonly OpenSecondSiteFailure[];
   enabled: boolean;
-  status: string;
+  ipo: SecondSiteSubject;
 }) {
   /** As the document gave them, before any hold. */
   const given = new Map<string, DocumentStatementRow>();
@@ -187,7 +214,7 @@ export function createSecondSiteCheck(args: {
       given.set(key, merged);
       const out = applySecondSiteHold(row, compareWithSecondSite([merged], args.witness).cells, {
         enabled: args.enabled,
-        status: args.status,
+        ipo: args.ipo,
         protectedColumns,
         openFailures: args.open,
       });
@@ -267,11 +294,11 @@ export function secondSiteFindings(
 
 /** The second site's table for this IPO, or null when the check does not apply (status, or no page link). */
 export async function loadWitness(
-  ipo: { status: string; verifierUrl?: string | null },
+  ipo: SecondSiteSubject & { verifierUrl?: string | null },
   fetchHtml: (url: string) => Promise<string>
 ): Promise<WitnessTable | null> {
   const url = ipo.verifierUrl ?? '';
-  if (!secondSiteApplies(ipo.status) || !/^https:\/\/www\.chittorgarh\.com\/ipo\//.test(url)) return null;
+  if (!secondSiteApplies(ipo) || !/^https:\/\/www\.chittorgarh\.com\/ipo\//.test(url)) return null;
   try {
     return readChittorgarhFinancialPeriods(await fetchHtml(url));
   } catch (error) {
