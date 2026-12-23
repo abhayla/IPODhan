@@ -4809,7 +4809,7 @@ number means, cut the total to 114 — and made every one of them auditable.
 | 19 | `ipos.allotment_date` | T | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | **E-1** (§1.2.1) |
 | 20 | `ipos.company_description` | D | DOC | — | — | DOC · — · — | DOC · — · — | F1 | D52 / OD-262: a document-only field, Chittorgarh only checks it and never fills it |
 | 21 | `ipos.lead_managers` | D | DOC | NSE | BSE | DOC · BSE · CG | DOC · NSE · CG | E1 | VERIFIED: NSE returns "Book Running Lead Managers"; BSE returns Book_Running_Lead_Manager |
-| 22 | `ipos.isin` | D | DOC | NSE | BSE | DOC · BSE · CG | DOC · NSE · CG | E7 |  |
+| 22 | `ipos.isin` | D | NSE | BSE | DOC | BSE · DOC · CG | NSE · DOC · CG | E7 | OD-276: an exchange ISIN outranks the offer document; the document fills a blank. |
 | 23 | `ipos.segment` | D | DOC | NSE | CG | DOC · CG · — | DOC · NSE · CG | A15 |  **OD-167:** BSE removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
 | 24 | `ipos.offering_type` | D | DOC | BSE | CG | DOC · BSE · CG | DOC · CG · — | A11 |  |
 | 25 | `ipos.scraper_locked` | I | ADMIN | — | — | ADMIN · — · — | ADMIN · — · — | — | no rank 2: admin-only by design; no external source exists |
