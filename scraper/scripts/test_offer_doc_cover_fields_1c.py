@@ -82,3 +82,35 @@ def test_a_share_count_split_by_the_scan_is_refused_not_stored_as_28():
     assert _value(f, "promoter_shares_held") is None
     assert f["promoter_shares_held"]["state"] == "REFUSED"
     assert (_value(f, "promoter_holding_pre_pct"), _value(f, "promoter_holding_post_pct_at_cap")) == (None, None)
+
+
+def _vidya_rows():
+    with open(os.path.join(_FIXTURES, "vidya-wires-bid-table-lines.json"), encoding="utf-8") as fh:
+        return ef.bid_windows(json.load(fh))[0]
+
+
+def test_a_bid_row_that_is_only_the_tail_of_a_wrapped_label_is_left_out():
+    activities = [r["activity"] for r in _vidya_rows()]
+    assert not [a for a in activities if a.startswith(("other than", "Banking"))]
+    assert "Submission of Physical Applications (Syndicate Non-Retail, Non-Individual Applications)" in activities
+
+
+def test_bid_windows_are_printed_the_same_way_whatever_the_scan_did_to_the_times():
+    assert {r["window"] for r in _vidya_rows()} == {
+        "Only between 10.00 a.m. and 5.00 p.m. IST",
+        "Only between 10.00 a.m. and up to 3.00 p.m. IST",
+        "Only between 10.00 a.m. and up to 12.00 p.m. IST",
+        "Only between 10.00 a.m. and up to 4.00 p.m. IST",
+        "Only between 10.00 a.m. and up to 5.00 p.m. IST",
+    }
+
+
+def test_a_label_whose_spaces_the_scan_lost_is_left_out():
+    lines = [
+        "Submission of Bids (other than Bids from Anchor Investors)",
+        "SubmissionofElectronicApplications(OnlineASBAthrough3-in-1accounts) Only between 10.00 a.m. and up to 5.00 p.m. IST",
+        "Submission of. Electronic Applications (Syndicate Non-Retail) Only between 10.00.a.m. and up to 3.00 p m IST",
+    ]
+    rows, _anchor = ef.bid_windows(lines)
+    assert rows == [{"activity": "Submission of Electronic Applications (Syndicate Non-Retail)",
+                     "window": "Only between 10.00 a.m. and up to 3.00 p.m. IST"}]

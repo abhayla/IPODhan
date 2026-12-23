@@ -1063,6 +1063,40 @@ BID_WINDOW_WRAP_LOOKAHEAD = 8
 BID_ACTIVITY_MAX = 300
 
 
+# A row of the SEBI bid table starts with one of these; anything else is the tail of a wrapped label or
+# the neighbouring column. A word this long is a label whose spaces the scan lost.
+BID_ACTIVITY_START_RX = re.compile(r"^(?:Submission|Upward|Downward|Modification|Revision)\b")
+BID_ACTIVITY_WORD_MAX = 30
+_CLOCK = r"(\d\s?\d?)\s*[.:]\s*(\d\d)\s*\.?\s*([ap])\s*\.?\s*m\s*\.?"
+BID_WINDOW_TIMES_RX = re.compile(
+    r"Only\s+between\s+" + _CLOCK + r"\s*and\s+(up\s?to\s+)?" + _CLOCK, re.I)
+
+
+def _clean_window(window):
+    """The printed window rebuilt from its two times, or None when they cannot be read."""
+    m = BID_WINDOW_TIMES_RX.search(window)
+    if not m:
+        return None
+    times = []
+    for hour, minute, half in ((m.group(1), m.group(2), m.group(3)), (m.group(5), m.group(6), m.group(7))):
+        h, mm = int(hour.replace(" ", "")), int(minute)
+        if not (1 <= h <= 12 and mm <= 59):
+            return None
+        times.append("%d.%02d %s.m." % (h, mm, half.lower()))
+    tail = " on Bid/ Offer Closing Date" if re.search(r"Closing\s+Date", window, re.I) else ""
+    return "Only between %s and %s%s IST%s" % (times[0], "up to " if m.group(4) else "", times[1], tail)
+
+
+def _clean_activity(activity):
+    """The row label, or None when the scan did not keep it readable."""
+    label = re.sub(r"\bof\.\s", "of ", activity).replace("Non-Retail.,", "Non-Retail,")
+    if not BID_ACTIVITY_START_RX.match(label):
+        return None
+    if any(len(word) > BID_ACTIVITY_WORD_MAX for word in label.split()):
+        return None
+    return label
+
+
 def _paren_balanced(text):
     return text.count("(") <= text.count(")")
 
@@ -1130,7 +1164,8 @@ def bid_windows(lines):
                 window = "%s %s" % (window, " ".join(lines[k].split()))
                 break
 
-        if not activity or not _paren_balanced(activity):
+        activity, window = _clean_activity(activity), _clean_window(window)
+        if not activity or not window or not _paren_balanced(activity):
             continue
         rows.append({"activity": activity[:BID_ACTIVITY_MAX], "window": window})
         if anchor is None:
