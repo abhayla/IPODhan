@@ -601,3 +601,29 @@ def test_a_prose_sentence_starting_with_the_heading_words_is_not_a_heading():
                     "BOOK RUNNING LEAD MANAGER REGISTRAR TO THE OFFER", "BOOK RUNNING LEAD MANAGERS TO THE OFFER",
                     "Book Running Lead Manager"):
         assert cover_block.BRLM_COVER_HEADING.match(heading), heading
+
+
+# Review W1-W3 on PR 2064: the new guards must not blank what the old reader read, or cut a list short.
+def test_a_title_case_heading_to_the_offer_is_still_a_heading():
+    for heading in ("Book Running Lead Manager to the Offer", "Book Running Lead Managers to the Issue",
+                    "Book Running Lead Manager to the Offer Registrar to the Offer"):
+        assert cover_block.BRLM_COVER_HEADING.match(heading), heading
+    assert not cover_block.BRLM_COVER_HEADING.match("Book Running Lead Manager to the Offer, the Company may")
+
+
+def _definitions(text):
+    emit = Emitter("x")
+    cover_block.read_cover_block([(0, ""), (1, ""), (2, ""), (3, text)], emit)
+    return emit.fields["lead_managers"]["value"]
+
+
+def test_a_firm_whose_name_says_merchant_banker_is_read():
+    row = ("\u201cBook Running Lead Manager\u201d The book running lead manager being Inventure Merchant Banker "
+           "Services Private Limited.")
+    assert _definitions(row) == ["Inventure Merchant Banker Services Private Limited"]
+
+
+def test_a_banker_note_never_cuts_a_second_name_without_a_company_suffix():
+    row = ("\u201cBook Running Lead Manager\u201d The book running lead managers namely, Alpha Capital Limited, "
+           "SEBI registered merchant banker, and Beta Capital Merchant Bankers.")
+    assert _definitions(row) is None
