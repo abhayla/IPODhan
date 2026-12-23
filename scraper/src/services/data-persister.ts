@@ -1366,6 +1366,14 @@ export async function clearIpoColumnsForRereadAnswer(
       RETURNING id`);
     if (res.rows.length > 0) cleared.push(column);
   }
+  // The page shows the registrar through `registrar_id`, so the link goes with the name.
+  if (cleared.includes('registrar')) {
+    await tx.execute(sqlOp`
+      UPDATE ipos SET registrar_id = NULL, updated_at = now()
+       WHERE id = ${ipoId}::uuid AND NOT EXISTS (
+         SELECT 1 FROM field_protection_metadata p
+          WHERE p.ipo_id = ipos.id AND p.table_name = 'ipos' AND p.field_name = 'registrarId' AND p.is_protected)`);
+  }
   // LMC-1959-W2: a cleared lead manager column leaves no BRLM child rows behind (both callers pass a drizzle tx).
   if (cleared.includes('leadManagers')) await syncBrlmChildRows(tx as never, ipoId, []);
   return cleared;

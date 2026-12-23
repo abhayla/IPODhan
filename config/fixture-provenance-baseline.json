@@ -143,6 +143,7 @@
     "scraper/tests/fixtures/extractor/mainboard-summary-then-data.json",
     "scraper/tests/fixtures/extractor/moneyview-ltd-rhp-cover-pages.json",
     "scraper/tests/fixtures/extractor/no-pnl.json",
+    "scraper/tests/fixtures/extractor/oswal-cables-rhp-cover-pages.json",
     "scraper/tests/fixtures/extractor/prasol-chemicals-rhp-risk-factors.json",
     "scraper/tests/fixtures/extractor/profitable-crores.json",
     "scraper/tests/fixtures/field-plan-walk/axiom-rhp-doc-fetcher-staging.json",
