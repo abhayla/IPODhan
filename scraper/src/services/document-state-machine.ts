@@ -1094,6 +1094,9 @@ export function isInLiveWindow(params: {
  * decided in SQL (`never_settled` in CANDIDATE_IPOS_SQL): no documents row, and no fetch-state row with
  * `attempted_at_stage` set and a state other than WANTED or BLOCKED_ALL. Keyless rows stay out: the exchange
  * routes need `bse_ipo_no` or an NSE symbol, which another step (E-bse-ipo-no-gap) writes.
+ *
+ * On a BSE-only row the symbol is BSE's, so only `bse_ipo_no` is a key: a visit without it asks no exchange
+ * record, concludes, and settles the row for good before the number arrives (E-offer-doc-official-copy).
  */
 export function isDiscoveryCandidate(params: {
   status: string | null;
@@ -1101,10 +1104,14 @@ export function isDiscoveryCandidate(params: {
   neverSettled: boolean;
   bseIpoNo: number | null;
   symbol: string | null;
+  listingExchanges?: string[] | null;
   now?: Date;
 }): boolean {
   if (isInLiveWindow({ status: params.status, listingDate: params.listingDate, now: params.now })) return true;
   if (String(params.status ?? '').toUpperCase() !== 'LISTED') return false;
   if (params.neverSettled !== true) return false;
-  return params.bseIpoNo !== null || String(params.symbol ?? '').trim() !== '';
+  if (params.bseIpoNo !== null) return true;
+  const exchanges = params.listingExchanges ?? [];
+  if (exchanges.length > 0 && !exchanges.includes('NSE')) return false;
+  return String(params.symbol ?? '').trim() !== '';
 }

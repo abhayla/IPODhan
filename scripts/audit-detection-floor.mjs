@@ -78,6 +78,7 @@ import {
   parseCheckConstraintValues,
   checkExtractionStatusDeclared,
   checkNeverSettledKeyedListed,
+  THIRD_PARTY_URL_PATTERN,
 } from './lib/document-state-checks.mjs';
 import { findSourceOrderExceptions, rankOrderSwitches } from './lib/source-order-check.mjs';
 import { checkDelistedRow, describeDelistedRow } from './lib/delisting-checks.mjs';
@@ -1544,7 +1545,9 @@ async function checkD_neverSettledKeyedListed() {
   const rows = await q(`
     SELECT i.slug, i.company_name AS "companyName", i.status, i.symbol, i.bse_ipo_no AS "bseIpoNo",
            (CURRENT_DATE - i.listing_date) AS "daysSinceListing",
-           (SELECT count(*) FROM documents dx WHERE dx.ipo_id = i.id)::int AS "documentsRowCount",
+           i.listing_exchanges AS "listingExchanges",
+           (SELECT count(*) FROM documents dx WHERE dx.ipo_id = i.id
+              AND dx.is_active IS NOT FALSE AND dx.url !~* '${THIRD_PARTY_URL_PATTERN}')::int AS "documentsRowCount",
            (SELECT count(*) FROM document_fetch_state sx
              WHERE sx.ipo_id = i.id AND sx.attempted_at_stage IS NOT NULL
                AND sx.state::text NOT IN ('WANTED', 'BLOCKED_ALL'))::int AS "settledStateRowCount"
