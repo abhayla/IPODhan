@@ -151,6 +151,8 @@ export interface ChildRowConsolidationResult {
    * the decided values reached the child table, so provenance is never reported without its row.
    */
   rowWrite?: ChildRowWrite;
+  /** D56: fields of this row the new-field check refused (switch on only). */
+  refusedGateFields?: string[];
 }
 
 /**
@@ -424,6 +426,8 @@ export class DataConsolidationOrchestrator {
         ? await gateStoredNewFields((this.ipoRepository as unknown as { db: unknown }).db, { ...claim, ipoId: existingIPO.id })
         : gateNewFieldWrite(claim);
       for (const key of newFieldGate.refused) delete (incomingData as Record<string, unknown>)[key];
+      // Reported like a D50 refusal, so the walk asks the next source for this field.
+      refusedGateFields = [...refusedGateFields, ...newFieldGate.refused];
 
       // Consolidate IPO main table data
       const consolidationResult =
@@ -1107,9 +1111,11 @@ export class DataConsolidationOrchestrator {
 
       // D56: an ipo_details value landed by this call is checked first; a refused one files no provenance.
       let incomingRow: Record<string, unknown> = row.data ?? {};
+      let refusedByCheck: string[] = [];
       if (options?.writeRow && tableName === 'ipo_details') {
         const gate = await gateStoredNewFields((this.ipoRepository as unknown as { db: unknown }).db, { door: 'consolidation.child-row', source, ipoId, values: incomingRow });
         incomingRow = withoutRefused(incomingRow, gate.refused);
+        refusedByCheck = gate.refused;
       }
 
       const consolidation = await this.consolidationService.consolidateIPOData({
@@ -1134,13 +1140,14 @@ export class DataConsolidationOrchestrator {
         const decided = consolidation.consolidatedData ?? {};
         const values: Record<string, unknown> = {};
         for (const field of incomingFields) {
-          if (decided[field] !== undefined) values[field] = decided[field];
+          if (decided[field] !== undefined && !refusedByCheck.includes(field)) values[field] = decided[field];
         }
         rowWrite =
           Object.keys(values).length === 0
             ? { written: false, reason: 'NO_DECIDED_VALUE', dropped: incomingFields }
             : await this.ipoRepository.writeChildRowFields(tableName, ipoId, rowKey, values, source);
-        if (!rowWrite.written) {
+        // Every value refused by the check: nothing was decided or filed, so this is no lost write.
+        if (!rowWrite.written && !incomingFields.every((f) => refusedByCheck.includes(f))) {
           const notWritten = rowWrite as Extract<ChildRowWrite, { written: false }>;
           logger.error(
             { ipoId, tableName, rowKey, source, reason: notWritten.reason, dropped: notWritten.dropped },
@@ -1162,6 +1169,7 @@ export class DataConsolidationOrchestrator {
         conflictsDetected: consolidation.conflictsDetected,
         skipped: false,
         ...(rowWrite ? { rowWrite } : {}),
+        ...(refusedByCheck.length > 0 ? { refusedGateFields: refusedByCheck } : {}),
       });
     }
 

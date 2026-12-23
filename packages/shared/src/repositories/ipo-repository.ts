@@ -1817,7 +1817,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
    * A sibling rather than a new `update()` return shape: `update()` has dozens of callers that read the
    * returned IPO, and only the writers that record provenance or count repairs need the dropped list.
    * Such a caller MUST NOT write a `field_sources` row (or count a repair) for a dropped field — the
-   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate refused
+   * ADMIN row stays the field's source. `gateDropped` is the part of `dropped` the write gate or the new-field check refused
    * (D50); the rest is an admin hold or an identifier another row holds.
    */
   async updateReportingHolds(
@@ -1994,7 +1994,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     if (identifierRefusals.length > 0) onIdentifierRefused?.(identifierRefusals);
     await this.invalidateCache([getIPOByIdKey(id), getIPOBySlugKey(ipo.slug)], [...IPO_LIST_CACHE_PATTERNS]);
     if ('leadManagers' in (data as Record<string, unknown>)) await this.deleteCache(getIntermediariesKey(id));
-    return { ipo, dropped, gateDropped: gateDropped ?? [] };
+    return { ipo, dropped, gateDropped: [...(gateDropped ?? []), ...newFieldRefused] };
   }
 
   /**
